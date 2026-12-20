@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
-
 import org.jline.terminal.Terminal;
 import org.jline.utils.AttributedString;
 import org.jline.utils.Status;
@@ -39,7 +38,10 @@ public final class ClosingPtyChild {
             record(result, b.toString());
         });
         Terminal t = BufferedTerminal.system();
-        record(result, "terminal " + t.getClass().getName() + " size " + t.getSize() + " csr " + (t.getStringCapability(org.jline.utils.InfoCmp.Capability.change_scroll_region) != null));
+        record(
+                result,
+                "terminal " + t.getClass().getName() + " size " + t.getSize() + " csr "
+                        + (t.getStringCapability(org.jline.utils.InfoCmp.Capability.change_scroll_region) != null));
         // The test sizes the pty (80 by 24) before this starts; the status draws only on a terminal that has a size.
         Status s = Status.getStatus(t);
         s.update(List.of(new AttributedString("status row")));
@@ -60,7 +62,8 @@ public final class ClosingPtyChild {
 
     private static void record(Path result, String line) {
         try {
-            Files.writeString(result, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            Files.writeString(
+                    result, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
         }

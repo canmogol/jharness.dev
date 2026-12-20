@@ -1,5 +1,11 @@
 package dev.jharness.process;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
+import dev.jharness.net.EgressProxy;
+import dev.jharness.net.NetworkRules;
+import dev.jharness.net.Rule;
+import dev.jharness.net.RulesFile;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -10,13 +16,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
-import dev.jharness.net.EgressProxy;
-import dev.jharness.net.NetworkRules;
-import dev.jharness.net.Rule;
-import dev.jharness.net.RulesFile;
 
 /**
  * A stub HTTP server, the real egress proxy allowing only that server, and the OS sandbox with a
@@ -34,6 +33,7 @@ final class TestProxy implements AutoCloseable {
     final java.util.Map<String, byte[]> routes = new java.util.concurrent.ConcurrentHashMap<>();
     /** The proxy's allow rules; {@link #tls} adds one for its server. */
     private final List<Rule> allow = new java.util.concurrent.CopyOnWriteArrayList<>();
+
     private ServerSocket tlsStub;
 
     TestProxy(Path workspace, EventBus bus, Path tmp) throws Exception {
@@ -45,8 +45,13 @@ final class TestProxy implements AutoCloseable {
         stub = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         Thread.ofVirtual().start(() -> serve(stub));
         allow.add(RulesFile.rule(Rule.Action.ALLOW, "127.0.0.1:" + stub.getLocalPort(), "test"));
-        proxy = EgressProxy.start(() -> new NetworkRules(RulesFile.empty(tmp.resolve("g")), RulesFile.empty(tmp.resolve("p")), true, allow),
-                null, bus, () -> Origin.main(1), tmp.resolve("p"));
+        proxy = EgressProxy.start(
+                () -> new NetworkRules(
+                        RulesFile.empty(tmp.resolve("g")), RulesFile.empty(tmp.resolve("p")), true, allow),
+                null,
+                bus,
+                () -> Origin.main(1),
+                tmp.resolve("p"));
         // Unix socket paths are short (104 bytes on macOS); @TempDir paths can be long.
         sessionDir = Files.createTempDirectory("jh-net-");
         Path sock = sessionDir.resolve("proxy.sock");
@@ -55,7 +60,9 @@ final class TestProxy implements AutoCloseable {
             proxy.serveUnix(sock);
         }
         var cred = proxy.credentials();
-        sandbox = base.withProxy(new ChildSandbox.ProxyRoute(proxy.address().getPort(), sock, cred.getUserName(), new String(cred.getPassword())),
+        sandbox = base.withProxy(
+                new ChildSandbox.ProxyRoute(
+                        proxy.address().getPort(), sock, cred.getUserName(), new String(cred.getPassword())),
                 ChildSandbox.selfBridgeCommand());
     }
 
@@ -68,7 +75,8 @@ final class TestProxy implements AutoCloseable {
     }
 
     String proxyUrl() {
-        return "http://" + EgressProxy.USER + ":" + password() + "@127.0.0.1:" + proxy.address().getPort();
+        return "http://" + EgressProxy.USER + ":" + password() + "@127.0.0.1:"
+                + proxy.address().getPort();
     }
 
     /**
@@ -79,27 +87,105 @@ final class TestProxy implements AutoCloseable {
      */
     int tls(Path caPem) throws Exception {
         Path dir = Files.createTempDirectory(sessionDir, "tls-");
-        String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
+        String keytool =
+                Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
         String pw = "changeit";
         String ca = dir.resolve("ca.p12").toString();
         String srv = dir.resolve("srv.p12").toString();
-        keytool(keytool, "-genkeypair", "-alias", "ca", "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=jharness test CA",
-                "-ext", "bc:c", "-validity", "2", "-keystore", ca, "-storepass", pw, "-storetype", "PKCS12");
-        keytool(keytool, "-genkeypair", "-alias", "srv", "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=127.0.0.1",
-                "-validity", "2", "-keystore", srv, "-storepass", pw, "-storetype", "PKCS12");
+        keytool(
+                keytool,
+                "-genkeypair",
+                "-alias",
+                "ca",
+                "-keyalg",
+                "EC",
+                "-groupname",
+                "secp256r1",
+                "-dname",
+                "CN=jharness test CA",
+                "-ext",
+                "bc:c",
+                "-validity",
+                "2",
+                "-keystore",
+                ca,
+                "-storepass",
+                pw,
+                "-storetype",
+                "PKCS12");
+        keytool(
+                keytool,
+                "-genkeypair",
+                "-alias",
+                "srv",
+                "-keyalg",
+                "EC",
+                "-groupname",
+                "secp256r1",
+                "-dname",
+                "CN=127.0.0.1",
+                "-validity",
+                "2",
+                "-keystore",
+                srv,
+                "-storepass",
+                pw,
+                "-storetype",
+                "PKCS12");
         String csr = dir.resolve("srv.csr").toString();
         String crt = dir.resolve("srv.pem").toString();
         keytool(keytool, "-certreq", "-alias", "srv", "-keystore", srv, "-storepass", pw, "-file", csr);
-        keytool(keytool, "-gencert", "-alias", "ca", "-keystore", ca, "-storepass", pw, "-infile", csr, "-outfile", crt, "-rfc",
-                "-ext", "san=ip:127.0.0.1,dns:localhost", "-ext", "eku=serverAuth", "-validity", "2");
-        keytool(keytool, "-exportcert", "-rfc", "-alias", "ca", "-keystore", ca, "-storepass", pw, "-file", caPem.toString());
-        keytool(keytool, "-importcert", "-noprompt", "-alias", "ca", "-file", caPem.toString(), "-keystore", srv, "-storepass", pw);
+        keytool(
+                keytool,
+                "-gencert",
+                "-alias",
+                "ca",
+                "-keystore",
+                ca,
+                "-storepass",
+                pw,
+                "-infile",
+                csr,
+                "-outfile",
+                crt,
+                "-rfc",
+                "-ext",
+                "san=ip:127.0.0.1,dns:localhost",
+                "-ext",
+                "eku=serverAuth",
+                "-validity",
+                "2");
+        keytool(
+                keytool,
+                "-exportcert",
+                "-rfc",
+                "-alias",
+                "ca",
+                "-keystore",
+                ca,
+                "-storepass",
+                pw,
+                "-file",
+                caPem.toString());
+        keytool(
+                keytool,
+                "-importcert",
+                "-noprompt",
+                "-alias",
+                "ca",
+                "-file",
+                caPem.toString(),
+                "-keystore",
+                srv,
+                "-storepass",
+                pw);
         keytool(keytool, "-importcert", "-noprompt", "-alias", "srv", "-file", crt, "-keystore", srv, "-storepass", pw);
         java.security.KeyStore ks = java.security.KeyStore.getInstance("PKCS12");
         try (InputStream in = Files.newInputStream(Path.of(srv))) {
             ks.load(in, pw.toCharArray());
         }
-        javax.net.ssl.KeyManagerFactory kmf = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm());
+        javax.net.ssl.KeyManagerFactory kmf =
+                javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, pw.toCharArray());
         javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
         ctx.init(kmf.getKeyManagers(), null, null);
@@ -140,8 +226,9 @@ final class TestProxy implements AutoCloseable {
                     body = new byte[0];
                 }
                 OutputStream out = c.getOutputStream();
-                out.write(("HTTP/1.1 " + status + (status == 200 ? " OK" : " Not Found") + "\r\nContent-Length: " + body.length
-                        + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                out.write(("HTTP/1.1 " + status + (status == 200 ? " OK" : " Not Found") + "\r\nContent-Length: "
+                                + body.length + "\r\nConnection: close\r\n\r\n")
+                        .getBytes(StandardCharsets.US_ASCII));
                 out.write(body);
                 out.flush();
             } catch (IOException e) {

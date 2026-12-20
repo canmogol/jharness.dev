@@ -2,7 +2,6 @@ package dev.jharness.cli;
 
 import java.io.IOException;
 import java.util.function.Consumer;
-
 import org.jline.utils.NonBlockingReader;
 
 /**
@@ -29,6 +28,7 @@ final class EscWatcher implements AutoCloseable {
     private final Consumer<String> typed;
     /** The keys read and kept; guarded by itself. */
     private final StringBuilder kept = new StringBuilder();
+
     private final Thread thread;
     private volatile boolean running = true;
     private volatile boolean paused;

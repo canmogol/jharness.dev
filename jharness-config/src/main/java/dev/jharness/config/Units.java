@@ -1,8 +1,7 @@
 package dev.jharness.config;
 
-import java.util.Locale;
-
 import java.time.Duration;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 

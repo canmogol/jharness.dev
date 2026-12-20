@@ -2,6 +2,13 @@ package dev.jharness.mcp;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
+import dev.jharness.events.Json;
+import dev.jharness.net.http.HttpClients;
+import dev.jharness.testing.Contracts;
+import dev.jharness.testing.McpContract;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -19,17 +26,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-
 import org.junit.jupiter.api.Test;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.sun.net.httpserver.HttpServer;
-
-import dev.jharness.events.Json;
-import dev.jharness.net.http.HttpClients;
-import dev.jharness.testing.Contracts;
-import dev.jharness.testing.McpContract;
 
 /**
  * Spec 168: the MCP client against {@code contracts/mcp/} (the published schema for {@link McpClient#PROTOCOL}): every
@@ -44,7 +41,9 @@ class McpContractTest {
     @Test
     void theContractIsForTheVersionJHarnessDeclares() {
         assertEquals(McpClient.PROTOCOL, MCP.protocol());
-        assertTrue(Contracts.path("mcp", "schema-" + McpClient.PROTOCOL + ".json").toFile().isFile());
+        assertTrue(Contracts.path("mcp", "schema-" + McpClient.PROTOCOL + ".json")
+                .toFile()
+                .isFile());
     }
 
     @Test
@@ -62,12 +61,18 @@ class McpContractTest {
     /** The schema check catches a fake answer that breaks it, as the fakes' initialize answers did before this spec. */
     @Test
     void aFakeOutsideTheContractFails() {
-        JsonNode old = Json.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"fake\"}}}");
+        JsonNode old = Json.parse(
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"fake\"}}}");
         String e = MCP.errors(old, "initialize").toString();
         assertTrue(e.contains("no \"capabilities\"") && e.contains("no \"version\""), e);
-        assertFalse(MCP.errors(Json.parse("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"txt\"}]}}"), "tools/call").isEmpty());
-        assertFalse(MCP.errors(Json.parse("{\"jsonrpc\":\"1.0\",\"id\":2,\"result\":{}}"), "ping").isEmpty());
-        assertFalse(MCP.errors(Json.parse("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}"), null).isEmpty());
+        assertFalse(MCP.errors(
+                        Json.parse("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"txt\"}]}}"),
+                        "tools/call")
+                .isEmpty());
+        assertFalse(MCP.errors(Json.parse("{\"jsonrpc\":\"1.0\",\"id\":2,\"result\":{}}"), "ping")
+                .isEmpty());
+        assertFalse(MCP.errors(Json.parse("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}"), null)
+                .isEmpty());
         assertThrows(AssertionError.class, () -> MCP.requireFromServer(old, "initialize"));
     }
 
@@ -81,7 +86,8 @@ class McpContractTest {
         PipedOutputStream clientOut = new PipedOutputStream(serverIn);
         List<JsonNode> sent = new CopyOnWriteArrayList<>();
         Thread.ofPlatform().daemon().name("mcp-contract").start(() -> {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8));
+                    OutputStream w = toClient) {
                 String line;
                 boolean first = true;
                 while ((line = r.readLine()) != null) {
@@ -108,8 +114,10 @@ class McpContractTest {
     /** The specification's example answer for {@code method} (the first that is a result, or an error when asked), with the request's id. */
     private static JsonNode example(JsonNode request, boolean error) {
         for (JsonNode ex : MCP.contract().path("examples")) {
-            if (ex.path("from").asText().equals("server") && request.path("method").asText().equals(ex.path("method").asText())
-                    && ex.path("error").asBoolean() == error && !ex.get("message").has("method")) {
+            if (ex.path("from").asText().equals("server")
+                    && request.path("method").asText().equals(ex.path("method").asText())
+                    && ex.path("error").asBoolean() == error
+                    && !ex.get("message").has("method")) {
                 ObjectNode m = ex.get("message").deepCopy();
                 m.set("id", request.get("id"));
                 return m;
@@ -121,15 +129,20 @@ class McpContractTest {
     @Test
     void everyMessageTheClientSendsFits() throws Exception {
         // Before its first tools/list answer the server asks two things: ping (answered) and sampling (refused).
-        Pipe p = stdio(m -> example(m, false), "{\"jsonrpc\":\"2.0\",\"id\":\"123\",\"method\":\"ping\"}\n"
-                + "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"sampling/createMessage\",\"params\":{}}\n");
+        Pipe p = stdio(
+                m -> example(m, false),
+                "{\"jsonrpc\":\"2.0\",\"id\":\"123\",\"method\":\"ping\"}\n"
+                        + "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"sampling/createMessage\",\"params\":{}}\n");
         McpClient c = p.client();
         c.initialize(T);
         c.listTools(T);
         c.callTool("get_weather", Json.parse("{\"location\":\"New York\"}"), T);
         c.callTool("noArguments", null, T);
         c.close();
-        dev.jharness.testing.Await.until("the client's answers to the server", Duration.ofSeconds(5), () -> p.sent().stream().filter(m -> !m.has("method")).count() == 2);
+        dev.jharness.testing.Await.until(
+                "the client's answers to the server",
+                Duration.ofSeconds(5),
+                () -> p.sent().stream().filter(m -> !m.has("method")).count() == 2);
         Map<String, String> asked = Map.of("123", "ping", "7", "sampling/createMessage");
         List<String> methods = new ArrayList<>();
         for (JsonNode m : p.sent()) {
@@ -138,9 +151,13 @@ class McpContractTest {
             assertTrue(e.isEmpty(), "the client sent " + m + ": " + e);
             methods.add(m.path("method").asText(m.has("error") ? "error" : "result"));
         }
-        assertTrue(methods.containsAll(List.of("initialize", "notifications/initialized", "tools/list", "tools/call", "result", "error")), methods.toString());
+        assertTrue(
+                methods.containsAll(List.of(
+                        "initialize", "notifications/initialized", "tools/list", "tools/call", "result", "error")),
+                methods.toString());
         JsonNode init = p.sent().getFirst();
-        assertEquals(McpClient.PROTOCOL, init.path("params").path("protocolVersion").asText());
+        assertEquals(
+                McpClient.PROTOCOL, init.path("params").path("protocolVersion").asText());
     }
 
     @Test
@@ -151,14 +168,16 @@ class McpContractTest {
             }
             String method = ex.get("method").asText();
             JsonNode answer = ex.get("message");
-            Pipe p = stdio(m -> {
-                if (!m.path("method").asText().equals(method)) {
-                    return example(m, false);
-                }
-                ObjectNode a = answer.deepCopy();
-                a.set("id", m.get("id"));
-                return a;
-            }, null);
+            Pipe p = stdio(
+                    m -> {
+                        if (!m.path("method").asText().equals(method)) {
+                            return example(m, false);
+                        }
+                        ObjectNode a = answer.deepCopy();
+                        a.set("id", m.get("id"));
+                        return a;
+                    },
+                    null);
             McpClient c = p.client();
             String what = ex.get("source").asText();
             try {
@@ -168,8 +187,13 @@ class McpContractTest {
                 } else {
                     JsonNode r = run(c, method);
                     switch (method) {
-                        case "initialize" -> assertEquals("ExampleServer", r.path("serverInfo").path("name").asText(), what);
-                        case "tools/list" -> assertEquals("get_weather", r.get(0).path("name").asText(), what);
+                        case "initialize" ->
+                            assertEquals(
+                                    "ExampleServer",
+                                    r.path("serverInfo").path("name").asText(),
+                                    what);
+                        case "tools/list" ->
+                            assertEquals("get_weather", r.get(0).path("name").asText(), what);
                         default -> assertEquals(List.of(ex.get("expect").asText()), McpClient.texts(r), what);
                     }
                 }
@@ -184,7 +208,9 @@ class McpContractTest {
             return c.initialize(T);
         }
         c.initialize(T);
-        return method.equals("tools/list") ? c.listTools(T) : c.callTool("get_weather", Json.parse("{\"location\":\"New York\"}"), T);
+        return method.equals("tools/list")
+                ? c.listTools(T)
+                : c.callTool("get_weather", Json.parse("{\"location\":\"New York\"}"), T);
     }
 
     /**
@@ -218,7 +244,8 @@ class McpContractTest {
                 ((ObjectNode) a.get("result")).put("protocolVersion", "2025-03-26");
                 x.getResponseHeaders().add("Mcp-Session-Id", "s-1");
             }
-            byte[] body = Json.write(MCP.requireFromServer(a, m.path("method").asText())).getBytes(StandardCharsets.UTF_8);
+            byte[] body = Json.write(MCP.requireFromServer(a, m.path("method").asText()))
+                    .getBytes(StandardCharsets.UTF_8);
             x.getResponseHeaders().add("Content-Type", "application/json");
             x.sendResponseHeaders(200, body.length);
             x.getResponseBody().write(body);
@@ -226,7 +253,10 @@ class McpContractTest {
         });
         http.start();
         try {
-            McpClient c = McpClient.http(HttpClients.create(), URI.create("http://127.0.0.1:" + http.getAddress().getPort() + "/mcp"), null);
+            McpClient c = McpClient.http(
+                    HttpClients.create(),
+                    URI.create("http://127.0.0.1:" + http.getAddress().getPort() + "/mcp"),
+                    null);
             assertEquals("2025-03-26", c.initialize(T).path("protocolVersion").asText());
             c.listTools(T);
             c.close();
@@ -250,15 +280,24 @@ class McpContractTest {
     /** The stdio server the agent tests and the soak test start (jharness-agent/src/test/resources/fake_mcp_server.py). */
     @Test
     void thePythonMcpServerFitsTheContract() throws Exception {
-        String script = Contracts.root().resolve("jharness-agent/src/test/resources/fake_mcp_server.py").toString();
+        String script = Contracts.root()
+                .resolve("jharness-agent/src/test/resources/fake_mcp_server.py")
+                .toString();
         Process p = new ProcessBuilder("python3", "-I", script).start();
-        try (var w = p.getOutputStream(); var r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+        try (var w = p.getOutputStream();
+                var r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             String[][] asks = {
-                {"initialize", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
-                        + "\"clientInfo\":{\"name\":\"jharness\",\"version\":\"0.1\"}}}"},
+                {
+                    "initialize",
+                    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+                            + "\"clientInfo\":{\"name\":\"jharness\",\"version\":\"0.1\"}}}"
+                },
                 {null, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"},
                 {"tools/list", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}"},
-                {"tools/call", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"add\",\"arguments\":{\"a\":2,\"b\":3}}}"},
+                {
+                    "tools/call",
+                    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"add\",\"arguments\":{\"a\":2,\"b\":3}}}"
+                },
                 {"resources/list", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/list\",\"params\":{}}"},
             };
             for (String[] a : asks) {

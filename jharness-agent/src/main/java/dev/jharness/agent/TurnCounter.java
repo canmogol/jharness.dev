@@ -1,9 +1,8 @@
 package dev.jharness.agent;
 
+import dev.jharness.events.Origin;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
-
-import dev.jharness.events.Origin;
 
 /** The current turn number for event envelopes; turn 0 is session setup. */
 public final class TurnCounter implements Supplier<Origin> {

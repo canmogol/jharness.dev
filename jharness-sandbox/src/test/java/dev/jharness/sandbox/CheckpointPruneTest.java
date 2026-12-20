@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -40,7 +39,8 @@ class CheckpointPruneTest {
         Path current = session(home, ws, "s-current", Duration.ofDays(90));
         // A session that was old but wrote one file yesterday is still in use.
         Path touched = session(home, ws, "s-touched", Duration.ofDays(60));
-        Files.setLastModifiedTime(touched.resolve("1/blobs/1"), FileTime.from(Instant.now().minus(Duration.ofDays(1))));
+        Files.setLastModifiedTime(
+                touched.resolve("1/blobs/1"), FileTime.from(Instant.now().minus(Duration.ofDays(1))));
         // Another project's old checkpoints are not this project's to remove.
         Path other = session(home, Files.createDirectories(tmp.resolve("other")), "s-other", Duration.ofDays(400));
         // A link in the project folder is never followed.
@@ -49,7 +49,10 @@ class CheckpointPruneTest {
         Files.setLastModifiedTime(outside, FileTime.from(Instant.now().minus(Duration.ofDays(100))));
         Files.createSymbolicLink(current.getParent().resolve("s-link"), outside);
 
-        assertEquals(new Checkpoints.Pruned(0, 0), Checkpoints.prune(home, ws, "s-current", 0, Instant.now()), "0 keeps them for ever");
+        assertEquals(
+                new Checkpoints.Pruned(0, 0),
+                Checkpoints.prune(home, ws, "s-current", 0, Instant.now()),
+                "0 keeps them for ever");
         assertTrue(Files.exists(old));
 
         Checkpoints.Pruned p = Checkpoints.prune(home, ws, "s-current", 30, Instant.now());
@@ -57,7 +60,9 @@ class CheckpointPruneTest {
         assertFalse(Files.exists(old));
         assertTrue(Files.exists(recent) && Files.exists(current) && Files.exists(touched) && Files.exists(other));
         assertTrue(Files.exists(outside.resolve("keep.txt")));
-        assertEquals(new Checkpoints.Pruned(0, 0), Checkpoints.prune(home, Files.createDirectories(tmp.resolve("fresh")), "s-x", 30, Instant.now()),
+        assertEquals(
+                new Checkpoints.Pruned(0, 0),
+                Checkpoints.prune(home, Files.createDirectories(tmp.resolve("fresh")), "s-x", 30, Instant.now()),
                 "no checkpoints yet");
     }
 }

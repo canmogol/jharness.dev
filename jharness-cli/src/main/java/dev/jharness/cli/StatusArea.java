@@ -2,7 +2,6 @@ package dev.jharness.cli;
 
 import java.util.ArrayList;
 import java.util.List;
-
 import org.jline.utils.AttributedString;
 import org.jline.utils.Status;
 
@@ -31,6 +30,7 @@ final class StatusArea {
     private final Status status;
     /** The rows of the last update, as {@code Status} keeps them. */
     private List<AttributedString> drawn = List.of();
+
     private boolean cleared;
 
     StatusArea(Status status) {

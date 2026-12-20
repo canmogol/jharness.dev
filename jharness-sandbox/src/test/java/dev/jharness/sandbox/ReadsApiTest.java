@@ -2,32 +2,30 @@ package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Base64;
-import java.util.List;
-import java.util.Map;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.process.Search;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.PermissionGate;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 061: readFile by lines or bytes, and readBytes for binary files and other charsets. */
 class ReadsApiTest {
 
     @TempDir
     Path tmp;
+
     Fixture fx;
     AgentIsolate iso;
     ApiServices api;
@@ -36,8 +34,13 @@ class ReadsApiTest {
     void setUp() throws Exception {
         fx = new Fixture(tmp);
         FilePolicy policy = new FilePolicy(fx.ws, List.of(), List.of());
-        api = new ApiServices(policy, PermissionGate.allowAll(), fx.bus, () -> Origin.main(1), Search.create(fx.ws, fx.runner, Timeouts.defaults(),
-                policy.denyList()), fx.git);
+        api = new ApiServices(
+                policy,
+                PermissionGate.allowAll(),
+                fx.bus,
+                () -> Origin.main(1),
+                Search.create(fx.ws, fx.runner, Timeouts.defaults(), policy.denyList()),
+                fx.git);
         iso = Fixture.isolate(Fixture.profile(Map.of()), fx.bus);
     }
 
@@ -70,10 +73,15 @@ class ReadsApiTest {
             b.append("line ").append(i).append(" ").append("x".repeat(60)).append('\n');
         }
         Files.writeString(fx.root.resolve("big.log"), b);
-        assertTrue(error("api.readFile('big.log')").contains("read it in parts with {fromLine, lines} or {offset, length}"));
-        assertEquals("line 3 " + "x".repeat(60) + "\nline 4 " + "x".repeat(60) + "\n", value("api.readFile('big.log', {fromLine: 3, lines: 2})"));
+        assertTrue(error("api.readFile('big.log')")
+                .contains("read it in parts with {fromLine, lines} or {offset, length}"));
+        assertEquals(
+                "line 3 " + "x".repeat(60) + "\nline 4 " + "x".repeat(60) + "\n",
+                value("api.readFile('big.log', {fromLine: 3, lines: 2})"));
         String first = value("api.readFile('big.log', {fromLine: 1})");
-        assertTrue(first.length() <= 1 << 20 && first.length() > (1 << 20) - 100 && first.endsWith("\n"), "whole lines up to 1 MB: " + first.length());
+        assertTrue(
+                first.length() <= 1 << 20 && first.length() > (1 << 20) - 100 && first.endsWith("\n"),
+                "whole lines up to 1 MB: " + first.length());
         assertEquals("", value("api.readFile('big.log', {fromLine: 100000000, lines: 5})"));
         Files.writeString(fx.root.resolve("one.txt"), "y".repeat((1 << 20) + 10));
         assertTrue(error("api.readFile('one.txt', {fromLine: 1})").contains("line 1 is longer than"));
@@ -85,7 +93,8 @@ class ReadsApiTest {
         Files.writeString(fx.root.resolve("u.txt"), "aé€😀b", StandardCharsets.UTF_8); // 1 + 2 + 3 + 4 + 1 bytes
         assertEquals("aé€😀b", value("api.readFile('u.txt', {offset: 0, length: 11})"));
         assertEquals("aé", value("api.readFile('u.txt', {offset: 0, length: 4})"), "the € cut at the end waits");
-        assertEquals("€😀b", value("api.readFile('u.txt', {offset: 2, length: 9})"), "the é cut at the front is skipped");
+        assertEquals(
+                "€😀b", value("api.readFile('u.txt', {offset: 2, length: 9})"), "the é cut at the front is skipped");
         Files.write(fx.root.resolve("bad.txt"), new byte[] {'o', 'k', (byte) 0xff, 'x'});
         assertTrue(error("api.readFile('bad.txt')").contains("not UTF-8 text; api.readBytes reads it"));
         assertTrue(error("api.readFile('bad.txt', {fromLine: 1})").contains("not UTF-8"));
@@ -123,7 +132,11 @@ class ReadsApiTest {
     @Test
     void charsets() throws Exception {
         Files.write(fx.root.resolve("latin1.txt"), new byte[] {'c', 'a', 'f', (byte) 0xe9});
-        assertEquals("café", Json.parse(value("api.readBytes('latin1.txt', {encoding: 'ISO-8859-1'})")).get("content").asText());
+        assertEquals(
+                "café",
+                Json.parse(value("api.readBytes('latin1.txt', {encoding: 'ISO-8859-1'})"))
+                        .get("content")
+                        .asText());
         Files.write(fx.root.resolve("cp.txt"), new byte[] {(byte) 0x80, '5'});
         JsonNode w = Json.parse(value("api.readBytes('cp.txt', {encoding: 'windows-1252'})"));
         assertEquals("€5", w.get("content").asText());
@@ -149,8 +162,10 @@ class ReadsApiTest {
         Files.writeString(fx.root.resolve("a.txt"), "a\n");
         assertTrue(error("api.readFile('a.txt', {fromLine: 1, offset: 0})").contains("not both"));
         assertTrue(error("api.readFile('a.txt', {encoding: 'hex'})").contains("doesn't take \"encoding\""));
-        assertTrue(error("api.readBytes('a.txt', {length: 2000000})").contains("\"length\" must be a whole number from 1 to 1048576"));
-        assertTrue(error("api.readFile('a.txt', {fromLine: 0})").contains("\"fromLine\" must be a whole number from 1"));
+        assertTrue(error("api.readBytes('a.txt', {length: 2000000})")
+                .contains("\"length\" must be a whole number from 1 to 1048576"));
+        assertTrue(
+                error("api.readFile('a.txt', {fromLine: 0})").contains("\"fromLine\" must be a whole number from 1"));
         assertTrue(error("api.readBytes('a.txt', {offset: -1})").contains("\"offset\""));
         assertEquals("a\n", value("api.readFile('a.txt')"), "the old call is unchanged");
     }

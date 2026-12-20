@@ -2,15 +2,6 @@ package dev.jharness.testkit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
@@ -22,6 +13,13 @@ import dev.jharness.llm.ModelProvider;
 import dev.jharness.llm.ModelProviders;
 import dev.jharness.llm.RetryWait;
 import dev.jharness.testkit.StubModelServer.Reply;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /** Spec 020: retries, rate limits and response timeouts for both providers, against the stub server. */
 class ModelRetryTest {
@@ -48,8 +46,10 @@ class ModelRetryTest {
     };
 
     private ModelProvider anthropic(String extra, RetryWait w) throws Exception {
-        Settings s = Settings.parse("{\"models\":{\"p\":{\"provider\":\"anthropic\",\"baseUrl\":\"" + stub.baseUrl()
-                + "\",\"model\":\"m-1\",\"apiKeyEnv\":\"K\"" + extra + "}}}", "test");
+        Settings s = Settings.parse(
+                "{\"models\":{\"p\":{\"provider\":\"anthropic\",\"baseUrl\":\"" + stub.baseUrl()
+                        + "\",\"model\":\"m-1\",\"apiKeyEnv\":\"K\"" + extra + "}}}",
+                "test");
         return ModelProviders.create(s.models().resolve("p"), bus, () -> Origin.main(1), k -> "key", w);
     }
 
@@ -58,8 +58,10 @@ class ModelRetryTest {
     }
 
     private ModelProvider openAi() throws Exception {
-        Settings s = Settings.parse("{\"models\":{\"p\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"" + stub.baseUrl()
-                + "/v1\",\"model\":\"m-1\"}}}", "test");
+        Settings s = Settings.parse(
+                "{\"models\":{\"p\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"" + stub.baseUrl()
+                        + "/v1\",\"model\":\"m-1\"}}}",
+                "test");
         return ModelProviders.create(s.models().resolve("p"), bus, () -> Origin.main(1), k -> null, record);
     }
 
@@ -73,7 +75,8 @@ class ModelRetryTest {
 
     @Test
     void rateLimitWaitsForRetryAfterThenSucceeds() throws Exception {
-        stub.enqueue(Reply.json(429, Streams.ANTHROPIC_RATE_LIMIT).with("retry-after", "7")).enqueue(Reply.sse(Streams.ANTHROPIC_OK));
+        stub.enqueue(Reply.json(429, Streams.ANTHROPIC_RATE_LIMIT).with("retry-after", "7"))
+                .enqueue(Reply.sse(Streams.ANTHROPIC_OK));
         assertFalse(anthropic().stream(req(), t -> {}).text().isEmpty());
         assertEquals(List.of(Duration.ofSeconds(7)), waited);
         assertEquals(2, stub.requests().size());
@@ -82,8 +85,14 @@ class ModelRetryTest {
         assertEquals(5, retry.body().get("attempts").asInt());
         assertEquals(7000, retry.body().get("waitMs").asLong());
         assertEquals("HTTP 429", retry.body().get("reason").asText());
-        assertTrue(retry.body().get("message").asText().contains("rate_limit_error"), retry.body().toString());
-        assertEquals(List.of(1, 2), of("model.request").stream().map(e -> e.body().get("attempt").asInt()).toList());
+        assertTrue(
+                retry.body().get("message").asText().contains("rate_limit_error"),
+                retry.body().toString());
+        assertEquals(
+                List.of(1, 2),
+                of("model.request").stream()
+                        .map(e -> e.body().get("attempt").asInt())
+                        .toList());
         assertTrue(of("model.error").isEmpty(), "a retry that succeeds is not an error");
     }
 
@@ -105,7 +114,8 @@ class ModelRetryTest {
         for (int code : List.of(400, 401, 403, 404, 413, 422)) {
             stub.enqueue(Reply.json(code, "{\"error\":{\"message\":\"no\"}}"));
             ModelException e = assertThrows(ModelException.class, () -> openAi().stream(req(), t -> {}));
-            assertTrue(e.getMessage().contains("HTTP " + code) && !e.getMessage().contains("gave up"), e.getMessage());
+            assertTrue(
+                    e.getMessage().contains("HTTP " + code) && !e.getMessage().contains("gave up"), e.getMessage());
         }
         assertTrue(waited.isEmpty());
         assertTrue(of("model.retry").isEmpty());
@@ -124,8 +134,11 @@ class ModelRetryTest {
     @Test
     void aRetryAfterLongerThanTheMaximumFailsAtOnce() throws Exception {
         stub.enqueue(Reply.json(429, Streams.ANTHROPIC_RATE_LIMIT).with("retry-after", "600"));
-        ModelException e = assertThrows(ModelException.class, () -> anthropic(",\"retryMaxWait\":\"30s\"", record).stream(req(), t -> {}));
-        assertTrue(e.getMessage().contains("asks to wait 600 s") && e.getMessage().contains("retryMaxWait (30 s)"), e.getMessage());
+        ModelException e = assertThrows(
+                ModelException.class, () -> anthropic(",\"retryMaxWait\":\"30s\"", record).stream(req(), t -> {}));
+        assertTrue(
+                e.getMessage().contains("asks to wait 600 s") && e.getMessage().contains("retryMaxWait (30 s)"),
+                e.getMessage());
         assertTrue(waited.isEmpty());
         assertEquals(1, of("model.error").size());
     }
@@ -135,14 +148,18 @@ class ModelRetryTest {
         for (int i = 0; i < 3; i++) {
             stub.enqueue(Reply.json(503, "{}"));
         }
-        ModelException e = assertThrows(ModelException.class, () -> anthropic(",\"retries\":2", record).stream(req(), t -> {}));
-        assertTrue(e.getMessage().contains("HTTP 503") && e.getMessage().contains("gave up after 3 attempts"), e.getMessage());
+        ModelException e =
+                assertThrows(ModelException.class, () -> anthropic(",\"retries\":2", record).stream(req(), t -> {}));
+        assertTrue(
+                e.getMessage().contains("HTTP 503") && e.getMessage().contains("gave up after 3 attempts"),
+                e.getMessage());
         assertEquals(3, stub.requests().size());
         assertEquals(2, of("model.retry").size());
         assertEquals(1, of("model.error").size(), "one error, at the end");
 
         stub.enqueue(Reply.json(503, "{}"));
-        ModelException once = assertThrows(ModelException.class, () -> anthropic(",\"retries\":0", record).stream(req(), t -> {}));
+        ModelException once =
+                assertThrows(ModelException.class, () -> anthropic(",\"retries\":0", record).stream(req(), t -> {}));
         assertFalse(once.getMessage().contains("gave up"), once.getMessage());
         assertEquals(4, stub.requests().size());
     }
@@ -150,7 +167,9 @@ class ModelRetryTest {
     @Test
     void nothingTheUserSawIsSentAgain() throws Exception {
         stub.enqueue(Reply.sse(Streams.ANTHROPIC_OVERLOADED_AFTER_TEXT));
-        assertTrue(assertThrows(ModelException.class, () -> anthropic().stream(req(), t -> {})).getMessage().contains("Overloaded"));
+        assertTrue(assertThrows(ModelException.class, () -> anthropic().stream(req(), t -> {}))
+                .getMessage()
+                .contains("Overloaded"));
         stub.enqueue(Reply.sse(Streams.ANTHROPIC_CUT));
         assertThrows(ModelException.class, () -> anthropic().stream(req(), t -> {}));
         stub.enqueue(Reply.sse(Streams.OPENAI_CUT));
@@ -179,8 +198,12 @@ class ModelRetryTest {
     /** Spec 021 AC-02: each response is logged with its status, request id and only the allow-listed headers. */
     @Test
     void eachResponseIsLoggedWithAllowListedHeaders() throws Exception {
-        stub.enqueue(Reply.json(429, Streams.ANTHROPIC_RATE_LIMIT).with("retry-after", "1").with("request-id", "req_1")
-                .with("anthropic-ratelimit-requests-remaining", "0").with("set-cookie", "s=secret").with("x-api-key-echo", "sk-x"))
+        stub.enqueue(Reply.json(429, Streams.ANTHROPIC_RATE_LIMIT)
+                        .with("retry-after", "1")
+                        .with("request-id", "req_1")
+                        .with("anthropic-ratelimit-requests-remaining", "0")
+                        .with("set-cookie", "s=secret")
+                        .with("x-api-key-echo", "sk-x"))
                 .enqueue(Reply.sse(Streams.ANTHROPIC_OK).with("x-request-id", "req_2"));
         anthropic().stream(req(), t -> {});
         List<Event> r = of("model.response");
@@ -191,7 +214,11 @@ class ModelRetryTest {
         assertEquals("req_1", first.get("requestId").asText());
         assertTrue(first.get("durationMs").asLong() >= 0);
         assertEquals("1", first.get("headers").get("retry-after").asText());
-        assertEquals("0", first.get("headers").get("anthropic-ratelimit-requests-remaining").asText());
+        assertEquals(
+                "0",
+                first.get("headers")
+                        .get("anthropic-ratelimit-requests-remaining")
+                        .asText());
         assertFalse(first.toString().contains("secret") || first.toString().contains("sk-x"), first.toString());
         assertEquals(200, r.get(1).body().get("status").asInt());
         assertEquals("req_2", r.get(1).body().get("requestId").asText());
@@ -201,10 +228,15 @@ class ModelRetryTest {
     /** Spec 171: the events name the profile and the server, and a failure that ran out of retries says why and how often. */
     @Test
     void theEventsNameTheServerAndTheLastFailure() throws Exception {
-        stub.enqueue(Reply.json(502, "{}")).enqueue(Reply.json(502, "{}").with("retry-after", "1")).enqueue(Reply.json(502, "{}"));
-        Settings s = Settings.parse("{\"models\":{\"local\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"" + stub.baseUrl()
-                + "/v1\",\"model\":\"m-1\",\"retries\":2}}}", "test");
-        ModelProvider p = ModelProviders.create(s.models().resolve("local"), bus, () -> Origin.main(1), k -> null, record);
+        stub.enqueue(Reply.json(502, "{}"))
+                .enqueue(Reply.json(502, "{}").with("retry-after", "1"))
+                .enqueue(Reply.json(502, "{}"));
+        Settings s = Settings.parse(
+                "{\"models\":{\"local\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"" + stub.baseUrl()
+                        + "/v1\",\"model\":\"m-1\",\"retries\":2}}}",
+                "test");
+        ModelProvider p =
+                ModelProviders.create(s.models().resolve("local"), bus, () -> Origin.main(1), k -> null, record);
         assertThrows(ModelException.class, () -> p.stream(req(), t -> {}));
         String server = stub.baseUrl().substring("http://".length());
         List<Event> retries = of("model.retry");

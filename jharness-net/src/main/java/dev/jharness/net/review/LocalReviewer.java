@@ -1,17 +1,15 @@
 package dev.jharness.net.review;
 
-import java.io.IOException;
-import java.time.Duration;
-import java.util.function.LongConsumer;
-import java.util.function.Supplier;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
 import dev.jharness.config.ReviewerSettings;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.security.Operation;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.function.LongConsumer;
+import java.util.function.Supplier;
 
 /**
  * The action reviewer on this machine (spec 075, D-108): Laya in {@code jharness-model-helper}, reached over its stdio
@@ -62,7 +60,8 @@ public final class LocalReviewer extends DecisionReviewer {
 
     private final Link link;
 
-    public LocalReviewer(ReviewerSettings settings, Link link, EventBus bus, Supplier<Origin> origin, String workspace) {
+    public LocalReviewer(
+            ReviewerSettings settings, Link link, EventBus bus, Supplier<Origin> origin, String workspace) {
         super(settings, bus, origin, workspace);
         this.link = link;
     }

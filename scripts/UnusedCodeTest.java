@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.stream.Stream;
-
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
@@ -185,14 +184,17 @@ public final class UnusedCodeTest {
             List<UnusedCode.Finding> found = UnusedCode.run(root);
             TreeSet<String> got = new TreeSet<>();
             found.forEach(f -> got.add(f.key() + " " + f.kind()));
-            check("findings", new TreeSet<>(List.of(
-                    "dev.jharness.fixture.Fields#counter UNUSED",
-                    "dev.jharness.fixture.ForTests#hook() TEST_ONLY",
-                    "dev.jharness.fixture.J#n() UNUSED",
-                    "dev.jharness.fixture.JImpl#n() UNUSED",
-                    "dev.jharness.fixture.Recursive#onlyItself(int) UNUSED",
-                    "dev.jharness.fixture.Unused UNUSED",
-                    "dev.jharness.fixture.Used#dead() UNUSED")), got);
+            check(
+                    "findings",
+                    new TreeSet<>(List.of(
+                            "dev.jharness.fixture.Fields#counter UNUSED",
+                            "dev.jharness.fixture.ForTests#hook() TEST_ONLY",
+                            "dev.jharness.fixture.J#n() UNUSED",
+                            "dev.jharness.fixture.JImpl#n() UNUSED",
+                            "dev.jharness.fixture.Recursive#onlyItself(int) UNUSED",
+                            "dev.jharness.fixture.Unused UNUSED",
+                            "dev.jharness.fixture.Used#dead() UNUSED")),
+                    got);
 
             Path allow = root.resolve("allow.txt");
             Files.writeString(allow, """
@@ -206,11 +208,20 @@ public final class UnusedCodeTest {
             List<String> out = UnusedCode.compare(found, list, problems);
             check("missing reason", true, out.stream().anyMatch(p -> p.contains("Used#dead() has no reason")));
             check("stale entry", true, out.stream().anyMatch(p -> p.startsWith("stale: dev.jharness.fixture.Gone ")));
-            check("new finding", true, out.stream().anyMatch(p -> p.startsWith("new: dev.jharness.fixture.Fields#counter ")));
-            check("listed finding", false, out.stream().anyMatch(p -> p.startsWith("new: dev.jharness.fixture.Unused ")));
+            check(
+                    "new finding",
+                    true,
+                    out.stream().anyMatch(p -> p.startsWith("new: dev.jharness.fixture.Fields#counter ")));
+            check(
+                    "listed finding",
+                    false,
+                    out.stream().anyMatch(p -> p.startsWith("new: dev.jharness.fixture.Unused ")));
             check("test-only is no gate", false, out.stream().anyMatch(p -> p.contains("ForTests#hook()")));
             check("problem count", 6, out.size()); // four new, one stale, one without a reason
-            check("params", "(String,int,long[],Entry[][])", UnusedCode.params("(Ljava/lang/String;I[J[[Ljava/util/Map$Entry;)V"));
+            check(
+                    "params",
+                    "(String,int,long[],Entry[][])",
+                    UnusedCode.params("(Ljava/lang/String;I[J[[Ljava/util/Map$Entry;)V"));
         } finally {
             try (Stream<Path> files = Files.walk(root)) {
                 for (Path p : files.sorted((a, b) -> b.compareTo(a)).toList()) {

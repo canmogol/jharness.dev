@@ -1,5 +1,14 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.config.SandboxSettings;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.sandbox.IsolateManager;
+import dev.jharness.sandbox.RunResult;
+import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,17 +20,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.config.SandboxSettings;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.sandbox.AgentIsolate;
-import dev.jharness.sandbox.IsolateManager;
-import dev.jharness.sandbox.RunResult;
-import dev.jharness.security.UserFiles;
 
 /**
  * {@code ~/.jharness/statusline.js} (spec 042, D-080): {@code status(snapshot)} returns the whole status line.
@@ -77,7 +75,8 @@ final class StatusScript implements AutoCloseable {
         if (Files.size(f) > MAX_FILE_BYTES) {
             throw new IOException("is larger than 64 KB");
         }
-        // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor ~/.jharness writable by others.
+        // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor ~/.jharness writable by
+        // others.
         UserFiles.check(f.getParent(), f);
         String text = Files.readString(f, StandardCharsets.UTF_8);
         EventBus quiet = new EventBus("statusline");
@@ -114,7 +113,8 @@ final class StatusScript implements AutoCloseable {
             off = true;
             isolate.cancel();
             f.cancel(true);
-            return new Outcome(null, "timeout", "took longer than " + limit + " ms; the default line is used for this session");
+            return new Outcome(
+                    null, "timeout", "took longer than " + limit + " ms; the default line is used for this session");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Outcome(null, "error", "interrupted");
@@ -132,7 +132,8 @@ final class StatusScript implements AutoCloseable {
             return new Outcome(null, "type", "status(s) gave something that isn't a string");
         }
         if (!v.has("line")) {
-            return new Outcome(null, "type", "status(s) returned " + v.path("type").asText("nothing") + ", not a string");
+            return new Outcome(
+                    null, "type", "status(s) returned " + v.path("type").asText("nothing") + ", not a string");
         }
         String line = v.get("line").asText();
         int nl = line.indexOf('\n');

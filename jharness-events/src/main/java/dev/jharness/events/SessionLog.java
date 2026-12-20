@@ -1,9 +1,10 @@
 package dev.jharness.events;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -18,8 +19,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Appends every event but the live stream chunks ({@link #LIVE_ONLY}, D-046) as one JSON line to
@@ -41,9 +40,11 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
     private long good;
     /** Events not written since the last failure began, or -1 while writes work. */
     private long failing = -1;
+
     private long lost;
     /** Set by {@link #close}: a later event writes nothing (spec 185). */
     private boolean closed;
+
     private Consumer<String> notices = n -> {};
 
     private SessionLog(Path path, FileOutputStream out, long good) {
@@ -60,7 +61,8 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
     /** Longest slug part of a project folder name. */
     static final int SLUG_CHARS = 80;
     /** A project folder name: a slug, '-', and 7 hex characters. */
-    public static final java.util.regex.Pattern FOLDER = java.util.regex.Pattern.compile("[a-z0-9.-]{1,80}-[0-9a-f]{7}");
+    public static final java.util.regex.Pattern FOLDER =
+            java.util.regex.Pattern.compile("[a-z0-9.-]{1,80}-[0-9a-f]{7}");
 
     /**
      * The folder for a workspace under {@code sessions/}, {@code projects/} and {@code checkpoints/} (D-070):
@@ -76,7 +78,9 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
     }
 
     static String folderFor(String real) {
-        String slug = real.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9.]+", "-").replaceAll("^[-.]+|[-.]+$", "");
+        String slug = real.toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9.]+", "-")
+                .replaceAll("^[-.]+|[-.]+$", "");
         if (slug.length() > SLUG_CHARS) {
             // The end of a path names the project, so a long slug keeps its last characters.
             slug = slug.substring(slug.length() - SLUG_CHARS).replaceAll("^[-.]+", "");
@@ -93,16 +97,18 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
     }
 
     public static Path pathFor(Path home, Path workspace, String session) {
-        return home.resolve(".jharness").resolve("sessions").resolve(projectFolder(workspace)).resolve(session + ".jsonl");
+        return home.resolve(".jharness")
+                .resolve("sessions")
+                .resolve(projectFolder(workspace))
+                .resolve(session + ".jsonl");
     }
 
     public static SessionLog open(Path home, Path workspace, String session) throws IOException {
         Path file = pathFor(home, workspace, session);
         createPrivateDirs(home, file.getParent());
         boolean posix = posix();
-        FileAttribute<?>[] attrs = posix
-                ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(FILE)}
-                : new FileAttribute<?>[0];
+        FileAttribute<?>[] attrs =
+                posix ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(FILE)} : new FileAttribute<?>[0];
         if (!Files.exists(file)) {
             Files.createFile(file, attrs);
         }
@@ -209,7 +215,8 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
         if (failing >= 0) {
             long n = failing;
             failing = -1;
-            notices.accept("the session log is written again; " + n + (n == 1 ? " event was" : " events were") + " lost");
+            notices.accept(
+                    "the session log is written again; " + n + (n == 1 ? " event was" : " events were") + " lost");
         }
     }
 
@@ -225,7 +232,8 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
         }
         if (failing < 0) {
             failing = 1;
-            notices.accept("cannot write the session log " + path + ": " + e.getMessage() + "; events are not being saved");
+            notices.accept(
+                    "cannot write the session log " + path + ": " + e.getMessage() + "; events are not being saved");
         } else {
             failing++;
         }

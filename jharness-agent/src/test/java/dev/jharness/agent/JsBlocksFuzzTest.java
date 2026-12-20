@@ -1,8 +1,7 @@
 package dev.jharness.agent;
 
-import java.nio.charset.StandardCharsets;
-
 import com.code_intelligence.jazzer.junit.FuzzTest;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Spec 103, AC-02: finding the code block in any model reply never throws, and the code it finds is part of the reply. In {@code mvn test} it replays the seeds in {@code JsBlocksFuzzTestInputs/}; the nightly

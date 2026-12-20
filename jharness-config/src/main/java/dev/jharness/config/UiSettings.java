@@ -1,10 +1,9 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The {@code ui} section: {@code events}, what the TUI shows of the event stream ({@code none}, {@code steps},
@@ -18,18 +17,41 @@ import com.fasterxml.jackson.databind.JsonNode;
  * dictation key (spec 147), such as {@code "Ctrl+G"}: any text here, since the TUI checks it against its key map and falls
  * back to Ctrl+G with a warning.
  */
-public record UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme, int pluginRows,
+public record UiSettings(
+        String events,
+        String thinking,
+        List<String> statusLine,
+        boolean waitingLine,
+        String theme,
+        int pluginRows,
         String dictationKey) {
 
     /** Spec 176: the host's levels, fewest events first ({@code none}, {@code steps}, {@code details}, {@code all}). */
     public static final List<String> EVENT_LEVELS = dev.jharness.events.EventLevel.LEVELS;
+
     public static final List<String> THINKING = List.of("hide", "show");
     /** The status line's built-in items, in their default order. */
-    public static final List<String> STATUS_ITEMS = List.of("model", "context", "agent", "mode", "agents", "cache", "cost", "turn", "workspace");
+    public static final List<String> STATUS_ITEMS =
+            List.of("model", "context", "agent", "mode", "agents", "cache", "cost", "turn", "workspace");
     /** Spec 121 and 198: the built-in themes, the default first, then the dark ones, then the light ones. */
-    public static final List<String> THEMES = List.of("default", "dracula", "night-owl", "catppuccin-mocha", "synthwave-84",
-            "vue-high-contrast", "slack-dark-mode", "solarized-dark", "darcula-darker", "poimandres", "catppuccin-latte", "ayu-light",
-            "solarized-light", "powershell-ise", "github-light", "gruvbox-material-light", "firefox-light");
+    public static final List<String> THEMES = List.of(
+            "default",
+            "dracula",
+            "night-owl",
+            "catppuccin-mocha",
+            "synthwave-84",
+            "vue-high-contrast",
+            "slack-dark-mode",
+            "solarized-dark",
+            "darcula-darker",
+            "poimandres",
+            "catppuccin-latte",
+            "ayu-light",
+            "solarized-light",
+            "powershell-ise",
+            "github-light",
+            "gruvbox-material-light",
+            "firefox-light");
 
     /** Spec 147: the default dictation key. */
     public static final String DICTATION_KEY = "Ctrl+G";
@@ -75,22 +97,24 @@ public record UiSettings(String events, String thinking, List<String> statusLine
             }
             if (e.getKey().equals("pluginRows")) {
                 if (!v.isIntegralNumber() || v.asLong() < 0 || v.asLong() > MAX_PLUGIN_ROWS) {
-                    throw new ConfigException(source + ": ui.pluginRows=" + v + ": expected a whole number from 0 to " + MAX_PLUGIN_ROWS);
+                    throw new ConfigException(
+                            source + ": ui.pluginRows=" + v + ": expected a whole number from 0 to " + MAX_PLUGIN_ROWS);
                 }
                 pluginRows = v.asInt();
                 continue;
             }
             if (e.getKey().equals("dictationKey")) {
                 if (!v.isTextual() || v.asText().length() > 64) {
-                    throw new ConfigException(source + ": ui.dictationKey=" + v + ": expected a key's name, such as \"Ctrl+G\"");
+                    throw new ConfigException(
+                            source + ": ui.dictationKey=" + v + ": expected a key's name, such as \"Ctrl+G\"");
                 }
                 dictationKey = v.asText();
                 continue;
             }
             if (e.getKey().equals("theme")) {
                 if (!v.isTextual() || !Theme.NAME.matcher(v.asText()).matches()) {
-                    throw new ConfigException(source + ": ui.theme=" + v + ": expected a theme's name (" + String.join(", ", THEMES)
-                            + ", or a file's in ~/.jharness/themes/)");
+                    throw new ConfigException(source + ": ui.theme=" + v + ": expected a theme's name ("
+                            + String.join(", ", THEMES) + ", or a file's in ~/.jharness/themes/)");
                 }
                 theme = v.asText();
                 continue;
@@ -98,11 +122,14 @@ public record UiSettings(String events, String thinking, List<String> statusLine
             List<String> allowed = switch (e.getKey()) {
                 case "events" -> EVENT_LEVELS;
                 case "thinking" -> THINKING;
-                default -> throw new ConfigException(source + ": ui." + e.getKey()
-                        + " is not a known setting (known: events, thinking, statusLine, waitingLine, theme, pluginRows, dictationKey)");
+                default ->
+                    throw new ConfigException(
+                            source + ": ui." + e.getKey()
+                                    + " is not a known setting (known: events, thinking, statusLine, waitingLine, theme, pluginRows, dictationKey)");
             };
             if (!v.isTextual() || !allowed.contains(v.asText())) {
-                throw new ConfigException(source + ": ui." + e.getKey() + "=" + v + ": expected one of " + String.join(", ", allowed));
+                throw new ConfigException(
+                        source + ": ui." + e.getKey() + "=" + v + ": expected one of " + String.join(", ", allowed));
             }
             if (e.getKey().equals("events")) {
                 events = v.asText();
@@ -117,7 +144,8 @@ public record UiSettings(String events, String thinking, List<String> statusLine
         if (v.isBoolean()) {
             return v.asBoolean() ? STATUS_ITEMS : List.of();
         }
-        String expected = source + ": ui.statusLine: expected true, false or a list of items (" + String.join(", ", STATUS_ITEMS) + ")";
+        String expected = source + ": ui.statusLine: expected true, false or a list of items ("
+                + String.join(", ", STATUS_ITEMS) + ")";
         if (!v.isArray()) {
             throw new ConfigException(expected);
         }

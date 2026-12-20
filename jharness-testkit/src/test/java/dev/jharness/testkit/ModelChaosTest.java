@@ -2,15 +2,6 @@ package dev.jharness.testkit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import dev.jharness.config.ModelProfile;
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
@@ -28,6 +19,13 @@ import dev.jharness.testing.ChaosServer.Garbage;
 import dev.jharness.testing.ChaosServer.Reset;
 import dev.jharness.testing.ChaosServer.Silent;
 import dev.jharness.testing.ChaosServer.StallAfter;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /**
  * Spec 163: the model providers against a server that fails at the socket: resets, stalls, garbage and floods. Each
@@ -61,8 +59,18 @@ class ModelChaosTest {
 
     private ModelProvider provider(String kind, String baseUrl, int retries, Duration timeout) {
         String url = kind.equals(ModelProfile.ANTHROPIC) ? baseUrl : baseUrl + "/v1";
-        ModelProfile p = new ModelProfile("p", kind, url, "m-1", kind.equals(ModelProfile.ANTHROPIC) ? "K" : null, 1024, null,
-                retries, Duration.ofSeconds(30), timeout, 32_768);
+        ModelProfile p = new ModelProfile(
+                "p",
+                kind,
+                url,
+                "m-1",
+                kind.equals(ModelProfile.ANTHROPIC) ? "K" : null,
+                1024,
+                null,
+                retries,
+                Duration.ofSeconds(30),
+                timeout,
+                32_768);
         return ModelProviders.create(p, bus, () -> Origin.main(1), k -> "key", record);
     }
 
@@ -88,7 +96,9 @@ class ModelChaosTest {
         ModelException e = assertThrows(ModelException.class, () -> p.stream(req(), t -> {}));
         assertTrue(System.nanoTime() - t0 < BOUND.toNanos(), "took longer than " + BOUND + ": " + e.getMessage());
         assertEquals(1, of("model.error").size(), "one model.error, at the end");
-        assertEquals(e.getMessage(), of("model.error").getFirst().body().get("message").asText());
+        assertEquals(
+                e.getMessage(),
+                of("model.error").getFirst().body().get("message").asText());
         return e;
     }
 
@@ -97,11 +107,15 @@ class ModelChaosTest {
         ModelProvider p = provider(ModelProfile.ANTHROPIC, ChaosServer.refusedUrl(), 2, Duration.ofSeconds(10));
         ModelException e = fails(p);
         assertTrue(e.getMessage().startsWith("cannot reach anthropic at http://127.0.0.1:"), e.getMessage());
-        assertTrue(e.getMessage().contains("ConnectException") && e.getMessage().contains("gave up after 3 attempts"), e.getMessage());
+        assertTrue(
+                e.getMessage().contains("ConnectException") && e.getMessage().contains("gave up after 3 attempts"),
+                e.getMessage());
         assertEquals(2, waited.size(), "backed off twice");
         assertTrue(waited.get(0).toMillis() >= 500 && waited.get(0).toMillis() <= 1000, waited.toString());
         assertTrue(waited.get(1).toMillis() >= 1000 && waited.get(1).toMillis() <= 2000, waited.toString());
-        assertEquals("connection: ConnectException", of("model.retry").getFirst().body().get("reason").asText());
+        assertEquals(
+                "connection: ConnectException",
+                of("model.retry").getFirst().body().get("reason").asText());
     }
 
     @Test
@@ -119,13 +133,14 @@ class ModelChaosTest {
                 .enqueue(ChaosServer.sse(Streams.ANTHROPIC_OK));
         assertEquals("Hello, world", anthropic(2).stream(req(), t -> {}).text());
         assertEquals(1, waited.size());
-        assertTrue(of("model.retry").getFirst().body().get("reason").asText().startsWith("stream: "), of("model.retry").toString());
+        assertTrue(
+                of("model.retry").getFirst().body().get("reason").asText().startsWith("stream: "),
+                of("model.retry").toString());
     }
 
     @Test
     void aStreamDroppedMidReplyIsNotSentAgain() {
-        server.enqueue(new DropAfter("text/event-stream",
-                Streams.chunk("half a rep", null)));
+        server.enqueue(new DropAfter("text/event-stream", Streams.chunk("half a rep", null)));
         List<String> seen = new ArrayList<>();
         ModelProvider p = openAi(3);
         ModelException e = assertThrows(ModelException.class, () -> p.stream(req(), seen::add));
@@ -145,7 +160,8 @@ class ModelChaosTest {
 
     @Test
     void aMalformedEventEndsTheCallWithoutARetry() {
-        server.enqueue(ChaosServer.sse("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delt\n\n"));
+        server.enqueue(ChaosServer.sse(
+                "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delt\n\n"));
         ModelException e = fails(anthropic(3));
         assertTrue(e.getMessage().startsWith("bad stream event from Anthropic"), e.getMessage());
         assertTrue(waited.isEmpty());
@@ -176,8 +192,7 @@ class ModelChaosTest {
 
     @Test
     void aStreamThatStallsMidReplyTimesOut() {
-        server.enqueue(new StallAfter("text/event-stream",
-                Streams.chunk("thinking", null), 60_000));
+        server.enqueue(new StallAfter("text/event-stream", Streams.chunk("thinking", null), 60_000));
         ModelProvider p = provider(ModelProfile.OPENAI_COMPATIBLE, server.baseUrl(), 3, Duration.ofSeconds(1));
         ModelException e = fails(p);
         assertTrue(e.getMessage().contains("no data") && e.getMessage().contains("1 s"), e.getMessage());

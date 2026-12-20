@@ -10,7 +10,9 @@ class SystemPromptTest {
     void containsApiExamplesRulesAndContext() {
         String p = SystemPrompt.build("{\"workspace\":\"/w\",\"git\":{\"branch\":\"main\"}}");
         assertTrue(p.contains("declare const api"), "api.d.ts");
-        assertTrue(p.contains("editFile(path: string | { path: string; oldText: string; newText: string }, oldText?: string, newText?: string)"));
+        assertTrue(
+                p.contains(
+                        "editFile(path: string | { path: string; oldText: string; newText: string }, oldText?: string, newText?: string)"));
         assertTrue(p.contains("api.git({op: \"commit\""), "examples");
         assertTrue(p.contains("One `js` block per reply"), "rules");
         assertTrue(p.contains("reply without any code block"), "rules");
@@ -41,21 +43,31 @@ class SystemPromptTest {
         var none = dev.jharness.events.Json.array();
         var all = dev.jharness.events.Json.array();
         for (var d : defaults) {
-            none.add(d.describe().put("available", false).put("reason", d.executable() + " was not found on PATH outside the workspace"));
+            none.add(d.describe()
+                    .put("available", false)
+                    .put("reason", d.executable() + " was not found on PATH outside the workspace"));
             all.add(d.describe().put("available", true));
         }
         String missing = SystemPrompt.tools(dev.jharness.events.Json.write(none));
-        assertTrue(missing.contains("- cargo (not available: cargo was not found on PATH outside the workspace)\n\n- go ("), missing);
+        assertTrue(
+                missing.contains(
+                        "- cargo (not available: cargo was not found on PATH outside the workspace)\n\n- go ("),
+                missing);
         assertFalse(missing.contains("operations:"), missing);
         String installed = SystemPrompt.tools(dev.jharness.events.Json.write(all));
-        assertTrue(installed.contains("- cargo: Cargo for Rust.") && installed.contains("test (package, release, locked, filter)"), installed);
+        assertTrue(
+                installed.contains("- cargo: Cargo for Rust.")
+                        && installed.contains("test (package, release, locked, filter)"),
+                installed);
         assertTrue(installed.length() < 9_000, "every shipped tool installed: " + installed.length());
         // Spec 149 AC-09: one line points at add and remove, only when a tool that has them can run.
-        assertTrue(installed.contains("Add or remove a dependency with the tool's add and remove operations"), installed);
+        assertTrue(
+                installed.contains("Add or remove a dependency with the tool's add and remove operations"), installed);
         assertTrue(installed.contains("add (dev, package, version)"), installed);
         assertFalse(missing.contains("Add or remove a dependency"), missing);
-        String untrusted = SystemPrompt.tools("[{\"name\":\"uv\",\"available\":false,\"reason\":\"this project isn't trusted\","
-                + "\"operations\":{\"sync\":[]}}]");
+        String untrusted =
+                SystemPrompt.tools("[{\"name\":\"uv\",\"available\":false,\"reason\":\"this project isn't trusted\","
+                        + "\"operations\":{\"sync\":[]}}]");
         assertTrue(untrusted.contains("operations: sync"), "only a missing program shortens the entry: " + untrusted);
     }
 }

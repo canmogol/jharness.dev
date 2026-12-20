@@ -29,6 +29,7 @@ public final class JsBlocks {
      */
     private static final Pattern CODE_LINE = Pattern.compile(
             "^[ \\t]*+(?:(?:const|let|var)[ \\t]++[\\w$\\[\\]{}, ]+=.*\\bapi\\.\\w+\\(|(?:await[ \\t]++)?api\\.\\w+\\(|JSON\\.parse\\([ \\t]*+api\\.\\w+\\()");
+
     private static final Pattern API_CALL = Pattern.compile("\\bapi\\.\\w+\\(");
 
     /**
@@ -48,7 +49,8 @@ public final class JsBlocks {
             String fence = m.group(1);
             String info = m.group(2);
             int bodyStart = Math.min(reply.length(), m.end() + 1);
-            Pattern close = Pattern.compile("(?m)^[ \\t]{0,3}" + Pattern.quote(String.valueOf(fence.charAt(0))) + "{" + fence.length() + ",}[ \\t]*$");
+            Pattern close = Pattern.compile("(?m)^[ \\t]{0,3}" + Pattern.quote(String.valueOf(fence.charAt(0))) + "{"
+                    + fence.length() + ",}[ \\t]*$");
             Matcher c = close.matcher(reply);
             int bodyEnd = c.find(bodyStart) ? c.start() : reply.length();
             int next = bodyEnd == reply.length() ? reply.length() : c.end();
@@ -84,7 +86,8 @@ public final class JsBlocks {
             if (bodyStart > reply.length()) {
                 break;
             }
-            Pattern close = Pattern.compile("(?m)^[ \\t]{0,3}" + Pattern.quote(String.valueOf(fence.charAt(0))) + "{" + fence.length() + ",}[ \\t]*$");
+            Pattern close = Pattern.compile("(?m)^[ \\t]{0,3}" + Pattern.quote(String.valueOf(fence.charAt(0))) + "{"
+                    + fence.length() + ",}[ \\t]*$");
             Matcher c = close.matcher(reply);
             int bodyEnd;
             int next;

@@ -20,6 +20,7 @@ public final class Themes {
 
     /** At most this many user theme files are read, each at most this many bytes. */
     public static final int MAX_FILES = 100;
+
     public static final int MAX_BYTES = 64 * 1024;
 
     private static final Map<String, Theme> BUILT_IN = loadBuiltIn();
@@ -64,7 +65,9 @@ public final class Themes {
         Path d = dir(home);
         List<Path> files;
         try (Stream<Path> s = Files.list(d)) {
-            files = s.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().toList();
+            files = s.filter(p -> p.getFileName().toString().endsWith(".json"))
+                    .sorted()
+                    .toList();
         } catch (NoSuchFileException e) {
             return new Listing(List.copyOf(themes), Map.of());
         } catch (IOException e) {
@@ -115,7 +118,8 @@ public final class Themes {
             }
             text = Files.readString(f, StandardCharsets.UTF_8);
         } catch (NoSuchFileException e) {
-            throw new ConfigException("no theme " + stem + " (built in: " + String.join(", ", BUILT_IN.keySet()) + "; yours go in " + f.getParent() + ")");
+            throw new ConfigException("no theme " + stem + " (built in: " + String.join(", ", BUILT_IN.keySet())
+                    + "; yours go in " + f.getParent() + ")");
         } catch (IOException e) {
             throw new ConfigException("cannot read " + f + ": " + e.getMessage());
         }

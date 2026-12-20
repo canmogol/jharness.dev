@@ -8,7 +8,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -32,10 +31,14 @@ class ViewerTodoListTest {
     static void load() throws IOException {
         app = resource("app.js");
         css = resource("app.css");
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
         js = Context.newBuilder("js").engine(engine).build();
-        Matcher m = Pattern.compile("(?s)\nfunction jharnessTodoRows\\(.*?\n}\n").matcher(app);
+        Matcher m =
+                Pattern.compile("(?s)\nfunction jharnessTodoRows\\(.*?\n}\n").matcher(app);
         assertTrue(m.find(), "app.js defines jharnessTodoRows at the top level");
         js.eval(Source.create("js", m.group()));
     }
@@ -63,15 +66,21 @@ class ViewerTodoListTest {
         String items = "[{text:'Read context',status:'done'},{text:'Create branch',status:'in_progress'},"
                 + "{text:'Write spec.md',status:'pending'},{text:'Review',status:'odd'}]";
         assertEquals("todos (1/4 done)", eval("jharnessTodoRows(" + items + ").header"));
-        assertEquals("✓ done Read context|▸ doing Create branch|☐ pending Write spec.md|☐ pending Review",
-                eval("jharnessTodoRows(" + items + ").rows.map(r => r.mark + ' ' + r.cls + ' ' + r.text).join('|')"));    }
+        assertEquals(
+                "✓ done Read context|▸ doing Create branch|☐ pending Write spec.md|☐ pending Review",
+                eval("jharnessTodoRows(" + items + ").rows.map(r => r.mark + ' ' + r.cls + ' ' + r.text).join('|')"));
+    }
 
     /** AC-02: nothing or odd input gives an empty list, never an error; text stays text. */
     @Test
     void oddInputIsSafe() {
-        assertEquals("todos (0/0 done)|0", eval("const t = jharnessTodoRows(undefined); t.header + '|' + t.rows.length"));
+        assertEquals(
+                "todos (0/0 done)|0", eval("const t = jharnessTodoRows(undefined); t.header + '|' + t.rows.length"));
         assertEquals("todos (0/0 done)", eval("jharnessTodoRows('x').header"));
-        assertEquals("<b>x</b>|", eval("jharnessTodoRows([{text:'<b>x</b>',status:'pending'},{status:'done'}]).rows.map(r => r.text).join('|')"));
+        assertEquals(
+                "<b>x</b>|",
+                eval(
+                        "jharnessTodoRows([{text:'<b>x</b>',status:'pending'},{status:'done'}]).rows.map(r => r.text).join('|')"));
         assertEquals("todos (1/2 done)", eval("jharnessTodoRows([null,{status:'done'}]).header"));
     }
 
@@ -80,18 +89,26 @@ class ViewerTodoListTest {
     void streamAndPanelShareTheRows() {
         assertFalse(app.contains("innerHTML"), "no markup from text");
         assertFalse(app.contains("setAttribute"), "no attribute set by name");
-        assertTrue(app.contains("case \"todo.updated\":\n        todoList(ev);"), "the stream renders todo.updated as a list");
+        assertTrue(
+                app.contains("case \"todo.updated\":\n        todoList(ev);"),
+                "the stream renders todo.updated as a list");
         assertFalse(app.contains("\"todos: \""), "no one-line todo step");
-        assertTrue(app.contains("const t = jharnessTodoRows(items(w.name));"), "the panel uses the same rows (spec 174: through jharnessTodoGroups)");
-        assertTrue(app.contains("who(ev, el(\"div\", \"todo-head\", \"▸ \" + t.header))"), "the header names a subagent as steps do");
-        assertTrue(app.contains("const node = el(\"div\", \"step todos\");"), "shown by its level like step() (spec 176)");
+        assertTrue(
+                app.contains("const t = jharnessTodoRows(items(w.name));"),
+                "the panel uses the same rows (spec 174: through jharnessTodoGroups)");
+        assertTrue(
+                app.contains("who(ev, el(\"div\", \"todo-head\", \"▸ \" + t.header))"),
+                "the header names a subagent as steps do");
+        assertTrue(
+                app.contains("const node = el(\"div\", \"step todos\");"), "shown by its level like step() (spec 176)");
     }
 
     /** AC-04: a hanging indent under the text, and colors from the theme's roles. */
     @Test
     void rowsAreIndentedAndThemed() {
         String todo = css.substring(css.indexOf("/* Spec 139"));
-        assertTrue(todo.contains(".todo-rows .todo { display: grid; grid-template-columns: 1.3em minmax(0, 1fr);"), todo);
+        assertTrue(
+                todo.contains(".todo-rows .todo { display: grid; grid-template-columns: 1.3em minmax(0, 1fr);"), todo);
         assertTrue(todo.contains(".todo.done { color: var(--dim); }"), todo);
         assertTrue(todo.contains(".todo.doing { color: var(--accent); }"), todo);
         assertTrue(todo.contains(".todo.pending { color: var(--fg); }"), todo);

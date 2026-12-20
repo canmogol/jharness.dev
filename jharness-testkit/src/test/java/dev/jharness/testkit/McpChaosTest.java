@@ -2,6 +2,16 @@ package dev.jharness.testkit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Json;
+import dev.jharness.mcp.McpClient;
+import dev.jharness.mcp.McpClient.McpException;
+import dev.jharness.net.http.HttpClients;
+import dev.jharness.testing.ChaosServer;
+import dev.jharness.testing.ChaosServer.DropAfter;
+import dev.jharness.testing.ChaosServer.Flood;
+import dev.jharness.testing.ChaosServer.Silent;
+import dev.jharness.testing.ChaosServer.StallAfter;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -12,20 +22,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.function.BiConsumer;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.events.Json;
-import dev.jharness.mcp.McpClient;
-import dev.jharness.mcp.McpClient.McpException;
-import dev.jharness.net.http.HttpClients;
-import dev.jharness.testing.ChaosServer;
-import dev.jharness.testing.ChaosServer.DropAfter;
-import dev.jharness.testing.ChaosServer.Flood;
-import dev.jharness.testing.ChaosServer.Silent;
-import dev.jharness.testing.ChaosServer.StallAfter;
 
 /**
  * Spec 163: the MCP client when its server crashes mid-call, hangs, or sends garbage, over stdio pipes and streamable
@@ -42,7 +39,8 @@ class McpChaosTest {
         PipedInputStream serverIn = new PipedInputStream(1 << 16);
         PipedOutputStream clientOut = new PipedOutputStream(serverIn);
         Thread.ofPlatform().daemon().name("fake-mcp").start(() -> {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8));
+                    OutputStream w = toClient) {
                 String line;
                 while ((line = r.readLine()) != null) {
                     JsonNode m = Json.parse(line);
@@ -60,11 +58,13 @@ class McpChaosTest {
     private static void answer(JsonNode m, OutputStream w, String extraLines) {
         try {
             String result = m.path("method").asText().equals("initialize")
-                    ? "{\"protocolVersion\":\"" + McpClient.PROTOCOL + "\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"fake\",\"version\":\"1\"}}"
+                    ? "{\"protocolVersion\":\"" + McpClient.PROTOCOL
+                            + "\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"fake\",\"version\":\"1\"}}"
                     : "{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}";
             String reply = "{\"jsonrpc\":\"2.0\",\"id\":" + m.get("id") + ",\"result\":" + result + "}";
             // Spec 168: the fake's answer fits the MCP schema.
-            dev.jharness.testing.McpContract.get().requireFromServer(Json.parse(reply), m.path("method").asText());
+            dev.jharness.testing.McpContract.get()
+                    .requireFromServer(Json.parse(reply), m.path("method").asText());
             w.write((extraLines + reply + "\n").getBytes(StandardCharsets.UTF_8));
             w.flush();
         } catch (IOException e) {
@@ -93,7 +93,8 @@ class McpChaosTest {
         });
         c.initialize(T);
         McpException[] e = new McpException[1];
-        long ms = timed(() -> e[0] = assertThrows(McpException.class, () -> c.callTool("t", null, Duration.ofSeconds(30))));
+        long ms = timed(() ->
+                e[0] = assertThrows(McpException.class, () -> c.callTool("t", null, Duration.ofSeconds(30))));
         assertTrue(e[0].getMessage().contains("closed the connection"), e[0].getMessage());
         assertTrue(ms < 5000, "waited " + ms + " ms for a server that was gone");
         McpException again = assertThrows(McpException.class, () -> c.callTool("t", null, Duration.ofSeconds(30)));
@@ -120,7 +121,13 @@ class McpChaosTest {
                 + "{\"truncated\": \n" + "y".repeat(9 << 20) + "\n";
         McpClient c = stdio((m, w) -> answer(m, w, junk));
         c.initialize(T);
-        assertEquals("ok", c.callTool("t", null, Duration.ofSeconds(10)).path("content").path(0).path("text").asText());
+        assertEquals(
+                "ok",
+                c.callTool("t", null, Duration.ofSeconds(10))
+                        .path("content")
+                        .path(0)
+                        .path("text")
+                        .asText());
         c.close();
     }
 
@@ -141,7 +148,12 @@ class McpChaosTest {
             answer(m, w, "");
         });
         long before = rt.totalMemory() - rt.freeMemory();
-        assertEquals("fake", c.initialize(Duration.ofSeconds(30)).path("serverInfo").path("name").asText());
+        assertEquals(
+                "fake",
+                c.initialize(Duration.ofSeconds(30))
+                        .path("serverInfo")
+                        .path("name")
+                        .asText());
         long grew = rt.totalMemory() - rt.freeMemory() - before;
         assertTrue(grew < 256L << 20, "the long line grew the heap by " + (grew >> 20) + " MiB");
         c.close();
@@ -175,7 +187,10 @@ class McpChaosTest {
     @Test
     void anHttpServerThatResetsMidAnswerFails() throws Exception {
         try (ChaosServer s = new ChaosServer()) {
-            s.enqueue(new DropAfter("text/event-stream", "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":1,\"progress\":0.5}}\n\n"));
+            s.enqueue(
+                    new DropAfter(
+                            "text/event-stream",
+                            "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":1,\"progress\":0.5}}\n\n"));
             McpException e = assertThrows(McpException.class, () -> http(s).initialize(T));
             assertTrue(e.getMessage().contains("closed the connection"), e.getMessage());
         }
@@ -185,16 +200,22 @@ class McpChaosTest {
     void anHttpServerThatHangsBeforeOrInsideItsAnswerTimesOut() throws Exception {
         try (ChaosServer s = new ChaosServer()) {
             s.enqueue(new Silent(60_000));
-            long ms = timed(() -> assertEquals("initialize took longer than 2 s",
-                    assertThrows(McpException.class, () -> http(s).initialize(T)).getMessage()));
+            long ms = timed(() -> assertEquals(
+                    "initialize took longer than 2 s",
+                    assertThrows(McpException.class, () -> http(s).initialize(T))
+                            .getMessage()));
             assertTrue(ms < 10_000, ms + " ms");
             s.enqueue(new StallAfter("text/event-stream", ": hold on\n\n", 60_000));
-            ms = timed(() -> assertEquals("initialize took longer than 2 s",
-                    assertThrows(McpException.class, () -> http(s).initialize(T)).getMessage()));
+            ms = timed(() -> assertEquals(
+                    "initialize took longer than 2 s",
+                    assertThrows(McpException.class, () -> http(s).initialize(T))
+                            .getMessage()));
             assertTrue(ms < 10_000, "a stalled answer held the call for " + ms + " ms");
             s.enqueue(new StallAfter("application/json", "{\"jsonrpc\":", 60_000));
-            ms = timed(() -> assertEquals("initialize took longer than 2 s",
-                    assertThrows(McpException.class, () -> http(s).initialize(T)).getMessage()));
+            ms = timed(() -> assertEquals(
+                    "initialize took longer than 2 s",
+                    assertThrows(McpException.class, () -> http(s).initialize(T))
+                            .getMessage()));
             assertTrue(ms < 10_000, "a stalled answer held the call for " + ms + " ms");
         }
     }

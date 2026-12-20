@@ -1,14 +1,12 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
 
 /**
  * The status line's values (spec 042, D-080), kept on the host from events so a refresh reads only these
@@ -25,29 +23,35 @@ final class StatusState {
     int compactAt;
     /** Spec 204: the first price tier's {@code above}, or 0 when the profile's price has no tiers. */
     long priceTier;
+
     String mode = "ask";
     /** The agent the prompt talks to (spec 067): main, or a subagent after /switch. */
     volatile String agent = "main";
     /** Spec 152: the name {@link #agent} goes by in the line (a named subagent's), or null to show {@link #agent}. */
     volatile String agentLabel;
+
     boolean plan;
     volatile int turn;
     boolean busy;
     /** Spec 078: when the main turn started, and when its model request went out with no reply yet (0: none waits). */
     long busySince;
+
     long waitingSince;
     /** The clock for the seconds shown; tests set it. */
     java.util.function.LongSupplier clock = System::currentTimeMillis;
+
     int cacheRead;
     int cacheWrite;
     int inputTokens;
     long cacheReadTotal;
     /** Every agent's cost so far (spec 049), and whether any request had a price. */
     double cost;
+
     boolean priced;
     String workspace = "";
     /** Spec 137: the workspace's branch, or the short commit id of a detached HEAD; null outside git. */
     String branch;
+
     boolean detached;
     /** Spec 137: the most of a branch name the line shows; a longer one ends in "…". */
     static final int BRANCH_MAX = 32;
@@ -212,8 +216,12 @@ final class StatusState {
         ObjectNode o = Json.object();
         o.put("profile", profile).put("provider", provider).put("model", model);
         int percent = contextWindow > 0 ? (int) Math.round(100.0 * contextTokens / contextWindow) : 0;
-        o.putObject("context").put("tokens", contextTokens).put("window", contextWindow).put("percent", percent)
-                .put("estimated", contextEstimated).put("compactAt", compactAt);
+        o.putObject("context")
+                .put("tokens", contextTokens)
+                .put("window", contextWindow)
+                .put("percent", percent)
+                .put("estimated", contextEstimated)
+                .put("compactAt", compactAt);
         if (priceTier > 0) {
             ((ObjectNode) o.get("context")).put("priceTier", priceTier);
         } else {
@@ -224,15 +232,21 @@ final class StatusState {
         var a = o.putObject("agents").put("running", agents.size() - held).put("held", held + mainHeld);
         var names = a.putArray("names");
         agents.keySet().forEach(names::add);
-        o.putObject("cache").put("readTokens", cacheRead).put("writeTokens", cacheWrite).put("inputTokens", inputTokens)
+        o.putObject("cache")
+                .put("readTokens", cacheRead)
+                .put("writeTokens", cacheWrite)
+                .put("inputTokens", inputTokens)
                 .put("readTotal", cacheReadTotal);
         if (priced) {
             o.put("costUsd", Math.round(cost * 1e6) / 1e6);
         } else {
             o.putNull("costUsd");
         }
-        o.put("turn", turn).put("busy", busy).put("waiting", busy && waitingSince != 0)
-                .put("busySeconds", busy ? seconds(busySince) : 0).put("workspace", workspace);
+        o.put("turn", turn)
+                .put("busy", busy)
+                .put("waiting", busy && waitingSince != 0)
+                .put("busySeconds", busy ? seconds(busySince) : 0)
+                .put("workspace", workspace);
         o.put("branch", branch).put("detached", branch != null && detached);
         o.put("line", line(items));
         return o;
@@ -277,8 +291,11 @@ final class StatusState {
         for (String i : items) {
             String p = switch (i) {
                 case "model" -> profile == null || profile.equals(model) ? model : profile + " (" + model + ")";
-                case "context" -> contextWindow <= 0 ? null
-                        : (contextEstimated ? "~" : "") + Math.round(100.0 * contextTokens / contextWindow) + "% of " + kilo(contextWindow);
+                case "context" ->
+                    contextWindow <= 0
+                            ? null
+                            : (contextEstimated ? "~" : "") + Math.round(100.0 * contextTokens / contextWindow)
+                                    + "% of " + kilo(contextWindow);
                 case "agent" -> agentLabel != null && !agent.equals("main") ? agentLabel : agent;
                 case "mode" -> plan ? "plan" : mode;
                 case "agents" -> {
@@ -288,12 +305,17 @@ final class StatusState {
                     if (running == 0 && held == 0) {
                         yield null;
                     }
-                    yield (running > 0 ? running + " running" : "") + (running > 0 && held > 0 ? ", " : "") + (held > 0 ? held + " held" : "");
+                    yield (running > 0 ? running + " running" : "")
+                            + (running > 0 && held > 0 ? ", " : "")
+                            + (held > 0 ? held + " held" : "");
                 }
                 case "cache" -> cacheRead > 0 ? "cache " + kilo(cacheRead) + " read" : null;
                 case "cost" -> priced ? Usage.dollars(cost) : null;
                 case "turn" -> turn > 0 ? "turn " + turn + (busy ? " · " + busyText() : "") : busy ? busyText() : null;
-                case "workspace" -> workspace.isEmpty() ? null : branch == null || branch.isEmpty() ? workspace : workspace + " (" + cut(branch) + ")";
+                case "workspace" ->
+                    workspace.isEmpty()
+                            ? null
+                            : branch == null || branch.isEmpty() ? workspace : workspace + " (" + cut(branch) + ")";
                 default -> null;
             };
             if (p != null && !p.isEmpty()) {
@@ -315,7 +337,9 @@ final class StatusState {
 
     /** Spec 078: "waiting for the model 4s" from a request to its first chunk, else "working 12s" since the turn began. */
     private String busyText() {
-        return waitingSince != 0 ? "waiting for the model " + elapsed(seconds(waitingSince)) : "working " + elapsed(seconds(busySince));
+        return waitingSince != 0
+                ? "waiting for the model " + elapsed(seconds(waitingSince))
+                : "working " + elapsed(seconds(busySince));
     }
 
     /** Whether a main turn runs, so the line's seconds need a redraw each second. */
@@ -350,6 +374,8 @@ final class StatusState {
     }
 
     private static String trim(double v) {
-        return v >= 10 || Math.abs(v - Math.round(v)) < 0.05 ? Long.toString(Math.round(v)) : String.format(java.util.Locale.ROOT, "%.1f", v);
+        return v >= 10 || Math.abs(v - Math.round(v)) < 0.05
+                ? Long.toString(Math.round(v))
+                : String.format(java.util.Locale.ROOT, "%.1f", v);
     }
 }

@@ -2,6 +2,10 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Json;
+import dev.jharness.events.SessionLog;
+import dev.jharness.process.ToolDefinitions;
+import dev.jharness.security.TrustStore;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -9,30 +13,26 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import dev.jharness.events.Json;
-import dev.jharness.events.SessionLog;
-import dev.jharness.process.ToolDefinitions;
-import dev.jharness.security.TrustStore;
-
 /** Spec 028: project tools in the trust question, confirming changed ones, headless runs and {@code jharness tools}. */
 class ToolsFlowTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     ByteArrayOutputStream err = new ByteArrayOutputStream();
     final ByteArrayOutputStream screen = new ByteArrayOutputStream();
 
-    static final String GO = "{\"executable\":\"go\",\"proxy\":\"env\",\"operations\":{\"build\":{\"args\":[\"build\",\"./...\"]},\"vet\":{\"args\":[\"vet\"]}}}";
+    static final String GO =
+            "{\"executable\":\"go\",\"proxy\":\"env\",\"operations\":{\"build\":{\"args\":[\"build\",\"./...\"]},\"vet\":{\"args\":[\"vet\"]}}}";
 
     @BeforeEach
     void setUp() throws Exception {
@@ -54,7 +54,12 @@ class ToolsFlowTest {
 
     private Terminal terminal(String input) throws Exception {
         screen.reset();
-        Terminal t = new DumbTerminal("test", "dumb", new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)), screen, StandardCharsets.UTF_8);
+        Terminal t = new DumbTerminal(
+                "test",
+                "dumb",
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                screen,
+                StandardCharsets.UTF_8);
         t.setSize(org.jline.terminal.Size.of(200, 50));
         return t;
     }
@@ -76,9 +81,14 @@ class ToolsFlowTest {
     private List<String> toolsInLastSession() throws Exception {
         var logs = dev.jharness.events.SessionLogs.project(home, ws);
         var events = SessionLog.read(logs.getFirst().file());
-        var loaded = events.stream().filter(e -> e.get("type").asText().equals("tools.loaded")).findFirst().orElseThrow();
+        var loaded = events.stream()
+                .filter(e -> e.get("type").asText().equals("tools.loaded"))
+                .findFirst()
+                .orElseThrow();
         List<String> names = new java.util.ArrayList<>();
-        loaded.get("tools").forEach(x -> names.add(x.get("name").asText() + ":" + x.get("source").asText()));
+        loaded.get("tools")
+                .forEach(x ->
+                        names.add(x.get("name").asText() + ":" + x.get("source").asText()));
         return names;
     }
 
@@ -88,27 +98,46 @@ class ToolsFlowTest {
      */
     @Test
     void checkRefusesAReadsEntryInAServersWritableFolder() throws Exception {
-        assertEquals(0, run(null, "tools", "list", "--home", home.toString(), "--cwd", ws.toString()), "seeds the folder");
+        assertEquals(
+                0, run(null, "tools", "list", "--home", home.toString(), "--cwd", ws.toString()), "seeds the folder");
         Path settings = home.resolve(".jharness/settings.json");
-        Files.writeString(settings, "{\"mcp\": {\"servers\": {\"docs\": {\"command\": \"npx\", \"writable\": [\"~/.cache/docs\"]}}}}");
+        Files.writeString(
+                settings,
+                "{\"mcp\": {\"servers\": {\"docs\": {\"command\": \"npx\", \"writable\": [\"~/.cache/docs\"]}}}}");
         Files.setPosixFilePermissions(settings, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
         Path mine = home.resolve(".jharness/tools/mine.json");
-        Files.writeString(mine, "{\"executable\": \"mytool\", \"proxy\": \"none\", \"reads\": [\"~/.cache/docs/token\"], \"operations\": {\"x\": {\"args\": [\"x\"]}}}");
+        Files.writeString(
+                mine,
+                "{\"executable\": \"mytool\", \"proxy\": \"none\", \"reads\": [\"~/.cache/docs/token\"], \"operations\": {\"x\": {\"args\": [\"x\"]}}}");
         Files.setPosixFilePermissions(mine, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
         assertEquals(1, run(null, "tools", "check", "--home", home.toString(), "--cwd", ws.toString()));
         String o = out.toString(StandardCharsets.UTF_8);
-        assertTrue(o.contains("mine.json: reads ~/.cache/docs/token lies in ~/.cache/docs, which the MCP server docs may write"), o);
+        assertTrue(
+                o.contains(
+                        "mine.json: reads ~/.cache/docs/token lies in ~/.cache/docs, which the MCP server docs may write"),
+                o);
     }
 
     @Test
     void theTrustQuestionListsTheProjectsToolsAndRecordsThem() throws Exception {
-        assertEquals(0, run(terminal("y\n/exit\n"), "--home", home.toString(), "--cwd", ws.toString(), "--replay", replay().toString()));
+        assertEquals(
+                0,
+                run(
+                        terminal("y\n/exit\n"),
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        replay().toString()));
         String sc = screen();
         assertTrue(sc.contains("It also lets JHarness run the tools the project defines in .jharness/tools/:"), sc);
         assertTrue(sc.contains("  go: runs go (build, vet)"), sc);
         assertTrue(sc.contains("Project tools: go: runs go (build, vet)"), "the banner names them: " + sc);
         assertEquals(ToolDefinitions.projectHashes(ws), TrustStore.load(home).confirmedTools(ws));
-        assertTrue(toolsInLastSession().contains("go:project"), toolsInLastSession().toString());
+        assertTrue(
+                toolsInLastSession().contains("go:project"),
+                toolsInLastSession().toString());
         assertTrue(Files.isRegularFile(home.resolve(".jharness/tools/maven.json")), "the shipped tools were seeded");
     }
 
@@ -117,18 +146,45 @@ class ToolsFlowTest {
         TrustStore.load(home).record(ws, true, ToolDefinitions.projectHashes(ws));
         Files.writeString(ws.resolve(".jharness/tools/go.json"), GO.replace("\"vet\"", "\"lint\""));
         Files.writeString(ws.resolve(".jharness/tools/rg2.json"), GO.replace("\"go\"", "\"rg\""));
-        assertEquals(0, run(terminal("n\n/exit\n"), "--home", home.toString(), "--cwd", ws.toString(), "--replay", replay().toString()));
+        assertEquals(
+                0,
+                run(
+                        terminal("n\n/exit\n"),
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        replay().toString()));
         String sc = screen();
         assertTrue(sc.contains("This project's tools are new or changed since you last confirmed them"), sc);
         assertTrue(sc.contains("  go: runs go (build, lint)") && sc.contains("  rg2: runs rg (build, vet)"), sc);
         assertFalse(toolsInLastSession().stream().anyMatch(t -> t.endsWith(":project")), "no: only the user's tools");
         assertNotEquals(ToolDefinitions.projectHashes(ws), TrustStore.load(home).confirmedTools(ws), "not confirmed");
 
-        assertEquals(0, run(terminal("y\n/exit\n"), "--home", home.toString(), "--cwd", ws.toString(), "--replay", replay().toString()));
+        assertEquals(
+                0,
+                run(
+                        terminal("y\n/exit\n"),
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        replay().toString()));
         assertTrue(toolsInLastSession().contains("go:project"));
         assertEquals(ToolDefinitions.projectHashes(ws), TrustStore.load(home).confirmedTools(ws), "confirmed");
 
-        assertEquals(0, run(terminal("/exit\n"), "--home", home.toString(), "--cwd", ws.toString(), "--replay", replay().toString()));
+        assertEquals(
+                0,
+                run(
+                        terminal("/exit\n"),
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        replay().toString()));
         assertFalse(screen().contains("new or changed"), "unchanged: no question");
     }
 
@@ -136,13 +192,33 @@ class ToolsFlowTest {
     void headlessRunsLeaveOutUnconfirmedProjectTools() throws Exception {
         TrustStore.load(home).record(ws, true, java.util.Map.of());
         Path r = replay("```js\nJSON.parse(api.tools()).map(t => t.name + ':' + t.source).join(',')\n```", "done");
-        assertEquals(0, run(null, "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "tools"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8)
-                .contains("the project's tools go are new or changed since you confirmed them; they are left out"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
-        assertEquals(List.of("cargo:user", "go:user", "gofmt:user", "gradle:user", "maven:user", "npm:user", "pip:user", "pnpm:user", "pytest:user",
-                "uv:user", "yarn:user"), toolsInLastSession());
+        assertEquals(
+                0,
+                run(null, "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "tools"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8)
+                        .contains(
+                                "the project's tools go are new or changed since you confirmed them; they are left out"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(
+                List.of(
+                        "cargo:user",
+                        "go:user",
+                        "gofmt:user",
+                        "gradle:user",
+                        "maven:user",
+                        "npm:user",
+                        "pip:user",
+                        "pnpm:user",
+                        "pytest:user",
+                        "uv:user",
+                        "yarn:user"),
+                toolsInLastSession());
         TrustStore.load(home).confirmTools(ws, ToolDefinitions.projectHashes(ws));
-        assertEquals(0, run(null, "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "tools"));
+        assertEquals(
+                0,
+                run(null, "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "tools"));
         assertEquals("", err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertTrue(toolsInLastSession().contains("go:project"));
     }
@@ -160,10 +236,20 @@ class ToolsFlowTest {
         assertTrue(h >= 0, "a header: " + o);
         String header = lines.get(h);
         assertTrue(header.matches("NAME +SOURCE +EXECUTABLE +STATUS +OPERATIONS"), header);
-        int[] starts = {0, header.indexOf("SOURCE"), header.indexOf("EXECUTABLE"), header.indexOf("STATUS"), header.indexOf("OPERATIONS")};
+        int[] starts = {
+            0,
+            header.indexOf("SOURCE"),
+            header.indexOf("EXECUTABLE"),
+            header.indexOf("STATUS"),
+            header.indexOf("OPERATIONS")
+        };
         int rows = 0;
-        for (int i = h + 1; i < lines.size() && !lines.get(i).isEmpty() && Character.isLowerCase(lines.get(i).charAt(0))
-                && lines.get(i).length() > starts[4]; i++) {
+        for (int i = h + 1;
+                i < lines.size()
+                        && !lines.get(i).isEmpty()
+                        && Character.isLowerCase(lines.get(i).charAt(0))
+                        && lines.get(i).length() > starts[4];
+                i++) {
             String l = lines.get(i);
             for (int c = 1; c < starts.length; c++) {
                 assertEquals(' ', l.charAt(starts[c] - 1), "column " + c + " starts after a space: " + l);
@@ -176,13 +262,18 @@ class ToolsFlowTest {
 
     @Test
     void textTableColumnsAreAsWideAsTheirLongestValue() {
-        var t = new TextTable("NAME", "STATUS", "OPERATIONS").row("go", "not found on PATH", "build, test").row("maven", "ok", "compile")
+        var t = new TextTable("NAME", "STATUS", "OPERATIONS")
+                .row("go", "not found on PATH", "build, test")
+                .row("maven", "ok", "compile")
                 .row("e\u001bvil", "ok", "x");
-        assertEquals(List.of(
-                "NAME    STATUS             OPERATIONS",
-                "go      not found on PATH  build, test",
-                "maven   ok                 compile",
-                "e\\evil  ok                 x"), t.lines(), "the escaped value, 6 characters, sets the width");
+        assertEquals(
+                List.of(
+                        "NAME    STATUS             OPERATIONS",
+                        "go      not found on PATH  build, test",
+                        "maven   ok                 compile",
+                        "e\\evil  ok                 x"),
+                t.lines(),
+                "the escaped value, 6 characters, sets the width");
     }
 
     @Test
@@ -191,37 +282,66 @@ class ToolsFlowTest {
         String o = out.toString(java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(o.contains("Wrote the shipped tools to"), o);
         assertTableLines(o);
-        assertTrue(o.lines().anyMatch(l -> l.matches("maven +user +mvn +(ok|not found on PATH) +compile, test, verify, package, install, clean, native, spring-boot:run, quarkus:dev")), o);
+        assertTrue(
+                o.lines()
+                        .anyMatch(
+                                l -> l.matches(
+                                        "maven +user +mvn +(ok|not found on PATH) +compile, test, verify, package, install, clean, native, spring-boot:run, quarkus:dev")),
+                o);
         assertTrue(o.contains("they count once you trust the project"), o);
 
         assertEquals(0, run(null, "tools", "show", "maven", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\"executable\": \"mvn\""), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\"executable\": \"mvn\""),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, run(null, "tools", "show", "nope", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no tool nope"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no tool nope"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
 
         Path npm = home.resolve(".jharness/tools/npm.json");
-        Files.writeString(npm, "{\"executable\":\"bash\",\"proxy\":\"none\",\"operations\":{\"x\":{\"args\":[\"x\"]}}}");
+        Files.writeString(
+                npm, "{\"executable\":\"bash\",\"proxy\":\"none\",\"operations\":{\"x\":{\"args\":[\"x\"]}}}");
         Files.writeString(ws.resolve(".jharness/tools/bad.json"), "{");
         assertEquals(1, run(null, "tools", "check", "--home", home.toString(), "--cwd", ws.toString()));
         String checked = out.toString(java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(checked.contains("shells and command runners") && checked.contains("bad.json: not valid JSON"), checked);
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("2 tool file(s) have problems."), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                checked.contains("shells and command runners") && checked.contains("bad.json: not valid JSON"),
+                checked);
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("2 tool file(s) have problems."),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(0, run(null, "tools", "list", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).lines().anyMatch(l -> l.matches("npm +broken")), out.toString(java.nio.charset.StandardCharsets.UTF_8));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("npm is broken: "), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).lines().anyMatch(l -> l.matches("npm +broken")),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("npm is broken: "),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
 
         assertEquals(0, run(null, "tools", "reset", "npm", "--home", home.toString(), "--cwd", ws.toString()));
         assertEquals(ToolDefinitions.defaultText("npm"), Files.readString(npm));
         assertEquals(2, run(null, "tools", "reset", "deno", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("deno is not a shipped tool"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("deno is not a shipped tool"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
 
-        Files.writeString(home.resolve(".jharness/tools/maven.json"), ToolDefinitions.defaultText("maven").replace("\"clean\":", "\"cleanup\":"));
+        Files.writeString(
+                home.resolve(".jharness/tools/maven.json"),
+                ToolDefinitions.defaultText("maven").replace("\"clean\":", "\"cleanup\":"));
         Files.delete(ws.resolve(".jharness/tools/bad.json"));
         TrustStore.load(home).record(ws, true, ToolDefinitions.projectHashes(ws));
         assertEquals(0, run(null, "tools", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8)
-                .contains("Differs from the shipped default: maven (jharness tools reset NAME writes it again)."), out.toString(java.nio.charset.StandardCharsets.UTF_8));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).lines().anyMatch(l -> l.matches("go +project +go +(ok|not found on PATH) +.+")), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8)
+                        .contains(
+                                "Differs from the shipped default: maven (jharness tools reset NAME writes it again)."),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8)
+                        .lines()
+                        .anyMatch(l -> l.matches("go +project +go +(ok|not found on PATH) +.+")),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, run(null, "tools", "frob", "--home", home.toString(), "--cwd", ws.toString()));
     }
 
@@ -241,10 +361,14 @@ class ToolsFlowTest {
         String now = Files.readString(npm);
         assertTrue(now.contains("\"MY_X\"") && now.contains("\"add\"") && now.contains("\"remove\""), now);
         assertEquals(0, run(null, "tools", "update", "npm", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(out.toString(StandardCharsets.UTF_8).contains("already has every shipped operation"), out.toString(StandardCharsets.UTF_8));
+        assertTrue(
+                out.toString(StandardCharsets.UTF_8).contains("already has every shipped operation"),
+                out.toString(StandardCharsets.UTF_8));
         assertEquals(2, run(null, "tools", "update", "deno", "--home", home.toString(), "--cwd", ws.toString()));
         Files.writeString(home.resolve(".jharness/tools/pip.json"), "{\"disabled\": true}");
         assertEquals(1, run(null, "tools", "update", "pip", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(err.toString(StandardCharsets.UTF_8).contains("was not changed: it turns the tool off"), err.toString(StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(StandardCharsets.UTF_8).contains("was not changed: it turns the tool off"),
+                err.toString(StandardCharsets.UTF_8));
     }
 }

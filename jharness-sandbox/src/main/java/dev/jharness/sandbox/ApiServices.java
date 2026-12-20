@@ -1,7 +1,5 @@
 package dev.jharness.sandbox;
 
-import java.util.function.Supplier;
-
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Origin;
 import dev.jharness.net.http.HttpOperations;
@@ -11,6 +9,7 @@ import dev.jharness.process.Search;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.PermissionGate;
 import dev.jharness.security.Workspace;
+import java.util.function.Supplier;
 
 /**
  * What the {@code api} facade needs from the host; {@code files} is the file policy (D-041). {@code git} is null when git is not installed;
@@ -20,46 +19,109 @@ import dev.jharness.security.Workspace;
  * where no hooks run, such as inside a hook (spec 034). {@code code} is null where {@code api.code} isn't available, such as
  * in hooks and plugins (spec 180).
  */
-public record ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search,
-        GitOperations git, Checkpoints checkpoints, BuildOperations builds, HttpOperations http, Subagents subagents, Hooks hooks,
-        Planning planning, dev.jharness.mcp.McpServers mcp, dev.jharness.lsp.CodeEdits code) {
+public record ApiServices(
+        FilePolicy files,
+        PermissionGate gate,
+        EventBus bus,
+        Supplier<Origin> origin,
+        Search search,
+        GitOperations git,
+        Checkpoints checkpoints,
+        BuildOperations builds,
+        HttpOperations http,
+        Subagents subagents,
+        Hooks hooks,
+        Planning planning,
+        dev.jharness.mcp.McpServers mcp,
+        dev.jharness.lsp.CodeEdits code) {
 
     /** Without {@code api.code} (spec 180). */
-    public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search,
-            GitOperations git, Checkpoints checkpoints, BuildOperations builds, HttpOperations http, Subagents subagents, Hooks hooks,
-            Planning planning, dev.jharness.mcp.McpServers mcp) {
+    public ApiServices(
+            FilePolicy files,
+            PermissionGate gate,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Search search,
+            GitOperations git,
+            Checkpoints checkpoints,
+            BuildOperations builds,
+            HttpOperations http,
+            Subagents subagents,
+            Hooks hooks,
+            Planning planning,
+            dev.jharness.mcp.McpServers mcp) {
         this(files, gate, bus, origin, search, git, checkpoints, builds, http, subagents, hooks, planning, mcp, null);
     }
 
     /** Without the todo list and plan mode. */
-    public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git,
-            Checkpoints checkpoints, BuildOperations builds, HttpOperations http, Subagents subagents, Hooks hooks) {
+    public ApiServices(
+            FilePolicy files,
+            PermissionGate gate,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Search search,
+            GitOperations git,
+            Checkpoints checkpoints,
+            BuildOperations builds,
+            HttpOperations http,
+            Subagents subagents,
+            Hooks hooks) {
         this(files, gate, bus, origin, search, git, checkpoints, builds, http, subagents, hooks, null, null);
     }
 
     /** Without hooks. */
-    public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git,
-            Checkpoints checkpoints, BuildOperations builds, HttpOperations http, Subagents subagents) {
+    public ApiServices(
+            FilePolicy files,
+            PermissionGate gate,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Search search,
+            GitOperations git,
+            Checkpoints checkpoints,
+            BuildOperations builds,
+            HttpOperations http,
+            Subagents subagents) {
         this(files, gate, bus, origin, search, git, checkpoints, builds, http, subagents, null, null, null);
     }
 
     /** Spec 180: the same services with {@code api.code} through these language servers (null for none). */
     public ApiServices withCode(dev.jharness.lsp.CodeEdits c) {
-        return new ApiServices(files, gate, bus, origin, search, git, checkpoints, builds, http, subagents, hooks, planning, mcp, c);
+        return new ApiServices(
+                files, gate, bus, origin, search, git, checkpoints, builds, http, subagents, hooks, planning, mcp, c);
     }
 
     /** Without subagents. */
-    public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git,
-            Checkpoints checkpoints, BuildOperations builds, HttpOperations http) {
+    public ApiServices(
+            FilePolicy files,
+            PermissionGate gate,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Search search,
+            GitOperations git,
+            Checkpoints checkpoints,
+            BuildOperations builds,
+            HttpOperations http) {
         this(files, gate, bus, origin, search, git, checkpoints, builds, http, null);
     }
 
     /** Without checkpoints and build tools (tests and the smoke binary). */
-    public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git) {
+    public ApiServices(
+            FilePolicy files,
+            PermissionGate gate,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Search search,
+            GitOperations git) {
         this(files, gate, bus, origin, search, git, null, null, null);
     }
 
-    public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git,
+    public ApiServices(
+            FilePolicy files,
+            PermissionGate gate,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Search search,
+            GitOperations git,
             Checkpoints checkpoints) {
         this(files, gate, bus, origin, search, git, checkpoints, null, null);
     }

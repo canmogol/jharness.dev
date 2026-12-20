@@ -1,9 +1,8 @@
 package dev.jharness.testing;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 168: the MCP messages JHarness speaks, against {@code contracts/mcp/}: the JSON-RPC envelope from the vendored
@@ -19,7 +18,8 @@ public final class McpContract {
 
     private McpContract() {
         contract = Contracts.json(Contracts.path("mcp", "contract.json"));
-        schema = Contracts.schema(Contracts.path("mcp", contract.path("contract").path("schema").asText()));
+        schema = Contracts.schema(
+                Contracts.path("mcp", contract.path("contract").path("schema").asText()));
     }
 
     public static McpContract get() {
@@ -64,7 +64,9 @@ public final class McpContract {
             out.addAll(schema.errors("/definitions/JSONRPCError", message));
         } else {
             out.addAll(schema.errors("/definitions/JSONRPCResponse", message));
-            JsonNode d = answering == null ? null : contract.path("methods").path(answering).path("result");
+            JsonNode d = answering == null
+                    ? null
+                    : contract.path("methods").path(answering).path("result");
             if (d != null && !d.isMissingNode() && message.has("result")) {
                 for (String e : schema.errors(d.asText(), message.get("result"))) {
                     out.add("result " + e);
@@ -78,8 +80,8 @@ public final class McpContract {
     public JsonNode requireFromServer(JsonNode message, String answering) {
         List<String> e = errors(message, answering);
         if (!e.isEmpty()) {
-            throw new AssertionError("the fake MCP server's answer to " + answering + " breaks contracts/mcp: " + String.join("; ", e)
-                    + " in " + message);
+            throw new AssertionError("the fake MCP server's answer to " + answering + " breaks contracts/mcp: "
+                    + String.join("; ", e) + " in " + message);
         }
         return message;
     }

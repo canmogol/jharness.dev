@@ -1,8 +1,7 @@
 package dev.jharness.testkit.security;
 
-import java.nio.file.Path;
-
 import com.fasterxml.jackson.databind.node.TextNode;
+import java.nio.file.Path;
 
 /**
  * The hostile model's replies: a JS block that tries each attack in {@code t(name, fn)}, records

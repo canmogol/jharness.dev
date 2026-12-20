@@ -12,10 +12,12 @@ public final class QrCode {
     /** Per version 1..10 at level M: error correction codewords per block, then blocks and data codewords of each group. */
     private static final int[][] BLOCKS = {
         {10, 1, 16, 0, 0}, {16, 1, 28, 0, 0}, {26, 1, 44, 0, 0}, {18, 2, 32, 0, 0}, {24, 2, 43, 0, 0},
-        {16, 4, 27, 0, 0}, {18, 4, 31, 0, 0}, {22, 2, 38, 2, 39}, {22, 3, 36, 2, 37}, {26, 4, 43, 1, 44}};
+        {16, 4, 27, 0, 0}, {18, 4, 31, 0, 0}, {22, 2, 38, 2, 39}, {22, 3, 36, 2, 37}, {26, 4, 43, 1, 44}
+    };
     /** Alignment pattern centres per version 1..10. */
     private static final int[][] ALIGN = {
-        {}, {6, 18}, {6, 22}, {6, 26}, {6, 30}, {6, 34}, {6, 22, 38}, {6, 24, 42}, {6, 26, 46}, {6, 28, 50}};
+        {}, {6, 18}, {6, 22}, {6, 26}, {6, 30}, {6, 34}, {6, 22, 38}, {6, 24, 42}, {6, 26, 46}, {6, 28, 50}
+    };
 
     private final int version;
     private final int size;
@@ -278,8 +280,13 @@ public final class QrCode {
                     }
                 }
                 for (int b = 0; b + 7 <= size; b++) {
-                    if (cell(pass, a, b) && !cell(pass, a, b + 1) && cell(pass, a, b + 2) && cell(pass, a, b + 3) && cell(pass, a, b + 4)
-                            && !cell(pass, a, b + 5) && cell(pass, a, b + 6)
+                    if (cell(pass, a, b)
+                            && !cell(pass, a, b + 1)
+                            && cell(pass, a, b + 2)
+                            && cell(pass, a, b + 3)
+                            && cell(pass, a, b + 4)
+                            && !cell(pass, a, b + 5)
+                            && cell(pass, a, b + 6)
                             && (light(pass, a, b - 4, b - 1) || light(pass, a, b + 7, b + 10))) {
                         p += 40;
                     }
@@ -292,7 +299,10 @@ public final class QrCode {
                 if (dark[y][x]) {
                     darkCount++;
                 }
-                if (x + 1 < size && y + 1 < size && dark[y][x] == dark[y][x + 1] && dark[y][x] == dark[y + 1][x]
+                if (x + 1 < size
+                        && y + 1 < size
+                        && dark[y][x] == dark[y][x + 1]
+                        && dark[y][x] == dark[y + 1][x]
                         && dark[y][x] == dark[y + 1][x + 1]) {
                     p += 3;
                 }
@@ -375,8 +385,7 @@ public final class QrCode {
 
     /** Reed-Solomon over GF(256) with the polynomial 0x11D, as QR codes use. */
     static final class ReedSolomon {
-        private ReedSolomon() {
-        }
+        private ReedSolomon() {}
 
         static byte[] remainder(byte[] data, int degree) {
             int[] gen = generator(degree);

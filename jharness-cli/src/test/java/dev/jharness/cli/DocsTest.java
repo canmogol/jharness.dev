@@ -2,6 +2,7 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.config.Settings;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,10 +12,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.config.Settings;
 
 /**
  * Spec 065: the user guide, the extension guide and the api reference point at files that exist, quote the examples
@@ -62,7 +60,9 @@ class DocsTest {
                 Path p = file.isEmpty() ? ROOT.resolve(doc) : dir.resolve(file).normalize();
                 assertTrue(Files.exists(p), doc + " links to " + target + ", which doesn't exist");
                 if (anchor != null && p.toString().endsWith(".md")) {
-                    assertTrue(anchors(Files.readString(p)).contains(anchor), doc + " links to " + target + ", a heading that doesn't exist");
+                    assertTrue(
+                            anchors(Files.readString(p)).contains(anchor),
+                            doc + " links to " + target + ", a heading that doesn't exist");
                 }
             }
         }
@@ -74,7 +74,8 @@ class DocsTest {
         for (String doc : List.of("docs/user-guide.md", "docs/extensions.md")) {
             Matcher m = path.matcher(read(doc));
             while (m.find()) {
-                assertTrue(Files.exists(ROOT.resolve(m.group())), doc + " names " + m.group() + ", which doesn't exist");
+                assertTrue(
+                        Files.exists(ROOT.resolve(m.group())), doc + " names " + m.group() + ", which doesn't exist");
             }
         }
     }
@@ -86,7 +87,8 @@ class DocsTest {
         for (String doc : List.of("docs/user-guide.md", "docs/extensions.md")) {
             Matcher m = quoted.matcher(read(doc));
             while (m.find()) {
-                assertEquals(read(m.group(1)).stripTrailing(), m.group(2), doc + " quotes " + m.group(1) + " out of date");
+                assertEquals(
+                        read(m.group(1)).stripTrailing(), m.group(2), doc + " quotes " + m.group(1) + " out of date");
                 n++;
             }
         }

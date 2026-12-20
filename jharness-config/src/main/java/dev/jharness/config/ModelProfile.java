@@ -26,10 +26,26 @@ import java.time.Duration;
  * @param logBodies spec 206 (D-235): whether this profile's requests and responses go to the model body log; off unless the
  *        user's own settings or {@code --log-model-bodies} turn it on
  */
-public record ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv,
-        int maxTokens, String notes, int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow,
-        boolean promptCache, ModelPrice price, int summaryTokens, boolean contextWindowSet, double compactAt, boolean compactBelowTier,
-        String promptCacheTtl, boolean logBodies) {
+public record ModelProfile(
+        String name,
+        String provider,
+        String baseUrl,
+        String model,
+        String apiKeyEnv,
+        int maxTokens,
+        String notes,
+        int retries,
+        Duration retryMaxWait,
+        Duration responseTimeout,
+        int contextWindow,
+        boolean promptCache,
+        ModelPrice price,
+        int summaryTokens,
+        boolean contextWindowSet,
+        double compactAt,
+        boolean compactBelowTier,
+        String promptCacheTtl,
+        boolean logBodies) {
 
     public static final String OPENAI_COMPATIBLE = "openai-compatible";
     public static final String ANTHROPIC = "anthropic";
@@ -58,25 +74,109 @@ public record ModelProfile(String name, String provider, String baseUrl, String 
     }
 
     /** Spec 206: a profile whose bodies aren't logged. */
-    public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes,
-            int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow, boolean promptCache, ModelPrice price,
-            int summaryTokens, boolean contextWindowSet, double compactAt, boolean compactBelowTier, String promptCacheTtl) {
-        this(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout, contextWindow,
-                promptCache, price, summaryTokens, contextWindowSet, compactAt, compactBelowTier, promptCacheTtl, false);
+    public ModelProfile(
+            String name,
+            String provider,
+            String baseUrl,
+            String model,
+            String apiKeyEnv,
+            int maxTokens,
+            String notes,
+            int retries,
+            Duration retryMaxWait,
+            Duration responseTimeout,
+            int contextWindow,
+            boolean promptCache,
+            ModelPrice price,
+            int summaryTokens,
+            boolean contextWindowSet,
+            double compactAt,
+            boolean compactBelowTier,
+            String promptCacheTtl) {
+        this(
+                name,
+                provider,
+                baseUrl,
+                model,
+                apiKeyEnv,
+                maxTokens,
+                notes,
+                retries,
+                retryMaxWait,
+                responseTimeout,
+                contextWindow,
+                promptCache,
+                price,
+                summaryTokens,
+                contextWindowSet,
+                compactAt,
+                compactBelowTier,
+                promptCacheTtl,
+                false);
     }
 
     /** Spec 206: this profile with its bodies logged or not ({@code --log-model-bodies}). */
     public ModelProfile withLogBodies(boolean on) {
-        return new ModelProfile(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout,
-                contextWindow, promptCache, price, summaryTokens, contextWindowSet, compactAt, compactBelowTier, promptCacheTtl, on);
+        return new ModelProfile(
+                name,
+                provider,
+                baseUrl,
+                model,
+                apiKeyEnv,
+                maxTokens,
+                notes,
+                retries,
+                retryMaxWait,
+                responseTimeout,
+                contextWindow,
+                promptCache,
+                price,
+                summaryTokens,
+                contextWindowSet,
+                compactAt,
+                compactBelowTier,
+                promptCacheTtl,
+                on);
     }
 
     /** A profile on the 5-minute cache. */
-    public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes,
-            int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow, boolean promptCache, ModelPrice price,
-            int summaryTokens, boolean contextWindowSet, double compactAt, boolean compactBelowTier) {
-        this(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout, contextWindow,
-                promptCache, price, summaryTokens, contextWindowSet, compactAt, compactBelowTier, TTL_5M);
+    public ModelProfile(
+            String name,
+            String provider,
+            String baseUrl,
+            String model,
+            String apiKeyEnv,
+            int maxTokens,
+            String notes,
+            int retries,
+            Duration retryMaxWait,
+            Duration responseTimeout,
+            int contextWindow,
+            boolean promptCache,
+            ModelPrice price,
+            int summaryTokens,
+            boolean contextWindowSet,
+            double compactAt,
+            boolean compactBelowTier) {
+        this(
+                name,
+                provider,
+                baseUrl,
+                model,
+                apiKeyEnv,
+                maxTokens,
+                notes,
+                retries,
+                retryMaxWait,
+                responseTimeout,
+                contextWindow,
+                promptCache,
+                price,
+                summaryTokens,
+                contextWindowSet,
+                compactAt,
+                compactBelowTier,
+                TTL_5M);
     }
 
     /** Spec 205: the TTL requests mark their cache breakpoints with, or null when they mark none (not Claude, or the cache off). */
@@ -85,11 +185,40 @@ public record ModelProfile(String name, String provider, String baseUrl, String 
     }
 
     /** A profile without its own {@code compactAt}, which compacts below its price's first tier. */
-    public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes,
-            int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow, boolean promptCache, ModelPrice price,
-            int summaryTokens, boolean contextWindowSet) {
-        this(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout, contextWindow,
-                promptCache, price, summaryTokens, contextWindowSet, 0, true);
+    public ModelProfile(
+            String name,
+            String provider,
+            String baseUrl,
+            String model,
+            String apiKeyEnv,
+            int maxTokens,
+            String notes,
+            int retries,
+            Duration retryMaxWait,
+            Duration responseTimeout,
+            int contextWindow,
+            boolean promptCache,
+            ModelPrice price,
+            int summaryTokens,
+            boolean contextWindowSet) {
+        this(
+                name,
+                provider,
+                baseUrl,
+                model,
+                apiKeyEnv,
+                maxTokens,
+                notes,
+                retries,
+                retryMaxWait,
+                responseTimeout,
+                contextWindow,
+                promptCache,
+                price,
+                summaryTokens,
+                contextWindowSet,
+                0,
+                true);
     }
 
     public static int defaultContextWindow(String provider) {
@@ -97,29 +226,110 @@ public record ModelProfile(String name, String provider, String baseUrl, String 
     }
 
     /** A profile with the default summary size, whose context window counts as set. */
-    public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes,
-            int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow, boolean promptCache, ModelPrice price) {
-        this(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout, contextWindow,
-                promptCache, price, DEFAULT_SUMMARY_TOKENS, true);
+    public ModelProfile(
+            String name,
+            String provider,
+            String baseUrl,
+            String model,
+            String apiKeyEnv,
+            int maxTokens,
+            String notes,
+            int retries,
+            Duration retryMaxWait,
+            Duration responseTimeout,
+            int contextWindow,
+            boolean promptCache,
+            ModelPrice price) {
+        this(
+                name,
+                provider,
+                baseUrl,
+                model,
+                apiKeyEnv,
+                maxTokens,
+                notes,
+                retries,
+                retryMaxWait,
+                responseTimeout,
+                contextWindow,
+                promptCache,
+                price,
+                DEFAULT_SUMMARY_TOKENS,
+                true);
     }
 
     /** A profile with no price. */
-    public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes,
-            int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow, boolean promptCache) {
-        this(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout, contextWindow,
-                promptCache, null);
+    public ModelProfile(
+            String name,
+            String provider,
+            String baseUrl,
+            String model,
+            String apiKeyEnv,
+            int maxTokens,
+            String notes,
+            int retries,
+            Duration retryMaxWait,
+            Duration responseTimeout,
+            int contextWindow,
+            boolean promptCache) {
+        this(
+                name,
+                provider,
+                baseUrl,
+                model,
+                apiKeyEnv,
+                maxTokens,
+                notes,
+                retries,
+                retryMaxWait,
+                responseTimeout,
+                contextWindow,
+                promptCache,
+                null);
     }
 
     /** A profile with the default prompt cache setting for its provider. */
-    public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes,
-            int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow) {
-        this(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout, contextWindow,
+    public ModelProfile(
+            String name,
+            String provider,
+            String baseUrl,
+            String model,
+            String apiKeyEnv,
+            int maxTokens,
+            String notes,
+            int retries,
+            Duration retryMaxWait,
+            Duration responseTimeout,
+            int contextWindow) {
+        this(
+                name,
+                provider,
+                baseUrl,
+                model,
+                apiKeyEnv,
+                maxTokens,
+                notes,
+                retries,
+                retryMaxWait,
+                responseTimeout,
+                contextWindow,
                 ANTHROPIC.equals(provider));
     }
 
     /** A profile with the default retry and timeout settings. */
-    public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes) {
-        this(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, DEFAULT_RETRIES, DEFAULT_RETRY_MAX_WAIT,
-                DEFAULT_RESPONSE_TIMEOUT, defaultContextWindow(provider));
+    public ModelProfile(
+            String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes) {
+        this(
+                name,
+                provider,
+                baseUrl,
+                model,
+                apiKeyEnv,
+                maxTokens,
+                notes,
+                DEFAULT_RETRIES,
+                DEFAULT_RETRY_MAX_WAIT,
+                DEFAULT_RESPONSE_TIMEOUT,
+                defaultContextWindow(provider));
     }
 }

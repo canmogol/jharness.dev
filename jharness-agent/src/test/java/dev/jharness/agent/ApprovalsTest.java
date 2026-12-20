@@ -2,24 +2,23 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.Event;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** The permission engine in a session: questions asked mid-run, the wall clock paused (AC-02, AC-04). */
 class ApprovalsTest {
 
     @TempDir
     Path tmp;
+
     ReplayProvider replay;
 
     private String lastResult(ReplayProvider r) {
@@ -33,10 +32,11 @@ class ApprovalsTest {
     }
 
     private Session open(Path ws, String settings, Prompter p, String... replies) throws Exception {
-        return Session.open(tmp.resolve("home"), ws, Settings.parse(settings, "t"), Session.Access.prompter(p), (bus, turns) -> {
-            replay = ReplayProvider.ofReplies(List.of(replies), bus, turns);
-            return replay;
-        });
+        return Session.open(
+                tmp.resolve("home"), ws, Settings.parse(settings, "t"), Session.Access.prompter(p), (bus, turns) -> {
+                    replay = ReplayProvider.ofReplies(List.of(replies), bus, turns);
+                    return replay;
+                });
     }
 
     @Test
@@ -51,8 +51,12 @@ class ApprovalsTest {
             }
             return Prompter.Answer.ONCE;
         };
-        try (Session s = open(ws, "{\"sandbox\":{\"main\":{\"wallClock\":\"1s\"}}}", slow,
-                "```js\napi.writeFile('a.txt', 'new');\napi.readFile('a.txt')\n```", "done")) {
+        try (Session s = open(
+                ws,
+                "{\"sandbox\":{\"main\":{\"wallClock\":\"1s\"}}}",
+                slow,
+                "```js\napi.writeFile('a.txt', 'new');\napi.readFile('a.txt')\n```",
+                "done")) {
             s.bus().subscribe(events::add);
             TurnResult r = s.loop().turn("change a.txt", d -> {});
             assertEquals("done", r.stopReason());
@@ -75,8 +79,12 @@ class ApprovalsTest {
     @Test
     void planModeFromSettings() throws Exception {
         Path ws = ws();
-        try (Session s = open(ws, "{\"permissions\":{\"mode\":\"plan\"}}", op -> Prompter.Answer.ONCE,
-                "```js\napi.writeFile('a.txt', 'new')\n```", "ok")) {
+        try (Session s = open(
+                ws,
+                "{\"permissions\":{\"mode\":\"plan\"}}",
+                op -> Prompter.Answer.ONCE,
+                "```js\napi.writeFile('a.txt', 'new')\n```",
+                "ok")) {
             s.loop().turn("change", d -> {});
             assertTrue(lastResult(replay).contains("plan mode is read-only"), lastResult(replay));
         }
@@ -87,16 +95,26 @@ class ApprovalsTest {
     void alwaysCarriesToTheNextSession() throws Exception {
         Path ws = ws();
         List<String> asked = new ArrayList<>();
-        try (Session s = open(ws, "{}", op -> {
-            asked.add(op.summary());
-            return Prompter.Answer.ALWAYS;
-        }, "```js\napi.writeFile('a.txt', 'one')\n```", "ok")) {
+        try (Session s = open(
+                ws,
+                "{}",
+                op -> {
+                    asked.add(op.summary());
+                    return Prompter.Answer.ALWAYS;
+                },
+                "```js\napi.writeFile('a.txt', 'one')\n```",
+                "ok")) {
             s.loop().turn("write", d -> {});
         }
-        try (Session s = open(ws, "{}", op -> {
-            asked.add(op.summary());
-            return Prompter.Answer.DENY;
-        }, "```js\napi.writeFile('a.txt', 'two')\n```", "ok")) {
+        try (Session s = open(
+                ws,
+                "{}",
+                op -> {
+                    asked.add(op.summary());
+                    return Prompter.Answer.DENY;
+                },
+                "```js\napi.writeFile('a.txt', 'two')\n```",
+                "ok")) {
             s.loop().turn("write again", d -> {});
         }
         assertEquals(1, asked.size(), asked.toString());

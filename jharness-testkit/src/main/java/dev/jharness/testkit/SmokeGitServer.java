@@ -1,5 +1,8 @@
 package dev.jharness.testkit;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -11,13 +14,8 @@ import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.Base64;
 import java.util.Map;
-
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
-
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
 
 /**
  * For the native smoke binary (spec 017): a read-only HTTPS git server for {@code git.test} that
@@ -77,7 +75,17 @@ final class SmokeGitServer implements AutoCloseable {
         run(seed, git.toString(), "init", "-q", "-b", "main");
         Files.writeString(seed.resolve("README.md"), "served over https\n");
         run(seed, git.toString(), "add", "README.md");
-        run(seed, git.toString(), "-c", "user.name=S", "-c", "user.email=s@example.invalid", "commit", "-q", "-m", "seed");
+        run(
+                seed,
+                git.toString(),
+                "-c",
+                "user.name=S",
+                "-c",
+                "user.email=s@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "seed");
         run(seed, git.toString(), "push", "-q", root.resolve("repo.git").toString(), "main");
         ca = dir.resolve("ca.pem");
         Files.writeString(ca, CA_PEM);
@@ -95,7 +103,10 @@ final class SmokeGitServer implements AutoCloseable {
     }
 
     private static void run(Path dir, String... cmd) throws IOException, InterruptedException {
-        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(cmd)
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         if (p.waitFor() != 0) {
             throw new IllegalStateException(String.join(" ", cmd) + " failed: " + out);
@@ -119,8 +130,11 @@ final class SmokeGitServer implements AutoCloseable {
             env.put("QUERY_STRING", query == null ? "" : query);
             env.put("CONTENT_LENGTH", Integer.toString(body.length));
             env.put("REMOTE_ADDR", "127.0.0.1");
-            for (String[] h : new String[][] {{"Content-Type", "CONTENT_TYPE"}, {"Content-Encoding", "HTTP_CONTENT_ENCODING"},
-                    {"Git-Protocol", "GIT_PROTOCOL"}}) {
+            for (String[] h : new String[][] {
+                {"Content-Type", "CONTENT_TYPE"},
+                {"Content-Encoding", "HTTP_CONTENT_ENCODING"},
+                {"Git-Protocol", "GIT_PROTOCOL"}
+            }) {
                 String v = x.getRequestHeaders().getFirst(h[0]);
                 if (v != null) {
                     env.put(h[1], v);

@@ -1,11 +1,10 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 200: reading pull requests on Gitea and Forgejo, whose APIs are the same here. Checks are the head commit's
@@ -39,16 +38,25 @@ final class GiteaReader implements PullReader {
     }
 
     private static String state(JsonNode pr) {
-        return pr.path("merged").asBoolean(false) ? "merged" : pr.path("state").asText("").equals("open") ? "open" : "closed";
+        return pr.path("merged").asBoolean(false)
+                ? "merged"
+                : pr.path("state").asText("").equals("open") ? "open" : "closed";
     }
 
     @Override
     public List<PullView.Listed> listed(JsonNode answer) {
         List<PullView.Listed> out = new ArrayList<>();
         for (JsonNode pr : answer) {
-            out.add(new PullView.Listed(pr.path("number").asInt(0), PullView.text(pr.get("title")), PullView.text(pr.get("html_url")), state(pr),
-                    pr.path("draft").asBoolean(false), PullView.text(pr.path("head").get("ref")), PullView.text(pr.path("base").get("ref")),
-                    PullView.text(pr.path("user").get("login")), PullView.text(pr.get("updated_at"))));
+            out.add(new PullView.Listed(
+                    pr.path("number").asInt(0),
+                    PullView.text(pr.get("title")),
+                    PullView.text(pr.get("html_url")),
+                    state(pr),
+                    pr.path("draft").asBoolean(false),
+                    PullView.text(pr.path("head").get("ref")),
+                    PullView.text(pr.path("base").get("ref")),
+                    PullView.text(pr.path("user").get("login")),
+                    PullView.text(pr.get("updated_at"))));
         }
         return out;
     }
@@ -60,9 +68,16 @@ final class GiteaReader implements PullReader {
 
     @Override
     public void viewed(JsonNode pr, PullView v) {
-        v.pull(pr.path("number").asInt(0), PullView.text(pr.get("title")), PullView.text(pr.get("html_url")), state(pr),
-                pr.path("draft").asBoolean(false), PullView.text(pr.path("head").get("ref")), PullView.text(pr.path("base").get("ref")),
-                PullView.text(pr.path("user").get("login")), PullView.text(pr.get("updated_at")));
+        v.pull(
+                pr.path("number").asInt(0),
+                PullView.text(pr.get("title")),
+                PullView.text(pr.get("html_url")),
+                state(pr),
+                pr.path("draft").asBoolean(false),
+                PullView.text(pr.path("head").get("ref")),
+                PullView.text(pr.path("base").get("ref")),
+                PullView.text(pr.path("user").get("login")),
+                PullView.text(pr.get("updated_at")));
         v.sha(PullView.text(pr.path("head").get("sha")));
         v.body = PullView.text(pr.get("body"));
         v.mergeable = pr.path("mergeable").isBoolean() ? pr.get("mergeable").asBoolean() : null;
@@ -112,12 +127,13 @@ final class GiteaReader implements PullReader {
                         case "APPROVED" -> v.reviewer(who, "approved");
                         case "REQUEST_CHANGES" -> v.reviewer(who, "changes_requested");
                         case "COMMENT" -> {
-                            if (!v.reviewers.containsKey(who) || v.reviewers.get(who).equals("pending")) {
+                            if (!v.reviewers.containsKey(who)
+                                    || v.reviewers.get(who).equals("pending")) {
                                 v.reviewer(who, "commented");
                             }
                         }
                         case "REQUEST_REVIEW" -> v.requested(who);
-                        default -> { }
+                        default -> {}
                     }
                 }
             }

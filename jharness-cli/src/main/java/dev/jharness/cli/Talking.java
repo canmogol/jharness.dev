@@ -1,9 +1,9 @@
 package dev.jharness.cli;
 
-import java.util.List;
-import org.jline.terminal.Attributes;
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
+import java.util.List;
+import org.jline.terminal.Attributes;
 
 /** Part of {@link Tui} (spec 105). */
 final class Talking {
@@ -33,19 +33,29 @@ final class Talking {
         List<String> running = running(session);
         String name = arg.isEmpty() && running.size() == 1 ? running.getFirst() : arg;
         if (name.isEmpty()) {
-            tui.out.println(running.isEmpty() ? "No subagent is running." : "Running: " + String.join(", ", running) + ". Use /follow NAME.");
+            tui.out.println(
+                    running.isEmpty()
+                            ? "No subagent is running."
+                            : "Running: " + String.join(", ", running) + ". Use /follow NAME.");
             return;
         }
         if (!running.contains(name)) {
             boolean known = session.subagents().stream().anyMatch(a -> a.name().equals(name));
-            tui.out.println(known ? name + " isn't running; /agents " + name + " shows its events."
-                    : "No subagent " + name + " in this session." + (running.isEmpty() ? "" : " Running: " + String.join(", ", running) + "."));
+            tui.out.println(
+                    known
+                            ? name + " isn't running; /agents " + name + " shows its events."
+                            : "No subagent " + name + " in this session."
+                                    + (running.isEmpty() ? "" : " Running: " + String.join(", ", running) + "."));
             return;
         }
-        Session.Subagent a = session.subagents().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();
+        Session.Subagent a = session.subagents().stream()
+                .filter(x -> x.name().equals(name))
+                .findFirst()
+                .orElseThrow();
         String task = a.task().strip().replaceAll("\\s+", " ");
         boolean keys = !tui.terminal.getType().startsWith("dumb");
-        tui.out.println("Following " + name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ", " + EventPrinter.count(a.steps(), "step") + " so far)."
+        tui.out.println("Following " + name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ", "
+                + EventPrinter.count(a.steps(), "step") + " so far)."
                 + (keys ? " Esc stops following; " + name + " keeps running." : ""));
         tui.out.flush();
         java.util.concurrent.CountDownLatch esc = new java.util.concurrent.CountDownLatch(1);
@@ -94,9 +104,14 @@ final class Talking {
             }
         }
         tui.out.println();
-        tui.out.println(asked ? "A question waits for you; stopped following " + name + " (/follow " + name + " to watch again)."
-                : stopped ? "Stopped following " + name + "; it keeps running (/follow " + name + " to watch again)."
-                : name + " has ended; /agents " + name + " shows its events.");
+        tui.out.println(
+                asked
+                        ? "A question waits for you; stopped following " + name + " (/follow " + name
+                                + " to watch again)."
+                        : stopped
+                                ? "Stopped following " + name + "; it keeps running (/follow " + name
+                                        + " to watch again)."
+                                : name + " has ended; /agents " + name + " shows its events.");
     }
 
     /**
@@ -113,9 +128,13 @@ final class Talking {
             }
             boolean already = FollowAll.ALL.equals(tui.following);
             tui.following = FollowAll.ALL;
-            tui.out.println(already ? "Already following all agents."
-                    : "Following all agents: main and each subagent, live; a subagent's lines start with its name, such as [sub-1]."
-                            + (tui.live ? " Esc or /follow main goes back to the main view." : " /follow main goes back to the main view."));
+            tui.out.println(
+                    already
+                            ? "Already following all agents."
+                            : "Following all agents: main and each subagent, live; a subagent's lines start with its name, such as [sub-1]."
+                                    + (tui.live
+                                            ? " Esc or /follow main goes back to the main view."
+                                            : " /follow main goes back to the main view."));
         }
         tui.out.flush();
     }
@@ -137,14 +156,18 @@ final class Talking {
 
     /** Spec 141: the subagents running now, in the background or in the main agent's step. */
     static List<String> running(Session session) {
-        return session.subagents().stream().filter(a -> a.status().equals("running") || a.status().equals("waiting"))
-                .map(Session.Subagent::name).toList();
+        return session.subagents().stream()
+                .filter(a -> a.status().equals("running") || a.status().equals("waiting"))
+                .map(Session.Subagent::name)
+                .toList();
     }
 
     /** Spec 141: whether {@code name} is a foreground subagent running now, which /follow may watch during the main turn. */
     static boolean foregroundRunning(Session session, String name) {
-        return session.subagents().stream().anyMatch(a -> !a.background() && a.name().equals(name)
-                && (a.status().equals("running") || a.status().equals("waiting")));
+        return session.subagents().stream()
+                .anyMatch(a -> !a.background()
+                        && a.name().equals(name)
+                        && (a.status().equals("running") || a.status().equals("waiting")));
     }
 
     /**
@@ -152,7 +175,9 @@ final class Talking {
      * user in the main chat. The subagent asks on its own thread; this one waits for the answer.
      */
     void answer(Session session, String name) {
-        List<String> held = tui.prompter().holding() ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
+        List<String> held = tui.prompter().holding()
+                ? Completion.plus(List.of("main"), session.heldSubagents())
+                : session.heldSubagents();
         if (held.isEmpty()) {
             tui.out.println("No question is waiting for an answer.");
             return;
@@ -198,10 +223,13 @@ final class Talking {
                 tui.terminal.setAttributes(saved);
             }
         }
-        // Spec 186 (release test round 3 F-03): in the main chat a question of the main agent's takes the prompt at once
+        // Spec 186 (release test round 3 F-03): in the main chat a question of the main agent's takes the prompt at
+        // once
         // (spec 067), as the next question of a step does after this answer, so it never waits for /answer.
         boolean mainTakesPrompt = tui.talking == null;
-        List<String> more = tui.prompter().holding() && !mainTakesPrompt ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
+        List<String> more = tui.prompter().holding() && !mainTakesPrompt
+                ? Completion.plus(List.of("main"), session.heldSubagents())
+                : session.heldSubagents();
         // The main agent's own question never left the main chat (release test finding F-07): only what still waits.
         String waiting = more.isEmpty() ? "" : "Still waiting: " + String.join(", ", more) + " (/answer).";
         if (!n.equals("main")) {
@@ -224,12 +252,14 @@ final class Talking {
      */
     void switchTo(Session session, String name) {
         if (name.isEmpty()) {
-            tui.out.println("Usage: /switch NAME or /switch main. " + (tui.talking == null ? "Talking to the main agent." : "Talking to " + talkingLabel() + "."));
+            tui.out.println("Usage: /switch NAME or /switch main. "
+                    + (tui.talking == null ? "Talking to the main agent." : "Talking to " + talkingLabel() + "."));
             return;
         }
         if (name.equals("main")) {
             if (tui.talking != null) {
-                tui.out.println("Back to the main agent; " + talkingLabel() + " keeps its conversation (/switch " + tui.talking + " to go on).");
+                tui.out.println("Back to the main agent; " + talkingLabel() + " keeps its conversation (/switch "
+                        + tui.talking + " to go on).");
             }
             tui.talking = null;
             tui.talkingName = null;
@@ -240,12 +270,25 @@ final class Talking {
         }
         if (!session.subagentOpen(name)) {
             boolean known = session.subagents().stream().anyMatch(a -> a.name().equals(name));
-            tui.out.println(known ? name + " is closed (its sandbox was freed); start a new subagent instead."
-                    : "No subagent " + name + " in this session." + (session.subagents().isEmpty() ? ""
-                            : " Subagents: " + String.join(", ", session.subagents().stream().map(Session.Subagent::name).toList()) + "."));
+            tui.out.println(
+                    known
+                            ? name + " is closed (its sandbox was freed); start a new subagent instead."
+                            : "No subagent " + name + " in this session."
+                                    + (session.subagents().isEmpty()
+                                            ? ""
+                                            : " Subagents: "
+                                                    + String.join(
+                                                            ", ",
+                                                            session.subagents().stream()
+                                                                    .map(Session.Subagent::name)
+                                                                    .toList())
+                                                    + "."));
             return;
         }
-        Session.Subagent a = session.subagents().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();
+        Session.Subagent a = session.subagents().stream()
+                .filter(x -> x.name().equals(name))
+                .findFirst()
+                .orElseThrow();
         String named = nameOf(a.customAgent());
         tui.talkingName = named;
         tui.talking = name;
@@ -258,24 +301,30 @@ final class Talking {
         boolean running = session.runningSubagents().contains(name);
         // Spec 152: a named one goes by its name; an unnamed one by its task, as before.
         String task = a.task().strip().replaceAll("\\s+", " ");
-        String talkingTo = "Talking to " + (named != null ? named + " (" + name + ")" : name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ")")
+        String talkingTo = "Talking to "
+                + (named != null
+                        ? named + " (" + name + ")"
+                        : name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ")")
                 + ". Your messages go to it and its questions come to you; /switch main goes back.";
         if (running) {
             // A held question (spec 033) is asked as soon as attend() wakes it, so the prompter must be ready first;
-            // watch() leaves it. Spec 154: watch() also starts its Esc watcher before attend(), so the watcher is paused
+            // watch() leaves it. Spec 154: watch() also starts its Esc watcher before attend(), so the watcher is
+            // paused
             // while the question reads instead of reading the answer's keys itself.
             tui.prompter().enter();
             watch(session, name, () -> session.interruptSubagent(name), () -> {
                 session.attend(name);
                 tui.out.println(talkingTo);
-                tui.out.println(name + " is running; you can type when its turn ends" + (tui.terminal.getType().startsWith("dumb") ? "." : " (Esc stops it)."));
+                tui.out.println(name + " is running; you can type when its turn ends"
+                        + (tui.terminal.getType().startsWith("dumb") ? "." : " (Esc stops it)."));
                 tui.out.flush();
             });
         } else {
             session.attend(name);
             tui.out.println(talkingTo);
             if (!a.status().equals("running")) {
-                tui.raw.println(tui.styler.dim(lastReplyLine(session.subagentReply(name), a.status(), tui.terminal.getColumns())));
+                tui.raw.println(tui.styler.dim(
+                        lastReplyLine(session.subagentReply(name), a.status(), tui.terminal.getColumns())));
             }
         }
         tui.out.flush();
@@ -308,7 +357,11 @@ final class Talking {
         if (session == null) {
             return null;
         }
-        return session.subagents().stream().filter(x -> x.name().equals(sub)).findFirst().map(x -> nameOf(x.customAgent())).orElse(null);
+        return session.subagents().stream()
+                .filter(x -> x.name().equals(sub))
+                .findFirst()
+                .map(x -> nameOf(x.customAgent()))
+                .orElse(null);
     }
 
     /**
@@ -322,7 +375,9 @@ final class Talking {
             for (int i = lines.length - 1; i >= 0 && last.isEmpty(); i--) {
                 String t = lines[i].strip();
                 if (!t.startsWith("```")) {
-                    last = t.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").replaceAll("\\s+", " ").strip();
+                    last = t.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ")
+                            .replaceAll("\\s+", " ")
+                            .strip();
                 }
             }
         }

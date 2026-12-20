@@ -1,11 +1,11 @@
 package dev.jharness.cli;
 
-import java.io.IOException;
-import java.util.List;
-import java.util.Map;
 import dev.jharness.agent.Session;
 import dev.jharness.config.ModelProfile;
 import dev.jharness.config.UiSettings;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
 
 /** Part of {@link Tui} (spec 105). */
 final class CommandRouter {
@@ -38,9 +38,14 @@ final class CommandRouter {
         parts[0] = Tui.ALIASES.getOrDefault(parts[0], parts[0]);
         String arg0 = parts.length > 1 ? parts[1].strip() : "";
         // Spec 141: a foreground subagent runs inside the main turn, so /follow of it doesn't wait for that turn.
-        boolean followsForeground = parts[0].equals("/follow") && Talking.foregroundRunning(session, arg0.isEmpty()
-                ? (Talking.running(session).size() == 1 ? Talking.running(session).getFirst() : "")
-                : Completion.subagentFor(session.subagents(), arg0, said -> { }));
+        boolean followsForeground = parts[0].equals("/follow")
+                && Talking.foregroundRunning(
+                        session,
+                        arg0.isEmpty()
+                                ? (Talking.running(session).size() == 1
+                                        ? Talking.running(session).getFirst()
+                                        : "")
+                                : Completion.subagentFor(session.subagents(), arg0, said -> {}));
         if (!followsForeground && tui.waitsForTurn(parts[0], arg0)) {
             tui.out.flush();
             return true;
@@ -61,7 +66,9 @@ final class CommandRouter {
                     tui.out.println("Your agents (/a-NAME TASK starts one in the background):");
                     agents.forEach((name, desc) -> tui.out.printf("  %-15s %s%n", "/a-" + name, desc));
                 }
-                var skills = session.skills() == null ? java.util.Map.<String, dev.jharness.agent.SkillLibrary.Skill>of() : session.skills().skills();
+                var skills = session.skills() == null
+                        ? java.util.Map.<String, dev.jharness.agent.SkillLibrary.Skill>of()
+                        : session.skills().skills();
                 if (!skills.isEmpty()) {
                     tui.out.println("Your skills (/s-NAME [ARGS] asks the agent to use one):");
                     skills.values().forEach(k -> tui.out.printf("  %-15s %s%n", "/s-" + k.name(), k.description()));
@@ -69,7 +76,11 @@ final class CommandRouter {
             }
             case "/context" -> {
                 var c = session.loop().context();
-                tui.out.println(String.format("Context: %s%,d of %,d tokens (%d%%)%s", c.estimated() ? "about " : "", c.tokens(), c.window(),
+                tui.out.println(String.format(
+                        "Context: %s%,d of %,d tokens (%d%%)%s",
+                        c.estimated() ? "about " : "",
+                        c.tokens(),
+                        c.window(),
                         (int) Math.round(100.0 * c.tokens() / c.window()),
                         c.autoCompact() ? " · " + compactsAt(c) : " · automatic compaction is off"));
                 if (c.compactedThrough() > 0) {
@@ -78,14 +89,18 @@ final class CommandRouter {
                 tui.out.println(TerminalSafe.escape(instructionsInfo(session.instructions())));
                 tui.out.println(TerminalSafe.escape(folderInstructionsInfo(session.folderInstructions(), "main")));
                 if (tui.talking != null) {
-                    tui.out.println(TerminalSafe.escape(folderInstructionsInfo(session.folderInstructions(), tui.talking)));
+                    tui.out.println(
+                            TerminalSafe.escape(folderInstructionsInfo(session.folderInstructions(), tui.talking)));
                 }
             }
             case "/clear" -> {
                 int n = session.clear();
-                tui.out.println(n == 0 ? "The conversation is already empty."
-                        : "Cleared " + n + (n == 1 ? " message" : " messages") + " from the conversation; the model starts fresh. Your files are"
-                                + " unchanged, the session log keeps everything (jharness log), and /undo and /rewind stop here.");
+                tui.out.println(
+                        n == 0
+                                ? "The conversation is already empty."
+                                : "Cleared " + n + (n == 1 ? " message" : " messages")
+                                        + " from the conversation; the model starts fresh. Your files are"
+                                        + " unchanged, the session log keeps everything (jharness log), and /undo and /rewind stop here.");
                 if (tui.talking != null) {
                     tui.out.println("That was the main agent's conversation; " + tui.talking + " keeps its own.");
                 }
@@ -103,7 +118,8 @@ final class CommandRouter {
             }
             case "/undo" -> {
                 if (!tui.commands.busy(session, "/undo")) {
-                    tui.out.println(session.loop().undo(line.contains("--force")).message());
+                    tui.out.println(
+                            session.loop().undo(line.contains("--force")).message());
                 }
             }
             case "/rewind" -> {
@@ -112,10 +128,13 @@ final class CommandRouter {
                     break;
                 }
                 if (a.length < 2 || !a[1].matches("[0-9]+")) {
-                    tui.out.println("Usage: /rewind N [--force]. Turns: " + session.loop().turns());
+                    tui.out.println("Usage: /rewind N [--force]. Turns: "
+                            + session.loop().turns());
                 } else {
                     try {
-                        tui.out.println(session.loop().rewind(Integer.parseInt(a[1]), line.contains("--force")).message());
+                        tui.out.println(session.loop()
+                                .rewind(Integer.parseInt(a[1]), line.contains("--force"))
+                                .message());
                     } catch (IllegalArgumentException e) {
                         tui.out.println(e.getMessage());
                     }
@@ -138,8 +157,10 @@ final class CommandRouter {
                     if (session.models().all().isEmpty()) {
                         tui.out.println("No model profiles in settings.json.");
                     }
-                    for (Map.Entry<String, ModelProfile> e : session.models().all().entrySet()) {
-                        tui.out.println(profileLine(e.getKey(), e.getValue(), e.getKey().equals(session.profile())));
+                    for (Map.Entry<String, ModelProfile> e :
+                            session.models().all().entrySet()) {
+                        tui.out.println(
+                                profileLine(e.getKey(), e.getValue(), e.getKey().equals(session.profile())));
                     }
                 } else {
                     // Spec 171: during a retry wait it switches at once; during another part of a turn it is queued.
@@ -183,15 +204,17 @@ final class CommandRouter {
             case "/events" -> {
                 // Spec 176 (D-212): the browser's Events select offers the same four.
                 if (parts.length == 1) {
-                    tui.out.println("Events: " + tui.events + " (" + String.join(", ", UiSettings.EVENT_LEVELS) + "). Session log: " + session.logPath());
+                    tui.out.println("Events: " + tui.events + " (" + String.join(", ", UiSettings.EVENT_LEVELS)
+                            + "). Session log: " + session.logPath());
                 } else if (UiSettings.EVENT_LEVELS.contains(parts[1].strip())) {
                     tui.events(parts[1].strip());
-                    tui.out.println("Events: " + tui.events + switch (tui.events) {
-                        case "none" -> " (replies and questions: no code blocks the agent runs, no steps)";
-                        case "details" -> " (steps, and each api call, permission decision and process)";
-                        case "all" -> " (every event)";
-                        default -> "";
-                    });
+                    tui.out.println("Events: " + tui.events
+                            + switch (tui.events) {
+                                case "none" -> " (replies and questions: no code blocks the agent runs, no steps)";
+                                case "details" -> " (steps, and each api call, permission decision and process)";
+                                case "all" -> " (every event)";
+                                default -> "";
+                            });
                 } else {
                     tui.out.println("Usage: /events [" + String.join("|", UiSettings.EVENT_LEVELS) + "]");
                 }
@@ -205,13 +228,17 @@ final class CommandRouter {
             default -> {
                 if (parts[0].startsWith("/a-")) {
                     startAgent(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "");
-                } else if (parts[0].startsWith("/s-") && session.skills() != null && session.skills().skills().containsKey(parts[0].substring(3))) {
+                } else if (parts[0].startsWith("/s-")
+                        && session.skills() != null
+                        && session.skills().skills().containsKey(parts[0].substring(3))) {
                     // Spec 122: a prompt that tells the agent to use the skill, with what was typed after it.
-                    String prompt = session.skills().invoke(parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "");
+                    String prompt =
+                            session.skills().invoke(parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "");
                     tui.raw.println(tui.styler.dim(parts[0] + " → " + Tui.cut(prompt.replace('\n', ' '), 100)));
                     tui.out.flush();
                     tui.send(session, prompt);
-                } else if (!parts[0].startsWith("/c-") || !custom(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "")) {
+                } else if (!parts[0].startsWith("/c-")
+                        || !custom(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "")) {
                     tui.out.println("Unknown command " + parts[0] + ". Type /help for the commands.");
                 }
             }
@@ -241,8 +268,10 @@ final class CommandRouter {
         if (x.print() != null) {
             tui.out.println(x.print());
         } else if (x.prompt() != null && !x.prompt().isBlank()) {
-            tui.raw.println(tui.styler.dim("/c-" + name + " → " + (x.prompt().length() > 100 ? x.prompt().substring(0, 100).replace('\n', ' ') + "…"
-                    : x.prompt().replace('\n', ' '))));
+            tui.raw.println(tui.styler.dim("/c-" + name + " → "
+                    + (x.prompt().length() > 100
+                            ? x.prompt().substring(0, 100).replace('\n', ' ') + "…"
+                            : x.prompt().replace('\n', ' '))));
             tui.out.flush();
             tui.send(session, x.prompt());
         }
@@ -281,8 +310,8 @@ final class CommandRouter {
         }
         try {
             String name = session.startAgent(agent, task);
-            tui.out.println("/follow " + agent + " watches it, /switch " + agent + " talks to it, /stop " + agent + " stops it (or use " + name
-                    + "); its reply shows here.");
+            tui.out.println("/follow " + agent + " watches it, /switch " + agent + " talks to it, /stop " + agent
+                    + " stops it (or use " + name + "); its reply shows here.");
         } catch (Exception e) {
             tui.raw.println(tui.styler.error(TerminalSafe.escape("▸ " + e.getMessage())));
         }
@@ -294,17 +323,22 @@ final class CommandRouter {
     private void view(Session session) {
         var web = session.settings().web();
         if (viewer == null) {
-            // Spec 100: a fixed port keeps a tailscale serve mapping valid across runs; host names let other devices in.
+            // Spec 100: a fixed port keeps a tailscale serve mapping valid across runs; host names let other devices
+            // in.
             dev.jharness.web.SessionViewer.Remote remote = web.remote()
-                    ? new dev.jharness.web.SessionViewer.Remote(web.hosts(), web.pathFor(folderName(session))) : null;
+                    ? new dev.jharness.web.SessionViewer.Remote(web.hosts(), web.pathFor(folderName(session)))
+                    : null;
             try {
-                viewer = dev.jharness.web.SessionViewer.start(LiveFeed.of(session), web.port(), tui.live ? new BrowserControl(tui, session) : null, remote);
+                viewer = dev.jharness.web.SessionViewer.start(
+                        LiveFeed.of(session), web.port(), tui.live ? new BrowserControl(tui, session) : null, remote);
             } catch (java.net.BindException e) {
-                tui.raw.println(tui.styler.error("Can't start the viewer: port " + web.port() + " (web.port) is in use, maybe by another jharness."
+                tui.raw.println(tui.styler.error("Can't start the viewer: port " + web.port()
+                        + " (web.port) is in use, maybe by another jharness."
                         + " Give each project its own web.port in its .jharness/settings.json."));
                 return;
             } catch (IOException | RuntimeException e) {
-                tui.raw.println(tui.styler.error("Can't start the viewer: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
+                tui.raw.println(tui.styler.error(
+                        "Can't start the viewer: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
                 return;
             }
         }
@@ -317,7 +351,8 @@ final class CommandRouter {
         }
         tui.out.println("Control: " + viewer.controlUrl());
         if (viewer.remote() == null) {
-            tui.out.println("On this machine only; it stops when you quit. Anyone with the control link can approve what the agent does.");
+            tui.out.println(
+                    "On this machine only; it stops when you quit. Anyone with the control link can approve what the agent does.");
             return;
         }
         // Spec 100: the same through Tailscale Serve, and a one-time code a phone scans to pair.
@@ -334,10 +369,12 @@ final class CommandRouter {
         tui.out.println("Tailscale serves it once you run, on this machine:");
         tui.out.println("  tailscale serve --bg --set-path " + remote.path() + " http://127.0.0.1:" + viewer.port());
         if (web.port() == 0) {
-            tui.out.println("The port changes each run: set web.port in .jharness/settings.json so that mapping keeps working.");
+            tui.out.println(
+                    "The port changes each run: set web.port in .jharness/settings.json so that mapping keeps working.");
         }
-        tui.out.println("Only your tailnet reaches it, and it stops when you quit. Anyone with the control link or a paired browser can approve"
-                + " what the agent does.");
+        tui.out.println(
+                "Only your tailnet reaches it, and it stops when you quit. Anyone with the control link or a paired browser can approve"
+                        + " what the agent does.");
     }
 
     /** The workspace folder's name, for the default web path (spec 100). */
@@ -380,17 +417,25 @@ final class CommandRouter {
     static String compactsAt(dev.jharness.agent.AgentLoop.ContextUsage c) {
         return "priceTier".equals(c.reason())
                 ? String.format("compacts at about %,d (below the %,d-token price tier)", c.threshold(), c.priceTier())
-                : String.format("compacts at about %,d (%d%% of the window)", c.threshold(), Math.round(c.compactAt() * 100));
+                : String.format(
+                        "compacts at about %,d (%d%% of the window)", c.threshold(), Math.round(c.compactAt() * 100));
     }
 
     /** Spec 144: {@code /context}'s line on the instruction files, such as {@code Instructions: AGENTS.md, JHARNESS.md (missing: CLAUDE.md)}. */
     static String instructionsInfo(dev.jharness.agent.InstructionFiles.Loaded l) {
-        StringBuilder b = new StringBuilder("Instructions: ").append(l.files().isEmpty() ? "none" : String.join(", ", l.names()));
+        StringBuilder b =
+                new StringBuilder("Instructions: ").append(l.files().isEmpty() ? "none" : String.join(", ", l.names()));
         if (!l.missing().isEmpty()) {
             b.append(" (missing: ").append(String.join(", ", l.missing())).append(')');
         }
         if (!l.refused().isEmpty()) {
-            b.append(" (not read: ").append(String.join(", ", l.refused().stream().map(dev.jharness.agent.InstructionFiles.Refused::path).toList())).append(')');
+            b.append(" (not read: ")
+                    .append(String.join(
+                            ", ",
+                            l.refused().stream()
+                                    .map(dev.jharness.agent.InstructionFiles.Refused::path)
+                                    .toList()))
+                    .append(')');
         }
         return b.toString();
     }
@@ -405,10 +450,17 @@ final class CommandRouter {
         }
         var l = f.loaded(agent);
         if (l.isEmpty()) {
-            return "Folder instructions (" + agent + "): none yet; a subfolder's AGENTS.md and JHARNESS.md (the bare names in"
+            return "Folder instructions (" + agent
+                    + "): none yet; a subfolder's AGENTS.md and JHARNESS.md (the bare names in"
                     + " \"instructions\") load once when the agent first works in it";
         }
-        return "Folder instructions (" + agent + "): " + String.join(", ", l.stream().map(dev.jharness.agent.FolderInstructions.Loaded::path).toList())
-                + String.format(" · %,d of %,d chars", f.used(agent), dev.jharness.agent.FolderInstructions.TOTAL_CHARS);
+        return "Folder instructions (" + agent + "): "
+                + String.join(
+                        ", ",
+                        l.stream()
+                                .map(dev.jharness.agent.FolderInstructions.Loaded::path)
+                                .toList())
+                + String.format(
+                        " · %,d of %,d chars", f.used(agent), dev.jharness.agent.FolderInstructions.TOTAL_CHARS);
     }
 }

@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,7 +23,9 @@ class DescriptorSpawnTest {
 
     @BeforeEach
     void linuxOnly() {
-        assumeTrue(DescriptorSpawn.unsupported().isEmpty(), "no descriptor spawn here: " + DescriptorSpawn.unsupported().orElse(""));
+        assumeTrue(
+                DescriptorSpawn.unsupported().isEmpty(),
+                "no descriptor spawn here: " + DescriptorSpawn.unsupported().orElse(""));
     }
 
     private static final Map<String, String> ENV = Map.of("PATH", "/usr/bin:/bin");
@@ -86,11 +87,17 @@ class DescriptorSpawnTest {
             Process p = sh("for f in /proc/$$/fd/*; do echo \"${f##*/} $(readlink $f)\"; done", false, true, inherited);
             String o = out(p);
             assertEquals(0, p.waitFor(), o);
-            assertFalse(o.contains(leak.getFileName().toString()), "a descriptor JHarness holds reached the child: " + o);
+            assertFalse(
+                    o.contains(leak.getFileName().toString()), "a descriptor JHarness holds reached the child: " + o);
             for (int i = 0; i < dirs.size(); i++) {
-                assertTrue(o.contains("\n" + (3 + i) + " " + dirs.get(i) + "\n"), (3 + i) + " is " + dirs.get(i) + ": " + o);
+                assertTrue(
+                        o.contains("\n" + (3 + i) + " " + dirs.get(i) + "\n"),
+                        (3 + i) + " is " + dirs.get(i) + ": " + o);
             }
-            long others = o.lines().map(l -> Integer.parseInt(l.split(" ")[0])).filter(n -> n > 2 + dirs.size()).count();
+            long others = o.lines()
+                    .map(l -> Integer.parseInt(l.split(" ")[0]))
+                    .filter(n -> n > 2 + dirs.size())
+                    .count();
             assertTrue(others <= 1, "only the shell's own loop may open one more: " + o);
             assertTrue(held.read() >= 0, "JHarness's own descriptor is untouched");
         } finally {
@@ -101,15 +108,26 @@ class DescriptorSpawnTest {
     @Test
     void environmentAndFolderAreTheOnesGiven() throws Exception {
         Path cwd = Files.createDirectories(tmp.resolve("cwd")).toRealPath();
-        Process p = DescriptorSpawn.start(List.of("/bin/sh", "-c", "pwd; env | sort"), cwd, Map.of("PATH", "/usr/bin:/bin", "A_B", "c d"),
-                false, true, new int[0]);
+        Process p = DescriptorSpawn.start(
+                List.of("/bin/sh", "-c", "pwd; env | sort"),
+                cwd,
+                Map.of("PATH", "/usr/bin:/bin", "A_B", "c d"),
+                false,
+                true,
+                new int[0]);
         String o = out(p);
         assertTrue(o.startsWith(cwd + "\n"), o);
         assertTrue(o.contains("A_B=c d\n"), o);
         assertFalse(o.contains("HOME="), "nothing of JHarness's environment: " + o);
-        assertThrows(java.io.IOException.class, () -> DescriptorSpawn.start(List.of("sh"), cwd, ENV, false, true, new int[0]));
-        assertThrows(java.io.IOException.class, () -> DescriptorSpawn.start(List.of("/bin/true"), cwd, Map.of("A=B", "x"), false, true, new int[0]));
-        assertThrows(java.io.IOException.class, () -> DescriptorSpawn.start(List.of("/nonexistent/program"), cwd, ENV, false, true, new int[0]));
+        assertThrows(
+                java.io.IOException.class,
+                () -> DescriptorSpawn.start(List.of("sh"), cwd, ENV, false, true, new int[0]));
+        assertThrows(
+                java.io.IOException.class,
+                () -> DescriptorSpawn.start(List.of("/bin/true"), cwd, Map.of("A=B", "x"), false, true, new int[0]));
+        assertThrows(
+                java.io.IOException.class,
+                () -> DescriptorSpawn.start(List.of("/nonexistent/program"), cwd, ENV, false, true, new int[0]));
     }
 
     @Test
@@ -118,10 +136,13 @@ class DescriptorSpawnTest {
         assertTrue(p.isAlive());
         assertFalse(p.waitFor(100, TimeUnit.MILLISECONDS));
         assertThrows(IllegalThreadStateException.class, p::exitValue);
-        dev.jharness.testing.Await.until("the sleep started", java.time.Duration.ofSeconds(5), () -> p.children().findAny().isPresent());
+        dev.jharness.testing.Await.until(
+                "the sleep started",
+                java.time.Duration.ofSeconds(5),
+                () -> p.children().findAny().isPresent());
         assertEquals(1, p.descendants().count(), "the sleep");
         assertEquals(p.pid(), p.toHandle().pid());
-        ProcessRunner.killTree(p, false, () -> { });
+        ProcessRunner.killTree(p, false, () -> {});
         assertSame(p, p.onExit().get(5, TimeUnit.SECONDS));
         assertEquals(137, p.exitValue());
         p.destroyForcibly();
@@ -174,7 +195,7 @@ class DescriptorSpawnTest {
         try {
             assertThrows(IllegalStateException.class, () -> sh("sleep 30", false, true));
         } finally {
-            DescriptorSpawn.afterSpawn = pid -> { };
+            DescriptorSpawn.afterSpawn = pid -> {};
         }
         assertTrue(started[0] > 0);
         assertTrue(ProcessHandle.of(started[0]).isEmpty(), "the child was killed and reaped");

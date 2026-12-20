@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Optional;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,6 +28,7 @@ class TrustStoreTest {
         assertEquals(Optional.of(true), again.trusted(a));
         assertEquals(Optional.of(true), again.trusted(link), "same folder through a link");
         assertEquals(Optional.of(false), again.trusted(b));
-        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(TrustStore.fileFor(home))));
+        assertEquals(
+                "rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(TrustStore.fileFor(home))));
     }
 }

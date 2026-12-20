@@ -2,6 +2,8 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Json;
+import dev.jharness.events.SessionLog;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -9,27 +11,32 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Json;
-import dev.jharness.events.SessionLog;
 
 /** Spec 129: the prompt's history is kept per project, under {@code ~/.jharness/projects/<folder>/history}. */
 class ProjectHistoryTest {
 
     @TempDir
     Path tmp;
+
     final ByteArrayOutputStream screen = new ByteArrayOutputStream();
 
     private int run(Path home, Path ws, String input) throws Exception {
         Path r = tmp.resolve("r.jsonl");
-        Files.writeString(r, Json.write(Json.object().put("reply", "Noted.")) + "\n" + Json.write(Json.object().put("reply", "Noted.")) + "\n");
+        Files.writeString(
+                r,
+                Json.write(Json.object().put("reply", "Noted.")) + "\n"
+                        + Json.write(Json.object().put("reply", "Noted.")) + "\n");
         screen.reset();
-        Terminal t = new DumbTerminal("test", "dumb", new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)), screen, StandardCharsets.UTF_8);
+        Terminal t = new DumbTerminal(
+                "test",
+                "dumb",
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                screen,
+                StandardCharsets.UTF_8);
         t.setSize(org.jline.terminal.Size.of(200, 50));
         Main m = new Main();
         m.out = new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8);
@@ -51,10 +58,14 @@ class ProjectHistoryTest {
         Path shared = home.resolve(".jharness/history");
 
         assertEquals(0, run(home, a, "y\nprompt in a\n/exit\n"));
-        Path ha = home.resolve(".jharness/projects").resolve(SessionLog.projectFolder(a)).resolve("history");
+        Path ha = home.resolve(".jharness/projects")
+                .resolve(SessionLog.projectFolder(a))
+                .resolve("history");
         assertEquals(ha, Tui.historyFile(home, a));
         assertTrue(Files.readString(ha).contains("prompt in a"), Files.readString(ha));
-        assertFalse(Files.readString(ha).lines().anyMatch(l -> l.endsWith(":y")), "the trust answer isn't history: " + Files.readString(ha));
+        assertFalse(
+                Files.readString(ha).lines().anyMatch(l -> l.endsWith(":y")),
+                "the trust answer isn't history: " + Files.readString(ha));
         assertEquals("rw-------", mode(ha));
         assertEquals("rwx------", mode(ha.getParent()), "a new project folder is owner-only");
         assertFalse(Files.exists(shared), "no shared history file");

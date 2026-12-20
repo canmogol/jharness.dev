@@ -12,6 +12,7 @@ final class WaitingLine {
 
     /** How often the TUI redraws a frame. */
     static final long FRAME_MS = 125;
+
     static final String[] FRAMES = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
     static final String[] ASCII_FRAMES = {"|", "/", "-", "\\"};
 
@@ -20,6 +21,7 @@ final class WaitingLine {
     private volatile String agent = "main";
     /** What is waited for, or null when nothing shows. */
     private String phase;
+
     private long since;
     private boolean inRun;
     private long runSince;
@@ -27,9 +29,11 @@ final class WaitingLine {
     private int asking;
     /** Spec 171: the retry being waited for (a {@code model.retry} body) and when its wait ends; null otherwise. */
     private com.fasterxml.jackson.databind.JsonNode retry;
+
     private long retryAt;
     /** Spec 171: the attempt of a retried request now waiting for its answer, and of how many; 0 for a first attempt. */
     private int again;
+
     private int attempts;
     private String againWho = "";
     /** Tests set the clock. */
@@ -87,7 +91,8 @@ final class WaitingLine {
                 retry = null;
             }
             case "question.wait_ended" -> {
-                // Spec 123 (F-02): a question let go to the terminal ("asked") is asked there next; asking(false) brings
+                // Spec 123 (F-02): a question let go to the terminal ("asked") is asked there next; asking(false)
+                // brings
                 // the line back once it was answered.
                 if (inRun && !e.body().path("outcome").asText("").equals("asked")) {
                     show("running code", now);
@@ -103,7 +108,8 @@ final class WaitingLine {
                 phase = null;
             }
             case "process.started" -> {
-                // Spec 175: only inside the agent's own code run. A plugin's git call goes through the session's git, so
+                // Spec 175: only inside the agent's own code run. A plugin's git call goes through the session's git,
+                // so
                 // its process events carry main too; outside a run they aren't the agent's.
                 if (inRun && !e.body().path("background").asBoolean(false)) {
                     show("running " + executable(e.body().path("executable").asText("a tool")), now);
@@ -180,8 +186,9 @@ final class WaitingLine {
             return retryLine(spin, sep, max, unicode);
         }
         String line = again > 0
-                ? spin + " trying " + (againWho.isBlank() ? name : againWho) + " again (attempt " + again + (attempts > 0 ? " of " + attempts : "") + ")" + sep
-                        + StatusState.elapsed(seconds) + sep + "Esc stops"
+                ? spin + " trying " + (againWho.isBlank() ? name : againWho) + " again (attempt " + again
+                        + (attempts > 0 ? " of " + attempts : "") + ")" + sep + StatusState.elapsed(seconds) + sep
+                        + "Esc stops"
                 : spin + " " + name + " is " + phase + sep + StatusState.elapsed(seconds) + sep + "Esc stops";
         return line.length() <= max ? line : line.substring(0, Math.max(0, max - 1)) + (unicode ? "…" : ".");
     }
@@ -207,7 +214,8 @@ final class WaitingLine {
             spin + " " + cause + sep + when + sep + "Esc stops",
             spin + " " + brief + sep + when + sep + "Esc stops" + sep + "/model switches",
             spin + " " + brief + sep + when + sep + "Esc stops",
-            spin + " " + (profile.isBlank() ? "the model" : profile) + " (" + dev.jharness.agent.ModelTrouble.status(retry) + ")" + sep + when + sep + "Esc stops",
+            spin + " " + (profile.isBlank() ? "the model" : profile) + " ("
+                    + dev.jharness.agent.ModelTrouble.status(retry) + ")" + sep + when + sep + "Esc stops",
         };
         for (String t : tries) {
             if (t.length() <= max) {

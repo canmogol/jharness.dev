@@ -1,24 +1,21 @@
 package dev.jharness.cli;
 
+import dev.jharness.agent.Session;
+import dev.jharness.agent.TurnResult;
+import dev.jharness.config.ConfigException;
+import dev.jharness.config.Environment;
+import dev.jharness.config.Settings;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.process.ToolDefinitions;
+import dev.jharness.security.Prompter;
+import dev.jharness.security.TrustStore;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
-import java.util.concurrent.Callable;
-
-import org.jline.terminal.Terminal;
-
-import dev.jharness.agent.Session;
-import dev.jharness.agent.TurnResult;
-import dev.jharness.config.Environment;
-import dev.jharness.config.ConfigException;
-import dev.jharness.config.Settings;
-import dev.jharness.llm.ReplayProvider;
-import dev.jharness.security.Prompter;
-import dev.jharness.security.TrustStore;
-import dev.jharness.process.ToolDefinitions;
 import java.util.List;
 import java.util.Map;
-
+import java.util.concurrent.Callable;
+import org.jline.terminal.Terminal;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -27,9 +24,13 @@ import picocli.CommandLine.Option;
  * The {@code jharness} command (AC-01, AC-02). Exit codes: 0 done, 1 turn error, 2 settings, usage or I/O
  * error, 3 internal error with a crash report (spec 021).
  */
-@Command(name = "jharness", mixinStandardHelpOptions = true, versionProvider = Main.VersionProvider.class,
+@Command(
+        name = "jharness",
+        mixinStandardHelpOptions = true,
+        versionProvider = Main.VersionProvider.class,
         description = "A terminal coding agent whose model acts by writing JavaScript in a sandbox.",
-        subcommands = {LogCommand.class, ModelsCommand.class, ToolsCommand.class, UsageCommand.class, ViewCommand.class})
+        subcommands = {LogCommand.class, ModelsCommand.class, ToolsCommand.class, UsageCommand.class, ViewCommand.class
+        })
 public final class Main implements Callable<Integer> {
 
     static final String VERSION = dev.jharness.events.Version.CURRENT;
@@ -45,58 +46,101 @@ public final class Main implements Callable<Integer> {
     @Option(names = "--cwd", paramLabel = "DIR", description = "Workspace folder (default: the current folder).")
     Path cwd;
 
-    @Option(names = "--model", paramLabel = "NAME", description = "Model profile from settings.json (default: \"model\").")
+    @Option(
+            names = "--model",
+            paramLabel = "NAME",
+            description = "Model profile from settings.json (default: \"model\").")
     String model;
 
-    @Option(names = "--agent", paramLabel = "NAME", description = "Run as the custom agent NAME from .jharness/agents or ~/.jharness/agents.")
+    @Option(
+            names = "--agent",
+            paramLabel = "NAME",
+            description = "Run as the custom agent NAME from .jharness/agents or ~/.jharness/agents.")
     String agentName;
 
     /** The custom agent, resolved once the project's trust is known. */
     private dev.jharness.agent.AgentDefinition agentDef;
 
-    @Option(names = "--offline", description = "Offline mode: deny every connection no allow rule matches, run build tools offline, no git fetch, pull, push or clone.")
+    @Option(
+            names = "--offline",
+            description =
+                    "Offline mode: deny every connection no allow rule matches, run build tools offline, no git fetch, pull, push or clone.")
     boolean offline;
 
-    @Option(names = "--log-model-bodies",
-            description = "Write each model request and its raw response, keys redacted, to <session>.bodies.jsonl beside the session log"
-                    + " (mode 0600). For debugging; the file holds your prompts and files the agent read.")
+    @Option(
+            names = "--log-model-bodies",
+            description =
+                    "Write each model request and its raw response, keys redacted, to <session>.bodies.jsonl beside the session log"
+                            + " (mode 0600). For debugging; the file holds your prompts and files the agent read.")
     boolean logModelBodies;
 
-    @Option(names = "--no-plugins", description = "Don't load plugins this session (~/.jharness/plugins and .jharness/plugins).")
+    @Option(
+            names = "--no-plugins",
+            description = "Don't load plugins this session (~/.jharness/plugins and .jharness/plugins).")
     boolean noPlugins;
 
-    @Option(names = {"-p", "--print"}, paramLabel = "PROMPT",
-            description = "Run one prompt without the terminal UI and print the reply. Changes are denied, since no one can approve them.")
+    @Option(
+            names = {"-p", "--print"},
+            paramLabel = "PROMPT",
+            description =
+                    "Run one prompt without the terminal UI and print the reply. Changes are denied, since no one can approve them.")
     String prompt;
 
-    @Option(names = "--resume", arity = "0..1", fallbackValue = "last", paramLabel = "ID",
-            description = "Continue a saved session of this folder: its id, the start of one, or none for the last one. Works with -p.")
+    @Option(
+            names = "--resume",
+            arity = "0..1",
+            fallbackValue = "last",
+            paramLabel = "ID",
+            description =
+                    "Continue a saved session of this folder: its id, the start of one, or none for the last one. Works with -p.")
     String resume;
 
-    @Option(names = "--fork", arity = "0..1", fallbackValue = "last", paramLabel = "ID",
-            description = "Start a new session from a copy of a saved one (as --resume), leaving the saved one as it was.")
+    @Option(
+            names = "--fork",
+            arity = "0..1",
+            fallbackValue = "last",
+            paramLabel = "ID",
+            description =
+                    "Start a new session from a copy of a saved one (as --resume), leaving the saved one as it was.")
     String fork;
 
     /** The saved session to start from, found before anything opens (spec 043). */
     private dev.jharness.agent.SessionState.Resume from;
 
-    @Option(names = "--output", paramLabel = "FORMAT",
-            description = "With -p: text (the default: the reply), json (one result object at the end) or stream-json (every event as a JSON line, then the result).")
+    @Option(
+            names = "--output",
+            paramLabel = "FORMAT",
+            description =
+                    "With -p: text (the default: the reply), json (one result object at the end) or stream-json (every event as a JSON line, then the result).")
     String output;
 
-    @Option(names = "--mode", paramLabel = "MODE",
-            description = "Permission mode for this session: ask, accept-edits, plan or auto (default: from settings). With -p, anything left to ask is denied.")
+    @Option(
+            names = "--mode",
+            paramLabel = "MODE",
+            description =
+                    "Permission mode for this session: ask, accept-edits, plan or auto (default: from settings). With -p, anything left to ask is denied.")
     String mode;
 
     static final List<String> OUTPUTS = List.of("text", "json", "stream-json");
 
-    @Option(names = "--debug", description = "Show every event and the model's thinking as they happen; with -p, write events to stderr. Errors print their stack trace.")
+    @Option(
+            names = "--debug",
+            description =
+                    "Show every event and the model's thinking as they happen; with -p, write events to stderr. Errors print their stack trace.")
     boolean debug;
 
-    @Option(names = "--replay", hidden = true, paramLabel = "FILE", description = "Tests only: replay recorded model replies.")
+    @Option(
+            names = "--replay",
+            hidden = true,
+            paramLabel = "FILE",
+            description = "Tests only: replay recorded model replies.")
     Path replay;
 
-    @Option(names = "--home", hidden = true, paramLabel = "DIR", description = "Tests only: use DIR instead of the home folder.")
+    @Option(
+            names = "--home",
+            hidden = true,
+            paramLabel = "DIR",
+            description = "Tests only: use DIR instead of the home folder.")
     Path home;
 
     PrintStream out = System.out;
@@ -162,7 +206,8 @@ public final class Main implements Callable<Integer> {
     /** Writes the report, then logs {@code session.crashed} if a session is open (AC-08, AC-09); null if it can't be written. */
     private Path report(Throwable e, Thread t, Session s) {
         Path h = homeDir != null ? homeDir : Path.of(System.getProperty("user.home"));
-        CrashReport.Context c = s == null ? CrashReport.Context.NONE
+        CrashReport.Context c = s == null
+                ? CrashReport.Context.NONE
                 : new CrashReport.Context(s.bus().session(), s.logPath());
         Path report = null;
         try {
@@ -172,8 +217,13 @@ public final class Main implements Callable<Integer> {
         }
         if (s != null) {
             try {
-                s.bus().publish(dev.jharness.events.Origin.main(0), "session.crashed", dev.jharness.events.Json.object()
-                        .put("exception", e.getClass().getName()).put("report", report == null ? "" : report.toString()));
+                s.bus()
+                        .publish(
+                                dev.jharness.events.Origin.main(0),
+                                "session.crashed",
+                                dev.jharness.events.Json.object()
+                                        .put("exception", e.getClass().getName())
+                                        .put("report", report == null ? "" : report.toString()));
             } catch (RuntimeException x) {
                 // The session log may be what failed.
             }
@@ -218,8 +268,10 @@ public final class Main implements Callable<Integer> {
         // That text is fixed in this code: option names, descriptions and the version, never an agent's name or
         // description, a setting or a file. If help ever shows outside text, escape it with TerminalSafe.escape
         // before it is added. Usage errors echo the arguments typed, so their message is escaped below.
-        cl.setOut(new java.io.PrintWriter(new java.io.OutputStreamWriter(rawOut, java.nio.charset.Charset.defaultCharset()), true));
-        cl.setErr(new java.io.PrintWriter(new java.io.OutputStreamWriter(rawErr, java.nio.charset.Charset.defaultCharset()), true));
+        cl.setOut(new java.io.PrintWriter(
+                new java.io.OutputStreamWriter(rawOut, java.nio.charset.Charset.defaultCharset()), true));
+        cl.setErr(new java.io.PrintWriter(
+                new java.io.OutputStreamWriter(rawErr, java.nio.charset.Charset.defaultCharset()), true));
         cl.setColorScheme(CommandLine.Help.defaultColorScheme(helpAnsi(env, ansi)));
         HelpLayout.apply(cl);
         cl.setParameterExceptionHandler((ex, a) -> {
@@ -303,7 +355,8 @@ public final class Main implements Callable<Integer> {
     }
 
     private int crashed(Throwable e, Path report) {
-        err.println("jharness: internal error (" + CrashReport.summary(e) + ")" + (report != null ? "; crash report: " + report : ""));
+        err.println("jharness: internal error (" + CrashReport.summary(e) + ")"
+                + (report != null ? "; crash report: " + report : ""));
         if (debug) {
             e.printStackTrace(err);
         } else {
@@ -331,25 +384,31 @@ public final class Main implements Callable<Integer> {
         }
         Settings.Layered l = Settings.layered(h, ws, trusted, session);
         if (logModelBodies) {
-            // Spec 206 (D-235): every profile's requests and responses, and the reviewer's, go to the body log this run.
-            l = new Settings.Layered(l.settings().withModels(l.settings().models().logAllBodies()), l.ignored());
+            // Spec 206 (D-235): every profile's requests and responses, and the reviewer's, go to the body log this
+            // run.
+            l = new Settings.Layered(
+                    l.settings().withModels(l.settings().models().logAllBodies()), l.ignored());
         }
         return l;
     }
 
     /** A recording for {@code --replay}; a missing or malformed one is a usage error (release test finding F-04). */
-    private static ReplayProvider replay(Path file, dev.jharness.events.EventBus bus, java.util.function.Supplier<dev.jharness.events.Origin> turns)
+    private static ReplayProvider replay(
+            Path file, dev.jharness.events.EventBus bus, java.util.function.Supplier<dev.jharness.events.Origin> turns)
             throws IOException {
         try {
             return ReplayProvider.load(file, bus, turns);
         } catch (java.nio.file.NoSuchFileException e) {
             throw new IOException("--replay " + file + ": no such file", e);
         } catch (IllegalArgumentException e) {
-            throw new IOException("--replay " + file + ": not a recording: each line is a JSON object with \"reply\" or \"error\"", e);
+            throw new IOException(
+                    "--replay " + file + ": not a recording: each line is a JSON object with \"reply\" or \"error\"",
+                    e);
         }
     }
 
-    private Session open(Path h, Path ws, Settings.Layered layered, Session.Access access) throws ConfigException, IOException {
+    private Session open(Path h, Path ws, Settings.Layered layered, Session.Access access)
+            throws ConfigException, IOException {
         Session s;
         if (replay != null) {
             Path file = replay.toAbsolutePath();
@@ -377,16 +436,29 @@ public final class Main implements Callable<Integer> {
         s.bus().publish(dev.jharness.events.Origin.main(0), "tools.project_ignored", body);
     }
 
-    private int headless(Path h, Path ws, Settings.Layered settings, boolean trusted) throws ConfigException, IOException {
+    private int headless(Path h, Path ws, Settings.Layered settings, boolean trusted)
+            throws ConfigException, IOException {
         // The JSON lines from the bus and the result share one lock, which must not change under them (spec 102).
         final PrintStream out = this.out;
         // Headless runs can't ask: new or changed project tools are left out until confirmed in the UI (D-066).
-        List<String> changed = trusted ? ToolDefinitions.changed(ToolDefinitions.projectHashes(ws), TrustStore.load(h).confirmedTools(ws)) : List.of();
+        List<String> changed = trusted
+                ? ToolDefinitions.changed(
+                        ToolDefinitions.projectHashes(ws), TrustStore.load(h).confirmedTools(ws))
+                : List.of();
         if (!changed.isEmpty()) {
-            err.println("jharness: the project's tools " + String.join(", ", changed) + " are new or changed since you confirmed them;"
+            err.println("jharness: the project's tools " + String.join(", ", changed)
+                    + " are new or changed since you confirmed them;"
                     + " they are left out (start jharness in this folder to review them)");
         }
-        try (Session s = open(h, ws, settings, Session.Access.prompter(Prompter.none()).trusted(trusted).agent(agentDef).projectTools(changed.isEmpty()).resume(from))) {
+        try (Session s = open(
+                h,
+                ws,
+                settings,
+                Session.Access.prompter(Prompter.none())
+                        .trusted(trusted)
+                        .agent(agentDef)
+                        .projectTools(changed.isEmpty())
+                        .resume(from))) {
             s.toolUpdates().lines().forEach(l -> err.println("jharness: " + l));
             s.instructions().refused().forEach(r -> err.println("jharness: " + r.line()));
             if (s.contextNotice() != null && !s.contextNotice().startsWith("Context window:")) {
@@ -404,7 +476,8 @@ public final class Main implements Callable<Integer> {
                         out.println();
                     } else if (e.type().equals("model.retry") && e.agent().equals("main") && !debug) {
                         // Spec 171 (D-207): each retry on stderr, in words.
-                        err.println("jharness: " + TerminalSafe.escape(dev.jharness.agent.ModelTrouble.retryLine(e.body())));
+                        err.println("jharness: "
+                                + TerminalSafe.escape(dev.jharness.agent.ModelTrouble.retryLine(e.body())));
                     }
                 });
             } else if (output.equals("stream-json")) {
@@ -420,7 +493,8 @@ public final class Main implements Callable<Integer> {
                             }
                         }
                     });
-                    List<com.fasterxml.jackson.databind.JsonNode> logged = dev.jharness.events.SessionLog.read(s.logPath());
+                    List<com.fasterxml.jackson.databind.JsonNode> logged =
+                            dev.jharness.events.SessionLog.read(s.logPath());
                     int from = 0;
                     for (int i = 0; i < logged.size(); i++) {
                         if (logged.get(i).path("type").asText().equals("session.started")) {
@@ -430,8 +504,10 @@ public final class Main implements Callable<Integer> {
                     for (var line : logged.subList(from, logged.size())) {
                         if (seen.add(line.path("id").asText())) {
                             // Spec 176: a logged line without a level gets one, as in the browser's feed.
-                            out.println(TerminalSafe.escapeJson(dev.jharness.events.Json.write(line instanceof com.fasterxml.jackson.databind.node.ObjectNode o
-                                    ? dev.jharness.events.EventLevel.stamp(o) : line)));
+                            out.println(TerminalSafe.escapeJson(dev.jharness.events.Json.write(
+                                    line instanceof com.fasterxml.jackson.databind.node.ObjectNode o
+                                            ? dev.jharness.events.EventLevel.stamp(o)
+                                            : line)));
                         }
                     }
                 }
@@ -489,9 +565,11 @@ public final class Main implements Callable<Integer> {
             if (text) {
                 out.println();
                 if (r.stopReason().equals("error")) {
-                    err.println("jharness: " + (r.notice() != null ? dev.jharness.agent.TurnStop.forPrint(r.notice()) : r.error()));
+                    err.println("jharness: "
+                            + (r.notice() != null ? dev.jharness.agent.TurnStop.forPrint(r.notice()) : r.error()));
                 } else if (!r.stopReason().equals("done")) {
-                    err.println("jharness: stopped: " + r.stopReason() + (r.error() != null ? " (" + r.error() + ")" : ""));
+                    err.println(
+                            "jharness: stopped: " + r.stopReason() + (r.error() != null ? " (" + r.error() + ")" : ""));
                 }
             } else {
                 synchronized (out) {
@@ -499,7 +577,8 @@ public final class Main implements Callable<Integer> {
                             result.result(r, printed[0] != null ? printed[0] : r.reply(), code))));
                 }
                 if (r.stopReason().equals("error")) {
-                    err.println("jharness: " + (r.notice() != null ? dev.jharness.agent.TurnStop.forPrint(r.notice()) : r.error()));
+                    err.println("jharness: "
+                            + (r.notice() != null ? dev.jharness.agent.TurnStop.forPrint(r.notice()) : r.error()));
                 }
             }
             return code;
@@ -545,8 +624,12 @@ public final class Main implements Callable<Integer> {
     /** With {@code --output json} or {@code stream-json}, a failure before the session opens still gives a result object. */
     private void startFailed(String message) {
         if (prompt != null && output != null && !output.equals("text")) {
-            var o = dev.jharness.events.Json.object().put("type", "result").putNull("session").put("stopReason", "error")
-                    .put("error", String.valueOf(message)).put("exitCode", 2);
+            var o = dev.jharness.events.Json.object()
+                    .put("type", "result")
+                    .putNull("session")
+                    .put("stopReason", "error")
+                    .put("error", String.valueOf(message))
+                    .put("exitCode", 2);
             out.println(TerminalSafe.escapeJson(dev.jharness.events.Json.write(o)));
         }
     }
@@ -559,8 +642,12 @@ public final class Main implements Callable<Integer> {
             Tui tui = new Tui(t, Tui.historyFile(h, ws));
             var saved = trust.trusted(ws);
             Map<String, String> hashes = ToolDefinitions.projectHashes(ws);
-            boolean trusted = saved.orElseGet(() -> tui.askTrust(ws, ToolDefinitions.describeProject(h, ws), dev.jharness.agent.Session.projectHooks(ws),
-                    dev.jharness.agent.Session.projectSkills(ws), dev.jharness.agent.Session.projectPlugins(ws)));
+            boolean trusted = saved.orElseGet(() -> tui.askTrust(
+                    ws,
+                    ToolDefinitions.describeProject(h, ws),
+                    dev.jharness.agent.Session.projectHooks(ws),
+                    dev.jharness.agent.Session.projectSkills(ws),
+                    dev.jharness.agent.Session.projectPlugins(ws)));
             boolean projectTools = true;
             if (saved.isEmpty()) {
                 trust.record(ws, trusted, hashes);
@@ -568,7 +655,9 @@ public final class Main implements Callable<Integer> {
                 Map<String, String> confirmed = trust.confirmedTools(ws);
                 List<String> changed = ToolDefinitions.changed(hashes, confirmed);
                 if (!changed.isEmpty()) {
-                    projectTools = tui.askProjectTools(ToolDefinitions.describeProject(h, ws).stream().filter(p -> changed.contains(p.name())).toList());
+                    projectTools = tui.askProjectTools(ToolDefinitions.describeProject(h, ws).stream()
+                            .filter(p -> changed.contains(p.name()))
+                            .toList());
                     if (projectTools) {
                         trust.confirmTools(ws, hashes);
                     }
@@ -577,13 +666,29 @@ public final class Main implements Callable<Integer> {
                 }
             }
             Settings.Layered settings = layered(h, ws, trusted);
-            try (Session s = open(h, ws, settings, Session.Access.prompter(tui.prompter()).trusted(trusted).agent(agentDef).projectTools(projectTools).interactive(true).resume(from)
-                    .plugins(!noPlugins))) {
+            try (Session s = open(
+                    h,
+                    ws,
+                    settings,
+                    Session.Access.prompter(tui.prompter())
+                            .trusted(trusted)
+                            .agent(agentDef)
+                            .projectTools(projectTools)
+                            .interactive(true)
+                            .resume(from)
+                            .plugins(!noPlugins))) {
                 if (!projectTools) {
-                    projectIgnored(s, ToolDefinitions.changed(hashes, trust.confirmedTools(ws)), "the user didn't confirm the changed project tools");
+                    projectIgnored(
+                            s,
+                            ToolDefinitions.changed(hashes, trust.confirmedTools(ws)),
+                            "the user didn't confirm the changed project tools");
                 }
                 if (saved.isEmpty()) {
-                    s.bus().publish(dev.jharness.events.Origin.main(0), "project.trusted", dev.jharness.events.Json.object().put("trusted", trusted));
+                    s.bus()
+                            .publish(
+                                    dev.jharness.events.Origin.main(0),
+                                    "project.trusted",
+                                    dev.jharness.events.Json.object().put("trusted", trusted));
                 }
                 if (debug) {
                     tui.debug();

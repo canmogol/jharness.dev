@@ -1,14 +1,13 @@
 package dev.jharness.testkit;
 
-import java.nio.charset.StandardCharsets;
+import dev.jharness.process.Executable;
+import dev.jharness.process.Executables;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-
-import dev.jharness.process.Executable;
-import dev.jharness.process.Executables;
 
 /**
  * A small git repository with a seeded bug, for the P1 gate scenario: {@code Calculator.add}
@@ -74,7 +73,10 @@ public final class SampleRepo {
         Executable exe = Executables.resolve("git", dir).orElseThrow(() -> new IllegalStateException("git not found"));
         List<String> cmd = new ArrayList<>(List.of(exe.path().toString()));
         cmd.addAll(List.of(args));
-        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(cmd)
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         if (p.waitFor() != 0) {
             throw new IllegalStateException("git " + String.join(" ", args) + " failed: " + out);
@@ -87,8 +89,8 @@ public final class SampleRepo {
         return List.of(
                 "I'll find the add method.\n```js\nJSON.parse(api.grep({pattern: \"int add\\\\(\", glob: \"*.java\"})).matches\n```",
                 "```js\napi.readFile(\"" + CALCULATOR + "\")\n```",
-                "`add` subtracts. Fixing it:\n```js\napi.editFile(\"" + CALCULATOR + "\", \"" + BUGGY_LINE + "\", \"" + FIXED_LINE
-                        + "\");\nJSON.parse(api.git({op: \"diff\"})).output\n```",
+                "`add` subtracts. Fixing it:\n```js\napi.editFile(\"" + CALCULATOR + "\", \"" + BUGGY_LINE + "\", \""
+                        + FIXED_LINE + "\");\nJSON.parse(api.git({op: \"diff\"})).output\n```",
                 "```js\napi.git({op: \"add\", paths: [\"" + CALCULATOR + "\"]});\n"
                         + "const c = JSON.parse(api.git({op: \"commit\", message: \"Fix Calculator.add to add\"}));\n"
                         + "c.exitCode === 0 ? \"committed\" : c.output\n```",

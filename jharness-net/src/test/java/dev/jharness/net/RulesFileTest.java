@@ -2,15 +2,13 @@ package dev.jharness.net;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.config.ConfigException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.config.ConfigException;
 
 class RulesFileTest {
 
@@ -33,9 +31,18 @@ class RulesFileTest {
                 """, F);
         assertEquals(Optional.of(Rule.Action.ASK), f.defaultAction());
         List<String> lines = f.rules().stream().map(Rule::line).toList();
-        assertEquals(List.of("allow registry.npmjs.org", "allow repo.maven.apache.org", "allow *.github.com", "allow 10.20.0.0/16",
-                "allow build.internal.example.com:8443", "deny 169.254.169.254", "deny *.corp.example.com", "allow [::1]:11434",
-                "deny fc00::/7"), lines);
+        assertEquals(
+                List.of(
+                        "allow registry.npmjs.org",
+                        "allow repo.maven.apache.org",
+                        "allow *.github.com",
+                        "allow 10.20.0.0/16",
+                        "allow build.internal.example.com:8443",
+                        "deny 169.254.169.254",
+                        "deny *.corp.example.com",
+                        "allow [::1]:11434",
+                        "deny fc00::/7"),
+                lines);
         assertEquals(F + ":3", f.rules().getFirst().source());
         assertEquals(8443, f.rules().get(4).port());
     }

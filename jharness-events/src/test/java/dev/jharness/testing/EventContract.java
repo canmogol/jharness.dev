@@ -1,17 +1,15 @@
 package dev.jharness.testing;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
 
 /**
  * Spec 168: the event stream's contract, {@code contracts/events/events.schema.json}. An event fits when its envelope
@@ -29,7 +27,8 @@ public final class EventContract {
     private EventContract(JsonNode doc) {
         this.doc = doc;
         this.schema = JsonSchema.of(doc);
-        doc.path("guestTypes").forEach(g -> guest.add(Pattern.compile(g.get("pattern").asText())));
+        doc.path("guestTypes")
+                .forEach(g -> guest.add(Pattern.compile(g.get("pattern").asText())));
     }
 
     /** The checked-in contract, read once. */
@@ -83,7 +82,8 @@ public final class EventContract {
         Event.ENVELOPE.forEach(body::remove);
         if (doc.path("types").has(type)) {
             if (!event.path("source").asText().equals("host")) {
-                out.add(type + " is a host type but its source is " + event.path("source").asText());
+                out.add(type + " is a host type but its source is "
+                        + event.path("source").asText());
             }
             ObjectNode s = Json.object().put("type", "object").put("additionalProperties", false);
             s.set("required", type(type).path("required"));
@@ -93,7 +93,8 @@ public final class EventContract {
             }
         } else if (isGuestType(type)) {
             if (!event.path("source").asText().equals("guest")) {
-                out.add(type + " is a guest type but its source is " + event.path("source").asText());
+                out.add(type + " is a guest type but its source is "
+                        + event.path("source").asText());
             }
         } else {
             out.add("no type " + type + " in contracts/events/events.schema.json");
@@ -106,7 +107,8 @@ public final class EventContract {
         List<String> e = errors(event);
         if (!e.isEmpty()) {
             String line = Json.write(event);
-            throw new AssertionError(what + ": " + String.join("; ", e) + " in " + (line.length() > 300 ? line.substring(0, 300) + "…" : line));
+            throw new AssertionError(what + ": " + String.join("; ", e) + " in "
+                    + (line.length() > 300 ? line.substring(0, 300) + "…" : line));
         }
     }
 

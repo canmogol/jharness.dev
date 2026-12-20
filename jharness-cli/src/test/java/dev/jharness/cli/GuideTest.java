@@ -2,12 +2,10 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.agent.SystemPrompt;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.agent.SystemPrompt;
 import picocli.CommandLine;
 
 /** Spec 063: the capabilities and commands guide names every command, matches the README, and is in the system prompt. */
@@ -18,7 +16,9 @@ class GuideTest {
     @Test
     void everySlashCommandHasALine() {
         for (String c : Tui.COMMANDS.keySet()) {
-            assertTrue(GUIDE.contains("| `" + c + "`") || GUIDE.contains("| `" + c + " "), c + " is in /help but not in guide.md");
+            assertTrue(
+                    GUIDE.contains("| `" + c + "`") || GUIDE.contains("| `" + c + " "),
+                    c + " is in /help but not in guide.md");
         }
     }
 
@@ -52,6 +52,7 @@ class GuideTest {
         // Spec 086: the guide is behind api.help("jharness"), not in every prompt.
         assertFalse(prompt.contains(GUIDE), "the guide stays out of the system prompt");
         assertTrue(prompt.contains("api.help(\"jharness\")"), prompt);
-        assertTrue(dev.jharness.sandbox.ApiDocs.shipped().help("jharness", GUIDE).endsWith(GUIDE));
+        assertTrue(
+                dev.jharness.sandbox.ApiDocs.shipped().help("jharness", GUIDE).endsWith(GUIDE));
     }
 }

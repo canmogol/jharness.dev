@@ -1,5 +1,12 @@
 package dev.jharness.llm;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.ModelProfile;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -9,42 +16,51 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.ModelProfile;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-
 /** Native streaming Anthropic Messages client for Claude (D-013). */
 public final class AnthropicProvider extends HttpProvider {
 
     static final String VERSION = "2023-06-01";
 
     /** Stream error types that may succeed if the request is sent again (spec 020). */
-    static final java.util.Set<String> RETRYABLE_ERRORS = java.util.Set.of("overloaded_error", "rate_limit_error", "api_error");
+    static final java.util.Set<String> RETRYABLE_ERRORS =
+            java.util.Set.of("overloaded_error", "rate_limit_error", "api_error");
 
-    public AnthropicProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin,
+    public AnthropicProvider(
+            ModelProfile profile,
+            HttpClient http,
+            EventBus bus,
+            Supplier<Origin> origin,
             Function<String, String> env) {
         super(profile, http, bus, origin, env);
     }
 
     /** @param waiter waits before a retry (spec 020); null for the real wait */
-    public AnthropicProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin,
-            Function<String, String> env, RetryWait waiter) {
+    public AnthropicProvider(
+            ModelProfile profile,
+            HttpClient http,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Function<String, String> env,
+            RetryWait waiter) {
         super(profile, http, bus, origin, env, waiter);
     }
 
     /** @param bodies spec 206: the body log for this profile's exchanges, or null for none */
-    public AnthropicProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin,
-            Function<String, String> env, RetryWait waiter, dev.jharness.events.BodyLog bodies) {
+    public AnthropicProvider(
+            ModelProfile profile,
+            HttpClient http,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Function<String, String> env,
+            RetryWait waiter,
+            dev.jharness.events.BodyLog bodies) {
         super(profile, http, bus, origin, env, waiter, bodies);
     }
 
     /** Spec 109: what Anthropic's Models API reported, by base URL and model, so subagents and /model don't ask again. */
-    private static final java.util.Map<String, ContextProbe.Found> REPORTED = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, ContextProbe.Found> REPORTED =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private static final ContextProbe.Found NONE = new ContextProbe.Found("none", 0);
 
     private String key() {
@@ -70,15 +86,27 @@ public final class AnthropicProvider extends HttpProvider {
         }
         ContextProbe.Found f = REPORTED.get(key());
         if (f == null) {
-            f = ContextProbe.anthropic(http, profile, k, ContextProbe.DEADLINE, bodies == null ? null : new ContextProbe.Log(bodies, origin.get().agent(), k));
+            f = ContextProbe.anthropic(
+                    http,
+                    profile,
+                    k,
+                    ContextProbe.DEADLINE,
+                    bodies == null
+                            ? null
+                            : new ContextProbe.Log(bodies, origin.get().agent(), k));
             if (f == null) {
                 f = NONE;
             }
             REPORTED.put(key(), f);
         }
         int window = contextWindow();
-        String source = f.tokens() > 0 && window == f.tokens() ? "server" : profile.contextWindowSet() ? "profile" : "default";
-        var ev = Json.object().put("profile", profile.name()).put("model", profile.model()).put("window", window).put("from", source);
+        String source =
+                f.tokens() > 0 && window == f.tokens() ? "server" : profile.contextWindowSet() ? "profile" : "default";
+        var ev = Json.object()
+                .put("profile", profile.name())
+                .put("model", profile.model())
+                .put("window", window)
+                .put("from", source);
         if (f.tokens() > 0) {
             ev.put("server", f.server()).put("reported", f.tokens());
         }
@@ -87,15 +115,19 @@ public final class AnthropicProvider extends HttpProvider {
         }
         bus.publish(origin.get(), "model.context_window", ev);
         if (f.tokens() > 0 && profile.contextWindowSet() && f.tokens() < profile.contextWindow()) {
-            return String.format("Anthropic reports %,d tokens of context for %s, less than profile %s's contextWindow (%,d); using %,d.",
+            return String.format(
+                    "Anthropic reports %,d tokens of context for %s, less than profile %s's contextWindow (%,d); using %,d.",
                     f.tokens(), profile.model(), profile.name(), profile.contextWindow(), f.tokens());
         }
         if (f.tokens() > 0 && !profile.contextWindowSet()) {
-            return String.format("Context window: %,d tokens, as Anthropic reports for %s.", f.tokens(), profile.model());
+            return String.format(
+                    "Context window: %,d tokens, as Anthropic reports for %s.", f.tokens(), profile.model());
         }
         if (!profile.contextWindowSet()) {
-            return String.format("Anthropic didn't say how much context %s has, so JHarness assumes %,d tokens; set \"contextWindow\""
-                    + " in profile %s to change it.", profile.model(), window, profile.name());
+            return String.format(
+                    "Anthropic didn't say how much context %s has, so JHarness assumes %,d tokens; set \"contextWindow\""
+                            + " in profile %s to change it.",
+                    profile.model(), window, profile.name());
         }
         return null;
     }
@@ -174,7 +206,8 @@ public final class AnthropicProvider extends HttpProvider {
     }
 
     @Override
-    ChatReply parse(InputStream in, Consumer<String> delta, Consumer<String> thinkingDelta) throws IOException, ModelException {
+    ChatReply parse(InputStream in, Consumer<String> delta, Consumer<String> thinkingDelta)
+            throws IOException, ModelException {
         StringBuilder text = new StringBuilder();
         StringBuilder thinking = new StringBuilder();
         String[] stop = {null};
@@ -234,8 +267,12 @@ public final class AnthropicProvider extends HttpProvider {
                     stopped[0] = true;
                     return false;
                 }
-                case "error" -> throw new ModelException("Anthropic error: " + errorMessage(j), null,
-                        RETRYABLE_ERRORS.contains(j.path("error").path("type").asText("")));
+                case "error" ->
+                    throw new ModelException(
+                            "Anthropic error: " + errorMessage(j),
+                            null,
+                            RETRYABLE_ERRORS.contains(
+                                    j.path("error").path("type").asText("")));
                 default -> {
                     // ping, content_block_start, content_block_stop
                 }
@@ -246,8 +283,15 @@ public final class AnthropicProvider extends HttpProvider {
             // Spec 163: retryable, so a stream that ended before any text is sent again; text the user saw never is.
             throw new ModelException("the stream from Anthropic ended before message_stop", null, true);
         }
-        return new ChatReply(text.toString(), thinking.toString(), stop[0] == null ? "end_turn" : stop[0],
-                usage[0] + usage[2] + usage[3], usage[1], usage[2], usage[3], usage[4]);
+        return new ChatReply(
+                text.toString(),
+                thinking.toString(),
+                stop[0] == null ? "end_turn" : stop[0],
+                usage[0] + usage[2] + usage[3],
+                usage[1],
+                usage[2],
+                usage[3],
+                usage[4]);
     }
 
     /** Spec 205: {@code usage.cache_creation}'s per-TTL counts, when the reply has them. */

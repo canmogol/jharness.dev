@@ -1,12 +1,9 @@
 package dev.jharness.net;
 
-import java.nio.charset.StandardCharsets;
-
 import com.code_intelligence.jazzer.junit.FuzzTest;
-
-import java.nio.file.Path;
-
 import dev.jharness.config.ConfigException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 
 /**
  * Spec 103, AC-02: any text as a network rules file gives rules or a {@link ConfigException}, never another exception. In {@code mvn test} it replays the seeds in {@code RulesFileFuzzTestInputs/}; the nightly

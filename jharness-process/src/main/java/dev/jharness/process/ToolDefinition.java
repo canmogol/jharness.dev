@@ -1,22 +1,20 @@
 package dev.jharness.process;
 
-import java.util.Locale;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * One tool definition file, {@code NAME.json} (spec 028, D-066): the executable, how it reaches the
@@ -26,7 +24,8 @@ import dev.jharness.events.Json;
 public final class ToolDefinition {
 
     public enum Source {
-        USER, PROJECT;
+        USER,
+        PROJECT;
 
         public String wire() {
             return name().toLowerCase(Locale.ROOT);
@@ -75,7 +74,11 @@ public final class ToolDefinition {
     }
 
     public enum Type {
-        FLAG, STRING, ENUM, INTEGER, FOLDER;
+        FLAG,
+        STRING,
+        ENUM,
+        INTEGER,
+        FOLDER;
 
         public String wire() {
             return name().toLowerCase(Locale.ROOT);
@@ -88,23 +91,65 @@ public final class ToolDefinition {
      * @param args argv pieces, {@code {}} replaced by the value; for an enum, see {@code values}
      * @param values for an enum, each allowed value and the arguments it adds
      */
-    public record Field(String name, Type type, Pattern pattern, Map<String, List<String>> values, Long min, Long max, boolean required,
-            JsonNode dflt, String check, List<String> args, String description) {}
+    public record Field(
+            String name,
+            Type type,
+            Pattern pattern,
+            Map<String, List<String>> values,
+            Long min,
+            Long max,
+            boolean required,
+            JsonNode dflt,
+            String check,
+            List<String> args,
+            String description) {}
 
     public record Wrapper(String file, String checksum) {}
 
     /** Executables a definition may never name: shells and programs that run another command (Article IV). */
-    public static final Set<String> REFUSED = Set.of("sh", "bash", "dash", "zsh", "ksh", "mksh", "csh", "tcsh", "fish", "ash", "env",
-            "sudo", "su", "doas", "xargs", "nohup", "nice", "timeout", "busybox", "script", "setsid", "chroot", "exec", "eval",
-            "command", "stdbuf", "unbuffer", "watch", "strace", "ltrace", "gdb",
+    public static final Set<String> REFUSED = Set.of(
+            "sh",
+            "bash",
+            "dash",
+            "zsh",
+            "ksh",
+            "mksh",
+            "csh",
+            "tcsh",
+            "fish",
+            "ash",
+            "env",
+            "sudo",
+            "su",
+            "doas",
+            "xargs",
+            "nohup",
+            "nice",
+            "timeout",
+            "busybox",
+            "script",
+            "setsid",
+            "chroot",
+            "exec",
+            "eval",
+            "command",
+            "stdbuf",
+            "unbuffer",
+            "watch",
+            "strace",
+            "ltrace",
+            "gdb",
             // make runs each recipe line through /bin/sh -c (spec 118, D-152).
-            "make", "gmake");
+            "make",
+            "gmake");
 
     /** Variables a definition may not set: the loader, the shell, the paths and the proxy wiring belong to JHarness. */
-    static final Pattern ENV_DENIED = Pattern.compile("(?i)LD_.*|DYLD_.*|PATH|HOME|TMPDIR|TMP|TEMP|LANG|LC_.*|IFS|ENV|BASH_ENV|"
-            + "BASH_FUNC_.*|SHELL|PS4|PROMPT_COMMAND|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|JAVA_HOME|"
-            + "(HTTP|HTTPS|FTP|ALL|NO)_PROXY|(P?NPM)_CONFIG_(HTTPS?_)?PROXY|(P?NPM)_CONFIG_NOPROXY|YARN_HTTPS?_PROXY|PIP_PROXY|CARGO_HTTP_PROXY|GIT_.*|SSH_.*|GNUPGHOME|NODE_OPTIONS|"
-            + "PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|XDG_.*");
+    static final Pattern ENV_DENIED =
+            Pattern.compile("(?i)LD_.*|DYLD_.*|PATH|HOME|TMPDIR|TMP|TEMP|LANG|LC_.*|IFS|ENV|BASH_ENV|"
+                    + "BASH_FUNC_.*|SHELL|PS4|PROMPT_COMMAND|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|JAVA_HOME|"
+                    + "(HTTP|HTTPS|FTP|ALL|NO)_PROXY|(P?NPM)_CONFIG_(HTTPS?_)?PROXY|(P?NPM)_CONFIG_NOPROXY|YARN_HTTPS?_PROXY|PIP_PROXY|CARGO_HTTP_PROXY|GIT_.*|SSH_.*|GNUPGHOME|NODE_OPTIONS|"
+                    + "PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|XDG_.*");
+
     static final Pattern ENV_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
     static final Pattern TOOL_NAME = Pattern.compile("[a-z][a-z0-9-]{0,31}");
     /** One segment of a wrapper's path in the project (spec 118: {@code .venv/bin/pytest}); {@code .} and {@code ..} are refused apart. */
@@ -129,21 +174,51 @@ public final class ToolDefinition {
     static final Pattern FIELD_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
     static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]*)\\}");
     /** Folders under the home a definition may never make writable. */
-    static final Set<String> SENSITIVE = Set.of(".jharness", ".ssh", ".gnupg", ".aws", ".config", ".local", ".kube", ".docker", "Library",
-            ".bashrc", ".zshrc", ".profile", ".bash_profile");
+    static final Set<String> SENSITIVE = Set.of(
+            ".jharness",
+            ".ssh",
+            ".gnupg",
+            ".aws",
+            ".config",
+            ".local",
+            ".kube",
+            ".docker",
+            "Library",
+            ".bashrc",
+            ".zshrc",
+            ".profile",
+            ".bash_profile");
+
     static final String PROXY_SETTINGS = "proxySettings";
     /** Host checks of a field's value (spec 118 adds pip-requirements). */
     static final Set<String> FIELD_CHECKS = Set.of("npm-script", "pip-requirements");
     /** Host checks of the project for a whole tool (spec 118). */
     static final Set<String> TOOL_CHECKS = Set.of("yarn-plugins");
+
     static final int MAX_PATTERN = 500;
     static final int MAX_ARG = 1000;
     static final int MIN_PORT = 1024;
 
-    private static final Set<String> KEYS = Set.of("description", "executable", "wrapper", "proxy", "javaHome", "env", "writable",
-            "loopback", "args", "offline", "folder", "operations", "fields", "conflicts", "checks", "disabled", "reads");
-    private static final Set<String> FIELD_KEYS = Set.of("type", "pattern", "values", "min", "max", "required", "default", "check", "args",
-            "description");
+    private static final Set<String> KEYS = Set.of(
+            "description",
+            "executable",
+            "wrapper",
+            "proxy",
+            "javaHome",
+            "env",
+            "writable",
+            "loopback",
+            "args",
+            "offline",
+            "folder",
+            "operations",
+            "fields",
+            "conflicts",
+            "checks",
+            "disabled",
+            "reads");
+    private static final Set<String> FIELD_KEYS =
+            Set.of("type", "pattern", "values", "min", "max", "required", "default", "check", "args", "description");
     private static final Set<String> RESERVED_FIELDS = Set.of("op", "timeoutMs", PROXY_SETTINGS);
     /** Spec 150, D-185: the request field that names the folder of the workspace an operation runs in. */
     public static final String FOLDER = "folder";
@@ -243,10 +318,12 @@ public final class ToolDefinition {
      * @param file shown in messages
      * @param hash the file's SHA-256, recorded when the user confirms a project's tools
      */
-    public static ToolDefinition parse(String name, String text, Source source, String file, String hash) throws DefinitionException {
+    public static ToolDefinition parse(String name, String text, Source source, String file, String hash)
+            throws DefinitionException {
         String where = file;
         if (!TOOL_NAME.matcher(name).matches()) {
-            throw new DefinitionException(where + ": tool names use lower-case letters, digits and '-' (at most 32), such as go or maven");
+            throw new DefinitionException(
+                    where + ": tool names use lower-case letters, digits and '-' (at most 32), such as go or maven");
         }
         JsonNode root;
         try {
@@ -265,7 +342,8 @@ public final class ToolDefinition {
         for (var it = root.fieldNames(); it.hasNext(); ) {
             String k = it.next();
             if (!KEYS.contains(k)) {
-                throw new DefinitionException(where + ": unknown key \"" + k + "\" (known: " + String.join(", ", new TreeSet<>(KEYS)) + ")");
+                throw new DefinitionException(
+                        where + ": unknown key \"" + k + "\" (known: " + String.join(", ", new TreeSet<>(KEYS)) + ")");
             }
         }
         b.description = optText(root, "description", where, "");
@@ -277,7 +355,8 @@ public final class ToolDefinition {
                 for (var it = root.fieldNames(); it.hasNext(); ) {
                     String k = it.next();
                     if (!k.equals("disabled") && !k.equals("description")) {
-                        throw new DefinitionException(where + ": a disabled tool takes only \"disabled\" and \"description\"");
+                        throw new DefinitionException(
+                                where + ": a disabled tool takes only \"disabled\" and \"description\"");
                     }
                 }
                 b.disabled = true;
@@ -286,10 +365,12 @@ public final class ToolDefinition {
         }
         b.executable = text(root, "executable", where);
         if (!EXECUTABLE.matcher(b.executable).matches()) {
-            throw new DefinitionException(where + ": \"executable\" must be a program name looked up on PATH, such as go (no path)");
+            throw new DefinitionException(
+                    where + ": \"executable\" must be a program name looked up on PATH, such as go (no path)");
         }
         if (REFUSED.contains(b.executable)) {
-            throw new DefinitionException(where + ": \"executable\" can't be " + b.executable + ": shells and command runners are never run (constitution Article IV)");
+            throw new DefinitionException(where + ": \"executable\" can't be " + b.executable
+                    + ": shells and command runners are never run (constitution Article IV)");
         }
         JsonNode w = root.get("wrapper");
         if (w != null) {
@@ -300,12 +381,14 @@ public final class ToolDefinition {
             for (var it = w.fieldNames(); it.hasNext(); ) {
                 String k = it.next();
                 if (!k.equals("file") && !k.equals("checksum")) {
-                    throw new DefinitionException(where + ": wrapper." + k + " is not a known key (known: checksum, file)");
+                    throw new DefinitionException(
+                            where + ": wrapper." + k + " is not a known key (known: checksum, file)");
                 }
             }
             String f = text(w, "file", where + ": wrapper");
             if (!wrapperFile(f)) {
-                throw new DefinitionException(where + ": wrapper.file must be a file in the project, such as mvnw or .venv/bin/pytest");
+                throw new DefinitionException(
+                        where + ": wrapper.file must be a file in the project, such as mvnw or .venv/bin/pytest");
             }
             String c = w.has("checksum") ? text(w, "checksum", where + ": wrapper") : null;
             if (c != null && (c.startsWith("/") || c.contains("..") || c.contains("\\"))) {
@@ -316,7 +399,8 @@ public final class ToolDefinition {
         String proxy = text(root, "proxy", where);
         b.proxy = Proxy.of(proxy);
         if (b.proxy == null) {
-            throw new DefinitionException(where + ": \"proxy\" must be one of maven-settings, java-options, npm, yarn, env or none");
+            throw new DefinitionException(
+                    where + ": \"proxy\" must be one of maven-settings, java-options, npm, yarn, env or none");
         }
         if (root.has("javaHome")) {
             if (!root.get("javaHome").isBoolean()) {
@@ -329,7 +413,8 @@ public final class ToolDefinition {
         if (wr != null) {
             userOnly(source, "writable", where);
             if (!wr.isArray()) {
-                throw new DefinitionException(where + ": \"writable\" must be a list of folders such as ~/.m2/repository");
+                throw new DefinitionException(
+                        where + ": \"writable\" must be a list of folders such as ~/.m2/repository");
             }
             for (JsonNode n : wr) {
                 b.writable.add(writable(n, where));
@@ -340,7 +425,8 @@ public final class ToolDefinition {
             // Spec 177, D-213: hidden paths this tool reads back, read-only; only the user's own files may give them.
             userOnly(source, "reads", where);
             if (!rd.isArray()) {
-                throw new DefinitionException(where + ": \"reads\" must be a list, such as [\"~/.m2/settings.xml\", \".env\"]");
+                throw new DefinitionException(
+                        where + ": \"reads\" must be a list, such as [\"~/.m2/settings.xml\", \".env\"]");
             }
             for (JsonNode n : rd) {
                 b.reads.add(read(n, where));
@@ -362,7 +448,8 @@ public final class ToolDefinition {
             Matcher m = PLACEHOLDER.matcher(a);
             while (m.find()) {
                 if (!m.group(1).equals(PROXY_SETTINGS) || !a.equals("{" + PROXY_SETTINGS + "}")) {
-                    throw new DefinitionException(where + ": args can only hold fixed arguments and {proxySettings}, not " + a);
+                    throw new DefinitionException(
+                            where + ": args can only hold fixed arguments and {proxySettings}, not " + a);
                 }
                 if (b.proxy != Proxy.MAVEN_SETTINGS) {
                     throw new DefinitionException(where + ": {proxySettings} needs \"proxy\": \"maven-settings\"");
@@ -392,7 +479,8 @@ public final class ToolDefinition {
         if (wf != null) {
             // Spec 150, D-185: every operation may run in a folder of the workspace instead of its root.
             if (!wf.isObject()) {
-                throw new DefinitionException(where + ": \"folder\" must be an object, such as {\"description\": \"The folder of the Go module\"}");
+                throw new DefinitionException(where
+                        + ": \"folder\" must be an object, such as {\"description\": \"The folder of the Go module\"}");
             }
             for (var it = wf.fieldNames(); it.hasNext(); ) {
                 String k = it.next();
@@ -400,7 +488,11 @@ public final class ToolDefinition {
                     throw new DefinitionException(where + ": folder." + k + " is not a known key (known: description)");
                 }
             }
-            String d = optText(wf, "description", where + ": folder", "The folder of the workspace to run in; default the workspace root");
+            String d = optText(
+                    wf,
+                    "description",
+                    where + ": folder",
+                    "The folder of the workspace to run in; default the workspace root");
             b.folder = new Field(FOLDER, Type.FOLDER, null, Map.of(), null, null, false, null, null, List.of("{}"), d);
         }
         JsonNode fs = root.get("fields");
@@ -411,7 +503,8 @@ public final class ToolDefinition {
             for (var it = fs.properties().iterator(); it.hasNext(); ) {
                 var e = it.next();
                 if (b.folder != null && e.getKey().equals(FOLDER)) {
-                    throw new DefinitionException(where + ": fields.folder: with a top-level \"folder\", the name folder is the folder to run in;"
+                    throw new DefinitionException(where
+                            + ": fields.folder: with a top-level \"folder\", the name folder is the folder to run in;"
                             + " name this field something else");
                 }
                 b.fields.put(e.getKey(), field(e.getKey(), e.getValue(), where + ": fields." + e.getKey()));
@@ -427,7 +520,8 @@ public final class ToolDefinition {
             String op = e.getKey();
             String at = where + ": operations." + op;
             if (!OP_NAME.matcher(op).matches()) {
-                throw new DefinitionException(at + ": operation names use letters, digits, ':', '_' and '-', starting with a lower-case letter");
+                throw new DefinitionException(at
+                        + ": operation names use letters, digits, ':', '_' and '-', starting with a lower-case letter");
             }
             if (!e.getValue().isObject()) {
                 throw new DefinitionException(at + " must be an object with \"args\"");
@@ -435,7 +529,8 @@ public final class ToolDefinition {
             for (var k = e.getValue().fieldNames(); k.hasNext(); ) {
                 String key = k.next();
                 if (!key.equals("args") && !key.equals("serves") && !key.equals("userTemp")) {
-                    throw new DefinitionException(at + "." + key + " is not a known key (known: args, serves, userTemp)");
+                    throw new DefinitionException(
+                            at + "." + key + " is not a known key (known: args, serves, userTemp)");
                 }
             }
             JsonNode ut = e.getValue().get("userTemp");
@@ -451,14 +546,16 @@ public final class ToolDefinition {
             }
             JsonNode sv = e.getValue().get("serves");
             if (sv != null) {
-                // Spec 093, D-126: the port a server started by this operation listens on, reachable from the user's computer.
+                // Spec 093, D-126: the port a server started by this operation listens on, reachable from the user's
+                // computer.
                 userOnly(source, "serves", at);
                 if (sv.isTextual()) {
-                    // Spec 096, D-129: an integer field holds the port; its min and max are the ports the agent may choose.
+                    // Spec 096, D-129: an integer field holds the port; its min and max are the ports the agent may
+                    // choose.
                     b.servesField.put(op, sv.asText());
                 } else if (!sv.isInt() || sv.asInt() < MIN_PORT || sv.asInt() > 65535) {
-                    throw new DefinitionException(at + ".serves must be a port from " + MIN_PORT + " to 65535, such as 8080,"
-                            + " or the name of an integer field that holds the port");
+                    throw new DefinitionException(at + ".serves must be a port from " + MIN_PORT
+                            + " to 65535, such as 8080," + " or the name of an integer field that holds the port");
                 } else {
                     b.serves.put(op, sv.asInt());
                 }
@@ -478,14 +575,19 @@ public final class ToolDefinition {
                     String f = m.group(1);
                     Field fd = b.fields.get(f);
                     if (fd == null) {
-                        throw new DefinitionException(at + ": {" + f + "} names no field (fields: " + String.join(", ", b.fields.keySet()) + ")");
+                        throw new DefinitionException(at + ": {" + f + "} names no field (fields: "
+                                + String.join(", ", b.fields.keySet()) + ")");
                     }
                     if (!inOp.add(f)) {
                         throw new DefinitionException(at + ": {" + f + "} appears twice");
                     }
                     whole = a.equals("{" + f + "}");
-                    if (!whole && (fd.type() == Type.ENUM ? fd.values().values().stream().anyMatch(v -> v.size() != 1) : fd.args().size() != 1)) {
-                        throw new DefinitionException(at + ": {" + f + "} is inside \"" + a + "\", so the field's args must be exactly one argument");
+                    if (!whole
+                            && (fd.type() == Type.ENUM
+                                    ? fd.values().values().stream().anyMatch(v -> v.size() != 1)
+                                    : fd.args().size() != 1)) {
+                        throw new DefinitionException(at + ": {" + f + "} is inside \"" + a
+                                + "\", so the field's args must be exactly one argument");
                     }
                 }
             }
@@ -497,13 +599,16 @@ public final class ToolDefinition {
                     throw new DefinitionException(at + ".serves names \"" + pf + "\", which is not an integer field");
                 }
                 if (fd.min() < MIN_PORT || fd.max() > 65535) {
-                    throw new DefinitionException(at + ".serves: field \"" + pf + "\" must keep min and max from " + MIN_PORT + " to 65535");
+                    throw new DefinitionException(
+                            at + ".serves: field \"" + pf + "\" must keep min and max from " + MIN_PORT + " to 65535");
                 }
                 if (fd.dflt() == null && !fd.required()) {
-                    throw new DefinitionException(at + ".serves: field \"" + pf + "\" needs a \"default\" port or \"required\": true");
+                    throw new DefinitionException(
+                            at + ".serves: field \"" + pf + "\" needs a \"default\" port or \"required\": true");
                 }
                 if (!inOp.contains(pf)) {
-                    throw new DefinitionException(at + ".serves: the args must use {" + pf + "}, so the server listens on the port chosen");
+                    throw new DefinitionException(
+                            at + ".serves: the args must use {" + pf + "}, so the server listens on the port chosen");
                 }
             }
             b.operations.put(op, List.copyOf(template));
@@ -516,7 +621,8 @@ public final class ToolDefinition {
         JsonNode cs = root.get("conflicts");
         if (cs != null) {
             if (!cs.isArray()) {
-                throw new DefinitionException(where + ": \"conflicts\" must be a list of field lists, such as [[\"tests\", \"skipTests\"]]");
+                throw new DefinitionException(
+                        where + ": \"conflicts\" must be a list of field lists, such as [[\"tests\", \"skipTests\"]]");
             }
             for (JsonNode c : cs) {
                 List<String> group = strings(c, where + ": conflicts");
@@ -535,7 +641,8 @@ public final class ToolDefinition {
         if (ck != null) {
             for (String c : strings(ck, where + ": checks")) {
                 if (!TOOL_CHECKS.contains(c)) {
-                    throw new DefinitionException(where + ": checks: the only check is \"yarn-plugins\", not \"" + c + "\"");
+                    throw new DefinitionException(
+                            where + ": checks: the only check is \"yarn-plugins\", not \"" + c + "\"");
                 }
                 b.checks.add(c);
             }
@@ -545,13 +652,15 @@ public final class ToolDefinition {
 
     private static void userOnly(Source source, String key, String where) throws DefinitionException {
         if (source == Source.PROJECT) {
-            throw new DefinitionException(where + ": a project's tool can't set \"" + key + "\"; only your own ~/.jharness/tools/ files can (D-066)");
+            throw new DefinitionException(where + ": a project's tool can't set \"" + key
+                    + "\"; only your own ~/.jharness/tools/ files can (D-066)");
         }
     }
 
     private static Field field(String name, JsonNode n, String where) throws DefinitionException {
         if (!FIELD_NAME.matcher(name).matches() || RESERVED_FIELDS.contains(name)) {
-            throw new DefinitionException(where + ": field names use letters, digits and '_', and can't be op, timeoutMs or proxySettings");
+            throw new DefinitionException(
+                    where + ": field names use letters, digits and '_', and can't be op, timeoutMs or proxySettings");
         }
         if (!n.isObject()) {
             throw new DefinitionException(where + " must be an object with \"type\"");
@@ -559,7 +668,8 @@ public final class ToolDefinition {
         for (var it = n.fieldNames(); it.hasNext(); ) {
             String k = it.next();
             if (!FIELD_KEYS.contains(k)) {
-                throw new DefinitionException(where + "." + k + " is not a known key (known: " + String.join(", ", new TreeSet<>(FIELD_KEYS)) + ")");
+                throw new DefinitionException(where + "." + k + " is not a known key (known: "
+                        + String.join(", ", new TreeSet<>(FIELD_KEYS)) + ")");
             }
         }
         String t = text(n, "type", where);
@@ -574,7 +684,10 @@ public final class ToolDefinition {
         Long min = null;
         Long max = null;
         if (n.has("pattern") != (type == Type.STRING)) {
-            throw new DefinitionException(where + (type == Type.STRING ? ": a string field needs a \"pattern\"" : ": only string fields take \"pattern\""));
+            throw new DefinitionException(where
+                    + (type == Type.STRING
+                            ? ": a string field needs a \"pattern\""
+                            : ": only string fields take \"pattern\""));
         }
         if (type == Type.STRING) {
             String p = text(n, "pattern", where);
@@ -584,38 +697,49 @@ public final class ToolDefinition {
             try {
                 pattern = Pattern.compile(p);
             } catch (PatternSyntaxException e) {
-                throw new DefinitionException(where + ".pattern is not a valid regular expression: " + e.getDescription());
+                throw new DefinitionException(
+                        where + ".pattern is not a valid regular expression: " + e.getDescription());
             }
         }
         if (n.has("values") != (type == Type.ENUM)) {
-            throw new DefinitionException(where + (type == Type.ENUM ? ": an enum field needs \"values\"" : ": only enum fields take \"values\""));
+            throw new DefinitionException(where
+                    + (type == Type.ENUM ? ": an enum field needs \"values\"" : ": only enum fields take \"values\""));
         }
         if (type == Type.ENUM) {
             JsonNode v = n.get("values");
             if (!v.isObject() || v.isEmpty()) {
-                throw new DefinitionException(where + ".values must map each allowed value to its arguments, such as {\"fast\": [\"-O1\"]}");
+                throw new DefinitionException(
+                        where + ".values must map each allowed value to its arguments, such as {\"fast\": [\"-O1\"]}");
             }
             Map<String, List<String>> m = new LinkedHashMap<>();
             for (var it = v.properties().iterator(); it.hasNext(); ) {
                 var e = it.next();
-                if (!FIELD_NAME.matcher(e.getKey()).matches() && !e.getKey().matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,63}")) {
+                if (!FIELD_NAME.matcher(e.getKey()).matches()
+                        && !e.getKey().matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,63}")) {
                     throw new DefinitionException(where + ".values: \"" + e.getKey() + "\" is not a plain value");
                 }
                 List<String> a = strings(e.getValue(), where + ".values." + e.getKey());
                 for (String x : a) {
                     if (PLACEHOLDER.matcher(x).find() || x.contains("{}")) {
-                        throw new DefinitionException(where + ".values." + e.getKey() + ": enum arguments are fixed, without {}");
+                        throw new DefinitionException(
+                                where + ".values." + e.getKey() + ": enum arguments are fixed, without {}");
                     }
                 }
                 m.put(e.getKey(), a);
             }
             values = Collections.unmodifiableMap(m);
         }
-        if ((n.has("min") || n.has("max")) != (type == Type.INTEGER) || type == Type.INTEGER && !(n.has("min") && n.has("max"))) {
-            throw new DefinitionException(where + (type == Type.INTEGER ? ": an integer field needs \"min\" and \"max\"" : ": only integer fields take \"min\" and \"max\""));
+        if ((n.has("min") || n.has("max")) != (type == Type.INTEGER)
+                || type == Type.INTEGER && !(n.has("min") && n.has("max"))) {
+            throw new DefinitionException(where
+                    + (type == Type.INTEGER
+                            ? ": an integer field needs \"min\" and \"max\""
+                            : ": only integer fields take \"min\" and \"max\""));
         }
         if (type == Type.INTEGER) {
-            if (!n.get("min").isIntegralNumber() || !n.get("max").isIntegralNumber() || n.get("min").asLong() > n.get("max").asLong()) {
+            if (!n.get("min").isIntegralNumber()
+                    || !n.get("max").isIntegralNumber()
+                    || n.get("min").asLong() > n.get("max").asLong()) {
                 throw new DefinitionException(where + ": \"min\" and \"max\" must be whole numbers with min <= max");
             }
             min = n.get("min").asLong();
@@ -657,7 +781,8 @@ public final class ToolDefinition {
         if (n.has("check")) {
             check = text(n, "check", where);
             if (!FIELD_CHECKS.contains(check) || type != Type.STRING) {
-                throw new DefinitionException(where + ".check: the checks are \"npm-script\" and \"pip-requirements\", on a string field");
+                throw new DefinitionException(
+                        where + ".check: the checks are \"npm-script\" and \"pip-requirements\", on a string field");
             }
         }
         String desc = optText(n, "description", where, "");
@@ -700,7 +825,8 @@ public final class ToolDefinition {
                     return "\"" + f.name() + "\" is longer than " + MAX_ARG + " characters";
                 }
                 if (f.type() == Type.ENUM && !f.values().containsKey(s)) {
-                    return "\"" + f.name() + "\" must be one of " + String.join(", ", f.values().keySet());
+                    return "\"" + f.name() + "\" must be one of "
+                            + String.join(", ", f.values().keySet());
                 }
                 if (f.type() == Type.STRING && !f.pattern().matcher(s).matches()) {
                     return "\"" + f.name() + "\" has characters JHarness doesn't pass to tools: " + s;
@@ -717,11 +843,13 @@ public final class ToolDefinition {
     private static String read(JsonNode n, String where) throws DefinitionException {
         String at = where + ": reads";
         if (!n.isTextual() || n.asText().isBlank() || n.asText().length() > 300) {
-            throw new DefinitionException(at + " entries are paths such as ~/.m2/settings.xml, or deny globs such as .env");
+            throw new DefinitionException(
+                    at + " entries are paths such as ~/.m2/settings.xml, or deny globs such as .env");
         }
         String v = n.asText();
         if (v.startsWith("/") || v.contains("\\") || v.contains("\0") || v.equals("~")) {
-            throw new DefinitionException(at + ": " + v + " must be ~/PATH under your home or a glob of workspace files, such as .env");
+            throw new DefinitionException(
+                    at + ": " + v + " must be ~/PATH under your home or a glob of workspace files, such as .env");
         }
         boolean home = v.startsWith("~/");
         String rel = home ? v.substring(2) : v;
@@ -732,7 +860,8 @@ public final class ToolDefinition {
         }
         if (!home) {
             if (v.startsWith("~") || rel.equals(".git") || rel.startsWith(".git/")) {
-                throw new DefinitionException(at + ": " + v + " must be ~/PATH or a workspace glob; .git is never hidden");
+                throw new DefinitionException(
+                        at + ": " + v + " must be ~/PATH or a workspace glob; .git is never hidden");
             }
             try {
                 java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + v);
@@ -742,7 +871,8 @@ public final class ToolDefinition {
             return v;
         }
         if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
-            throw new DefinitionException(at + ": ~/.jharness holds JHarness's own settings and secrets; no tool reads it");
+            throw new DefinitionException(
+                    at + ": ~/.jharness holds JHarness's own settings and secrets; no tool reads it");
         }
         // Spec 197 (D-227): any other path under the home too. On Linux a child's root holds only the system's and its
         // toolchain's folders, so a file the tool reads by itself, such as its own config, is given here.
@@ -751,15 +881,18 @@ public final class ToolDefinition {
 
     private static String writable(JsonNode n, String where) throws DefinitionException {
         if (!n.isTextual() || !n.asText().startsWith("~/")) {
-            throw new DefinitionException(where + ": writable entries are folders in your home, written as ~/…, such as ~/.m2/repository");
+            throw new DefinitionException(
+                    where + ": writable entries are folders in your home, written as ~/…, such as ~/.m2/repository");
         }
         String rel = n.asText().substring(2);
         if (rel.isEmpty() || rel.contains("..") || rel.startsWith("/") || rel.contains("//") || rel.contains("\\")) {
-            throw new DefinitionException(where + ": writable entry " + n.asText() + " must be a folder below your home");
+            throw new DefinitionException(
+                    where + ": writable entry " + n.asText() + " must be a folder below your home");
         }
         String first = rel.split("/")[0];
         if (SENSITIVE.contains(first)) {
-            throw new DefinitionException(where + ": " + n.asText() + " can't be made writable (keys, settings and JHarness's own files live there)");
+            throw new DefinitionException(where + ": " + n.asText()
+                    + " can't be made writable (keys, settings and JHarness's own files live there)");
         }
         return rel.endsWith("/") ? rel.substring(0, rel.length() - 1) : rel;
     }
@@ -775,14 +908,19 @@ public final class ToolDefinition {
         for (var it = n.properties().iterator(); it.hasNext(); ) {
             var e = it.next();
             if (!envNameAllowed(e.getKey())) {
-                throw new DefinitionException(where + ": " + e.getKey() + " can't be set by a tool definition (JHarness sets the paths, the loader and the proxy)");
+                throw new DefinitionException(where + ": " + e.getKey()
+                        + " can't be set by a tool definition (JHarness sets the paths, the loader and the proxy)");
             }
-            if (!e.getValue().isTextual() || e.getValue().asText().indexOf('\0') >= 0 || e.getValue().asText().length() > 4096) {
-                throw new DefinitionException(where + "." + e.getKey() + " must be a string of at most 4096 characters");
+            if (!e.getValue().isTextual()
+                    || e.getValue().asText().indexOf('\0') >= 0
+                    || e.getValue().asText().length() > 4096) {
+                throw new DefinitionException(
+                        where + "." + e.getKey() + " must be a string of at most 4096 characters");
             }
             String v = e.getValue().asText();
             if (v.startsWith("~/") && (v.length() == 2 || v.contains("..") || v.contains("//"))) {
-                throw new DefinitionException(where + "." + e.getKey() + ": " + v + " must be a folder below your home");
+                throw new DefinitionException(
+                        where + "." + e.getKey() + ": " + v + " must be a folder below your home");
             }
             out.put(e.getKey(), e.getValue().asText());
         }
@@ -844,7 +982,8 @@ public final class ToolDefinition {
 
     /** For {@code api.tools()} and {@code jharness tools}: the definition as the agent sees it. */
     public ObjectNode describe() {
-        ObjectNode o = Json.object().put("name", name).put("description", description).put("source", source.wire());
+        ObjectNode o =
+                Json.object().put("name", name).put("description", description).put("source", source.wire());
         ObjectNode ops = o.putObject("operations");
         for (String op : operations.keySet()) {
             var a = ops.putArray(op);
@@ -894,7 +1033,10 @@ public final class ToolDefinition {
                     sv.put(op, serves.get(op));
                 } else if (servesField.containsKey(op)) {
                     Field f = fields.get(servesField.get(op));
-                    var x = sv.putObject(op).put("field", f.name()).put("from", f.min()).put("to", f.max());
+                    var x = sv.putObject(op)
+                            .put("field", f.name())
+                            .put("from", f.min())
+                            .put("to", f.max());
                     if (f.dflt() != null) {
                         x.set("default", f.dflt());
                     }

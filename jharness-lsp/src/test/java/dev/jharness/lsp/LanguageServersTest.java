@@ -3,19 +3,6 @@ package dev.jharness.lsp;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.LanguageServerSettings;
 import dev.jharness.config.Settings;
 import dev.jharness.events.Event;
@@ -26,6 +13,17 @@ import dev.jharness.process.ChildSandbox;
 import dev.jharness.process.Executables;
 import dev.jharness.process.ProcessRunner;
 import dev.jharness.testing.Await;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 166: the session's language servers against a fake server (python3) in the real OS sandbox: diagnostics after a
@@ -35,6 +33,7 @@ class LanguageServersTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     Path script;
@@ -55,7 +54,8 @@ class LanguageServersTest {
         }
         bus = new EventBus("test");
         bus.subscribe(events::add);
-        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, Files.createDirectories(tmp.resolve("ctmp")), home));
+        ChildSandbox sandbox = ChildSandbox.detect(
+                ChildSandbox.Policy.forSession(ws, Files.createDirectories(tmp.resolve("ctmp")), home));
         assumeTrue(sandbox.available(), "needs the OS sandbox");
         runner = new ProcessRunner(bus, () -> MAIN, 4000, sandbox);
     }
@@ -70,7 +70,8 @@ class LanguageServersTest {
         for (String x : args) {
             a.append(", \"").append(x).append('"');
         }
-        String json = "{\"languageServers\": {\"fake\": {\"command\": \"python3\", \"args\": [" + a + "], \"files\": [\"*.fake\"],"
+        String json = "{\"languageServers\": {\"fake\": {\"command\": \"python3\", \"args\": [" + a
+                + "], \"files\": [\"*.fake\"],"
                 + " \"rootMarkers\": [\"fake.root\"], \"settle\": \"200ms\", \"wait\": \"10s\"" + extra + "}}}";
         LanguageServerSettings s = Settings.parse(json, "test").languageServers();
         LanguageServers l = new LanguageServers(s, runner, ws, home, trusted, bus, () -> MAIN);
@@ -123,15 +124,22 @@ class LanguageServersTest {
         // A step that edits nothing it checks adds nothing.
         assertEquals("", step(l, 3, "notes.txt", "x"));
         assertEquals("", step(l, 4, null, null));
-        assertTrue(String.join("\n", l.describe()).contains("fake (python3): running in ., 1 file open"), l.describe().toString());
+        assertTrue(
+                String.join("\n", l.describe()).contains("fake (python3): running in ., 1 file open"),
+                l.describe().toString());
         // A deleted file is closed in the server, and there is nothing to wait for.
         Files.delete(ws.resolve("src/a.fake"));
         l.beginStep("main");
-        bus.publish(MAIN, "file.changed", Json.object().put("path", "src/a.fake").put("diff", "").put("deleted", true));
+        bus.publish(
+                MAIN,
+                "file.changed",
+                Json.object().put("path", "src/a.fake").put("diff", "").put("deleted", true));
         long t0 = System.nanoTime();
         assertEquals("", l.afterStep(MAIN, 5, () -> false));
         assertTrue(System.nanoTime() - t0 < Duration.ofSeconds(5).toNanos(), "no wait for a deleted file");
-        assertTrue(String.join("\n", l.describe()).contains("fake (python3): running in ., 0 files open"), l.describe().toString());
+        assertTrue(
+                String.join("\n", l.describe()).contains("fake (python3): running in ., 0 files open"),
+                l.describe().toString());
     }
 
     /**
@@ -146,7 +154,10 @@ class LanguageServersTest {
         }
         Files.delete(ws.resolve("a.fake"));
         l.beginStep("main");
-        bus.publish(MAIN, "file.changed", Json.object().put("path", "a.fake").put("diff", "").put("deleted", true));
+        bus.publish(
+                MAIN,
+                "file.changed",
+                Json.object().put("path", "a.fake").put("diff", "").put("deleted", true));
         assertEquals("", l.afterStep(MAIN, 4, () -> false));
         // The server's publication for the closed version 3 comes 0.3 s after the close.
         Thread.sleep(800); // real time: the server sends it 0.3 s after the close, and nothing tells the host it came
@@ -154,7 +165,8 @@ class LanguageServersTest {
         String out = step(l, 5, "a.fake", "an ERROR again\n");
         assertTrue(out.contains("a.fake:1:4: error: found ERROR"), out);
         assertFalse(out.contains("late for a closed file"), out);
-        assertEquals("settled", of("lsp.diagnostics").getLast().body().get("outcome").asText());
+        assertEquals(
+                "settled", of("lsp.diagnostics").getLast().body().get("outcome").asText());
         assertTrue(System.nanoTime() - t0 < Duration.ofSeconds(5).toNanos(), "no wait until the step's limit");
     }
 
@@ -171,7 +183,10 @@ class LanguageServersTest {
         assertFalse(out.contains("app/b.fake"), "the other file's error is past the cap");
         assertEquals("app", of("lsp.started").getFirst().body().get("root").asText());
         String other = step(servers(", \"maxDiagnostics\": 5", true), 1, "c.fake", "BREAKS d.fake\n");
-        assertTrue(other.contains("1 error, 0 warnings (checked c.fake)") && other.contains("  - d.fake:1:1: error: broken by an edit elsewhere [fake]"), other);
+        assertTrue(
+                other.contains("1 error, 0 warnings (checked c.fake)")
+                        && other.contains("  - d.fake:1:1: error: broken by an edit elsewhere [fake]"),
+                other);
     }
 
     /** AC-05: a slow start doesn't hold the step past its wait; the diagnostics come with the next step. */
@@ -199,11 +214,16 @@ class LanguageServersTest {
         LanguageServers l = servers("", true, "--crash-on-open");
         String first = step(l, 1, "a.fake", "x\n");
         assertTrue(first.contains("- fake (python3): stopped while checking"), first);
-        Await.until("the second crash", () -> of("lsp.stopped").stream().anyMatch(e -> e.body().get("disabled").asBoolean()));
+        Await.until(
+                "the second crash",
+                () -> of("lsp.stopped").stream()
+                        .anyMatch(e -> e.body().get("disabled").asBoolean()));
         List<Event> stops = of("lsp.stopped");
         assertTrue(stops.getFirst().body().get("restarting").asBoolean(), stops.toString());
         assertEquals("crashed", stops.getFirst().body().get("reason").asText());
-        assertTrue(stops.getLast().body().get("message").asText().contains("exit") || stops.getLast().body().get("message").asText().contains("ended"),
+        assertTrue(
+                stops.getLast().body().get("message").asText().contains("exit")
+                        || stops.getLast().body().get("message").asText().contains("ended"),
                 stops.toString());
         String later = step(l, 2, "a.fake", "y\n");
         assertTrue(later.contains("- fake (python3): off for this session: it stopped twice; last: "), later);
@@ -218,7 +238,8 @@ class LanguageServersTest {
         LanguageServers l = servers(", \"start\": \"5s\", \"wait\": \"1s\"", true, "--no-init");
         step(l, 1, "a.fake", "x\n");
         Await.until("the failed start", () -> !of("lsp.stopped").isEmpty());
-        assertTrue(of("lsp.stopped").getFirst().body().get("message").asText().contains("initialize took longer than 5 s"),
+        assertTrue(
+                of("lsp.stopped").getFirst().body().get("message").asText().contains("initialize took longer than 5 s"),
                 of("lsp.stopped").toString());
     }
 
@@ -236,7 +257,9 @@ class LanguageServersTest {
             starting.countDown();
             long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
             // Spins rather than Await: the old close interrupted this thread, and the start must still go on.
-            while (of("lsp.stopped").stream().noneMatch(e -> e.body().path("reason").asText().equals("exit")) && System.nanoTime() < end) {
+            while (of("lsp.stopped").stream()
+                            .noneMatch(e -> e.body().path("reason").asText().equals("exit"))
+                    && System.nanoTime() < end) {
                 Thread.onSpinWait();
             }
         };
@@ -252,7 +275,10 @@ class LanguageServersTest {
         List<Event> started = of("process.started");
         assertFalse(started.isEmpty(), "the start had run by the time close returned");
         assertEquals(started.size(), of("process.completed").size(), "every process it started is gone: " + events);
-        assertTrue(ProcessHandle.current().descendants().noneMatch(p -> p.info().commandLine().orElse("").contains("fake_lsp_server.py")),
+        assertTrue(
+                ProcessHandle.current()
+                        .descendants()
+                        .noneMatch(p -> p.info().commandLine().orElse("").contains("fake_lsp_server.py")),
                 "no language server outlives the close");
         edit.join(Duration.ofSeconds(20));
     }
@@ -264,14 +290,23 @@ class LanguageServersTest {
         step(l, 1, "a.fake", "x\n");
         Await.until("the memory limit", () -> {
             l.watchOnce();
-            return of("lsp.stopped").stream().anyMatch(e -> e.body().get("reason").asText().equals("limit"));
+            return of("lsp.stopped").stream()
+                    .anyMatch(e -> e.body().get("reason").asText().equals("limit"));
         });
-        assertTrue(of("lsp.stopped").getFirst().body().get("message").asText().startsWith("it used more than 64 MB of memory"));
+        assertTrue(of("lsp.stopped")
+                .getFirst()
+                .body()
+                .get("message")
+                .asText()
+                .startsWith("it used more than 64 MB of memory"));
 
         LanguageServers idle = servers("", true);
         step(idle, 1, "b.fake", "x\n");
         idle.watchAt(System.nanoTime() + Duration.ofMinutes(16).toNanos());
-        Await.until("the idle stop", () -> of("lsp.stopped").stream().anyMatch(e -> e.body().get("reason").asText().equals("idle")));
+        Await.until(
+                "the idle stop",
+                () -> of("lsp.stopped").stream()
+                        .anyMatch(e -> e.body().get("reason").asText().equals("idle")));
         assertTrue(idle.processes().isEmpty());
         String again = step(idle, 2, "b.fake", "ERROR\n");
         assertTrue(again.contains("1 error"), "an edit starts it again: " + again);
@@ -279,12 +314,19 @@ class LanguageServersTest {
 
     @Test
     void overLimitNamesTheSetting() throws Exception {
-        LanguageServerSettings.Server s = Settings.parse("{\"languageServers\": {\"fake\": {\"command\": \"x\", \"files\": [\"*.f\"],"
-                + " \"memory\": \"128MB\", \"cpu\": \"10s\"}}}", "t").languageServers().servers().get("fake");
+        LanguageServerSettings.Server s = Settings.parse(
+                        "{\"languageServers\": {\"fake\": {\"command\": \"x\", \"files\": [\"*.f\"],"
+                                + " \"memory\": \"128MB\", \"cpu\": \"10s\"}}}",
+                        "t")
+                .languageServers()
+                .servers()
+                .get("fake");
         assertNull(LanguageServers.overLimit(s, new ProcessUsage.Reading(100L << 20, Duration.ofSeconds(9))));
-        assertEquals("it used more than 128 MB of memory (languageServers.fake.memory)",
+        assertEquals(
+                "it used more than 128 MB of memory (languageServers.fake.memory)",
                 LanguageServers.overLimit(s, new ProcessUsage.Reading(129L << 20, Duration.ZERO)));
-        assertEquals("it used more than 10s of CPU time (languageServers.fake.cpu)",
+        assertEquals(
+                "it used more than 10s of CPU time (languageServers.fake.cpu)",
                 LanguageServers.overLimit(s, new ProcessUsage.Reading(-1, Duration.ofSeconds(11))));
     }
 
@@ -328,7 +370,8 @@ class LanguageServersTest {
         assertFalse(tree.isEmpty());
         l.close();
         Await.until("every process to end", () -> tree.stream().noneMatch(ProcessHandle::isAlive));
-        assertTrue(of("lsp.stopped").stream().anyMatch(e -> e.body().get("reason").asText().equals("exit")));
+        assertTrue(of("lsp.stopped").stream()
+                .anyMatch(e -> e.body().get("reason").asText().equals("exit")));
     }
 
     /** AC-02: the server runs in the OS sandbox: the home's hidden files (spec 177) read as nothing. */

@@ -2,6 +2,7 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Json;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -9,14 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.events.Json;
 
 /** Spec 166, AC-04: the step line for a server's diagnostics, the same in the terminal and in the browser view. */
 class LspLinesTest {
@@ -48,16 +46,23 @@ class LspLinesTest {
         try (InputStream in = dev.jharness.web.SessionViewer.class.getResourceAsStream("app.js")) {
             app = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
-        Matcher m = Pattern.compile("(?s)\nfunction jharnessLspLine\\(ev\\) \\{.*?\n}\n").matcher(app);
+        Matcher m = Pattern.compile("(?s)\nfunction jharnessLspLine\\(ev\\) \\{.*?\n}\n")
+                .matcher(app);
         assertTrue(m.find(), "app.js defines jharnessLspLine at the top level");
-        try (Engine engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build(); Context js = Context.newBuilder("js").engine(engine).build()) {
+        try (Engine engine = Engine.newBuilder("js")
+                        .option("engine.SpawnIsolate", "true")
+                        .out(OutputStream.nullOutputStream())
+                        .err(OutputStream.nullOutputStream())
+                        .build();
+                Context js = Context.newBuilder("js").engine(engine).build()) {
             js.eval(Source.create("js", m.group()));
             Value line = js.eval("js", "(e) => jharnessLspLine(JSON.parse(e))");
             for (int i = 0; i < EVENTS.size(); i++) {
                 assertEquals(LINES.get(i), line.execute(EVENTS.get(i)).asString());
             }
         }
-        assertTrue(app.contains("case \"lsp.diagnostics\":") && app.contains("case \"lsp.stopped\":") && app.contains("case \"lsp.started\":"));
+        assertTrue(app.contains("case \"lsp.diagnostics\":")
+                && app.contains("case \"lsp.stopped\":")
+                && app.contains("case \"lsp.started\":"));
     }
 }

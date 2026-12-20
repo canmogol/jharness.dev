@@ -1,14 +1,13 @@
 package dev.jharness.agent;
 
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.function.BooleanSupplier;
-
 import dev.jharness.security.Caller;
 import dev.jharness.security.Decision;
 import dev.jharness.security.Operation;
 import dev.jharness.security.PermissionGate;
 import dev.jharness.security.Unattended;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 
 /**
  * A plugin's gate (spec 128, D-167), around the session's, as {@link ToolsGate} is for a custom agent. It only narrows:
@@ -37,7 +36,13 @@ final class PluginGate implements PermissionGate {
     private final Budget budget;
     private final Unattended.Waiter waiter;
 
-    PluginGate(PermissionGate next, String name, Set<String> tools, BooleanSupplier planMode, Budget budget, Unattended.Waiter waiter) {
+    PluginGate(
+            PermissionGate next,
+            String name,
+            Set<String> tools,
+            BooleanSupplier planMode,
+            Budget budget,
+            Unattended.Waiter waiter) {
         this.next = next;
         this.name = name;
         this.tools = tools;
@@ -59,12 +64,15 @@ final class PluginGate implements PermissionGate {
     /** The refusals that need no question: barred, unlisted, plan mode, silenced changes; null when none applies. */
     private Decision refusal(Operation op) {
         if (budget.loading()) {
-            return Decision.deny("plugin " + name + " makes no api calls while plugin.js loads; call api from init, onEvents or onAction");
+            return Decision.deny("plugin " + name
+                    + " makes no api calls while plugin.js loads; call api from init, onEvents or onAction");
         }
         if (PluginLibrary.BARRED.contains(op.api())) {
             return Decision.deny("plugins can't use api." + op.api() + ": messages to agents go only through the user");
         }
-        boolean listed = tools.contains(op.api()) || op.api().equals("tool") && tools.contains("tool:" + op.detail().path("tool").asText());
+        boolean listed = tools.contains(op.api())
+                || op.api().equals("tool")
+                        && tools.contains("tool:" + op.detail().path("tool").asText());
         if (!listed) {
             return Decision.deny("plugin " + name + " can't use api." + op.api() + " (its tools: "
                     + (tools.isEmpty() ? "none" : String.join(", ", new TreeSet<>(tools))) + ")");
@@ -73,8 +81,9 @@ final class PluginGate implements PermissionGate {
             return Decision.deny("plan mode: plugins make no api calls");
         }
         if (op.kind().changesState() && budget.silenced()) {
-            return Decision.deny("plugin " + name + "'s changes are refused: 3 of its questions were refused (/plugins off " + name
-                    + ", then on, to let it ask again)");
+            return Decision.deny(
+                    "plugin " + name + "'s changes are refused: 3 of its questions were refused (/plugins off " + name
+                            + ", then on, to let it ask again)");
         }
         return null;
     }
@@ -89,7 +98,9 @@ final class PluginGate implements PermissionGate {
         if (over != null) {
             return Decision.deny(over);
         }
-        var d = op.detail() == null ? dev.jharness.events.Json.object() : op.detail().deepCopy();
+        var d = op.detail() == null
+                ? dev.jharness.events.Json.object()
+                : op.detail().deepCopy();
         d.put("yesNoOnly", true);
         Operation asked = new Operation(op.api(), op.kind(), op.summary(), d);
         String agent = agent();

@@ -16,12 +16,20 @@ final class Wav {
     static byte[] of(byte[] pcm, int rate, int channels) {
         int dataSize = pcm.length - pcm.length % (2 * channels);
         ByteBuffer b = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN);
-        b.put("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(36 + dataSize)
+        b.put("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+                .putInt(36 + dataSize)
                 .put("WAVE".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-        b.put("fmt ".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(16).putShort((short) 1)
-                .putShort((short) channels).putInt(rate).putInt(rate * channels * 2).putShort((short) (channels * 2))
+        b.put("fmt ".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+                .putInt(16)
+                .putShort((short) 1)
+                .putShort((short) channels)
+                .putInt(rate)
+                .putInt(rate * channels * 2)
+                .putShort((short) (channels * 2))
                 .putShort((short) 16);
-        b.put("data".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(dataSize).put(pcm, 0, dataSize);
+        b.put("data".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+                .putInt(dataSize)
+                .put(pcm, 0, dataSize);
         return b.array();
     }
 

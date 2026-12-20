@@ -1,19 +1,17 @@
 package dev.jharness.process;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
+import dev.jharness.security.DenyList;
+import dev.jharness.security.Workspace;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.security.DenyList;
-import dev.jharness.security.Workspace;
 
 /**
  * Search through {@code rg} (D-027): {@code --json} output parsed by the host, the pattern after
@@ -112,7 +110,8 @@ public final class RipgrepSearch implements Search {
 
     @Override
     public ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max) {
-        ProcessResult r = runner.run(rg, grepArgs(pattern, dir, glob, ignoreCase), ws.root(), timeout, Map.of(), GRANTS);
+        ProcessResult r =
+                runner.run(rg, grepArgs(pattern, dir, glob, ignoreCase), ws.root(), timeout, Map.of(), GRANTS);
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }

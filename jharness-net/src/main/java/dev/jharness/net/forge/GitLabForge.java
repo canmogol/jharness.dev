@@ -1,5 +1,8 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpRequest;
@@ -9,11 +12,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * Spec 172: GitLab, gitlab.com and self-managed. {@code POST /api/v4/projects/:id/merge_requests} with the project's
@@ -62,9 +60,11 @@ public final class GitLabForge implements Forge {
     @Override
     public ForgeRepo repository(GitRemote remote) {
         List<String> p = remote.path();
-        if (p.size() < 2 || p.size() > MAX_DEPTH || !p.stream().allMatch(s -> NAME.matcher(s).matches() && !s.endsWith("."))) {
-            throw new IllegalArgumentException("merge requests need a https://" + remote.webHost() + "/GROUP/PROJECT remote (subgroups"
-                    + " as GROUP/SUBGROUP/PROJECT)");
+        if (p.size() < 2
+                || p.size() > MAX_DEPTH
+                || !p.stream().allMatch(s -> NAME.matcher(s).matches() && !s.endsWith("."))) {
+            throw new IllegalArgumentException("merge requests need a https://" + remote.webHost()
+                    + "/GROUP/PROJECT remote (subgroups" + " as GROUP/SUBGROUP/PROJECT)");
         }
         return new ForgeRepo(remote.webHost(), p);
     }
@@ -98,7 +98,10 @@ public final class GitLabForge implements Forge {
 
     @Override
     public HttpRequest request(URI api, ForgeRepo repo, Proposal p, String token, Duration timeout) {
-        ObjectNode body = Json.object().put("source_branch", p.head()).put("target_branch", p.base()).put("title", title(p));
+        ObjectNode body = Json.object()
+                .put("source_branch", p.head())
+                .put("target_branch", p.base())
+                .put("title", title(p));
         if (p.body() != null) {
             body.put("description", p.body());
         }
@@ -155,16 +158,26 @@ public final class GitLabForge implements Forge {
         String lower = text.toLowerCase(Locale.ROOT);
         String r = repo.fullName();
         String hint = switch (status) {
-            case 401 -> " (" + source + " was refused: it may have expired or been revoked. The user (not the agent) puts a new token in"
-                    + " ~/.jharness/secrets (mode 0600) or the environment, then restarts JHarness, which reads secrets only at start)";
-            case 403 -> " (" + source + " can't open merge requests on " + r + ": the token needs the api scope and at least the Developer"
-                    + " role on the project. The user (not the agent) changes the token on GitLab, or maps another token to " + repo.host()
-                    + "/" + repo.path().getFirst() + " in git.credentials in ~/.jharness/settings.json and restarts JHarness)";
+            case 401 ->
+                " (" + source
+                        + " was refused: it may have expired or been revoked. The user (not the agent) puts a new token in"
+                        + " ~/.jharness/secrets (mode 0600) or the environment, then restarts JHarness, which reads secrets only at start)";
+            case 403 ->
+                " (" + source + " can't open merge requests on " + r
+                        + ": the token needs the api scope and at least the Developer"
+                        + " role on the project. The user (not the agent) changes the token on GitLab, or maps another token to "
+                        + repo.host()
+                        + "/" + repo.path().getFirst()
+                        + " in git.credentials in ~/.jharness/settings.json and restarts JHarness)";
             case 404 -> " (no project " + r + " the token can see on " + repo.host() + ")";
             case 409 -> " (a merge request from " + p.head() + " to " + p.base() + " is already open)";
-            default -> lower.contains("source_branch") || lower.contains("source branch") && lower.contains("not exist")
-                    ? " (push " + p.head() + " first: api.git({op: \"push\", ref: \"" + p.head() + "\", setUpstream: true}))"
-                    : lower.contains("already exists") ? " (a merge request from " + p.head() + " to " + p.base() + " is already open)" : "";
+            default ->
+                lower.contains("source_branch") || lower.contains("source branch") && lower.contains("not exist")
+                        ? " (push " + p.head() + " first: api.git({op: \"push\", ref: \"" + p.head()
+                                + "\", setUpstream: true}))"
+                        : lower.contains("already exists")
+                                ? " (a merge request from " + p.head() + " to " + p.base() + " is already open)"
+                                : "";
         };
         return "GitLab refused the merge request (HTTP " + status + "): " + text + hint;
     }

@@ -1,15 +1,14 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
-import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The {@code model} and {@code models} sections: named profiles and the default (D-032), and the {@code instructions} lists
@@ -17,9 +16,25 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public final class ModelProfiles {
 
-    private static final Set<String> KEYS = Set.of("provider", "baseUrl", "model", "apiKeyEnv", "maxTokens", "notes", "retries",
-            "retryMaxWait", "responseTimeout", "contextWindow", "promptCache", "price", "summaryTokens", "instructions",
-            "compactAt", "compactBelowTier", "promptCacheTtl", "logBodies");
+    private static final Set<String> KEYS = Set.of(
+            "provider",
+            "baseUrl",
+            "model",
+            "apiKeyEnv",
+            "maxTokens",
+            "notes",
+            "retries",
+            "retryMaxWait",
+            "responseTimeout",
+            "contextWindow",
+            "promptCache",
+            "price",
+            "summaryTokens",
+            "instructions",
+            "compactAt",
+            "compactBelowTier",
+            "promptCacheTtl",
+            "logBodies");
 
     /** Spec 144: the instruction files read when no list is set; {@code JHARNESS.md} is always read after them. */
     public static final List<String> DEFAULT_INSTRUCTIONS = List.of("AGENTS.md");
@@ -32,13 +47,20 @@ public final class ModelProfiles {
     private final Map<String, List<String>> profileInstructions;
     private final boolean allBodies;
 
-    private ModelProfiles(String defaultName, Map<String, ModelProfile> profiles, List<String> instructions,
+    private ModelProfiles(
+            String defaultName,
+            Map<String, ModelProfile> profiles,
+            List<String> instructions,
             Map<String, List<String>> profileInstructions) {
         this(defaultName, profiles, instructions, profileInstructions, false);
     }
 
-    private ModelProfiles(String defaultName, Map<String, ModelProfile> profiles, List<String> instructions,
-            Map<String, List<String>> profileInstructions, boolean allBodies) {
+    private ModelProfiles(
+            String defaultName,
+            Map<String, ModelProfile> profiles,
+            List<String> instructions,
+            Map<String, List<String>> profileInstructions,
+            boolean allBodies) {
         this.defaultName = defaultName;
         this.profiles = profiles;
         this.instructions = instructions;
@@ -87,8 +109,8 @@ public final class ModelProfiles {
     public ModelProfile resolve(String name) throws ConfigException {
         String n = name != null ? name : defaultName;
         if (n == null) {
-            throw new ConfigException("no model selected: set \"model\" in settings.json or pass a profile name"
-                    + known());
+            throw new ConfigException(
+                    "no model selected: set \"model\" in settings.json or pass a profile name" + known());
         }
         ModelProfile p = profiles.get(n);
         if (p == null) {
@@ -98,12 +120,15 @@ public final class ModelProfiles {
     }
 
     private String known() {
-        return profiles.isEmpty() ? " (no profiles are defined in \"models\")"
+        return profiles.isEmpty()
+                ? " (no profiles are defined in \"models\")"
                 : " (known: " + String.join(", ", profiles.keySet()) + ")";
     }
 
     /** @param requireDefault false when checking one layer alone: its "model" may name a profile from another layer */
-    static ModelProfiles parse(JsonNode model, JsonNode models, JsonNode instructions, String source, boolean requireDefault) throws ConfigException {
+    static ModelProfiles parse(
+            JsonNode model, JsonNode models, JsonNode instructions, String source, boolean requireDefault)
+            throws ConfigException {
         Map<String, ModelProfile> out = new LinkedHashMap<>();
         Map<String, List<String>> own = new LinkedHashMap<>();
         if (models != null) {
@@ -118,7 +143,8 @@ public final class ModelProfiles {
                 }
             }
         }
-        List<String> top = instructions == null ? DEFAULT_INSTRUCTIONS : instructionList(instructions, source + ": instructions");
+        List<String> top =
+                instructions == null ? DEFAULT_INSTRUCTIONS : instructionList(instructions, source + ": instructions");
         String def = null;
         if (model != null) {
             if (!model.isTextual()) {
@@ -138,15 +164,20 @@ public final class ModelProfiles {
      */
     static List<String> instructionList(JsonNode n, String where) throws ConfigException {
         if (!n.isArray()) {
-            throw new ConfigException(where + ": expected a list of file paths relative to the workspace, such as [\"AGENTS.md\"]");
+            throw new ConfigException(
+                    where + ": expected a list of file paths relative to the workspace, such as [\"AGENTS.md\"]");
         }
         if (n.size() > MAX_INSTRUCTIONS) {
             throw new ConfigException(where + ": at most " + MAX_INSTRUCTIONS + " files");
         }
         List<String> l = new ArrayList<>();
         for (JsonNode x : n) {
-            if (!x.isTextual() || x.asText().isBlank() || x.asText().length() > 1024 || x.asText().chars().anyMatch(Character::isISOControl)) {
-                throw new ConfigException(where + ": each entry is a file path relative to the workspace, such as \"AGENTS.md\"");
+            if (!x.isTextual()
+                    || x.asText().isBlank()
+                    || x.asText().length() > 1024
+                    || x.asText().chars().anyMatch(Character::isISOControl)) {
+                throw new ConfigException(
+                        where + ": each entry is a file path relative to the workspace, such as \"AGENTS.md\"");
             }
             if (!l.contains(x.asText())) {
                 l.add(x.asText());
@@ -174,11 +205,13 @@ public final class ModelProfiles {
         }
         for (Map.Entry<String, JsonNode> kv : n.properties()) {
             if (looksLikeSecret(kv.getKey())) {
-                throw new ConfigException(where + "." + kv.getKey()
-                        + ": secrets don't go in settings files; set \"apiKeyEnv\" to the name of an environment variable");
+                throw new ConfigException(
+                        where + "." + kv.getKey()
+                                + ": secrets don't go in settings files; set \"apiKeyEnv\" to the name of an environment variable");
             }
             if (!KEYS.contains(kv.getKey())) {
-                throw new ConfigException(where + "." + kv.getKey() + " is not a known setting (known: " + String.join(", ", KEYS) + ")");
+                throw new ConfigException(
+                        where + "." + kv.getKey() + " is not a known setting (known: " + String.join(", ", KEYS) + ")");
             }
         }
         String provider = text(n, "provider", where, true);
@@ -197,18 +230,34 @@ public final class ModelProfiles {
         if (n.has("retries")) {
             JsonNode r = n.get("retries");
             if (!r.isIntegralNumber() || r.asInt() < 0 || r.asInt() > ModelProfile.MAX_RETRIES) {
-                throw new ConfigException(where + ".retries: expected a whole number from 0 to " + ModelProfile.MAX_RETRIES);
+                throw new ConfigException(
+                        where + ".retries: expected a whole number from 0 to " + ModelProfile.MAX_RETRIES);
             }
             retries = r.asInt();
         }
-        java.time.Duration retryMaxWait = duration(n, "retryMaxWait", where, ModelProfile.DEFAULT_RETRY_MAX_WAIT,
-                java.time.Duration.ofSeconds(1), ModelProfile.MAX_RETRY_MAX_WAIT, "1s", "10m");
-        java.time.Duration responseTimeout = duration(n, "responseTimeout", where, ModelProfile.DEFAULT_RESPONSE_TIMEOUT,
-                ModelProfile.MIN_RESPONSE_TIMEOUT, ModelProfile.MAX_RESPONSE_TIMEOUT, "5s", "30m");
+        java.time.Duration retryMaxWait = duration(
+                n,
+                "retryMaxWait",
+                where,
+                ModelProfile.DEFAULT_RETRY_MAX_WAIT,
+                java.time.Duration.ofSeconds(1),
+                ModelProfile.MAX_RETRY_MAX_WAIT,
+                "1s",
+                "10m");
+        java.time.Duration responseTimeout = duration(
+                n,
+                "responseTimeout",
+                where,
+                ModelProfile.DEFAULT_RESPONSE_TIMEOUT,
+                ModelProfile.MIN_RESPONSE_TIMEOUT,
+                ModelProfile.MAX_RESPONSE_TIMEOUT,
+                "5s",
+                "30m");
         switch (provider) {
             case ModelProfile.OPENAI_COMPATIBLE -> {
                 if (baseUrl == null) {
-                    throw new ConfigException(where + ".baseUrl is required for openai-compatible (e.g. http://localhost:11434/v1)");
+                    throw new ConfigException(
+                            where + ".baseUrl is required for openai-compatible (e.g. http://localhost:11434/v1)");
                 }
             }
             case ModelProfile.ANTHROPIC -> {
@@ -219,7 +268,9 @@ public final class ModelProfiles {
                     apiKeyEnv = "ANTHROPIC_API_KEY";
                 }
             }
-            default -> throw new ConfigException(where + ".provider=" + provider + ": expected openai-compatible or anthropic");
+            default ->
+                throw new ConfigException(
+                        where + ".provider=" + provider + ": expected openai-compatible or anthropic");
         }
         try {
             URI u = URI.create(baseUrl);
@@ -235,26 +286,32 @@ public final class ModelProfiles {
         int window = ModelProfile.defaultContextWindow(provider);
         if (n.has("contextWindow")) {
             JsonNode w = n.get("contextWindow");
-            if (!w.isIntegralNumber() || w.asLong() < ModelProfile.MIN_CONTEXT_WINDOW || w.asLong() > ModelProfile.MAX_CONTEXT_WINDOW) {
-                throw new ConfigException(where + ".contextWindow: expected a whole number of tokens from " + ModelProfile.MIN_CONTEXT_WINDOW
-                        + " to " + ModelProfile.MAX_CONTEXT_WINDOW);
+            if (!w.isIntegralNumber()
+                    || w.asLong() < ModelProfile.MIN_CONTEXT_WINDOW
+                    || w.asLong() > ModelProfile.MAX_CONTEXT_WINDOW) {
+                throw new ConfigException(where + ".contextWindow: expected a whole number of tokens from "
+                        + ModelProfile.MIN_CONTEXT_WINDOW + " to " + ModelProfile.MAX_CONTEXT_WINDOW);
             }
             window = w.asInt();
         }
         int summary = ModelProfile.DEFAULT_SUMMARY_TOKENS;
         if (n.has("summaryTokens")) {
             JsonNode st = n.get("summaryTokens");
-            if (!st.isIntegralNumber() || st.asLong() < ModelProfile.MIN_SUMMARY_TOKENS || st.asLong() > ModelProfile.MAX_SUMMARY_TOKENS) {
-                throw new ConfigException(where + ".summaryTokens: expected a whole number of tokens from " + ModelProfile.MIN_SUMMARY_TOKENS
-                        + " to " + ModelProfile.MAX_SUMMARY_TOKENS);
+            if (!st.isIntegralNumber()
+                    || st.asLong() < ModelProfile.MIN_SUMMARY_TOKENS
+                    || st.asLong() > ModelProfile.MAX_SUMMARY_TOKENS) {
+                throw new ConfigException(where + ".summaryTokens: expected a whole number of tokens from "
+                        + ModelProfile.MIN_SUMMARY_TOKENS + " to " + ModelProfile.MAX_SUMMARY_TOKENS);
             }
             summary = st.asInt();
         }
         if (n.has("summaryTokens") && summary * 2 > window) {
-            throw new ConfigException(where + ".summaryTokens (" + summary + ") must be at most half of contextWindow (" + window + ")");
+            throw new ConfigException(
+                    where + ".summaryTokens (" + summary + ") must be at most half of contextWindow (" + window + ")");
         }
         if (maxTokens >= window) {
-            throw new ConfigException(where + ".maxTokens (" + maxTokens + ") must be below contextWindow (" + window + ")");
+            throw new ConfigException(
+                    where + ".maxTokens (" + maxTokens + ") must be below contextWindow (" + window + ")");
         }
         boolean cache = ModelProfile.ANTHROPIC.equals(provider);
         if (n.has("promptCache")) {
@@ -262,7 +319,9 @@ public final class ModelProfiles {
                 throw new ConfigException(where + ".promptCache: expected true or false");
             }
             if (!ModelProfile.ANTHROPIC.equals(provider)) {
-                throw new ConfigException(where + ".promptCache applies only to anthropic profiles; OpenAI-compatible servers cache prompts on their own");
+                throw new ConfigException(
+                        where
+                                + ".promptCache applies only to anthropic profiles; OpenAI-compatible servers cache prompts on their own");
             }
             cache = n.get("promptCache").asBoolean();
         }
@@ -270,20 +329,28 @@ public final class ModelProfiles {
         if (n.has("promptCacheTtl")) {
             JsonNode v = n.get("promptCacheTtl");
             if (!ModelProfile.ANTHROPIC.equals(provider)) {
-                throw new ConfigException(where + ".promptCacheTtl applies only to anthropic profiles; OpenAI-compatible servers cache prompts on their own");
+                throw new ConfigException(
+                        where
+                                + ".promptCacheTtl applies only to anthropic profiles; OpenAI-compatible servers cache prompts on their own");
             }
-            if (!v.isTextual() || !v.asText().equals(ModelProfile.TTL_5M) && !v.asText().equals(ModelProfile.TTL_1H)) {
+            if (!v.isTextual()
+                    || !v.asText().equals(ModelProfile.TTL_5M) && !v.asText().equals(ModelProfile.TTL_1H)) {
                 throw new ConfigException(where + ".promptCacheTtl=" + v.asText() + ": expected \"5m\" or \"1h\"");
             }
             ttl = v.asText();
         }
-        ModelPrice price = n.has("price") ? price(n.get("price"), where + ".price", provider, model, n.has("contextWindow") ? window : 0) : null;
+        ModelPrice price = n.has("price")
+                ? price(n.get("price"), where + ".price", provider, model, n.has("contextWindow") ? window : 0)
+                : null;
         double compactAt = 0;
         if (n.has("compactAt")) {
             JsonNode v = n.get("compactAt");
-            if (!v.isNumber() || v.asDouble() < AgentSettings.MIN_COMPACT_AT || v.asDouble() > AgentSettings.MAX_COMPACT_AT) {
-                throw new ConfigException(where + ".compactAt=" + v.asText() + ": expected a share of the context window from "
-                        + AgentSettings.MIN_COMPACT_AT + " to " + AgentSettings.MAX_COMPACT_AT);
+            if (!v.isNumber()
+                    || v.asDouble() < AgentSettings.MIN_COMPACT_AT
+                    || v.asDouble() > AgentSettings.MAX_COMPACT_AT) {
+                throw new ConfigException(
+                        where + ".compactAt=" + v.asText() + ": expected a share of the context window from "
+                                + AgentSettings.MIN_COMPACT_AT + " to " + AgentSettings.MAX_COMPACT_AT);
             }
             compactAt = v.asDouble();
         }
@@ -301,13 +368,32 @@ public final class ModelProfiles {
             }
             bodies = n.get("logBodies").asBoolean();
         }
-        return new ModelProfile(name, provider, baseUrl.replaceAll("/+$", ""), model, apiKeyEnv, maxTokens, notes,
-                retries, retryMaxWait, responseTimeout, window, cache, price, summary, n.has("contextWindow"), compactAt, belowTier, ttl,
+        return new ModelProfile(
+                name,
+                provider,
+                baseUrl.replaceAll("/+$", ""),
+                model,
+                apiKeyEnv,
+                maxTokens,
+                notes,
+                retries,
+                retryMaxWait,
+                responseTimeout,
+                window,
+                cache,
+                price,
+                summary,
+                n.has("contextWindow"),
+                compactAt,
+                belowTier,
+                ttl,
                 bodies);
     }
 
-    private static final Set<String> PRICE_KEYS = Set.of("input", "output", "cacheRead", "cacheWrite", "cacheWrite1h", "tiers");
-    private static final Set<String> TIER_KEYS = Set.of("above", "input", "output", "cacheRead", "cacheWrite", "cacheWrite1h");
+    private static final Set<String> PRICE_KEYS =
+            Set.of("input", "output", "cacheRead", "cacheWrite", "cacheWrite1h", "tiers");
+    private static final Set<String> TIER_KEYS =
+            Set.of("above", "input", "output", "cacheRead", "cacheWrite", "cacheWrite1h");
 
     /**
      * {@code {"input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75}}, US dollars per million tokens (spec 049).
@@ -321,13 +407,16 @@ public final class ModelProfiles {
      * @param model the profile's model id, for the cache-read multiplier
      * @param window the profile's set {@code contextWindow}, or 0 when it sets none (the window is then found at start)
      */
-    static ModelPrice price(JsonNode p, String where, String provider, String model, int window) throws ConfigException {
+    static ModelPrice price(JsonNode p, String where, String provider, String model, int window)
+            throws ConfigException {
         if (!p.isObject()) {
-            throw new ConfigException(where + ": expected an object such as {\"input\": 3, \"output\": 15}, in US dollars per million tokens");
+            throw new ConfigException(where
+                    + ": expected an object such as {\"input\": 3, \"output\": 15}, in US dollars per million tokens");
         }
         for (Map.Entry<String, JsonNode> kv : p.properties()) {
             if (!PRICE_KEYS.contains(kv.getKey())) {
-                throw new ConfigException(where + "." + kv.getKey() + " is not a known price (known: input, output, cacheRead, cacheWrite, cacheWrite1h, tiers)");
+                throw new ConfigException(where + "." + kv.getKey()
+                        + " is not a known price (known: input, output, cacheRead, cacheWrite, cacheWrite1h, tiers)");
             }
         }
         double input = dollars(p, "input", where, null);
@@ -337,14 +426,17 @@ public final class ModelProfiles {
         double read = dollars(p, "cacheRead", where, input * readX);
         double write = dollars(p, "cacheWrite", where, anthropic ? input * CacheMultipliers.WRITE_5M : input);
         double write1h = dollars(p, "cacheWrite1h", where, anthropic ? input * CacheMultipliers.WRITE_1H : input);
-        List<PriceTier> tiers = p.has("tiers") ? tiers(p.get("tiers"), where + ".tiers", anthropic, readX, window) : List.of();
+        List<PriceTier> tiers =
+                p.has("tiers") ? tiers(p.get("tiers"), where + ".tiers", anthropic, readX, window) : List.of();
         return new ModelPrice(input, output, read, write, tiers, write1h);
     }
 
     /** Spec 204: {@code [{"above": 100000, "input": 0.5, "output": 2.5}]}; the cache prices default as the base price's do. */
-    private static List<PriceTier> tiers(JsonNode t, String where, boolean anthropic, double readX, int window) throws ConfigException {
+    private static List<PriceTier> tiers(JsonNode t, String where, boolean anthropic, double readX, int window)
+            throws ConfigException {
         if (!t.isArray() || t.isEmpty()) {
-            throw new ConfigException(where + ": expected a list of tiers such as [{\"above\": 100000, \"input\": 0.5, \"output\": 2.5}]");
+            throw new ConfigException(where
+                    + ": expected a list of tiers such as [{\"above\": 100000, \"input\": 0.5, \"output\": 2.5}]");
         }
         if (t.size() > PriceTier.MAX_TIERS) {
             throw new ConfigException(where + ": at most " + PriceTier.MAX_TIERS + " tiers");
@@ -355,11 +447,14 @@ public final class ModelProfiles {
             JsonNode x = t.get(i);
             String at = where + "[" + i + "]";
             if (!x.isObject()) {
-                throw new ConfigException(at + ": expected an object such as {\"above\": 100000, \"input\": 0.5, \"output\": 2.5}");
+                throw new ConfigException(
+                        at + ": expected an object such as {\"above\": 100000, \"input\": 0.5, \"output\": 2.5}");
             }
             for (Map.Entry<String, JsonNode> kv : x.properties()) {
                 if (!TIER_KEYS.contains(kv.getKey())) {
-                    throw new ConfigException(at + "." + kv.getKey() + " is not a known tier setting (known: above, input, output, cacheRead, cacheWrite, cacheWrite1h)");
+                    throw new ConfigException(
+                            at + "." + kv.getKey()
+                                    + " is not a known tier setting (known: above, input, output, cacheRead, cacheWrite, cacheWrite1h)");
                 }
             }
             JsonNode a = x.get("above");
@@ -367,11 +462,13 @@ public final class ModelProfiles {
                 throw new ConfigException(at + ".above is required (input tokens past which the tier's prices apply)");
             }
             if (!a.isIntegralNumber() || a.asLong() < 1 || a.asLong() >= ModelProfile.MAX_CONTEXT_WINDOW) {
-                throw new ConfigException(at + ".above: expected a whole number of input tokens from 1 to " + (ModelProfile.MAX_CONTEXT_WINDOW - 1));
+                throw new ConfigException(at + ".above: expected a whole number of input tokens from 1 to "
+                        + (ModelProfile.MAX_CONTEXT_WINDOW - 1));
             }
             long above = a.asLong();
             if (above <= last) {
-                throw new ConfigException(at + ".above (" + above + ") must be above the previous tier's (" + last + ")");
+                throw new ConfigException(
+                        at + ".above (" + above + ") must be above the previous tier's (" + last + ")");
             }
             if (window > 0 && above >= window) {
                 throw new ConfigException(at + ".above (" + above + ") must be below contextWindow (" + window + ")");
@@ -396,21 +493,30 @@ public final class ModelProfiles {
             return dflt;
         }
         if (!v.isNumber() || v.asDouble() < 0 || v.asDouble() > ModelPrice.MAX || Double.isNaN(v.asDouble())) {
-            throw new ConfigException(where + "." + key + ": expected US dollars per million tokens, from 0 to " + (int) ModelPrice.MAX);
+            throw new ConfigException(
+                    where + "." + key + ": expected US dollars per million tokens, from 0 to " + (int) ModelPrice.MAX);
         }
         return v.asDouble();
     }
 
-    private static java.time.Duration duration(JsonNode n, String key, String where, java.time.Duration dflt,
-            java.time.Duration min, java.time.Duration max, String minText, String maxText) throws ConfigException {
+    private static java.time.Duration duration(
+            JsonNode n,
+            String key,
+            String where,
+            java.time.Duration dflt,
+            java.time.Duration min,
+            java.time.Duration max,
+            String minText,
+            String maxText)
+            throws ConfigException {
         if (!n.has(key)) {
             return dflt;
         }
         String c = n.get(key).isTextual() ? Units.duration(n.get(key).asText()) : null;
         java.time.Duration d = c == null ? null : Units.parseDuration(c);
         if (d == null || d.compareTo(min) < 0 || d.compareTo(max) > 0) {
-            throw new ConfigException(where + "." + key + "=" + n.get(key).asText() + ": expected a duration from " + minText
-                    + " to " + maxText + ", such as 30s or 2m");
+            throw new ConfigException(where + "." + key + "=" + n.get(key).asText() + ": expected a duration from "
+                    + minText + " to " + maxText + ", such as 30s or 2m");
         }
         return d;
     }

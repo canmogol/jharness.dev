@@ -1,8 +1,7 @@
 package dev.jharness.config;
 
-import java.util.Map;
-
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Map;
 
 /**
  * The {@code agent} section: {@code maxSteps}, the most RunJS steps in one turn (1 to 500, default 100; D-051);
@@ -16,28 +15,65 @@ import com.fasterxml.jackson.databind.JsonNode;
  * {@code autoTurns} (0 to 100, default 10) is how many turns in a row the main agent may take on its own when background
  * subagents finish, before it waits for a message from the user; 0 never starts one (spec 054, D-087).
  */
-public record AgentSettings(int maxSteps, int subagentsPerTurn, int subagentMaxSteps, int subagentsRunning, String backgroundQuestions,
-        java.time.Duration backgroundQuestionWait, boolean autoCompact, double compactAt, int autoTurns) {
+public record AgentSettings(
+        int maxSteps,
+        int subagentsPerTurn,
+        int subagentMaxSteps,
+        int subagentsRunning,
+        String backgroundQuestions,
+        java.time.Duration backgroundQuestionWait,
+        boolean autoCompact,
+        double compactAt,
+        int autoTurns) {
 
     public static final int DEFAULT_AUTO_TURNS = 10;
     public static final int AUTO_TURNS_LIMIT = 100;
 
     /** The settings before spec 054, with {@code autoTurns} at its default. */
-    public AgentSettings(int maxSteps, int subagentsPerTurn, int subagentMaxSteps, int subagentsRunning, String backgroundQuestions,
-            java.time.Duration backgroundQuestionWait, boolean autoCompact, double compactAt) {
-        this(maxSteps, subagentsPerTurn, subagentMaxSteps, subagentsRunning, backgroundQuestions, backgroundQuestionWait, autoCompact, compactAt,
+    public AgentSettings(
+            int maxSteps,
+            int subagentsPerTurn,
+            int subagentMaxSteps,
+            int subagentsRunning,
+            String backgroundQuestions,
+            java.time.Duration backgroundQuestionWait,
+            boolean autoCompact,
+            double compactAt) {
+        this(
+                maxSteps,
+                subagentsPerTurn,
+                subagentMaxSteps,
+                subagentsRunning,
+                backgroundQuestions,
+                backgroundQuestionWait,
+                autoCompact,
+                compactAt,
                 DEFAULT_AUTO_TURNS);
     }
 
     public static final double DEFAULT_COMPACT_AT = 0.80;
     /** The range {@code compactAt} may take, here and in a model profile (spec 204). */
     public static final double MIN_COMPACT_AT = 0.5;
+
     public static final double MAX_COMPACT_AT = 0.95;
 
     /** The settings before spec 039, with compaction at its defaults. */
-    public AgentSettings(int maxSteps, int subagentsPerTurn, int subagentMaxSteps, int subagentsRunning, String backgroundQuestions,
+    public AgentSettings(
+            int maxSteps,
+            int subagentsPerTurn,
+            int subagentMaxSteps,
+            int subagentsRunning,
+            String backgroundQuestions,
             java.time.Duration backgroundQuestionWait) {
-        this(maxSteps, subagentsPerTurn, subagentMaxSteps, subagentsRunning, backgroundQuestions, backgroundQuestionWait, true, DEFAULT_COMPACT_AT);
+        this(
+                maxSteps,
+                subagentsPerTurn,
+                subagentMaxSteps,
+                subagentsRunning,
+                backgroundQuestions,
+                backgroundQuestionWait,
+                true,
+                DEFAULT_COMPACT_AT);
     }
 
     public static final java.time.Duration DEFAULT_QUESTION_WAIT = java.time.Duration.ofMinutes(10);
@@ -76,16 +112,21 @@ public record AgentSettings(int maxSteps, int subagentsPerTurn, int subagentMaxS
                 case "backgroundQuestions" -> {
                     String v = e.getValue().asText();
                     if (!e.getValue().isTextual() || !v.equals("wait") && !v.equals("deny")) {
-                        throw new ConfigException(source + ": agent.backgroundQuestions=" + e.getValue() + ": expected \"wait\" or \"deny\"");
+                        throw new ConfigException(source + ": agent.backgroundQuestions=" + e.getValue()
+                                + ": expected \"wait\" or \"deny\"");
                     }
                     questions = v;
                 }
                 case "backgroundQuestionWait" -> {
-                    String c = e.getValue().isTextual() ? Units.duration(e.getValue().asText()) : null;
+                    String c = e.getValue().isTextual()
+                            ? Units.duration(e.getValue().asText())
+                            : null;
                     java.time.Duration dd = c == null ? null : Units.parseDuration(c);
-                    if (dd == null || dd.compareTo(java.time.Duration.ofSeconds(10)) < 0 || dd.compareTo(java.time.Duration.ofHours(1)) > 0) {
-                        throw new ConfigException(source + ": agent.backgroundQuestionWait=" + e.getValue().asText()
-                                + ": expected a duration from 10s to 1h, such as 10m");
+                    if (dd == null
+                            || dd.compareTo(java.time.Duration.ofSeconds(10)) < 0
+                            || dd.compareTo(java.time.Duration.ofHours(1)) > 0) {
+                        throw new ConfigException(source + ": agent.backgroundQuestionWait="
+                                + e.getValue().asText() + ": expected a duration from 10s to 1h, such as 10m");
                     }
                     wait = dd;
                 }
@@ -98,29 +139,34 @@ public record AgentSettings(int maxSteps, int subagentsPerTurn, int subagentMaxS
                 case "compactAt" -> {
                     JsonNode v = e.getValue();
                     if (!v.isNumber() || v.asDouble() < MIN_COMPACT_AT || v.asDouble() > MAX_COMPACT_AT) {
-                        throw new ConfigException(source + ": agent.compactAt=" + v.asText() + ": expected a share of the context window from 0.5 to 0.95");
+                        throw new ConfigException(source + ": agent.compactAt=" + v.asText()
+                                + ": expected a share of the context window from 0.5 to 0.95");
                     }
                     compactAt = v.asDouble();
                 }
                 case "autoTurns" -> {
                     JsonNode v = e.getValue();
                     if (!v.isIntegralNumber() || v.asInt() < 0 || v.asInt() > AUTO_TURNS_LIMIT) {
-                        throw new ConfigException(source + ": agent.autoTurns=" + v.asText() + ": expected a whole number from 0 to " + AUTO_TURNS_LIMIT);
+                        throw new ConfigException(source + ": agent.autoTurns=" + v.asText()
+                                + ": expected a whole number from 0 to " + AUTO_TURNS_LIMIT);
                     }
                     autoTurns = v.asInt();
                 }
-                default -> throw new ConfigException(source + ": agent." + e.getKey()
-                        + " is not a known setting (known: autoCompact, autoTurns, backgroundQuestionWait, backgroundQuestions, compactAt, "
-                        + "maxSteps, subagentMaxSteps, subagentsPerTurn, subagentsRunning)");
+                default ->
+                    throw new ConfigException(source + ": agent." + e.getKey()
+                            + " is not a known setting (known: autoCompact, autoTurns, backgroundQuestionWait, backgroundQuestions, compactAt, "
+                            + "maxSteps, subagentMaxSteps, subagentsPerTurn, subagentsRunning)");
             }
         }
-        return new AgentSettings(maxSteps, perTurn, subSteps, running, questions, wait, autoCompact, compactAt, autoTurns);
+        return new AgentSettings(
+                maxSteps, perTurn, subSteps, running, questions, wait, autoCompact, compactAt, autoTurns);
     }
 
     private static int number(Map.Entry<String, JsonNode> e, String source, int max) throws ConfigException {
         JsonNode v = e.getValue();
         if (!v.isIntegralNumber() || v.asInt() < 1 || v.asInt() > max) {
-            throw new ConfigException(source + ": agent." + e.getKey() + "=" + v.asText() + ": expected a whole number from 1 to " + max);
+            throw new ConfigException(
+                    source + ": agent." + e.getKey() + "=" + v.asText() + ": expected a whole number from 1 to " + max);
         }
         return v.asInt();
     }

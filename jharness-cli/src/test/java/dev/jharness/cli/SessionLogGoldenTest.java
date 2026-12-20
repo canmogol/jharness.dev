@@ -2,6 +2,8 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.web.EventFeed;
+import dev.jharness.web.LogTail;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,7 +15,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -23,9 +24,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import dev.jharness.web.EventFeed;
-import dev.jharness.web.LogTail;
 
 /**
  * Spec 170 (D-206): session logs written by earlier releases, read by today's readers, must render as they did. Each
@@ -62,9 +60,14 @@ class SessionLogGoldenTest {
         markdown = resource(dev.jharness.web.SessionViewer.class, "markdown.js");
         highlight = resource(dev.jharness.web.SessionViewer.class, "highlight.js");
         // The watch link's page: read-only, as SessionViewer serves it.
-        page = resource(dev.jharness.web.SessionViewer.class, "index.html").replace("__TOKEN__", "test").replace("__CONTROL__", "");
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        page = resource(dev.jharness.web.SessionViewer.class, "index.html")
+                .replace("__TOKEN__", "test")
+                .replace("__CONTROL__", "");
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
     }
 
     @AfterAll
@@ -91,7 +94,8 @@ class SessionLogGoldenTest {
         Main m = new Main();
         m.out = new PrintStream(out, true, StandardCharsets.UTF_8);
         m.err = m.out;
-        List<String> args = new ArrayList<>(List.of("log", "--home", tmp.toString(), "--cwd", tmp.toString(), file.toString()));
+        List<String> args =
+                new ArrayList<>(List.of("log", "--home", tmp.toString(), "--cwd", tmp.toString(), file.toString()));
         args.addAll(List.of(more));
         int code = Main.run(m, args.toArray(String[]::new));
         return out.toString(StandardCharsets.UTF_8).replace(file.toString(), "LOG") + "exit " + code + "\n";
@@ -126,7 +130,10 @@ class SessionLogGoldenTest {
             return;
         }
         String expected = resource(SessionLogGoldenTest.class, DIR + name);
-        assertEquals(expected, actual, name + " changed: if that's deliberate, rerun with -Djharness.golden.update=true and review the diff");
+        assertEquals(
+                expected,
+                actual,
+                name + " changed: if that's deliberate, rerun with -Djharness.golden.update=true and review the diff");
     }
 
     /** AC-06: every earlier release's log, and the hand-written edge cases, render as their goldens say. */

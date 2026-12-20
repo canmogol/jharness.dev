@@ -1,5 +1,11 @@
 package dev.jharness.net;
 
+import dev.jharness.config.ConfigException;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.security.Operation;
+import dev.jharness.security.Prompter;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
@@ -13,8 +19,8 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.StandardProtocolFamily;
-import java.net.UnixDomainSocketAddress;
 import java.net.URI;
+import java.net.UnixDomainSocketAddress;
 import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ServerSocketChannel;
@@ -33,13 +39,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
-
-import dev.jharness.config.ConfigException;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.security.Operation;
-import dev.jharness.security.Prompter;
 
 /**
  * The host egress proxy (D-025, spec 011): an HTTP/1.1 forward proxy on {@code 127.0.0.1} with
@@ -88,9 +87,11 @@ public final class EgressProxy implements AutoCloseable {
     private final Set<String> sessionAllows = ConcurrentHashMap.newKeySet();
     /** Security review of spec 128: per-caller credentials, so a question names who opened the connection. */
     private final java.util.Map<String, String> callerTokens = new ConcurrentHashMap<>();
+
     private final java.util.Map<String, String> callerByHeader = new ConcurrentHashMap<>();
     /** Who answers a question for a caller with its own credentials; null asks {@link #prompter}. */
     private volatile CallerAsker callerAsker;
+
     private final Object asking = new Object();
     private final Thread acceptor;
     private volatile ServerSocketChannel unix;
@@ -101,10 +102,17 @@ public final class EgressProxy implements AutoCloseable {
     /** Spec 202: the sockets to upstream servers, closed before {@link #live}: the outside is cut first. */
     private final Set<Closeable> upstreams = ConcurrentHashMap.newKeySet();
     /** Runs in {@link #close} between closing the upstream sockets and the clients'; tests order against it (spec 202). */
-    volatile Runnable afterUpstreamsClosed = () -> { };
+    volatile Runnable afterUpstreamsClosed = () -> {};
 
-    private EgressProxy(ServerSocket server, RulesSource source, NetworkRules rules, Prompter prompter, EventBus bus,
-            Supplier<Origin> origin, Path projectRules, Resolver resolver) {
+    private EgressProxy(
+            ServerSocket server,
+            RulesSource source,
+            NetworkRules rules,
+            Prompter prompter,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Path projectRules,
+            Resolver resolver) {
         this.server = server;
         this.source = source;
         this.rules = rules;
@@ -116,7 +124,8 @@ public final class EgressProxy implements AutoCloseable {
         byte[] t = new byte[32];
         new SecureRandom().nextBytes(t);
         this.token = HexFormat.of().formatHex(t);
-        this.expected = ("Basic " + Base64.getEncoder().encodeToString((USER + ":" + token).getBytes(StandardCharsets.UTF_8)))
+        this.expected = ("Basic "
+                        + Base64.getEncoder().encodeToString((USER + ":" + token).getBytes(StandardCharsets.UTF_8)))
                 .getBytes(StandardCharsets.UTF_8);
         this.acceptor = Thread.ofVirtual().name("egress-proxy").start(this::acceptLoop);
     }
@@ -124,13 +133,20 @@ public final class EgressProxy implements AutoCloseable {
     /**
      * @param projectRules the project's {@code .jharness/network.rules}, where "always" answers go (D-047)
      */
-    public static EgressProxy start(RulesSource source, Prompter prompter, EventBus bus, Supplier<Origin> origin, Path projectRules)
+    public static EgressProxy start(
+            RulesSource source, Prompter prompter, EventBus bus, Supplier<Origin> origin, Path projectRules)
             throws IOException, ConfigException {
         return start(source, prompter, bus, origin, projectRules, InetAddress::getAllByName);
     }
 
-    public static EgressProxy start(RulesSource source, Prompter prompter, EventBus bus, Supplier<Origin> origin, Path projectRules,
-            Resolver resolver) throws IOException, ConfigException {
+    public static EgressProxy start(
+            RulesSource source,
+            Prompter prompter,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Path projectRules,
+            Resolver resolver)
+            throws IOException, ConfigException {
         NetworkRules r = source.load();
         ServerSocket s = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         return new EgressProxy(s, source, r, prompter, bus, origin, projectRules, resolver);
@@ -156,7 +172,9 @@ public final class EgressProxy implements AutoCloseable {
             byte[] b = new byte[32];
             new SecureRandom().nextBytes(b);
             String tok = HexFormat.of().formatHex(b);
-            callerByHeader.put("Basic " + Base64.getEncoder().encodeToString((USER + ":" + tok).getBytes(StandardCharsets.UTF_8)), c);
+            callerByHeader.put(
+                    "Basic " + Base64.getEncoder().encodeToString((USER + ":" + tok).getBytes(StandardCharsets.UTF_8)),
+                    c);
             return tok;
         });
         return new PasswordAuthentication(USER, t.toCharArray());
@@ -323,7 +341,6 @@ public final class EgressProxy implements AutoCloseable {
         return socket;
     }
 
-
     private void acceptLoop() {
         while (!closed) {
             Socket c;
@@ -365,12 +382,21 @@ public final class EgressProxy implements AutoCloseable {
             }
             String caller = caller(head);
             if (caller == null) {
-                // Spec 185 (D-221): a 407 is logged too, so a tool that never sends its proxy credentials shows in the log.
+                // Spec 185 (D-221): a 407 is logged too, so a tool that never sends its proxy credentials shows in the
+                // log.
                 String why = head.header("proxy-authorization") == null ? NO_CREDENTIALS : WRONG_CREDENTIALS;
-                refuse(out, null, 407, "Proxy Authentication Required", why, head.start(), "Proxy-Authenticate: Basic realm=\"jharness\"\r\n");
+                refuse(
+                        out,
+                        null,
+                        407,
+                        "Proxy Authentication Required",
+                        why,
+                        head.start(),
+                        "Proxy-Authenticate: Basic realm=\"jharness\"\r\n");
                 return;
             }
-            // Review R3 (RFC 9112 2.2): a bare CR or LF inside a line could carry a second Host or a Transfer-Encoding past
+            // Review R3 (RFC 9112 2.2): a bare CR or LF inside a line could carry a second Host or a Transfer-Encoding
+            // past
             // these checks to an upstream that reads it as a line end; F3: so could NUL and the other controls.
             if (controlCharacter(head)) {
                 refuse(out, caller, 400, "Bad Request", CONTROL_CHARACTER, head.start(), "");
@@ -432,7 +458,8 @@ public final class EgressProxy implements AutoCloseable {
         return callerByHeader.get(v.strip());
     }
 
-    private void connect(Socket client, InputStream in, OutputStream out, String authority, String caller) throws IOException {
+    private void connect(Socket client, InputStream in, OutputStream out, String authority, String caller)
+            throws IOException {
         HostPort hp = HostPort.parse(authority, -1);
         if (hp == null) {
             refuse(out, caller, 400, "Bad Request", BAD_CONNECT_TARGET, "CONNECT " + authority, "");
@@ -448,7 +475,8 @@ public final class EgressProxy implements AutoCloseable {
             try {
                 up.connect(new InetSocketAddress(ip, hp.port()), CONNECT_TIMEOUT_MS);
             } catch (IOException e) {
-                // Spec 185: only a failure to reach the host is the host's; the client's own failures below aren't logged as it.
+                // Spec 185: only a failure to reach the host is the host's; the client's own failures below aren't
+                // logged as it.
                 failed(caller, hp.host(), hp.port(), e);
                 if (!closed && !client.isClosed()) {
                     badGateway(out, hp.host() + ":" + hp.port(), e);
@@ -462,7 +490,8 @@ public final class EgressProxy implements AutoCloseable {
             pipe(up.getInputStream(), client);
             toUp.join(1000);
         } catch (IOException e) {
-            // Spec 163: the client went away before or after the 200; once the tunnel is up, its bytes are the client's.
+            // Spec 163: the client went away before or after the 200; once the tunnel is up, its bytes are the
+            // client's.
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
@@ -478,8 +507,16 @@ public final class EgressProxy implements AutoCloseable {
         return u.getPort() < 0 ? u.getHost() : u.getHost() + ":" + u.getPort();
     }
 
-    private void plain(Socket client, InputStream in, OutputStream out, Head head, String method, String target, String version,
-            String caller) throws IOException {
+    private void plain(
+            Socket client,
+            InputStream in,
+            OutputStream out,
+            Head head,
+            String method,
+            String target,
+            String version,
+            String caller)
+            throws IOException {
         URI u;
         try {
             u = URI.create(target);
@@ -515,7 +552,9 @@ public final class EgressProxy implements AutoCloseable {
                 return;
             }
         }
-        String host = u.getHost().startsWith("[") ? u.getHost().substring(1, u.getHost().length() - 1) : u.getHost();
+        String host = u.getHost().startsWith("[")
+                ? u.getHost().substring(1, u.getHost().length() - 1)
+                : u.getHost();
         int port = u.getPort() < 0 ? 80 : u.getPort();
         InetAddress ip = check(host, port, caller);
         if (ip == null) {
@@ -532,7 +571,12 @@ public final class EgressProxy implements AutoCloseable {
         try (up) {
             up.connect(new InetSocketAddress(ip, port), CONNECT_TIMEOUT_MS);
             OutputStream uo = up.getOutputStream();
-            StringBuilder req = new StringBuilder(method).append(' ').append(path).append(' ').append(version).append("\r\n");
+            StringBuilder req = new StringBuilder(method)
+                    .append(' ')
+                    .append(path)
+                    .append(' ')
+                    .append(version)
+                    .append("\r\n");
             // Spec 193 (D-225): the Host is the target the rules checked, never one the client sent.
             req.append("Host: ").append(hostHeader(u)).append("\r\n");
             for (String[] h : head.headers()) {
@@ -576,12 +620,14 @@ public final class EgressProxy implements AutoCloseable {
                 refuse(out, caller, 400, "Bad Request", e.getMessage(), method + " " + target, "");
             }
         } catch (IOException e) {
-            // Spec 163: after the response head went out, a 502 would land inside the body; the client sees the cut instead.
+            // Spec 163: after the response head went out, a 502 would land inside the body; the client sees the cut
+            // instead.
             // Spec 185: a failure writing to the client is the client's, not the host's.
             if (!relayed && !toClient) {
                 failed(caller, host, port, e);
             }
-            // Spec 202: once the proxy is closing, its connections are cut, not answered. close() closes the open sockets in
+            // Spec 202: once the proxy is closing, its connections are cut, not answered. close() closes the open
+            // sockets in
             // no set order, so the upstream one can go first and fail this read while the client's is still open; a 502
             // written then reached a client that should only see its connection end.
             if (!relayed && !toClient && !closed && !client.isClosed()) {
@@ -652,11 +698,22 @@ public final class EgressProxy implements AutoCloseable {
         }
         CallerAsker asker = callerAsker;
         if (caller != null && !caller.equals("main") && asker != null) {
-            // Another agent's or a plugin's connection: the question names it and goes where its other questions go. It may
+            // Another agent's or a plugin's connection: the question names it and goes where its other questions go. It
+            // may
             // be held for a while, so it doesn't hold up the session's other questions.
-            bus.publish(originOf(caller), "network.asked", event(host, port, ip, "no rule matched").put("caller", caller));
-            var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress()).put("caller", caller);
-            Prompter.Answer a = asker.ask(caller, new Operation("network", Operation.Kind.NETWORK, "connect " + key + " (for " + caller + ")", detail));
+            bus.publish(
+                    originOf(caller),
+                    "network.asked",
+                    event(host, port, ip, "no rule matched").put("caller", caller));
+            var detail = Json.object()
+                    .put("host", host)
+                    .put("port", port)
+                    .put("ip", ip.getHostAddress())
+                    .put("caller", caller);
+            Prompter.Answer a = asker.ask(
+                    caller,
+                    new Operation(
+                            "network", Operation.Kind.NETWORK, "connect " + key + " (for " + caller + ")", detail));
             return answered(a, caller, host, port, ip, key);
         }
         synchronized (asking) {
@@ -665,7 +722,13 @@ public final class EgressProxy implements AutoCloseable {
             }
             bus.publish(origin.get(), "network.asked", event(host, port, ip, "no rule matched"));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress());
-            return answered(prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail)), caller, host, port, ip, key);
+            return answered(
+                    prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail)),
+                    caller,
+                    host,
+                    port,
+                    ip,
+                    key);
         }
     }
 
@@ -685,7 +748,12 @@ public final class EgressProxy implements AutoCloseable {
                 return "allowed by the user; saved to " + projectRules;
             }
             case UNATTENDED -> {
-                blocked(caller, host, port, ip, "no one could answer (no turn was running, or a background subagent asked)");
+                blocked(
+                        caller,
+                        host,
+                        port,
+                        ip,
+                        "no one could answer (no turn was running, or a background subagent asked)");
                 return null;
             }
             default -> {
@@ -698,9 +766,18 @@ public final class EgressProxy implements AutoCloseable {
     /** Appends a line to the project's rules file and reloads (D-047). */
     void appendProjectRule(String line) throws IOException, ConfigException {
         Files.createDirectories(projectRules.getParent());
-        String prefix = Files.exists(projectRules) && Files.size(projectRules) > 0
-                && !Files.readString(projectRules, StandardCharsets.UTF_8).endsWith("\n") ? "\n" : "";
-        Files.writeString(projectRules, prefix + line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        String prefix = Files.exists(projectRules)
+                        && Files.size(projectRules) > 0
+                        && !Files.readString(projectRules, StandardCharsets.UTF_8)
+                                .endsWith("\n")
+                ? "\n"
+                : "";
+        Files.writeString(
+                projectRules,
+                prefix + line + "\n",
+                StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.APPEND);
         reload();
     }
 
@@ -718,6 +795,7 @@ public final class EgressProxy implements AutoCloseable {
      * the limit's keys stay this few.
      */
     static final String NO_CREDENTIALS = "the request came without proxy credentials";
+
     static final String WRONG_CREDENTIALS = "the request's proxy credentials are not this session's";
     static final String HEAD_TOO_LONG = "the request head is over " + MAX_HEAD + " bytes";
     static final String BAD_REQUEST_LINE = "the request line is not METHOD TARGET VERSION";
@@ -738,18 +816,39 @@ public final class EgressProxy implements AutoCloseable {
     static final String BAD_HEADER_NAME = "a header name has whitespace or a character a name can't have";
     static final String TWO_AUTHORIZATIONS = "the request has more than one Proxy-Authorization header";
     static final String OTHER_REFUSAL = "the request was refused";
-    static final java.util.Set<String> REFUSAL_REASONS = java.util.Set.of(NO_CREDENTIALS, WRONG_CREDENTIALS, HEAD_TOO_LONG,
-            BAD_REQUEST_LINE, NOT_PROXIED, BAD_CONNECT_TARGET, BAD_URL, NO_HOST, NO_LENGTH, BAD_LENGTH, TWO_LENGTHS, CONTROL_CHARACTER, METHOD_NOT_TOKEN, BAD_VERSION, BODY_STALLED, BODY_SHORT,
-            FOLDED_HEADER, NO_HEADER_NAME, BAD_HEADER_NAME, TWO_AUTHORIZATIONS, OTHER_REFUSAL);
+    static final java.util.Set<String> REFUSAL_REASONS = java.util.Set.of(
+            NO_CREDENTIALS,
+            WRONG_CREDENTIALS,
+            HEAD_TOO_LONG,
+            BAD_REQUEST_LINE,
+            NOT_PROXIED,
+            BAD_CONNECT_TARGET,
+            BAD_URL,
+            NO_HOST,
+            NO_LENGTH,
+            BAD_LENGTH,
+            TWO_LENGTHS,
+            CONTROL_CHARACTER,
+            METHOD_NOT_TOKEN,
+            BAD_VERSION,
+            BODY_STALLED,
+            BODY_SHORT,
+            FOLDED_HEADER,
+            NO_HEADER_NAME,
+            BAD_HEADER_NAME,
+            TWO_AUTHORIZATIONS,
+            OTHER_REFUSAL);
     /** Spec 186: a summary names at most this many of the hosts it left out, each cut to {@link #SUMMARY_HOST_LENGTH}. */
     static final int SUMMARY_HOSTS = 3;
+
     static final int SUMMARY_HOST_LENGTH = 64;
 
     /**
      * Spec 185 (D-221): answers {@code status} and logs {@code network.refused}, for a request the proxy turned away before its
      * rules: no or wrong credentials, a request it can't read. {@code request} is the method and target, never a header.
      */
-    private void refuse(OutputStream out, String caller, int status, String text, String reason, String request, String extra)
+    private void refuse(
+            OutputStream out, String caller, int status, String text, String reason, String request, String extra)
             throws IOException {
         refusedEvent(caller, status, reason, request);
         respond(out, status, text, extra);
@@ -763,6 +862,7 @@ public final class EgressProxy implements AutoCloseable {
      * password or a refused head. Every reason is a fixed text of the proxy's, so the keys stay few.
      */
     static final int REFUSALS_PER_MINUTE = 20;
+
     static final long MINUTE_NANOS = 60_000_000_000L;
     private final Object refusalLock = new Object();
     private final java.util.Map<String, Counts> refusals = new java.util.TreeMap<>();
@@ -773,6 +873,7 @@ public final class EgressProxy implements AutoCloseable {
         int left;
         final java.util.Set<String> hosts = new java.util.LinkedHashSet<>();
     }
+
     private long refusalWindow = Long.MIN_VALUE;
     /** Tests replace the clock that the refusal limit counts minutes with. */
     volatile java.util.function.LongSupplier nanos = System::nanoTime;
@@ -808,7 +909,9 @@ public final class EgressProxy implements AutoCloseable {
         refusals.forEach((key, c) -> {
             if (c.left > 0) {
                 int sp = key.indexOf(' ');
-                summaries.add(new Object[] {Integer.parseInt(key.substring(0, sp)), key.substring(sp + 1), c.left, List.copyOf(c.hosts)});
+                summaries.add(new Object[] {
+                    Integer.parseInt(key.substring(0, sp)), key.substring(sp + 1), c.left, List.copyOf(c.hosts)
+                });
             }
         });
         refusals.clear();
@@ -816,12 +919,15 @@ public final class EgressProxy implements AutoCloseable {
 
     private void publishSuppressed(Object[] x) {
         int count = (Integer) x[2];
-        var e = Json.object().put("status", (Integer) x[0])
-                .put("reason", count + " more in a minute weren't logged one by one: " + x[1]).put("suppressed", count);
+        var e = Json.object()
+                .put("status", (Integer) x[0])
+                .put("reason", count + " more in a minute weren't logged one by one: " + x[1])
+                .put("suppressed", count);
         @SuppressWarnings("unchecked")
         List<String> hosts = (List<String>) x[3];
         if (!hosts.isEmpty()) {
-            // Spec 186 (review R3 of PR #294): which hosts the left-out requests went to, a few of them, apart from the reason.
+            // Spec 186 (review R3 of PR #294): which hosts the left-out requests went to, a few of them, apart from the
+            // reason.
             var a = e.putArray("hosts");
             hosts.forEach(a::add);
         }
@@ -903,9 +1009,13 @@ public final class EgressProxy implements AutoCloseable {
         if (closed) {
             return; // Spec 185: closing the proxy broke the connection off; the host did nothing wrong
         }
-        String reason = why.getMessage() == null || why.getMessage().isBlank() ? why.getClass().getSimpleName() : why.getMessage();
-        bus.publish(originOf(caller), "network.failed", Json.object().put("host", host).put("port", port)
-                .put("reason", reason.replaceAll("[\\r\\n]+", " ")));
+        String reason = why.getMessage() == null || why.getMessage().isBlank()
+                ? why.getClass().getSimpleName()
+                : why.getMessage();
+        bus.publish(
+                originOf(caller),
+                "network.failed",
+                Json.object().put("host", host).put("port", port).put("reason", reason.replaceAll("[\\r\\n]+", " ")));
     }
 
     private void blocked(String caller, String host, int port, InetAddress ip, String reason) {
@@ -918,7 +1028,8 @@ public final class EgressProxy implements AutoCloseable {
         return caller == null || caller.equals("main") ? o : new Origin(caller, o.turn());
     }
 
-    private static com.fasterxml.jackson.databind.node.ObjectNode event(String host, int port, InetAddress ip, String reason) {
+    private static com.fasterxml.jackson.databind.node.ObjectNode event(
+            String host, int port, InetAddress ip, String reason) {
         var e = Json.object().put("host", host).put("port", port);
         if (ip != null) {
             e.put("ip", ip.getHostAddress());
@@ -930,6 +1041,7 @@ public final class EgressProxy implements AutoCloseable {
 
     /** Marks the proxy's own refusals, so a client can tell them from a server's 403 (spec 016). */
     public static final String DENIED = "X-JHarness-Proxy";
+
     private static final String DENIED_HEADER = DENIED + ": denied\r\n";
 
     private static void respond(OutputStream out, int code, String text, String extra) throws IOException {
@@ -940,11 +1052,16 @@ public final class EgressProxy implements AutoCloseable {
 
     /** Spec 163: a 502 that says what failed, so the client's error names it instead of an empty body. */
     static void badGateway(OutputStream out, String target, IOException why) throws IOException {
-        String reason = why.getMessage() == null || why.getMessage().isBlank() ? why.getClass().getSimpleName() : why.getMessage();
-        byte[] body = ("jharness egress proxy: cannot reach " + target + ": " + reason.replaceAll("[\\r\\n]+", " ") + "\n")
+        String reason = why.getMessage() == null || why.getMessage().isBlank()
+                ? why.getClass().getSimpleName()
+                : why.getMessage();
+        byte[] body = ("jharness egress proxy: cannot reach " + target + ": " + reason.replaceAll("[\\r\\n]+", " ")
+                        + "\n")
                 .getBytes(StandardCharsets.UTF_8);
-        out.write(("HTTP/1.1 502 Bad Gateway\r\n" + DENIED + ": upstream\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: "
-                + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        out.write(("HTTP/1.1 502 Bad Gateway\r\n" + DENIED
+                        + ": upstream\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + body.length
+                        + "\r\nConnection: close\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
         out.write(body);
         out.flush();
     }
@@ -1162,12 +1279,16 @@ public final class EgressProxy implements AutoCloseable {
                     // Spec 185, RFC 9112 5.1: no whitespace between a field name and its colon.
                     throw new BadHead(BAD_HEADER_NAME);
                 }
-                // Review R5 (third round, RFC 9110 5.5): only OWS (spaces and tabs) is trimmed, so a control character at
+                // Review R5 (third round, RFC 9110 5.5): only OWS (spaces and tabs) is trimmed, so a control character
+                // at
                 // a value's end stays for the control check to refuse.
                 headers.add(new String[] {name, trimOws(lines[i].substring(c + 1))});
             }
             Head h = new Head(lines[0], headers);
-            if (h.headers.stream().filter(x -> x[0].equalsIgnoreCase("proxy-authorization")).count() > 1) {
+            if (h.headers.stream()
+                            .filter(x -> x[0].equalsIgnoreCase("proxy-authorization"))
+                            .count()
+                    > 1) {
                 // Spec 185: two sets of credentials; whichever was read first would win.
                 throw new BadHead(TWO_AUTHORIZATIONS);
             }

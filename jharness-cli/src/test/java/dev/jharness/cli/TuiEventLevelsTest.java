@@ -2,33 +2,36 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.agent.Session;
+import dev.jharness.config.Settings;
+import dev.jharness.llm.ReplayProvider;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.jline.terminal.impl.ExternalTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import dev.jharness.agent.Session;
-import dev.jharness.config.Settings;
-import dev.jharness.llm.ReplayProvider;
-
 /** Spec 176 (D-212): {@code /events}' four levels in the terminal, and {@code /follow all}. */
 class TuiEventLevelsTest {
 
     @TempDir
     Path tmp;
+
     final ByteArrayOutputStream screen = new ByteArrayOutputStream();
 
     private Terminal terminal(String input) throws Exception {
-        Terminal t = new DumbTerminal("test", "dumb", new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
-                screen, StandardCharsets.UTF_8);
+        Terminal t = new DumbTerminal(
+                "test",
+                "dumb",
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                screen,
+                StandardCharsets.UTF_8);
         t.setSize(org.jline.terminal.Size.of(200, 50));
         return t;
     }
@@ -36,8 +39,17 @@ class TuiEventLevelsTest {
     private Terminal xterm(java.io.InputStream input) throws Exception {
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
-        return new ExternalTerminal(null, "test", "xterm-256color", input,
-                screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(200, 50));
+        return new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                input,
+                screen,
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                raw,
+                org.jline.terminal.Size.of(200, 50));
     }
 
     private String screen() {
@@ -48,8 +60,13 @@ class TuiEventLevelsTest {
         return s.replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>])", "");
     }
 
-    private Session replaySession(Path home, Path ws, String settingsJson, Tui tui, String... replies) throws Exception {
-        return Session.open(home, ws, Settings.parse(settingsJson, "t"), Session.Access.prompter(tui.prompter()),
+    private Session replaySession(Path home, Path ws, String settingsJson, Tui tui, String... replies)
+            throws Exception {
+        return Session.open(
+                home,
+                ws,
+                Settings.parse(settingsJson, "t"),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(replies), bus, turns));
     }
 
@@ -57,7 +74,10 @@ class TuiEventLevelsTest {
     @Test
     void eventsTakesTheFourLevels() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
-        Tui tui = new Tui(terminal("/events\n/events details\n/events loud\n/events all\n/events none\n/events steps\n/help\n/exit\n"), null);
+        Tui tui = new Tui(
+                terminal(
+                        "/events\n/events details\n/events loud\n/events all\n/events none\n/events steps\n/help\n/exit\n"),
+                null);
         Path log;
         try (Session session = replaySession(tmp.resolve("home"), ws, "{}", tui, "hi")) {
             log = session.logPath();
@@ -65,12 +85,17 @@ class TuiEventLevelsTest {
         }
         String sc = screen();
         // Spec 186: command output wraps at words, so a long log path starts a line of its own.
-        assertTrue(sc.replaceAll("\\s+", " ").contains("Events: steps (none, steps, details, all). Session log: " + log), sc);
+        assertTrue(
+                sc.replaceAll("\\s+", " ").contains("Events: steps (none, steps, details, all). Session log: " + log),
+                sc);
         assertTrue(sc.contains("Events: details (steps, and each api call, permission decision and process)"), sc);
         assertTrue(sc.contains("Usage: /events [none|steps|details|all]"), sc);
         assertTrue(sc.contains("Events: all (every event)"), sc);
         assertTrue(sc.contains("Events: none (replies and questions: no code blocks the agent runs, no steps)"), sc);
-        assertTrue(sc.contains("/events LEVEL   none (replies and questions), steps, details (also api calls, permissions, processes) or all"), sc);
+        assertTrue(
+                sc.contains(
+                        "/events LEVEL   none (replies and questions), steps, details (also api calls, permissions, processes) or all"),
+                sc);
         assertTrue(sc.contains("/follow all     watch main and every subagent in one stream"), sc);
     }
 
@@ -79,8 +104,13 @@ class TuiEventLevelsTest {
     void tabOffersTheSameChoicesAsTheBrowser() throws Exception {
         Path home = tmp.resolve("home2");
         Path ws = Files.createDirectories(tmp.resolve("ws2"));
-        try (Session s = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(op -> dev.jharness.security.Prompter.Answer.ONCE),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\napi.spawnAgent({task: 'a'})\n```", "Sub done.", "Main done."), bus, turns))) {
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.parse("{}", "t"),
+                Session.Access.prompter(op -> dev.jharness.security.Prompter.Answer.ONCE),
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of("```js\napi.spawnAgent({task: 'a'})\n```", "Sub done.", "Main done."), bus, turns))) {
             assertEquals(List.of("none", "steps", "details", "all"), Tui.argChoices("/events", List.of(), s));
             assertEquals(List.of("main", "all"), Tui.argChoices("/follow", List.of(), s), "no subagents yet");
             s.turn("go", d -> {});
@@ -96,8 +126,13 @@ class TuiEventLevelsTest {
             screen.reset();
             Path ws = Files.createDirectories(tmp.resolve("ws-" + level));
             Tui tui = new Tui(terminal("/events " + level + "\ngo\n/exit\n"), null);
-            try (Session session = replaySession(tmp.resolve("home-" + level), ws, "{\"permissions\": {\"mode\": \"accept-edits\"}}", tui,
-                    "```js\napi.writeFile('a.txt', 'x\\n')\n```", "Wrote it.")) {
+            try (Session session = replaySession(
+                    tmp.resolve("home-" + level),
+                    ws,
+                    "{\"permissions\": {\"mode\": \"accept-edits\"}}",
+                    tui,
+                    "```js\napi.writeFile('a.txt', 'x\\n')\n```",
+                    "Wrote it.")) {
                 tui.run(session);
             }
             String sc = screen();
@@ -114,8 +149,13 @@ class TuiEventLevelsTest {
     void noneShowsRepliesOnly() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-none"));
         Tui tui = new Tui(terminal("/events none\ngo\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home-none"), ws, "{\"permissions\": {\"mode\": \"accept-edits\"}}", tui,
-                "Writing.\n```js\napi.writeFile('a.txt', 'x\\n')\n```", "Wrote it.")) {
+        try (Session session = replaySession(
+                tmp.resolve("home-none"),
+                ws,
+                "{\"permissions\": {\"mode\": \"accept-edits\"}}",
+                tui,
+                "Writing.\n```js\napi.writeFile('a.txt', 'x\\n')\n```",
+                "Wrote it.")) {
             tui.run(session);
         }
         String sc = screen();
@@ -133,18 +173,32 @@ class TuiEventLevelsTest {
     void followAllShowsEveryAgentTagged() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-all"));
         Tui[] ref = new Tui[1];
-        Keys keys = new Keys("go\r", (java.util.function.BooleanSupplier) () -> screen().contains("[sub-1] started"),
-                "/follow all\r", (java.util.function.BooleanSupplier) () -> screen().contains("Following all agents"),
+        Keys keys = new Keys(
+                "go\r",
+                (java.util.function.BooleanSupplier) () -> screen().contains("[sub-1] started"),
+                "/follow all\r",
+                (java.util.function.BooleanSupplier) () -> screen().contains("Following all agents"),
                 (java.util.function.BooleanSupplier) () -> plain(screen()).contains("▸ [sub-1] done after"),
-                (java.util.function.BooleanSupplier) () -> plain(screen()).contains("Started it."), Keys.settled(() -> ref[0]),
-                "\u001b", (java.util.function.BooleanSupplier) () -> screen().contains("Stopped following all agents"),
-                "/follow main\r", Keys.pause(300), "/exit\r");
+                (java.util.function.BooleanSupplier) () -> plain(screen()).contains("Started it."),
+                Keys.settled(() -> ref[0]),
+                "\u001b",
+                (java.util.function.BooleanSupplier) () -> screen().contains("Stopped following all agents"),
+                "/follow main\r",
+                Keys.pause(300),
+                "/exit\r");
         Tui tui = new Tui(xterm(keys), null, java.util.Map.of());
         ref[0] = tui;
-        try (Session session = replaySession(tmp.resolve("home-all"), ws, "{\"agent\": {\"autoTurns\": 0}}", tui,
-                // The replies come from one queue in the order they're asked for. Main's step waits until the subagent has
-                // finished (its 2 s step, then its reply), so main's reply comes last: after /follow all, which is typed as
-                // soon as the subagent starts. Before, main replied while the subagent's step still ran, sometimes before
+        try (Session session = replaySession(
+                tmp.resolve("home-all"),
+                ws,
+                "{\"agent\": {\"autoTurns\": 0}}",
+                tui,
+                // The replies come from one queue in the order they're asked for. Main's step waits until the subagent
+                // has
+                // finished (its 2 s step, then its reply), so main's reply comes last: after /follow all, which is
+                // typed as
+                // soon as the subagent starts. Before, main replied while the subagent's step still ran, sometimes
+                // before
                 // /follow all was typed, and the reply landed outside the followed view.
                 "```js\napi.spawnAgent({task: 'count to two', background: true});\n"
                         + "const sub = () => JSON.parse(api.agents())[0];\n"
@@ -166,8 +220,13 @@ class TuiEventLevelsTest {
         assertTrue(watched.contains("Started it."), "main's reply too: " + watched);
         assertFalse(sc.contains("Started it.Started it."), "main's reply streams once, from its turn: " + watched);
         assertFalse(watched.contains("[main]"), "main's lines are untagged: " + watched);
-        assertTrue(sc.contains("Stopped following all agents; back to the main view (/follow all to watch them again)."), sc);
-        assertTrue(sc.contains("Showing the main view (/follow all shows every agent)."), "/follow main when already there: " + sc);
-        assertFalse(sc.contains("can't run during the main agent's turn"), "/follow all doesn't wait for the turn: " + sc);
+        assertTrue(
+                sc.contains("Stopped following all agents; back to the main view (/follow all to watch them again)."),
+                sc);
+        assertTrue(
+                sc.contains("Showing the main view (/follow all shows every agent)."),
+                "/follow main when already there: " + sc);
+        assertFalse(
+                sc.contains("can't run during the main agent's turn"), "/follow all doesn't wait for the turn: " + sc);
     }
 }

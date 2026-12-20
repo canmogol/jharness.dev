@@ -1,5 +1,8 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
+import dev.jharness.events.SessionLogs;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -11,12 +14,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.events.SessionLogs;
-
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -26,28 +23,43 @@ import picocli.CommandLine.ParentCommand;
  * {@code jharness usage [SESSION]} (spec 049, D-084): tokens and cost added up from the session logs, one row per
  * session, or one row per agent of one session. Exit codes: 0, 2 bad argument.
  */
-@Command(name = "usage", mixinStandardHelpOptions = true,
-        description = {"Show the tokens and cost of this folder's recent sessions, or of one session by agent.",
-                "Costs come from the \"price\" of each model profile; requests without one show no cost."})
+@Command(
+        name = "usage",
+        mixinStandardHelpOptions = true,
+        description = {
+            "Show the tokens and cost of this folder's recent sessions, or of one session by agent.",
+            "Costs come from the \"price\" of each model profile; requests without one show no cost."
+        })
 final class UsageCommand implements Callable<Integer> {
 
     @ParentCommand
     Main parent;
 
-    @Parameters(arity = "0..1", paramLabel = "SESSION", description = "The session to show by agent: an id, a unique prefix of one, \"last\", or the path of a"
-            + " session's log file. Without it, the sessions are listed.")
+    @Parameters(
+            arity = "0..1",
+            paramLabel = "SESSION",
+            description = "The session to show by agent: an id, a unique prefix of one, \"last\", or the path of a"
+                    + " session's log file. Without it, the sessions are listed.")
     String session;
 
     @Option(names = "--cwd", paramLabel = "DIR", description = "Workspace folder (default: the current folder).")
     Path cwd;
 
-    @Option(names = "--home", hidden = true, paramLabel = "DIR", description = "Tests only: use DIR instead of the home folder.")
+    @Option(
+            names = "--home",
+            hidden = true,
+            paramLabel = "DIR",
+            description = "Tests only: use DIR instead of the home folder.")
     Path home;
 
     @Option(names = "--all", description = "Count the sessions of every project.")
     boolean all;
 
-    @Option(names = "--days", paramLabel = "N", defaultValue = "30", description = "Sessions started in the last N days (default: 30).")
+    @Option(
+            names = "--days",
+            paramLabel = "N",
+            defaultValue = "30",
+            description = "Sessions started in the last N days (default: 30).")
     int days;
 
     @Option(names = "--json", description = "Print one JSON object instead of a table.")
@@ -55,6 +67,7 @@ final class UsageCommand implements Callable<Integer> {
 
     /** Tests set the clock and zone; null means now and the system's. */
     Instant now;
+
     ZoneId zone;
 
     private static final DateTimeFormatter STARTED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -130,7 +143,8 @@ final class UsageCommand implements Callable<Integer> {
                 u.add(l.event());
                 String t = l.event().path("type").asText();
                 if (t.equals("session.started") || t.equals("session.model_changed")) {
-                    model = l.event().path("provider").asText() + "/" + l.event().path("model").asText();
+                    model = l.event().path("provider").asText() + "/"
+                            + l.event().path("model").asText();
                 }
                 if (t.equals("session.started")) {
                     workspace = l.event().path("workspace").asText();
@@ -146,7 +160,10 @@ final class UsageCommand implements Callable<Integer> {
             ObjectNode o = Json.object().put("days", days);
             var a = o.putArray("sessions");
             for (Row r : rows) {
-                ObjectNode s = a.addObject().put("session", r.id()).put("started", r.started().toString()).put("model", r.model());
+                ObjectNode s = a.addObject()
+                        .put("session", r.id())
+                        .put("started", r.started().toString())
+                        .put("model", r.model());
                 if (all) {
                     s.put("workspace", r.workspace());
                 }
@@ -161,13 +178,15 @@ final class UsageCommand implements Callable<Integer> {
             return;
         }
         out.println("Usage in " + where + ", last " + days + " days, newest first:");
-        List<String> head = new ArrayList<>(List.of("SESSION", "STARTED", "MODEL", "REQUESTS", "INPUT", "OUTPUT", "CACHE-READ", "CACHE-WRITE", "COST"));
+        List<String> head = new ArrayList<>(List.of(
+                "SESSION", "STARTED", "MODEL", "REQUESTS", "INPUT", "OUTPUT", "CACHE-READ", "CACHE-WRITE", "COST"));
         if (all) {
             head.add("WORKSPACE");
         }
         TextTable t = new TextTable(head.toArray(String[]::new));
         for (Row r : rows) {
-            List<String> v = new ArrayList<>(List.of(r.id(), STARTED.format(r.started().atZone(z)), LogFormat.cut(r.model(), 32)));
+            List<String> v = new ArrayList<>(
+                    List.of(r.id(), STARTED.format(r.started().atZone(z)), LogFormat.cut(r.model(), 32)));
             v.addAll(Arrays.asList(Usage.row("", r.usage().total)).subList(1, 7));
             if (all) {
                 v.add(r.workspace());

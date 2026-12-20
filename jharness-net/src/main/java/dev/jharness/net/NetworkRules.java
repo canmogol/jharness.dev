@@ -15,10 +15,21 @@ import java.util.Optional;
 public final class NetworkRules {
 
     /** Loopback, private, link-local (and cloud metadata), unique-local, CGNAT and unspecified ranges. */
-    public static final List<String> BUILT_IN_DENY = List.of("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-            "169.254.0.0/16", "100.64.0.0/10", "0.0.0.0/8", "::1/128", "::/128", "fc00::/7", "fe80::/10");
+    public static final List<String> BUILT_IN_DENY = List.of(
+            "127.0.0.0/8",
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "169.254.0.0/16",
+            "100.64.0.0/10",
+            "0.0.0.0/8",
+            "::1/128",
+            "::/128",
+            "fc00::/7",
+            "fe80::/10");
 
-    private static final List<Range> BUILT_IN = BUILT_IN_DENY.stream().map(Range::parse).toList();
+    private static final List<Range> BUILT_IN =
+            BUILT_IN_DENY.stream().map(Range::parse).toList();
 
     public record Decision(Rule.Action action, String reason) {}
 
@@ -66,7 +77,8 @@ public final class NetworkRules {
      */
     public static boolean local(String host) {
         String h = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
-        if (h.equalsIgnoreCase("localhost") || h.toLowerCase(java.util.Locale.ROOT).endsWith(".localhost")) {
+        if (h.equalsIgnoreCase("localhost")
+                || h.toLowerCase(java.util.Locale.ROOT).endsWith(".localhost")) {
             return true;
         }
         if (!h.matches("[0-9.]+|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*")) {
@@ -82,7 +94,11 @@ public final class NetworkRules {
 
     /** The project rules that count: all of them when trusted, else only the denies. */
     private List<Rule> projectRules() {
-        return trusted ? project.rules() : project.rules().stream().filter(r -> r.action() == Rule.Action.DENY).toList();
+        return trusted
+                ? project.rules()
+                : project.rules().stream()
+                        .filter(r -> r.action() == Rule.Action.DENY)
+                        .toList();
     }
 
     private List<Rule> generalRules() {
@@ -100,12 +116,19 @@ public final class NetworkRules {
         }
         for (Range r : BUILT_IN) {
             if (r.contains(ip)) {
-                boolean named = projectRules.stream().anyMatch(x -> x.action() == Rule.Action.ALLOW && x.target().explicit()
-                        && x.matches(host, port, ip))
-                        || generalRules.stream().anyMatch(x -> x.action() == Rule.Action.ALLOW && x.target().explicit()
-                                && x.matches(host, port, ip) && first(generalRules, Rule.Action.DENY, host, port, ip).isEmpty());
+                boolean named = projectRules.stream()
+                                .anyMatch(x -> x.action() == Rule.Action.ALLOW
+                                        && x.target().explicit()
+                                        && x.matches(host, port, ip))
+                        || generalRules.stream()
+                                .anyMatch(x -> x.action() == Rule.Action.ALLOW
+                                        && x.target().explicit()
+                                        && x.matches(host, port, ip)
+                                        && first(generalRules, Rule.Action.DENY, host, port, ip)
+                                                .isEmpty());
                 if (!named) {
-                    return new Decision(Rule.Action.DENY, "built-in deny of internal addresses (" + ip.getHostAddress() + ")");
+                    return new Decision(
+                            Rule.Action.DENY, "built-in deny of internal addresses (" + ip.getHostAddress() + ")");
                 }
                 break;
             }
@@ -126,16 +149,22 @@ public final class NetworkRules {
             return new Decision(Rule.Action.DENY, "offline mode: no allow rule matches " + host);
         }
         if (trusted && project.defaultAction().isPresent()) {
-            return new Decision(project.defaultAction().get(), "default " + project.defaultAction().get().word() + " (" + project.path() + ")");
+            return new Decision(
+                    project.defaultAction().get(),
+                    "default " + project.defaultAction().get().word() + " (" + project.path() + ")");
         }
         if (general.defaultAction().isPresent()) {
-            return new Decision(general.defaultAction().get(), "default " + general.defaultAction().get().word() + " (" + general.path() + ")");
+            return new Decision(
+                    general.defaultAction().get(),
+                    "default " + general.defaultAction().get().word() + " (" + general.path() + ")");
         }
         return new Decision(Rule.Action.ASK, "no rule matched");
     }
 
     private static Optional<Rule> first(List<Rule> rules, Rule.Action action, String host, int port, InetAddress ip) {
-        return rules.stream().filter(r -> r.action() == action && r.matches(host, port, ip)).findFirst();
+        return rules.stream()
+                .filter(r -> r.action() == action && r.matches(host, port, ip))
+                .findFirst();
     }
 
     private static Decision deny(Rule r) {

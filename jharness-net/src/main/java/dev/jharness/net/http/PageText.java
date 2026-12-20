@@ -3,7 +3,6 @@ package dev.jharness.net.http;
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
-
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -20,10 +19,45 @@ public final class PageText {
     /** The page title and its text. */
     public record Result(String title, String text) {}
 
-    private static final Set<String> DROP = Set.of("script", "style", "noscript", "svg", "nav", "header", "footer",
-            "form", "template", "iframe", "button", "select", "input", "textarea", "head", "object", "embed", "canvas");
-    private static final Set<String> BLOCK = Set.of("p", "div", "section", "article", "main", "aside", "table", "tr",
-            "blockquote", "figure", "figcaption", "dl", "dt", "dd", "address", "details", "summary", "body", "html");
+    private static final Set<String> DROP = Set.of(
+            "script",
+            "style",
+            "noscript",
+            "svg",
+            "nav",
+            "header",
+            "footer",
+            "form",
+            "template",
+            "iframe",
+            "button",
+            "select",
+            "input",
+            "textarea",
+            "head",
+            "object",
+            "embed",
+            "canvas");
+    private static final Set<String> BLOCK = Set.of(
+            "p",
+            "div",
+            "section",
+            "article",
+            "main",
+            "aside",
+            "table",
+            "tr",
+            "blockquote",
+            "figure",
+            "figcaption",
+            "dl",
+            "dt",
+            "dd",
+            "address",
+            "details",
+            "summary",
+            "body",
+            "html");
 
     private PageText() {}
 
@@ -31,7 +65,8 @@ public final class PageText {
         Document doc = Jsoup.parse(html, base == null ? "" : base.toString());
         String title = doc.title().strip();
         doc.select(String.join(",", DROP)).remove();
-        doc.select("[hidden], [aria-hidden=true], [style~=(?i)display:\\s*none]").remove();
+        doc.select("[hidden], [aria-hidden=true], [style~=(?i)display:\\s*none]")
+                .remove();
         StringBuilder out = new StringBuilder();
         walk(doc.body() != null ? doc.body() : doc, out, 0);
         return new Result(title, tidy(out.toString()));
@@ -57,7 +92,9 @@ public final class PageText {
         switch (tag) {
             case "h1", "h2", "h3", "h4", "h5", "h6" -> {
                 block(out);
-                out.append("#".repeat(tag.charAt(1) - '0')).append(' ').append(e.text().strip());
+                out.append("#".repeat(tag.charAt(1) - '0'))
+                        .append(' ')
+                        .append(e.text().strip());
                 block(out);
             }
             case "br" -> out.append('\n');
@@ -77,7 +114,11 @@ public final class PageText {
                         }
                     }
                 }
-                out.append("```").append(lang).append('\n').append(e.wholeText().stripTrailing()).append("\n```");
+                out.append("```")
+                        .append(lang)
+                        .append('\n')
+                        .append(e.wholeText().stripTrailing())
+                        .append("\n```");
                 block(out);
             }
             case "code" -> out.append('`').append(e.text()).append('`');

@@ -2,17 +2,15 @@ package dev.jharness.testkit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Path;
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
 import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** The P1 gate scenario with recorded replies (AC-08): search, read, fix, commit, finish. */
 class GateScenarioTest {
@@ -32,13 +30,17 @@ class GateScenarioTest {
             asked.add(op.api() + " " + op.summary());
             return dev.jharness.security.Prompter.Answer.ONCE;
         };
-        try (Session s = Session.open(tmp.resolve("home"), repo, Settings.defaults(), Session.Access.prompter(user), (bus, turns) -> {
-            replay[0] = ReplayProvider.ofReplies(SampleRepo.gateReplies(), bus, turns);
-            return replay[0];
-        })) {
+        try (Session s = Session.open(
+                tmp.resolve("home"), repo, Settings.defaults(), Session.Access.prompter(user), (bus, turns) -> {
+                    replay[0] = ReplayProvider.ofReplies(SampleRepo.gateReplies(), bus, turns);
+                    return replay[0];
+                })) {
             r = s.loop().turn(SampleRepo.TASK, d -> {});
             log = s.logPath();
-            List<String> results = replay[0].requests().stream().skip(1).map(q -> q.messages().getLast().content()).toList();
+            List<String> results = replay[0].requests().stream()
+                    .skip(1)
+                    .map(q -> q.messages().getLast().content())
+                    .toList();
             assertTrue(results.get(0).contains(SampleRepo.CALCULATOR), results.get(0));
             assertTrue(results.get(1).contains(SampleRepo.BUGGY_LINE));
             assertTrue(results.get(2).contains("+        " + SampleRepo.FIXED_LINE), results.get(2));
@@ -50,8 +52,11 @@ class GateScenarioTest {
         assertTrue(SampleRepo.fixed(repo));
         assertEquals("Fix Calculator.add to add", SampleRepo.log(repo).getFirst());
         var events = SessionLog.read(log);
-        assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("process.completed")
-                && e.toString().contains("Fix Calculator.add")), "the commit is in the session log");
+        assertTrue(
+                events.stream()
+                        .anyMatch(e -> e.get("type").asText().equals("process.completed")
+                                && e.toString().contains("Fix Calculator.add")),
+                "the commit is in the session log");
     }
 
     /** Gate attempt 1 (spec 008 AC-04): edit and commit in one reply; the commit block must not be lost silently. */
@@ -63,26 +68,35 @@ class GateScenarioTest {
                 + "c.exitCode === 0 ? \"committed\" : c.output\n```";
         List<String> replies = List.of(
                 "```js\napi.readFile(\"" + SampleRepo.CALCULATOR + "\")\n```",
-                "Fixing it:\n```js\napi.editFile(\"" + SampleRepo.CALCULATOR + "\", \"" + SampleRepo.BUGGY_LINE + "\", \""
-                        + SampleRepo.FIXED_LINE + "\");\n```\n\nCommit the fix:\n\n" + commit,
+                "Fixing it:\n```js\napi.editFile(\"" + SampleRepo.CALCULATOR + "\", \"" + SampleRepo.BUGGY_LINE
+                        + "\", \"" + SampleRepo.FIXED_LINE + "\");\n```\n\nCommit the fix:\n\n" + commit,
                 "The commit didn't run yet:\n" + commit,
                 "Fixed and committed.");
         ReplayProvider[] replay = new ReplayProvider[1];
         TurnResult r;
-        try (Session s = Session.open(tmp.resolve("home"), repo, Settings.defaults(),
-                Session.Access.prompter(op -> dev.jharness.security.Prompter.Answer.ONCE), (bus, turns) -> {
+        try (Session s = Session.open(
+                tmp.resolve("home"),
+                repo,
+                Settings.defaults(),
+                Session.Access.prompter(op -> dev.jharness.security.Prompter.Answer.ONCE),
+                (bus, turns) -> {
                     replay[0] = ReplayProvider.ofReplies(replies, bus, turns);
                     return replay[0];
                 })) {
             r = s.loop().turn(SampleRepo.TASK, d -> {});
             String afterEdit = replay[0].requests().get(2).messages().getLast().content();
-            assertTrue(afterEdit.contains("Note: your reply had 1 more js block(s) after the first; they did not run."), afterEdit);
-            String afterCommit = replay[0].requests().get(3).messages().getLast().content();
+            assertTrue(
+                    afterEdit.contains("Note: your reply had 1 more js block(s) after the first; they did not run."),
+                    afterEdit);
+            String afterCommit =
+                    replay[0].requests().get(3).messages().getLast().content();
             assertTrue(afterCommit.contains("committed"), afterCommit);
         }
         assertEquals("done", r.stopReason());
         assertEquals(3, r.steps());
         assertTrue(SampleRepo.fixed(repo));
-        assertEquals("Fix Calculator.add to return the correct sum", SampleRepo.log(repo).getFirst());
+        assertEquals(
+                "Fix Calculator.add to return the correct sum",
+                SampleRepo.log(repo).getFirst());
     }
 }

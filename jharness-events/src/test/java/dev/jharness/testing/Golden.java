@@ -3,6 +3,12 @@ package dev.jharness.testing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,14 +21,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
 
 /**
  * Spec 182 (D-218): golden files. A test renders what it checks as text, normalised so that two runs of the same code
@@ -41,9 +39,11 @@ public final class Golden {
     public static final boolean UPDATE = Boolean.getBoolean("jharness.golden.update");
 
     /** Body fields whose values differ between two runs of the same code (the differential test's list, spec 170). */
-    static final Pattern VOLATILE = Pattern.compile("^(duration|durationMs|\\w*Ms|\\w*Millis|\\w*Nanos|elapsed\\w*|pid|port|startedAt|endedAt|at)$");
+    static final Pattern VOLATILE = Pattern.compile(
+            "^(duration|durationMs|\\w*Ms|\\w*Millis|\\w*Nanos|elapsed\\w*|pid|port|startedAt|endedAt|at)$");
     /** Configured limits end in Ms too, but they are what the code must read the same: kept. */
     static final Pattern LIMIT = Pattern.compile("(?i)(timeout|limit|max|min|wallclock|interval|budget|deadline)");
+
     static final Pattern SESSION_ID = Pattern.compile("\\bs-\\d{4}-\\d\\d-\\d\\dT\\d{6}Z-[0-9a-z]+\\b");
     static final Pattern ISO_TIME = Pattern.compile("\\b\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?Z\\b");
     /** The session's own temporary folder ({@code Files.createTempDirectory("jharness-")}) under the system's. */
@@ -79,10 +79,15 @@ public final class Golden {
             return;
         }
         if (!Files.isRegularFile(file)) {
-            fail(file + " is missing: run the test with -Djharness.golden.update=true to write it, then review and commit it");
+            fail(
+                    file
+                            + " is missing: run the test with -Djharness.golden.update=true to write it, then review and commit it");
         }
-        assertEquals(Files.readString(file, StandardCharsets.UTF_8), actual,
-                name + " changed: if that's meant, rerun with -Djharness.golden.update=true and review the diff (docs/testing/golden-tests.md)");
+        assertEquals(
+                Files.readString(file, StandardCharsets.UTF_8),
+                actual,
+                name
+                        + " changed: if that's meant, rerun with -Djharness.golden.update=true and review the diff (docs/testing/golden-tests.md)");
     }
 
     /**
@@ -133,7 +138,9 @@ public final class Golden {
             }
         }
         List<Map.Entry<String, String>> order = new ArrayList<>(replace.entrySet());
-        order.sort(Comparator.comparingInt((Map.Entry<String, String> e) -> e.getKey().length()).reversed());
+        order.sort(Comparator.comparingInt(
+                        (Map.Entry<String, String> e) -> e.getKey().length())
+                .reversed());
         return order;
     }
 
@@ -143,7 +150,9 @@ public final class Golden {
             List<Map.Entry<String, JsonNode>> fields = new ArrayList<>(o.properties());
             for (Map.Entry<String, JsonNode> f : fields) {
                 String k = f.getKey();
-                if (f.getValue().isNumber() && VOLATILE.matcher(k).matches() && !LIMIT.matcher(k).find()) {
+                if (f.getValue().isNumber()
+                        && VOLATILE.matcher(k).matches()
+                        && !LIMIT.matcher(k).find()) {
                     o.put(k, "<" + k + ">");
                 } else {
                     o.set(k, normalise(f.getValue(), paths));

@@ -1,13 +1,11 @@
 package dev.jharness.process;
 
-import java.nio.file.Path;
-import java.util.Optional;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.config.Timeouts;
 import dev.jharness.security.DenyList;
 import dev.jharness.security.Workspace;
+import java.nio.file.Path;
+import java.util.Optional;
 
 /**
  * Backs {@code api.grep} and {@code api.listFiles}. Both implementations return the same shapes:

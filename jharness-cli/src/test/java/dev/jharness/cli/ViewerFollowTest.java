@@ -8,7 +8,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -36,10 +35,14 @@ class ViewerFollowTest {
         app = resource("app.js");
         css = resource("app.css");
         html = resource("index.html");
-        Matcher m = Pattern.compile("(?s)\nfunction jharnessFollowing\\(following, y, lastY, gap\\) \\{.*?\n}\n").matcher(app);
+        Matcher m = Pattern.compile("(?s)\nfunction jharnessFollowing\\(following, y, lastY, gap\\) \\{.*?\n}\n")
+                .matcher(app);
         assertTrue(m.find(), "app.js defines jharnessFollowing at the top level");
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
         js = Context.newBuilder("js").engine(engine).build();
         js.eval(Source.create("js", m.group()));
         following = js.eval("js", "jharnessFollowing");
@@ -69,7 +72,9 @@ class ViewerFollowTest {
         assertTrue(follows(true, 1600, 1000, 0), "the page's own scroll to the bottom");
         assertTrue(follows(true, 1600, 1000, 300), "its own scroll, while the page grew again before the event");
         assertTrue(follows(true, 1599.6, 1600, 0.4), "sub-pixel positions at the bottom");
-        assertTrue(follows(true, 1200, 1600, 0), "the page got shorter (a filter) and the browser clamped it: still at the bottom");
+        assertTrue(
+                follows(true, 1200, 1600, 0),
+                "the page got shorter (a filter) and the browser clamped it: still at the bottom");
     }
 
     /** AC-02: the reader moving up stops following, however far. */
@@ -93,31 +98,47 @@ class ViewerFollowTest {
     /** AC-01, AC-05: one ResizeObserver and one instant scroll a frame; nothing else scrolls the page. */
     @Test
     void oneMechanismPinsTheView() {
-        assertTrue(app.contains("new ResizeObserver(pin).observe(document.querySelector(\".content\"));"), "every height change");
+        assertTrue(
+                app.contains("new ResizeObserver(pin).observe(document.querySelector(\".content\"));"),
+                "every height change");
         assertTrue(app.contains("window.addEventListener(\"resize\", pin);"), "a window resize");
-        assertTrue(app.contains("window.scrollTo({ top: pageEl.scrollHeight, behavior: \"auto\" });"), "instant, not smooth");
+        assertTrue(
+                app.contains("window.scrollTo({ top: pageEl.scrollHeight, behavior: \"auto\" });"),
+                "instant, not smooth");
         assertEquals(1, count(app, "scrollTo("), "one place scrolls the page");
         assertTrue(app.contains("if (frame !== null && frame === scrolledAt) {"), "at most one scroll a frame");
-        assertTrue(app.contains("if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; pin(); }); }"),
+        assertTrue(
+                app.contains("if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; pin(); }); }"),
                 "a second change in the same frame is caught up in the next");
         assertTrue(app.contains("if (!following || gap() <= 0) return;"));
         assertFalse(app.contains("atBottom"), "the old check is gone");
-        assertTrue(app.contains("if (!node.classList.contains(\"hidden\")) arrived();"), "a new line that shows counts as new content");
-        assertTrue(app.contains("JHarnessMarkdown.render(body, body.raw);\n    });\n    arrived();"), "a streamed chunk counts too");
+        assertTrue(
+                app.contains("if (!node.classList.contains(\"hidden\")) arrived();"),
+                "a new line that shows counts as new content");
+        assertTrue(
+                app.contains("JHarnessMarkdown.render(body, body.raw);\n    });\n    arrived();"),
+                "a streamed chunk counts too");
     }
 
     /** AC-02, AC-04: the reader's wheel, touch and keys; typing in the message box doesn't count. */
     @Test
     void theReadersIntentCounts() {
-        assertTrue(app.contains("window.addEventListener(\"wheel\", e => { if (e.deltaY < 0) unfollow(); }, { passive: true });"));
+        assertTrue(app.contains(
+                "window.addEventListener(\"wheel\", e => { if (e.deltaY < 0) unfollow(); }, { passive: true });"));
         assertTrue(app.contains("window.addEventListener(\"touchmove\""));
         assertTrue(app.contains("e.key === \"PageUp\" || e.key === \"ArrowUp\" || e.key === \"Home\""));
         assertTrue(app.contains("else if (e.key === \"End\") follow();"));
-        assertTrue(app.contains("/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)"), "keys in the message box or a list are the field's");
+        assertTrue(
+                app.contains("/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)"),
+                "keys in the message box or a list are the field's");
         assertTrue(app.contains("if (e.defaultPrevented"), "keys the menu's edge took are its own");
-        assertTrue(app.contains("function unfollow() {\n    if (pageEl.scrollHeight <= window.innerHeight) return;\n    following = false;\n    heldAt = window.scrollY;"),
+        assertTrue(
+                app.contains(
+                        "function unfollow() {\n    if (pageEl.scrollHeight <= window.innerHeight) return;\n    following = false;\n    heldAt = window.scrollY;"),
                 "a page too short to scroll keeps following");
-        assertTrue(app.contains("if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }"),
+        assertTrue(
+                app.contains(
+                        "if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }"),
                 "a late scroll event from a pin, still at the bottom, doesn't undo the reader's wheel or key");
     }
 
@@ -125,16 +146,22 @@ class ViewerFollowTest {
     @Test
     void theJumpButton() {
         assertTrue(html.contains("<div id=\"jump\" class=\"jump hidden\">"), "hidden at first");
-        assertTrue(html.contains("<button id=\"jumpBtn\" type=\"button\""), "a button: Tab reaches it, Enter and Space press it");
+        assertTrue(
+                html.contains("<button id=\"jumpBtn\" type=\"button\""),
+                "a button: Tab reaches it, Enter and Space press it");
         assertTrue(html.contains("Jump to latest"));
         assertTrue(app.contains("document.getElementById(\"jumpBtn\").addEventListener(\"click\", follow);"));
         assertTrue(app.contains("function follow() { following = true; heldAt = null; showJump(false); pin(); }"));
         assertTrue(app.contains("if (!following) showJump(true);"), "shown only when content arrives out of view");
-        assertTrue(app.contains("document.documentElement.style.setProperty(\"--footer\", footer.offsetHeight + \"px\")"));
+        assertTrue(
+                app.contains("document.documentElement.style.setProperty(\"--footer\", footer.offsetHeight + \"px\")"));
         assertTrue(css.contains(".jump.hidden { display: none; }"));
-        assertTrue(css.contains(".jump { position: sticky; bottom: var(--footer, 0px);"), "above the message box, in the conversation's column");
+        assertTrue(
+                css.contains(".jump { position: sticky; bottom: var(--footer, 0px);"),
+                "above the message box, in the conversation's column");
         String rules = css.substring(css.indexOf("/* Spec 133"));
-        assertFalse(Pattern.compile("#[0-9a-fA-F]{3,6}\\b").matcher(rules).find(), "colors come from the theme's roles");
+        assertFalse(
+                Pattern.compile("#[0-9a-fA-F]{3,6}\\b").matcher(rules).find(), "colors come from the theme's roles");
         assertTrue(rules.contains("var(--card)") && rules.contains("var(--fg)") && rules.contains("var(--accent)"));
         assertFalse(app.contains("setAttribute"), "no attribute set by name");
         assertFalse(html.contains("style="), "no inline style");

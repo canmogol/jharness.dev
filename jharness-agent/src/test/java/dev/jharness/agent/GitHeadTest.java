@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -35,7 +34,8 @@ class GitHeadTest {
     void aDetachedHeadShowsTheShortCommit() throws Exception {
         Path ws = repo("det", "3714d5d0a1b2c3d4e5f60718293a4b5c6d7e8f90\n");
         assertEquals(new GitHead.Head("3714d5d", true), GitHead.read(ws));
-        Files.writeString(ws.resolve(".git/HEAD"), "3714d5d0a1b2c3d4e5f60718293a4b5c6d7e8f903714d5d0a1b2c3d4e5f60718\n");
+        Files.writeString(
+                ws.resolve(".git/HEAD"), "3714d5d0a1b2c3d4e5f60718293a4b5c6d7e8f903714d5d0a1b2c3d4e5f60718\n");
         assertEquals(new GitHead.Head("3714d5d", true), GitHead.read(ws), "a SHA-256 repository");
         Files.writeString(ws.resolve(".git/HEAD"), "not a ref\n");
         assertNull(GitHead.read(ws), "anything else is no branch");

@@ -2,6 +2,10 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.agent.Session;
+import dev.jharness.config.Settings;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.testing.Golden;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -14,18 +18,12 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-
 import org.jline.terminal.Attributes;
 import org.jline.terminal.Size;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.ExternalTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.agent.Session;
-import dev.jharness.config.Settings;
-import dev.jharness.llm.ReplayProvider;
-import dev.jharness.testing.Golden;
 
 /**
  * Spec 182 (D-218): the TUI's screen in a few fixed states, as an 80-column xterm shows them ({@link Vt}: text only, no
@@ -46,6 +44,7 @@ class TuiFramesGoldenTest {
     static final int ROWS = 40;
     /** Ctrl-L: JLine clears the screen and draws the prompt at the top, so a frame starts with its own state. */
     static final String CLEAR = "\u000c";
+
     static final Pattern SESSION_DIR = Pattern.compile("(?<=sessions/)[^/\\s]+(?=/)");
     static final Pattern WORKING = Pattern.compile("working \\d+s");
 
@@ -94,7 +93,9 @@ class TuiFramesGoldenTest {
         StringBuilder text = new StringBuilder();
         boolean blank = false;
         for (String line : Vt.playLogical(COLS, ROWS, b)) {
-            String l = WORKING.matcher(SESSION_DIR.matcher(Golden.text(line, paths)).replaceAll("<project>")).replaceAll("working <n>s");
+            String l = WORKING.matcher(
+                            SESSION_DIR.matcher(Golden.text(line, paths)).replaceAll("<project>"))
+                    .replaceAll("working <n>s");
             if (l.isEmpty()) {
                 blank = true;
                 continue;
@@ -118,10 +119,19 @@ class TuiFramesGoldenTest {
         Tui[] tui = new Tui[1];
         Supplier<Tui> t = () -> tui[0];
         BooleanSupplier ready = () -> tui[0] != null && tui[0].reading();
-        Keys keys = new Keys(ready, frame("start", "", frames),
-                CLEAR, "copy a.txt to b.txt\r", frame("question", "Allow writeFile", frames),
-                "y\r", Keys.settled(t), frame("turn", "Copied it", frames),
-                CLEAR, "/help\r", Keys.settled(t), frame("help", "Ctrl+G", frames),
+        Keys keys = new Keys(
+                ready,
+                frame("start", "", frames),
+                CLEAR,
+                "copy a.txt to b.txt\r",
+                frame("question", "Allow writeFile", frames),
+                "y\r",
+                Keys.settled(t),
+                frame("turn", "Copied it", frames),
+                CLEAR,
+                "/help\r",
+                Keys.settled(t),
+                frame("help", "Ctrl+G", frames),
                 "/exit\r");
         Attributes raw = new Attributes();
         raw.setInputFlag(Attributes.InputFlag.ICRNL, false);
@@ -143,12 +153,29 @@ class TuiFramesGoldenTest {
                 }
             }
         };
-        Terminal term = new ExternalTerminal(null, "test", "xterm-256color", keys, screenOut, StandardCharsets.UTF_8,
-                Terminal.SignalHandler.SIG_DFL, false, raw, Size.of(COLS, ROWS));
+        Terminal term = new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                keys,
+                screenOut,
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                raw,
+                Size.of(COLS, ROWS));
         tui[0] = new Tui(term, null, Map.of());
-        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui[0].prompter()),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of("Copying it.\n```js\napi.writeFile('b.txt', api.readFile('a.txt'))\n```",
-                        "Copied it: b.txt says one."), bus, turns))) {
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui[0].prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of(
+                                "Copying it.\n```js\napi.writeFile('b.txt', api.readFile('a.txt'))\n```",
+                                "Copied it: b.txt says one."),
+                        bus,
+                        turns))) {
             tui[0].run(s);
         }
         keys.check();

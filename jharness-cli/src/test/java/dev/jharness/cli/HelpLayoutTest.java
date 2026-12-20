@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 import picocli.CommandLine.Help.Ansi;
@@ -69,11 +68,17 @@ class HelpLayoutTest {
             int options = lines.indexOf("Options:");
             assertTrue(options > 0 && lines.get(options - 1).isEmpty(), c + ": " + h);
             int description = lines.indexOf("") + 1;
-            assertFalse(lines.get(description).startsWith(" ") || lines.get(description).endsWith(":"),
+            assertFalse(
+                    lines.get(description).startsWith(" ")
+                            || lines.get(description).endsWith(":"),
                     c + ": the description follows the usage after a blank line: " + h);
             if (Stream.of("log", "usage", "view").anyMatch(c::equals)) {
                 int args = lines.indexOf("Arguments:");
-                assertTrue(args > 0 && lines.get(args - 1).isEmpty() && lines.get(args + 1).contains("[SESSION]"), c + ": " + h);
+                assertTrue(
+                        args > 0
+                                && lines.get(args - 1).isEmpty()
+                                && lines.get(args + 1).contains("[SESSION]"),
+                        c + ": " + h);
             }
         }
         String main = help(Ansi.OFF, "");
@@ -88,7 +93,9 @@ class HelpLayoutTest {
         for (String c : COMMANDS) {
             String h = help(Ansi.OFF, c);
             h.lines().forEach(l -> assertTrue(l.length() <= 80, c + ": too wide: " + l));
-            CommandSpec spec = c.isEmpty() ? cl.getCommandSpec() : cl.getSubcommands().get(c).getCommandSpec();
+            CommandSpec spec = c.isEmpty()
+                    ? cl.getCommandSpec()
+                    : cl.getSubcommands().get(c).getCommandSpec();
             for (String word : words(spec)) {
                 assertTrue(h.lines().anyMatch(l -> l.contains(word)), c + ": \"" + word + "\" is split: " + h);
             }
@@ -100,7 +107,9 @@ class HelpLayoutTest {
         List<String> texts = new ArrayList<>(List.of(spec.usageMessage().description()));
         spec.options().forEach(o -> texts.addAll(List.of(o.description())));
         spec.positionalParameters().forEach(p -> texts.addAll(List.of(p.description())));
-        spec.subcommands().values().forEach(s -> texts.add(s.getCommandSpec().usageMessage().description()[0]));
+        spec.subcommands()
+                .values()
+                .forEach(s -> texts.add(s.getCommandSpec().usageMessage().description()[0]));
         if (spec.userObject() instanceof HelpLayout.Actions a) {
             a.actions().forEach(x -> texts.add(x[1]));
         }

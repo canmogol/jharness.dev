@@ -24,8 +24,7 @@ public final class Unattended {
 
     private static final ThreadLocal<Mark> AGENT = new ThreadLocal<>();
 
-    private Unattended() {
-    }
+    private Unattended() {}
 
     /** Runs {@code body} on this thread as the unattended agent {@code agent}. */
     public static <T> T run(String agent, Supplier<T> body) {

@@ -9,7 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -34,10 +33,18 @@ class ViewerEventsTest {
     static void load() throws IOException {
         app = resource("app.js");
         html = resource("index.html");
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
         js = Context.newBuilder("js").engine(engine).build();
-        for (String fn : List.of("jharnessShows", "jharnessEventsChoice", "jharnessAgentLabel", "jharnessAgentChoices", "jharnessCheckLine")) {
+        for (String fn : List.of(
+                "jharnessShows",
+                "jharnessEventsChoice",
+                "jharnessAgentLabel",
+                "jharnessAgentChoices",
+                "jharnessCheckLine")) {
             Matcher m = Pattern.compile("(?s)\nfunction " + fn + "\\(.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + fn + " at the top level");
             js.eval(Source.create("js", m.group()));
@@ -67,9 +74,15 @@ class ViewerEventsTest {
         List<String> levels = dev.jharness.events.EventLevel.LEVELS;
         for (String c : levels) {
             for (String l : List.of("none", "steps", "details", "all", "bogus", "")) {
-                assertEquals(String.valueOf(dev.jharness.events.EventLevel.shows(c, l)), eval("String(jharnessShows('" + c + "', '" + l + "'))"), c + " " + l);
+                assertEquals(
+                        String.valueOf(dev.jharness.events.EventLevel.shows(c, l)),
+                        eval("String(jharnessShows('" + c + "', '" + l + "'))"),
+                        c + " " + l);
             }
-            assertEquals(String.valueOf(c.equals("all")), eval("String(jharnessShows('" + c + "', undefined))"), "no level counts as all");
+            assertEquals(
+                    String.valueOf(c.equals("all")),
+                    eval("String(jharnessShows('" + c + "', undefined))"),
+                    "no level counts as all");
         }
     }
 
@@ -86,26 +99,39 @@ class ViewerEventsTest {
     /** AC-07: main, each subagent once (a custom agent's by its name and sub-N), then all; no plugin or dictation. */
     @Test
     void theAgentChoicesAreFollows() {
-        String choices = "JSON.stringify(jharnessAgentChoices([{name: 'sub-1', customAgent: 'jack'}, {name: 'sub-2', customAgent: 'default'},"
-                + " {name: 'sub-1'}, {name: 'plugin-x'}, {name: 'dictation'}]))";
-        assertEquals("[{\"value\":\"main\",\"label\":\"main\"},{\"value\":\"sub-1\",\"label\":\"jack (sub-1)\"},"
-                + "{\"value\":\"sub-2\",\"label\":\"sub-2\"},{\"value\":\"\",\"label\":\"all\"}]", eval(choices));
+        String choices =
+                "JSON.stringify(jharnessAgentChoices([{name: 'sub-1', customAgent: 'jack'}, {name: 'sub-2', customAgent: 'default'},"
+                        + " {name: 'sub-1'}, {name: 'plugin-x'}, {name: 'dictation'}]))";
+        assertEquals(
+                "[{\"value\":\"main\",\"label\":\"main\"},{\"value\":\"sub-1\",\"label\":\"jack (sub-1)\"},"
+                        + "{\"value\":\"sub-2\",\"label\":\"sub-2\"},{\"value\":\"\",\"label\":\"all\"}]",
+                eval(choices));
         assertEquals("main,all", eval("jharnessAgentChoices(null).map(c => c.label).join()"));
     }
 
     /** AC-04: an Events select with the four levels, steps by default; no details or every-event checkbox; thinking stays. */
     @Test
     void theViewHasAnEventsSelect() {
-        String view = html.substring(html.indexOf("<details id=\"pView\""), html.indexOf("</details>", html.indexOf("<details id=\"pView\"")));
-        Matcher m = Pattern.compile("<select id=\"events\"[^>]*>(.*?)</select>", Pattern.DOTALL).matcher(view);
+        String view = html.substring(
+                html.indexOf("<details id=\"pView\""),
+                html.indexOf("</details>", html.indexOf("<details id=\"pView\"")));
+        Matcher m = Pattern.compile("<select id=\"events\"[^>]*>(.*?)</select>", Pattern.DOTALL)
+                .matcher(view);
         assertTrue(m.find(), view);
-        List<String> values = Pattern.compile("<option value=\"(\\w+)\"").matcher(m.group(1)).results().map(r -> r.group(1)).toList();
+        List<String> values = Pattern.compile("<option value=\"(\\w+)\"")
+                .matcher(m.group(1))
+                .results()
+                .map(r -> r.group(1))
+                .toList();
         assertEquals(dev.jharness.events.EventLevel.LEVELS, values);
         assertTrue(m.group(1).contains("<option value=\"steps\" selected>"), "steps by default, as the terminal");
         assertFalse(view.contains("id=\"details\"") || view.contains("id=\"raw\""), "the checkboxes are gone");
         assertFalse(view.contains("every event"));
         assertTrue(view.contains("<input type=\"checkbox\" id=\"thinking\"> thinking"), "thinking stays a toggle");
-        assertTrue(view.contains("<select id=\"agent\"><option value=\"main\">main</option><option value=\"\" selected>all</option></select>"), view);
+        assertTrue(
+                view.contains(
+                        "<select id=\"agent\"><option value=\"main\">main</option><option value=\"\" selected>all</option></select>"),
+                view);
     }
 
     /** AC-04: lines hide and show only by the event's level; the choice is stored per browser; the page classifies nothing. */
@@ -113,22 +139,40 @@ class ViewerEventsTest {
     void thePageFiltersByTheLevelOnly() {
         assertTrue(app.contains("node.dataset.level = level || ev.level || \"all\";"));
         assertTrue(app.contains("!jharnessShows(eventsSel.value, node.dataset.level)"));
-        assertTrue(app.contains("eventsSel.value = jharnessEventsChoice(stored(\"jharness.events\"), stored(\"jharness.details\"));"));
+        assertTrue(app.contains(
+                "eventsSel.value = jharnessEventsChoice(stored(\"jharness.events\"), stored(\"jharness.details\"));"));
         assertTrue(app.contains("store(\"jharness.events\", eventsSel.value); filterAll();"));
         assertTrue(app.contains("add(ev, raw, \"all\");"), "an event line shows at all");
-        assertFalse(app.contains("jharnessDetail") || app.contains("classList.contains(\"detail\")"), "no classification of its own");
+        assertFalse(
+                app.contains("jharnessDetail") || app.contains("classList.contains(\"detail\")"),
+                "no classification of its own");
     }
 
     /** Spec 164: a check's result line in the page reads as the terminal's. */
     @Test
     void checkLines() {
         Value line = js.eval("js", "(e) => jharnessCheckLine(JSON.parse(e))");
-        assertEquals("check maven test: failed (exit 1, 2.1 s) \u2014 [ERROR] boom", line.execute(
-                "{\"check\":\"maven test\",\"outcome\":\"failed\",\"exitCode\":1,\"durationMs\":2100,\"summary\":\"[ERROR] boom\"}").asString());
-        assertEquals("check lint: passed (0.3 s)", line.execute("{\"check\":\"lint\",\"outcome\":\"passed\",\"durationMs\":300,\"summary\":\"\"}").asString());
-        assertEquals("check lint: failed (timed out, 120.0 s)", line.execute(
-                "{\"check\":\"lint\",\"outcome\":\"failed\",\"timedOut\":true,\"exitCode\":-1,\"durationMs\":120000}").asString());
-        assertEquals("check x: could not run \u2014 no tool x", line.execute("{\"check\":\"x\",\"outcome\":\"error\",\"summary\":\"no tool x\"}").asString());
-        assertTrue(app.contains("case \"check.finished\":\n        step(ev, jharnessCheckLine(ev), ev.outcome === \"passed\" ? \"\" : \"bad\");"), "the page uses it");
+        assertEquals(
+                "check maven test: failed (exit 1, 2.1 s) \u2014 [ERROR] boom",
+                line.execute(
+                                "{\"check\":\"maven test\",\"outcome\":\"failed\",\"exitCode\":1,\"durationMs\":2100,\"summary\":\"[ERROR] boom\"}")
+                        .asString());
+        assertEquals(
+                "check lint: passed (0.3 s)",
+                line.execute("{\"check\":\"lint\",\"outcome\":\"passed\",\"durationMs\":300,\"summary\":\"\"}")
+                        .asString());
+        assertEquals(
+                "check lint: failed (timed out, 120.0 s)",
+                line.execute(
+                                "{\"check\":\"lint\",\"outcome\":\"failed\",\"timedOut\":true,\"exitCode\":-1,\"durationMs\":120000}")
+                        .asString());
+        assertEquals(
+                "check x: could not run \u2014 no tool x",
+                line.execute("{\"check\":\"x\",\"outcome\":\"error\",\"summary\":\"no tool x\"}")
+                        .asString());
+        assertTrue(
+                app.contains(
+                        "case \"check.finished\":\n        step(ev, jharnessCheckLine(ev), ev.outcome === \"passed\" ? \"\" : \"bad\");"),
+                "the page uses it");
     }
 }

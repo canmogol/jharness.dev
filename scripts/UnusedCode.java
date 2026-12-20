@@ -8,7 +8,6 @@ import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.CodeModel;
 import java.lang.classfile.FieldModel;
-import java.lang.classfile.Instruction;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.RuntimeVisibleParameterAnnotationsAttribute;
@@ -83,11 +82,13 @@ public final class UnusedCode {
     static final Pattern DOTTED_NAME = Pattern.compile("\\bdev\\.jharness(?:\\.[A-Za-z0-9_$]+)+");
     static final Pattern MODULE = Pattern.compile("<module>([^<]+)</module>");
     static final Pattern ANONYMOUS = Pattern.compile("\\$\\d");
-    static final Set<String> SERIALIZATION = Set.of("writeObject", "readObject", "readObjectNoData", "readResolve", "writeReplace");
+    static final Set<String> SERIALIZATION =
+            Set.of("writeObject", "readObject", "readObjectNoData", "readResolve", "writeReplace");
 
     /** How a finding is used: {@code UNUSED} by nothing, {@code TEST_ONLY} only by test code. */
     enum Kind {
-        UNUSED, TEST_ONLY
+        UNUSED,
+        TEST_ONLY
     }
 
     /** One finding: the module, the member's key ({@code a.b.C}, {@code a.b.C#m(String,int)} or {@code a.b.C#field}). */
@@ -107,6 +108,7 @@ public final class UnusedCode {
         final List<String> interfaces = new ArrayList<>();
         /** name + descriptor of each method; and of the fields, by name. */
         final Map<String, MethodModel> methods = new LinkedHashMap<>();
+
         final Map<String, FieldModel> fields = new LinkedHashMap<>();
 
         Type(String module, boolean test, ClassModel model) {
@@ -136,12 +138,15 @@ public final class UnusedCode {
     final Map<String, Set<String>> subtypes = new HashMap<>();
     /** Uses of members by key, and of classes by name: from main code, from test code. */
     final Set<String> usedByMain = new HashSet<>();
+
     final Set<String> usedByTest = new HashSet<>();
     /** Classes whose every member counts as used (named outside the class files). */
     final Set<String> reflective = new HashSet<>();
+
     final Map<String, String> bridgeTargets = new HashMap<>();
     /** The string and class constants of the class being walked. */
     private final Set<String> strings = new HashSet<>();
+
     private final Set<String> loadedClasses = new HashSet<>();
 
     UnusedCode(Path root) {
@@ -176,7 +181,8 @@ public final class UnusedCode {
             scanText(dir.resolve("pom.xml"));
         }
         if (project.isEmpty()) {
-            throw new IllegalStateException("no compiled classes under " + root + "/*/target: run mvn -DskipTests package first");
+            throw new IllegalStateException(
+                    "no compiled classes under " + root + "/*/target: run mvn -DskipTests package first");
         }
     }
 
@@ -213,18 +219,23 @@ public final class UnusedCode {
     }
 
     void addLibrary(Path entry) throws IOException {
-        if (entry == null || !Files.exists(entry) || !Files.isDirectory(entry) && !entry.toString().endsWith(".jar")) {
+        if (entry == null
+                || !Files.exists(entry)
+                || !Files.isDirectory(entry) && !entry.toString().endsWith(".jar")) {
             return;
         }
         if (Files.isDirectory(entry)) {
             try (Stream<Path> files = Files.walk(entry)) {
                 files.filter(p -> p.toString().endsWith(".class"))
-                        .forEach(p -> libraryEntries.putIfAbsent(entry.relativize(p).toString().replace('\\', '/'), p));
+                        .forEach(p -> libraryEntries.putIfAbsent(
+                                entry.relativize(p).toString().replace('\\', '/'), p));
             }
             return;
         }
         try (JarFile jar = new JarFile(entry.toFile())) {
-            jar.stream().filter(e -> e.getName().endsWith(".class")).forEach(e -> libraryEntries.putIfAbsent(e.getName(), entry));
+            jar.stream()
+                    .filter(e -> e.getName().endsWith(".class"))
+                    .forEach(e -> libraryEntries.putIfAbsent(e.getName(), entry));
         }
     }
 
@@ -244,12 +255,15 @@ public final class UnusedCode {
                     if (Files.isDirectory(lib) || lib.toString().endsWith(".class")) {
                         bytes = Files.readAllBytes(lib);
                     } else {
-                        try (JarFile jar = new JarFile(lib.toFile()); InputStream in = jar.getInputStream(jar.getEntry(file))) {
+                        try (JarFile jar = new JarFile(lib.toFile());
+                                InputStream in = jar.getInputStream(jar.getEntry(file))) {
                             bytes = in.readAllBytes();
                         }
                     }
                 }
-                return bytes == null ? Optional.empty() : Optional.of(new Type(null, false, ClassFile.of().parse(bytes)));
+                return bytes == null
+                        ? Optional.empty()
+                        : Optional.of(new Type(null, false, ClassFile.of().parse(bytes)));
             } catch (IOException | IllegalArgumentException e) {
                 return Optional.empty();
             }
@@ -344,9 +358,15 @@ public final class UnusedCode {
             return Optional.empty();
         }
         for (var e : code.get()) {
-            if (e instanceof InvokeInstruction i && i.name().stringValue().equals(bridge.methodName().stringValue())
-                    && !i.typeSymbol().descriptorString().equals(bridge.methodType().stringValue())) {
-                return Optional.of(key(i.owner().asInternalName(), i.name().stringValue(), i.type().stringValue()));
+            if (e instanceof InvokeInstruction i
+                    && i.name().stringValue().equals(bridge.methodName().stringValue())
+                    && !i.typeSymbol()
+                            .descriptorString()
+                            .equals(bridge.methodType().stringValue())) {
+                return Optional.of(key(
+                        i.owner().asInternalName(),
+                        i.name().stringValue(),
+                        i.type().stringValue()));
             }
         }
         return Optional.empty();
@@ -354,7 +374,9 @@ public final class UnusedCode {
 
     /** True if {@code m} overrides or implements a method of a class outside the project, or one that can't be read. */
     boolean overridesOutside(Type t, MethodModel m) {
-        if (m.flags().has(AccessFlag.STATIC) || m.flags().has(AccessFlag.PRIVATE) || m.methodName().stringValue().startsWith("<")) {
+        if (m.flags().has(AccessFlag.STATIC)
+                || m.flags().has(AccessFlag.PRIVATE)
+                || m.methodName().stringValue().startsWith("<")) {
             return false;
         }
         String sig = m.methodName().stringValue() + m.methodType().stringValue();
@@ -367,7 +389,9 @@ public final class UnusedCode {
                 return true;
             }
             MethodModel there = e.get().methods.get(sig);
-            if (there != null && !there.flags().has(AccessFlag.PRIVATE) && !there.flags().has(AccessFlag.STATIC)) {
+            if (there != null
+                    && !there.flags().has(AccessFlag.PRIVATE)
+                    && !there.flags().has(AccessFlag.STATIC)) {
                 return true;
             }
         }
@@ -383,24 +407,33 @@ public final class UnusedCode {
         for (String s : direct(t)) {
             classes.add(s);
         }
-        t.model.findAttribute(Attributes.signature()).ifPresent(s -> descriptorClasses(s.signature().stringValue(), classes));
+        t.model
+                .findAttribute(Attributes.signature())
+                .ifPresent(s -> descriptorClasses(s.signature().stringValue(), classes));
         annotations(t.model.findAttribute(Attributes.runtimeVisibleAnnotations()), classes);
         annotations(t.model.findAttribute(Attributes.runtimeInvisibleAnnotations()), classes);
-        t.model.findAttribute(Attributes.record()).ifPresent(r -> r.components().forEach(c -> descriptorClasses(c.descriptor().stringValue(), classes)));
+        t.model
+                .findAttribute(Attributes.record())
+                .ifPresent(r -> r.components()
+                        .forEach(c -> descriptorClasses(c.descriptor().stringValue(), classes)));
         for (FieldModel f : t.model.fields()) {
             descriptorClasses(f.fieldType().stringValue(), classes);
-            f.findAttribute(Attributes.signature()).ifPresent(s -> descriptorClasses(s.signature().stringValue(), classes));
+            f.findAttribute(Attributes.signature())
+                    .ifPresent(s -> descriptorClasses(s.signature().stringValue(), classes));
             annotations(f.findAttribute(Attributes.runtimeVisibleAnnotations()), classes);
             f.findAttribute(Attributes.constantValue()).ifPresent(c -> constant(c.constant(), classes, test));
         }
         for (MethodModel m : t.model.methods()) {
             String self = key(t.name, m);
             descriptorClasses(m.methodType().stringValue(), classes);
-            m.findAttribute(Attributes.signature()).ifPresent(s -> descriptorClasses(s.signature().stringValue(), classes));
-            m.findAttribute(Attributes.exceptions()).ifPresent(x -> x.exceptions().forEach(c -> classes.add(c.asInternalName())));
+            m.findAttribute(Attributes.signature())
+                    .ifPresent(s -> descriptorClasses(s.signature().stringValue(), classes));
+            m.findAttribute(Attributes.exceptions())
+                    .ifPresent(x -> x.exceptions().forEach(c -> classes.add(c.asInternalName())));
             annotations(m.findAttribute(Attributes.runtimeVisibleAnnotations()), classes);
             annotations(m.findAttribute(Attributes.runtimeInvisibleAnnotations()), classes);
-            m.findAttribute(Attributes.runtimeVisibleParameterAnnotations()).ifPresent(p -> parameterAnnotations(p, classes));
+            m.findAttribute(Attributes.runtimeVisibleParameterAnnotations())
+                    .ifPresent(p -> parameterAnnotations(p, classes));
             m.findAttribute(Attributes.annotationDefault()).ifPresent(d -> annotationValue(d.defaultValue(), classes));
             Optional<CodeModel> code = m.code();
             if (code.isEmpty()) {
@@ -411,9 +444,16 @@ public final class UnusedCode {
                     case InvokeInstruction i -> {
                         classes.add(i.owner().asInternalName());
                         descriptorClasses(i.type().stringValue(), classes);
-                        String k = key(i.owner().asInternalName(), i.name().stringValue(), i.type().stringValue());
+                        String k = key(
+                                i.owner().asInternalName(),
+                                i.name().stringValue(),
+                                i.type().stringValue());
                         if (!k.equals(self)) {
-                            method(i.owner().asInternalName(), i.name().stringValue(), i.type().stringValue(), test);
+                            method(
+                                    i.owner().asInternalName(),
+                                    i.name().stringValue(),
+                                    i.type().stringValue(),
+                                    test);
                         }
                     }
                     case FieldInstruction f -> {
@@ -422,9 +462,12 @@ public final class UnusedCode {
                         field(f.owner().asInternalName(), f.name().stringValue(), test);
                     }
                     case NewObjectInstruction n -> classes.add(n.className().asInternalName());
-                    case NewReferenceArrayInstruction n -> descriptorClasses("L" + n.componentType().asInternalName() + ";", classes);
-                    case NewMultiArrayInstruction n -> descriptorClasses(n.arrayType().asInternalName(), classes);
-                    case TypeCheckInstruction c -> descriptorClasses("L" + c.type().asInternalName() + ";", classes);
+                    case NewReferenceArrayInstruction n ->
+                        descriptorClasses("L" + n.componentType().asInternalName() + ";", classes);
+                    case NewMultiArrayInstruction n ->
+                        descriptorClasses(n.arrayType().asInternalName(), classes);
+                    case TypeCheckInstruction c ->
+                        descriptorClasses("L" + c.type().asInternalName() + ";", classes);
                     case ConstantInstruction.LoadConstantInstruction c -> constant(c.constantEntry(), classes, test);
                     case InvokeDynamicInstruction d -> {
                         descriptorClasses(d.typeSymbol().descriptorString(), classes);
@@ -432,8 +475,7 @@ public final class UnusedCode {
                         d.invokedynamic().bootstrap().arguments().forEach(a -> constant(a, classes, test));
                     }
                     case ExceptionCatch c -> c.catchType().ifPresent(x -> classes.add(x.asInternalName()));
-                    default -> {
-                    }
+                    default -> {}
                 }
             }
         }
@@ -478,7 +520,11 @@ public final class UnusedCode {
                 if (r instanceof java.lang.classfile.constantpool.FieldRefEntry) {
                     field(r.owner().asInternalName(), r.name().stringValue(), test);
                 } else {
-                    method(r.owner().asInternalName(), r.name().stringValue(), r.type().stringValue(), test);
+                    method(
+                            r.owner().asInternalName(),
+                            r.name().stringValue(),
+                            r.type().stringValue(),
+                            test);
                 }
             }
             case StringEntry s -> {
@@ -492,8 +538,7 @@ public final class UnusedCode {
             case LoadableConstantEntry ignored -> {
                 // numbers
             }
-            default -> {
-            }
+            default -> {}
         }
     }
 
@@ -532,8 +577,7 @@ public final class UnusedCode {
             case AnnotationValue.OfEnum e -> descriptorClasses(e.className().stringValue(), out);
             case AnnotationValue.OfAnnotation a -> annotation(a.annotation(), out);
             case AnnotationValue.OfArray a -> a.values().forEach(x -> annotationValue(x, out));
-            default -> {
-            }
+            default -> {}
         }
     }
 
@@ -593,7 +637,11 @@ public final class UnusedCode {
                 }
                 Kind k = kind(key(t.name, m));
                 if (k != null) {
-                    out.add(new Finding(t.module, display(t.name) + "#" + m.methodName().stringValue() + params(m.methodType().stringValue()), k));
+                    out.add(new Finding(
+                            t.module,
+                            display(t.name) + "#" + m.methodName().stringValue()
+                                    + params(m.methodType().stringValue()),
+                            k));
                 }
             }
             for (FieldModel f : t.model.fields()) {
@@ -602,7 +650,8 @@ public final class UnusedCode {
                 }
                 Kind k = kind(t.name + "." + f.fieldName().stringValue());
                 if (k != null) {
-                    out.add(new Finding(t.module, display(t.name) + "#" + f.fieldName().stringValue(), k));
+                    out.add(new Finding(
+                            t.module, display(t.name) + "#" + f.fieldName().stringValue(), k));
                 }
             }
         }
@@ -631,13 +680,17 @@ public final class UnusedCode {
 
     static boolean skippedClass(Type t) {
         String simple = t.name.substring(t.name.lastIndexOf('/') + 1);
-        return t.model.flags().has(AccessFlag.SYNTHETIC) || ANONYMOUS.matcher(simple).find();
+        return t.model.flags().has(AccessFlag.SYNTHETIC)
+                || ANONYMOUS.matcher(simple).find();
     }
 
     /** A class with a runtime annotation from outside the JDK (a Native Image substitution, say) is read by a tool. */
     static boolean annotatedClass(Type t) {
-        return t.model.findAttribute(Attributes.runtimeVisibleAnnotations())
-                .map(a -> a.annotations().stream().anyMatch(an -> !an.className().stringValue().startsWith("Ljava/"))).orElse(false);
+        return t.model
+                .findAttribute(Attributes.runtimeVisibleAnnotations())
+                .map(a -> a.annotations().stream()
+                        .anyMatch(an -> !an.className().stringValue().startsWith("Ljava/")))
+                .orElse(false);
     }
 
     static boolean hasMain(Type t) {
@@ -646,19 +699,25 @@ public final class UnusedCode {
     }
 
     static boolean annotated(java.lang.classfile.AttributedElement e) {
-        return e.findAttribute(Attributes.runtimeVisibleAnnotations()).map(a -> !a.annotations().isEmpty()).orElse(false);
+        return e.findAttribute(Attributes.runtimeVisibleAnnotations())
+                .map(a -> !a.annotations().isEmpty())
+                .orElse(false);
     }
 
     boolean skippedMethod(Type t, MethodModel m) {
         String name = m.methodName().stringValue();
         String desc = m.methodType().stringValue();
-        if (m.flags().has(AccessFlag.SYNTHETIC) || m.flags().has(AccessFlag.BRIDGE) || name.equals("<clinit>") || annotated(m)) {
+        if (m.flags().has(AccessFlag.SYNTHETIC)
+                || m.flags().has(AccessFlag.BRIDGE)
+                || name.equals("<clinit>")
+                || annotated(m)) {
             return true;
         }
         if (name.equals("main") && (desc.equals("([Ljava/lang/String;)V") || desc.equals("()V"))) {
             return true;
         }
-        if (name.equals("<init>") && (desc.equals("()V") || m.flags().has(AccessFlag.PRIVATE) || isEnum(t) || canonical(t, desc))) {
+        if (name.equals("<init>")
+                && (desc.equals("()V") || m.flags().has(AccessFlag.PRIVATE) || isEnum(t) || canonical(t, desc))) {
             return true;
         }
         if (isEnum(t) && (name.equals("values") || name.equals("valueOf"))) {
@@ -682,23 +741,31 @@ public final class UnusedCode {
     }
 
     static boolean canonical(Type t, String desc) {
-        return t.model.findAttribute(Attributes.record()).map(r -> {
-            StringBuilder b = new StringBuilder("(");
-            r.components().forEach(c -> b.append(c.descriptor().stringValue()));
-            return desc.equals(b.append(")V").toString());
-        }).orElse(false);
+        return t.model
+                .findAttribute(Attributes.record())
+                .map(r -> {
+                    StringBuilder b = new StringBuilder("(");
+                    r.components().forEach(c -> b.append(c.descriptor().stringValue()));
+                    return desc.equals(b.append(")V").toString());
+                })
+                .orElse(false);
     }
 
     static boolean skippedField(Type t, FieldModel f) {
         String name = f.fieldName().stringValue();
-        if (f.flags().has(AccessFlag.SYNTHETIC) || f.flags().has(AccessFlag.ENUM) || name.equals("serialVersionUID") || annotated(f)) {
+        if (f.flags().has(AccessFlag.SYNTHETIC)
+                || f.flags().has(AccessFlag.ENUM)
+                || name.equals("serialVersionUID")
+                || annotated(f)) {
             return true;
         }
         if (isRecord(t) && !f.flags().has(AccessFlag.STATIC)) {
             return true;
         }
         // javac copies a constant into every class that reads it, so no reference is left to see.
-        return f.flags().has(AccessFlag.STATIC) && f.flags().has(AccessFlag.FINAL) && f.findAttribute(Attributes.constantValue()).isPresent();
+        return f.flags().has(AccessFlag.STATIC)
+                && f.flags().has(AccessFlag.FINAL)
+                && f.findAttribute(Attributes.constantValue()).isPresent();
     }
 
     static String display(String internal) {
@@ -808,7 +875,9 @@ public final class UnusedCode {
             System.err.println("usage: java scripts/UnusedCode.java [--list] [ROOT]");
             System.exit(2);
         }
-        Path root = Path.of(args.length > first ? args[first] : ".").toAbsolutePath().normalize();
+        Path root = Path.of(args.length > first ? args[first] : ".")
+                .toAbsolutePath()
+                .normalize();
         List<Finding> findings = run(root);
         if (list) {
             findings.forEach(f -> System.out.println(f.line()));
@@ -820,13 +889,20 @@ public final class UnusedCode {
         List<String> out = compare(findings, allow, problems);
         boolean ci = "true".equals(System.getenv("GITHUB_ACTIONS"));
         out.forEach(p -> System.err.println((ci ? "::error::" : "unused-code: ") + p));
-        List<Finding> testOnly = findings.stream().filter(f -> f.kind() == Kind.TEST_ONLY).toList();
+        List<Finding> testOnly =
+                findings.stream().filter(f -> f.kind() == Kind.TEST_ONLY).toList();
         String summary = System.getenv("GITHUB_STEP_SUMMARY");
         if (summary != null && !summary.isBlank()) {
-            StringBuilder b = new StringBuilder("### Unused code\n\n").append(out.isEmpty() ? "No new unused code." : out.size() + " problems.")
-                    .append("\n\n<details><summary>").append(testOnly.size()).append(" members used only by tests (a report)</summary>\n\n");
+            StringBuilder b = new StringBuilder("### Unused code\n\n")
+                    .append(out.isEmpty() ? "No new unused code." : out.size() + " problems.")
+                    .append("\n\n<details><summary>")
+                    .append(testOnly.size())
+                    .append(" members used only by tests (a report)</summary>\n\n");
             testOnly.forEach(f -> b.append("- `").append(f.key()).append("`\n"));
-            Files.writeString(Path.of(summary), b.append("\n</details>\n").toString(), java.nio.file.StandardOpenOption.CREATE,
+            Files.writeString(
+                    Path.of(summary),
+                    b.append("\n</details>\n").toString(),
+                    java.nio.file.StandardOpenOption.CREATE,
                     java.nio.file.StandardOpenOption.APPEND);
         }
         if (!out.isEmpty()) {

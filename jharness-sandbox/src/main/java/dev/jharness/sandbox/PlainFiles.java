@@ -1,5 +1,7 @@
 package dev.jharness.sandbox;
 
+import dev.jharness.lsp.NonBlockingFolder;
+import dev.jharness.security.Workspace;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
@@ -17,9 +19,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-
-import dev.jharness.lsp.NonBlockingFolder;
-import dev.jharness.security.Workspace;
 
 /**
  * Spec 180 review F1: writes and deletes a workspace file without following a link in any part of its path, for edits a
@@ -43,7 +42,8 @@ final class PlainFiles {
 
     private PlainFiles() {}
 
-    static final String UNSUPPORTED = "this system can't write a file without following links or blocking (no non-blocking open), so api.code doesn't apply edits here";
+    static final String UNSUPPORTED =
+            "this system can't write a file without following links or blocking (no non-blocking open), so api.code doesn't apply edits here";
 
     /** A path that isn't plain any more: a folder became a link, a file or a FIFO, or a new file appeared. */
     static final class NotPlain extends IOException {
@@ -85,15 +85,24 @@ final class PlainFiles {
      * {@code chmod} right before its permission bits are set again, {@code rename} right before it is renamed over the old
      * one, {@code renamed} right after.
      */
-    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
+    // it.
     @SuppressWarnings("ReferenceEquality")
-    static void write(Path root, Path file, byte[] data, boolean create, java.util.function.Consumer<String> at) throws IOException {
+    static void write(Path root, Path file, byte[] data, boolean create, java.util.function.Consumer<String> at)
+            throws IOException {
         write(root, file, data, create, false, at);
     }
 
-    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
+    // it.
     @SuppressWarnings("ReferenceEquality")
-    private static boolean write(Path root, Path file, byte[] data, boolean create, boolean otherNames, java.util.function.Consumer<String> at)
+    private static boolean write(
+            Path root,
+            Path file,
+            byte[] data,
+            boolean create,
+            boolean otherNames,
+            java.util.function.Consumer<String> at)
             throws IOException {
         List<Path> parts = parts(root, file);
         try (NonBlockingFolder top = top(root)) {
@@ -126,7 +135,8 @@ final class PlainFiles {
      * written, the name must still be the very file created (re-review S1); a link put there meanwhile is removed, never
      * followed.
      */
-    private static void create(NonBlockingFolder dir, Path name, Path file, byte[] data, java.util.function.Consumer<String> at)
+    private static void create(
+            NonBlockingFolder dir, Path name, Path file, byte[] data, java.util.function.Consumer<String> at)
             throws IOException {
         SeekableByteChannel ch;
         try {
@@ -158,8 +168,15 @@ final class PlainFiles {
      *     is the restored text itself; that avoids an open the restore doesn't need
      * @return whether it had other names
      */
-    private static boolean replace(NonBlockingFolder dir, Path name, Path file, byte[] data, boolean otherNames,
-            boolean restoring, java.util.function.Consumer<String> at) throws IOException {
+    private static boolean replace(
+            NonBlockingFolder dir,
+            Path name,
+            Path file,
+            byte[] data,
+            boolean otherNames,
+            boolean restoring,
+            java.util.function.Consumer<String> at)
+            throws IOException {
         BasicFileAttributes before = plainFile(dir, name, file, otherNames);
         boolean linked = links(file, before.fileKey()) > 1;
         if ((mode(file, before.fileKey()) & 06000) != 0) {
@@ -206,17 +223,20 @@ final class PlainFiles {
                 try {
                     made = dir.posixAttributes(tmp);
                 } catch (IOException e) {
-                    throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
+                    throw new NotPlain(
+                            file + "'s new text was swapped before it replaced the file; nothing was replaced");
                 }
                 if (made == null || !made.isRegularFile() || !Objects.equals(made.fileKey(), key)) {
-                    throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
+                    throw new NotPlain(
+                            file + "'s new text was swapped before it replaced the file; nothing was replaced");
                 }
                 if (!made.permissions().equals(perms)) {
                     try {
                         // Re-review A3, spec 203: non-blocking, so a FIFO swapped in at the name is refused at once.
                         dir.setPermissions(tmp, perms, key);
                     } catch (NonBlockingFolder.NotAFile | NonBlockingFolder.NotTheFileChecked e) {
-                        throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
+                        throw new NotPlain(
+                                file + "'s new text was swapped before it replaced the file; nothing was replaced");
                     }
                 }
             }
@@ -232,7 +252,9 @@ final class PlainFiles {
             if (!ours(dir, name, key)) {
                 String failed = putOldBack(dir, name, old, perms);
                 throw new NotPlain(file + " was swapped while the edit was written; "
-                        + (failed == null ? "its old text was put back" : "its old text couldn't be put back (" + failed + ")"));
+                        + (failed == null
+                                ? "its old text was put back"
+                                : "its old text couldn't be put back (" + failed + ")"));
             }
             return linked;
         } finally {
@@ -332,14 +354,16 @@ final class PlainFiles {
      * Spec 180 re-review S1: the plain file's bytes, read through folders opened from the root without following a link;
      * null when nothing has the name; refused ({@link NotPlain}) for a link, a FIFO or anything else.
      */
-    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
+    // it.
     @SuppressWarnings("ReferenceEquality")
     static byte[] read(Path root, Path file) throws IOException {
         return read(root, file, PlainFiles::noHook);
     }
 
     /** As {@link #read(Path, Path)}; {@code at} runs at {@code folder} and right before the file is opened ({@code open}), for tests. */
-    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
+    // it.
     @SuppressWarnings("ReferenceEquality")
     static byte[] read(Path root, Path file, java.util.function.Consumer<String> at) throws IOException {
         List<Path> parts = parts(root, file);
@@ -404,7 +428,8 @@ final class PlainFiles {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** Deletes the plain file {@code file}; refused when a part of its path is a link or it isn't a plain file. */
-    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
+    // it.
     @SuppressWarnings("ReferenceEquality")
     static void delete(Path root, Path file) throws IOException {
         delete(root, file, false);
@@ -414,7 +439,8 @@ final class PlainFiles {
      * As {@link #delete(Path, Path)}; with {@code otherNames} (for {@code /undo}, re-review A4) a file with a second name is
      * deleted too, which removes only this name.
      */
-    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
+    // it.
     @SuppressWarnings("ReferenceEquality")
     static void delete(Path root, Path file, boolean otherNames) throws IOException {
         List<Path> parts = parts(root, file);
@@ -448,10 +474,12 @@ final class PlainFiles {
     }
 
     /** The folder that holds the file, opened part by part from the root without following links; created when asked. */
-    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
+    // it.
     @SuppressWarnings("ReferenceEquality")
-    private static NonBlockingFolder folder(NonBlockingFolder top, Path root, List<Path> parts, boolean create,
-            java.util.function.Consumer<String> at) throws IOException {
+    private static NonBlockingFolder folder(
+            NonBlockingFolder top, Path root, List<Path> parts, boolean create, java.util.function.Consumer<String> at)
+            throws IOException {
         NonBlockingFolder dir = top;
         Path lexical = root;
         try {
@@ -493,8 +521,8 @@ final class PlainFiles {
      * it is made by path: the path to its parent must lead to the very folder open as {@code dir} right before and right
      * after, and the new folder is then opened through {@code dir} without following a link.
      */
-    private static NonBlockingFolder made(NonBlockingFolder dir, Path parent, Path name, Path lexical, Runnable beforeMkdir)
-            throws IOException {
+    private static NonBlockingFolder made(
+            NonBlockingFolder dir, Path parent, Path name, Path lexical, Runnable beforeMkdir) throws IOException {
         Object key = dir.attributes().fileKey();
         beforeMkdir.run();
         if (!leadsTo(parent, key)) {
@@ -518,14 +546,17 @@ final class PlainFiles {
     /** Whether {@code path}, its last part not followed, is the file whose key is {@code key}. */
     private static boolean leadsTo(Path path, Object key) {
         try {
-            return key != null && key.equals(Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey());
+            return key != null
+                    && key.equals(Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+                            .fileKey());
         } catch (IOException e) {
             return false;
         }
     }
 
     /** The target's attributes, when it is a plain file with one name (or any, with {@code otherNames}); refused otherwise. */
-    private static BasicFileAttributes plainFile(NonBlockingFolder dir, Path name, Path file, boolean otherNames) throws IOException {
+    private static BasicFileAttributes plainFile(NonBlockingFolder dir, Path name, Path file, boolean otherNames)
+            throws IOException {
         BasicFileAttributes a;
         try {
             a = dir.attributes(name);
@@ -536,7 +567,8 @@ final class PlainFiles {
             throw new NotPlain(file + " isn't a plain file any more");
         }
         if (!otherNames && links(file, a.fileKey()) > 1) {
-            throw new NotPlain(file + " has more than one name (a hard link), so it may be a file outside the workspace too");
+            throw new NotPlain(
+                    file + " has more than one name (a hard link), so it may be a file outside the workspace too");
         }
         return a;
     }

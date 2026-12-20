@@ -25,9 +25,15 @@ final class Sysctl {
             MethodHandle h = sysctlbyname;
             if (h == null) {
                 Linker linker = Linker.nativeLinker();
-                h = linker.downcallHandle(linker.defaultLookup().find("sysctlbyname").orElseThrow(),
-                        FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
-                                ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));
+                h = linker.downcallHandle(
+                        linker.defaultLookup().find("sysctlbyname").orElseThrow(),
+                        FunctionDescriptor.of(
+                                ValueLayout.JAVA_INT,
+                                ValueLayout.ADDRESS,
+                                ValueLayout.ADDRESS,
+                                ValueLayout.ADDRESS,
+                                ValueLayout.ADDRESS,
+                                ValueLayout.JAVA_LONG));
                 sysctlbyname = h;
             }
             try (Arena a = Arena.ofConfined()) {

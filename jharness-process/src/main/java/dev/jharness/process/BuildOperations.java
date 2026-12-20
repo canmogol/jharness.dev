@@ -1,5 +1,15 @@
 package dev.jharness.process;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.Timeouts;
+import dev.jharness.events.Json;
+import dev.jharness.process.ToolDefinition.Field;
+import dev.jharness.process.ToolDefinition.Proxy;
+import dev.jharness.process.ToolDefinition.Type;
+import dev.jharness.security.DenyList;
+import dev.jharness.security.Workspace;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -18,18 +28,6 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.Timeouts;
-import dev.jharness.events.Json;
-import dev.jharness.process.ToolDefinition.Field;
-import dev.jharness.process.ToolDefinition.Proxy;
-import dev.jharness.process.ToolDefinition.Type;
-import dev.jharness.security.DenyList;
-import dev.jharness.security.Workspace;
 
 /**
  * Typed operations of the defined tools (D-008, D-049, D-066, specs 013 and 028). Requests are JSON
@@ -61,8 +59,16 @@ public final class BuildOperations {
      * @param javaHome {@code JAVA_HOME} for tools whose definition sets {@code javaHome}, or null
      * @param offline add each definition's {@code offline} arguments and variables (D-033, D-055)
      */
-    public BuildOperations(ProcessRunner runner, Workspace workspace, Timeouts timeouts, boolean trusted, ToolDefinitions tools,
-            Map<String, Executable> onPath, Path home, String javaHome, boolean offline) {
+    public BuildOperations(
+            ProcessRunner runner,
+            Workspace workspace,
+            Timeouts timeouts,
+            boolean trusted,
+            ToolDefinitions tools,
+            Map<String, Executable> onPath,
+            Path home,
+            String javaHome,
+            boolean offline) {
         this.runner = runner;
         this.workspace = workspace;
         this.timeout = timeouts.process();
@@ -71,7 +77,8 @@ public final class BuildOperations {
         this.tools = tools;
         this.onPath = Map.copyOf(onPath);
         this.home = home;
-        this.javaHome = javaHome != null && !javaHome.isBlank() && Files.isDirectory(Path.of(javaHome)) ? javaHome : null;
+        this.javaHome =
+                javaHome != null && !javaHome.isBlank() && Files.isDirectory(Path.of(javaHome)) ? javaHome : null;
         this.offline = offline;
     }
 
@@ -101,7 +108,8 @@ public final class BuildOperations {
      * holds now, in one step under the lock {@link #hold} takes, so a tool the check drops is never in use, and a run
      * either is counted by the check or sees the checked tools. Returns what was put in use.
      */
-    public ToolDefinitions useTools(ToolDefinitions next, java.util.function.Function<List<ToolDefinitions.Writes>, ToolDefinitions> check) {
+    public ToolDefinitions useTools(
+            ToolDefinitions next, java.util.function.Function<List<ToolDefinitions.Writes>, ToolDefinitions> check) {
         Map<String, Executable> found = findOnPath(next, workspace.root());
         synchronized (this) {
             ToolDefinitions checked = check.apply(runningWrites());
@@ -124,8 +132,10 @@ public final class BuildOperations {
             if (err != null) {
                 throw new OperationException("tool " + name + " can't be used: " + err);
             }
-            throw new OperationException("no tool \"" + name + "\" (tools: " + (tools.tools().isEmpty() ? "none" : String.join(", ", tools.tools().keySet()))
-                    + "; api.tools() lists them)");
+            throw new OperationException("no tool \"" + name + "\" (tools: "
+                    + (tools.tools().isEmpty()
+                            ? "none"
+                            : String.join(", ", tools.tools().keySet())) + "; api.tools() lists them)");
         }
         return d;
     }
@@ -134,7 +144,8 @@ public final class BuildOperations {
     public static String op(ToolDefinition d, ObjectNode req) {
         JsonNode op = req.get("op");
         if (op == null || !op.isTextual() || !d.operations().containsKey(op.asText())) {
-            throw new OperationException(d.name() + " op must be one of " + String.join(", ", new TreeSet<>(d.operations().keySet())));
+            throw new OperationException(d.name() + " op must be one of "
+                    + String.join(", ", new TreeSet<>(d.operations().keySet())));
         }
         return op.asText();
     }
@@ -167,14 +178,18 @@ public final class BuildOperations {
         boolean folder = d.folder() != null;
         for (Iterator<String> it = req.fieldNames(); it.hasNext(); ) {
             String f = it.next();
-            if (!f.equals("op") && !f.equals(CallTimeout.FIELD) && !takes.contains(f) && !(folder && f.equals(ToolDefinition.FOLDER))) {
+            if (!f.equals("op")
+                    && !f.equals(CallTimeout.FIELD)
+                    && !takes.contains(f)
+                    && !(folder && f.equals(ToolDefinition.FOLDER))) {
                 Set<String> sorted = new TreeSet<>(takes);
                 if (folder) {
                     sorted.add(ToolDefinition.FOLDER);
                 }
                 List<String> list = new ArrayList<>(sorted);
                 list.add(CallTimeout.FIELD);
-                throw new OperationException(d.name() + " " + op + " does not take \"" + f + "\" (takes: " + String.join(", ", list) + ")");
+                throw new OperationException(
+                        d.name() + " " + op + " does not take \"" + f + "\" (takes: " + String.join(", ", list) + ")");
             }
         }
         Map<String, JsonNode> out = new LinkedHashMap<>();
@@ -183,7 +198,8 @@ public final class BuildOperations {
             JsonNode v = req.get(name);
             if (v == null || v.isNull()) {
                 if (f.required()) {
-                    throw new OperationException(d.name() + " " + op + " needs a \"" + name + "\"" + (f.description().isEmpty() ? "" : ": " + f.description()));
+                    throw new OperationException(d.name() + " " + op + " needs a \"" + name + "\""
+                            + (f.description().isEmpty() ? "" : ": " + f.description()));
                 }
                 v = f.dflt();
                 if (v == null) {
@@ -201,8 +217,8 @@ public final class BuildOperations {
                 v = Json.MAPPER.getNodeFactory().textNode(folder(name, v.asText(), dir));
             }
             if ("npm-script".equals(f.check()) && !scripts(dir).contains(v.asText())) {
-                throw new OperationException(shown(dir, "package.json") + " has no script \"" + v.asText() + "\" (scripts: "
-                        + String.join(", ", new TreeSet<>(scripts(dir))) + ")");
+                throw new OperationException(shown(dir, "package.json") + " has no script \"" + v.asText()
+                        + "\" (scripts: " + String.join(", ", new TreeSet<>(scripts(dir))) + ")");
             }
             if ("pip-requirements".equals(f.check())) {
                 ProjectChecks.pipRequirements(workspace, shown(dir, v.asText()));
@@ -212,7 +228,9 @@ public final class BuildOperations {
         for (List<String> group : d.conflicts()) {
             List<String> present = group.stream().filter(out::containsKey).toList();
             if (present.size() > 1) {
-                throw new OperationException(String.join(" and ", present.stream().map(x -> "\"" + x + "\"").toList()) + " can't be used together");
+                throw new OperationException(String.join(
+                                " and ",
+                                present.stream().map(x -> "\"" + x + "\"").toList()) + " can't be used together");
             }
         }
         return out;
@@ -261,7 +279,12 @@ public final class BuildOperations {
             m.reset();
             while (m.find()) {
                 JsonNode v = values.get(m.group(1));
-                m.appendReplacement(sb, Matcher.quoteReplacement(v == null ? "" : expand(d.fields().get(m.group(1)), v).getFirst()));
+                m.appendReplacement(
+                        sb,
+                        Matcher.quoteReplacement(
+                                v == null
+                                        ? ""
+                                        : expand(d.fields().get(m.group(1)), v).getFirst()));
             }
             m.appendTail(sb);
             if (!sb.isEmpty()) {
@@ -307,16 +330,20 @@ public final class BuildOperations {
             Optional<Path> at = wrapperFolder(d.wrapper().file(), dir);
             if (at.isPresent()) {
                 Executable w = wrapper(at.get(), d.wrapper().file());
-                if (d.wrapper().checksum() != null && !pinsChecksum(at.get().resolve(d.wrapper().checksum()))) {
-                    throw new OperationException("./" + w.name() + " is present but " + shown(at.get(), d.wrapper().checksum()) + " doesn't pin"
-                            + " distributionSha256Sum; add the checksum of the distribution so the wrapper can't fetch another");
+                if (d.wrapper().checksum() != null
+                        && !pinsChecksum(at.get().resolve(d.wrapper().checksum()))) {
+                    throw new OperationException(
+                            "./" + w.name() + " is present but "
+                                    + shown(at.get(), d.wrapper().checksum()) + " doesn't pin"
+                                    + " distributionSha256Sum; add the checksum of the distribution so the wrapper can't fetch another");
                 }
                 return w;
             }
         }
         Executable e = onPath.get(d.name());
         if (e == null) {
-            throw new OperationException(d.name() + " is not installed (" + d.executable() + " was not found on PATH outside the workspace)");
+            throw new OperationException(d.name() + " is not installed (" + d.executable()
+                    + " was not found on PATH outside the workspace)");
         }
         return e;
     }
@@ -411,7 +438,9 @@ public final class BuildOperations {
                 env.put("pnpm_config_https_proxy", proxyUrl);
                 List<Path> caches = caches(d);
                 if (!caches.isEmpty()) {
-                    env.put("XDG_RUNTIME_DIR", ownerOnlyFolder(caches.get(0).resolve("locks")).toString());
+                    env.put(
+                            "XDG_RUNTIME_DIR",
+                            ownerOnlyFolder(caches.get(0).resolve("locks")).toString());
                 }
             }
             case YARN -> {
@@ -435,7 +464,8 @@ public final class BuildOperations {
         if (offline) {
             env.putAll(d.offlineEnv());
         }
-        // A value that starts with ~/ is a folder in the home (spec 059), such as a cache the definition makes writable.
+        // A value that starts with ~/ is a folder in the home (spec 059), such as a cache the definition makes
+        // writable.
         env.replaceAll((k, v) -> d.env().containsKey(k) || d.offlineEnv().containsKey(k) ? homePath(v) : v);
         return env;
     }
@@ -468,12 +498,20 @@ public final class BuildOperations {
 
     /** Maven's global settings with the proxy (D-025): written once per session, 0600, next to the proxy socket. */
     static String mavenSettings(ChildSandbox.ProxyRoute route) {
-        StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Written by JHarness for this session. -->\n"
-                + "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\">\n  <proxies>\n");
+        StringBuilder sb = new StringBuilder(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Written by JHarness for this session. -->\n"
+                        + "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\">\n  <proxies>\n");
         for (String scheme : List.of("http", "https")) {
-            sb.append("    <proxy><id>jharness-").append(scheme).append("</id><active>true</active><protocol>").append(scheme)
-                    .append("</protocol><host>127.0.0.1</host><port>").append(route.port()).append("</port><username>")
-                    .append(xml(route.user())).append("</username><password>").append(xml(route.password()))
+            sb.append("    <proxy><id>jharness-")
+                    .append(scheme)
+                    .append("</id><active>true</active><protocol>")
+                    .append(scheme)
+                    .append("</protocol><host>127.0.0.1</host><port>")
+                    .append(route.port())
+                    .append("</port><username>")
+                    .append(xml(route.user()))
+                    .append("</username><password>")
+                    .append(xml(route.password()))
                     .append("</password><nonProxyHosts>localhost|127.0.0.1</nonProxyHosts></proxy>\n");
         }
         return sb.append("  </proxies>\n</settings>\n").toString();
@@ -484,7 +522,10 @@ public final class BuildOperations {
         Path f = route.settingsFile();
         try {
             Files.createDirectories(dir);
-            Path t = Files.createTempFile(dir, "maven-settings", ".tmp",
+            Path t = Files.createTempFile(
+                    dir,
+                    "maven-settings",
+                    ".tmp",
                     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             Files.writeString(t, mavenSettings(route), StandardCharsets.UTF_8);
             Files.move(t, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -500,7 +541,9 @@ public final class BuildOperations {
         try {
             // Seatbelt now and then refuses a connect to the proxy port with EPERM (spec 019). The tools
             // don't retry that themselves, so the whole approved run is repeated.
-            return runner.retryingProxyRefusals(r.exe().name(), CallTimeout.of(req, timeout, max),
+            return runner.retryingProxyRefusals(
+                    r.exe().name(),
+                    CallTimeout.of(req, timeout, max),
                     x -> ProcessRunner.proxyRefused(x.full(), r.route().port()),
                     t -> runner.run(r.exe(), r.argv(), r.dir(), t, r.env(), r.grants()));
         } finally {
@@ -508,8 +551,14 @@ public final class BuildOperations {
         }
     }
 
-    private record Prepared(Executable exe, List<String> argv, Map<String, String> env, ChildSandbox.Grants grants, ChildSandbox.ProxyRoute route,
-            Path dir, ToolDefinition def) {}
+    private record Prepared(
+            Executable exe,
+            List<String> argv,
+            Map<String, String> env,
+            ChildSandbox.Grants grants,
+            ChildSandbox.ProxyRoute route,
+            Path dir,
+            ToolDefinition def) {}
 
     private Prepared prepare(String tool, ObjectNode req) {
         check(tool, req);
@@ -533,8 +582,14 @@ public final class BuildOperations {
             }
         }
         Map<String, String> env = env(d, exe, route, sandbox.policy().tmp());
-        Prepared out = new Prepared(exe, argv, env, grants(d, op(d, req), caches).withReads(reads(d)).withConfined(confined(d, argv, fromModel, settings)),
-                route, dir, d);
+        Prepared out = new Prepared(
+                exe,
+                argv,
+                env,
+                grants(d, op(d, req), caches).withReads(reads(d)).withConfined(confined(d, argv, fromModel, settings)),
+                route,
+                dir,
+                d);
         Runnable hook = afterPrepare;
         if (hook != null) {
             hook.run();
@@ -572,7 +627,8 @@ public final class BuildOperations {
     // --- Background processes (spec 092) -------------------------------------------------------
 
     /** One background process: what started it and the running child. */
-    public record Started(String id, String tool, String op, String agent, String summary, ProcessRunner.Background process) {
+    public record Started(
+            String id, String tool, String op, String agent, String summary, ProcessRunner.Background process) {
 
         public String status() {
             return process.alive() ? "running" : process.stopped() ? "stopped" : "exited";
@@ -597,8 +653,12 @@ public final class BuildOperations {
     private synchronized String hold(String key, String who, List<Path> writable, String tool, ToolDefinition def) {
         if (def != null) {
             ToolDefinition now = tools.get(tool);
-            if (now != def && (now == null || !java.util.Objects.equals(now.hash(), def.hash()) || !now.writable().equals(def.writable()))) {
-                throw new OperationException("tool " + tool + " changed while this run was being set up (its file was reloaded); run it again");
+            if (now != def
+                    && (now == null
+                            || !java.util.Objects.equals(now.hash(), def.hash())
+                            || !now.writable().equals(def.writable()))) {
+                throw new OperationException("tool " + tool
+                        + " changed while this run was being set up (its file was reloaded); run it again");
             }
         }
         String k = key != null ? key : "run-" + nextHold++;
@@ -622,6 +682,7 @@ public final class BuildOperations {
     private synchronized void release(String key) {
         holds.remove(key);
     }
+
     private int nextProcess = 1;
     private volatile int maxProcesses = 4;
     private volatile int keepChars = 200_000;
@@ -641,13 +702,15 @@ public final class BuildOperations {
 
     /** Whether another background process may start now: below the limit of running ones. */
     public synchronized void checkRoom() {
-        long running = processes.values().stream().filter(x -> x.process().alive()).count();
+        long running =
+                processes.values().stream().filter(x -> x.process().alive()).count();
         if (maxProcesses == 0) {
             throw new OperationException("background processes are off (processes.max is 0)");
         }
         if (running >= maxProcesses) {
-            throw new OperationException(running + " background processes are running, the most allowed (processes.max); "
-                    + "stop one with api.stopProcess(id) first");
+            throw new OperationException(
+                    running + " background processes are running, the most allowed (processes.max); "
+                            + "stop one with api.stopProcess(id) first");
         }
     }
 
@@ -728,7 +791,11 @@ public final class BuildOperations {
 
     private static ObjectNode info(Started st) {
         ProcessRunner.Background b = st.process();
-        ObjectNode o = Json.object().put("id", st.id()).put("tool", st.tool()).put("op", st.op()).put("agent", st.agent())
+        ObjectNode o = Json.object()
+                .put("id", st.id())
+                .put("tool", st.tool())
+                .put("op", st.op())
+                .put("agent", st.agent())
                 .put("status", st.status());
         if (b.exitCode() != null && !b.alive()) {
             o.put("exitCode", b.exitCode());
@@ -767,7 +834,10 @@ public final class BuildOperations {
         if (port == null) {
             return null;
         }
-        return "serving " + url(port) + (runner.sandbox().mechanism() == ChildSandbox.Mechanism.SEATBELT ? ", which your network may reach too" : "");
+        return "serving " + url(port)
+                + (runner.sandbox().mechanism() == ChildSandbox.Mechanism.SEATBELT
+                        ? ", which your network may reach too"
+                        : "");
     }
 
     /** {@code api.processes()}: every background process of the session, oldest first. */
@@ -800,7 +870,8 @@ public final class BuildOperations {
     private synchronized Started find(String id) {
         Started st = processes.get(id == null ? "" : id.strip());
         if (st == null) {
-            throw new OperationException("no background process " + id + (processes.isEmpty() ? "" : " (known: " + String.join(", ", processes.keySet()) + ")"));
+            throw new OperationException("no background process " + id
+                    + (processes.isEmpty() ? "" : " (known: " + String.join(", ", processes.keySet()) + ")"));
         }
         return st;
     }
@@ -822,7 +893,10 @@ public final class BuildOperations {
         String text = b.read(start, max);
         long begin = Math.max(start, first);
         ObjectNode o = info(st);
-        o.put("from", begin).put("next", begin + text.length()).put("skipped", begin - start).put("output", text);
+        o.put("from", begin)
+                .put("next", begin + text.length())
+                .put("skipped", begin - start)
+                .put("output", text);
         return Json.write(o);
     }
 
@@ -867,7 +941,8 @@ public final class BuildOperations {
     /** Spec 186: whether the user's own definition gives Maven's user settings, {@code ~/.m2/settings.xml}, back. */
     boolean readsUserMavenSettings(ToolDefinition d) {
         Path user = home.resolve(".m2/settings.xml").toAbsolutePath().normalize();
-        return reads(d).home().stream().anyMatch(p -> p.toAbsolutePath().normalize().equals(user));
+        return reads(d).home().stream()
+                .anyMatch(p -> p.toAbsolutePath().normalize().equals(user));
     }
 
     /** Spec 177: the hidden paths the user's own definition gives this tool back, read-only. */
@@ -891,7 +966,8 @@ public final class BuildOperations {
 
     /** How a refused write reads in a tool's output: Linux's read-only binds, macOS's Seatbelt, a plain mode bit, or Gradle's own wording. */
     static final java.util.regex.Pattern WRITE_REFUSED = java.util.regex.Pattern.compile(
-            "read-only file system|operation not permitted|permission denied|failed to create directory", java.util.regex.Pattern.CASE_INSENSITIVE);
+            "read-only file system|operation not permitted|permission denied|failed to create directory",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
 
     /**
      * The result {@code api.tool} returns (spec 060): with a {@code hint} when the run failed and its output looks like a
@@ -899,7 +975,12 @@ public final class BuildOperations {
      */
     public String toJson(String tool, ProcessResult r) {
         String json = GitOperations.toJson(r);
-        String hint = hint(tool, r, runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism());
+        String hint = hint(
+                tool,
+                r,
+                runner.sandbox() == null
+                        ? ChildSandbox.Mechanism.NONE
+                        : runner.sandbox().mechanism());
         if (hint == null) {
             return json;
         }
@@ -936,13 +1017,14 @@ public final class BuildOperations {
         }
         // Review A3 of PR #308: no path here, since the run's output chose which ones the host looked up; the user's
         // process.unlisted event names them.
-        return "If this failed because a file or folder outside the workspace isn't there: on Linux the OS sandbox shows " + tool
+        return "If this failed because a file or folder outside the workspace isn't there: on Linux the OS sandbox shows "
+                + tool
                 + " only the system folders, its own toolchain's, the workspace and the folders the user's settings add, and no api call"
-                + " can change that. Tell the user: the session's log names what it didn't see (process.unlisted); if " + tool
+                + " can change that. Tell the user: the session's log names what it didn't see (process.unlisted); if "
+                + tool
                 + " needs it, they (not the agent) add it to processes.readable in their own JHarness settings, which every process then reads"
                 + " read-only.";
     }
-
 
     /**
      * Spec 177: a failed run whose output names a path the OS sandbox hid from it, home or workspace, gets a hint naming the
@@ -959,13 +1041,16 @@ public final class BuildOperations {
         java.util.Set<String> given = new java.util.HashSet<>(d.reads());
         for (String h : ChildSandbox.HOME_HIDDEN) {
             String entry = "~/" + h;
-            if (!h.equals(".jharness") && !given.contains(entry) && (out.contains(home.resolve(h).toString()) || out.contains(entry))) {
+            if (!h.equals(".jharness")
+                    && !given.contains(entry)
+                    && (out.contains(home.resolve(h).toString()) || out.contains(entry))) {
                 named.add(entry);
             }
         }
         Path ws = workspace.root();
         try {
-            for (Path p : sandbox == null ? List.<Path>of() : ChildSandbox.deniedInWorkspace(sandbox.policy(), d.reads())) {
+            for (Path p :
+                    sandbox == null ? List.<Path>of() : ChildSandbox.deniedInWorkspace(sandbox.policy(), d.reads())) {
                 String rel = ws.relativize(p).toString().replace('\\', '/');
                 if (p.startsWith(ws) && (out.contains(p.toString()) || out.contains(rel))) {
                     named.add(rel);
@@ -978,10 +1063,18 @@ public final class BuildOperations {
             return null;
         }
         String list = String.join(", ", named.stream().distinct().limit(5).toList());
-        return "If this failed reading " + list + ": the OS sandbox hides " + (named.size() == 1 ? "it" : "them") + " from " + tool
+        return "If this failed reading " + list + ": the OS sandbox hides " + (named.size() == 1 ? "it" : "them")
+                + " from " + tool
                 + " (credential files under the home and the workspace's deny-listed files read as empty). No api call can change that."
-                + " Tell the user: if " + tool + " needs " + (named.size() == 1 ? "it" : "them") + ", they (not the agent) add \"reads\": ["
-                + String.join(", ", named.stream().distinct().limit(5).map(x -> "\"" + x + "\"").toList()) + "] to ~/.jharness/tools/" + tool
+                + " Tell the user: if " + tool + " needs " + (named.size() == 1 ? "it" : "them")
+                + ", they (not the agent) add \"reads\": ["
+                + String.join(
+                        ", ",
+                        named.stream()
+                                .distinct()
+                                .limit(5)
+                                .map(x -> "\"" + x + "\"")
+                                .toList()) + "] to ~/.jharness/tools/" + tool
                 + ".json, which " + tool + " then reads read-only.";
     }
 
@@ -993,9 +1086,11 @@ public final class BuildOperations {
         if (r.exitCode() == 0 || !ChildSandbox.keychainMentioned(m, r.output())) {
             return null;
         }
-        return "If " + tool + " reads a token from the macOS keychain: the OS sandbox keeps the keychain out of reach of every tool"
+        return "If " + tool
+                + " reads a token from the macOS keychain: the OS sandbox keeps the keychain out of reach of every tool"
                 + " JHarness runs, and no api call can change that. Tell the user: they (not the agent) pass the token another way, such"
-                + " as a variable in \"env\" in ~/.jharness/tools/" + tool + ".json, or a credential file " + tool + " reads, given with"
+                + " as a variable in \"env\" in ~/.jharness/tools/" + tool + ".json, or a credential file " + tool
+                + " reads, given with"
                 + " \"reads\" there; the user guide's \"Tokens kept in the keychain\" section has the steps.";
     }
 
@@ -1003,13 +1098,16 @@ public final class BuildOperations {
         if (r.exitCode() == 0 || !WRITE_REFUSED.matcher(r.output()).find()) {
             return null;
         }
-        List<String> where = new ArrayList<>(List.of("the workspace (except .jharness/)", "a private temp folder ($TMPDIR)"));
+        List<String> where =
+                new ArrayList<>(List.of("the workspace (except .jharness/)", "a private temp folder ($TMPDIR)"));
         for (Path c : caches(definition(tool))) {
             where.add(c.startsWith(home) ? "~/" + home.relativize(c) : c.toString());
         }
-        return "If this failed on a refused write: the OS sandbox lets " + tool + " write only to " + String.join(", ", where)
+        return "If this failed on a refused write: the OS sandbox lets " + tool + " write only to "
+                + String.join(", ", where)
                 + ". Other folders, such as a default cache elsewhere in the home, are refused, and no api call can change that. "
-                + "Tell the user: the folders and variables come from the tool's definition (jharness tools show " + tool
+                + "Tell the user: the folders and variables come from the tool's definition (jharness tools show "
+                + tool
                 + "), and jharness tools reset " + tool + " writes the one this JHarness ships.";
     }
 
@@ -1022,7 +1120,10 @@ public final class BuildOperations {
         String op = op(d, req);
         Path dir = dir(d, req);
         Executable exe = executable(d, dir);
-        ObjectNode o = Json.object().put("tool", tool).put("source", d.source().wire()).put("executable", exe.path().toString())
+        ObjectNode o = Json.object()
+                .put("tool", tool)
+                .put("source", d.source().wire())
+                .put("executable", exe.path().toString())
                 .put("op", tool + " " + op + " (" + exe.path() + ")");
         if (!dir.equals(workspace.root())) {
             o.put("folder", workspace.relative(dir));
@@ -1038,7 +1139,8 @@ public final class BuildOperations {
         ToolDefinition d = definition(tool);
         String op = op(d, req);
         StringBuilder b = new StringBuilder(tool).append(' ').append(op);
-        // Spec 149: an argument built from two or more fields, such as {package}{version}, shows as the tool gets it: zod@^3.
+        // Spec 149: an argument built from two or more fields, such as {package}{version}, shows as the tool gets it:
+        // zod@^3.
         Set<String> shown = new java.util.HashSet<>();
         for (String x : d.operations().get(op)) {
             Matcher m = ToolDefinition.PLACEHOLDER.matcher(x);
@@ -1053,7 +1155,10 @@ public final class BuildOperations {
             m.reset();
             while (m.find()) {
                 JsonNode n = req.get(m.group(1));
-                m.appendReplacement(sb, Matcher.quoteReplacement(given(n) ? expand(d.fields().get(m.group(1)), n).getFirst() : ""));
+                m.appendReplacement(
+                        sb,
+                        Matcher.quoteReplacement(
+                                given(n) ? expand(d.fields().get(m.group(1)), n).getFirst() : ""));
             }
             m.appendTail(sb);
             b.append(' ').append(sb);
@@ -1092,7 +1197,10 @@ public final class BuildOperations {
             String reason = null;
             if (!trusted) {
                 reason = "this project isn't trusted";
-            } else if (onPath.get(d.name()) == null && (d.wrapper() == null || !Files.exists(workspace.root().resolve(d.wrapper().file())))) {
+            } else if (onPath.get(d.name()) == null
+                    && (d.wrapper() == null
+                            || !Files.exists(
+                                    workspace.root().resolve(d.wrapper().file())))) {
                 reason = d.executable() + " was not found on PATH outside the workspace";
             }
             o.put("available", reason == null);
@@ -1101,7 +1209,9 @@ public final class BuildOperations {
             }
             out.add(o);
         }
-        tools.errors().forEach((n, e) -> out.add(Json.object().put("name", n).put("available", false).put("reason", e)));
+        tools.errors()
+                .forEach((n, e) -> out.add(
+                        Json.object().put("name", n).put("available", false).put("reason", e)));
         return Json.write(out);
     }
 
@@ -1113,8 +1223,10 @@ public final class BuildOperations {
             root.path("scripts").fieldNames().forEachRemaining(s::add);
             return s;
         } catch (IOException e) {
-            throw new OperationException(dir.equals(workspace.root()) ? "no package.json in the workspace"
-                    : "no package.json in " + workspace.relative(dir) + "/");
+            throw new OperationException(
+                    dir.equals(workspace.root())
+                            ? "no package.json in the workspace"
+                            : "no package.json in " + workspace.relative(dir) + "/");
         } catch (IllegalArgumentException e) {
             throw new OperationException(shown(dir, "package.json") + " is not valid JSON: " + e.getMessage());
         }
@@ -1126,7 +1238,8 @@ public final class BuildOperations {
     private String folder(String field, String value, Path dir) {
         Path real = folderPath(field, dir.resolve(value).toString());
         if (!real.startsWith(dir)) {
-            throw new OperationException("\"" + field + "\" must be a folder inside " + workspace.relative(dir) + "/, where the tool runs: " + value);
+            throw new OperationException("\"" + field + "\" must be a folder inside " + workspace.relative(dir)
+                    + "/, where the tool runs: " + value);
         }
         String rel = dir.relativize(real).toString().replace('\\', '/');
         if (rel.isEmpty()) {
@@ -1182,6 +1295,7 @@ public final class BuildOperations {
 
     @Override
     public String toString() {
-        return "BuildOperations[" + workspace.root().getFileName() + ", trusted=" + trusted + ", tools=" + onPath.keySet() + "]";
+        return "BuildOperations[" + workspace.root().getFileName() + ", trusted=" + trusted + ", tools="
+                + onPath.keySet() + "]";
     }
 }

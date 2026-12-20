@@ -6,7 +6,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-
 import org.junit.jupiter.api.Test;
 
 class WatchdogTest {
@@ -24,7 +23,6 @@ class WatchdogTest {
             }
 
             @Override
-
             public void closeEngine() {
                 calls.add("engine");
             }
@@ -44,7 +42,6 @@ class WatchdogTest {
             public void closeContext() {}
 
             @Override
-
             public void closeEngine() {
                 run.complete(null);
             }
@@ -57,8 +54,10 @@ class WatchdogTest {
     void finishedRunsAreNotTouched() throws Exception {
         List<String> steps = new ArrayList<>();
         var done = CompletableFuture.completedFuture(null);
-        assertEquals(Watchdog.Outcome.FINISHED, new Watchdog(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1), steps::add)
-                .await(done, new RunClock(), null));
+        assertEquals(
+                Watchdog.Outcome.FINISHED,
+                new Watchdog(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1), steps::add)
+                        .await(done, new RunClock(), null));
         assertTrue(steps.isEmpty());
     }
 

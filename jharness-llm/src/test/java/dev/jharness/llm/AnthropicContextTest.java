@@ -2,6 +2,10 @@ package dev.jharness.llm;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.sun.net.httpserver.HttpServer;
+import dev.jharness.config.ModelProfile;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
@@ -9,23 +13,17 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import com.sun.net.httpserver.HttpServer;
-
-import dev.jharness.config.ModelProfile;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 /** Spec 109: an Anthropic profile takes its context window from Anthropic's Models API, capped by the profile. */
 class AnthropicContextTest {
 
     HttpServer server;
     final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
-    final HttpClient http = HttpClient.newBuilder().proxy(java.net.ProxySelector.of(null)).build();
+    final HttpClient http =
+            HttpClient.newBuilder().proxy(java.net.ProxySelector.of(null)).build();
     final EventBus bus = new EventBus("s-test");
 
     @BeforeEach
@@ -45,8 +43,9 @@ class AnthropicContextTest {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", ex -> {
             String path = ex.getRequestURI().getPath();
-            asked.add(ex.getRequestMethod() + " " + path + " key=" + ex.getRequestHeaders().getFirst("x-api-key")
-                    + " version=" + ex.getRequestHeaders().getFirst("anthropic-version"));
+            asked.add(ex.getRequestMethod() + " " + path + " key="
+                    + ex.getRequestHeaders().getFirst("x-api-key") + " version="
+                    + ex.getRequestHeaders().getFirst("anthropic-version"));
             String body = answers.get(path);
             byte[] b = (body == null ? "{\"type\":\"error\"}" : body).getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(body == null ? 404 : 200, b.length);
@@ -58,9 +57,22 @@ class AnthropicContextTest {
     }
 
     private static ModelProfile profile(String baseUrl, Integer window) {
-        return new ModelProfile("opus", ModelProfile.ANTHROPIC, baseUrl, "claude-x", "TEST_KEY", 8192, null, 0,
-                Duration.ofSeconds(1), Duration.ofSeconds(5), window == null ? ModelProfile.ANTHROPIC_CONTEXT_WINDOW : window,
-                true, null, ModelProfile.DEFAULT_SUMMARY_TOKENS, window != null);
+        return new ModelProfile(
+                "opus",
+                ModelProfile.ANTHROPIC,
+                baseUrl,
+                "claude-x",
+                "TEST_KEY",
+                8192,
+                null,
+                0,
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(5),
+                window == null ? ModelProfile.ANTHROPIC_CONTEXT_WINDOW : window,
+                true,
+                null,
+                ModelProfile.DEFAULT_SUMMARY_TOKENS,
+                window != null);
     }
 
     private AnthropicProvider provider(ModelProfile p, String key) {
@@ -69,8 +81,10 @@ class AnthropicContextTest {
 
     @Test
     void theModelsApiIsAskedWithTheKeyAndVersion() throws Exception {
-        String base = serve(Map.of("/v1/models/claude-x", "{\"id\":\"claude-x\",\"max_input_tokens\":1000000,\"max_tokens\":128000}"));
-        assertEquals(new ContextProbe.Found("Anthropic", 1_000_000),
+        String base = serve(Map.of(
+                "/v1/models/claude-x", "{\"id\":\"claude-x\",\"max_input_tokens\":1000000,\"max_tokens\":128000}"));
+        assertEquals(
+                new ContextProbe.Found("Anthropic", 1_000_000),
                 ContextProbe.anthropic(http, profile(base, null), "k-1", ContextProbe.DEADLINE));
         assertEquals(List.of("GET /v1/models/claude-x key=k-1 version=" + AnthropicProvider.VERSION), asked);
     }
@@ -80,7 +94,8 @@ class AnthropicContextTest {
         String base = serve(Map.of("/v1/models/claude-x", "{\"max_input_tokens\":1000000}"));
         var reported = provider(profile(base, null), "k");
         assertEquals(ModelProfile.ANTHROPIC_CONTEXT_WINDOW, reported.contextWindow(), "before asking: the default");
-        assertEquals("Context window: 1,000,000 tokens, as Anthropic reports for claude-x.", reported.discoverContext());
+        assertEquals(
+                "Context window: 1,000,000 tokens, as Anthropic reports for claude-x.", reported.discoverContext());
         assertEquals(1_000_000, reported.contextWindow(), "no contextWindow: Anthropic's");
 
         var smaller = provider(profile(base, 300_000), "k");
@@ -89,9 +104,14 @@ class AnthropicContextTest {
 
         var bigger = provider(profile(base, 2_000_000), "k");
         String warn = bigger.discoverContext();
-        assertEquals(1_000_000, bigger.contextWindow(), "a profile over Anthropic's window: Anthropic's, since longer requests fail");
-        assertEquals("Anthropic reports 1,000,000 tokens of context for claude-x, less than profile opus's contextWindow"
-                + " (2,000,000); using 1,000,000.", warn);
+        assertEquals(
+                1_000_000,
+                bigger.contextWindow(),
+                "a profile over Anthropic's window: Anthropic's, since longer requests fail");
+        assertEquals(
+                "Anthropic reports 1,000,000 tokens of context for claude-x, less than profile opus's contextWindow"
+                        + " (2,000,000); using 1,000,000.",
+                warn);
         assertEquals(1, asked.size(), "asked once per base URL and model");
     }
 
@@ -153,7 +173,10 @@ class AnthropicContextTest {
         });
         provider(profile(base, null), "k").discoverContext();
         assertEquals(1, events.size());
-        assertTrue(events.get(0).contains("\"window\":1000000") && events.get(0).contains("\"from\":\"server\"")
-                && events.get(0).contains("\"server\":\"Anthropic\""), events.get(0));
+        assertTrue(
+                events.get(0).contains("\"window\":1000000")
+                        && events.get(0).contains("\"from\":\"server\"")
+                        && events.get(0).contains("\"server\":\"Anthropic\""),
+                events.get(0));
     }
 }

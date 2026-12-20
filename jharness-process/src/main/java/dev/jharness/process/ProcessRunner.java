@@ -1,5 +1,8 @@
 package dev.jharness.process;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -15,10 +18,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
 
 /**
  * The only place JHarness starts a process (constitution Article IV, D-008). It takes an argv list,
@@ -46,6 +45,7 @@ public final class ProcessRunner {
 
     /** Spec 201 test hooks: right before each read-back path is opened, and after the sandbox's arguments are made, right before the child starts. */
     private volatile Runnable beforeOpen = ProcessRunner::nothing;
+
     private volatile Runnable beforeStart = ProcessRunner::nothing;
 
     /** Spec 201: tests swap a checked path for a link here; not reachable from agent JavaScript or configuration. */
@@ -59,12 +59,18 @@ public final class ProcessRunner {
     }
 
     /** Spec 201: the sandbox's argv and descriptors for a run; a refusal is published as {@code process.refused}. */
-    private ChildSandbox.Launch prepare(Executable exe, List<String> argv, Path cwd, ChildSandbox.Grants grants, Map<String, String> childEnv) {
+    private ChildSandbox.Launch prepare(
+            Executable exe, List<String> argv, Path cwd, ChildSandbox.Grants grants, Map<String, String> childEnv) {
         try {
             return sandbox.prepare(argv, cwd, grants, childEnv, beforeOpen);
         } catch (OperationException ex) {
-            bus.publish(origin.get(), "process.refused", Json.object().put("executable", exe.name())
-                    .put("path", exe.path().toString()).put("reason", ex.getMessage()));
+            bus.publish(
+                    origin.get(),
+                    "process.refused",
+                    Json.object()
+                            .put("executable", exe.name())
+                            .put("path", exe.path().toString())
+                            .put("reason", ex.getMessage()));
             throw ex;
         }
     }
@@ -76,13 +82,22 @@ public final class ProcessRunner {
      * @param pipeStdin stdin as a pipe (a server), else {@code /dev/null}
      * @param merge stderr into stdout
      */
-    private Process launch(ChildSandbox.Launch launch, Path cwd, Map<String, String> env, boolean pipeStdin, boolean merge) throws IOException {
+    private Process launch(
+            ChildSandbox.Launch launch, Path cwd, Map<String, String> env, boolean pipeStdin, boolean merge)
+            throws IOException {
         try (launch) {
             beforeStart.run();
             if (launch.byDescriptor()) {
-                return DescriptorSpawn.start(launch.argv(), cwd, env, pipeStdin, merge, launch.descriptors().descriptors());
+                return DescriptorSpawn.start(
+                        launch.argv(),
+                        cwd,
+                        env,
+                        pipeStdin,
+                        merge,
+                        launch.descriptors().descriptors());
             }
-            ProcessBuilder pb = new ProcessBuilder(launch.argv()).directory(cwd.toFile()).redirectErrorStream(merge);
+            ProcessBuilder pb =
+                    new ProcessBuilder(launch.argv()).directory(cwd.toFile()).redirectErrorStream(merge);
             if (!pipeStdin) {
                 pb.redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
             }
@@ -126,7 +141,9 @@ public final class ProcessRunner {
 
     /** Runs a short check (the sandbox probe) without events: argv as given, clean environment, 4 KB of output. */
     static Probe probe(List<String> argv, Path cwd, Duration timeout) {
-        ProcessBuilder pb = new ProcessBuilder(argv).directory(cwd.toFile()).redirectErrorStream(true)
+        ProcessBuilder pb = new ProcessBuilder(argv)
+                .directory(cwd.toFile())
+                .redirectErrorStream(true)
                 .redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
         pb.environment().clear();
         pb.environment().put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
@@ -156,7 +173,12 @@ public final class ProcessRunner {
     /**
      * @param grants cache folders and proxy network for build tools (D-049); {@link ChildSandbox.Grants#NONE} otherwise
      */
-    public ProcessResult run(Executable exe, List<String> args, Path cwd, Duration timeout, Map<String, String> env,
+    public ProcessResult run(
+            Executable exe,
+            List<String> args,
+            Path cwd,
+            Duration timeout,
+            Map<String, String> env,
             ChildSandbox.Grants grants) {
         return run(exe, args, cwd, timeout, env, grants, List.of());
     }
@@ -165,8 +187,14 @@ public final class ProcessRunner {
      * @param secrets values passed in {@code env} that must not show in the output or events, such as
      *     git tokens (spec 017); the proxy password is always redacted
      */
-    public ProcessResult run(Executable exe, List<String> args, Path cwd, Duration timeout, Map<String, String> env,
-            ChildSandbox.Grants grants, List<String> secrets) {
+    public ProcessResult run(
+            Executable exe,
+            List<String> args,
+            Path cwd,
+            Duration timeout,
+            Map<String, String> env,
+            ChildSandbox.Grants grants,
+            List<String> secrets) {
         if (!sandbox.available()) {
             throw new OperationException("cannot run " + exe.name() + ": no OS sandbox (" + sandbox.reason() + ")");
         }
@@ -175,8 +203,13 @@ public final class ProcessRunner {
         try {
             exe.verify();
         } catch (OperationException ex) {
-            bus.publish(origin.get(), "process.refused", Json.object().put("executable", exe.name())
-                    .put("path", exe.path().toString()).put("reason", ex.getMessage()));
+            bus.publish(
+                    origin.get(),
+                    "process.refused",
+                    Json.object()
+                            .put("executable", exe.name())
+                            .put("path", exe.path().toString())
+                            .put("reason", ex.getMessage()));
             throw ex;
         }
         List<String> argv = new ArrayList<>(args.size() + 1);
@@ -185,8 +218,12 @@ public final class ProcessRunner {
         Map<String, String> childEnv = childEnv(env);
         ChildSandbox.Launch launch = prepare(exe, argv, cwd, grants, childEnv);
 
-        var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
-                .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
+        var started = Json.object()
+                .put("executable", exe.name())
+                .put("path", exe.path().toString())
+                .put("cwd", cwdShown(cwd))
+                .put("sandbox", sandbox.mechanism().wire())
+                .put("network", grants.network())
                 .put("loopback", grants.loopback());
         if (grants.userTemp()) {
             started.put("userTemp", true);
@@ -218,20 +255,34 @@ public final class ProcessRunner {
             reader.join(Duration.ofSeconds(5));
         } catch (InterruptedException ie) {
             kill(p);
-            // Spec 103, AC-10: a process stopped by Esc is logged as stopped, with what it printed, like every other end.
+            // Spec 103, AC-10: a process stopped by Esc is logged as stopped, with what it printed, like every other
+            // end.
             long ms = (System.nanoTime() - t0) / 1_000_000;
             ProcessResult stopped = capture.result(-1, false, ms);
-            bus.publish(origin.get(), "process.completed", Json.object().put("executable", exe.name()).put("exitCode", -1)
-                    .put("durationMs", ms).put("timedOut", false).put("cancelled", true).put("output", stopped.full())
-                    .put("outputTruncated", stopped.fullTruncated()));
+            bus.publish(
+                    origin.get(),
+                    "process.completed",
+                    Json.object()
+                            .put("executable", exe.name())
+                            .put("exitCode", -1)
+                            .put("durationMs", ms)
+                            .put("timedOut", false)
+                            .put("cancelled", true)
+                            .put("output", stopped.full())
+                            .put("outputTruncated", stopped.fullTruncated()));
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while running " + exe.name());
         }
         int code = timedOut ? -1 : p.exitValue();
         long ms = (System.nanoTime() - t0) / 1_000_000;
         ProcessResult r = capture.result(code, timedOut, ms);
-        var done = Json.object().put("executable", exe.name()).put("exitCode", code).put("durationMs", ms)
-                .put("timedOut", timedOut).put("output", r.full()).put("outputTruncated", r.fullTruncated());
+        var done = Json.object()
+                .put("executable", exe.name())
+                .put("exitCode", code)
+                .put("durationMs", ms)
+                .put("timedOut", timedOut)
+                .put("output", r.full())
+                .put("outputTruncated", r.fullTruncated());
         bus.publish(origin.get(), "process.completed", done);
         if (code != 0 && !timedOut) {
             r = r.withUnlisted(unlisted(exe, argv, cwd, grants, childEnv, r.full()));
@@ -258,7 +309,13 @@ public final class ProcessRunner {
      * Spec 197 (D-227): the paths a failed run's output names that its child's root doesn't hold, in a
      * {@code process.unlisted} event so the user sees which folder to add to {@code processes.readable}.
      */
-    private List<String> unlisted(Executable exe, List<String> argv, Path cwd, ChildSandbox.Grants grants, Map<String, String> env, String output) {
+    private List<String> unlisted(
+            Executable exe,
+            List<String> argv,
+            Path cwd,
+            ChildSandbox.Grants grants,
+            Map<String, String> env,
+            String output) {
         List<String> u;
         try {
             u = sandbox.unlisted(argv, cwd, grants, env, output);
@@ -287,7 +344,7 @@ public final class ProcessRunner {
         private final boolean wrapped;
         private boolean closed;
         /** Spec 197: names the folders a failed server's stderr points at outside its root ({@code process.unlisted}). */
-        private java.util.function.Consumer<String> unlisted = err -> { };
+        private java.util.function.Consumer<String> unlisted = err -> {};
 
         Live(Process process, String name) {
             this(process, name, false, List.of());
@@ -384,17 +441,26 @@ public final class ProcessRunner {
                 killTree(process, wrapped, ProcessRunner::nothing);
             }
             if (ended && process.exitValue() != 0) {
-                // It ended by itself, failing: an MCP or language server that couldn't start, perhaps for a folder its root lacks.
+                // It ended by itself, failing: an MCP or language server that couldn't start, perhaps for a folder its
+                // root lacks.
                 unlisted.accept(stderr());
             }
-            bus.publish(origin.get(), "process.completed", Json.object().put("executable", name)
-                    .put("exitCode", process.isAlive() ? -1 : process.exitValue()).put("durationMs", (System.nanoTime() - t0) / 1_000_000)
-                    .put("timedOut", false).put("output", "").put("outputTruncated", false));
+            bus.publish(
+                    origin.get(),
+                    "process.completed",
+                    Json.object()
+                            .put("executable", name)
+                            .put("exitCode", process.isAlive() ? -1 : process.exitValue())
+                            .put("durationMs", (System.nanoTime() - t0) / 1_000_000)
+                            .put("timedOut", false)
+                            .put("output", "")
+                            .put("outputTruncated", false));
         }
     }
 
     /** Starts {@code exe} in the OS sandbox with pipes, for a process that keeps running (spec 037). */
-    public Live start(Executable exe, List<String> args, Path cwd, Map<String, String> env, ChildSandbox.Grants grants) {
+    public Live start(
+            Executable exe, List<String> args, Path cwd, Map<String, String> env, ChildSandbox.Grants grants) {
         return start(exe, args, cwd, env, grants, List.of());
     }
 
@@ -402,7 +468,12 @@ public final class ProcessRunner {
      * @param secrets values passed in {@code env} that must never show in the process's stderr, such as an MCP server's
      *     secret variables (review R4, spec 193); the proxy password always is
      */
-    public Live start(Executable exe, List<String> args, Path cwd, Map<String, String> env, ChildSandbox.Grants grants,
+    public Live start(
+            Executable exe,
+            List<String> args,
+            Path cwd,
+            Map<String, String> env,
+            ChildSandbox.Grants grants,
             List<String> secrets) {
         if (!sandbox.available()) {
             throw new OperationException("cannot run " + exe.name() + ": no OS sandbox (" + sandbox.reason() + ")");
@@ -415,8 +486,12 @@ public final class ProcessRunner {
         argv.addAll(args);
         Map<String, String> childEnv = childEnv(env);
         ChildSandbox.Launch launch = prepare(exe, argv, cwd, grants, childEnv);
-        var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
-                .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
+        var started = Json.object()
+                .put("executable", exe.name())
+                .put("path", exe.path().toString())
+                .put("cwd", cwdShown(cwd))
+                .put("sandbox", sandbox.mechanism().wire())
+                .put("network", grants.network())
                 .put("loopback", grants.loopback());
         if (grants.userTemp()) {
             started.put("userTemp", true);
@@ -458,12 +533,21 @@ public final class ProcessRunner {
         private final java.util.concurrent.CompletableFuture<Void> ended;
         private final int serves;
 
-        Background(Process process, String id, String name, int keepChars, List<String> secrets, Origin by, int serves, Served served,
+        Background(
+                Process process,
+                String id,
+                String name,
+                int keepChars,
+                List<String> secrets,
+                Origin by,
+                int serves,
+                Served served,
                 java.util.function.Consumer<Background> onExit) {
             this.process = process;
             this.serves = serves;
             this.keepChars = keepChars;
-            // A secret split across two reads is replaced once whole, before the buffer drops its oldest characters (spec 193).
+            // A secret split across two reads is replaced once whole, before the buffer drops its oldest characters
+            // (spec 193).
             this.redactor = new StreamRedactor(secrets);
             this.reader = Thread.ofPlatform().daemon().name("process-" + id).start(this::drain);
             this.ended = process.onExit().thenRun(() -> {
@@ -477,9 +561,18 @@ public final class ProcessRunner {
                     served.close();
                 }
                 // Under the agent that started it, whichever turn is running now.
-                bus.publish(by, "process.completed", Json.object().put("executable", name).put("process", id)
-                        .put("exitCode", exitCode).put("durationMs", durationMs()).put("timedOut", false).put("stopped", stopped)
-                        .put("output", tail(FULL_OUTPUT_CHARS)).put("outputTruncated", total() > FULL_OUTPUT_CHARS));
+                bus.publish(
+                        by,
+                        "process.completed",
+                        Json.object()
+                                .put("executable", name)
+                                .put("process", id)
+                                .put("exitCode", exitCode)
+                                .put("durationMs", durationMs())
+                                .put("timedOut", false)
+                                .put("stopped", stopped)
+                                .put("output", tail(FULL_OUTPUT_CHARS))
+                                .put("outputTruncated", total() > FULL_OUTPUT_CHARS));
                 if (onExit != null) {
                     onExit.accept(this);
                 }
@@ -569,8 +662,15 @@ public final class ProcessRunner {
      * @param keepChars characters of output kept, the latest
      * @param onExit runs once when it ended, by itself or stopped; may be null
      */
-    public Background startBackground(String id, Executable exe, List<String> args, Path cwd, Map<String, String> env,
-            ChildSandbox.Grants grants, int keepChars, java.util.function.Consumer<Background> onExit) {
+    public Background startBackground(
+            String id,
+            Executable exe,
+            List<String> args,
+            Path cwd,
+            Map<String, String> env,
+            ChildSandbox.Grants grants,
+            int keepChars,
+            java.util.function.Consumer<Background> onExit) {
         if (!sandbox.available()) {
             throw new OperationException("cannot run " + exe.name() + ": no OS sandbox (" + sandbox.reason() + ")");
         }
@@ -579,8 +679,13 @@ public final class ProcessRunner {
         try {
             exe.verify();
         } catch (OperationException ex) {
-            bus.publish(origin.get(), "process.refused", Json.object().put("executable", exe.name())
-                    .put("path", exe.path().toString()).put("reason", ex.getMessage()));
+            bus.publish(
+                    origin.get(),
+                    "process.refused",
+                    Json.object()
+                            .put("executable", exe.name())
+                            .put("path", exe.path().toString())
+                            .put("reason", ex.getMessage()));
             throw ex;
         }
         List<String> argv = new ArrayList<>(args.size() + 1);
@@ -599,9 +704,15 @@ public final class ProcessRunner {
             }
             throw ex;
         }
-        var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
-                .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
-                .put("loopback", grants.loopback()).put("process", id).put("background", true);
+        var started = Json.object()
+                .put("executable", exe.name())
+                .put("path", exe.path().toString())
+                .put("cwd", cwdShown(cwd))
+                .put("sandbox", sandbox.mechanism().wire())
+                .put("network", grants.network())
+                .put("loopback", grants.loopback())
+                .put("process", id)
+                .put("background", true);
         if (grants.userTemp()) {
             started.put("userTemp", true);
         }
@@ -688,8 +799,8 @@ public final class ProcessRunner {
      * now and then on macOS (spec 019). All runs share {@code timeout}; a run that timed out or succeeded
      * is never repeated. Each retry emits {@code process.retried}.
      */
-    public ProcessResult retryingProxyRefusals(String executable, Duration timeout,
-            java.util.function.Predicate<ProcessResult> refused, Attempt attempt) {
+    public ProcessResult retryingProxyRefusals(
+            String executable, Duration timeout, java.util.function.Predicate<ProcessResult> refused, Attempt attempt) {
         long deadline = System.nanoTime() + timeout.toNanos();
         ProcessResult r = attempt.run(timeout);
         for (int n = 2; n <= PROXY_ATTEMPTS; n++) {
@@ -700,8 +811,15 @@ public final class ProcessRunner {
             if (left.compareTo(MIN_RETRY_TIME) < 0) {
                 break;
             }
-            bus.publish(origin.get(), "process.retried", Json.object().put("executable", executable).put("attempt", n)
-                    .put("attempts", PROXY_ATTEMPTS).put("reason", "proxy-connect-refused").put("remainingMs", left.toMillis()));
+            bus.publish(
+                    origin.get(),
+                    "process.retried",
+                    Json.object()
+                            .put("executable", executable)
+                            .put("attempt", n)
+                            .put("attempts", PROXY_ATTEMPTS)
+                            .put("reason", "proxy-connect-refused")
+                            .put("remainingMs", left.toMillis()));
             r = attempt.run(left);
         }
         return r;
@@ -714,7 +832,8 @@ public final class ProcessRunner {
      * print {@code Connect to 127.0.0.1:<port> [/127.0.0.1] failed: Operation not permitted}.
      */
     public static boolean proxyRefused(String output, int port) {
-        java.util.regex.Pattern at = java.util.regex.Pattern.compile("(?:127\\.0\\.0\\.1|localhost)(?::| port )" + port + "(?![0-9])");
+        java.util.regex.Pattern at =
+                java.util.regex.Pattern.compile("(?:127\\.0\\.0\\.1|localhost)(?::| port )" + port + "(?![0-9])");
         for (String line : output.split("\n")) {
             if (PERMISSION.matcher(line).find() && at.matcher(line).find()) {
                 return true;
@@ -728,6 +847,7 @@ public final class ProcessRunner {
 
     /** Argument limits (spec 015, AC-07); Linux caps one argument at 128 KiB. */
     static final int MAX_ARGS = 4096;
+
     static final int MAX_ARG_BYTES = 131_072;
     static final int MAX_TOTAL_BYTES = 1 << 20;
 
@@ -736,15 +856,38 @@ public final class ProcessRunner {
      * {@code LC_ALL} and the sandbox's {@code TMPDIR} (spec 015, AC-06).
      */
     static final Set<String> ENV_NAMES = Set.of(
-            "PATH", "JAVA_HOME", "JAVA_TOOL_OPTIONS",
-            "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_WORK_TREE", "GIT_ASKPASS", "GIT_CONFIG_COUNT",
-            "npm_config_offline", "npm_config_proxy", "npm_config_https_proxy", "npm_config_update_notifier", "npm_config_fund",
-            "npm_config_audit", "npm_config_color", "npm_config_progress", "YARN_HTTP_PROXY", "YARN_HTTPS_PROXY",
-            "pnpm_config_proxy", "pnpm_config_https_proxy", "XDG_RUNTIME_DIR",
-            "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy");
+            "PATH",
+            "JAVA_HOME",
+            "JAVA_TOOL_OPTIONS",
+            "GIT_CONFIG_NOSYSTEM",
+            "GIT_TERMINAL_PROMPT",
+            "GIT_OPTIONAL_LOCKS",
+            "GIT_WORK_TREE",
+            "GIT_ASKPASS",
+            "GIT_CONFIG_COUNT",
+            "npm_config_offline",
+            "npm_config_proxy",
+            "npm_config_https_proxy",
+            "npm_config_update_notifier",
+            "npm_config_fund",
+            "npm_config_audit",
+            "npm_config_color",
+            "npm_config_progress",
+            "YARN_HTTP_PROXY",
+            "YARN_HTTPS_PROXY",
+            "pnpm_config_proxy",
+            "pnpm_config_https_proxy",
+            "XDG_RUNTIME_DIR",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "NO_PROXY",
+            "no_proxy");
 
     /** {@code GIT_CONFIG_KEY_<n>} and {@code GIT_CONFIG_VALUE_<n>}: how git gets the proxy without argv (spec 017). */
-    static final java.util.regex.Pattern GIT_CONFIG_ENTRY = java.util.regex.Pattern.compile("GIT_CONFIG_(KEY|VALUE)_[0-9]{1,2}");
+    static final java.util.regex.Pattern GIT_CONFIG_ENTRY =
+            java.util.regex.Pattern.compile("GIT_CONFIG_(KEY|VALUE)_[0-9]{1,2}");
 
     static void checkArgs(List<String> args) {
         if (args.size() > MAX_ARGS) {
@@ -757,22 +900,28 @@ public final class ProcessRunner {
             }
             int bytes = a.getBytes(StandardCharsets.UTF_8).length;
             if (bytes > MAX_ARG_BYTES) {
-                throw new IllegalArgumentException("argument too long: " + bytes + " bytes (at most " + MAX_ARG_BYTES + ")");
+                throw new IllegalArgumentException(
+                        "argument too long: " + bytes + " bytes (at most " + MAX_ARG_BYTES + ")");
             }
             total += bytes;
         }
         if (total > MAX_TOTAL_BYTES) {
-            throw new IllegalArgumentException("arguments too long: " + total + " bytes (at most " + MAX_TOTAL_BYTES + ")");
+            throw new IllegalArgumentException(
+                    "arguments too long: " + total + " bytes (at most " + MAX_TOTAL_BYTES + ")");
         }
     }
 
     static void checkEnv(Map<String, String> env) {
         for (Map.Entry<String, String> v : env.entrySet()) {
-            if (!ENV_NAMES.contains(v.getKey()) && !GIT_CONFIG_ENTRY.matcher(v.getKey()).matches() && !ToolDefinition.envNameAllowed(v.getKey())) {
-                throw new IllegalArgumentException("environment variable " + v.getKey() + " is not one JHarness passes to processes");
+            if (!ENV_NAMES.contains(v.getKey())
+                    && !GIT_CONFIG_ENTRY.matcher(v.getKey()).matches()
+                    && !ToolDefinition.envNameAllowed(v.getKey())) {
+                throw new IllegalArgumentException(
+                        "environment variable " + v.getKey() + " is not one JHarness passes to processes");
             }
             if (v.getValue() == null || v.getValue().indexOf('\0') >= 0) {
-                throw new IllegalArgumentException("environment variable " + v.getKey() + " has no value or a NUL character");
+                throw new IllegalArgumentException(
+                        "environment variable " + v.getKey() + " has no value or a NUL character");
             }
         }
     }
@@ -787,8 +936,13 @@ public final class ProcessRunner {
         if (background != null) {
             done.put("process", background);
         }
-        done.put("executable", exe.name()).put("exitCode", -1).put("durationMs", 0).put("timedOut", false).put("output", "")
-                .put("outputTruncated", false).put("error", why);
+        done.put("executable", exe.name())
+                .put("exitCode", -1)
+                .put("durationMs", 0)
+                .put("timedOut", false)
+                .put("output", "")
+                .put("outputTruncated", false)
+                .put("error", why);
         bus.publish(origin.get(), "process.completed", done);
         return new UncheckedIOException(why, ex);
     }
@@ -797,8 +951,7 @@ public final class ProcessRunner {
     static final Duration WRAPPER_START = Duration.ofSeconds(2);
 
     /** What a kill runs between its snapshot and its signals, outside tests. */
-    private static void nothing() {
-    }
+    private static void nothing() {}
 
     private boolean wrapsInBubblewrap() {
         return sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP;
@@ -857,6 +1010,7 @@ public final class ProcessRunner {
         private final StringBuilder tail = new StringBuilder();
         /** Secrets reach children through the environment, and JVMs echo them ("Picked up ..."). */
         private final StreamRedactor redactor;
+
         private long total;
 
         Capture(int tailChars, List<String> secrets) {

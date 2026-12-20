@@ -88,7 +88,8 @@ public final class ApiDocs {
             if (m.find()) {
                 StringBuilder decl = new StringBuilder(l);
                 boolean iface = l.startsWith("interface");
-                while (i + 1 < lines.length && !(iface ? lines[i].equals("}") : lines[i].strip().endsWith(";"))) {
+                while (i + 1 < lines.length
+                        && !(iface ? lines[i].equals("}") : lines[i].strip().endsWith(";"))) {
                     decl.append('\n').append(lines[++i]);
                 }
                 String d = doc.toString();
@@ -128,8 +129,10 @@ public final class ApiDocs {
         }
         List<String> names = helpOnly();
         if (!names.isEmpty()) {
-            out = out.replace("declare const api", "/** Described by api.help(NAME), with the methods that use them: " + String.join(", ", names)
-                    + ". */\n\ndeclare const api");
+            out = out.replace(
+                    "declare const api",
+                    "/** Described by api.help(NAME), with the methods that use them: " + String.join(", ", names)
+                            + ". */\n\ndeclare const api");
         }
         return out;
     }
@@ -156,8 +159,9 @@ public final class ApiDocs {
         }
         Unit first = methods.containsKey(n) ? methods.get(n) : types.get(n);
         if (first == null) {
-            throw new IllegalArgumentException("api.help knows no " + (n.isEmpty() ? "empty name" : "\"" + n + "\"")
-                    + ": give a method such as \"saveAgent\", a type such as \"AgentRequest\", or \"jharness\" for the user's commands");
+            throw new IllegalArgumentException(
+                    "api.help knows no " + (n.isEmpty() ? "empty name" : "\"" + n + "\"")
+                            + ": give a method such as \"saveAgent\", a type such as \"AgentRequest\", or \"jharness\" for the user's commands");
         }
         Set<String> seen = new LinkedHashSet<>();
         List<Unit> out = new ArrayList<>();
@@ -174,13 +178,17 @@ public final class ApiDocs {
         }
         StringBuilder b = new StringBuilder("```ts\n");
         for (Unit u : out) {
-            b.append(u.method() ? "// api." + u.name() + "\n" + strip(u.text()) : u.text()).append("\n\n");
+            b.append(u.method() ? "// api." + u.name() + "\n" + strip(u.text()) : u.text())
+                    .append("\n\n");
         }
         return b.toString().stripTrailing() + "\n```";
     }
 
     /** A method's lines without the two spaces of {@code declare const api}. */
     private static String strip(String text) {
-        return text.lines().map(l -> l.startsWith("  ") ? l.substring(2) : l).reduce((a, c) -> a + "\n" + c).orElse("");
+        return text.lines()
+                .map(l -> l.startsWith("  ") ? l.substring(2) : l)
+                .reduce((a, c) -> a + "\n" + c)
+                .orElse("");
     }
 }

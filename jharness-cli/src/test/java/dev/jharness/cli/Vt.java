@@ -29,6 +29,7 @@ final class Vt {
     private boolean[] wrapped;
     /** Spec 182: G0 is the DEC special graphics set ({@code ESC ( 0}). */
     private boolean graphics;
+
     static final String DEC_FROM = "jklmnqtuvwx";
     static final String DEC_TO = "┘┐┌└┼─├┤┴┬│";
 
@@ -176,7 +177,9 @@ final class Vt {
             case ']' -> {
                 // OSC: up to BEL or ESC \.
                 int j = i + 1;
-                while (j < s.length() && s.charAt(j) != 0x07 && !(s.charAt(j) == 0x1b && j + 1 < s.length() && s.charAt(j + 1) == '\\')) {
+                while (j < s.length()
+                        && s.charAt(j) != 0x07
+                        && !(s.charAt(j) == 0x1b && j + 1 < s.length() && s.charAt(j + 1) == '\\')) {
                     j++;
                 }
                 return j < s.length() && s.charAt(j) == 0x07 ? j + 1 : j + 2;
@@ -230,7 +233,8 @@ final class Vt {
         char cmd = s.charAt(j);
         boolean priv = !body.isEmpty() && "?<=>".indexOf(body.charAt(0)) >= 0;
         if (priv || body.contains(" ") || body.contains("$") || "mnhlt".indexOf(cmd) >= 0) {
-            // Colors, reports, private modes (cursor, bracketed paste, synchronized updates) and the like change nothing
+            // Colors, reports, private modes (cursor, bracketed paste, synchronized updates) and the like change
+            // nothing
             // here, and keep a pending wrap at the right margin.
             return j + 1;
         }

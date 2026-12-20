@@ -81,6 +81,7 @@ final class LiveTranscriber {
     private String draft = "";
     /** The tail's length the draft was made from, so an unchanged tail isn't transcribed again. */
     private int draftedLen = -1;
+
     private boolean running;
     private long nextDue;
     private boolean finishing;
@@ -100,8 +101,15 @@ final class LiveTranscriber {
 
     /** With the default tuning, the system clock and a thread per pass. */
     LiveTranscriber(Whisper whisper, Consumer<Update> listener) {
-        this(whisper, Tuning.DEFAULT, System::currentTimeMillis,
-                r -> Thread.ofPlatform().name("jharness-live-dictation").daemon(true).start(r), listener);
+        this(
+                whisper,
+                Tuning.DEFAULT,
+                System::currentTimeMillis,
+                r -> Thread.ofPlatform()
+                        .name("jharness-live-dictation")
+                        .daemon(true)
+                        .start(r),
+                listener);
     }
 
     /** Adds recorded audio (whole 16-bit samples) and starts a pass when one is due. */
@@ -127,7 +135,12 @@ final class LiveTranscriber {
     /** Starts a pass if one is due and none runs; {@link #append} calls it, and a caller may call it between chunks. */
     void poll() {
         synchronized (this) {
-            if (closed || running || finishing || clock.getAsLong() < nextDue || tailLen == draftedLen || tailLen == 0) {
+            if (closed
+                    || running
+                    || finishing
+                    || clock.getAsLong() < nextDue
+                    || tailLen == draftedLen
+                    || tailLen == 0) {
                 return;
             }
             running = true;
@@ -238,7 +251,9 @@ final class LiveTranscriber {
             }
             int from = Math.max(cut, 0);
             int restLen = snap.length - from;
-            String guess = restLen >= BYTES_PER_SECOND / 2 && speech(snap, from, snap.length) ? whisper.transcribe(Arrays.copyOfRange(snap, from, snap.length)) : "";
+            String guess = restLen >= BYTES_PER_SECOND / 2 && speech(snap, from, snap.length)
+                    ? whisper.transcribe(Arrays.copyOfRange(snap, from, snap.length))
+                    : "";
             Update u;
             synchronized (this) {
                 if (closed) {
@@ -285,7 +300,9 @@ final class LiveTranscriber {
             anyLoud = loud;
         }
         if (text == null) {
-            text = snap.length >= BYTES_PER_SECOND * 3 / 10 && speech(snap, 0, snap.length) ? whisper.transcribe(snap) : "";
+            text = snap.length >= BYTES_PER_SECOND * 3 / 10 && speech(snap, 0, snap.length)
+                    ? whisper.transcribe(snap)
+                    : "";
         }
         Update u;
         synchronized (this) {
@@ -297,8 +314,15 @@ final class LiveTranscriber {
             closed = true;
             tailLen = 0;
             if (fin.isEmpty()) {
-                u = total < BYTES_PER_SECOND * 3 / 10 ? new Update("", "", true, "too-short", "nothing recorded")
-                        : !anyLoud ? new Update("", "", true, "silence", "only silence was recorded; check that the microphone may be used")
+                u = total < BYTES_PER_SECOND * 3 / 10
+                        ? new Update("", "", true, "too-short", "nothing recorded")
+                        : !anyLoud
+                                ? new Update(
+                                        "",
+                                        "",
+                                        true,
+                                        "silence",
+                                        "only silence was recorded; check that the microphone may be used")
                                 : new Update("", "", true, "no-speech", "no speech was heard");
             } else {
                 u = new Update(fin.toString(), "", true, null, null);

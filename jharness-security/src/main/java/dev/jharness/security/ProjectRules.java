@@ -1,5 +1,10 @@
 package dev.jharness.security;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
+import dev.jharness.events.SessionLog;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -10,13 +15,6 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.events.SessionLog;
 
 /**
  * "Always for this project" approvals (D-040), in
@@ -46,7 +44,10 @@ public final class ProjectRules {
     }
 
     public static Path fileFor(Path home, Path workspace) {
-        return home.resolve(".jharness").resolve("projects").resolve(SessionLog.projectFolder(workspace)).resolve("permissions.json");
+        return home.resolve(".jharness")
+                .resolve("projects")
+                .resolve(SessionLog.projectFolder(workspace))
+                .resolve("permissions.json");
     }
 
     public static ProjectRules load(Path home, Path workspace) {
@@ -93,25 +94,53 @@ public final class ProjectRules {
             return null;
         }
         return switch (op.kind()) {
-            case WRITE -> op.detail().hasNonNull("path") ? new Rule(Operation.Kind.WRITE, op.detail().get("path").asText()) : null;
-            case GIT_WRITE -> op.detail().hasNonNull("op") ? new Rule(Operation.Kind.GIT_WRITE, op.detail().get("op").asText()) : null;
-            case BUILD -> op.detail().hasNonNull("op") ? new Rule(Operation.Kind.BUILD, op.detail().get("op").asText()) : null;
-            case HTTP_WRITE -> op.detail().hasNonNull("op") ? new Rule(Operation.Kind.HTTP_WRITE, op.detail().get("op").asText()) : null;
-            case MCP -> op.detail().hasNonNull("op") ? new Rule(Operation.Kind.MCP, op.detail().get("op").asText()) : null;
-            case DELETE -> op.detail().hasNonNull("path") ? new Rule(Operation.Kind.DELETE, op.detail().get("path").asText()) : null;
+            case WRITE ->
+                op.detail().hasNonNull("path")
+                        ? new Rule(Operation.Kind.WRITE, op.detail().get("path").asText())
+                        : null;
+            case GIT_WRITE ->
+                op.detail().hasNonNull("op")
+                        ? new Rule(
+                                Operation.Kind.GIT_WRITE, op.detail().get("op").asText())
+                        : null;
+            case BUILD ->
+                op.detail().hasNonNull("op")
+                        ? new Rule(Operation.Kind.BUILD, op.detail().get("op").asText())
+                        : null;
+            case HTTP_WRITE ->
+                op.detail().hasNonNull("op")
+                        ? new Rule(
+                                Operation.Kind.HTTP_WRITE, op.detail().get("op").asText())
+                        : null;
+            case MCP ->
+                op.detail().hasNonNull("op")
+                        ? new Rule(Operation.Kind.MCP, op.detail().get("op").asText())
+                        : null;
+            case DELETE ->
+                op.detail().hasNonNull("path")
+                        ? new Rule(
+                                Operation.Kind.DELETE, op.detail().get("path").asText())
+                        : null;
             default -> null;
         };
     }
 
     /** Spec 079: {@code api.moveFile}, whose detail has the source as {@code from} and the target as {@code path}. */
     static boolean moves(Operation op) {
-        return op.kind() == Operation.Kind.WRITE && op.detail() != null && op.detail().hasNonNull("from") && op.detail().hasNonNull("path");
+        return op.kind() == Operation.Kind.WRITE
+                && op.detail() != null
+                && op.detail().hasNonNull("from")
+                && op.detail().hasNonNull("path");
     }
 
     public synchronized boolean allows(Operation op) {
-        if (op.kind() == Operation.Kind.WRITE && op.detail() != null && !op.detail().hasNonNull("path") && op.detail().path("paths").isArray()
+        if (op.kind() == Operation.Kind.WRITE
+                && op.detail() != null
+                && !op.detail().hasNonNull("path")
+                && op.detail().path("paths").isArray()
                 && !op.detail().get("paths").isEmpty()) {
-            // Spec 180: an api.code edit of several files is allowed only when a saved rule allows writing each of them.
+            // Spec 180: an api.code edit of several files is allowed only when a saved rule allows writing each of
+            // them.
             for (JsonNode p : op.detail().get("paths")) {
                 if (!p.isTextual() || !rules.contains(new Rule(Operation.Kind.WRITE, p.asText()))) {
                     return false;
@@ -121,8 +150,10 @@ public final class ProjectRules {
         }
         if (moves(op)) {
             // Saved rules allow a move only when they allow writing both paths.
-            return rules.contains(new Rule(Operation.Kind.WRITE, op.detail().get("path").asText()))
-                    && rules.contains(new Rule(Operation.Kind.WRITE, op.detail().get("from").asText()));
+            return rules.contains(new Rule(
+                            Operation.Kind.WRITE, op.detail().get("path").asText()))
+                    && rules.contains(new Rule(
+                            Operation.Kind.WRITE, op.detail().get("from").asText()));
         }
         Rule r = ruleFor(op);
         return r != null && rules.contains(r);
@@ -148,7 +179,10 @@ public final class ProjectRules {
             if (base != null) {
                 Files.setPosixFilePermissions(base, PosixFilePermissions.fromString("rwx------"));
             }
-            Path tmp = Files.createTempFile(dir, "permissions", ".tmp",
+            Path tmp = Files.createTempFile(
+                    dir,
+                    "permissions",
+                    ".tmp",
                     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             Files.writeString(tmp, Json.write(root) + "\n", StandardCharsets.UTF_8);
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);

@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,6 +14,7 @@ class MountChoicesTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path home;
 
@@ -34,8 +34,10 @@ class MountChoicesTest {
 
     @Test
     void nothingTypedOffersTheWorkspacesNeighbours() {
-        assertEquals(List.of(tmp.resolve("src/Docs") + "/", tmp.resolve("src/lib") + "/", "~/", "/"),
-                MountChoices.folders("", ws, home), "folders only, sorted, not the workspace or hidden ones");
+        assertEquals(
+                List.of(tmp.resolve("src/Docs") + "/", tmp.resolve("src/lib") + "/", "~/", "/"),
+                MountChoices.folders("", ws, home),
+                "folders only, sorted, not the workspace or hidden ones");
     }
 
     @Test
@@ -44,7 +46,10 @@ class MountChoicesTest {
         assertEquals(List.of("~/pictures/", "~/projects/"), MountChoices.folders("~/", ws, home));
         assertEquals(List.of("~/projects/"), MountChoices.folders("~/pro", ws, home));
         assertEquals(List.of("~/projects/one/"), MountChoices.folders("~/projects/", ws, home));
-        assertEquals(List.of("~/.config/"), MountChoices.folders("~/.", ws, home), "a dot shows hidden folders, but never ~/.jharness");
+        assertEquals(
+                List.of("~/.config/"),
+                MountChoices.folders("~/.", ws, home),
+                "a dot shows hidden folders, but never ~/.jharness");
     }
 
     @Test

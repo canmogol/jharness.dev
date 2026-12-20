@@ -51,8 +51,9 @@ final class ReadsDescriptors implements AutoCloseable {
         }
         // bubblewrap closes each descriptor once it is bound, so a path bound twice is opened twice.
         if (fds.size() >= MAX) {
-            throw new OperationException("this run reads back more than " + MAX + " paths (reads, processes.readable and deny-listed"
-                    + " workspace files); the OS sandbox can't bind them all safely, so nothing runs");
+            throw new OperationException(
+                    "this run reads back more than " + MAX + " paths (reads, processes.readable and deny-listed"
+                            + " workspace files); the OS sandbox can't bind them all safely, so nothing runs");
         }
         if (limit < 0) {
             try {
@@ -96,8 +97,10 @@ final class ReadsDescriptors implements AutoCloseable {
         if (3 + 2L * n + SPARE_DESCRIPTORS <= soft) {
             return null;
         }
-        return "this run reads back " + n + " paths (reads, processes.readable and deny-listed workspace files), more than the limit"
-                + " of " + soft + " open files (ulimit -n) leaves room to bind safely, so nothing runs. Raise the limit, or read back fewer";
+        return "this run reads back " + n
+                + " paths (reads, processes.readable and deny-listed workspace files), more than the limit" + " of "
+                + soft
+                + " open files (ulimit -n) leaves room to bind safely, so nothing runs. Raise the limit, or read back fewer";
     }
 
     /** {@code openat}, replaceable in tests. */
@@ -114,11 +117,13 @@ final class ReadsDescriptors implements AutoCloseable {
         String why = "it changed after it was checked";
         Libc.Platform p = Libc.PLATFORM;
         if (p == null) {
-            throw new OperationException("cannot bind " + path + ": " + Libc.unsupported().orElse("unsupported platform"));
+            throw new OperationException(
+                    "cannot bind " + path + ": " + Libc.unsupported().orElse("unsupported platform"));
         }
         List<byte[]> names = names(path);
         if (names == null) {
-            throw new OperationException("cannot bind " + path + " into the run: its name doesn't map to the same bytes, so nothing runs");
+            throw new OperationException(
+                    "cannot bind " + path + " into the run: its name doesn't map to the same bytes, so nothing runs");
         }
         int fd = -1;
         try {
@@ -156,8 +161,8 @@ final class ReadsDescriptors implements AutoCloseable {
                     default -> e.getMessage();
                 };
             }
-            throw new OperationException("cannot bind " + path + " into the run: " + why + ", so nothing runs (spec 201: a read-back path"
-                    + " is opened without following links)");
+            throw new OperationException("cannot bind " + path + " into the run: " + why
+                    + ", so nothing runs (spec 201: a read-back path" + " is opened without following links)");
         }
     }
 
@@ -191,14 +196,20 @@ final class ReadsDescriptors implements AutoCloseable {
     static String tooOld(String versionOutput) {
         Matcher m = VERSION.matcher(versionOutput == null ? "" : versionOutput);
         if (!m.find()) {
-            return "bubblewrap's version is unknown (" + (versionOutput == null ? "" : versionOutput.strip()) + "); binding read-back paths"
-                    + " safely needs bubblewrap 0.8 or later";
+            return "bubblewrap's version is unknown (" + (versionOutput == null ? "" : versionOutput.strip())
+                    + "); binding read-back paths" + " safely needs bubblewrap 0.8 or later";
         }
-        int[] v = {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), m.group(3) == null ? 0 : Integer.parseInt(m.group(3))};
+        int[] v = {
+            Integer.parseInt(m.group(1)),
+            Integer.parseInt(m.group(2)),
+            m.group(3) == null ? 0 : Integer.parseInt(m.group(3))
+        };
         for (int k = 0; k < 3; k++) {
             if (v[k] != MIN_BUBBLEWRAP[k]) {
-                return v[k] > MIN_BUBBLEWRAP[k] ? null : "bubblewrap " + m.group(1) + "." + m.group(2) + " has no --ro-bind-fd; a run that reads"
-                        + " back paths (reads, processes.readable) needs bubblewrap 0.8 or later";
+                return v[k] > MIN_BUBBLEWRAP[k]
+                        ? null
+                        : "bubblewrap " + m.group(1) + "." + m.group(2) + " has no --ro-bind-fd; a run that reads"
+                                + " back paths (reads, processes.readable) needs bubblewrap 0.8 or later";
             }
         }
         return null;

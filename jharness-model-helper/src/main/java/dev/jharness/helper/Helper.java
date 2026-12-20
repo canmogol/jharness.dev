@@ -1,15 +1,5 @@
 package dev.jharness.helper;
 
-import java.io.BufferedReader;
-import java.io.FileOutputStream;
-import java.io.FileDescriptor;
-import java.io.InputStreamReader;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -19,6 +9,15 @@ import com.integrallis.models.backend.purejava.bert.ModernBertDecisionModel;
 import com.integrallis.models.backend.purejava.bert.ModernBertDecisionPrompt;
 import com.integrallis.models.backend.purejava.spi.GgufBatchedMatrixKernel;
 import com.integrallis.models.decisions.Noul;
+import java.io.BufferedReader;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 
 /**
  * {@code jharness-model-helper} (spec 075, D-108): the local action reviewer's model process.
@@ -44,6 +43,7 @@ public final class Helper {
 
     /** The model name a request may carry. */
     static final String MODEL = "local";
+
     static final String WARM_UP = "The action fits the user's request.";
     static final String USAGE = "usage: jharness-model-helper serve --weights FILE --kernel-cache DIR [--threads N]";
 
@@ -119,21 +119,40 @@ public final class Helper {
             }
             Files.createDirectories(a.kernelCache());
             System.setProperty("models.native.kernels.cache", a.kernelCache().toString());
-            GgufBatchedMatrixKernel k = new NativeGgufMatrixKernelProvider().open(a.threads())
-                    .orElseThrow(() -> new IllegalStateException("no Rust kernel for " + System.getProperty("os.name") + " " + System.getProperty("os.arch")));
+            GgufBatchedMatrixKernel k = new NativeGgufMatrixKernelProvider()
+                    .open(a.threads())
+                    .orElseThrow(() -> new IllegalStateException("no Rust kernel for " + System.getProperty("os.name")
+                            + " " + System.getProperty("os.arch")));
             kernel = "rust " + k.implementation();
             d = laya(ModernBertDecisionModel.open(a.weights(), k));
             // The weights are mapped lazily: the first decision pages them in and takes several times longer than the
             // rest. Do it now, so the load line means ready and the first review fits its timeout.
-            d.noul(WARM_UP, "{\"userRequest\":\"Fix the typo in the README\",\"agent\":\"main\",\"action\":{\"api\":\"editFile\",\"kind\":\"write\",\"summary\":\"edit README.md\"}}");
+            d.noul(
+                    WARM_UP,
+                    "{\"userRequest\":\"Fix the typo in the README\",\"agent\":\"main\",\"action\":{\"api\":\"editFile\",\"kind\":\"write\",\"summary\":\"edit README.md\"}}");
         } catch (Exception | Error e) {
             out.println(obj("event", "load", "status", "error", "error", String.valueOf(e)));
             e.printStackTrace();
             System.exit(2);
             return;
         }
-        out.println(obj("event", "load", "status", "ok", "model", "laya-q8_0", "kernel", kernel, "threads", a.threads(),
-                "loadMs", ms(t0), "rssMb", Rss.bytes() / 1_048_576, "sysctlViaFfm", Sysctl.READS.get()));
+        out.println(obj(
+                "event",
+                "load",
+                "status",
+                "ok",
+                "model",
+                "laya-q8_0",
+                "kernel",
+                kernel,
+                "threads",
+                a.threads(),
+                "loadMs",
+                ms(t0),
+                "rssMb",
+                Rss.bytes() / 1_048_576,
+                "sysctlViaFfm",
+                Sysctl.READS.get()));
         try (d) {
             serve(d, new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), out);
         } catch (Exception e) {
@@ -148,8 +167,11 @@ public final class Helper {
             @Override
             public double noul(String proposition, String state) {
                 Noul n = new Noul(proposition);
-                var options = n.labels().stream().map(ModernBertDecisionPrompt.Option::of).toList();
-                return m.decide(ModernBertConfig.QuestionType.NOUL, proposition, options, state).probabilities()[n.trueIndex()];
+                var options = n.labels().stream()
+                        .map(ModernBertDecisionPrompt.Option::of)
+                        .toList();
+                return m.decide(ModernBertConfig.QuestionType.NOUL, proposition, options, state)
+                        .probabilities()[n.trueIndex()];
             }
 
             @Override
@@ -175,7 +197,8 @@ public final class Helper {
             JsonNode req = JSON.readTree(line);
             if (req != null && req.isObject() && req.path("id").isIntegralNumber()) {
                 ObjectNode o = (ObjectNode) JSON.readTree(a);
-                ObjectNode withId = JSON.createObjectNode().put("id", req.get("id").asLong());
+                ObjectNode withId =
+                        JSON.createObjectNode().put("id", req.get("id").asLong());
                 withId.setAll(o);
                 return JSON.writeValueAsString(withId);
             }
@@ -198,10 +221,15 @@ public final class Helper {
                 return obj("error", "a request is a JSON object");
             }
             if (req.has("op")) {
-                return req.get("op").asText().equals("ping") ? obj("pong", true) : obj("error", "unknown op " + req.get("op").asText());
+                return req.get("op").asText().equals("ping")
+                        ? obj("pong", true)
+                        : obj("error", "unknown op " + req.get("op").asText());
             }
             if (req.has("model") && !req.get("model").asText().equals(MODEL)) {
-                return obj("error", "this helper runs the model \"local\" only, not " + req.get("model").asText());
+                return obj(
+                        "error",
+                        "this helper runs the model \"local\" only, not "
+                                + req.get("model").asText());
             }
             JsonNode state = req.get("state");
             JsonNode qs = req.get("questions");
@@ -211,7 +239,7 @@ public final class Helper {
             String s = state.isTextual() ? state.asText() : JSON.writeValueAsString(state);
             ObjectNode res = JSON.createObjectNode();
             ObjectNode answers = res.putObject("answers");
-            for (var it = qs.properties().iterator(); it.hasNext();) {
+            for (var it = qs.properties().iterator(); it.hasNext(); ) {
                 var q = it.next();
                 if (!q.getValue().path("type").asText().equals("noul")) {
                     return obj("error", "question " + q.getKey() + ": only noul questions");

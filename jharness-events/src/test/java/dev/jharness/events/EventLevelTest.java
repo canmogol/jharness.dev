@@ -3,7 +3,6 @@ package dev.jharness.events;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 
 /** Spec 176 (D-212): the host's one function for an event's level, the filter both views use, and old lines. */
@@ -35,15 +34,33 @@ class EventLevelTest {
     /** AC-01: replies and what needs the user show at every level. */
     @Test
     void repliesAndQuestionsAreNone() {
-        for (String t : List.of("model.delta", "model.completed", "turn.started", "permission.asked", "subagent.waiting", "file.changed",
-                "todo.updated", "plan.proposed", "git.credentials_needed", "session.log_notice", "secrets.short", "model.error", "model.retry")) {
+        for (String t : List.of(
+                "model.delta",
+                "model.completed",
+                "turn.started",
+                "permission.asked",
+                "subagent.waiting",
+                "file.changed",
+                "todo.updated",
+                "plan.proposed",
+                "git.credentials_needed",
+                "session.log_notice",
+                "secrets.short",
+                "model.error",
+                "model.retry")) {
             assertEquals("none", level("main", t, "{}"), t);
         }
     }
 
     @Test
     void stepsAndDetails() {
-        for (String t : List.of("loop.code", "loop.result", "subagent.started", "subagent.completed", "subagent.closed", "review.skipped")) {
+        for (String t : List.of(
+                "loop.code",
+                "loop.result",
+                "subagent.started",
+                "subagent.completed",
+                "subagent.closed",
+                "review.skipped")) {
             assertEquals("steps", level("sub-1", t, "{}"), t);
         }
         assertEquals("details", level("main", "api.call", "{\"api\":\"git\",\"status\":\"ok\"}"));
@@ -60,7 +77,10 @@ class EventLevelTest {
     void conditionsOnTheBody() {
         assertEquals("all", level("main", "hook.ran", "{\"outcome\":\"ok\"}"));
         assertEquals("none", level("main", "hook.ran", "{\"outcome\":\"block\"}"));
-        assertEquals("none", level("main", "process.completed", "{\"process\":\"p1\",\"exitCode\":0}"), "a background process ended");
+        assertEquals(
+                "none",
+                level("main", "process.completed", "{\"process\":\"p1\",\"exitCode\":0}"),
+                "a background process ended");
         assertEquals("steps", level("main", "process.started", "{\"background\":true}"));
         assertEquals("all", level("main", "process.started", "{\"background\":false}"));
         assertEquals("none", level("sub-1", "subagent.wait_ended", "{\"outcome\":\"timeout\"}"));
@@ -70,8 +90,12 @@ class EventLevelTest {
         assertEquals("all", level("main", "review.verdict", "{\"outcome\":\"allow\"}"));
         assertEquals("none", level("main", "context.compacted", "{\"by\":\"auto\"}"));
         assertEquals("steps", level("main", "context.compacted", "{\"by\":\"user\"}"));
-        assertEquals("steps", level("main", "instructions.loaded", "{\"folder\":\"web\",\"files\":[\"web/AGENTS.md\"]}"));
-        assertEquals("all", level("main", "instructions.loaded", "{\"files\":[\"AGENTS.md\"]}"), "the start's instruction files");
+        assertEquals(
+                "steps", level("main", "instructions.loaded", "{\"folder\":\"web\",\"files\":[\"web/AGENTS.md\"]}"));
+        assertEquals(
+                "all",
+                level("main", "instructions.loaded", "{\"files\":[\"AGENTS.md\"]}"),
+                "the start's instruction files");
         assertEquals("steps", level("main", "lsp.diagnostics", "{\"server\":\"jdtls\",\"errors\":1}"));
         assertEquals("steps", level("main", "lsp.started", "{\"server\":\"jdtls\"}"));
         assertEquals("steps", level("main", "hook.saved", "{\"name\":\"no-force-push\"}"), "/hook-from-rule's steps");
@@ -80,7 +104,8 @@ class EventLevelTest {
         assertEquals("steps", level("main", "lsp.stopped", "{\"reason\":\"idle\"}"));
         assertEquals("all", level("main", "lsp.stopped", "{\"reason\":\"exit\"}"));
         assertEquals("steps", level("main", "turn.completed", "{\"stopReason\":\"done\"}"));
-        assertEquals("none", level("main", "turn.completed", "{\"stopReason\":\"interrupted\",\"notice\":\"stopped\"}"));
+        assertEquals(
+                "none", level("main", "turn.completed", "{\"stopReason\":\"interrupted\",\"notice\":\"stopped\"}"));
     }
 
     @Test
@@ -97,11 +122,14 @@ class EventLevelTest {
     /** AC-01: a line from before spec 176 gets the level after its type; a stamped one, or no event, stays as it is. */
     @Test
     void oldLinesGetTheLevel() {
-        assertEquals("{\"id\":\"1\",\"agent\":\"main\",\"type\":\"loop.code\",\"level\":\"steps\",\"step\":1}",
+        assertEquals(
+                "{\"id\":\"1\",\"agent\":\"main\",\"type\":\"loop.code\",\"level\":\"steps\",\"step\":1}",
                 EventLevel.stampLine("{\"id\":\"1\",\"agent\":\"main\",\"type\":\"loop.code\",\"step\":1}"));
         String stamped = "{\"type\":\"loop.code\",\"level\":\"all\"}";
         assertSame(stamped, EventLevel.stampLine(stamped), "the host's level stays");
-        assertEquals("{\"type\":\"loop.code\",\"level\":\"steps\"}", EventLevel.stampLine("{\"type\":\"loop.code\",\"level\":\"loud\"}"),
+        assertEquals(
+                "{\"type\":\"loop.code\",\"level\":\"steps\"}",
+                EventLevel.stampLine("{\"type\":\"loop.code\",\"level\":\"loud\"}"),
                 "an unknown level, such as an old guest field, is the host's again");
         assertEquals("{\"a\":1}", EventLevel.stampLine("{\"a\":1}"));
         assertEquals("not json", EventLevel.stampLine("not json"));

@@ -2,15 +2,7 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.CheckSettings;
 import dev.jharness.config.Settings;
 import dev.jharness.events.EventBus;
@@ -21,12 +13,18 @@ import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Decision;
 import dev.jharness.security.Operation;
 import dev.jharness.security.PermissionGate;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 164 (D-200): checks after a step that changed files and before a turn ends. */
 class ChecksTest {
 
     @TempDir
     Path tmp;
+
     ReplayProvider replay;
     List<JsonNode> events;
 
@@ -51,7 +49,11 @@ class ChecksTest {
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path ws = workspace();
         Settings settings = Settings.parse("{\"checks\": " + checks + "}", "test");
-        return Session.open(home, ws, settings, Session.Access.gate(gate).trusted(true),
+        return Session.open(
+                home,
+                ws,
+                settings,
+                Session.Access.gate(gate).trusted(true),
                 (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(replies), bus, turns));
     }
 
@@ -72,7 +74,8 @@ class ChecksTest {
 
     @Test
     void afterEditRunsOncePerStepThatChangedMatchingFiles() throws Exception {
-        run("""
+        run(
+                """
                 {"afterEdit": [{"tool": "gitv", "op": "version", "label": "src check", "paths": ["src/**"]},
                                {"tool": "gitv", "op": "bad", "label": "docs check", "paths": ["*.md"]}]}
                 """,
@@ -83,7 +86,9 @@ class ChecksTest {
         String first = request(1);
         assertTrue(first.contains("Result: wrote\n\n" + Checks.AFTER_EDIT_HEAD + "- src check: passed ("), first);
         assertFalse(first.contains("docs check"), "its glob matched nothing: " + first);
-        assertFalse(request(2).contains("JHarness ran these checks"), "a step that changed nothing runs none: " + request(2));
+        assertFalse(
+                request(2).contains("JHarness ran these checks"),
+                "a step that changed nothing runs none: " + request(2));
         String third = request(3);
         assertTrue(third.contains("- docs check: FAILED (exit "), third);
         assertTrue(third.contains("fatal:"), "the failing line reaches the model: " + third);
@@ -98,16 +103,29 @@ class ChecksTest {
         assertTrue(finished.getFirst().has("durationMs"));
         assertEquals("failed", finished.get(1).get("outcome").asText());
         assertNotEquals(0, finished.get(1).get("exitCode").asInt());
-        assertTrue(finished.get(1).get("summary").asText().startsWith("fatal:"), finished.get(1).toString());
-        assertTrue(of("api.call").stream().anyMatch(e -> e.get("api").asText().equals("tool") && e.get("summary").asText().startsWith("gitv bad")),
+        assertTrue(
+                finished.get(1).get("summary").asText().startsWith("fatal:"),
+                finished.get(1).toString());
+        assertTrue(
+                of("api.call").stream()
+                        .anyMatch(e -> e.get("api").asText().equals("tool")
+                                && e.get("summary").asText().startsWith("gitv bad")),
                 "a check is an api.tool call like any other");
-        assertTrue(of("permission.decided").stream().anyMatch(e -> e.get("api").asText().equals("tool")), "the gate decided it");
+        assertTrue(
+                of("permission.decided").stream()
+                        .anyMatch(e -> e.get("api").asText().equals("tool")),
+                "the gate decided it");
     }
 
     @Test
     void aFailingBeforeDoneMakesTheAgentGoOnAtMostMaxContinuesTimes() throws Exception {
-        run("{\"beforeDone\": [{\"tool\": \"gitv\", \"op\": \"marker\", \"label\": \"marker\"}], \"maxContinues\": 2}",
-                js("api.writeFile('a.txt', 'x'); 'ok'"), "done 1", "done 2", "done 3", "never");
+        run(
+                "{\"beforeDone\": [{\"tool\": \"gitv\", \"op\": \"marker\", \"label\": \"marker\"}], \"maxContinues\": 2}",
+                js("api.writeFile('a.txt', 'x'); 'ok'"),
+                "done 1",
+                "done 2",
+                "done 3",
+                "never");
         assertEquals(4, replay.requests().size(), "two continues, then the turn ends");
         assertTrue(request(2).startsWith(Checks.BEFORE_DONE_HEAD + " (1 of 2):\n- marker: FAILED (exit 1"), request(2));
         assertTrue(request(3).contains("(2 of 2)"), request(3));
@@ -120,8 +138,12 @@ class ChecksTest {
 
     @Test
     void aPassingBeforeDoneEndsTheTurnAndATurnWithoutChangesRunsNone() throws Exception {
-        try (Session s = open("{\"beforeDone\": [{\"tool\": \"gitv\", \"op\": \"marker\"}]}", PermissionGate.allowAll(),
-                js("api.writeFile('marker.cfg', '[check]\\n  ok = yes\\n'); 'ok'"), "done", "just an answer")) {
+        try (Session s = open(
+                "{\"beforeDone\": [{\"tool\": \"gitv\", \"op\": \"marker\"}]}",
+                PermissionGate.allowAll(),
+                js("api.writeFile('marker.cfg', '[check]\\n  ok = yes\\n'); 'ok'"),
+                "done",
+                "just an answer")) {
             s.loop().turn("fix it", d -> {});
             s.loop().turn("a question", d -> {});
             events = SessionLog.read(s.logPath());
@@ -136,21 +158,31 @@ class ChecksTest {
 
     @Test
     void aCheckThatCantRunIsAnErrorAndNeverMakesTheAgentGoOn() throws Exception {
-        run("{\"afterEdit\": [{\"tool\": \"nosuch\", \"op\": \"x\"}], \"beforeDone\": [{\"tool\": \"nosuch\", \"op\": \"x\"}]}",
-                js("api.writeFile('a.txt', 'x'); 'ok'"), "done", "never");
+        run(
+                "{\"afterEdit\": [{\"tool\": \"nosuch\", \"op\": \"x\"}], \"beforeDone\": [{\"tool\": \"nosuch\", \"op\": \"x\"}]}",
+                js("api.writeFile('a.txt', 'x'); 'ok'"),
+                "done",
+                "never");
         assertEquals(2, replay.requests().size());
         assertTrue(request(1).contains("- nosuch x: could not run: "), request(1));
-        assertTrue(of("check.finished").stream().allMatch(e -> e.get("outcome").asText().equals("error")));
+        assertTrue(of("check.finished").stream()
+                .allMatch(e -> e.get("outcome").asText().equals("error")));
         assertTrue(of("checks.still_failing").isEmpty());
     }
 
     @Test
     void theGateDecidesEveryCheckAndHooksSeeIt() throws Exception {
         Path hooks = Files.createDirectories(tmp.resolve("home/.jharness/hooks"));
-        Files.writeString(hooks.resolve("note.js"), "function postTool(call) { return call.api === 'tool' ? {message: 'saw ' + call.summary} : null; }");
-        PermissionGate noBuilds = op -> op.kind() == Operation.Kind.BUILD ? Decision.deny("no builds here") : Decision.allow("test");
-        try (Session s = open("{\"afterEdit\": [{\"tool\": \"gitv\", \"op\": \"version\"}]}", noBuilds,
-                js("api.writeFile('a.txt', 'x'); 'ok'"), "done")) {
+        Files.writeString(
+                hooks.resolve("note.js"),
+                "function postTool(call) { return call.api === 'tool' ? {message: 'saw ' + call.summary} : null; }");
+        PermissionGate noBuilds =
+                op -> op.kind() == Operation.Kind.BUILD ? Decision.deny("no builds here") : Decision.allow("test");
+        try (Session s = open(
+                "{\"afterEdit\": [{\"tool\": \"gitv\", \"op\": \"version\"}]}",
+                noBuilds,
+                js("api.writeFile('a.txt', 'x'); 'ok'"),
+                "done")) {
             s.loop().turn("go", d -> {});
             events = SessionLog.read(s.logPath());
         }
@@ -162,10 +194,15 @@ class ChecksTest {
 
     @Test
     void checksOffForTheSessionRunNothing() throws Exception {
-        try (Session s = open("{\"afterEdit\": [{\"tool\": \"gitv\", \"op\": \"version\"}], \"beforeDone\": [{\"tool\": \"gitv\", \"op\": \"bad\"}]}",
-                PermissionGate.allowAll(), js("api.writeFile('a.txt', 'x'); 'ok'"), "done")) {
+        try (Session s = open(
+                "{\"afterEdit\": [{\"tool\": \"gitv\", \"op\": \"version\"}], \"beforeDone\": [{\"tool\": \"gitv\", \"op\": \"bad\"}]}",
+                PermissionGate.allowAll(),
+                js("api.writeFile('a.txt', 'x'); 'ok'"),
+                "done")) {
             assertTrue(s.checksOn(false));
-            assertTrue(s.describeChecks().getFirst().startsWith("Checks are off for this session"), s.describeChecks().toString());
+            assertTrue(
+                    s.describeChecks().getFirst().startsWith("Checks are off for this session"),
+                    s.describeChecks().toString());
             s.loop().turn("go", d -> {});
             events = SessionLog.read(s.logPath());
         }
@@ -176,15 +213,22 @@ class ChecksTest {
 
     @Test
     void describeListsTheChecksAndTheirLastResults() throws Exception {
-        try (Session s = open("{\"afterEdit\": [{\"tool\": \"gitv\", \"op\": \"version\", \"paths\": [\"*.txt\"]}],"
-                + " \"beforeDone\": [{\"tool\": \"gitv\", \"op\": \"bad\"}], \"maxContinues\": 0}",
-                PermissionGate.allowAll(), js("api.writeFile('a.txt', 'x'); 'ok'"), "done")) {
-            assertTrue(s.describeChecks().contains("  gitv version (*.txt) · not run yet"), s.describeChecks().toString());
+        try (Session s = open(
+                "{\"afterEdit\": [{\"tool\": \"gitv\", \"op\": \"version\", \"paths\": [\"*.txt\"]}],"
+                        + " \"beforeDone\": [{\"tool\": \"gitv\", \"op\": \"bad\"}], \"maxContinues\": 0}",
+                PermissionGate.allowAll(),
+                js("api.writeFile('a.txt', 'x'); 'ok'"),
+                "done")) {
+            assertTrue(
+                    s.describeChecks().contains("  gitv version (*.txt) · not run yet"),
+                    s.describeChecks().toString());
             s.loop().turn("go", d -> {});
             List<String> d = s.describeChecks();
             assertTrue(d.getFirst().startsWith("Checks are on"), d.toString());
             assertTrue(d.stream().anyMatch(l -> l.startsWith("  gitv version (*.txt) · passed in ")), d.toString());
-            assertTrue(d.stream().anyMatch(l -> l.startsWith("  gitv bad · failed in ") && l.contains(": fatal:")), d.toString());
+            assertTrue(
+                    d.stream().anyMatch(l -> l.startsWith("  gitv bad · failed in ") && l.contains(": fatal:")),
+                    d.toString());
             events = SessionLog.read(s.logPath());
         }
         assertEquals(1, of("checks.still_failing").size(), "maxContinues 0: the user is told at once");
@@ -194,15 +238,26 @@ class ChecksTest {
     @Test
     void aSubagentsChangesCountForMainUnlessSubagentsRunChecks() {
         EventBus bus = new EventBus("s");
-        Checks main = new Checks(new CheckSettings(List.of(), List.of(), false, 2, 4000), bus, () -> new Origin("main", 0));
-        bus.publish(new Origin("sub-1", 1), "file.changed", Json.object().put("path", "a.txt").put("diff", ""));
-        bus.publish(new Origin("hook-x", 1), "file.changed", Json.object().put("path", "b.txt").put("diff", ""));
+        Checks main =
+                new Checks(new CheckSettings(List.of(), List.of(), false, 2, 4000), bus, () -> new Origin("main", 0));
+        bus.publish(
+                new Origin("sub-1", 1),
+                "file.changed",
+                Json.object().put("path", "a.txt").put("diff", ""));
+        bus.publish(
+                new Origin("hook-x", 1),
+                "file.changed",
+                Json.object().put("path", "b.txt").put("diff", ""));
         assertEquals(List.of("a.txt"), main.stepChanged("main"), "a hook's change isn't the agents'");
         assertTrue(main.dirty("main"));
         assertFalse(main.runsFor("sub-1"));
         EventBus bus2 = new EventBus("s2");
-        Checks each = new Checks(new CheckSettings(List.of(), List.of(), true, 2, 4000), bus2, () -> new Origin("main", 0));
-        bus2.publish(new Origin("sub-1", 1), "folder.deleted", Json.object().put("path", "old").put("files", 1).put("bytes", 1));
+        Checks each =
+                new Checks(new CheckSettings(List.of(), List.of(), true, 2, 4000), bus2, () -> new Origin("main", 0));
+        bus2.publish(
+                new Origin("sub-1", 1),
+                "folder.deleted",
+                Json.object().put("path", "old").put("files", 1).put("bytes", 1));
         assertTrue(each.runsFor("sub-1"));
         assertTrue(each.dirty("sub-1"));
         assertFalse(each.dirty("main"));
@@ -225,7 +280,10 @@ class ChecksTest {
         }
         sb.append("BUILD FAILURE");
         String t = Checks.trim(sb.toString(), 600);
-        assertTrue(t.startsWith("Failing lines:\nsrc/app.ts:3:7 error 'x' is never used\n[ERROR] Failed to execute goal\nBUILD FAILURE\nLast lines:\n"), t);
+        assertTrue(
+                t.startsWith(
+                        "Failing lines:\nsrc/app.ts:3:7 error 'x' is never used\n[ERROR] Failed to execute goal\nBUILD FAILURE\nLast lines:\n"),
+                t);
         assertTrue(t.contains("compiling module 399\nBUILD FAILURE\n["), t);
         assertTrue(t.endsWith(" characters left out]"), t);
         assertTrue(t.length() <= 600 + 80, "about the cap: " + t.length());
@@ -249,7 +307,10 @@ class ChecksTest {
 
     @Test
     void theCodeIsOneToolCallWithJsonLiterals() throws Exception {
-        CheckSettings c = Settings.parse("{\"checks\": {\"afterEdit\": [{\"tool\": \"npm\", \"op\": \"run\", \"script\": \"a'); x('\"}]}}", "s").checks();
+        CheckSettings c = Settings.parse(
+                        "{\"checks\": {\"afterEdit\": [{\"tool\": \"npm\", \"op\": \"run\", \"script\": \"a'); x('\"}]}}",
+                        "s")
+                .checks();
         String code = Checks.code(c.afterEdit().getFirst());
         assertTrue(code.contains("api.tool(\"npm\", {\"op\":\"run\",\"script\":\"a'); x('\"})"), code);
     }

@@ -1,18 +1,17 @@
 package dev.jharness.cli;
 
-import java.util.List;
-import org.jline.reader.LineReader;
+import dev.jharness.agent.Session;
+import dev.jharness.config.UiSettings;
 import dev.jharness.net.EgressProxy;
 import dev.jharness.net.Rule;
 import dev.jharness.net.RulesFile;
-import dev.jharness.agent.Session;
-import dev.jharness.config.UiSettings;
+import java.util.List;
+import org.jline.reader.LineReader;
 
 /** Tab completion of commands and their arguments. Part of {@link Tui} (spec 105). */
 final class Completion {
 
-    private Completion() {
-    }
+    private Completion() {}
 
     /** Command names for a first word that starts with {@code /} (spec 024 AC-02); nothing otherwise. */
     static void completeCommand(LineReader r, org.jline.reader.ParsedLine line, List<org.jline.reader.Candidate> out) {
@@ -20,7 +19,9 @@ final class Completion {
             // A file or folder to attach (spec 040); a folder stays open so Tab can go on into it.
             Session s = current;
             if (s != null) {
-                s.completeMention(line.word()).forEach(w -> out.add(new org.jline.reader.Candidate(w, w, null, null, null, null, !w.endsWith("/"))));
+                s.completeMention(line.word())
+                        .forEach(w -> out.add(
+                                new org.jline.reader.Candidate(w, w, null, null, null, null, !w.endsWith("/"))));
             }
             return;
         }
@@ -46,18 +47,27 @@ final class Completion {
         if (!line.word().startsWith("/")) {
             return;
         }
-        Tui.COMMANDS.forEach((name, desc) -> out.add(new org.jline.reader.Candidate(name, name, null, desc, null, null, true)));
+        Tui.COMMANDS.forEach(
+                (name, desc) -> out.add(new org.jline.reader.Candidate(name, name, null, desc, null, null, true)));
         Session s = current;
         if (s != null) {
-            s.commands().commands().values().forEach(c -> out.add(
-                    new org.jline.reader.Candidate("/c-" + c.name(), "/c-" + c.name(), null, c.description(), null, null, true)));
-            // Spec 072: custom agents, which /a-NAME TASK starts in the background; no space is added, so the task follows.
-            s.customAgents().forEach((name, desc) -> out.add(
-                    new org.jline.reader.Candidate("/a-" + name, "/a-" + name, null, desc, null, null, true)));
+            s.commands()
+                    .commands()
+                    .values()
+                    .forEach(c -> out.add(new org.jline.reader.Candidate(
+                            "/c-" + c.name(), "/c-" + c.name(), null, c.description(), null, null, true)));
+            // Spec 072: custom agents, which /a-NAME TASK starts in the background; no space is added, so the task
+            // follows.
+            s.customAgents()
+                    .forEach((name, desc) -> out.add(
+                            new org.jline.reader.Candidate("/a-" + name, "/a-" + name, null, desc, null, null, true)));
             // Spec 122: skills, which /s-NAME [ARGS] asks the agent to use.
             if (s.skills() != null) {
-                s.skills().skills().values().forEach(k -> out.add(
-                        new org.jline.reader.Candidate("/s-" + k.name(), "/s-" + k.name(), null, k.description(), null, null, true)));
+                s.skills()
+                        .skills()
+                        .values()
+                        .forEach(k -> out.add(new org.jline.reader.Candidate(
+                                "/s-" + k.name(), "/s-" + k.name(), null, k.description(), null, null, true)));
             }
         }
     }
@@ -78,8 +88,13 @@ final class Completion {
                 return n == 0 ? List.copyOf(UiSettings.EVENT_LEVELS) : List.of();
             }
             case "/theme" -> {
-                return n == 0 ? s == null ? List.copyOf(UiSettings.THEMES)
-                        : dev.jharness.config.Themes.list(s.home()).themes().stream().map(dev.jharness.config.Theme::name).toList() : List.of();
+                return n == 0
+                        ? s == null
+                                ? List.copyOf(UiSettings.THEMES)
+                                : dev.jharness.config.Themes.list(s.home()).themes().stream()
+                                        .map(dev.jharness.config.Theme::name)
+                                        .toList()
+                        : List.of();
             }
             case "/model" -> {
                 return n == 0 && s != null ? List.copyOf(s.models().all().keySet()) : List.of();
@@ -132,7 +147,10 @@ final class Completion {
                     return List.of("stop");
                 }
                 if (n == 1 && before.getFirst().equals("stop") && s != null) {
-                    List<String> c = new java.util.ArrayList<>(s.backgroundProcesses().stream().filter(p -> p.process().alive()).map(p -> p.id()).toList());
+                    List<String> c = new java.util.ArrayList<>(s.backgroundProcesses().stream()
+                            .filter(p -> p.process().alive())
+                            .map(p -> p.id())
+                            .toList());
                     c.add("all");
                     return c;
                 }
@@ -143,16 +161,22 @@ final class Completion {
                 if (s == null) {
                     return List.of();
                 }
-                List<String> names = s.plugins().stream().map(dev.jharness.agent.Session.Plugin::name).toList();
+                List<String> names = s.plugins().stream()
+                        .map(dev.jharness.agent.Session.Plugin::name)
+                        .toList();
                 if (n == 0) {
                     return plus(names, List.of("off", "on", "reload"));
                 }
-                if (n == 1 && (before.getFirst().equals("off") || before.getFirst().equals("on"))) {
+                if (n == 1
+                        && (before.getFirst().equals("off") || before.getFirst().equals("on"))) {
                     return names;
                 }
                 if (n == 1) {
-                    return s.plugins().stream().filter(p -> p.name().equals(before.getFirst()))
-                            .flatMap(p -> p.actions().stream().map(a -> a.path("id").asText())).toList();
+                    return s.plugins().stream()
+                            .filter(p -> p.name().equals(before.getFirst()))
+                            .flatMap(p ->
+                                    p.actions().stream().map(a -> a.path("id").asText()))
+                            .toList();
                 }
                 return List.of();
             }
@@ -169,11 +193,17 @@ final class Completion {
                 return n == 1 && !Tui.TODO_ACTIONS.contains(before.getFirst()) ? Tui.TODO_ACTIONS : List.of();
             }
             case "/unmount" -> {
-                return n == 0 && s != null && s.mounts() != null ? s.mounts().list().stream().map(m -> m.path().toString()).toList() : List.of();
+                return n == 0 && s != null && s.mounts() != null
+                        ? s.mounts().list().stream()
+                                .map(m -> m.path().toString())
+                                .toList()
+                        : List.of();
             }
             case "/extensions" -> {
                 // Spec 081: then the names of that kind.
-                return n == 0 ? List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git", "reload")
+                return n == 0
+                        ? List.of(
+                                "agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git", "reload")
                         : n == 1 && s != null ? s.extensionNames(before.getFirst()) : List.of();
             }
             case "/hook-from-rule" -> {
@@ -181,18 +211,28 @@ final class Completion {
                 if (s == null || n > 1) {
                     return List.of();
                 }
-                List<String> numbers = java.util.stream.IntStream.rangeClosed(1, s.instructionRules().size()).mapToObj(String::valueOf).toList();
+                List<String> numbers = java.util.stream.IntStream.rangeClosed(
+                                1, s.instructionRules().size())
+                        .mapToObj(String::valueOf)
+                        .toList();
                 if (n == 0) {
                     return plus(numbers, "--project");
                 }
-                return before.getFirst().equals("--project") ? numbers : before.getFirst().matches("[0-9]+") ? List.of("--project") : List.of();
+                return before.getFirst().equals("--project")
+                        ? numbers
+                        : before.getFirst().matches("[0-9]+") ? List.of("--project") : List.of();
             }
             case "/switch" -> {
-                return n == 0 ? java.util.stream.Stream.concat(java.util.stream.Stream.of("main"), subagentNames(s).stream()).toList() : List.of();
+                return n == 0
+                        ? java.util.stream.Stream.concat(java.util.stream.Stream.of("main"), subagentNames(s).stream())
+                                .toList()
+                        : List.of();
             }
             case "/rewind" -> {
                 if (n == 0) {
-                    return s == null ? List.of() : s.loop().turns().stream().map(String::valueOf).toList();
+                    return s == null
+                            ? List.of()
+                            : s.loop().turns().stream().map(String::valueOf).toList();
                 }
                 return n == 1 ? List.of("--force") : List.of();
             }
@@ -228,8 +268,12 @@ final class Completion {
      * agent's name; the others go by {@code sub-N}. Every {@code sub-N} is still accepted when typed.
      */
     static List<String> subagentChoices(List<Session.Subagent> all) {
-        var counts = all.stream().collect(java.util.stream.Collectors.groupingBy(Session.Subagent::customAgent, java.util.stream.Collectors.counting()));
-        return all.stream().map(a -> ownName(a.customAgent()) && counts.get(a.customAgent()) == 1 ? a.customAgent() : a.name()).toList();
+        var counts = all.stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        Session.Subagent::customAgent, java.util.stream.Collectors.counting()));
+        return all.stream()
+                .map(a -> ownName(a.customAgent()) && counts.get(a.customAgent()) == 1 ? a.customAgent() : a.name())
+                .toList();
     }
 
     /** Spec 095: the names Tab offers for these subagents ({@code sub-N}), in the given order. */
@@ -250,11 +294,16 @@ final class Completion {
         if (name.isEmpty() || name.equals("main") || name.equals("all") || name.matches("sub-\\d+")) {
             return name;
         }
-        List<Session.Subagent> as = all.stream().filter(x -> x.customAgent().equals(name)).toList();
-        List<Session.Subagent> running = as.stream().filter(x -> x.status().equals("running") || x.status().equals("waiting")).toList();
+        List<Session.Subagent> as =
+                all.stream().filter(x -> x.customAgent().equals(name)).toList();
+        List<Session.Subagent> running = as.stream()
+                .filter(x -> x.status().equals("running") || x.status().equals("waiting"))
+                .toList();
         if (running.size() > 1) {
-            say.accept(name + " is running as " + String.join(" and ", running.stream().map(Session.Subagent::name).toList())
-                    + "; name one of them.");
+            say.accept(name + " is running as "
+                    + String.join(
+                            " and ",
+                            running.stream().map(Session.Subagent::name).toList()) + "; name one of them.");
             return null;
         }
         if (running.size() == 1) {

@@ -2,6 +2,10 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Json;
+import dev.jharness.security.Operation;
+import dev.jharness.security.Prompter.Answer;
+import dev.jharness.testing.Await;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
@@ -11,17 +15,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
 import org.jline.reader.LineReaderBuilder;
 import org.jline.terminal.impl.DumbTerminal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.events.Json;
-import dev.jharness.security.Operation;
-import dev.jharness.security.Prompter.Answer;
-
-import dev.jharness.testing.Await;
 
 /** Spec 097: the browser answers a held question without the terminal, and only with an answer the question takes. */
 @org.junit.jupiter.api.Timeout(20)
@@ -60,7 +57,10 @@ class TerminalPrompterWebTest {
         var wr = w.stream().filter(x -> x.op().equals(write)).findFirst().orElseThrow();
         assertEquals(List.of("y", "n"), cmd.choices());
         assertEquals(List.of("y", "a", "n"), wr.choices());
-        assertThrows(IllegalArgumentException.class, () -> p.answer(cmd.id(), Answer.ALWAYS), "a command file has no always");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> p.answer(cmd.id(), Answer.ALWAYS),
+                "a command file has no always");
         assertThrows(IllegalStateException.class, () -> p.answer(999, Answer.ONCE), "no such question");
         p.answer(wr.id(), Answer.ALWAYS);
         assertEquals(Answer.ALWAYS, first.get(5, TimeUnit.SECONDS));
@@ -68,7 +68,9 @@ class TerminalPrompterWebTest {
         assertEquals(Answer.DENY, second.get(5, TimeUnit.SECONDS));
         assertThrows(IllegalStateException.class, () -> p.answer(wr.id(), Answer.ONCE), "answered already");
         assertEquals(List.of(), p.waiting());
-        assertTrue(shown.toString(StandardCharsets.UTF_8).contains("Answered in the browser: writeFile: always"), shown.toString(StandardCharsets.UTF_8));
+        assertTrue(
+                shown.toString(StandardCharsets.UTF_8).contains("Answered in the browser: writeFile: always"),
+                shown.toString(StandardCharsets.UTF_8));
     }
 
     /** Regression: a question let go to the terminal but not asked yet (another question holds it) stays listed and answerable. */
@@ -85,7 +87,8 @@ class TerminalPrompterWebTest {
         CompletableFuture<Answer> asked;
         CompletableFuture<Boolean> letGo;
         long id;
-        // askNow takes the prompter's lock, as while another question is asked: holding it keeps the question let go, unasked.
+        // askNow takes the prompter's lock, as while another question is asked: holding it keeps the question let go,
+        // unasked.
         synchronized (p) {
             asked = CompletableFuture.supplyAsync(() -> p.ask(write), threads);
             Await.until("a waiting question", () -> !p.waiting().isEmpty());
@@ -123,7 +126,8 @@ class TerminalPrompterWebTest {
         TerminalPrompter p = new TerminalPrompter(reader, new Styler(true), out, raw);
         p.enter();
         var detail = Json.object();
-        detail.putObject("review").put("reason", "the action reviewer failed (no answer within 10000 ms)\u001b[31m, so you are asked");
+        detail.putObject("review")
+                .put("reason", "the action reviewer failed (no answer within 10000 ms)\u001b[31m, so you are asked");
         assertEquals(Answer.DENY, p.ask(new Operation("tool", Operation.Kind.BUILD, "maven native", detail)));
         String sc = shown.toString(StandardCharsets.UTF_8);
         assertTrue(sc.contains("\u001b[2mReviewer: the action reviewer failed"), "dim, as a style: " + sc);

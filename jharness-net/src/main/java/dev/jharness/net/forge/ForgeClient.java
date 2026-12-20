@@ -1,5 +1,10 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
+import dev.jharness.net.http.HttpException;
+import dev.jharness.net.http.HttpOperations;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -17,13 +22,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.net.http.HttpException;
-import dev.jharness.net.http.HttpOperations;
 
 /**
  * Spec 172 (D-208): opens a pull request with a {@link Forge} adapter. The request goes through a client from
@@ -93,7 +91,8 @@ public final class ForgeClient {
         HttpRequest req = build(() -> f.request(api, repo, p, token, timeout), f, token);
         if (!sameOrigin(req.uri(), api)) {
             // An adapter bug must never send the token anywhere else.
-            throw new IllegalStateException(f.kind() + " built a request for " + req.uri().getHost() + ", not its API " + api.getHost());
+            throw new IllegalStateException(
+                    f.kind() + " built a request for " + req.uri().getHost() + ", not its API " + api.getHost());
         }
         long start = System.nanoTime();
         long deadline = start + timeout.toNanos();
@@ -103,8 +102,10 @@ public final class ForgeClient {
             res = send(c, f, req, token, "opening the " + f.noun(), deadline, timeout, OPEN_BYTES);
         } catch (HttpException e) {
             // Review F2, N2: past the deadline the request may have gone, only its answer missing.
-            throw e.pastDeadline() ? HttpException.deadline(e.getMessage() + "; the " + f.noun() + " may have been opened: check with"
-                    + " api.git({op: \"prList\"}) before opening it again") : e;
+            throw e.pastDeadline()
+                    ? HttpException.deadline(e.getMessage() + "; the " + f.noun() + " may have been opened: check with"
+                            + " api.git({op: \"prList\"}) before opening it again")
+                    : e;
         } finally {
             release(c);
         }
@@ -112,16 +113,28 @@ public final class ForgeClient {
         Forge.Opened o = f.opened(res.status(), answer, repo, p);
         if (o != null) {
             if (o.number() <= 0 || o.url() == null || !o.url().startsWith("https://")) {
-                throw new HttpException(f.product() + " answered " + res.status() + " without a " + f.noun() + " number or URL");
+                throw new HttpException(
+                        f.product() + " answered " + res.status() + " without a " + f.noun() + " number or URL");
             }
             String ref = f.reference(o.number());
-            return Json.object().put("number", o.number()).put("url", o.url()).put("repository", repo.fullName())
-                    .put("base", p.base()).put("head", p.head()).put("draft", o.draft())
-                    .put("exitCode", 0).put("output", output(f.noun(), ref, o.url(), p.head(), p.base(), o.draft())
-                            + (p.draft() && !o.draft() ? "(" + f.draftDropped() + ")\n" : ""))
-                    .put("truncated", false).put("timedOut", false).put("durationMs", (System.nanoTime() - start) / 1_000_000);
+            return Json.object()
+                    .put("number", o.number())
+                    .put("url", o.url())
+                    .put("repository", repo.fullName())
+                    .put("base", p.base())
+                    .put("head", p.head())
+                    .put("draft", o.draft())
+                    .put("exitCode", 0)
+                    .put(
+                            "output",
+                            output(f.noun(), ref, o.url(), p.head(), p.base(), o.draft())
+                                    + (p.draft() && !o.draft() ? "(" + f.draftDropped() + ")\n" : ""))
+                    .put("truncated", false)
+                    .put("timedOut", false)
+                    .put("durationMs", (System.nanoTime() - start) / 1_000_000);
         }
-        throw new HttpException(redact(f.refused(res.status(), answer, res.raw(), repo, p, source), token), res.status());
+        throw new HttpException(
+                redact(f.refused(res.status(), answer, res.raw(), repo, p, source), token), res.status());
     }
 
     // --- Spec 200: reading pull requests ----------------------------------------------------------------
@@ -150,7 +163,8 @@ public final class ForgeClient {
                 throw refusal(f, repo, f.noun() + "s", a, token, source);
             }
             if (!a.json().isArray() && !a.json().path("values").isArray()) {
-                throw new HttpException(f.product() + " answered " + a.status() + " without a list of " + f.noun() + "s");
+                throw new HttpException(
+                        f.product() + " answered " + a.status() + " without a list of " + f.noun() + "s");
             }
             List<PullView.Listed> all = r.listed(a.json());
             List<PullView.Listed> items = all.subList(0, Math.min(max, all.size()));
@@ -159,19 +173,37 @@ public final class ForgeClient {
             StringBuilder lines = new StringBuilder();
             for (PullView.Listed l : items) {
                 arr.add(l.json());
-                lines.append(f.reference(l.number())).append(' ').append(PullView.line(l.head(), PullView.NAME_CHARS)).append(" → ")
-                        .append(PullView.line(l.base(), PullView.NAME_CHARS)).append(": ").append(PullView.line(l.title(), PullView.TITLE_CHARS))
-                        .append(l.draft() ? " (draft)" : "").append('\n');
+                lines.append(f.reference(l.number()))
+                        .append(' ')
+                        .append(PullView.line(l.head(), PullView.NAME_CHARS))
+                        .append(" → ")
+                        .append(PullView.line(l.base(), PullView.NAME_CHARS))
+                        .append(": ")
+                        .append(PullView.line(l.title(), PullView.TITLE_CHARS))
+                        .append(l.draft() ? " (draft)" : "")
+                        .append('\n');
             }
             boolean truncated = all.size() >= max;
             if (items.isEmpty()) {
-                lines.append("no open ").append(f.noun()).append("s on ").append(repo.fullName()).append('\n');
+                lines.append("no open ")
+                        .append(f.noun())
+                        .append("s on ")
+                        .append(repo.fullName())
+                        .append('\n');
             } else if (truncated) {
                 lines.append("(the first ").append(max).append("; there may be more)\n");
             }
-            return redacted(out.put("count", items.size()).put("truncated", truncated).put("repository", repo.fullName()).put("provider", f.kind())
-                    .put("host", repo.host()).put("exitCode", 0).put("output", lines.toString()).put("timedOut", false)
-                    .put("durationMs", (System.nanoTime() - start) / 1_000_000), token);
+            return redacted(
+                    out.put("count", items.size())
+                            .put("truncated", truncated)
+                            .put("repository", repo.fullName())
+                            .put("provider", f.kind())
+                            .put("host", repo.host())
+                            .put("exitCode", 0)
+                            .put("output", lines.toString())
+                            .put("timedOut", false)
+                            .put("durationMs", (System.nanoTime() - start) / 1_000_000),
+                    token);
         } finally {
             release(c);
         }
@@ -205,21 +237,33 @@ public final class ForgeClient {
             PullView v = new PullView();
             r.viewed(a.json(), v);
             if (v.number != number) {
-                throw new HttpException(f.product() + " answered with " + f.noun() + " " + f.reference(v.number) + ", not " + f.reference(number));
+                throw new HttpException(f.product() + " answered with " + f.noun() + " " + f.reference(v.number)
+                        + ", not " + f.reference(number));
             }
             boolean timedOut = false;
             for (PullReader.Call call : r.more(repo, v)) {
                 if (d.left() <= 0) {
                     // Review F2: one deadline for the whole view; a call it leaves no time for isn't made.
-                    v.failed(call.name(), "the " + call.name() + " call wasn't made: the view timed out after " + timeout.toMillis() + " ms");
+                    v.failed(
+                            call.name(),
+                            "the " + call.name() + " call wasn't made: the view timed out after " + timeout.toMillis()
+                                    + " ms");
                     timedOut = true;
                     continue;
                 }
                 timedOut |= !step(c, f, repo, base, r, call, v, token, d);
             }
-            return redacted(v.json().put("repository", repo.fullName()).put("provider", f.kind()).put("host", repo.host()).put("exitCode", 0)
-                    .put("output", v.output(f)).put("truncated", v.checksTruncated).put("timedOut", timedOut)
-                    .put("durationMs", (System.nanoTime() - start) / 1_000_000), token);
+            return redacted(
+                    v.json()
+                            .put("repository", repo.fullName())
+                            .put("provider", f.kind())
+                            .put("host", repo.host())
+                            .put("exitCode", 0)
+                            .put("output", v.output(f))
+                            .put("truncated", v.checksTruncated)
+                            .put("timedOut", timedOut)
+                            .put("durationMs", (System.nanoTime() - start) / 1_000_000),
+                    token);
         } finally {
             release(c);
         }
@@ -255,7 +299,16 @@ public final class ForgeClient {
     }
 
     /** One follow-up call; false when it timed out. */
-    private boolean step(HttpClient c, Forge f, ForgeRepo repo, URI base, PullReader r, PullReader.Call call, PullView v, String token, Deadline d) {
+    private boolean step(
+            HttpClient c,
+            Forge f,
+            ForgeRepo repo,
+            URI base,
+            PullReader r,
+            PullReader.Call call,
+            PullView v,
+            String token,
+            Deadline d) {
         try {
             Answer a = get(c, f, repo, base, call.path(), r.headers(token), token, d, call.name());
             if (a.status() == 200) {
@@ -265,8 +318,12 @@ public final class ForgeClient {
                     return d.left() > 0 ? step(c, f, repo, base, r, then, v, token, d) : false;
                 }
             } else {
-                v.failed(call.name(), redact(f.product() + " refused the " + call.name() + " call (HTTP " + a.status() + "): " + f.reason(a.json(), a.raw()),
-                        token));
+                v.failed(
+                        call.name(),
+                        redact(
+                                f.product() + " refused the " + call.name() + " call (HTTP " + a.status() + "): "
+                                        + f.reason(a.json(), a.raw()),
+                                token));
             }
             return true;
         } catch (HttpException e) {
@@ -279,9 +336,11 @@ public final class ForgeClient {
     private static URI readBase(Forge f, PullReader r, ForgeRepo repo) {
         URI base = r.base(f, repo);
         URI api = f.api(repo);
-        if (!base.getScheme().equalsIgnoreCase(api.getScheme()) || !base.getHost().equalsIgnoreCase(api.getHost()) || port(base) != port(api)) {
-            throw new IllegalStateException(f.kind() + "'s read base " + base.getScheme() + "://" + base.getHost() + ":" + port(base)
-                    + " isn't its API's host " + api.getHost());
+        if (!base.getScheme().equalsIgnoreCase(api.getScheme())
+                || !base.getHost().equalsIgnoreCase(api.getHost())
+                || port(base) != port(api)) {
+            throw new IllegalStateException(f.kind() + "'s read base " + base.getScheme() + "://" + base.getHost() + ":"
+                    + port(base) + " isn't its API's host " + api.getHost());
         }
         return base;
     }
@@ -291,17 +350,21 @@ public final class ForgeClient {
      * {@code %} but in the reader's one encoded part.
      */
     static boolean under(URI req, URI base, String encoded) {
-        if (!req.getScheme().equalsIgnoreCase(base.getScheme()) || !req.getHost().equalsIgnoreCase(base.getHost()) || port(req) != port(base)) {
+        if (!req.getScheme().equalsIgnoreCase(base.getScheme())
+                || !req.getHost().equalsIgnoreCase(base.getHost())
+                || port(req) != port(base)) {
             return false;
         }
         String raw = Objects.requireNonNullElse(req.getRawPath(), "");
-        String root = Objects.requireNonNullElse(base.normalize().getRawPath(), "").replaceAll("/+$", "") + "/";
+        String root =
+                Objects.requireNonNullElse(base.normalize().getRawPath(), "").replaceAll("/+$", "") + "/";
         for (String seg : raw.split("/", -1)) {
             if (seg.equals(".") || seg.equals("..")) {
                 return false;
             }
         }
-        String plain = encoded == null ? raw : raw.replaceFirst(java.util.regex.Pattern.quote("/" + encoded + "/"), "/x/");
+        String plain =
+                encoded == null ? raw : raw.replaceFirst(java.util.regex.Pattern.quote("/" + encoded + "/"), "/x/");
         if (plain.contains("%")) {
             return false;
         }
@@ -321,16 +384,31 @@ public final class ForgeClient {
     }
 
     /** A GET of {@code path} under {@code base}, checked to stay under it. */
-    private Answer get(HttpClient c, Forge f, ForgeRepo repo, URI base, String path, Map<String, String> headers, String token, Deadline d, String what) {
+    private Answer get(
+            HttpClient c,
+            Forge f,
+            ForgeRepo repo,
+            URI base,
+            String path,
+            Map<String, String> headers,
+            String token,
+            Deadline d,
+            String what) {
         long left = Math.max(1, d.left());
-        HttpRequest req = build(() -> {
-            HttpRequest.Builder b = HttpRequest.newBuilder(under(base, path)).timeout(Duration.ofNanos(left)).GET();
-            headers.forEach(b::header);
-            return b.build();
-        }, f, token);
+        HttpRequest req = build(
+                () -> {
+                    HttpRequest.Builder b = HttpRequest.newBuilder(under(base, path))
+                            .timeout(Duration.ofNanos(left))
+                            .GET();
+                    headers.forEach(b::header);
+                    return b.build();
+                },
+                f,
+                token);
         if (!under(req.uri(), base, f.reader().encoded(repo))) {
             // A reader bug must never send the token anywhere else.
-            throw new IllegalStateException(f.kind() + " built a read for " + req.uri().getHost() + req.uri().getRawPath() + ", not under " + base);
+            throw new IllegalStateException(f.kind() + " built a read for "
+                    + req.uri().getHost() + req.uri().getRawPath() + ", not under " + base);
         }
         return send(c, f, req, token, "reading the " + what, d.end(), d.timeout(), maxBytes);
     }
@@ -353,13 +431,22 @@ public final class ForgeClient {
      * Sends a request and reads its answer up to {@code cap} bytes, all before {@code deadline} (review F2: the request's own
      * timeout covers only the headers); the token is redacted from any message.
      */
-    private Answer send(HttpClient c, Forge f, HttpRequest req, String token, String doing, long deadline, Duration timeout, long cap) {
+    private Answer send(
+            HttpClient c,
+            Forge f,
+            HttpRequest req,
+            String token,
+            String doing,
+            long deadline,
+            Duration timeout,
+            long cap) {
         HttpOperations.Capped capped = new HttpOperations.Capped(cap + 1);
         CompletableFuture<HttpResponse<HttpOperations.Capped>> pending;
         try {
             pending = c.sendAsync(req, info -> capped);
         } catch (RuntimeException e) {
-            throw new HttpException(redact(f.product() + " request failed while " + doing + ": " + e.getMessage(), token));
+            throw new HttpException(
+                    redact(f.product() + " request failed while " + doing + ": " + e.getMessage(), token));
         }
         HttpResponse<HttpOperations.Capped> res;
         try {
@@ -377,50 +464,74 @@ public final class ForgeClient {
             throw new HttpException("interrupted while " + doing);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();
-            if (cause instanceof java.net.ConnectException || cause instanceof java.net.http.HttpConnectTimeoutException) {
+            if (cause instanceof java.net.ConnectException
+                    || cause instanceof java.net.http.HttpConnectTimeoutException) {
                 // Review N2: no connection, so nothing was sent.
-                throw new HttpException(redact(unanswered(f.product(), req.uri(), (IOException) cause), token) + " (no connection was made, so"
-                        + " nothing was " + (req.method().equals("GET") ? "read" : "sent") + (req.method().equals("POST") ? ": nothing was opened)" : ")"));
+                throw new HttpException(redact(unanswered(f.product(), req.uri(), (IOException) cause), token)
+                        + " (no connection was made, so" + " nothing was "
+                        + (req.method().equals("GET") ? "read" : "sent")
+                        + (req.method().equals("POST") ? ": nothing was opened)" : ")"));
             }
             if (cause instanceof java.net.http.HttpTimeoutException) {
                 // Review N3: the request's own timeout is about the time left; it firing first is the deadline too.
-                throw HttpException.deadline(f.product() + " timed out after " + timeout.toMillis() + " ms while " + doing);
+                throw HttpException.deadline(
+                        f.product() + " timed out after " + timeout.toMillis() + " ms while " + doing);
             }
             if (cause instanceof IOException io) {
                 throw new HttpException(redact(unanswered(f.product(), req.uri(), io), token));
             }
-            throw new HttpException(redact(f.product() + " request failed while " + doing + ": " + cause.getMessage(), token));
+            throw new HttpException(
+                    redact(f.product() + " request failed while " + doing + ": " + cause.getMessage(), token));
         }
         byte[] body = res.body().bytes();
         if (res.body().truncated() || body.length > cap) {
             if (cap == OPEN_BYTES && res.statusCode() / 100 == 2) {
-                throw new HttpException(f.product() + " answered " + res.statusCode() + ": the " + f.noun() + " was opened, but its answer is over "
-                        + cap + " bytes, so its number and URL weren't read; find it with api.git({op: \"prList\"})");
+                throw new HttpException(f.product() + " answered " + res.statusCode() + ": the " + f.noun()
+                        + " was opened, but its answer is over " + cap
+                        + " bytes, so its number and URL weren't read; find it with api.git({op: \"prList\"})");
             }
-            throw new HttpException(f.product() + "'s answer while " + doing + " is over http.maxResponseBytes (" + cap + " bytes)");
+            throw new HttpException(
+                    f.product() + "'s answer while " + doing + " is over http.maxResponseBytes (" + cap + " bytes)");
         }
-        // Review N1: the token is redacted before anything is parsed or cut, so a token across a field's bound leaves no prefix.
+        // Review N1: the token is redacted before anything is parsed or cut, so a token across a field's bound leaves
+        // no prefix.
         String raw = redact(new String(body, StandardCharsets.UTF_8), token);
-        return new Answer(res.statusCode(), raw, parse(raw), res.headers().firstValue("link").orElse(null));
+        return new Answer(
+                res.statusCode(),
+                raw,
+                parse(raw),
+                res.headers().firstValue("link").orElse(null));
     }
 
     /** A refused read in the product's words, with what to do for the usual statuses. */
     private static HttpException refusal(Forge f, ForgeRepo repo, String what, Answer a, String token, String source) {
         String r = repo.fullName();
         String key = repo.host() + "/" + r;
-        String setup = "the user (not the agent) maps one to " + key + " in git.credentials in ~/.jharness/settings.json, puts it in"
+        String setup = "the user (not the agent) maps one to " + key
+                + " in git.credentials in ~/.jharness/settings.json, puts it in"
                 + " ~/.jharness/secrets (mode 0600) or the environment, and restarts JHarness";
         String hint = switch (a.status()) {
-            case 401 -> token == null ? " (" + f.product() + " wants a token: " + setup + ")"
-                    : " (" + source + " was refused: it may have expired or been revoked; " + setup + ")";
-            case 403 -> token == null ? " (" + f.product() + " wants a token: " + setup + ")"
-                    : " (" + source + " can't read " + f.noun() + "s on " + r + ": it needs read access to the repository and its " + f.noun() + "s)";
-            case 404 -> token == null ? " (no public repository or " + f.noun() + " there; for a private one " + setup + ")"
-                    : " (no repository " + r + " or " + what + " the token can see on " + repo.host() + ")";
+            case 401 ->
+                token == null
+                        ? " (" + f.product() + " wants a token: " + setup + ")"
+                        : " (" + source + " was refused: it may have expired or been revoked; " + setup + ")";
+            case 403 ->
+                token == null
+                        ? " (" + f.product() + " wants a token: " + setup + ")"
+                        : " (" + source + " can't read " + f.noun() + "s on " + r
+                                + ": it needs read access to the repository and its " + f.noun() + "s)";
+            case 404 ->
+                token == null
+                        ? " (no public repository or " + f.noun() + " there; for a private one " + setup + ")"
+                        : " (no repository " + r + " or " + what + " the token can see on " + repo.host() + ")";
             default -> "";
         };
-        return new HttpException(redact(f.product() + " refused reading the " + what + " on " + r + " (HTTP " + a.status() + "): "
-                + f.reason(a.json(), a.raw()) + hint, token), a.status());
+        return new HttpException(
+                redact(
+                        f.product() + " refused reading the " + what + " on " + r + " (HTTP " + a.status() + "): "
+                                + f.reason(a.json(), a.raw()) + hint,
+                        token),
+                a.status());
     }
 
     /** Spec 169: a client built for one call is shut down after it. */
@@ -431,8 +542,11 @@ public final class ForgeClient {
     }
 
     static boolean sameOrigin(URI a, URI b) {
-        return a.getScheme().equalsIgnoreCase(b.getScheme()) && a.getHost().equalsIgnoreCase(b.getHost()) && port(a) == port(b)
-                && Objects.requireNonNullElse(a.getRawPath(), "").startsWith(Objects.requireNonNullElse(b.getRawPath(), ""));
+        return a.getScheme().equalsIgnoreCase(b.getScheme())
+                && a.getHost().equalsIgnoreCase(b.getHost())
+                && port(a) == port(b)
+                && Objects.requireNonNullElse(a.getRawPath(), "")
+                        .startsWith(Objects.requireNonNullElse(b.getRawPath(), ""));
     }
 
     private static int port(URI u) {
@@ -441,19 +555,26 @@ public final class ForgeClient {
 
     /** Spec 135: the result's one line, like the output of git's own operations. */
     public static String output(String noun, String ref, String url, String head, String base, boolean draft) {
-        return "opened " + noun + " " + ref + ": " + url + " (" + head + " → " + base + ")" + (draft ? " (draft)" : "") + "\n";
+        return "opened " + noun + " " + ref + ": " + url + " (" + head + " → " + base + ")" + (draft ? " (draft)" : "")
+                + "\n";
     }
 
     /** The proxy's refusal of a CONNECT tunnel, as the JDK reports it (see {@code ProxyWiringTest}). */
-    private static final Pattern REFUSED_TUNNEL = Pattern.compile("Tunnel failed, got: 403|Proxy returns \"HTTP/1\\.[01] 403");
+    private static final Pattern REFUSED_TUNNEL =
+            Pattern.compile("Tunnel failed, got: 403|Proxy returns \"HTTP/1\\.[01] 403");
 
     /** Spec 124: a refused tunnel is the network rules or the user's answer, not the host; say how to allow it. */
     static String unanswered(String product, URI uri, IOException e) {
         // Review N4: a refused connection may carry no message.
-        String msg = e.getMessage() != null ? e.getMessage() : e instanceof java.net.ConnectException ? "connection refused" : e.getClass().getSimpleName();
+        String msg = e.getMessage() != null
+                ? e.getMessage()
+                : e instanceof java.net.ConnectException
+                        ? "connection refused"
+                        : e.getClass().getSimpleName();
         if (REFUSED_TUNNEL.matcher(msg).find()) {
             String host = uri.getHost();
-            return "the proxy refused " + host + ": the network rules don't allow it, or it was denied when asked; allow it with /network allow "
+            return "the proxy refused " + host
+                    + ": the network rules don't allow it, or it was denied when asked; allow it with /network allow "
                     + host + " (an allow line in ~/.jharness/network.rules), then try again";
         }
         return product + " didn't answer: " + msg;

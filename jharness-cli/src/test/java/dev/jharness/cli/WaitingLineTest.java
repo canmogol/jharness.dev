@@ -2,12 +2,10 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.junit.jupiter.api.Test;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.events.Event;
 import dev.jharness.events.Json;
+import org.junit.jupiter.api.Test;
 
 /** Spec 110: what the waiting line says, when it shows and how it looks. */
 class WaitingLineTest {
@@ -64,7 +62,9 @@ class WaitingLineTest {
         now += 65_000;
         assertEquals("⠋ sonnet is running mvn · 1m 05s · Esc stops", line.render("sonnet", 0, true, 80));
         line.onEvent(event("main", "process.completed", Json.object().put("executable", "/usr/bin/mvn")));
-        assertEquals("⠋ sonnet is running code · 1m 07s · Esc stops", line.render("sonnet", 0, true, 80),
+        assertEquals(
+                "⠋ sonnet is running code · 1m 07s · Esc stops",
+                line.render("sonnet", 0, true, 80),
                 "the code run's own time");
         assertTrue(on("sandbox.run_completed"));
         assertFalse(line.active());
@@ -80,7 +80,10 @@ class WaitingLineTest {
     @Test
     void aBackgroundProcessChangesNothing() {
         on("sandbox.run_started");
-        assertFalse(line.onEvent(event("main", "process.started", Json.object().put("executable", "npm").put("background", true))));
+        assertFalse(line.onEvent(event(
+                "main",
+                "process.started",
+                Json.object().put("executable", "npm").put("background", true))));
         assertEquals("⠋ sonnet is running code · 0s · Esc stops", line.render("sonnet", 0, true, 80));
     }
 
@@ -101,7 +104,8 @@ class WaitingLineTest {
     void aQuestionAskedInTheTerminalHidesItUntilAnswered() {
         on("sandbox.run_started");
         on("question.waiting");
-        assertFalse(line.onEvent(event("main", "question.wait_ended", Json.object().put("outcome", "asked"))),
+        assertFalse(
+                line.onEvent(event("main", "question.wait_ended", Json.object().put("outcome", "asked"))),
                 "the terminal asks it next");
         assertFalse(line.active());
         line.asking(true);
@@ -109,7 +113,10 @@ class WaitingLineTest {
         assertFalse(line.active(), "the user is the one waited for");
         assertNull(line.render("sonnet", 0, true, 80));
         line.asking(false);
-        assertEquals("⠋ sonnet is running code · 0s · Esc stops", line.render("sonnet", 0, true, 80), "counting again from the answer");
+        assertEquals(
+                "⠋ sonnet is running code · 0s · Esc stops",
+                line.render("sonnet", 0, true, 80),
+                "counting again from the answer");
     }
 
     /** Spec 123 (F-02): a question asked at once (not held first), as on the main chat during a turn, hides it too. */
@@ -137,42 +144,71 @@ class WaitingLineTest {
     @Test
     void anUnreachableServerKeepsItsAddressAndTheHint() {
         on("model.request");
-        ObjectNode retry = Json.object().put("profile", "local").put("server", "127.0.0.1:9").put("reason", "unreachable: Connection refused")
-                .put("attempt", 4).put("attempts", 5).put("waitMs", 1000);
+        ObjectNode retry = Json.object()
+                .put("profile", "local")
+                .put("server", "127.0.0.1:9")
+                .put("reason", "unreachable: Connection refused")
+                .put("attempt", 4)
+                .put("attempts", 5)
+                .put("waitMs", 1000);
         line.onEvent(event("main", "model.retry", retry));
-        assertEquals("⠋ local at 127.0.0.1:9 (connection refused) · retry 4 of 5 in 1s · Esc stops · /model switches", line.render("local", 0, true, 100));
-        assertEquals("⠋ local at 127.0.0.1:9 (connection refused) · retry 4 of 5 in 1s · Esc stops", line.render("local", 0, true, 80));
-        assertEquals("⠋ local at 127.0.0.1:9 can't be reached; is the server running? (connection refused) · retry 4 of 5 in 1s · Esc stops"
-                + " · /model switches", line.render("local", 0, true, 140));
+        assertEquals(
+                "⠋ local at 127.0.0.1:9 (connection refused) · retry 4 of 5 in 1s · Esc stops · /model switches",
+                line.render("local", 0, true, 100));
+        assertEquals(
+                "⠋ local at 127.0.0.1:9 (connection refused) · retry 4 of 5 in 1s · Esc stops",
+                line.render("local", 0, true, 80));
+        assertEquals(
+                "⠋ local at 127.0.0.1:9 can't be reached; is the server running? (connection refused) · retry 4 of 5 in 1s · Esc stops"
+                        + " · /model switches",
+                line.render("local", 0, true, 140));
     }
 
     /** Spec 171 (D-207): one line in place for the retries: the cause, a countdown, the keys; narrower, shorter forms. */
     @Test
     void aRetryIsOneLineInPlace() {
         on("model.request");
-        ObjectNode retry = Json.object().put("profile", "qwen3.5-9b-mlx").put("server", "localhost:1234").put("reason", "HTTP 502")
-                .put("attempt", 3).put("attempts", 5).put("waitMs", 4000);
+        ObjectNode retry = Json.object()
+                .put("profile", "qwen3.5-9b-mlx")
+                .put("server", "localhost:1234")
+                .put("reason", "HTTP 502")
+                .put("attempt", 3)
+                .put("attempts", 5)
+                .put("waitMs", 4000);
         assertTrue(line.onEvent(event("main", "model.retry", retry)));
-        assertEquals("⠋ qwen3.5-9b-mlx at localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 4s · Esc stops · /model switches",
+        assertEquals(
+                "⠋ qwen3.5-9b-mlx at localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 4s · Esc stops · /model switches",
                 line.render("opus", 0, true, 140));
         now += 1500;
-        assertEquals("⠋ qwen3.5-9b-mlx at localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 3s · Esc stops",
-                line.render("opus", 0, true, 110), "it counts down; narrower, without the /model hint");
+        assertEquals(
+                "⠋ qwen3.5-9b-mlx at localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 3s · Esc stops",
+                line.render("opus", 0, true, 110),
+                "it counts down; narrower, without the /model hint");
         // Spec 186 (release test round 3 F-05): the server, "3 of 5" and the hint stay while they fit.
-        assertEquals("⠋ qwen3.5-9b-mlx at localhost:1234 (HTTP 502) · retry 3 of 5 in 3s · Esc stops · /model switches",
+        assertEquals(
+                "⠋ qwen3.5-9b-mlx at localhost:1234 (HTTP 502) · retry 3 of 5 in 3s · Esc stops · /model switches",
                 line.render("opus", 0, true, 100));
-        assertEquals("⠋ qwen3.5-9b-mlx at localhost:1234 (HTTP 502) · retry 3 of 5 in 3s · Esc stops", line.render("opus", 0, true, 80));
+        assertEquals(
+                "⠋ qwen3.5-9b-mlx at localhost:1234 (HTTP 502) · retry 3 of 5 in 3s · Esc stops",
+                line.render("opus", 0, true, 80));
         assertEquals("⠋ qwen3.5-9b-mlx (HTTP 502) · retry 3 of 5 in 3s · Esc stops", line.render("opus", 0, true, 65));
         String narrow = line.render("opus", 0, true, 50);
         assertEquals(49, narrow.length(), narrow);
         assertTrue(narrow.endsWith("…"), narrow);
-        assertTrue(line.onEvent(event("main", "model.retry", retry.deepCopy().put("attempt", 4))), "the next retry changes it");
+        assertTrue(
+                line.onEvent(event("main", "model.retry", retry.deepCopy().put("attempt", 4))),
+                "the next retry changes it");
         ObjectNode again = Json.object().put("profile", "qwen3.5-9b-mlx").put("attempt", 4);
         line.onEvent(event("main", "model.request", again));
         now += 2000;
-        assertEquals("⠋ trying qwen3.5-9b-mlx again (attempt 4 of 5) · 2s · Esc stops", line.render("opus", 0, true, 80));
-        line.onEvent(event("main", "model.request", Json.object().put("profile", "opus").put("attempt", 1)));
-        assertEquals("⠋ opus is thinking · 0s · Esc stops", line.render("opus", 0, true, 80), "a switched model starts over");
+        assertEquals(
+                "⠋ trying qwen3.5-9b-mlx again (attempt 4 of 5) · 2s · Esc stops", line.render("opus", 0, true, 80));
+        line.onEvent(event(
+                "main", "model.request", Json.object().put("profile", "opus").put("attempt", 1)));
+        assertEquals(
+                "⠋ opus is thinking · 0s · Esc stops",
+                line.render("opus", 0, true, 80),
+                "a switched model starts over");
         assertTrue(line.follows("main"));
         assertFalse(line.follows("sub-1"));
     }

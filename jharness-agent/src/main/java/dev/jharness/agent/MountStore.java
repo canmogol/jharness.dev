@@ -1,26 +1,24 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.Settings;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.security.FilePolicy;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.Settings;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.security.FilePolicy;
 
 /**
  * Spec 082: read-only mounts changed during a session. {@code /mount} and {@code /unmount} (the user) and
@@ -31,7 +29,9 @@ public final class MountStore {
 
     /** Where a mount lives: the project's settings, the user's, or only this session. */
     public enum Scope {
-        PROJECT, USER, SESSION;
+        PROJECT,
+        USER,
+        SESSION;
 
         public String wire() {
             return name().toLowerCase(Locale.ROOT);
@@ -49,7 +49,14 @@ public final class MountStore {
     private final Supplier<Origin> origin;
     private final Consumer<String> note;
 
-    MountStore(Path home, Path workspace, boolean trusted, FilePolicy files, EventBus bus, Supplier<Origin> origin, Consumer<String> note) {
+    MountStore(
+            Path home,
+            Path workspace,
+            boolean trusted,
+            FilePolicy files,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Consumer<String> note) {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
@@ -109,7 +116,8 @@ public final class MountStore {
             throw new IllegalArgumentException("the whole file system can't be mounted");
         }
         if (realHome.startsWith(real)) {
-            throw new IllegalArgumentException(real + " holds your home folder; mount a project folder inside it instead");
+            throw new IllegalArgumentException(
+                    real + " holds your home folder; mount a project folder inside it instead");
         }
         if (real.startsWith(realWs)) {
             throw new IllegalArgumentException(real + " is in the workspace, which the agent can already read");
@@ -123,7 +131,8 @@ public final class MountStore {
     /** Adds a mount now and saves it in {@code scope}; returns what happened, for the user or the model. */
     public synchronized String add(Path real, Scope scope, String by) throws IOException {
         if (scope == Scope.PROJECT && !trusted) {
-            throw new IllegalArgumentException("this project isn't trusted, so its settings can't add mounts; use --user or --session");
+            throw new IllegalArgumentException(
+                    "this project isn't trusted, so its settings can't add mounts; use --user or --session");
         }
         boolean added = files.addMount(real);
         if (scope != Scope.SESSION) {
@@ -132,8 +141,14 @@ public final class MountStore {
         if (!added && scope == Scope.SESSION) {
             return real + " is already mounted.";
         }
-        bus.publish(origin.get(), "files.mount_changed", Json.object().put("path", real.toString()).put("scope", scope.wire())
-                .put("change", "added").put("by", by));
+        bus.publish(
+                origin.get(),
+                "files.mount_changed",
+                Json.object()
+                        .put("path", real.toString())
+                        .put("scope", scope.wire())
+                        .put("change", "added")
+                        .put("by", by));
         note.accept("[" + (by.equals("user") ? "The user" : "With the user's yes, you") + " mounted " + real
                 + " read-only: read files there by their absolute path.]");
         return "Mounted " + real + " read-only" + where(scope) + ".";
@@ -153,8 +168,20 @@ public final class MountStore {
         if (!removed && from.isEmpty()) {
             throw new IllegalArgumentException(path + " isn't mounted");
         }
-        bus.publish(origin.get(), "files.mount_changed", Json.object().put("path", real.toString()).put("scope", from.isEmpty() ? "session"
-                : from.size() == 2 ? "project,user" : from.getFirst().startsWith("~") ? "user" : "project").put("change", "removed").put("by", by));
+        bus.publish(
+                origin.get(),
+                "files.mount_changed",
+                Json.object()
+                        .put("path", real.toString())
+                        .put(
+                                "scope",
+                                from.isEmpty()
+                                        ? "session"
+                                        : from.size() == 2
+                                                ? "project,user"
+                                                : from.getFirst().startsWith("~") ? "user" : "project")
+                        .put("change", "removed")
+                        .put("by", by));
         note.accept("[The user unmounted " + real + ": its files can't be read any more.]");
         return "Unmounted " + real + (from.isEmpty() ? "" : "; removed from " + String.join(" and ", from)) + ".";
     }
@@ -187,7 +214,9 @@ public final class MountStore {
             if (!Files.isRegularFile(file)) {
                 return out;
             }
-            JsonNode m = Json.parse(Files.readString(file, StandardCharsets.UTF_8)).path("files").path("mounts");
+            JsonNode m = Json.parse(Files.readString(file, StandardCharsets.UTF_8))
+                    .path("files")
+                    .path("mounts");
             for (JsonNode n : m) {
                 try {
                     out.add(Path.of(n.asText()).toRealPath());
@@ -251,7 +280,10 @@ public final class MountStore {
         Files.createDirectories(file.getParent());
         Path tmp = Files.createTempFile(file.getParent(), "settings", ".tmp");
         try {
-            Files.writeString(tmp, Json.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n", StandardCharsets.UTF_8);
+            Files.writeString(
+                    tmp,
+                    Json.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n",
+                    StandardCharsets.UTF_8);
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(tmp);

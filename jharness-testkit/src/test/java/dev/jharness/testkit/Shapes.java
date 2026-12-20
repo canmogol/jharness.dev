@@ -1,14 +1,12 @@
 package dev.jharness.testkit;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
 import dev.jharness.events.Json;
 import dev.jharness.testing.Contracts;
 import dev.jharness.testing.JsonSchema;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
 /** Spec 168: the stream rules of the model contracts, and the event-stream chunks written out in source files. */
 final class Shapes {
@@ -23,8 +21,15 @@ final class Shapes {
         EVENTS
     }
 
-    static final Set<String> ANTHROPIC_TYPES = Set.of("message_start", "content_block_start", "content_block_delta", "content_block_stop",
-            "message_delta", "message_stop", "ping", "error");
+    static final Set<String> ANTHROPIC_TYPES = Set.of(
+            "message_start",
+            "content_block_start",
+            "content_block_delta",
+            "content_block_stop",
+            "message_delta",
+            "message_stop",
+            "ping",
+            "error");
 
     private Shapes() {}
 
@@ -61,14 +66,16 @@ final class Shapes {
             }
             if (anthropic) {
                 if (e.event() == null || !e.event().equals(j.path("type").asText())) {
-                    bad.add("event " + i + ": named " + e.event() + " but of type " + j.path("type").asText());
+                    bad.add("event " + i + ": named " + e.event() + " but of type "
+                            + j.path("type").asText());
                 }
                 if (i == 0 && mode != Mode.EVENTS && !j.path("type").asText().equals("message_start")) {
                     bad.add("the stream starts with " + j.path("type").asText() + ", not message_start");
                 }
                 finished = j.path("type").asText().equals("message_stop") && i == events.size() - 1;
             } else {
-                finished |= j.path("choices").findValues("finish_reason").stream().anyMatch(f -> !f.isNull());
+                finished |=
+                        j.path("choices").findValues("finish_reason").stream().anyMatch(f -> !f.isNull());
             }
         }
         if (mode == Mode.WHOLE) {
@@ -85,7 +92,9 @@ final class Shapes {
 
     /** The contract's definition for one event: an OpenAI-compatible event with an error field is an error body. */
     static String definition(String contract, JsonNode event) {
-        return contract.equals(ModelContractTest.OPENAI) && event.has("error") ? "/definitions/errorBody" : "/definitions/event";
+        return contract.equals(ModelContractTest.OPENAI) && event.has("error")
+                ? "/definitions/errorBody"
+                : "/definitions/event";
     }
 
     /** A JSON object that follows {@code data: } in a source file, and its line. */

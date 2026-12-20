@@ -1,5 +1,9 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -10,12 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-
 /**
  * User settings from {@code ~/.jharness/settings.json}: {@code model}, {@code models}, {@code sandbox},
  * {@code timeouts}, {@code agent},
@@ -25,20 +23,69 @@ import dev.jharness.events.Json;
  * layers come with the layered-settings feature. Unknown
  * keys and bad values throw {@link ConfigException}, which stops start-up.
  */
-public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent,
-        PermissionSettings permissions, FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline,
-        McpSettings mcp, ReviewerSettings reviewer, ProcessSettings processes, WebSettings web, PluginSettings plugins,
-        boolean folderInstructions, LanguageServerSettings languageServers, CheckSettings checks) {
+public record Settings(
+        ModelProfiles models,
+        SandboxSettings sandbox,
+        Timeouts timeouts,
+        AgentSettings agent,
+        PermissionSettings permissions,
+        FileSettings files,
+        UiSettings ui,
+        HttpSettings http,
+        GitSettings git,
+        boolean offline,
+        McpSettings mcp,
+        ReviewerSettings reviewer,
+        ProcessSettings processes,
+        WebSettings web,
+        PluginSettings plugins,
+        boolean folderInstructions,
+        LanguageServerSettings languageServers,
+        CheckSettings checks) {
 
     /** The top-level keys; docs/user-guide.md names each one (spec 065, DocsTest). */
-    public static final Set<String> TOP = Set.of("model", "models", "sandbox", "timeouts", "agent", "permissions", "files", "ui", "http", "git", "offline",
-            "mcp", "reviewer", "processes", "web", "plugins", "instructions", "folderInstructions", "languageServers", "checks");
+    public static final Set<String> TOP = Set.of(
+            "model",
+            "models",
+            "sandbox",
+            "timeouts",
+            "agent",
+            "permissions",
+            "files",
+            "ui",
+            "http",
+            "git",
+            "offline",
+            "mcp",
+            "reviewer",
+            "processes",
+            "web",
+            "plugins",
+            "instructions",
+            "folderInstructions",
+            "languageServers",
+            "checks");
 
     public static Settings defaults() {
-        return new Settings(ModelProfiles.empty(), SandboxSettings.defaults(), Timeouts.defaults(), AgentSettings.defaults(),
-                PermissionSettings.defaults(), FileSettings.defaults(), UiSettings.defaults(), HttpSettings.defaults(),
-                GitSettings.defaults(), false, McpSettings.defaults(), ReviewerSettings.defaults(), ProcessSettings.defaults(),
-                WebSettings.defaults(), PluginSettings.defaults(), true, LanguageServerSettings.defaults(), CheckSettings.defaults());
+        return new Settings(
+                ModelProfiles.empty(),
+                SandboxSettings.defaults(),
+                Timeouts.defaults(),
+                AgentSettings.defaults(),
+                PermissionSettings.defaults(),
+                FileSettings.defaults(),
+                UiSettings.defaults(),
+                HttpSettings.defaults(),
+                GitSettings.defaults(),
+                false,
+                McpSettings.defaults(),
+                ReviewerSettings.defaults(),
+                ProcessSettings.defaults(),
+                WebSettings.defaults(),
+                PluginSettings.defaults(),
+                true,
+                LanguageServerSettings.defaults(),
+                CheckSettings.defaults());
     }
 
     public static Path userFile(Path home) {
@@ -86,9 +133,10 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
     static Settings parse(ObjectNode root, String source, boolean complete) throws ConfigException {
         for (Map.Entry<String, JsonNode> e : root.properties()) {
             if (!TOP.contains(e.getKey())) {
-                throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent,"
-                        + " permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, instructions, folderInstructions,"
-                        + " languageServers, checks)");
+                throw new ConfigException(
+                        source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent,"
+                                + " permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, instructions, folderInstructions,"
+                                + " languageServers, checks)");
             }
         }
         JsonNode offline = root.get("offline");
@@ -136,7 +184,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
      * which only tightens (D-055). A project never sets {@code git}: tokens are mapped in the user's
      * settings only.
      */
-    public static Layered layered(Path home, Path workspace, boolean trusted, ObjectNode session) throws ConfigException {
+    public static Layered layered(Path home, Path workspace, boolean trusted, ObjectNode session)
+            throws ConfigException {
         Path uf = userFile(home);
         Path pf = projectFile(workspace);
         ObjectNode user = read(uf);
@@ -164,15 +213,19 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
             ((ObjectNode) project.get("web")).remove("hosts");
             ignored.add("web.hosts");
         }
-        // Spec 206 (D-235): only the user turns on the model body log; it can hold the user's files, so a repository mustn't.
+        // Spec 206 (D-235): only the user turns on the model body log; it can hold the user's files, so a repository
+        // mustn't.
         project = withoutLogBodies(project, ignored);
         if (!trusted) {
             project = untrusted(project, ignored);
         } else if (project.has("languageServers")) {
-            // Spec 166 (D-202): a trusted project may only turn on or off servers the user's settings or the shipped ones define.
+            // Spec 166 (D-202): a trusted project may only turn on or off servers the user's settings or the shipped
+            // ones define.
             project = project.deepCopy();
-            ObjectNode kept = LanguageServerSettings.projectLayer(project.get("languageServers"),
-                    LanguageServerSettings.knownNames(user.get("languageServers")), ignored);
+            ObjectNode kept = LanguageServerSettings.projectLayer(
+                    project.get("languageServers"),
+                    LanguageServerSettings.knownNames(user.get("languageServers")),
+                    ignored);
             project.set("languageServers", kept);
         }
         parse(layerCheck(project, pf.toString()), pf.toString(), false);
@@ -181,7 +234,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         if (session != null) {
             merge(merged, session, "");
         }
-        return new Layered(parse(merged, uf + " + " + pf + (session == null || session.isEmpty() ? "" : " + command line"), true),
+        return new Layered(
+                parse(merged, uf + " + " + pf + (session == null || session.isEmpty() ? "" : " + command line"), true),
                 List.copyOf(ignored));
     }
 
@@ -211,8 +265,25 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
 
     /** Spec 206: these settings with other model profiles ({@code --log-model-bodies}). */
     public Settings withModels(ModelProfiles m) {
-        return new Settings(m, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins,
-                folderInstructions, languageServers, checks);
+        return new Settings(
+                m,
+                sandbox,
+                timeouts,
+                agent,
+                permissions,
+                files,
+                ui,
+                http,
+                git,
+                offline,
+                mcp,
+                reviewer,
+                processes,
+                web,
+                plugins,
+                folderInstructions,
+                languageServers,
+                checks);
     }
 
     /**
@@ -223,7 +294,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
     static ObjectNode layerCheck(ObjectNode layer, String source) throws ConfigException {
         ObjectNode base = layer;
         if (layer.has("languageServers")) {
-            // Spec 166: a project's entries only turn servers on or off; the merged settings check them with the user's.
+            // Spec 166: a project's entries only turn servers on or off; the merged settings check them with the
+            // user's.
             base = layer.deepCopy();
             base.remove("languageServers");
         }
@@ -236,7 +308,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         for (Map.Entry<String, JsonNode> e : models.properties()) {
             JsonNode v = e.getValue();
             if (v.isObject() && v.size() == 1 && v.has("instructions")) {
-                ModelProfiles.instructionList(v.get("instructions"), source + ": models." + e.getKey() + ".instructions");
+                ModelProfiles.instructionList(
+                        v.get("instructions"), source + ": models." + e.getKey() + ".instructions");
                 m.remove(e.getKey());
             }
         }
@@ -272,7 +345,9 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
             for (Map.Entry<String, JsonNode> e : v.properties()) {
                 String path = k + "." + e.getKey();
                 boolean keep = path.equals("files.deny")
-                        || path.equals("permissions.mode") && e.getValue().isTextual() && e.getValue().asText().equals("plan");
+                        || path.equals("permissions.mode")
+                                && e.getValue().isTextual()
+                                && e.getValue().asText().equals("plan");
                 if (keep) {
                     kept.withObjectProperty(k).set(e.getKey(), e.getValue());
                 } else {
@@ -313,7 +388,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
      */
     public static void setUserValue(Path home, String section, String key, JsonNode value) throws ConfigException {
         Path f = userFile(home);
-        // A settings.json that is a link (dotfiles kept in a repository) stays one: the file it points to is written, with
+        // A settings.json that is a link (dotfiles kept in a repository) stays one: the file it points to is written,
+        // with
         // the temporary file beside it so the move stays atomic. A link to nothing is refused rather than replaced.
         if (Files.isSymbolicLink(f)) {
             try {
@@ -325,7 +401,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 } catch (IOException | UnsupportedOperationException x) {
                     to = "?";
                 }
-                throw new ConfigException(userFile(home) + " is a link to " + to + ", which doesn't exist; not written");
+                throw new ConfigException(
+                        userFile(home) + " is a link to " + to + ", which doesn't exist; not written");
             }
         }
         ObjectNode root = read(f);
@@ -346,8 +423,15 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                         // Not a POSIX file system: the new file keeps the default permissions.
                     }
                 }
-                Files.writeString(tmp, Json.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n", StandardCharsets.UTF_8);
-                Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                Files.writeString(
+                        tmp,
+                        Json.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n",
+                        StandardCharsets.UTF_8);
+                Files.move(
+                        tmp,
+                        f,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             } finally {
                 Files.deleteIfExists(tmp);
             }

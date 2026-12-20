@@ -14,8 +14,8 @@ import java.util.List;
 public final class DenyList {
 
     /** Spec 206: {@code *.bodies.jsonl}, the model body log, for a workspace that holds {@code ~/.jharness} (the home folder). */
-    public static final List<String> BUILT_IN = List.of(".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ecdsa*",
-            "id_ed25519*", ".git/**", "*.bodies.jsonl");
+    public static final List<String> BUILT_IN = List.of(
+            ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ecdsa*", "id_ed25519*", ".git/**", "*.bodies.jsonl");
 
     private final List<String> globs;
     private final List<PathMatcher> byName = new ArrayList<>();

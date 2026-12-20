@@ -3,24 +3,23 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
+import dev.jharness.security.Workspace;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
-import dev.jharness.security.Workspace;
 
 class SearchTest {
 
     @TempDir
     Path tmp;
+
     Workspace ws;
 
     @BeforeEach
@@ -40,9 +39,12 @@ class SearchTest {
 
     private static void sameShape(Search s, Workspace ws) {
         var m = s.grep("TODO", ws.root(), null, false, 100);
-        assertEquals(List.of("README.md:2", "src/main/App.java:2"),
+        assertEquals(
+                List.of("README.md:2", "src/main/App.java:2"),
                 java.util.stream.StreamSupport.stream(m.get("matches").spliterator(), false)
-                        .map(n -> n.get("path").asText() + ":" + n.get("line").asInt()).toList(), s.engine());
+                        .map(n -> n.get("path").asText() + ":" + n.get("line").asInt())
+                        .toList(),
+                s.engine());
         assertEquals("  // TODO fix", m.get("matches").get(1).get("text").asText());
         assertFalse(m.get("truncated").asBoolean());
         var ci = s.grep("todo", ws.resolve("src"), "*.java", true, 100);
@@ -51,9 +53,14 @@ class SearchTest {
         assertEquals(1, one.get("matches").size());
         assertTrue(one.get("truncated").asBoolean());
         var files = s.listFiles(ws.root(), null, 100);
-        assertEquals("[\"README.md\",\"src/main/App.java\",\"src/main/Util.java\"]".replace("\"README.md\",", "\"README.md\",\"bin.dat\","),
-                files.get("files").toString(), s.engine());
-        assertEquals("[\"src/main/App.java\",\"src/main/Util.java\"]", s.listFiles(ws.resolve("src"), "*.java", 100).get("files").toString());
+        assertEquals(
+                "[\"README.md\",\"src/main/App.java\",\"src/main/Util.java\"]"
+                        .replace("\"README.md\",", "\"README.md\",\"bin.dat\","),
+                files.get("files").toString(),
+                s.engine());
+        assertEquals(
+                "[\"src/main/App.java\",\"src/main/Util.java\"]",
+                s.listFiles(ws.resolve("src"), "*.java", 100).get("files").toString());
         var lim = s.listFiles(ws.root(), null, 2);
         assertEquals(2, lim.get("files").size());
         assertTrue(lim.get("truncated").asBoolean());
@@ -72,7 +79,11 @@ class SearchTest {
     @Test
     void ripgrepSameResults() {
         assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
-        RipgrepSearch s = new RipgrepSearch(new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())), rg().get(), ws, Duration.ofSeconds(60),
+        RipgrepSearch s = new RipgrepSearch(
+                new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())),
+                rg().get(),
+                ws,
+                Duration.ofSeconds(60),
                 new dev.jharness.security.DenyList(List.of()));
         sameShape(s, ws);
     }
@@ -80,7 +91,11 @@ class SearchTest {
     @Test
     void ripgrepArgumentsNeverCarryBlockedFlags() {
         Executable fake = new Executable("rg", Path.of("/nonexistent/rg"));
-        RipgrepSearch s = new RipgrepSearch(new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())), fake, ws, Duration.ofSeconds(60));
+        RipgrepSearch s = new RipgrepSearch(
+                new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())),
+                fake,
+                ws,
+                Duration.ofSeconds(60));
         List<String> a = s.grepArgs("--pre=sh", ws.root(), "--follow", false);
         int e = a.indexOf("-e");
         assertEquals("--pre=sh", a.get(e + 1), "the pattern is a value of -e");
@@ -96,7 +111,8 @@ class SearchTest {
         List<String> l = s.listArgs(ws.resolve("src"), null);
         assertEquals(List.of("--files", "--no-config", "--sort=path", "--no-messages"), l.subList(0, 4));
         assertEquals(List.of("--", "src"), l.subList(l.size() - 2, l.size()));
-        assertTrue(l.contains("!*.pem") && l.get(l.indexOf("!*.pem") - 1).equals("-g"), "deny globs become -g exclusions");
+        assertTrue(
+                l.contains("!*.pem") && l.get(l.indexOf("!*.pem") - 1).equals("-g"), "deny globs become -g exclusions");
     }
 
     /**
@@ -106,15 +122,36 @@ class SearchTest {
     @Test
     void ripgrepRunsWithoutTheWorkspaceWalk() throws Exception {
         Files.writeString(ws.root().resolve(".env"), "TODO=secret\n");
-        var policy = ChildSandbox.Policy.forSession(ws.root(), Files.createDirectories(tmp.resolve("t")), Files.createDirectories(tmp.resolve("home")));
+        var policy = ChildSandbox.Policy.forSession(
+                ws.root(), Files.createDirectories(tmp.resolve("t")), Files.createDirectories(tmp.resolve("home")));
         assertTrue(RipgrepSearch.GRANTS.reads().deniedFiles(), "rg sees the workspace as git does");
-        assertFalse(ChildSandbox.hidden(policy, RipgrepSearch.GRANTS, false).paths().contains(ws.root().resolve(".env")), "no walk for rg");
-        assertTrue(ChildSandbox.hidden(policy, ChildSandbox.Grants.NONE, false).paths().contains(ws.root().resolve(".env")), "other children still walk");
-        assertEquals(policy.hidden(), ChildSandbox.hidden(policy, RipgrepSearch.GRANTS, false).paths(), "the home list stays hidden from rg");
+        assertFalse(
+                ChildSandbox.hidden(policy, RipgrepSearch.GRANTS, false)
+                        .paths()
+                        .contains(ws.root().resolve(".env")),
+                "no walk for rg");
+        assertTrue(
+                ChildSandbox.hidden(policy, ChildSandbox.Grants.NONE, false)
+                        .paths()
+                        .contains(ws.root().resolve(".env")),
+                "other children still walk");
+        assertEquals(
+                policy.hidden(),
+                ChildSandbox.hidden(policy, RipgrepSearch.GRANTS, false).paths(),
+                "the home list stays hidden from rg");
         assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
-        RipgrepSearch s = new RipgrepSearch(new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())), rg().get(), ws,
-                Duration.ofSeconds(60), new dev.jharness.security.DenyList(List.of()));
-        assertFalse(s.grep("secret", ws.root(), null, false, 100).toString().contains("server.pem"), "the deny list's -g exclusions keep keys out");
-        assertEquals("[]", s.listFiles(ws.root(), "*.pem", 100).get("files").toString(), "a glob that names them doesn't bring them back");
+        RipgrepSearch s = new RipgrepSearch(
+                new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())),
+                rg().get(),
+                ws,
+                Duration.ofSeconds(60),
+                new dev.jharness.security.DenyList(List.of()));
+        assertFalse(
+                s.grep("secret", ws.root(), null, false, 100).toString().contains("server.pem"),
+                "the deny list's -g exclusions keep keys out");
+        assertEquals(
+                "[]",
+                s.listFiles(ws.root(), "*.pem", 100).get("files").toString(),
+                "a glob that names them doesn't bring them back");
     }
 }

@@ -8,7 +8,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -32,8 +31,11 @@ class ViewerReconnectTest {
             assertNotNull(in);
             app = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
         js = Context.newBuilder("js").engine(engine).build();
         Matcher m = Pattern.compile("(?s)\nfunction jharnessFresh\\(.*?\n}\n").matcher(app);
         assertTrue(m.find(), "app.js defines jharnessFresh at the top level");
@@ -56,13 +58,17 @@ class ViewerReconnectTest {
                 out.join(",")
                 """).asString();
         assertEquals("a,b,c", shown);
-        assertTrue(js.eval("js", "jharnessFresh(new Set(), {type: 'old'}) && jharnessFresh(new Set(), null)").asBoolean(),
+        assertTrue(
+                js.eval("js", "jharnessFresh(new Set(), {type: 'old'}) && jharnessFresh(new Set(), null)")
+                        .asBoolean(),
                 "an event without an id always shows");
     }
 
     @Test
     void thePageSkipsShownEventsAndSaysItCaughtUp() {
-        assertTrue(app.contains("if (!jharnessFresh(shownIds, ev)) return;"), "every streamed event goes through jharnessFresh");
+        assertTrue(
+                app.contains("if (!jharnessFresh(shownIds, ev)) return;"),
+                "every streamed event goes through jharnessFresh");
         assertTrue(app.contains("live (reconnected; caught up from the backlog)"));
     }
 }

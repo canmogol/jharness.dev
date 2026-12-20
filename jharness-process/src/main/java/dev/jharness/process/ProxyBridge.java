@@ -51,7 +51,8 @@ public final class ProxyBridge {
 
     /** @return the tool's exit code, or 125 when the bridge itself fails */
     public static int run(String[] args) {
-        String usage = "jharness: usage: " + FLAG + " <socket> <port> [" + AUTH + " <file>] [" + SERVE + " <socket> <port>] -- <command...>";
+        String usage = "jharness: usage: " + FLAG + " <socket> <port> [" + AUTH + " <file>] [" + SERVE
+                + " <socket> <port>] -- <command...>";
         if (args.length < 2) {
             System.err.println(usage);
             return 125;
@@ -84,13 +85,15 @@ public final class ProxyBridge {
             port = Integer.parseInt(args[1]);
             served = serve ? Integer.parseInt(servePort) : 0;
         } catch (NumberFormatException e) {
-            System.err.println("jharness: bad port in " + String.join(" ", Arrays.asList(args).subList(0, dash)));
+            System.err.println("jharness: bad port in "
+                    + String.join(" ", Arrays.asList(args).subList(0, dash)));
             return 125;
         }
         byte[] auth = null;
         if (authFile != null) {
             try {
-                auth = authHeader(Files.readString(Path.of(authFile), StandardCharsets.UTF_8).strip());
+                auth = authHeader(Files.readString(Path.of(authFile), StandardCharsets.UTF_8)
+                        .strip());
             } catch (IOException e) {
                 System.err.println("jharness: proxy bridge cannot read " + authFile + ": " + e.getMessage());
                 return 125;
@@ -157,7 +160,8 @@ public final class ProxyBridge {
             Thread.ofVirtual().name("serve-bridge-conn").start(() -> {
                 try (c) {
                     Socket up = null;
-                    for (byte[] a : List.of(new byte[] {127, 0, 0, 1}, new byte[] {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1})) {
+                    for (byte[] a : List.of(
+                            new byte[] {127, 0, 0, 1}, new byte[] {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1})) {
                         try {
                             up = new Socket(InetAddress.getByAddress(a), port);
                             break;
@@ -221,7 +225,8 @@ public final class ProxyBridge {
 
     /** The header line the bridge adds, {@code Proxy-Authorization: Basic ...} with CRLF, for {@code user:password}. */
     static byte[] authHeader(String userPassword) {
-        return ("Proxy-Authorization: Basic " + Base64.getEncoder().encodeToString(userPassword.getBytes(StandardCharsets.UTF_8)) + "\r\n")
+        return ("Proxy-Authorization: Basic "
+                        + Base64.getEncoder().encodeToString(userPassword.getBytes(StandardCharsets.UTF_8)) + "\r\n")
                 .getBytes(StandardCharsets.US_ASCII);
     }
 
@@ -251,7 +256,8 @@ public final class ProxyBridge {
             return h;
         }
         if (h.length + auth.length > MAX_HEAD) {
-            // Spec 185: with the header it would pass the proxy's limit; without, the proxy answers a 407 the tool understands.
+            // Spec 185: with the header it would pass the proxy's limit; without, the proxy answers a 407 the tool
+            // understands.
             return h;
         }
         String text = new String(h, StandardCharsets.ISO_8859_1);
@@ -261,8 +267,12 @@ public final class ProxyBridge {
                 continue;
             }
             int c = l.indexOf(':');
-            if (l.charAt(0) == ' ' || l.charAt(0) == '\t' || c < 0 || l.substring(0, c).strip().equalsIgnoreCase("proxy-authorization")) {
-                // Spec 185: credentials of its own, however written, or a line the proxy refuses (a folded line, no colon):
+            if (l.charAt(0) == ' '
+                    || l.charAt(0) == '\t'
+                    || c < 0
+                    || l.substring(0, c).strip().equalsIgnoreCase("proxy-authorization")) {
+                // Spec 185: credentials of its own, however written, or a line the proxy refuses (a folded line, no
+                // colon):
                 // passed unchanged, so the proxy decides on what the client sent.
                 return h;
             }
@@ -275,7 +285,8 @@ public final class ProxyBridge {
     }
 
     private static void forward(Socket client, Path socket, byte[] auth) {
-        try (client; SocketChannel up = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+        try (client;
+                SocketChannel up = SocketChannel.open(StandardProtocolFamily.UNIX)) {
             up.connect(UnixDomainSocketAddress.of(socket));
             Thread back = Thread.ofVirtual().name("bridge-pipe-back").start(() -> {
                 try {

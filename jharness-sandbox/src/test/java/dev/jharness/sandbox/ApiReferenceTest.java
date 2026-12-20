@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import org.junit.jupiter.api.Test;
 
 /**
@@ -23,7 +22,9 @@ class ApiReferenceTest {
             Files.writeString(DOC, expected, StandardCharsets.UTF_8);
         }
         assertTrue(Files.exists(DOC), "docs/api.md is missing: run scripts/api-reference.sh");
-        assertEquals(expected, Files.readString(DOC, StandardCharsets.UTF_8),
+        assertEquals(
+                expected,
+                Files.readString(DOC, StandardCharsets.UTF_8),
                 "docs/api.md differs from api.d.ts: run scripts/api-reference.sh");
     }
 
@@ -34,7 +35,9 @@ class ApiReferenceTest {
         for (ApiReference.Method m : p.methods()) {
             assertFalse(m.doc().isBlank(), m.name() + " has no comment in api.d.ts");
         }
-        assertTrue(p.types().stream().anyMatch(t -> t.name().equals("GitRequest") && t.text().contains("op: \"clone\"")),
+        assertTrue(
+                p.types().stream()
+                        .anyMatch(t -> t.name().equals("GitRequest") && t.text().contains("op: \"clone\"")),
                 "a multi-line type is read whole");
         assertTrue(p.overview().startsWith("The JHarness api."), p.overview());
     }

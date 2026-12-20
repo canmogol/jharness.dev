@@ -2,14 +2,12 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.security.Workspace;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.security.Workspace;
 
 /** Spec 144 (D-179): which listed instruction files are read, in what order, and which are refused. */
 class InstructionFilesTest {
@@ -33,7 +31,8 @@ class InstructionFilesTest {
         Files.createDirectories(ws.resolve("docs"));
         Files.writeString(ws.resolve("docs/STYLE.md"), "style");
         Files.writeString(ws.resolve("JHARNESS.md"), "jharness");
-        var l = InstructionFiles.read(new Workspace(ws), List.of(), List.of("JHARNESS.md", "AGENTS.md", "CLAUDE.md", "docs/STYLE.md"));
+        var l = InstructionFiles.read(
+                new Workspace(ws), List.of(), List.of("JHARNESS.md", "AGENTS.md", "CLAUDE.md", "docs/STYLE.md"));
         assertEquals(List.of("AGENTS.md", "docs/STYLE.md", "JHARNESS.md"), l.names());
         assertEquals(List.of("CLAUDE.md"), l.missing());
         assertTrue(l.refused().isEmpty(), reasons(l).toString());
@@ -55,11 +54,35 @@ class InstructionFilesTest {
         Files.createSymbolicLink(ws.resolve("SETTINGS.md"), ws.resolve(".jharness/settings.json"));
         Files.writeString(ws.resolve("private.md"), "hidden");
         Files.createSymbolicLink(ws.resolve("JHARNESS.md"), outside);
-        var l = InstructionFiles.read(new Workspace(ws), List.of("private.md"), List.of(outside.toString(), "../outside.md", "docs/../../outside.md",
-                ".env", ".jharness/settings.json", "docs", "LINK.md", "SETTINGS.md", "private.md", "~/x.md"));
+        var l = InstructionFiles.read(
+                new Workspace(ws),
+                List.of("private.md"),
+                List.of(
+                        outside.toString(),
+                        "../outside.md",
+                        "docs/../../outside.md",
+                        ".env",
+                        ".jharness/settings.json",
+                        "docs",
+                        "LINK.md",
+                        "SETTINGS.md",
+                        "private.md",
+                        "~/x.md"));
         assertEquals(List.of(), l.names(), "nothing is read: " + reasons(l));
-        assertEquals(List.of(outside.toString(), "../outside.md", "docs/../../outside.md", ".env", ".jharness/settings.json", "docs", "LINK.md",
-                "SETTINGS.md", "private.md", "~/x.md", "JHARNESS.md"), l.refused().stream().map(InstructionFiles.Refused::path).toList());
+        assertEquals(
+                List.of(
+                        outside.toString(),
+                        "../outside.md",
+                        "docs/../../outside.md",
+                        ".env",
+                        ".jharness/settings.json",
+                        "docs",
+                        "LINK.md",
+                        "SETTINGS.md",
+                        "private.md",
+                        "~/x.md",
+                        "JHARNESS.md"),
+                l.refused().stream().map(InstructionFiles.Refused::path).toList());
         String all = String.join("\n", reasons(l));
         assertTrue(all.contains("relative to the workspace"), all);
         assertTrue(all.contains("\"..\""), all);
@@ -92,13 +115,19 @@ class InstructionFilesTest {
         Files.writeString(ws.resolve("JHARNESS.md"), "j".repeat(40_000));
         var l = InstructionFiles.read(new Workspace(ws), List.of(), List.of("huge.md", "a.md", "b.md", "c.md"));
         assertEquals(List.of("a.md", "b.md", "JHARNESS.md"), l.names());
-        assertTrue(reasons(l).getFirst().contains("larger than 1 MiB"), reasons(l).toString());
-        assertTrue(reasons(l).get(1).startsWith("c.md: the listed files already fill"), reasons(l).toString());
+        assertTrue(
+                reasons(l).getFirst().contains("larger than 1 MiB"), reasons(l).toString());
+        assertTrue(
+                reasons(l).get(1).startsWith("c.md: the listed files already fill"),
+                reasons(l).toString());
         String a = l.files().get(0).text();
         String b = l.files().get(1).text();
         assertTrue(a.endsWith("[cut at 32 KB]"));
-        assertEquals(InstructionFiles.TOTAL_CHARS, a.length() + b.length() - "\n[cut: the listed instruction files take at most 64 KB together]".length());
+        assertEquals(
+                InstructionFiles.TOTAL_CHARS,
+                a.length() + b.length() - "\n[cut: the listed instruction files take at most 64 KB together]".length());
         assertTrue(b.endsWith("take at most 64 KB together]"), b.substring(b.length() - 80));
-        assertTrue(l.files().get(2).text().endsWith("[cut at 32 KB]"), "JHARNESS.md has its own cap, outside the total");
+        assertTrue(
+                l.files().get(2).text().endsWith("[cut at 32 KB]"), "JHARNESS.md has its own cap, outside the total");
     }
 }

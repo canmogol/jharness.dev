@@ -3,6 +3,12 @@ package dev.jharness.cli;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.jharness.agent.Session;
+import dev.jharness.agent.TurnResult;
+import dev.jharness.config.Settings;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.security.PermissionGate;
+import dev.jharness.testing.Await;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -13,19 +19,11 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.jline.terminal.impl.ExternalTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.agent.Session;
-import dev.jharness.agent.TurnResult;
-import dev.jharness.config.Settings;
-import dev.jharness.llm.ReplayProvider;
-import dev.jharness.security.PermissionGate;
-import dev.jharness.testing.Await;
 
 /** Spec 103, AC-10: a terminal that stops reading doesn't stall the agent. */
 class BufferedTerminalTest {
@@ -73,32 +71,55 @@ class BufferedTerminalTest {
      * unbuffered, and these writes hung.
      */
     @Test
-    @org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+    @org.junit.jupiter.api.condition.EnabledOnOs({
+        org.junit.jupiter.api.condition.OS.LINUX,
+        org.junit.jupiter.api.condition.OS.MAC
+    })
     void theSystemTerminalOnAStalledPtyDoesNotStallTheAgent() throws Exception {
         Path result = tmp.resolve("result.txt");
         String jvm = ProcessHandle.current().info().command().orElseThrow();
         // python3's pty module gives the child a real pty and copies its output to a pipe this test never reads, so
         // once the pipe and the pty fill, the terminal has stopped reading, like a paused SSH session.
-        ProcessBuilder pb = new ProcessBuilder("python3", "-I", "-c", "import pty, sys; pty.spawn(sys.argv[1:])", jvm,
-                "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), StalledPtyChild.class.getName(),
+        ProcessBuilder pb = new ProcessBuilder(
+                "python3",
+                "-I",
+                "-c",
+                "import pty, sys; pty.spawn(sys.argv[1:])",
+                jvm,
+                "--enable-native-access=ALL-UNNAMED",
+                "-cp",
+                System.getProperty("java.class.path"),
+                StalledPtyChild.class.getName(),
                 result.toString());
         pb.environment().put("TERM", "xterm-256color");
         pb.redirectErrorStream(true);
         Process p = pb.start();
         try {
-            Await.until("the child to build its terminal", Duration.ofSeconds(30), () -> read(result).contains("terminal "));
+            Await.until(
+                    "the child to build its terminal",
+                    Duration.ofSeconds(30),
+                    () -> read(result).contains("terminal "));
             assertTrue(!read(result).contains("DumbTerminal"), "the child got no system terminal: " + read(result));
-            Await.until("the agent's writes to return while the terminal reads nothing, on " + read(result).strip(), Duration.ofSeconds(20),
+            Await.until(
+                    "the agent's writes to return while the terminal reads nothing, on "
+                            + read(result).strip(),
+                    Duration.ofSeconds(20),
                     () -> read(result).contains("wrote "));
-            String wrote = read(result).lines().filter(l -> l.startsWith("wrote ")).findFirst().orElseThrow();
+            String wrote = read(result)
+                    .lines()
+                    .filter(l -> l.startsWith("wrote "))
+                    .findFirst()
+                    .orElseThrow();
             assertTrue(Long.parseLong(wrote.substring(6)) < 5_000, wrote);
-            assertTrue(read(result).contains("poll true"), "the buffered terminal doesn't report the real one's poll(2) reads: " + read(result));
+            assertTrue(
+                    read(result).contains("poll true"),
+                    "the buffered terminal doesn't report the real one's poll(2) reads: " + read(result));
             // The terminal reads again: every line arrives, in order, through the real tty.
             ByteArrayOutputStream seen = new ByteArrayOutputStream();
             Thread.ofPlatform().daemon(true).name("pty-reader").start(() -> {
                 byte[] buf = new byte[65536];
                 try (var in = p.getInputStream()) {
-                    for (int n; (n = in.read(buf)) > 0;) {
+                    for (int n; (n = in.read(buf)) > 0; ) {
                         synchronized (seen) {
                             seen.write(buf, 0, n);
                         }
@@ -107,7 +128,10 @@ class BufferedTerminalTest {
                     // the child is gone
                 }
             });
-            Await.until("the buffer to drain into the pty", Duration.ofSeconds(30), () -> read(result).contains("drained"));
+            Await.until(
+                    "the buffer to drain into the pty",
+                    Duration.ofSeconds(30),
+                    () -> read(result).contains("drained"));
             // "drained" means the bytes are in the pty; python still copies them to the pipe this thread reads.
             Await.until("the last line through the pty", Duration.ofSeconds(30), () -> {
                 synchronized (seen) {
@@ -134,7 +158,8 @@ class BufferedTerminalTest {
      * Spec 186: python3 runs the command on a pty of 80 by 24, sized before the command starts (on macOS a process can't
      * size its own pty), and copies what it shows to its output.
      */
-    private static final String SIZED_PTY = String.join("\n",
+    private static final String SIZED_PTY = String.join(
+            "\n",
             "import fcntl, os, pty, struct, sys, termios",
             "pid, fd = pty.fork()",
             "if pid == 0:",
@@ -156,12 +181,23 @@ class BufferedTerminalTest {
      * refused once the terminal was marked closed ("Terminal has been closed"), and that became a crash report.
      */
     @Test
-    @org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+    @org.junit.jupiter.api.condition.EnabledOnOs({
+        org.junit.jupiter.api.condition.OS.LINUX,
+        org.junit.jupiter.api.condition.OS.MAC
+    })
     void closingWithTheStatusOpenIsQuiet() throws Exception {
         Path result = tmp.resolve("closing.txt");
         String jvm = ProcessHandle.current().info().command().orElseThrow();
-        ProcessBuilder pb = new ProcessBuilder("python3", "-I", "-c", SIZED_PTY, jvm,
-                "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), ClosingPtyChild.class.getName(),
+        ProcessBuilder pb = new ProcessBuilder(
+                "python3",
+                "-I",
+                "-c",
+                SIZED_PTY,
+                jvm,
+                "--enable-native-access=ALL-UNNAMED",
+                "-cp",
+                System.getProperty("java.class.path"),
+                ClosingPtyChild.class.getName(),
                 result.toString());
         pb.environment().put("TERM", "xterm-256color");
         pb.redirectErrorStream(true);
@@ -170,11 +206,16 @@ class BufferedTerminalTest {
         Process p = pb.start();
         try {
             try {
-                Await.until("the child to close its terminal", Duration.ofSeconds(30), () -> read(result).contains("\nquiet") || read(result).contains("\nfailed"));
+                Await.until(
+                        "the child to close its terminal",
+                        Duration.ofSeconds(30),
+                        () -> read(result).contains("\nquiet") || read(result).contains("\nfailed"));
             } catch (AssertionError e) {
                 String out = new String(java.nio.file.Files.readAllBytes(output), StandardCharsets.UTF_8);
-                throw new AssertionError(e.getMessage() + "; the child wrote: " + read(result).strip() + "; its terminal showed: "
-                        + out.substring(Math.max(0, out.length() - 3000)), e);
+                throw new AssertionError(
+                        e.getMessage() + "; the child wrote: " + read(result).strip() + "; its terminal showed: "
+                                + out.substring(Math.max(0, out.length() - 3000)),
+                        e);
             }
             assertTrue(!read(result).contains("DumbTerminal"), "the child got no system terminal: " + read(result));
             assertTrue(read(result).contains("\nquiet") && !read(result).contains("\nfailed"), read(result));
@@ -188,11 +229,17 @@ class BufferedTerminalTest {
     @Test
     void anUnknownKindOfTerminalFailsLoudly() throws Exception {
         try (Terminal dumb = dumb(OutputStream.nullOutputStream())) {
-            org.junit.jupiter.api.Assertions.assertSame(dumb, BufferedTerminal.around(dumb), "a dumb terminal stays as it is");
+            org.junit.jupiter.api.Assertions.assertSame(
+                    dumb, BufferedTerminal.around(dumb), "a dumb terminal stays as it is");
         }
-        try (Terminal other = new ExternalTerminal("test", "xterm-256color", new ByteArrayInputStream(new byte[0]), OutputStream.nullOutputStream(),
+        try (Terminal other = new ExternalTerminal(
+                "test",
+                "xterm-256color",
+                new ByteArrayInputStream(new byte[0]),
+                OutputStream.nullOutputStream(),
                 StandardCharsets.UTF_8)) {
-            IllegalStateException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> BufferedTerminal.around(other));
+            IllegalStateException e = org.junit.jupiter.api.Assertions.assertThrows(
+                    IllegalStateException.class, () -> BufferedTerminal.around(other));
             assertTrue(e.getMessage().contains(ExternalTerminal.class.getName()), e.getMessage());
         }
     }
@@ -208,7 +255,8 @@ class BufferedTerminalTest {
     @Test
     void writesReturnWhileTheTerminalIsStalledAndArriveInOrderAfter() throws Exception {
         Stalled s = new Stalled();
-        try (BufferedTerminal.Output o = new BufferedTerminal.Output(s, BufferedTerminal.DEFAULT_LIMIT); Terminal t = dumb(o)) {
+        try (BufferedTerminal.Output o = new BufferedTerminal.Output(s, BufferedTerminal.DEFAULT_LIMIT);
+                Terminal t = dumb(o)) {
             long t0 = System.nanoTime();
             for (int i = 0; i < 1000; i++) {
                 t.writer().println("line " + i);
@@ -229,7 +277,8 @@ class BufferedTerminalTest {
     @Test
     void aFullBufferDropsWholeWritesAndSaysSoOnce() throws Exception {
         Stalled s = new Stalled();
-        try (BufferedTerminal.Output o = new BufferedTerminal.Output(s, 100); Terminal t = dumb(o)) {
+        try (BufferedTerminal.Output o = new BufferedTerminal.Output(s, 100);
+                Terminal t = dumb(o)) {
             t.writer().print("kept 1\n");
             t.flush();
             Await.until("the drain thread to hold the first write", () -> o.pending() > 0);
@@ -257,12 +306,18 @@ class BufferedTerminalTest {
         Path ws = java.nio.file.Files.createDirectories(tmp.resolve("ws"));
         try (BufferedTerminal.Output o = new BufferedTerminal.Output(s, BufferedTerminal.DEFAULT_LIMIT);
                 Terminal t = dumb(o);
-                Session session = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()),
-                        (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\napi.writeFile('a.txt', 'x'.repeat(10))\n```", "Done."), bus, turns))) {
+                Session session = Session.open(
+                        tmp.resolve("home"),
+                        ws,
+                        Settings.defaults(),
+                        Session.Access.gate(PermissionGate.allowAll()),
+                        (bus, turns) -> ReplayProvider.ofReplies(
+                                List.of("```js\napi.writeFile('a.txt', 'x'.repeat(10))\n```", "Done."), bus, turns))) {
             try {
                 Tui tui = new Tui(t, null, java.util.Map.of());
                 session.bus().subscribe(tui::onEvent);
-                TurnResult r = java.util.concurrent.CompletableFuture.supplyAsync(() -> session.loop().turn("go", d -> {}))
+                TurnResult r = java.util.concurrent.CompletableFuture.supplyAsync(
+                                () -> session.loop().turn("go", d -> {}))
                         .get(20, TimeUnit.SECONDS);
                 assertEquals("done", r.stopReason(), "the turn finished while the terminal read nothing");
                 assertEquals("", s.text());

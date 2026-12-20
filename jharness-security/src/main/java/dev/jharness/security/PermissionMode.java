@@ -4,7 +4,10 @@ import java.util.Locale;
 
 /** D-041; spec 069 renamed {@code bypass} to {@code auto}. */
 public enum PermissionMode {
-    ASK, ACCEPT_EDITS, PLAN, AUTO;
+    ASK,
+    ACCEPT_EDITS,
+    PLAN,
+    AUTO;
 
     /** From the settings value: {@code ask}, {@code accept-edits}, {@code plan} or {@code auto} (was {@code bypass}; spec 069). */
     public static PermissionMode of(String setting) {

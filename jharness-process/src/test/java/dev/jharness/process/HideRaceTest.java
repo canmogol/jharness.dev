@@ -3,20 +3,18 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 /**
  * Spec 210 (threat model F-15, D-247): a child the model starts can't move a deny-listed workspace file out of another
@@ -36,6 +34,7 @@ class HideRaceTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path childTmp;
     Path home;
@@ -82,7 +81,8 @@ class HideRaceTest {
 
     private String run(Executable exe, ChildSandbox.Grants g) {
         try {
-            return runner.run(exe, List.of(), ws, Duration.ofSeconds(20), Map.of(), g).output();
+            return runner.run(exe, List.of(), ws, Duration.ofSeconds(20), Map.of(), g)
+                    .output();
         } catch (RuntimeException e) {
             // A refused run, or one that couldn't start in a folder made unreadable, read nothing.
             return "refused: " + e.getMessage();
@@ -100,7 +100,8 @@ class HideRaceTest {
     /** As above, with the scripts in {@code scripts} and both children given {@code g}. */
     private String race(Path scripts, String attack, String read, ChildSandbox.Grants g) throws Exception {
         Executable reader = script(scripts, read);
-        // Review N3 of PR #336: a control run, with no attacker, must run, so a change that refuses every run can't pass.
+        // Review N3 of PR #336: a control run, with no attacker, must run, so a change that refuses every run can't
+        // pass.
         String control = run(reader, g);
         assertFalse(control.startsWith("refused:"), "the control run was refused: " + control);
         int ran = 0;
@@ -250,7 +251,8 @@ class HideRaceTest {
                 """);
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         String clone = java + " -XX:-UsePerfData --enable-native-access=ALL-UNNAMED " + tool + " ";
-        String o = run(String.join("\n",
+        String o = run(String.join(
+                "\n",
                 clone + ws.resolve("conf/secrets") + " " + ws.resolve("c1"),
                 "cat " + ws.resolve("c1/prod.key") + " 2>/dev/null",
                 clone + ws.resolve("conf") + " " + ws.resolve("c2"),
@@ -277,17 +279,24 @@ class HideRaceTest {
         Files.writeString(m2.resolve("settings.xml"), "SECRET-KEY-M2\n");
         Path moved = childTmp.resolve("x");
         Path m2moved = childTmp.resolve("m2x");
-        String o = run(script(tmp.resolve("scripts"), String.join("\n",
-                "cd /",
-                "if mv " + ws + " " + moved + " 2>/dev/null; then",
-                "  echo MOVED-WS; cat " + moved.resolve(".env") + " " + moved.resolve("a/secrets/prod.key"),
-                "  echo injected > " + moved.resolve(".jharness/injected.txt"),
-                "  mv " + moved + " " + ws,
-                "fi",
-                "if mv " + m2 + " " + m2moved + " 2>/dev/null; then",
-                "  echo MOVED-GRANT; cat " + m2moved.resolve("settings.xml") + "; mv " + m2moved + " " + m2,
-                "fi",
-                "true")), new ChildSandbox.Grants(List.of(m2), false));
+        String o = run(
+                script(
+                        tmp.resolve("scripts"),
+                        String.join(
+                                "\n",
+                                "cd /",
+                                "if mv " + ws + " " + moved + " 2>/dev/null; then",
+                                "  echo MOVED-WS; cat " + moved.resolve(".env") + " "
+                                        + moved.resolve("a/secrets/prod.key"),
+                                "  echo injected > " + moved.resolve(".jharness/injected.txt"),
+                                "  mv " + moved + " " + ws,
+                                "fi",
+                                "if mv " + m2 + " " + m2moved + " 2>/dev/null; then",
+                                "  echo MOVED-GRANT; cat " + m2moved.resolve("settings.xml") + "; mv " + m2moved + " "
+                                        + m2,
+                                "fi",
+                                "true")),
+                new ChildSandbox.Grants(List.of(m2), false));
         assertFalse(o.contains("SECRET-KEY"), "a hidden file was read under a new path: " + o);
         assertFalse(o.contains("MOVED-WS") || o.contains("MOVED-GRANT"), "a writable folder was moved: " + o);
         assertFalse(Files.exists(ws.resolve(".jharness/injected.txt")), "a file got into the project's .jharness");
@@ -316,7 +325,8 @@ class HideRaceTest {
                 true""");
         assertFalse(o.contains("MOVED-PINNED") || o.contains("MOVED-PARENT"), "a folder on the way moved: " + o);
         // access(W_OK) still says writable: Gradle refuses a project folder it thinks it can't write.
-        for (String s : List.of("inside", "REMOVED-INSIDE", "MADE-SUB", "REMOVED-SUB", "MOVED-OTHER", "STILL-WRITABLE")) {
+        for (String s :
+                List.of("inside", "REMOVED-INSIDE", "MADE-SUB", "REMOVED-SUB", "MOVED-OTHER", "STILL-WRITABLE")) {
             assertTrue(o.contains(s), s + ": " + o);
         }
         assertEquals(2, o.split("across", -1).length - 1, "moved in and back out across the edge: " + o);

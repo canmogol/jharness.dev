@@ -2,23 +2,7 @@ package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.OutputStream;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.sun.net.httpserver.HttpServer;
-
 import dev.jharness.config.HttpSettings;
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.Json;
@@ -34,12 +18,26 @@ import dev.jharness.security.PermissionGate;
 import dev.jharness.security.PermissionMode;
 import dev.jharness.security.ProjectRules;
 import dev.jharness.security.Prompter;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** {@code api.http} and {@code api.fetch} from agent JS (spec 016, AC-04, AC-07). */
 class HttpApiTest {
 
     @TempDir
     Path tmp;
+
     Fixture fx;
     HttpServer server;
     EgressProxy proxy;
@@ -71,9 +69,15 @@ class HttpApiTest {
         Path g = tmp.resolve("home/.jharness/network.rules");
         Files.createDirectories(g.getParent());
         Files.writeString(g, "default deny\nallow site.test\n");
-        proxy = EgressProxy.start(() -> new NetworkRules(RulesFile.load(g), RulesFile.load(tmp.resolve("p/network.rules")), true, List.of()),
-                Prompter.none(), fx.bus, () -> Origin.main(1), tmp.resolve("p/network.rules"),
-                h -> h.equals("site.test") ? new InetAddress[] {InetAddress.getLoopbackAddress()}
+        proxy = EgressProxy.start(
+                () -> new NetworkRules(
+                        RulesFile.load(g), RulesFile.load(tmp.resolve("p/network.rules")), true, List.of()),
+                Prompter.none(),
+                fx.bus,
+                () -> Origin.main(1),
+                tmp.resolve("p/network.rules"),
+                h -> h.equals("site.test")
+                        ? new InetAddress[] {InetAddress.getLoopbackAddress()}
                         : new InetAddress[] {InetAddress.ofLiteral("93.184.216.34")});
         HttpClients.useProxy(proxy.address(), proxy.credentials());
     }
@@ -87,7 +91,16 @@ class HttpApiTest {
 
     private ApiServices services(PermissionGate gate) {
         var http = new HttpOperations(fx.bus, () -> Origin.main(1), HttpSettings.defaults(), Timeouts.defaults());
-        return new ApiServices(FilePolicy.workspaceOnly(fx.ws), gate, fx.bus, () -> Origin.main(1), fx.search, fx.git, null, null, http);
+        return new ApiServices(
+                FilePolicy.workspaceOnly(fx.ws),
+                gate,
+                fx.bus,
+                () -> Origin.main(1),
+                fx.search,
+                fx.git,
+                null,
+                null,
+                http);
     }
 
     private RunResult run(Map<String, String> profile, PermissionGate gate, String js) throws Exception {
@@ -97,7 +110,11 @@ class HttpApiTest {
     }
 
     private PermissionEngine engine(String mode, Prompter.Answer answer) {
-        return new PermissionEngine(PermissionMode.of(mode), ProjectRules.load(tmp.resolve("home"), fx.root), op -> answer, fx.bus,
+        return new PermissionEngine(
+                PermissionMode.of(mode),
+                ProjectRules.load(tmp.resolve("home"), fx.root),
+                op -> answer,
+                fx.bus,
                 () -> Origin.main(1));
     }
 
@@ -128,8 +145,10 @@ class HttpApiTest {
         RunResult plan = run(Map.of(), engine("plan", Prompter.Answer.ONCE), post);
         assertTrue(plan.error().contains("plan mode"), plan.error());
         assertEquals(0, hits.get(), "no request reached the server");
-        assertTrue(fx.events.stream().anyMatch(e -> e.type().equals("permission.decided")
-                && e.body().get("kind").asText().equals("http-write") && !e.body().get("allowed").asBoolean()));
+        assertTrue(fx.events.stream()
+                .anyMatch(e -> e.type().equals("permission.decided")
+                        && e.body().get("kind").asText().equals("http-write")
+                        && !e.body().get("allowed").asBoolean()));
 
         RunResult once = run(Map.of(), engine("ask", Prompter.Answer.ONCE), "JSON.parse(" + post + ").body");
         assertEquals("ok", once.status(), once.toString());
@@ -141,16 +160,22 @@ class HttpApiTest {
     void badRequestsFailBeforeTheGate() throws Exception {
         RunResult r = run(Map.of(), PermissionGate.allowAll(), "api.http({url: 'file:///etc/passwd'})");
         assertTrue(r.error().contains("http:// or https://"), r.error());
-        RunResult h = run(Map.of(), PermissionGate.allowAll(), "api.http({url: '" + base + "/', headers: {Host: 'evil'}})");
+        RunResult h =
+                run(Map.of(), PermissionGate.allowAll(), "api.http({url: '" + base + "/', headers: {Host: 'evil'}})");
         assertTrue(h.error().contains("Host"), h.error());
         RunResult blocked = run(Map.of(), PermissionGate.allowAll(), "api.fetch('http://denied.test/')");
         assertTrue(blocked.error().contains("blocked by the network rules: denied.test"), blocked.error());
-        assertTrue(fx.events.stream().noneMatch(e -> e.type().equals("permission.decided") && e.body().get("summary").asText().contains("file:")));
+        assertTrue(fx.events.stream()
+                .noneMatch(e -> e.type().equals("permission.decided")
+                        && e.body().get("summary").asText().contains("file:")));
     }
 
     @Test
     void waitingDoesNotCountAgainstTheWallClock() throws Exception {
-        RunResult r = run(Map.of("wallClock", "1s"), PermissionGate.allowAll(), "JSON.parse(api.http('" + base + "/slow')).status");
+        RunResult r = run(
+                Map.of("wallClock", "1s"),
+                PermissionGate.allowAll(),
+                "JSON.parse(api.http('" + base + "/slow')).status");
         assertEquals("ok", r.status(), r.toString());
         assertEquals("200", r.value());
     }

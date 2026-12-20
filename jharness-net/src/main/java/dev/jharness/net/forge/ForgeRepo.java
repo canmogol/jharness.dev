@@ -1,8 +1,7 @@
 package dev.jharness.net.forge;
 
-import java.util.List;
-
 import dev.jharness.config.GitCredentials;
+import java.util.List;
 
 /**
  * Spec 172: a repository on a git host, as an adapter found it in a remote's URL.

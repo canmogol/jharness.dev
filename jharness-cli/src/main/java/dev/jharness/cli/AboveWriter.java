@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.Writer;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-
 import org.jline.reader.LineReader;
 
 /**
@@ -29,7 +28,8 @@ final class AboveWriter extends Writer {
     private volatile Thread owner;
     private final Map<Thread, StringBuilder> partials = new ConcurrentHashMap<>();
     /** Spec 112: the rule that goes out before the next text, or null. */
-    private final java.util.concurrent.atomic.AtomicReference<String> rule = new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<String> rule =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     AboveWriter(Writer direct, LineReader reader) {
         this.direct = direct;

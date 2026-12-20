@@ -21,6 +21,7 @@ public record GitRemote(String scheme, String host, int port, List<String> path)
     static final int MAX = 2048;
     /** One DNS label; the host is checked label by label, so the pattern never backtracks across dots. */
     private static final Pattern LABEL = Pattern.compile("[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?");
+
     private static final Pattern USER = Pattern.compile("[A-Za-z0-9._-]{1,100}");
     private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_.~+-]{1,255}");
 
@@ -39,7 +40,8 @@ public record GitRemote(String scheme, String host, int port, List<String> path)
         }
         String s = raw.strip();
         if (s.length() > MAX || s.chars().anyMatch(c -> c < 0x21 || c == 0x7f)) {
-            throw new IllegalArgumentException("the remote's URL is over " + MAX + " characters or has spaces or control characters in it");
+            throw new IllegalArgumentException(
+                    "the remote's URL is over " + MAX + " characters or has spaces or control characters in it");
         }
         int scheme = s.indexOf("://");
         if (scheme >= 0) {
@@ -52,35 +54,41 @@ public record GitRemote(String scheme, String host, int port, List<String> path)
             String authority = s.substring(0, colon);
             int at = authority.lastIndexOf('@');
             if (at >= 0 && !USER.matcher(authority.substring(0, at)).matches()) {
-                throw new IllegalArgumentException("the remote's user name isn't plain (letters, digits, '.', '-' and '_')");
+                throw new IllegalArgumentException(
+                        "the remote's user name isn't plain (letters, digits, '.', '-' and '_')");
             }
             return new GitRemote("ssh", host(authority.substring(at + 1)), -1, segments(s.substring(colon + 1)));
         }
-        throw new IllegalArgumentException("the remote isn't an https://, ssh:// or USER@HOST:PATH URL (a local path has no host)");
+        throw new IllegalArgumentException(
+                "the remote isn't an https://, ssh:// or USER@HOST:PATH URL (a local path has no host)");
     }
 
     private static GitRemote url(String s, String scheme) {
         if (!scheme.equals("https") && !scheme.equals("ssh")) {
-            throw new IllegalArgumentException("the remote's scheme is " + (scheme.length() > 20 ? scheme.substring(0, 20) + "…" : scheme)
-                    + ":; pull requests need an https://, ssh:// or USER@HOST:PATH remote");
+            throw new IllegalArgumentException(
+                    "the remote's scheme is " + (scheme.length() > 20 ? scheme.substring(0, 20) + "…" : scheme)
+                            + ":; pull requests need an https://, ssh:// or USER@HOST:PATH remote");
         }
         URI u;
         try {
             u = new URI(s);
         } catch (URISyntaxException e) {
-            throw new IllegalArgumentException("the remote's URL isn't valid: " + e.getReason().replaceAll("@.*", "@…"));
+            throw new IllegalArgumentException(
+                    "the remote's URL isn't valid: " + e.getReason().replaceAll("@.*", "@…"));
         }
         if (u.getRawQuery() != null || u.getRawFragment() != null) {
             throw new IllegalArgumentException("the remote's URL has a query or fragment");
         }
         String user = u.getRawUserInfo();
         if (user != null && (scheme.equals("https") || !USER.matcher(user).matches())) {
-            throw new IllegalArgumentException("the remote's URL has a user name or password in it; JHarness sends only tokens mapped in git.credentials");
+            throw new IllegalArgumentException(
+                    "the remote's URL has a user name or password in it; JHarness sends only tokens mapped in git.credentials");
         }
         if (u.getHost() == null) {
             throw new IllegalArgumentException("the remote's URL has no host");
         }
-        return new GitRemote(scheme, host(u.getHost()), u.getPort(), segments(u.getRawPath() == null ? "" : u.getRawPath()));
+        return new GitRemote(
+                scheme, host(u.getHost()), u.getPort(), segments(u.getRawPath() == null ? "" : u.getRawPath()));
     }
 
     private static String host(String h) {
@@ -103,7 +111,8 @@ public record GitRemote(String scheme, String host, int port, List<String> path)
         List<String> seg = List.of(p.split("/", -1));
         for (String x : seg) {
             if (!SEGMENT.matcher(x).matches() || x.equals(".") || x.equals("..")) {
-                throw new IllegalArgumentException("the remote's path has a part that isn't a plain name (letters, digits, '.', '-', '_')");
+                throw new IllegalArgumentException(
+                        "the remote's path has a part that isn't a plain name (letters, digits, '.', '-', '_')");
             }
         }
         return seg;

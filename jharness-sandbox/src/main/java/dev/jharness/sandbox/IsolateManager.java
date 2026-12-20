@@ -1,17 +1,15 @@
 package dev.jharness.sandbox;
 
+import dev.jharness.config.SandboxSettings;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.io.OutputStream;
 import java.util.function.Supplier;
-
 import org.graalvm.options.OptionDescriptor;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.SandboxPolicy;
-
-import dev.jharness.config.SandboxSettings;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 /**
  * Builds agent isolates (D-002, D-004): one engine per agent with {@code engine.SpawnIsolate} and the
@@ -44,7 +42,8 @@ public final class IsolateManager {
             case AUTO -> memoryProtectionAvailable(p);
             case ON -> {
                 if (!memoryProtectionAvailable(p)) {
-                    throw new IllegalStateException("engine.MemoryProtection is on, but memory protection keys are not available here");
+                    throw new IllegalStateException(
+                            "engine.MemoryProtection is on, but memory protection keys are not available here");
                 }
                 yield true;
             }
@@ -93,10 +92,15 @@ public final class IsolateManager {
                 boolean ok;
                 String detail;
                 try (Engine e = newEngine(p, true);
-                        Context c = Context.newBuilder("js").engine(e).sandbox(SandboxPolicy.UNTRUSTED)
-                                .allowHostAccess(HostAccess.UNTRUSTED).out(OutputStream.nullOutputStream())
-                                .err(OutputStream.nullOutputStream()).option("sandbox.MaxThreads", "1")
-                                .options(p.contextOptions()).build()) {
+                        Context c = Context.newBuilder("js")
+                                .engine(e)
+                                .sandbox(SandboxPolicy.UNTRUSTED)
+                                .allowHostAccess(HostAccess.UNTRUSTED)
+                                .out(OutputStream.nullOutputStream())
+                                .err(OutputStream.nullOutputStream())
+                                .option("sandbox.MaxThreads", "1")
+                                .options(p.contextOptions())
+                                .build()) {
                     c.eval("js", "1");
                     ok = true;
                     detail = "available";
@@ -105,8 +109,10 @@ public final class IsolateManager {
                     detail = String.valueOf(ex.getMessage());
                 }
                 protectionAvailable = ok;
-                bus.publish(origin.get(), "sandbox.memory_protection", dev.jharness.events.Json.object()
-                        .put("available", ok).put("detail", detail));
+                bus.publish(
+                        origin.get(),
+                        "sandbox.memory_protection",
+                        dev.jharness.events.Json.object().put("available", ok).put("detail", detail));
             }
             return protectionAvailable;
         }

@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-
 import org.junit.jupiter.api.Test;
 
 /**
@@ -42,51 +41,92 @@ class ArchitectureTest {
     }
 
     static final List<Rule> RULES = List.of(
-            new Rule("process start", Pattern.compile("new\\s+ProcessBuilder\\b|Runtime\\s*\\.\\s*getRuntime\\s*\\(\\s*\\)\\s*\\.\\s*exec|\\.exec\\s*\\(\\s*new\\s+String"),
+            new Rule(
+                    "process start",
+                    Pattern.compile(
+                            "new\\s+ProcessBuilder\\b|Runtime\\s*\\.\\s*getRuntime\\s*\\(\\s*\\)\\s*\\.\\s*exec|\\.exec\\s*\\(\\s*new\\s+String"),
                     List.of("jharness-process/src/main/java/dev/jharness/process/ProcessRunner.java", BRIDGE)),
-            new Rule("HTTP client", Pattern.compile("HttpClient\\s*\\.\\s*(newBuilder|newHttpClient)\\b"),
+            new Rule(
+                    "HTTP client",
+                    Pattern.compile("HttpClient\\s*\\.\\s*(newBuilder|newHttpClient)\\b"),
                     List.of("jharness-net/src/main/java/dev/jharness/net/http/HttpClients.java")),
-            new Rule("socket", Pattern.compile("new\\s+(Server)?Socket\\s*\\(|(Server)?SocketChannel\\s*\\.\\s*open|new\\s+DatagramSocket|HttpServer\\s*\\.\\s*create"),
-                    List.of("jharness-net/src/main/java/dev/jharness/net/EgressProxy.java", BRIDGE,
+            new Rule(
+                    "socket",
+                    Pattern.compile(
+                            "new\\s+(Server)?Socket\\s*\\(|(Server)?SocketChannel\\s*\\.\\s*open|new\\s+DatagramSocket|HttpServer\\s*\\.\\s*create"),
+                    List.of(
+                            "jharness-net/src/main/java/dev/jharness/net/EgressProxy.java",
+                            BRIDGE,
                             "jharness-web/src/main/java/dev/jharness/web/SessionViewer.java",
                             "jharness-process/src/main/java/dev/jharness/process/PortForward.java")),
             // Spec 102 (constitution Articles III, IV and VIII).
-            new Rule("isolate setup", Pattern.compile("(Context|Engine)\\s*\\.\\s*newBuilder\\b"),
-                    List.of("jharness-sandbox/src/main/java/dev/jharness/sandbox/IsolateManager.java",
+            new Rule(
+                    "isolate setup",
+                    Pattern.compile("(Context|Engine)\\s*\\.\\s*newBuilder\\b"),
+                    List.of(
+                            "jharness-sandbox/src/main/java/dev/jharness/sandbox/IsolateManager.java",
                             "jharness-sandbox/src/main/java/dev/jharness/sandbox/AgentIsolate.java")),
-            new Rule("isolate widening", Pattern.compile("HostAccess\\s*\\.\\s*ALL\\b|SandboxPolicy\\s*\\.\\s*(TRUSTED|CONSTRAINED|ISOLATED)\\b"
-                    + "|\\.\\s*allow(AllAccess|IO|NativeAccess|CreateThread|CreateProcess|HostClassLookup|HostClassLoading|EnvironmentAccess|PolyglotAccess)\\s*\\("),
+            new Rule(
+                    "isolate widening",
+                    Pattern.compile(
+                            "HostAccess\\s*\\.\\s*ALL\\b|SandboxPolicy\\s*\\.\\s*(TRUSTED|CONSTRAINED|ISOLATED)\\b"
+                                    + "|\\.\\s*allow(AllAccess|IO|NativeAccess|CreateThread|CreateProcess|HostClassLookup|HostClassLoading|EnvironmentAccess|PolyglotAccess)\\s*\\("),
                     List.of()),
-            new Rule("shell name", Pattern.compile("\"(/bin/|/usr/bin/)?(sh|bash|dash|zsh|ksh|mksh|csh|tcsh|fish|ash|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh)\""),
+            new Rule(
+                    "shell name",
+                    Pattern.compile(
+                            "\"(/bin/|/usr/bin/)?(sh|bash|dash|zsh|ksh|mksh|csh|tcsh|fish|ash|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh)\""),
                     List.of("jharness-process/src/main/java/dev/jharness/process/ToolDefinition.java")),
-            new Rule("event construction", Pattern.compile("new\\s+Event\\s*\\("),
+            new Rule(
+                    "event construction",
+                    Pattern.compile("new\\s+Event\\s*\\("),
                     List.of("jharness-events/src/main/java/dev/jharness/events/EventBus.java")),
             // Spec 161 (threat model T-33): TLS is checked by the JDK's defaults; no product code replaces the trust
             // managers or the host name check, so a network attacker can't stand in for a model host or a download.
-            new Rule("TLS checks", Pattern.compile("TrustManager|HostnameVerifier|\\bSSLContext\\s*\\.\\s*(getInstance|setDefault)\\b"
-                    + "|disableHostnameVerification|\\.sslContext\\s*\\("),
+            new Rule(
+                    "TLS checks",
+                    Pattern.compile("TrustManager|HostnameVerifier|\\bSSLContext\\s*\\.\\s*(getInstance|setDefault)\\b"
+                            + "|disableHostnameVerification|\\.sslContext\\s*\\("),
                     List.of()),
-            // Spec 103, AC-07: the environment is read in one place, so every variable JHarness depends on is found there.
-            new Rule("environment", Pattern.compile("System\\s*(\\.|::)\\s*getenv\\b"),
+            // Spec 103, AC-07: the environment is read in one place, so every variable JHarness depends on is found
+            // there.
+            new Rule(
+                    "environment",
+                    Pattern.compile("System\\s*(\\.|::)\\s*getenv\\b"),
                     List.of("jharness-config/src/main/java/dev/jharness/config/Environment.java")),
             // Spec 103, AC-08: every thread has a name, so a thread dump says what it is. Threads come from the
             // builder with .name(...): no new Thread, no unnamed builder, no executor with the default factory.
-            new Rule("thread name", Pattern.compile("new\\s+Thread\\s*\\(|Thread\\s*\\.\\s*startVirtualThread\\b"
-                    + "|Thread\\s*\\.\\s*of(Virtual|Platform)\\s*\\(\\s*\\)((?!\\.\\s*name\\s*\\()[^;])*?\\.\\s*(start|unstarted|factory)\\s*\\("
-                    + "|Executors\\s*\\.\\s*new\\w+\\s*\\(\\s*\\)|Executors\\s*\\.\\s*new(Fixed|Scheduled)ThreadPool\\s*\\(\\s*[^,()]+\\s*\\)"),
+            new Rule(
+                    "thread name",
+                    Pattern.compile(
+                            "new\\s+Thread\\s*\\(|Thread\\s*\\.\\s*startVirtualThread\\b"
+                                    + "|Thread\\s*\\.\\s*of(Virtual|Platform)\\s*\\(\\s*\\)((?!\\.\\s*name\\s*\\()[^;])*?\\.\\s*(start|unstarted|factory)\\s*\\("
+                                    + "|Executors\\s*\\.\\s*new\\w+\\s*\\(\\s*\\)|Executors\\s*\\.\\s*new(Fixed|Scheduled)ThreadPool\\s*\\(\\s*[^,()]+\\s*\\)"),
                     List.of()),
             // Spec 201: native calls only in the few files that make them, and a process started through libc only by
-            // ProcessRunner's descriptor start path (Libc); fork, clone and system can't be looked up outside these files.
-            new Rule("native calls", Pattern.compile("\\bnativeLinker\\s*\\(|SymbolLookup\\s*\\.\\s*(libraryLookup|loaderLookup)\\b"),
-                    List.of("jharness-process/src/main/java/dev/jharness/process/Libc.java", "jharness-lsp/src/main/java/dev/jharness/lsp/Posix.java",
-                            "jharness-lsp/src/main/java/dev/jharness/lsp/ProcessUsage.java", "jharness-cli/src/main/java/dev/jharness/cli/AlsaRecorder.java",
-                            "jharness-cli/src/main/java/dev/jharness/cli/MacRecorder.java", "jharness-model-helper/src/main/java/dev/jharness/helper/Rss.java",
+            // ProcessRunner's descriptor start path (Libc); fork, clone and system can't be looked up outside these
+            // files.
+            new Rule(
+                    "native calls",
+                    Pattern.compile("\\bnativeLinker\\s*\\(|SymbolLookup\\s*\\.\\s*(libraryLookup|loaderLookup)\\b"),
+                    List.of(
+                            "jharness-process/src/main/java/dev/jharness/process/Libc.java",
+                            "jharness-lsp/src/main/java/dev/jharness/lsp/Posix.java",
+                            "jharness-lsp/src/main/java/dev/jharness/lsp/ProcessUsage.java",
+                            "jharness-cli/src/main/java/dev/jharness/cli/AlsaRecorder.java",
+                            "jharness-cli/src/main/java/dev/jharness/cli/MacRecorder.java",
+                            "jharness-model-helper/src/main/java/dev/jharness/helper/Rss.java",
                             "jharness-model-helper/src/main/java/dev/jharness/helper/Sysctl.java")),
-            new Rule("libc process start", Pattern.compile("\"(posix_spawnp?|vfork|fexecve|popen|exec(l|lp|le|v|ve|vp|vpe))\""),
+            new Rule(
+                    "libc process start",
+                    Pattern.compile("\"(posix_spawnp?|vfork|fexecve|popen|exec(l|lp|le|v|ve|vp|vpe))\""),
                     List.of("jharness-process/src/main/java/dev/jharness/process/Libc.java")),
             // Review F6 of PR #334: a symbol lookup of these is refused everywhere, Libc included.
-            new Rule("libc process start anywhere", Pattern.compile("\\b(find|lookup|plain|capturing|handle|downcallHandle)\\s*\\(\\s*"
-                    + "\"(fork|vfork|clone|clone3|system|syscall|execveat)\""), List.of()));
+            new Rule(
+                    "libc process start anywhere",
+                    Pattern.compile("\\b(find|lookup|plain|capturing|handle|downcallHandle)\\s*\\(\\s*"
+                            + "\"(fork|vfork|clone|clone3|system|syscall|execveat)\""),
+                    List.of()));
 
     static Path root() {
         Path p = Path.of("").toAbsolutePath();
@@ -124,7 +164,8 @@ class ArchitectureTest {
                     String rel = root.relativize(f).toString().replace('\\', '/');
                     String text = Files.readString(f);
                     for (Rule r : RULES) {
-                        if (r.pattern().matcher(text).find() && !r.allowedFiles().contains(rel)) {
+                        if (r.pattern().matcher(text).find()
+                                && !r.allowedFiles().contains(rel)) {
                             violations.add(r.name() + " in " + rel);
                         }
                     }
@@ -137,86 +178,166 @@ class ArchitectureTest {
 
     @Test
     void rulesCatchViolations() {
-        assertTrue(RULES.get(0).pattern().matcher("var p = new ProcessBuilder(cmd);").find());
-        assertTrue(RULES.get(0).pattern().matcher("Runtime.getRuntime().exec(\"ls\")").find());
-        Rule libc = RULES.stream().filter(r -> r.name().equals("libc process start")).findFirst().orElseThrow();
-        assertTrue(libc.pattern().matcher("LINKER.defaultLookup().find(\"posix_spawn\")").find());
+        assertTrue(RULES.get(0)
+                .pattern()
+                .matcher("var p = new ProcessBuilder(cmd);")
+                .find());
+        assertTrue(RULES.get(0)
+                .pattern()
+                .matcher("Runtime.getRuntime().exec(\"ls\")")
+                .find());
+        Rule libc = RULES.stream()
+                .filter(r -> r.name().equals("libc process start"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(libc.pattern()
+                .matcher("LINKER.defaultLookup().find(\"posix_spawn\")")
+                .find());
         assertTrue(libc.pattern().matcher("find(\"execve\")").find());
         assertTrue(libc.pattern().matcher("find(\"vfork\")").find());
-        assertTrue(RULES.stream().filter(r -> r.name().equals("native calls")).findFirst().orElseThrow().pattern()
-                .matcher("Linker.nativeLinker().defaultLookup()").find());
-        assertFalse(libc.pattern().matcher("find(\"posix_spawn_file_actions_init\")").find());
+        assertTrue(RULES.stream()
+                .filter(r -> r.name().equals("native calls"))
+                .findFirst()
+                .orElseThrow()
+                .pattern()
+                .matcher("Linker.nativeLinker().defaultLookup()")
+                .find());
+        assertFalse(libc.pattern()
+                .matcher("find(\"posix_spawn_file_actions_init\")")
+                .find());
         // Review F6: these are refused everywhere, Libc included; a static import of nativeLinker is a native call too.
-        Rule never = RULES.stream().filter(r -> r.name().equals("libc process start anywhere")).findFirst().orElseThrow();
+        Rule never = RULES.stream()
+                .filter(r -> r.name().equals("libc process start anywhere"))
+                .findFirst()
+                .orElseThrow();
         assertEquals(List.of(), never.allowedFiles());
         for (String name : List.of("fork", "clone", "clone3", "system", "syscall", "execveat")) {
-            assertTrue(never.pattern().matcher("LINKER.defaultLookup().find(\"" + name + "\")").find(), name);
+            assertTrue(
+                    never.pattern()
+                            .matcher("LINKER.defaultLookup().find(\"" + name + "\")")
+                            .find(),
+                    name);
             assertTrue(never.pattern().matcher("plain(\"" + name + "\", d)").find(), name);
         }
-        assertFalse(never.pattern().matcher(".put(\"fork\", resume.fork())").find(), "an event field named fork is fine");
-        assertTrue(RULES.stream().filter(r -> r.name().equals("native calls")).findFirst().orElseThrow().pattern()
-                .matcher("var l = nativeLinker();").find());
+        assertFalse(
+                never.pattern().matcher(".put(\"fork\", resume.fork())").find(), "an event field named fork is fine");
+        assertTrue(RULES.stream()
+                .filter(r -> r.name().equals("native calls"))
+                .findFirst()
+                .orElseThrow()
+                .pattern()
+                .matcher("var l = nativeLinker();")
+                .find());
         assertTrue(RULES.get(1).pattern().matcher("HttpClient.newHttpClient()").find());
         assertTrue(RULES.get(2).pattern().matcher("new Socket(\"h\", 80)").find());
-        assertTrue(RULES.get(2).pattern().matcher("var s = new ServerSocket(0);").find());
+        assertTrue(
+                RULES.get(2).pattern().matcher("var s = new ServerSocket(0);").find());
         assertTrue(RULES.get(2).pattern().matcher("SocketChannel.open(addr)").find());
         // Sockets are allowed only in the egress proxy (spec 011 AC-08); anywhere else is a violation.
-        assertEquals("jharness-net/src/main/java/dev/jharness/net/EgressProxy.java", RULES.get(2).allowedFile());
-        assertNotEquals("jharness-llm/src/main/java/dev/jharness/llm/OpenAiCompatibleProvider.java", RULES.get(2).allowedFile());
-        assertEquals(List.of("jharness-net/src/main/java/dev/jharness/net/EgressProxy.java", BRIDGE,
-                "jharness-web/src/main/java/dev/jharness/web/SessionViewer.java", "jharness-process/src/main/java/dev/jharness/process/PortForward.java"),
-                RULES.get(2).allowedFiles(), "the viewer and the port forward listen on loopback (D-083, D-126)");
+        assertEquals(
+                "jharness-net/src/main/java/dev/jharness/net/EgressProxy.java",
+                RULES.get(2).allowedFile());
+        assertNotEquals(
+                "jharness-llm/src/main/java/dev/jharness/llm/OpenAiCompatibleProvider.java",
+                RULES.get(2).allowedFile());
+        assertEquals(
+                List.of(
+                        "jharness-net/src/main/java/dev/jharness/net/EgressProxy.java",
+                        BRIDGE,
+                        "jharness-web/src/main/java/dev/jharness/web/SessionViewer.java",
+                        "jharness-process/src/main/java/dev/jharness/process/PortForward.java"),
+                RULES.get(2).allowedFiles(),
+                "the viewer and the port forward listen on loopback (D-083, D-126)");
         assertTrue(RULES.get(2).pattern().matcher("HttpServer.create(addr, 0)").find());
-        assertEquals(List.of(), RULES.get(1).allowedFiles().stream().filter(f -> f.equals(BRIDGE)).toList());
+        assertEquals(
+                List.of(),
+                RULES.get(1).allowedFiles().stream()
+                        .filter(f -> f.equals(BRIDGE))
+                        .toList());
         // Spec 102, AC-04.
         Rule setup = rule("isolate setup");
-        assertTrue(setup.pattern().matcher("Context c = Context.newBuilder(\"js\").build();").find());
+        assertTrue(setup.pattern()
+                .matcher("Context c = Context.newBuilder(\"js\").build();")
+                .find());
         assertTrue(setup.pattern().matcher("Engine.newBuilder(\"js\")").find());
         Rule widening = rule("isolate widening");
         assertEquals(List.of(), widening.allowedFiles(), "no file may widen an isolate");
-        for (String bad : List.of(".allowHostAccess(HostAccess.ALL)", ".sandbox(SandboxPolicy.TRUSTED)", ".allowAllAccess(true)", ".allowIO(IOAccess.ALL)",
-                ".allowNativeAccess(true)", ".allowCreateThread(true)", ".allowCreateProcess(true)", ".allowHostClassLookup(n -> true)",
-                ".allowEnvironmentAccess(EnvironmentAccess.INHERIT)", ".allowPolyglotAccess(PolyglotAccess.ALL)")) {
+        for (String bad : List.of(
+                ".allowHostAccess(HostAccess.ALL)",
+                ".sandbox(SandboxPolicy.TRUSTED)",
+                ".allowAllAccess(true)",
+                ".allowIO(IOAccess.ALL)",
+                ".allowNativeAccess(true)",
+                ".allowCreateThread(true)",
+                ".allowCreateProcess(true)",
+                ".allowHostClassLookup(n -> true)",
+                ".allowEnvironmentAccess(EnvironmentAccess.INHERIT)",
+                ".allowPolyglotAccess(PolyglotAccess.ALL)")) {
             assertTrue(widening.pattern().matcher(bad).find(), bad);
         }
-        assertFalse(widening.pattern().matcher(".sandbox(SandboxPolicy.UNTRUSTED).allowHostAccess(HostAccess.UNTRUSTED)").find());
+        assertFalse(widening.pattern()
+                .matcher(".sandbox(SandboxPolicy.UNTRUSTED).allowHostAccess(HostAccess.UNTRUSTED)")
+                .find());
         Rule shell = rule("shell name");
-        for (String bad : List.of("List.of(\"sh\", \"-c\", cmd)", "\"/bin/bash\"", "new String[] {\"cmd.exe\", \"/c\"}", "\"pwsh\"")) {
+        for (String bad : List.of(
+                "List.of(\"sh\", \"-c\", cmd)", "\"/bin/bash\"", "new String[] {\"cmd.exe\", \"/c\"}", "\"pwsh\"")) {
             assertTrue(shell.pattern().matcher(bad).find(), bad);
         }
         assertFalse(shell.pattern().matcher("\"shell\" + \"bashful\"").find());
         Rule event = rule("event construction");
-        assertTrue(event.pattern().matcher("var e = new Event(id, now, s, a, t, src, type, body);").find());
+        assertTrue(event.pattern()
+                .matcher("var e = new Event(id, now, s, a, t, src, type, body);")
+                .find());
         assertEquals(List.of("jharness-events/src/main/java/dev/jharness/events/EventBus.java"), event.allowedFiles());
         Rule env = rule("environment");
-        assertTrue(env.pattern().matcher("String home = System.getenv(\"HOME\");").find());
-        assertTrue(env.pattern().matcher("Map<String, String> all = System.getenv();").find());
+        assertTrue(
+                env.pattern().matcher("String home = System.getenv(\"HOME\");").find());
+        assertTrue(env.pattern()
+                .matcher("Map<String, String> all = System.getenv();")
+                .find());
         assertTrue(env.pattern().matcher("Secrets.load(home, System::getenv)").find());
         Rule tls = rule("TLS checks");
         assertEquals(List.of(), tls.allowedFiles(), "no product code changes how TLS is checked");
-        for (String bad : List.of("new X509TrustManager() {", "TrustManager[] all = {t};", "HttpsURLConnection.setDefaultHostnameVerifier((h, s) -> true)",
-                "SSLContext.getInstance(\"TLS\")", "SSLContext.setDefault(ctx)", "System.setProperty(\"jdk.internal.httpclient.disableHostnameVerification\", \"true\")",
+        for (String bad : List.of(
+                "new X509TrustManager() {",
+                "TrustManager[] all = {t};",
+                "HttpsURLConnection.setDefaultHostnameVerifier((h, s) -> true)",
+                "SSLContext.getInstance(\"TLS\")",
+                "SSLContext.setDefault(ctx)",
+                "System.setProperty(\"jdk.internal.httpclient.disableHostnameVerification\", \"true\")",
                 "HttpClient.newBuilder().sslContext(trustAll)")) {
             assertTrue(tls.pattern().matcher(bad).find(), bad);
         }
-        for (String good : List.of("HttpClient.newBuilder().proxy(p)", "import javax.net.ssl.SSLException;", "catch (SSLHandshakeException e)")) {
+        for (String good : List.of(
+                "HttpClient.newBuilder().proxy(p)",
+                "import javax.net.ssl.SSLException;",
+                "catch (SSLHandshakeException e)")) {
             assertFalse(tls.pattern().matcher(good).find(), good);
         }
         Rule thread = rule("thread name");
         assertEquals(List.of(), thread.allowedFiles(), "every thread has a name");
-        for (String bad : List.of("new Thread(r, \"x\")", "Thread.ofVirtual().start(() -> run())", "Thread.ofPlatform().daemon(true).start(r)",
-                "Thread.startVirtualThread(r)", "Executors.newVirtualThreadPerTaskExecutor()", "Executors.newCachedThreadPool()",
+        for (String bad : List.of(
+                "new Thread(r, \"x\")",
+                "Thread.ofVirtual().start(() -> run())",
+                "Thread.ofPlatform().daemon(true).start(r)",
+                "Thread.startVirtualThread(r)",
+                "Executors.newVirtualThreadPerTaskExecutor()",
+                "Executors.newCachedThreadPool()",
                 "Executors.newFixedThreadPool(4)")) {
             assertTrue(thread.pattern().matcher(bad).find(), bad);
         }
-        for (String good : List.of("Thread.ofVirtual().name(\"jharness-x\").start(r)", "Thread.ofPlatform().daemon().name(\"esc\").start(() -> {", "Thread.ofPlatform().name(\"a-\", 0).daemon(true).factory()",
+        for (String good : List.of(
+                "Thread.ofVirtual().name(\"jharness-x\").start(r)",
+                "Thread.ofPlatform().daemon().name(\"esc\").start(() -> {",
+                "Thread.ofPlatform().name(\"a-\", 0).daemon(true).factory()",
                 "Executors.newFixedThreadPool(4, Thread.ofPlatform().name(\"p-\", 0).factory())")) {
             assertFalse(thread.pattern().matcher(good).find(), good);
         }
     }
 
     /** Spec 186: the classes that build and run the isolate; their nested classes count too. */
-    static final List<String> ISOLATE_CLASSES = List.of("dev.jharness.sandbox.IsolateManager", "dev.jharness.sandbox.AgentIsolate");
+    static final List<String> ISOLATE_CLASSES =
+            List.of("dev.jharness.sandbox.IsolateManager", "dev.jharness.sandbox.AgentIsolate");
 
     /** Spec 186: what the isolate classes never reference: processes, the network, MCP and (spec 180) language servers, as compiled class names. */
     static final Pattern ISOLATE_FORBIDDEN = Pattern.compile("dev/jharness/(process|net|mcp|lsp)/");
@@ -244,17 +365,25 @@ class ArchitectureTest {
         assertEquals(List.of(), found);
         assertTrue(classes > ISOLATE_CLASSES.size(), "nested classes are read too: " + classes);
         // The check reads what a class uses: the isolate's own engine, and a process class's own module.
-        var isolate = classFiles(Class.forName("dev.jharness.sandbox.AgentIsolate")).getFirst();
-        assertTrue(utf8Constants(isolate.getValue()).stream().anyMatch(u -> u.contains("org/graalvm/polyglot/Context")), isolate.getKey());
-        var git = classFiles(Class.forName("dev.jharness.process.GitOperations")).getFirst();
-        assertTrue(utf8Constants(git.getValue()).stream().anyMatch(u -> ISOLATE_FORBIDDEN.matcher(u).find()), git.getKey());
+        var isolate =
+                classFiles(Class.forName("dev.jharness.sandbox.AgentIsolate")).getFirst();
+        assertTrue(
+                utf8Constants(isolate.getValue()).stream().anyMatch(u -> u.contains("org/graalvm/polyglot/Context")),
+                isolate.getKey());
+        var git =
+                classFiles(Class.forName("dev.jharness.process.GitOperations")).getFirst();
+        assertTrue(
+                utf8Constants(git.getValue()).stream()
+                        .anyMatch(u -> ISOLATE_FORBIDDEN.matcher(u).find()),
+                git.getKey());
         assertFalse(ISOLATE_FORBIDDEN.matcher("dev/jharness/netty/X").find());
     }
 
     /** The class file of {@code c} and of each class nested in it, by name, from where the class was loaded. */
     static List<java.util.Map.Entry<String, byte[]>> classFiles(Class<?> c) throws Exception {
         String base = c.getName().replace('.', '/');
-        Path where = Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Path where =
+                Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI());
         List<java.util.Map.Entry<String, byte[]>> out = new ArrayList<>();
         if (Files.isDirectory(where)) {
             Path dir = where.resolve(base).getParent();
@@ -368,7 +497,8 @@ class ArchitectureTest {
         return true;
     }
 
-    private static final Pattern SLEEP = Pattern.compile("Thread\\s*\\.\\s*sleep\\s*\\(|TimeUnit\\s*\\.\\s*\\w+\\s*\\.\\s*sleep\\s*\\(");
+    private static final Pattern SLEEP =
+            Pattern.compile("Thread\\s*\\.\\s*sleep\\s*\\(|TimeUnit\\s*\\.\\s*\\w+\\s*\\.\\s*sleep\\s*\\(");
 
     @Test
     void theSleepRuleCatchesASleepWithoutAReason() {
@@ -377,8 +507,17 @@ class ArchitectureTest {
         assertFalse(unexplainedSleep("        Thread." + "sleep(500); // real time: a slow server"));
         assertFalse(unexplainedSleep("        Await.until(\"x\", () -> done);"));
         // Spec 182: a call the formatter wrapped keeps its reason at the end of the statement.
-        assertFalse(unexplainedSleep(List.of("        Thread." + "sleep(req.path(\"state\")", "                .asLong()); // real time: a slow fake"), 0));
-        assertTrue(unexplainedSleep(List.of("        Thread." + "sleep(req.path(\"state\")", "                .asLong());", "        x(); // real time: no"), 0));
+        assertFalse(unexplainedSleep(
+                List.of(
+                        "        Thread." + "sleep(req.path(\"state\")",
+                        "                .asLong()); // real time: a slow fake"),
+                0));
+        assertTrue(unexplainedSleep(
+                List.of(
+                        "        Thread." + "sleep(req.path(\"state\")",
+                        "                .asLong());",
+                        "        x(); // real time: no"),
+                0));
     }
 
     static Rule rule(String name) {
@@ -392,8 +531,9 @@ class ArchitectureTest {
     @Test
     void theModelHelperHasNoNetworkAndStartsNoProcess() throws IOException {
         Path src = root().resolve("jharness-model-helper/src/main/java");
-        Pattern refused = Pattern.compile("java\\.net\\.|ProcessBuilder|Runtime\\s*\\.\\s*getRuntime\\s*\\(\\s*\\)\\s*\\.\\s*exec|ProcessHandle\\s*\\.\\s*(of|allProcesses)"
-                + "|ModelJarInstaller|ModelJars\\s*\\.|ModelLoadOptions");
+        Pattern refused = Pattern.compile(
+                "java\\.net\\.|ProcessBuilder|Runtime\\s*\\.\\s*getRuntime\\s*\\(\\s*\\)\\s*\\.\\s*exec|ProcessHandle\\s*\\.\\s*(of|allProcesses)"
+                        + "|ModelJarInstaller|ModelJars\\s*\\.|ModelLoadOptions");
         List<String> found = new ArrayList<>();
         int scanned = 0;
         try (Stream<Path> files = Files.walk(src)) {

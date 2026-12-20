@@ -74,7 +74,9 @@ final class Table {
             for (int i = 0; i < n; i++) {
                 String t = fit(cells.get(r).get(i), w[i]);
                 String padded = t + " ".repeat(w[i] - t.length());
-                b.append(' ').append(color && i == 0 && r > 0 ? first + padded + RESET : padded).append(" |");
+                b.append(' ')
+                        .append(color && i == 0 && r > 0 ? first + padded + RESET : padded)
+                        .append(" |");
             }
             out.add(b.toString());
             if (r == 0) {
@@ -97,7 +99,8 @@ final class Table {
     }
 
     private static String cell(String s) {
-        return TerminalSafe.escape(s == null ? "" : s.strip().replaceAll("\\s+", " ")).replace("|", "\\|");
+        return TerminalSafe.escape(s == null ? "" : s.strip().replaceAll("\\s+", " "))
+                .replace("|", "\\|");
     }
 
     private static String fit(String s, int w) {

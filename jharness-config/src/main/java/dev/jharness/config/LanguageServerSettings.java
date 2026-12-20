@@ -1,5 +1,8 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -9,11 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * The {@code languageServers} section (spec 166, D-202): language servers JHarness starts when the agent edits a matching
@@ -45,10 +43,27 @@ public record LanguageServerSettings(Map<String, Server> servers) {
      * @param initializationOptions sent in {@code initialize}; null for none
      * @param edits spec 180: the limits of {@code api.code}'s edits and requests
      */
-    public record Server(String name, boolean enabled, String command, List<String> args, List<String> files, List<String> rootMarkers,
-            List<String> programs, Map<String, String> env, List<String> writable, boolean network, String languageId,
-            JsonNode initializationOptions, Duration settle, Duration maxWait, Duration start, Duration idle, long memoryBytes, Duration cpu,
-            int maxDiagnostics, Edits edits) {
+    public record Server(
+            String name,
+            boolean enabled,
+            String command,
+            List<String> args,
+            List<String> files,
+            List<String> rootMarkers,
+            List<String> programs,
+            Map<String, String> env,
+            List<String> writable,
+            boolean network,
+            String languageId,
+            JsonNode initializationOptions,
+            Duration settle,
+            Duration maxWait,
+            Duration start,
+            Duration idle,
+            long memoryBytes,
+            Duration cpu,
+            int maxDiagnostics,
+            Edits edits) {
 
         public Server {
             args = List.copyOf(args);
@@ -76,15 +91,37 @@ public record LanguageServerSettings(Map<String, Server> servers) {
     static final Pattern PROGRAM = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}");
     static final Pattern ENV = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
     static final Pattern LANGUAGE_ID = Pattern.compile("[a-z][a-z0-9_.-]{0,31}");
-    static final Set<String> KEYS = Set.of("enabled", "command", "args", "files", "rootMarkers", "programs", "env", "writable", "network",
-            "languageId", "initializationOptions", "settle", "wait", "start", "idle", "memory", "cpu", "maxDiagnostics",
-            "editFiles", "editCount", "editBytes", "request");
+    static final Set<String> KEYS = Set.of(
+            "enabled",
+            "command",
+            "args",
+            "files",
+            "rootMarkers",
+            "programs",
+            "env",
+            "writable",
+            "network",
+            "languageId",
+            "initializationOptions",
+            "settle",
+            "wait",
+            "start",
+            "idle",
+            "memory",
+            "cpu",
+            "maxDiagnostics",
+            "editFiles",
+            "editCount",
+            "editBytes",
+            "request");
     /** What a trusted project may set for a server. */
     public static final Set<String> PROJECT_KEYS = Set.of("enabled");
+
     static final int MAX_LIST = 32;
     static final int MAX_INIT_OPTIONS = 16 * 1024;
 
-    // Limits: a setting may change a value within its range, never remove it (constitution Article III's rule for limits).
+    // Limits: a setting may change a value within its range, never remove it (constitution Article III's rule for
+    // limits).
     public static final Duration SETTLE = Duration.ofMillis(500);
     public static final Duration WAIT = Duration.ofSeconds(5);
     public static final Duration START = Duration.ofSeconds(60);
@@ -180,7 +217,8 @@ public record LanguageServerSettings(Map<String, Server> servers) {
         if (section != null) {
             for (var e : section.properties()) {
                 if (!NAME.matcher(e.getKey()).matches()) {
-                    throw new ConfigException(source + ": languageServers." + e.getKey() + ": server names use lower-case letters, digits and '-', such as go");
+                    throw new ConfigException(source + ": languageServers." + e.getKey()
+                            + ": server names use lower-case letters, digits and '-', such as go");
                 }
                 if (!e.getValue().isObject()) {
                     throw new ConfigException(source + ": languageServers." + e.getKey() + " must be an object");
@@ -200,11 +238,14 @@ public record LanguageServerSettings(Map<String, Server> servers) {
         for (var it = n.fieldNames(); it.hasNext(); ) {
             String k = it.next();
             if (!KEYS.contains(k)) {
-                throw new ConfigException(where + "." + k + " is not a known setting (known: " + String.join(", ", new TreeSet<>(KEYS)) + ")");
+                throw new ConfigException(where + "." + k + " is not a known setting (known: "
+                        + String.join(", ", new TreeSet<>(KEYS)) + ")");
             }
         }
         boolean enabled = bool(n, "enabled", true, where);
-        String command = n.has("command") && n.get("command").isTextual() ? n.get("command").asText() : null;
+        String command = n.has("command") && n.get("command").isTextual()
+                ? n.get("command").asText()
+                : null;
         if (n.has("command") && command == null) {
             throw new ConfigException(where + ".command must be a string");
         }
@@ -212,7 +253,8 @@ public record LanguageServerSettings(Map<String, Server> servers) {
             throw new ConfigException(where + " needs \"command\", a program on PATH such as gopls");
         }
         if (!PROGRAM.matcher(command).matches()) {
-            throw new ConfigException(where + ".command must be a program name looked up on PATH, such as gopls, not a path");
+            throw new ConfigException(
+                    where + ".command must be a program name looked up on PATH, such as gopls, not a path");
         }
         List<String> files = strings(n.get("files"), where + ".files");
         if (files.isEmpty()) {
@@ -220,7 +262,8 @@ public record LanguageServerSettings(Map<String, Server> servers) {
         }
         for (String f : files) {
             if (f.startsWith("/") || f.contains("..")) {
-                throw new ConfigException(where + ".files entries are globs inside the workspace, such as \"*.go\" or \"web/**/*.ts\"");
+                throw new ConfigException(
+                        where + ".files entries are globs inside the workspace, such as \"*.go\" or \"web/**/*.ts\"");
             }
         }
         List<String> markers = strings(n.get("rootMarkers"), where + ".rootMarkers");
@@ -248,7 +291,9 @@ public record LanguageServerSettings(Map<String, Server> servers) {
                 throw new ConfigException(where + ".env must map variable names to strings");
             }
             for (var e : en.properties()) {
-                if (!ENV.matcher(e.getKey()).matches() || !e.getValue().isTextual() || e.getValue().asText().indexOf('\0') >= 0) {
+                if (!ENV.matcher(e.getKey()).matches()
+                        || !e.getValue().isTextual()
+                        || e.getValue().asText().indexOf('\0') >= 0) {
                     throw new ConfigException(where + ".env." + e.getKey() + ": expected a string value");
                 }
                 env.put(e.getKey(), e.getValue().asText());
@@ -257,7 +302,8 @@ public record LanguageServerSettings(Map<String, Server> servers) {
         String languageId = null;
         if (n.has("languageId")) {
             languageId = n.get("languageId").asText("");
-            if (!n.get("languageId").isTextual() || !LANGUAGE_ID.matcher(languageId).matches()) {
+            if (!n.get("languageId").isTextual()
+                    || !LANGUAGE_ID.matcher(languageId).matches()) {
                 throw new ConfigException(where + ".languageId must be an LSP language id, such as go");
             }
         }
@@ -306,17 +352,38 @@ public record LanguageServerSettings(Map<String, Server> servers) {
         }
         long editBytes = Edits.DEFAULTS.maxBytes();
         if (n.has("editBytes")) {
-            String c = n.get("editBytes").isTextual() ? Units.size(n.get("editBytes").asText()) : null;
+            String c = n.get("editBytes").isTextual()
+                    ? Units.size(n.get("editBytes").asText())
+                    : null;
             long b = c == null ? -1 : Units.bytes(c);
             if (b < (64L << 10) || b > (64L << 20)) {
                 throw new ConfigException(where + ".editBytes: expected a size from 64KB to 64MB, such as 4MB");
             }
             editBytes = b;
         }
-        Duration request = duration(n, "request", Edits.DEFAULTS.request(), Duration.ofSeconds(1), Duration.ofMinutes(10), where);
-        return new Server(name, enabled, command, strings(n.get("args"), where + ".args"), files, markers, programs,
-                Collections.unmodifiableMap(env), writable, bool(n, "network", false, where), languageId, init == null ? null : init.deepCopy(),
-                settle, wait, start, idle, memory, cpu, max, new Edits(editFiles, editCount, editBytes, request));
+        Duration request =
+                duration(n, "request", Edits.DEFAULTS.request(), Duration.ofSeconds(1), Duration.ofMinutes(10), where);
+        return new Server(
+                name,
+                enabled,
+                command,
+                strings(n.get("args"), where + ".args"),
+                files,
+                markers,
+                programs,
+                Collections.unmodifiableMap(env),
+                writable,
+                bool(n, "network", false, where),
+                languageId,
+                init == null ? null : init.deepCopy(),
+                settle,
+                wait,
+                start,
+                idle,
+                memory,
+                cpu,
+                max,
+                new Edits(editFiles, editCount, editBytes, request));
     }
 
     private static boolean bool(JsonNode n, String key, boolean dflt, String where) throws ConfigException {
@@ -330,7 +397,8 @@ public record LanguageServerSettings(Map<String, Server> servers) {
         return v.asBoolean();
     }
 
-    private static Duration duration(JsonNode n, String key, Duration dflt, Duration min, Duration max, String where) throws ConfigException {
+    private static Duration duration(JsonNode n, String key, Duration dflt, Duration min, Duration max, String where)
+            throws ConfigException {
         JsonNode v = n.get(key);
         if (v == null) {
             return dflt;
@@ -338,7 +406,8 @@ public record LanguageServerSettings(Map<String, Server> servers) {
         String c = v.isTextual() ? Units.duration(v.asText()) : null;
         Duration d = c == null ? null : Units.parseDuration(c);
         if (d == null || d.compareTo(min) < 0 || d.compareTo(max) > 0) {
-            throw new ConfigException(where + "." + key + ": expected a duration from " + text(min) + " to " + text(max) + ", such as " + text(dflt));
+            throw new ConfigException(where + "." + key + ": expected a duration from " + text(min) + " to " + text(max)
+                    + ", such as " + text(dflt));
         }
         return d;
     }

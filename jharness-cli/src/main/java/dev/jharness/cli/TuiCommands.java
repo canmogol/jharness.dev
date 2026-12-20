@@ -1,17 +1,17 @@
 package dev.jharness.cli;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.util.List;
-import org.jline.reader.LineReader;
+import dev.jharness.agent.Session;
+import dev.jharness.config.ConfigException;
 import dev.jharness.net.EgressProxy;
 import dev.jharness.net.NetworkRules;
 import dev.jharness.net.Rule;
 import dev.jharness.net.RulesEditor;
 import dev.jharness.net.RulesFile;
-import dev.jharness.agent.Session;
-import dev.jharness.config.ConfigException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+import org.jline.reader.LineReader;
 
 /** Part of {@link Tui} (spec 105). */
 final class TuiCommands {
@@ -29,17 +29,22 @@ final class TuiCommands {
     void hookFromRule(Session session, String arg) {
         List<String> words = arg.isEmpty() ? List.of() : List.of(arg.split("\\s+"));
         boolean project = words.contains("--project");
-        String rule = String.join(" ", words.stream().filter(w -> !w.equals("--project")).toList()).strip();
+        String rule = String.join(
+                        " ", words.stream().filter(w -> !w.equals("--project")).toList())
+                .strip();
         String file = null;
         if (rule.isEmpty()) {
             List<dev.jharness.agent.HookFromRule.Rule> rules = session.instructionRules();
             if (rules.isEmpty()) {
                 List<String> names = session.instructions().names();
-                tui.out.println(tui.wrap("No rules found in " + (names.isEmpty() ? "the instruction files" : String.join(", ", names))
-                        + " or ~/.jharness/JHARNESS.md. Give one: /hook-from-rule never push to main"));
+                tui.out.println(tui.wrap(
+                        "No rules found in " + (names.isEmpty() ? "the instruction files" : String.join(", ", names))
+                                + " or ~/.jharness/JHARNESS.md. Give one: /hook-from-rule never push to main"));
                 return;
             }
-            tui.out.println(tui.wrap("Rules in your instruction files; /hook-from-rule N drafts a hook for rule N (--project saves it in this project):"));
+            tui.out.println(
+                    tui.wrap(
+                            "Rules in your instruction files; /hook-from-rule N drafts a hook for rule N (--project saves it in this project):"));
             for (int i = 0; i < rules.size(); i++) {
                 var r = rules.get(i);
                 tui.out.println(tui.wrap(String.format("%3d. %s (%s)", i + 1, r.text(), r.file())));
@@ -53,8 +58,10 @@ final class TuiCommands {
             List<dev.jharness.agent.HookFromRule.Rule> rules = session.instructionRules();
             int n = Integer.parseInt(rule);
             if (n < 1 || n > rules.size()) {
-                tui.out.println(rules.isEmpty() ? "No rules found in the instruction files; give one as text: /hook-from-rule never push to main"
-                        : "No rule " + n + "; /hook-from-rule lists " + rules.size() + ".");
+                tui.out.println(
+                        rules.isEmpty()
+                                ? "No rules found in the instruction files; give one as text: /hook-from-rule never push to main"
+                                : "No rule " + n + "; /hook-from-rule lists " + rules.size() + ".");
                 return;
             }
             rule = rules.get(n - 1).text();
@@ -78,16 +85,28 @@ final class TuiCommands {
         List<String> a = arg.isEmpty() ? List.of() : List.of(arg.split("\\s+"));
         String sub = a.isEmpty() ? "list" : a.getFirst();
         boolean project = a.contains("--project");
-        List<String> targets = a.stream().skip(1).filter(x -> !x.equals("--project")).toList();
+        List<String> targets =
+                a.stream().skip(1).filter(x -> !x.equals("--project")).toList();
         NetworkRules r = p.rules();
         switch (sub) {
             case "list" -> {
                 listRules("General rules", r.general(), "");
-                listRules("Project rules", r.project(), r.trusted() ? "" : " (project not trusted: only deny lines count)");
+                listRules(
+                        "Project rules",
+                        r.project(),
+                        r.trusted() ? "" : " (project not trusted: only deny lines count)");
                 tui.out.println("Model endpoints, allowed automatically: "
-                        + (r.automatic().isEmpty() ? "none" : String.join(", ", r.automatic().stream().map(x -> x.line().substring(6)).toList())));
-                tui.out.println("Built-in denies (unless an allow names the address): " + String.join(", ", NetworkRules.BUILT_IN_DENY));
-                tui.out.println("Allowed for this session: " + (p.sessionAllows().isEmpty() ? "none" : String.join(", ", p.sessionAllows())));
+                        + (r.automatic().isEmpty()
+                                ? "none"
+                                : String.join(
+                                        ", ",
+                                        r.automatic().stream()
+                                                .map(x -> x.line().substring(6))
+                                                .toList())));
+                tui.out.println("Built-in denies (unless an allow names the address): "
+                        + String.join(", ", NetworkRules.BUILT_IN_DENY));
+                tui.out.println("Allowed for this session: "
+                        + (p.sessionAllows().isEmpty() ? "none" : String.join(", ", p.sessionAllows())));
             }
             case "reload" -> {
                 try {
@@ -103,16 +122,21 @@ final class TuiCommands {
                     return;
                 }
                 if (project && !r.trusted()) {
-                    tui.out.println("This project isn't trusted, so its rules file can't be edited with --project; edit the general file instead.");
+                    tui.out.println(
+                            "This project isn't trusted, so its rules file can't be edited with --project; edit the general file instead.");
                     return;
                 }
                 Path file = project ? r.project().path() : r.general().path();
                 try {
                     if (sub.equals("remove")) {
                         int n = RulesEditor.remove(file, targets.getFirst());
-                        tui.out.println(n == 0 ? "No rule names " + targets.getFirst() + " in " + file + "." : "Removed " + n + " line(s) from " + file + ".");
+                        tui.out.println(
+                                n == 0
+                                        ? "No rule names " + targets.getFirst() + " in " + file + "."
+                                        : "Removed " + n + " line(s) from " + file + ".");
                     } else {
-                        String line = RulesEditor.add(file, sub.equals("allow") ? Rule.Action.ALLOW : Rule.Action.DENY, targets.getFirst());
+                        String line = RulesEditor.add(
+                                file, sub.equals("allow") ? Rule.Action.ALLOW : Rule.Action.DENY, targets.getFirst());
                         tui.out.println("Added \"" + line + "\" to " + file + ".");
                     }
                     p.reload();
@@ -150,22 +174,27 @@ final class TuiCommands {
             tui.out.println("Theme: " + current.name() + ". /theme NAME switches and saves it. Your themes go in "
                     + dev.jharness.config.Themes.dir(session.home()) + "/NAME.json.");
             for (var t : listing.themes()) {
-                String line = (t.name().equals(current.name()) ? "* " : "  ") + String.format("%-22s %-8s %s", t.name(),
-                        t.builtIn() ? "built-in" : "yours", t.kind()) + lowContrast(t);
+                String line = (t.name().equals(current.name()) ? "* " : "  ")
+                        + String.format("%-22s %-8s %s", t.name(), t.builtIn() ? "built-in" : "yours", t.kind())
+                        + lowContrast(t);
                 tui.raw.println(t.name().equals(current.name()) ? tui.styler.heading(line) : TerminalSafe.escape(line));
             }
-            listing.problems().forEach((f, why) -> tui.raw.println(tui.styler.error(TerminalSafe.escape("Can't use " + f + ": " + why))));
+            listing.problems()
+                    .forEach((f, why) ->
+                            tui.raw.println(tui.styler.error(TerminalSafe.escape("Can't use " + f + ": " + why))));
             return;
         }
         var resolved = dev.jharness.config.Themes.resolve(session.home(), arg);
         if (resolved.problem() != null) {
-            tui.raw.println(tui.styler.error(TerminalSafe.escape("Can't use theme " + arg + ": " + resolved.problem())));
+            tui.raw.println(
+                    tui.styler.error(TerminalSafe.escape("Can't use theme " + arg + ": " + resolved.problem())));
             return;
         }
         var t = resolved.theme();
         tui.styler.theme(t);
         tui.screen.redrawRows();
-        // The browser view follows the terminal's theme through this event: the name, and the colors for a user's theme.
+        // The browser view follows the terminal's theme through this event: the name, and the colors for a user's
+        // theme.
         var ev = dev.jharness.events.Json.object().put("theme", t.name()).put("before", current.name());
         if (t.palette()) {
             ev.set("colors", t.colorsJson());
@@ -173,24 +202,30 @@ final class TuiCommands {
         session.publish("ui.theme", ev);
         String saved;
         try {
-            dev.jharness.config.Settings.setUserValue(session.home(), "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf(t.name()));
+            dev.jharness.config.Settings.setUserValue(
+                    session.home(), "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf(t.name()));
             saved = "saved in ~/.jharness/settings.json";
         } catch (ConfigException e) {
             saved = "for this session only: " + e.getMessage();
         }
         tui.out.println("Theme: " + t.name() + " (" + t.kind() + "), " + saved + "."
-                + (t.palette() ? " The terminal keeps its own background: use a " + (t.dark() ? "dark" : "light") + " one." : ""));
+                + (t.palette()
+                        ? " The terminal keeps its own background: use a " + (t.dark() ? "dark" : "light") + " one."
+                        : ""));
         if (!lowContrast(t).isEmpty()) {
             tui.raw.println(tui.styler.error("Theme " + t.name() + lowContrast(t)));
         }
         if (!tui.styler.color()) {
-            tui.out.println("Colors are off (NO_COLOR or a dumb terminal), so the TUI shows none; the browser view uses the theme.");
+            tui.out.println(
+                    "Colors are off (NO_COLOR or a dumb terminal), so the TUI shows none; the browser view uses the theme.");
         }
     }
 
     private static String lowContrast(dev.jharness.config.Theme t) {
         double c = t.textContrast();
-        return c < dev.jharness.config.Theme.AA ? String.format(" · text %.1f:1 on its background, under WCAG AA's 4.5:1", c) : "";
+        return c < dev.jharness.config.Theme.AA
+                ? String.format(" · text %.1f:1 on its background, under WCAG AA's 4.5:1", c)
+                : "";
     }
 
     /** {@code /usage} (spec 049): this session's log added up, so a resumed session counts its earlier runs too. */
@@ -199,7 +234,8 @@ final class TuiCommands {
         try {
             u = Usage.ofLog(session.logPath());
         } catch (IOException | RuntimeException e) {
-            tui.raw.println(tui.styler.error("Can't read the session log: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
+            tui.raw.println(tui.styler.error(
+                    "Can't read the session log: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
             return;
         }
         if (u.total.requests == 0) {
@@ -217,8 +253,9 @@ final class TuiCommands {
      */
     void reviewer(Session session) {
         if (session.describeReviewer() == null) {
-            tui.out.println("The action reviewer is off. Turn it on in ~/.jharness/settings.json, such as \"reviewer\": {\"enabled\": true,"
-                    + " \"model\": \"local\"} (user guide: MCP servers and the reviewer).");
+            tui.out.println(
+                    "The action reviewer is off. Turn it on in ~/.jharness/settings.json, such as \"reviewer\": {\"enabled\": true,"
+                            + " \"model\": \"local\"} (user guide: MCP servers and the reviewer).");
             return;
         }
         List<com.fasterxml.jackson.databind.JsonNode> events = new java.util.ArrayList<>();
@@ -229,14 +266,16 @@ final class TuiCommands {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            tui.raw.println(tui.styler.error("Can't read the session log: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
+            tui.raw.println(tui.styler.error(
+                    "Can't read the session log: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
             return;
         }
         ReviewerStatus.of(events).lines().forEach(l -> tui.out.println(TerminalSafe.escape(l)));
     }
 
-    static final String NO_CHECKS = "No checks are set. Add \"checks\" to ~/.jharness/settings.json, such as \"checks\": {\"beforeDone\":"
-            + " [{\"tool\": \"maven\", \"op\": \"test\"}]} (user guide: Checks).";
+    static final String NO_CHECKS =
+            "No checks are set. Add \"checks\" to ~/.jharness/settings.json, such as \"checks\": {\"beforeDone\":"
+                    + " [{\"tool\": \"maven\", \"op\": \"test\"}]} (user guide: Checks).";
 
     /** {@code /checks [on|off]} (spec 164): the checks and their last results, or on and off for this session, during a turn too. */
     void checks(Session session, String arg) {
@@ -251,7 +290,12 @@ final class TuiCommands {
             }
             case "on", "off" -> {
                 boolean on = arg.equals("on");
-                tui.out.println(!session.checksOn(on) ? NO_CHECKS : on ? "Checks are on." : "Checks are off for this session; /checks on starts them again.");
+                tui.out.println(
+                        !session.checksOn(on)
+                                ? NO_CHECKS
+                                : on
+                                        ? "Checks are on."
+                                        : "Checks are off for this session; /checks on starts them again.");
             }
             default -> tui.out.println("Usage: /checks [on|off]");
         }
@@ -265,8 +309,10 @@ final class TuiCommands {
             case "on", "off" -> {
                 boolean on = arg.equals("on");
                 session.languageServersOn(on);
-                tui.out.println(on ? "Language servers are on; each starts when the agent edits a file it checks."
-                        : "Language servers are off for this session; /lsp on turns them on again.");
+                tui.out.println(
+                        on
+                                ? "Language servers are on; each starts when the agent edits a file it checks."
+                                : "Language servers are off for this session; /lsp on turns them on again.");
             }
             default -> tui.out.println("Usage: /lsp [on|off]");
         }
@@ -286,7 +332,8 @@ final class TuiCommands {
     /** {@code /mode [NAME]} (spec 069): shows or switches the permission mode; {@code auto} is confirmed first. */
     void mode(Session session, String name) {
         if (name.isEmpty()) {
-            tui.out.println("Mode: " + session.permissionMode() + " (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)");
+            tui.out.println("Mode: " + session.permissionMode()
+                    + " (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)");
             return;
         }
         if (!Tui.MODES.contains(name)) {
@@ -298,7 +345,8 @@ final class TuiCommands {
             String a;
             try {
                 tui.reader.setVariable(LineReader.DISABLE_HISTORY, true);
-                a = tui.reader.readLine("Turn on auto mode? Every change then runs without asking you. [y] yes  [n] no: ");
+                a = tui.reader.readLine(
+                        "Turn on auto mode? Every change then runs without asking you. [y] yes  [n] no: ");
             } catch (org.jline.reader.UserInterruptException | org.jline.reader.EndOfFileException e) {
                 a = "n";
             } finally {
@@ -333,26 +381,54 @@ final class TuiCommands {
     private record ExtensionKind(String name, String title, String use, List<String> headers, String none) {}
 
     private static final List<ExtensionKind> EXTENSION_KINDS = List.of(
-            new ExtensionKind("agents", "Custom agents", "start one with jharness --agent NAME, or /a-NAME TASK",
+            new ExtensionKind(
+                    "agents",
+                    "Custom agents",
+                    "start one with jharness --agent NAME, or /a-NAME TASK",
                     List.of("Agent", "Description", "Model", "Where"),
                     "none: add .jharness/agents/NAME/ or ~/.jharness/agents/NAME/ with an agent.json, or ask the agent to write one"),
-            new ExtensionKind("commands", "Commands", "type /c-NAME", List.of("Command", "Description", "Where"),
+            new ExtensionKind(
+                    "commands",
+                    "Commands",
+                    "type /c-NAME",
+                    List.of("Command", "Description", "Where"),
                     "none: add NAME.md (a prompt; $ARGUMENTS is what you type after it) or NAME.js (run(args)) to ~/.jharness/commands/,"
                             + " or ask the agent to write one"),
-            new ExtensionKind("functions", "Functions", "the agent's code calls fn.NAME", List.of("Function", "Description", "File"),
+            new ExtensionKind(
+                    "functions",
+                    "Functions",
+                    "the agent's code calls fn.NAME",
+                    List.of("Function", "Description", "File"),
                     "none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/"),
-            new ExtensionKind("skills", "Skills", "the agent reads one with api.skill when a task matches; /s-NAME asks it to",
+            new ExtensionKind(
+                    "skills",
+                    "Skills",
+                    "the agent reads one with api.skill when a task matches; /s-NAME asks it to",
                     List.of("Skill", "Description", "Where"),
                     "none: add .jharness/skills/NAME/ or ~/.jharness/skills/NAME/ with a SKILL.md, or ask the agent to write one"),
-            new ExtensionKind("hooks", "Hooks", "run before and after each api call, and when a turn ends", List.of("Hook", "Runs on", "Where"),
+            new ExtensionKind(
+                    "hooks",
+                    "Hooks",
+                    "run before and after each api call, and when a turn ends",
+                    List.of("Hook", "Runs on", "Where"),
                     "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"),
-            new ExtensionKind("plugins", "Plugins", "react to events and show rows under the input; /plugins lists them",
+            new ExtensionKind(
+                    "plugins",
+                    "Plugins",
+                    "react to events and show rows under the input; /plugins lists them",
                     List.of("Plugin", "Description", "Where"),
                     "none: add .jharness/plugins/NAME/ or ~/.jharness/plugins/NAME/ with plugin.json and plugin.js"),
-            new ExtensionKind("mcp", "MCP servers", "the agent calls their tools with api.mcp", List.of("Server", "Tools", "Kind"),
+            new ExtensionKind(
+                    "mcp",
+                    "MCP servers",
+                    "the agent calls their tools with api.mcp",
+                    List.of("Server", "Tools", "Kind"),
                     "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"),
             // Spec 134: keys and secret names, never tokens; read at start.
-            new ExtensionKind("git", "Git tokens", "git.credentials, read at start; the most specific key for a remote wins",
+            new ExtensionKind(
+                    "git",
+                    "Git tokens",
+                    "git.credentials, read at start; the most specific key for a remote wins",
                     List.of("Key", "Secret", "Sent to"),
                     "none: add \"git\": {\"credentials\": {\"github.com\": \"GITHUB_TOKEN\"}} (or github.com/OWNER, github.com/OWNER/REPO) to"
                             + " ~/.jharness/settings.json, put GITHUB_TOKEN in ~/.jharness/secrets (0600) or the environment, and restart"));
@@ -373,34 +449,55 @@ final class TuiCommands {
                 List<dev.jharness.agent.ExtensionChange> notes = session.pluginNotes();
                 if (all.isEmpty() && session.pluginsOff() != null) {
                     tui.out.println("No plugins: " + session.pluginsOff() + ".");
-                } else if (all.isEmpty() && notes.isEmpty() && session.pluginErrors().isEmpty()) {
-                    tui.out.println("No plugins. Add .jharness/plugins/NAME/ or ~/.jharness/plugins/NAME/ with plugin.json and plugin.js, then /plugins reload.");
+                } else if (all.isEmpty()
+                        && notes.isEmpty()
+                        && session.pluginErrors().isEmpty()) {
+                    tui.out.println(
+                            "No plugins. Add .jharness/plugins/NAME/ or ~/.jharness/plugins/NAME/ with plugin.json and plugin.js, then /plugins reload.");
                 } else if (all.isEmpty()) {
                     tui.out.println("No plugins loaded.");
                 }
                 List<List<String>> rows = new java.util.ArrayList<>();
                 for (Session.Plugin p : all) {
-                    rows.add(List.of(p.name(), p.scope(), p.status() + (p.waiting() != null ? ", asking" : ""),
-                            p.tools().isEmpty() ? "none" : String.join(", ", p.tools()), String.valueOf(p.runs()),
+                    rows.add(List.of(
+                            p.name(),
+                            p.scope(),
+                            p.status() + (p.waiting() != null ? ", asking" : ""),
+                            p.tools().isEmpty() ? "none" : String.join(", ", p.tools()),
+                            String.valueOf(p.runs()),
                             p.allowed() + "/" + p.asked() + "/" + p.refused()));
                 }
                 if (!rows.isEmpty()) {
                     int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
-                    Table.render(List.of("Plugin", "Where", "Status", "Tools", "Runs", "Calls ok/asked/refused"), rows, width, tui.styler.tableColor())
+                    Table.render(
+                                    List.of("Plugin", "Where", "Status", "Tools", "Runs", "Calls ok/asked/refused"),
+                                    rows,
+                                    width,
+                                    tui.styler.tableColor())
                             .forEach(tui.raw::println);
                 }
                 for (Session.Plugin p : all) {
                     if (p.waiting() != null) {
-                        tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + p.name() + " is waiting for you: " + p.waiting() + " (/answer plugin-" + p.name() + ")")));
+                        tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + p.name() + " is waiting for you: "
+                                + p.waiting() + " (/answer plugin-" + p.name() + ")")));
                     }
                     if (!p.actions().isEmpty()) {
-                        tui.out.println("  " + p.name() + " actions: " + String.join(", ", p.actions().stream().map(x -> x.path("id").asText()).toList()));
+                        tui.out.println("  " + p.name() + " actions: "
+                                + String.join(
+                                        ", ",
+                                        p.actions().stream()
+                                                .map(x -> x.path("id").asText())
+                                                .toList()));
                     }
-                    var calls = p.calls().subList(Math.max(0, p.calls().size() - 5), p.calls().size());
-                    calls.forEach(c -> tui.out.println("  " + p.name() + " called " + c.path("api").asText() + " " + c.path("summary").asText()
-                            + " → " + c.path("status").asText()));
+                    var calls = p.calls()
+                            .subList(
+                                    Math.max(0, p.calls().size() - 5), p.calls().size());
+                    calls.forEach(c -> tui.out.println("  " + p.name() + " called "
+                            + c.path("api").asText() + " " + c.path("summary").asText() + " → "
+                            + c.path("status").asText()));
                 }
-                session.pluginErrors().forEach((f, e) -> tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + f + ": " + e))));
+                session.pluginErrors()
+                        .forEach((f, e) -> tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + f + ": " + e))));
                 notes(notes);
             } else if (a[0].equals("off") || a[0].equals("on")) {
                 if (a.length != 2) {
@@ -418,17 +515,29 @@ final class TuiCommands {
                     tui.out.println("Plugin " + a[0] + " runs " + a[1] + ".");
                 }
             } else if (a.length == 1) {
-                Session.Plugin p = all.stream().filter(x -> x.name().equals(a[0])).findFirst().orElse(null);
+                Session.Plugin p = all.stream()
+                        .filter(x -> x.name().equals(a[0]))
+                        .findFirst()
+                        .orElse(null);
                 String why = p == null ? session.pluginNotLoaded(a[0]) : null;
                 if (why != null) {
                     // Spec 175 (AC-02): a folder on disk that isn't running says why, and what loads it.
                     tui.raw.println(tui.styler.error(TerminalSafe.escape(why)));
                 } else if (p == null) {
-                    tui.out.println("No plugin " + a[0] + "." + (all.isEmpty() ? "" : " Known: "
-                            + String.join(", ", all.stream().map(Session.Plugin::name).toList()) + "."));
+                    tui.out.println("No plugin " + a[0] + "."
+                            + (all.isEmpty()
+                                    ? ""
+                                    : " Known: "
+                                            + String.join(
+                                                    ", ",
+                                                    all.stream()
+                                                            .map(Session.Plugin::name)
+                                                            .toList()) + "."));
                 } else {
                     plugin(p);
-                    notes(session.pluginNotes().stream().filter(c -> c.name().equals(p.name())).toList());
+                    notes(session.pluginNotes().stream()
+                            .filter(c -> c.name().equals(p.name()))
+                            .toList());
                 }
             } else {
                 tui.out.println("Usage: /plugins [NAME [ACTION]] | off|on NAME | reload");
@@ -453,8 +562,18 @@ final class TuiCommands {
                 tui.raw.println(Tui.reloadTrouble(c) ? tui.styler.error(l) : tui.styler.step(l));
             }
             int n = session.plugins().size();
-            String tail = done.isEmpty() ? "Plugins: nothing changed since they loaded; " + n + (n == 1 ? " runs." : " run.")
-                    : n + (n == 1 ? " plugin runs" : " plugins run") + " now" + (n == 0 ? "." : ": " + String.join(", ", session.plugins().stream().map(Session.Plugin::name).toList()) + ".");
+            String tail = done.isEmpty()
+                    ? "Plugins: nothing changed since they loaded; " + n + (n == 1 ? " runs." : " run.")
+                    : n + (n == 1 ? " plugin runs" : " plugins run") + " now"
+                            + (n == 0
+                                    ? "."
+                                    : ": "
+                                            + String.join(
+                                                    ", ",
+                                                    session.plugins().stream()
+                                                            .map(Session.Plugin::name)
+                                                            .toList())
+                                            + ".");
             tui.out.println(tail);
         } catch (IllegalStateException e) {
             tui.out.println(e.getMessage());
@@ -480,14 +599,17 @@ final class TuiCommands {
         if (r.now().isEmpty() && st == null) {
             tui.out.println("Plugins, hooks and the status line script: nothing changed since they loaded.");
         }
-        tui.out.println(r.waits() ? "MCP servers, tools and instruction files reload when this turn ends; a line says what changed."
-                : "MCP servers, tools and instruction files: reloading; a line says what changed.");
+        tui.out.println(
+                r.waits()
+                        ? "MCP servers, tools and instruction files reload when this turn ends; a line says what changed."
+                        : "MCP servers, tools and instruction files: reloading; a line says what changed.");
         tui.out.flush();
     }
 
     private void plugin(Session.Plugin p) {
-        tui.raw.println(tui.styler.heading(TerminalSafe.escape(p.name())) + tui.styler.dim(TerminalSafe.escape(" · " + p.status() + " · " + p.scope()
-                + " · " + p.description())));
+        tui.raw.println(tui.styler.heading(TerminalSafe.escape(p.name()))
+                + tui.styler.dim(
+                        TerminalSafe.escape(" · " + p.status() + " · " + p.scope() + " · " + p.description())));
         if (!p.line().isEmpty()) {
             tui.out.println("  " + p.line());
         }
@@ -496,16 +618,22 @@ final class TuiCommands {
             tui.raw.println(tui.styler.error(TerminalSafe.escape("  last error: " + p.error())));
         }
         if (p.waiting() != null) {
-            tui.raw.println(tui.styler.error(TerminalSafe.escape("  waiting for you: " + p.waiting() + " (/answer plugin-" + p.name() + ")")));
+            tui.raw.println(tui.styler.error(
+                    TerminalSafe.escape("  waiting for you: " + p.waiting() + " (/answer plugin-" + p.name() + ")")));
         }
         for (var act : p.actions()) {
-            tui.out.println("  /plugins " + p.name() + " " + act.path("id").asText() + "   " + act.path("label").asText()
+            tui.out.println("  /plugins " + p.name() + " " + act.path("id").asText() + "   "
+                    + act.path("label").asText()
                     + (act.path("kind").asText().equals("send") ? " (fills your input)" : ""));
         }
-        tui.out.println("  api: " + (p.tools().isEmpty() ? "none" : String.join(", ", p.tools())) + "; events: " + String.join(", ", p.events()));
+        tui.out.println("  api: " + (p.tools().isEmpty() ? "none" : String.join(", ", p.tools())) + "; events: "
+                + String.join(", ", p.events()));
         if (!p.calls().isEmpty()) {
             tui.out.println("  recent calls:");
-            p.calls().forEach(c -> tui.out.println("    " + c.path("api").asText() + " " + c.path("summary").asText() + " → " + c.path("status").asText()));
+            p.calls()
+                    .forEach(c -> tui.out.println("    " + c.path("api").asText() + " "
+                            + c.path("summary").asText() + " → "
+                            + c.path("status").asText()));
         }
     }
 
@@ -517,7 +645,10 @@ final class TuiCommands {
                 tui.out.println("Usage: /processes stop ID|all");
             } else if (id.equals("all")) {
                 List<String> ids = session.stopProcesses();
-                tui.out.println(ids.isEmpty() ? "No background process is running." : "Stopped " + String.join(", ", ids) + ".");
+                tui.out.println(
+                        ids.isEmpty()
+                                ? "No background process is running."
+                                : "Stopped " + String.join(", ", ids) + ".");
             } else {
                 try {
                     session.stopProcess(id);
@@ -536,13 +667,34 @@ final class TuiCommands {
         }
         var list = session.backgroundProcesses();
         if (list.isEmpty()) {
-            tui.out.println("No background processes. The agent starts one with api.tool(NAME, {op, background: true}).");
+            tui.out.println(
+                    "No background processes. The agent starts one with api.tool(NAME, {op, background: true}).");
         } else {
             int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
-            Table.render(List.of("Id", "Command", "Agent", "Status", "Time"), list.stream().map(p -> List.of(p.id(),
-                    p.summary() + (p.process().serves() != 0 && p.process().alive() ? " · " + dev.jharness.process.BuildOperations.url(p.process().serves()) : ""), p.agent(),
-                    p.status() + (p.status().equals("exited") ? " (" + p.process().exitCode() + ")" : ""),
-                    duration(p.process().durationMs()))).toList(), width, tui.styler.tableColor()).forEach(tui.raw::println);
+            Table.render(
+                            List.of("Id", "Command", "Agent", "Status", "Time"),
+                            list.stream()
+                                    .map(p -> List.of(
+                                            p.id(),
+                                            p.summary()
+                                                    + (p.process().serves() != 0
+                                                                    && p.process()
+                                                                            .alive()
+                                                            ? " · "
+                                                                    + dev.jharness.process.BuildOperations.url(
+                                                                            p.process()
+                                                                                    .serves())
+                                                            : ""),
+                                            p.agent(),
+                                            p.status()
+                                                    + (p.status().equals("exited")
+                                                            ? " (" + p.process().exitCode() + ")"
+                                                            : ""),
+                                            duration(p.process().durationMs())))
+                                    .toList(),
+                            width,
+                            tui.styler.tableColor())
+                    .forEach(tui.raw::println);
         }
         tui.out.flush();
     }
@@ -572,7 +724,8 @@ final class TuiCommands {
             String[] a = rest.split("\\s+", 2);
             try {
                 String what = session.changeTodos(who, a[0], a.length > 1 ? a[1] : null);
-                tui.out.println("Changed " + who + "'s todo list: " + what + ". " + (who.equals("main") ? "The agent" : who) + " is told.");
+                tui.out.println("Changed " + who + "'s todo list: " + what + ". "
+                        + (who.equals("main") ? "The agent" : who) + " is told.");
             } catch (IllegalArgumentException e) {
                 tui.out.println("/todos: " + e.getMessage() + ". Usage: /todos [AGENT] [add TEXT | done N | remove N]");
                 tui.out.flush();
@@ -580,8 +733,11 @@ final class TuiCommands {
             }
         }
         String who0 = who;
-        if (rest.isEmpty() && !who.equals("main") && session.subagents().stream().noneMatch(s -> s.name().equals(who0))) {
-            tui.out.println("/todos: no agent " + who + " in this session. Usage: /todos [AGENT] [add TEXT | done N | remove N]");
+        if (rest.isEmpty()
+                && !who.equals("main")
+                && session.subagents().stream().noneMatch(s -> s.name().equals(who0))) {
+            tui.out.println("/todos: no agent " + who
+                    + " in this session. Usage: /todos [AGENT] [add TEXT | done N | remove N]");
             tui.out.flush();
             return;
         }
@@ -606,7 +762,8 @@ final class TuiCommands {
             return;
         }
         if (!kind.isEmpty() && EXTENSION_KINDS.stream().noneMatch(k -> k.name().equals(kind))) {
-            tui.out.println("Usage: /extensions [agents|commands|functions|skills|hooks|plugins|mcp|git] [NAME] | reload");
+            tui.out.println(
+                    "Usage: /extensions [agents|commands|functions|skills|hooks|plugins|mcp|git] [NAME] | reload");
             return;
         }
         if (a.length > 1) {
@@ -623,19 +780,22 @@ final class TuiCommands {
             tui.out.println();
             tui.raw.println(tui.styler.heading(k.title()) + tui.styler.dim(" · " + k.use()));
             // Spec 175: what is on disk but not loaded yet, and what picks it up.
-            List<dev.jharness.agent.ExtensionChange> notes = Session.RELOADED_KINDS.contains(k.name()) ? session.extensionChanges(k.name()) : List.of();
+            List<dev.jharness.agent.ExtensionChange> notes =
+                    Session.RELOADED_KINDS.contains(k.name()) ? session.extensionChanges(k.name()) : List.of();
             if (x.rows().isEmpty() && x.errors().isEmpty() && notes.isEmpty()) {
                 tui.raw.println(tui.styler.dim("  " + k.none()));
             }
             if (!x.rows().isEmpty()) {
-                Table.render(k.headers(), x.rows(), width, tui.styler.tableColor()).forEach(tui.raw::println);
+                Table.render(k.headers(), x.rows(), width, tui.styler.tableColor())
+                        .forEach(tui.raw::println);
             }
             x.errors().forEach(e -> tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + e))));
             notes(notes);
         }
         if (kind.isEmpty()) {
             // Spec 175: the start-only kinds without a table of their own.
-            List<dev.jharness.agent.ExtensionChange> rest = new java.util.ArrayList<>(session.extensionChanges("tools"));
+            List<dev.jharness.agent.ExtensionChange> rest =
+                    new java.util.ArrayList<>(session.extensionChanges("tools"));
             rest.addAll(session.extensionChanges("instructions"));
             var st = tui.screen.statusScriptChange(session);
             if (st != null) {
@@ -643,7 +803,8 @@ final class TuiCommands {
             }
             if (!rest.isEmpty()) {
                 tui.out.println();
-                tui.raw.println(tui.styler.heading("Changed since start") + tui.styler.dim(" · tools, instruction files and the status line script"));
+                tui.raw.println(tui.styler.heading("Changed since start")
+                        + tui.styler.dim(" · tools, instruction files and the status line script"));
                 notes(rest);
             }
         }
@@ -668,8 +829,8 @@ final class TuiCommands {
                 default -> "MCP server";
             };
             List<String> names = session.extensionNames(kind);
-            tui.out.println("No " + singular + " " + TerminalSafe.escape(name) + "." + (names.isEmpty() ? ""
-                    : " Known: " + TerminalSafe.escape(String.join(", ", names)) + "."));
+            tui.out.println("No " + singular + " " + TerminalSafe.escape(name) + "."
+                    + (names.isEmpty() ? "" : " Known: " + TerminalSafe.escape(String.join(", ", names)) + "."));
             tui.out.flush();
             return;
         }
@@ -679,7 +840,8 @@ final class TuiCommands {
         tui.raw.println(tui.styler.dim(TerminalSafe.escape(d.path())));
         tui.styler.reset();
         for (Session.ExtensionFile f : d.files()) {
-            String text = f.text().endsWith("\n") ? f.text().substring(0, f.text().length() - 1) : f.text();
+            String text =
+                    f.text().endsWith("\n") ? f.text().substring(0, f.text().length() - 1) : f.text();
             // A fence longer than any run of backticks in the file, so the file can't end the block early.
             int longest = 2;
             var m = java.util.regex.Pattern.compile("`+").matcher(text);
@@ -697,7 +859,8 @@ final class TuiCommands {
         }
         if (!d.tools().isEmpty()) {
             int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
-            Table.render(List.of("Tool", "Description"), d.tools(), width, tui.styler.tableColor()).forEach(tui.raw::println);
+            Table.render(List.of("Tool", "Description"), d.tools(), width, tui.styler.tableColor())
+                    .forEach(tui.raw::println);
         }
         tui.out.flush();
     }
@@ -708,14 +871,24 @@ final class TuiCommands {
         if (arg.isEmpty()) {
             var list = store.list();
             if (list.isEmpty()) {
-                tui.out.println("No read-only mounts. /mount PATH adds one; the agent reads its files by their absolute path.");
+                tui.out.println(
+                        "No read-only mounts. /mount PATH adds one; the agent reads its files by their absolute path.");
             } else {
                 int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
-                Table.render(List.of("Mount", "Saved in"), list.stream().map(m -> List.of(m.path().toString(), switch (m.scope()) {
-                    case PROJECT -> ".jharness/settings.json";
-                    case USER -> "~/.jharness/settings.json";
-                    case SESSION -> "this session only";
-                })).toList(), width, tui.styler.tableColor()).forEach(tui.raw::println);
+                Table.render(
+                                List.of("Mount", "Saved in"),
+                                list.stream()
+                                        .map(m -> List.of(
+                                                m.path().toString(),
+                                                switch (m.scope()) {
+                                                    case PROJECT -> ".jharness/settings.json";
+                                                    case USER -> "~/.jharness/settings.json";
+                                                    case SESSION -> "this session only";
+                                                }))
+                                        .toList(),
+                                width,
+                                tui.styler.tableColor())
+                        .forEach(tui.raw::println);
             }
             tui.out.flush();
             return;
@@ -732,8 +905,11 @@ final class TuiCommands {
         }
         try {
             tui.out.println(TerminalSafe.escape(store.add(store.check(path), scope, "user")));
-            if (scope == dev.jharness.agent.MountStore.Scope.SESSION && store.defaultScope() == scope && !arg.endsWith(" --session")) {
-                tui.out.println("This project isn't trusted, so the mount lasts this session; --user saves it for every project.");
+            if (scope == dev.jharness.agent.MountStore.Scope.SESSION
+                    && store.defaultScope() == scope
+                    && !arg.endsWith(" --session")) {
+                tui.out.println(
+                        "This project isn't trusted, so the mount lasts this session; --user saves it for every project.");
             }
         } catch (IllegalArgumentException | IOException e) {
             tui.raw.println(tui.styler.error(TerminalSafe.escape(String.valueOf(e.getMessage()))));
@@ -752,16 +928,33 @@ final class TuiCommands {
             tui.out.printf(fmt, "NAME", "STATUS", "OPEN", "STEPS", "MODE", "AGENT", "MODEL", "TIME", "TASK");
             for (Session.Subagent a : all) {
                 String task = a.task().strip().replaceAll("\\s+", " ");
-                tui.out.printf(fmt, a.name(), a.status() + (a.background() ? "" : "*"), openLabel(a), a.steps(), a.mode(), LogFormat.cut(a.customAgent(), 12),
-                        LogFormat.cut(a.model(), 12), (a.durationMs() / 1000) + "s", LogFormat.cut(task, 60));
+                tui.out.printf(
+                        fmt,
+                        a.name(),
+                        a.status() + (a.background() ? "" : "*"),
+                        openLabel(a),
+                        a.steps(),
+                        a.mode(),
+                        LogFormat.cut(a.customAgent(), 12),
+                        LogFormat.cut(a.model(), 12),
+                        (a.durationMs() / 1000) + "s",
+                        LogFormat.cut(task, 60));
             }
-            tui.out.println("* ran in the foreground. /agents NAME shows one's events, /follow NAME watches one live, /stop NAME stops one,"
-                    + " /close NAME closes an idle one.");
+            tui.out.println(
+                    "* ran in the foreground. /agents NAME shows one's events, /follow NAME watches one live, /stop NAME stops one,"
+                            + " /close NAME closes an idle one.");
             return;
         }
         if (all.stream().noneMatch(a -> a.name().equals(name))) {
-            tui.out.println("No subagent " + name + " in this session." + (all.isEmpty() ? "" : " Subagents: "
-                    + String.join(", ", all.stream().map(Session.Subagent::name).toList()) + "."));
+            tui.out.println("No subagent " + name + " in this session."
+                    + (all.isEmpty()
+                            ? ""
+                            : " Subagents: "
+                                    + String.join(
+                                            ", ",
+                                            all.stream()
+                                                    .map(Session.Subagent::name)
+                                                    .toList()) + "."));
             return;
         }
         List<com.fasterxml.jackson.databind.JsonNode> mine = new java.util.ArrayList<>();
@@ -778,7 +971,8 @@ final class TuiCommands {
         // Spec 072: colored; each part is escaped by LogFormat, so the line goes out raw.
         LogFormat f = new LogFormat(java.time.ZoneId.systemDefault(), false).colored(tui.styler.color());
         int from = Math.max(0, mine.size() - 20);
-        tui.out.println("Last " + (mine.size() - from) + " of " + mine.size() + " events of " + name + " (jharness log --agent " + name + " shows all):");
+        tui.out.println("Last " + (mine.size() - from) + " of " + mine.size() + " events of " + name
+                + " (jharness log --agent " + name + " shows all):");
         for (var ev : mine.subList(from, mine.size())) {
             tui.raw.println(f.line(ev));
         }
@@ -808,10 +1002,14 @@ final class TuiCommands {
             what = "code " + b.number();
         } else if (arg.matches("\\d{1,9}")) {
             int n = Integer.parseInt(arg);
-            Styler.Block b = kept.stream().filter(x -> x.number() == n).findFirst().orElse(null);
+            Styler.Block b =
+                    kept.stream().filter(x -> x.number() == n).findFirst().orElse(null);
             if (b == null) {
-                tui.out.println(kept.isEmpty() || n > kept.getLast().number() ? "There is no code block " + n + "."
-                        : "Code block " + n + " is gone: /copy keeps the last " + Styler.KEPT_BLOCKS + " blocks.");
+                tui.out.println(
+                        kept.isEmpty() || n > kept.getLast().number()
+                                ? "There is no code block " + n + "."
+                                : "Code block " + n + " is gone: /copy keeps the last " + Styler.KEPT_BLOCKS
+                                        + " blocks.");
                 return;
             }
             text = b.text();
@@ -822,7 +1020,8 @@ final class TuiCommands {
         }
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > Tui.COPY_MAX_BYTES) {
-            tui.out.println(String.format("Too long to copy: %,d bytes; the most is %,d.", bytes.length, Tui.COPY_MAX_BYTES));
+            tui.out.println(
+                    String.format("Too long to copy: %,d bytes; the most is %,d.", bytes.length, Tui.COPY_MAX_BYTES));
             return;
         }
         tui.out.flush();
@@ -843,12 +1042,16 @@ final class TuiCommands {
 
     /** Spec 148: {@code /close NAME} and {@code /close idle}: closes idle subagents, freeing their sandboxes. */
     void close(Session session, String name) {
-        List<String> idle = session.subagents().stream().filter(a -> openLabel(a).equals("idle")).map(Session.Subagent::name).toList();
+        List<String> idle = session.subagents().stream()
+                .filter(a -> openLabel(a).equals("idle"))
+                .map(Session.Subagent::name)
+                .toList();
         if (name.isEmpty()) {
             tui.out.println("Usage: /close NAME|idle. Idle: " + (idle.isEmpty() ? "none" : String.join(", ", idle)));
         } else if (name.equals("idle")) {
             List<String> closed = session.closeIdleSubagents("/close idle");
-            tui.out.println(closed.isEmpty() ? "No idle subagents to close." : "Closed " + String.join(", ", closed) + ".");
+            tui.out.println(
+                    closed.isEmpty() ? "No idle subagents to close." : "Closed " + String.join(", ", closed) + ".");
         } else {
             try {
                 tui.out.println(TerminalSafe.escape(session.closeSubagent(name, "/close")));
@@ -861,15 +1064,17 @@ final class TuiCommands {
     /** {@code /stop NAME} and {@code /stop all} (spec 027 AC-08). */
     void stop(Session session, String name) {
         if (name.isEmpty()) {
-            tui.out.println("Usage: /stop NAME|all. Running: " + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents())));
+            tui.out.println("Usage: /stop NAME|all. Running: "
+                    + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents())));
         } else if (name.equals("all")) {
             List<String> stopped = session.stopSubagents();
-            tui.out.println(stopped.isEmpty() ? "No subagents are running." : "Stopped " + String.join(", ", stopped) + ".");
+            tui.out.println(
+                    stopped.isEmpty() ? "No subagents are running." : "Stopped " + String.join(", ", stopped) + ".");
         } else if (session.stopSubagent(name)) {
             tui.out.println("Stopped " + name + ".");
         } else {
-            tui.out.println(name + " isn't running. Running: " + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents())));
+            tui.out.println(name + " isn't running. Running: "
+                    + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents())));
         }
     }
-
 }

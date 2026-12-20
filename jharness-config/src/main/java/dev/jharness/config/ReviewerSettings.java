@@ -1,13 +1,12 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The {@code reviewer} section (spec 038, D-031): an optional decision model behind the System One API
@@ -34,13 +33,33 @@ import com.fasterxml.jackson.databind.JsonNode;
  * @param onError {@code ask} or {@code deny}: what an unreachable, slow or unreadable reviewer means
  * @param checks whether the rule checks (spec 077, {@code RuleChecks}) run before the model; on by default
  */
-public record ReviewerSettings(boolean enabled, String url, String model, String apiKeyEnv, double askBelow,
-        Map<String, Double> askBelowByKind, double denyBelow, Duration timeout, String onError, boolean checks) {
+public record ReviewerSettings(
+        boolean enabled,
+        String url,
+        String model,
+        String apiKeyEnv,
+        double askBelow,
+        Map<String, Double> askBelowByKind,
+        double denyBelow,
+        Duration timeout,
+        String onError,
+        boolean checks) {
 
-    static final Set<String> KEYS = Set.of("enabled", "url", "model", "apiKeyEnv", "askBelow", "askBelowByKind", "denyBelow",
-            "timeoutMs", "onError", "checks");
+    static final Set<String> KEYS = Set.of(
+            "enabled",
+            "url",
+            "model",
+            "apiKeyEnv",
+            "askBelow",
+            "askBelowByKind",
+            "denyBelow",
+            "timeoutMs",
+            "onError",
+            "checks");
     /** The kinds a reviewer sees: the state-changing ones (D-010), as their wire names. */
-    public static final Set<String> KINDS = Set.of("write", "build", "git-write", "http-write", "mcp", "delete", "config");
+    public static final Set<String> KINDS =
+            Set.of("write", "build", "git-write", "http-write", "mcp", "delete", "config");
+
     static final Pattern SECRET = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
     static final Pattern MODEL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}");
     public static final String DEFAULT_MODEL = "jev-latest";
@@ -48,6 +67,7 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
     public static final double DEFAULT_DENY_BELOW = 0.20;
     /** The local reviewer's model name (spec 075). */
     public static final String LOCAL = "local";
+
     public static final double LOCAL_ASK_BELOW = 0.60;
     /** Writes and builds that fit often score low with Laya; a higher threshold would ask about most edits (spec 076). */
     public static final Map<String, Double> LOCAL_ASK_BELOW_BY_KIND = Map.of("write", 0.15, "build", 0.15);
@@ -55,6 +75,7 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
     public static final double LOCAL_DENY_BELOW = 0.02;
     /** Laya answers in 1–2 s; a longer limit keeps a slower CPU from failing reviews one after another (spec 075). */
     public static final Duration LOCAL_TIMEOUT = Duration.ofSeconds(10);
+
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(3);
     public static final long MIN_TIMEOUT_MS = 500;
     public static final long MAX_TIMEOUT_MS = 60_000;
@@ -64,7 +85,17 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
     }
 
     public static ReviewerSettings defaults() {
-        return new ReviewerSettings(false, null, DEFAULT_MODEL, null, DEFAULT_ASK_BELOW, Map.of(), DEFAULT_DENY_BELOW, DEFAULT_TIMEOUT, "ask", true);
+        return new ReviewerSettings(
+                false,
+                null,
+                DEFAULT_MODEL,
+                null,
+                DEFAULT_ASK_BELOW,
+                Map.of(),
+                DEFAULT_DENY_BELOW,
+                DEFAULT_TIMEOUT,
+                "ask",
+                true);
     }
 
     /** The {@code askBelow} for an action of this kind (its wire name, such as {@code git-write}). */
@@ -93,7 +124,8 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
         for (var it = n.fieldNames(); it.hasNext(); ) {
             String k = it.next();
             if (!KEYS.contains(k)) {
-                throw new ConfigException(where + "." + k + " is not a known setting (known: " + String.join(", ", new TreeSet<>(KEYS)) + ")");
+                throw new ConfigException(where + "." + k + " is not a known setting (known: "
+                        + String.join(", ", new TreeSet<>(KEYS)) + ")");
             }
         }
         boolean enabled = false;
@@ -105,7 +137,8 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
         }
         String url = text(n, "url", where);
         if (url != null && !url.matches("https?://[^\\s/?#]+(/[^\\s?#]*)?")) {
-            throw new ConfigException(where + ".url must be an http or https URL, such as https://api.typesafe.ai/v1/systemone");
+            throw new ConfigException(
+                    where + ".url must be an http or https URL, such as https://api.typesafe.ai/v1/systemone");
         }
         String model = text(n, "model", where);
         if (model == null) {
@@ -115,15 +148,19 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
         }
         boolean local = LOCAL.equals(model);
         if (local && url != null) {
-            throw new ConfigException(where + ".url must not be set with \"model\": \"local\" (the local reviewer runs on this machine, with no server)");
+            throw new ConfigException(
+                    where
+                            + ".url must not be set with \"model\": \"local\" (the local reviewer runs on this machine, with no server)");
         }
         if (enabled && !local && url == null) {
-            throw new ConfigException(where + ".url is needed when the reviewer is enabled (the System One endpoint, ending in /v1/systemone),"
+            throw new ConfigException(where
+                    + ".url is needed when the reviewer is enabled (the System One endpoint, ending in /v1/systemone),"
                     + " unless \"model\" is \"local\"");
         }
         String key = text(n, "apiKeyEnv", where);
         if (key != null && local) {
-            throw new ConfigException(where + ".apiKeyEnv must not be set with \"model\": \"local\" (the local reviewer needs no key)");
+            throw new ConfigException(
+                    where + ".apiKeyEnv must not be set with \"model\": \"local\" (the local reviewer needs no key)");
         }
         if (key != null && !SECRET.matcher(key).matches()) {
             throw new ConfigException(where + ".apiKeyEnv must be the name of a secret, such as SYSTEMONE_API_KEY");
@@ -139,14 +176,19 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
         }
         for (var e : new TreeMap<>(byKind).entrySet()) {
             if (deny > e.getValue()) {
-                throw new ConfigException(where + ".denyBelow (" + deny + ") must not be above askBelowByKind." + e.getKey() + " (" + e.getValue() + ")");
+                throw new ConfigException(where + ".denyBelow (" + deny + ") must not be above askBelowByKind."
+                        + e.getKey() + " (" + e.getValue() + ")");
             }
         }
         Duration timeout = local ? LOCAL_TIMEOUT : DEFAULT_TIMEOUT;
         if (n.has("timeoutMs")) {
             JsonNode t = n.get("timeoutMs");
-            if (!t.canConvertToLong() || !t.isIntegralNumber() || t.asLong() < MIN_TIMEOUT_MS || t.asLong() > MAX_TIMEOUT_MS) {
-                throw new ConfigException(where + ".timeoutMs must be a whole number from " + MIN_TIMEOUT_MS + " to " + MAX_TIMEOUT_MS);
+            if (!t.canConvertToLong()
+                    || !t.isIntegralNumber()
+                    || t.asLong() < MIN_TIMEOUT_MS
+                    || t.asLong() > MAX_TIMEOUT_MS) {
+                throw new ConfigException(
+                        where + ".timeoutMs must be a whole number from " + MIN_TIMEOUT_MS + " to " + MAX_TIMEOUT_MS);
             }
             timeout = Duration.ofMillis(t.asLong());
         }
@@ -168,13 +210,15 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
 
     private static Map<String, Double> byKind(JsonNode v, String where) throws ConfigException {
         if (!v.isObject()) {
-            throw new ConfigException(where + " must be an object from action kind to a number, such as {\"write\": 0.15}");
+            throw new ConfigException(
+                    where + " must be an object from action kind to a number, such as {\"write\": 0.15}");
         }
         Map<String, Double> m = new TreeMap<>();
         for (var it = v.properties().iterator(); it.hasNext(); ) {
             var e = it.next();
             if (!KINDS.contains(e.getKey())) {
-                throw new ConfigException(where + "." + e.getKey() + " is not an action kind (kinds: " + String.join(", ", new TreeSet<>(KINDS)) + ")");
+                throw new ConfigException(where + "." + e.getKey() + " is not an action kind (kinds: "
+                        + String.join(", ", new TreeSet<>(KINDS)) + ")");
             }
             JsonNode x = e.getValue();
             if (!x.isNumber() || x.asDouble() < 0 || x.asDouble() > 1) {

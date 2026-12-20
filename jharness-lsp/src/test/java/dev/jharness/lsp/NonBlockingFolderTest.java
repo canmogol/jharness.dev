@@ -25,7 +25,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -105,10 +104,19 @@ class NonBlockingFolderTest {
         String before = PosixFilePermissions.toString(Files.getPosixFilePermissions(mkfifo(tmp.resolve("pipe"))));
         assertTimeoutPreemptively(AT_ONCE, () -> {
             try (NonBlockingFolder dir = NonBlockingFolder.open(tmp)) {
-                assertEquals("a FIFO", assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("pipe"))).kind());
-                assertEquals("a FIFO", assertThrows(NonBlockingFolder.NotAFile.class,
-                        () -> chmod(dir, Path.of("pipe"), PosixFilePermissions.fromString("rw-rw-rw-"))).kind());
-                assertTrue(assertThrows(NotDirectoryException.class, () -> dir.folder(Path.of("pipe"))).getMessage().contains("not a folder"));
+                assertEquals(
+                        "a FIFO",
+                        assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("pipe")))
+                                .kind());
+                assertEquals(
+                        "a FIFO",
+                        assertThrows(
+                                        NonBlockingFolder.NotAFile.class,
+                                        () -> chmod(dir, Path.of("pipe"), PosixFilePermissions.fromString("rw-rw-rw-")))
+                                .kind());
+                assertTrue(assertThrows(NotDirectoryException.class, () -> dir.folder(Path.of("pipe")))
+                        .getMessage()
+                        .contains("not a folder"));
             }
             assertThrows(NotDirectoryException.class, () -> NonBlockingFolder.open(tmp.resolve("pipe")));
         });
@@ -191,8 +199,14 @@ class NonBlockingFolderTest {
     void aDeviceIsRefused() throws Exception {
         assertTimeoutPreemptively(AT_ONCE, () -> {
             try (NonBlockingFolder dev = NonBlockingFolder.open(Path.of("/dev"))) {
-                assertEquals("a character device", assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dev, Path.of("null"))).kind());
-                assertEquals("a character device", assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dev, Path.of("zero"))).kind());
+                assertEquals(
+                        "a character device",
+                        assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dev, Path.of("null")))
+                                .kind());
+                assertEquals(
+                        "a character device",
+                        assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dev, Path.of("zero")))
+                                .kind());
             }
         });
     }
@@ -205,7 +219,9 @@ class NonBlockingFolderTest {
             s.bind(UnixDomainSocketAddress.of(sockets.resolve("s")));
             assertTimeoutPreemptively(AT_ONCE, () -> {
                 try (NonBlockingFolder dir = NonBlockingFolder.open(sockets)) {
-                    assertTrue(assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("s"))).kind().contains("socket"));
+                    assertTrue(assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("s")))
+                            .kind()
+                            .contains("socket"));
                 }
             });
         } finally {
@@ -227,11 +243,23 @@ class NonBlockingFolderTest {
         Files.createSymbolicLink(ws.resolve("pipe"), outside.resolve("pipe"));
         assertTimeoutPreemptively(AT_ONCE, () -> {
             try (NonBlockingFolder dir = NonBlockingFolder.open(ws)) {
-                assertEquals("a link", assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("file"))).kind());
-                assertEquals("a link", assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("pipe"))).kind());
-                assertEquals("a link", assertThrows(NonBlockingFolder.NotAFile.class,
-                        () -> chmod(dir, Path.of("file"), PosixFilePermissions.fromString("rwxrwxrwx"))).kind());
-                assertTrue(assertThrows(NotDirectoryException.class, () -> dir.folder(Path.of("sub"))).getMessage().contains("a link"));
+                assertEquals(
+                        "a link",
+                        assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("file")))
+                                .kind());
+                assertEquals(
+                        "a link",
+                        assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("pipe")))
+                                .kind());
+                assertEquals(
+                        "a link",
+                        assertThrows(
+                                        NonBlockingFolder.NotAFile.class,
+                                        () -> chmod(dir, Path.of("file"), PosixFilePermissions.fromString("rwxrwxrwx")))
+                                .kind());
+                assertTrue(assertThrows(NotDirectoryException.class, () -> dir.folder(Path.of("sub")))
+                        .getMessage()
+                        .contains("a link"));
                 assertTrue(dir.attributes(Path.of("file")).isSymbolicLink());
             }
         });
@@ -248,13 +276,20 @@ class NonBlockingFolderTest {
         Files.createDirectories(tmp.resolve("sub"));
         Files.writeString(tmp.resolve("sub/a.txt"), "a\n");
         try (NonBlockingFolder dir = NonBlockingFolder.open(tmp)) {
-            assertEquals("a folder", assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("sub"))).kind());
+            assertEquals(
+                    "a folder",
+                    assertThrows(NonBlockingFolder.NotAFile.class, () -> read(dir, Path.of("sub")))
+                            .kind());
             try (NonBlockingFolder sub = dir.folder(Path.of("sub"))) {
-                assertTrue(assertThrows(NotDirectoryException.class, () -> sub.folder(Path.of("a.txt"))).getMessage().contains("not a folder"));
+                assertTrue(assertThrows(NotDirectoryException.class, () -> sub.folder(Path.of("a.txt")))
+                        .getMessage()
+                        .contains("not a folder"));
                 try (SeekableByteChannel ch = read(sub, Path.of("a.txt"))) {
                     assertEquals("a\n", readAll(ch));
                 }
-                assertEquals(Files.readAttributes(tmp.resolve("sub"), java.nio.file.attribute.BasicFileAttributes.class).fileKey(),
+                assertEquals(
+                        Files.readAttributes(tmp.resolve("sub"), java.nio.file.attribute.BasicFileAttributes.class)
+                                .fileKey(),
                         sub.attributes().fileKey());
             }
             assertThrows(NotDirectoryException.class, () -> NonBlockingFolder.open(tmp.resolve("sub/a.txt")));
@@ -266,7 +301,9 @@ class NonBlockingFolderTest {
         try (NonBlockingFolder dir = NonBlockingFolder.open(tmp)) {
             assertThrows(NoSuchFileException.class, () -> read(dir, Path.of("none")));
             assertThrows(NoSuchFileException.class, () -> dir.folder(Path.of("none")));
-            assertThrows(NoSuchFileException.class, () -> chmod(dir, Path.of("none"), Set.of(PosixFilePermission.OWNER_READ)));
+            assertThrows(
+                    NoSuchFileException.class,
+                    () -> chmod(dir, Path.of("none"), Set.of(PosixFilePermission.OWNER_READ)));
             assertThrows(NoSuchFileException.class, () -> dir.attributes(Path.of("none")));
         }
         assertThrows(NoSuchFileException.class, () -> NonBlockingFolder.open(tmp.resolve("none")));
@@ -310,11 +347,17 @@ class NonBlockingFolderTest {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.createSymbolicLink(ws.resolve("link"), outside.resolve("new.txt"));
         try (NonBlockingFolder dir = NonBlockingFolder.open(ws)) {
-            assertThrows(java.nio.file.FileAlreadyExistsException.class, () -> dir.createNew(Path.of("link"), null).close());
-            try (SeekableByteChannel ch = dir.createNew(Path.of("t.tmp"), PosixFilePermissions.fromString("rw-------"))) {
+            assertThrows(
+                    java.nio.file.FileAlreadyExistsException.class,
+                    () -> dir.createNew(Path.of("link"), null).close());
+            try (SeekableByteChannel ch =
+                    dir.createNew(Path.of("t.tmp"), PosixFilePermissions.fromString("rw-------"))) {
                 ch.write(ByteBuffer.wrap("new\n".getBytes(StandardCharsets.UTF_8)));
             }
-            assertEquals("rw-------", PosixFilePermissions.toString(dir.posixAttributes(Path.of("t.tmp")).permissions()));
+            assertEquals(
+                    "rw-------",
+                    PosixFilePermissions.toString(
+                            dir.posixAttributes(Path.of("t.tmp")).permissions()));
             dir.rename(Path.of("t.tmp"), Path.of("link"));
             dir.deleteFile(Path.of("link"));
         }
@@ -328,8 +371,12 @@ class NonBlockingFolderTest {
         Files.writeString(tmp.resolve("sub/a.txt"), "a\n");
         try (NonBlockingFolder dir = NonBlockingFolder.open(tmp.resolve("sub"))) {
             for (String bad : new String[] {"..", ".", "../sub/a.txt", "x/y", "/etc/passwd"}) {
-                assertThrows(FileSystemException.class, () -> read(dir, Path.of(bad)).close(), bad);
-                assertThrows(FileSystemException.class, () -> dir.folder(Path.of(bad)).close(), bad);
+                assertThrows(
+                        FileSystemException.class, () -> read(dir, Path.of(bad)).close(), bad);
+                assertThrows(
+                        FileSystemException.class,
+                        () -> dir.folder(Path.of(bad)).close(),
+                        bad);
             }
         }
     }
@@ -344,7 +391,8 @@ class NonBlockingFolderTest {
             Object checked = dir.attributes(Path.of("a.txt")).fileKey();
             Files.move(other, a, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             assertThrows(NonBlockingFolder.NotTheFileChecked.class, () -> dir.forReading(Path.of("a.txt"), checked));
-            assertThrows(NonBlockingFolder.NotTheFileChecked.class,
+            assertThrows(
+                    NonBlockingFolder.NotTheFileChecked.class,
                     () -> dir.setPermissions(Path.of("a.txt"), PosixFilePermissions.fromString("rw-rw-rw-"), checked));
             assertThrows(NonBlockingFolder.NotTheFileChecked.class, () -> dir.forReading(Path.of("a.txt"), null));
         }
@@ -367,11 +415,16 @@ class NonBlockingFolderTest {
         try (NonBlockingFolder dir = NonBlockingFolder.open(tmp)) {
             Path name = bad.getFileName();
             assertThrows(FileSystemException.class, () -> dir.forReading(name, null));
-            assertThrows(FileSystemException.class, () -> dir.folder(Path.of(new java.net.URI(tmp.toUri() + "%E8")).getFileName()));
+            assertThrows(
+                    FileSystemException.class,
+                    () -> dir.folder(
+                            Path.of(new java.net.URI(tmp.toUri() + "%E8")).getFileName()));
             assertThrows(FileSystemException.class, () -> dir.attributes(name));
             assertThrows(FileSystemException.class, () -> dir.deleteFile(name));
         }
-        assertThrows(FileSystemException.class, () -> NonBlockingFolder.open(Path.of(new java.net.URI(tmp.toUri() + "%E8"))));
+        assertThrows(
+                FileSystemException.class,
+                () -> NonBlockingFolder.open(Path.of(new java.net.URI(tmp.toUri() + "%E8"))));
         assertEquals("decoy\n", Files.readString(decoy));
         assertTrue(Files.exists(bad));
     }

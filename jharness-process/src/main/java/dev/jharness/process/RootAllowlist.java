@@ -40,9 +40,20 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
     static final Path ROOT = Path.of("/");
 
     /** Bound when they exist; a link among them stays a link. */
-    static final List<Path> SYSTEM = List.of(Path.of("/usr"), Path.of("/bin"), Path.of("/sbin"), Path.of("/lib"), Path.of("/lib32"),
-            Path.of("/lib64"), Path.of("/libx32"), Path.of("/etc"), Path.of("/opt"), Path.of("/nix"), Path.of("/gnu"),
-            Path.of("/var/lib/ca-certificates"), Path.of("/var/run"));
+    static final List<Path> SYSTEM = List.of(
+            Path.of("/usr"),
+            Path.of("/bin"),
+            Path.of("/sbin"),
+            Path.of("/lib"),
+            Path.of("/lib32"),
+            Path.of("/lib64"),
+            Path.of("/libx32"),
+            Path.of("/etc"),
+            Path.of("/opt"),
+            Path.of("/nix"),
+            Path.of("/gnu"),
+            Path.of("/var/lib/ca-certificates"),
+            Path.of("/var/run"));
 
     /**
      * Read by tools by themselves, relative to the home: git's identity and ignores, rustup's toolchains (behind
@@ -88,11 +99,22 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
      * @param commands the program and its arguments, and the proxy bridge's when it starts the program
      * @param env the run's environment: each {@code PATH} entry, and each other value that is one absolute path
      */
-    static RootAllowlist of(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<String> argv, Map<String, String> env) {
+    static RootAllowlist of(
+            Path home,
+            Path sessionTmp,
+            List<Path> runtime,
+            List<Path> readable,
+            List<String> argv,
+            Map<String, String> env) {
         return ofCommands(home, sessionTmp, runtime, readable, List.of(argv), env);
     }
 
-    static RootAllowlist ofCommands(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<List<String>> commands,
+    static RootAllowlist ofCommands(
+            Path home,
+            Path sessionTmp,
+            List<Path> runtime,
+            List<Path> readable,
+            List<List<String>> commands,
             Map<String, String> env) {
         return ofCommands(home, sessionTmp, runtime, readable, commands, env, null, ChildSandbox.Confined.NONE);
     }
@@ -103,14 +125,29 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
      * line of a program in the workspace; what they name is seen only when it lies in the workspace, a grant or a folder
      * the root already holds, and otherwise a failed run names it in {@code process.unlisted}.
      */
-    static RootAllowlist ofCommands(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<List<String>> commands,
-            Map<String, String> env, Path workspace, ChildSandbox.Confined confined) {
+    static RootAllowlist ofCommands(
+            Path home,
+            Path sessionTmp,
+            List<Path> runtime,
+            List<Path> readable,
+            List<List<String>> commands,
+            Map<String, String> env,
+            Path workspace,
+            ChildSandbox.Confined confined) {
         return ofCommands(home, sessionTmp, runtime, readable, List.of(), commands, env, workspace, confined);
     }
 
     /** As above; {@code toolReads}, among {@code readable}, are a tool's own {@code reads} (spec 201). */
-    static RootAllowlist ofCommands(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<Path> toolReads,
-            List<List<String>> commands, Map<String, String> env, Path workspace, ChildSandbox.Confined confined) {
+    static RootAllowlist ofCommands(
+            Path home,
+            Path sessionTmp,
+            List<Path> runtime,
+            List<Path> readable,
+            List<Path> toolReads,
+            List<List<String>> commands,
+            Map<String, String> env,
+            Path workspace,
+            ChildSandbox.Confined confined) {
         Builder b = new Builder(home, sessionTmp, runtime);
         for (Path s : SYSTEM) {
             b.add(s, Kind.SELF);
@@ -214,7 +251,11 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
         if (n < 3 || head[0] != '#' || head[1] != '!') {
             return null;
         }
-        String line = new String(head, 2, n - 2, java.nio.charset.StandardCharsets.UTF_8).lines().findFirst().orElse("").strip();
+        String line = new String(head, 2, n - 2, java.nio.charset.StandardCharsets.UTF_8)
+                .lines()
+                .findFirst()
+                .orElse("")
+                .strip();
         String first = line.split("\\s+", 2)[0];
         return first.startsWith("/") ? first : null;
     }
@@ -252,12 +293,14 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
         private final List<Path> homes = new ArrayList<>();
         /** JHarness's own folder, never bound, by whatever path or link (review A5 of PR #308). */
         private final List<Path> forbidden = new ArrayList<>();
+
         private final Path sessionTmp;
         private final List<Path> own = new ArrayList<>(OWN);
         private final TreeSet<Path> folders = new TreeSet<>();
         private final Map<Path, String> links = new LinkedHashMap<>();
         /** Spec 201: the folders bound for {@code readable} entries. */
         private final List<Path> readable = new ArrayList<>();
+
         private final List<Path> reads = new ArrayList<>();
 
         Builder(Path home, Path sessionTmp, List<Path> runtime) {
@@ -295,12 +338,15 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
                 return null;
             }
             if (HostSockets.underAny(r, own)) {
-                // Its own rule puts it there (a named path under /tmp, an emptied /run); a link on the way, such as /var/run, stays.
+                // Its own rule puts it there (a named path under /tmp, an emptied /run); a link on the way, such as
+                // /var/run, stays.
                 links.putAll(seen);
                 return null;
             }
             Path bind = widen(r, k);
-            if (bind == null || HostSockets.underAny(bind, forbidden) || forbidden.stream().anyMatch(f -> f.startsWith(bind))) {
+            if (bind == null
+                    || HostSockets.underAny(bind, forbidden)
+                    || forbidden.stream().anyMatch(f -> f.startsWith(bind))) {
                 return null;
             }
             folders.add(bind);
@@ -320,7 +366,9 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
                 return k == Kind.PROGRAM && !never(r) ? r : null;
             }
             Path name = base.getFileName();
-            if ((k == Kind.PROGRAM || k == Kind.PATH_ENTRY) && name != null && name.toString().equals("bin")) {
+            if ((k == Kind.PROGRAM || k == Kind.PATH_ENTRY)
+                    && name != null
+                    && name.toString().equals("bin")) {
                 Path prefix = base.getParent();
                 if (prefix != null && !never(prefix)) {
                     return prefix;
@@ -403,8 +451,12 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
                     ls.put(l.getKey(), l.getValue());
                 }
             }
-            List<Path> byDescriptor = kept.stream().filter(f -> readable.stream().anyMatch(r -> r.startsWith(f))).toList();
-            List<Path> toolReads = kept.stream().filter(f -> reads.stream().anyMatch(r -> r.startsWith(f))).toList();
+            List<Path> byDescriptor = kept.stream()
+                    .filter(f -> readable.stream().anyMatch(r -> r.startsWith(f)))
+                    .toList();
+            List<Path> toolReads = kept.stream()
+                    .filter(f -> reads.stream().anyMatch(r -> r.startsWith(f)))
+                    .toList();
             return new RootAllowlist(kept, ls, byDescriptor, toolReads);
         }
 

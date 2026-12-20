@@ -2,6 +2,14 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.agent.Session;
+import dev.jharness.config.Settings;
+import dev.jharness.events.SessionLog;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.process.Executable;
+import dev.jharness.process.ProcessRunner;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,22 +19,11 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.ExternalTerminal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.agent.Session;
-import dev.jharness.config.Settings;
-import dev.jharness.events.SessionLog;
-import dev.jharness.llm.ReplayProvider;
-import dev.jharness.process.Executable;
-import dev.jharness.process.ProcessRunner;
 
 /**
  * Spec 147: the terminal's live text on a live TUI. A fake recorder hands on PCM as the test feeds it and canned text
@@ -38,6 +35,7 @@ class TuiDictationTest {
 
     @TempDir
     Path tmp;
+
     final ByteArrayOutputStream screen = new ByteArrayOutputStream();
     final Tui[] tui = new Tui[1];
     final DictationLiveTest.StreamingRecorder recorder = new DictationLiveTest.StreamingRecorder();
@@ -68,14 +66,27 @@ class TuiDictationTest {
     private Tui live(int cols, int rows, Object... keys) throws Exception {
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
-        terminal = new ExternalTerminal(null, "test", "xterm-256color", input = new Keys(keys), screen, StandardCharsets.UTF_8,
-                Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(cols, rows));
+        terminal = new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                input = new Keys(keys),
+                screen,
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                raw,
+                org.jline.terminal.Size.of(cols, rows));
         Tui t = new Tui(terminal, null, java.util.Map.of());
         t.newDictation = host -> {
             Dictation d = new Dictation(new Present(host), () -> recorder);
             // A fixed clock: a pass is always due, so each fed block gets one however long the redraw took.
-            d.transcribers = listener -> new LiveTranscriber(TuiDictationTest::canned, new LiveTranscriber.Tuning(0, 600, 25_000, 1_000),
-                    () -> 0L, passes, listener);
+            d.transcribers = listener -> new LiveTranscriber(
+                    TuiDictationTest::canned,
+                    new LiveTranscriber.Tuning(0, 600, 25_000, 1_000),
+                    () -> 0L,
+                    passes,
+                    listener);
             return d;
         };
         tui[0] = t;
@@ -165,7 +176,7 @@ class TuiDictationTest {
                 done[0] = true;
             }
             try {
-                passes.submit(() -> { }).get();
+                passes.submit(() -> {}).get();
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
@@ -195,25 +206,55 @@ class TuiDictationTest {
 
     private Session open(String name, String settings, String... replies) throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-" + name));
-        return Session.open(tmp.resolve("home-" + name), ws, Settings.parse(settings, "t"), Session.Access.prompter(tui[0].prompter()),
+        return Session.open(
+                tmp.resolve("home-" + name),
+                ws,
+                Settings.parse(settings, "t"),
+                Session.Access.prompter(tui[0].prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(replies), bus, turns));
     }
 
     private static List<String> prompts(Path log) throws Exception {
-        return SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("turn.started") && e.get("agent").asText().equals("main"))
-                .map(e -> e.get("prompt").asText()).toList();
+        return SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("turn.started")
+                        && e.get("agent").asText().equals("main"))
+                .map(e -> e.get("prompt").asText())
+                .toList();
     }
 
     private static List<JsonNode> ofType(Path log, String type) throws Exception {
-        return SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals(type)).toList();
+        return SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals(type))
+                .toList();
     }
 
     @Test
     void liveTextShowsWhileRecordingAndTheStopInsertsItUnsent() throws Exception {
         byte[] loud = DictationLiveTest.tone(0.6, 8000);
-        live(120, 30, ready(), "typed ", "\u0007", recording(), feed(loud), preview("hello"), shows("hello"), feed(loud), preview("hello world"),
-                feed(new byte[LiveTranscriber.BYTES_PER_SECOND * 8 / 10]), feed(DictationLiveTest.tone(1.0, 4000)), preview("again"), shows("again"),
-                "and more", "\u0007", idle(), typed("typed and more hello world again"), Keys.pause(300), "\r", shows("Got it."), Keys.pause(300),
+        live(
+                120,
+                30,
+                ready(),
+                "typed ",
+                "\u0007",
+                recording(),
+                feed(loud),
+                preview("hello"),
+                shows("hello"),
+                feed(loud),
+                preview("hello world"),
+                feed(new byte[LiveTranscriber.BYTES_PER_SECOND * 8 / 10]),
+                feed(DictationLiveTest.tone(1.0, 4000)),
+                preview("again"),
+                shows("again"),
+                "and more",
+                "\u0007",
+                idle(),
+                typed("typed and more hello world again"),
+                Keys.pause(300),
+                "\r",
+                shows("Got it."),
+                Keys.pause(300),
                 "/exit\r");
         Path log;
         try (Session s = open("live", "{}", "Got it.")) {
@@ -221,17 +262,35 @@ class TuiDictationTest {
             tui[0].run(s);
         }
         String sc = screen();
-        assertTrue(sc.matches("(?s).*\u001b\\[[0-9;]*\\b2m(\u001b\\[[0-9;]*m)* ?again.*"), "the draft is dimmed: " + sc);
+        assertTrue(
+                sc.matches("(?s).*\u001b\\[[0-9;]*\\b2m(\u001b\\[[0-9;]*m)* ?again.*"), "the draft is dimmed: " + sc);
         assertTrue(sc.contains("Ctrl+G stops"), sc);
-        assertEquals(List.of("typed and more hello world again"), prompts(log), "sent only with Enter, the text at the cursor");
+        assertEquals(
+                List.of("typed and more hello world again"),
+                prompts(log),
+                "sent only with Enter, the text at the cursor");
         assertEquals(1, ofType(log, "dictation.completed").size());
         assertFalse(ofType(log, "dictation.completed").getFirst().toString().contains("hello"), "no text in the event");
     }
 
     @Test
     void escClearsThePreviewAndThePromptKeepsWhatWasTyped() throws Exception {
-        live(120, 30, ready(), "\u0007", recording(), feed(DictationLiveTest.tone(0.6, 8000)), preview("hello"), "\u001b", idle(),
-                shows("dictation cancelled"), Keys.pause(300), "ok\r", shows("Fine."), Keys.pause(300), "/exit\r");
+        live(
+                120,
+                30,
+                ready(),
+                "\u0007",
+                recording(),
+                feed(DictationLiveTest.tone(0.6, 8000)),
+                preview("hello"),
+                "\u001b",
+                idle(),
+                shows("dictation cancelled"),
+                Keys.pause(300),
+                "ok\r",
+                shows("Fine."),
+                Keys.pause(300),
+                "/exit\r");
         Path log;
         try (Session s = open("esc", "{}", "Fine.")) {
             log = s.logPath();
@@ -239,7 +298,9 @@ class TuiDictationTest {
         }
         assertNull(tui[0].dictation.preview());
         assertEquals(List.of("ok"), prompts(log), "nothing of the preview went into the prompt");
-        assertEquals("cancelled", ofType(log, "dictation.failed").getLast().get("reason").asText());
+        assertEquals(
+                "cancelled",
+                ofType(log, "dictation.failed").getLast().get("reason").asText());
     }
 
     /**
@@ -279,8 +340,23 @@ class TuiDictationTest {
             release.countDown();
             return true;
         };
-        live(120, 30, ready(), "\u0007", recording(), feed(DictationLiveTest.tone(0.6, 8000)), preview("hello"), holdRows, "\u001b", idle(),
-                "x", typed("x"), note, "\u0015", Keys.pause(300), "/exit\r");
+        live(
+                120,
+                30,
+                ready(),
+                "\u0007",
+                recording(),
+                feed(DictationLiveTest.tone(0.6, 8000)),
+                preview("hello"),
+                holdRows,
+                "\u001b",
+                idle(),
+                "x",
+                typed("x"),
+                note,
+                "\u0015",
+                Keys.pause(300),
+                "/exit\r");
         try (Session s = open("esc-drawing", "{}")) {
             tui[0].run(s);
         }
@@ -291,8 +367,26 @@ class TuiDictationTest {
     @Test
     void aResizeWhileRecordingKeepsTheLiveText() throws Exception {
         byte[] loud = DictationLiveTest.tone(0.6, 8000);
-        live(120, 30, ready(), "\u0007", recording(), feed(loud), preview("hello"), resize(24, 12), Keys.pause(300), feed(loud),
-                preview("hello world"), resize(80, 24), Keys.pause(300), "\u0007", idle(), typed("hello world"), Keys.pause(300), "\u0015", "/exit\r");
+        live(
+                120,
+                30,
+                ready(),
+                "\u0007",
+                recording(),
+                feed(loud),
+                preview("hello"),
+                resize(24, 12),
+                Keys.pause(300),
+                feed(loud),
+                preview("hello world"),
+                resize(80, 24),
+                Keys.pause(300),
+                "\u0007",
+                idle(),
+                typed("hello world"),
+                Keys.pause(300),
+                "\u0015",
+                "/exit\r");
         try (Session s = open("resize", "{}")) {
             tui[0].run(s);
         }
@@ -301,8 +395,22 @@ class TuiDictationTest {
 
     @Test
     void theConfiguredKeyDictatesAndHelpNamesIt() throws Exception {
-        live(120, 30, ready(), "/help\r", shows("dictate: start"), Keys.pause(300), "\u0007", Keys.pause(300), "\u0014", recording(),
-                shows("Ctrl+T stops"), "\u0014", idle(), Keys.pause(300), "/exit\r");
+        live(
+                120,
+                30,
+                ready(),
+                "/help\r",
+                shows("dictate: start"),
+                Keys.pause(300),
+                "\u0007",
+                Keys.pause(300),
+                "\u0014",
+                recording(),
+                shows("Ctrl+T stops"),
+                "\u0014",
+                idle(),
+                Keys.pause(300),
+                "/exit\r");
         try (Session s = open("key", "{\"ui\": {\"dictationKey\": \"Ctrl+T\"}}")) {
             tui[0].run(s);
         }
@@ -314,12 +422,26 @@ class TuiDictationTest {
 
     @Test
     void aBadKeyWarnsAtTheStartAndCtrlGStillDictates() throws Exception {
-        live(200, 30, ready(), "\u0007", recording(), shows("Ctrl+G stops"), "\u001b", idle(), Keys.pause(300), "/exit\r");
+        live(
+                200,
+                30,
+                ready(),
+                "\u0007",
+                recording(),
+                shows("Ctrl+G stops"),
+                "\u001b",
+                idle(),
+                Keys.pause(300),
+                "/exit\r");
         try (Session s = open("bad", "{\"ui\": {\"dictationKey\": \"Ctrl+C\"}}")) {
             tui[0].run(s);
         }
-        String shown = screen().replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>]|\\(.)", "").replaceAll("\\s+", " ");
-        assertTrue(shown.contains("ui.dictationKey \"Ctrl+C\" can't be used: Ctrl+C is the interrupt key. Allowed: Ctrl+E,"), shown);
+        String shown = screen().replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>]|\\(.)", "")
+                .replaceAll("\\s+", " ");
+        assertTrue(
+                shown.contains(
+                        "ui.dictationKey \"Ctrl+C\" can't be used: Ctrl+C is the interrupt key. Allowed: Ctrl+E,"),
+                shown);
         assertTrue(shown.contains("Using Ctrl+G."), shown);
     }
 }

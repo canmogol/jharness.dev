@@ -1,7 +1,6 @@
 package dev.jharness.llm;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.config.ModelPrice;
 import dev.jharness.events.Json;
 
@@ -31,8 +30,12 @@ final class ModelEvents {
      * {@code cacheWrite1hTokens} and priced at the 1-hour write price.
      */
     static ObjectNode completed(String provider, String model, ChatReply r, ModelPrice price, String cacheTtl) {
-        ObjectNode b = Json.object().put("provider", provider).put("model", model).put("stopReason", r.stopReason())
-                .put("inputTokens", r.inputTokens()).put("outputTokens", r.outputTokens());
+        ObjectNode b = Json.object()
+                .put("provider", provider)
+                .put("model", model)
+                .put("stopReason", r.stopReason())
+                .put("inputTokens", r.inputTokens())
+                .put("outputTokens", r.outputTokens());
         if (r.cacheReadTokens() > 0) {
             b.put("cacheReadTokens", r.cacheReadTokens());
         }
@@ -46,7 +49,12 @@ final class ModelEvents {
             b.put("cacheTtl", cacheTtl);
         }
         if (price != null) {
-            double c = price.cost(r.inputTokens(), r.outputTokens(), r.cacheReadTokens(), r.cacheWriteTokens(), r.cacheWrite1hTokens());
+            double c = price.cost(
+                    r.inputTokens(),
+                    r.outputTokens(),
+                    r.cacheReadTokens(),
+                    r.cacheWriteTokens(),
+                    r.cacheWrite1hTokens());
             b.put("costUsd", Math.round(c * 1e8) / 1e8);
             if (!price.tiers().isEmpty()) {
                 int t = price.tier(r.inputTokens());

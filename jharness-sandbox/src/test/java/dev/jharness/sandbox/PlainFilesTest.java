@@ -2,22 +2,21 @@ package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.security.Workspace;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.security.Workspace;
 
 /** Spec 180 review F1: api.code's writer follows no link in any part of a path, and writes or deletes only plain files. */
 class PlainFilesTest {
 
     @TempDir
     Path tmp;
+
     Path root;
     Path outside;
 
@@ -40,8 +39,12 @@ class PlainFilesTest {
         assertEquals("two\n", Files.readString(f), "an existing file is truncated, not appended to");
         PlainFiles.write(root, root.resolve("top.txt"), b("t\n"), true);
         assertEquals("t\n", Files.readString(root.resolve("top.txt")));
-        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("x"), true), "a create never overwrites");
-        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("a/gone.txt"), b("x"), false), "an edit needs the file");
+        assertThrows(
+                PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("x"), true), "a create never overwrites");
+        assertThrows(
+                PlainFiles.NotPlain.class,
+                () -> PlainFiles.write(root, root.resolve("a/gone.txt"), b("x"), false),
+                "an edit needs the file");
         PlainFiles.delete(root, f);
         assertFalse(PlainFiles.exists(f));
         assertTrue(Files.isDirectory(root.resolve("a/b")), "folders stay");
@@ -51,11 +54,16 @@ class PlainFilesTest {
     void aLinkAnywhereInThePathIsRefused() throws Exception {
         Files.createSymbolicLink(root.resolve("dir"), outside);
         assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("dir/x.txt"), b("x"), true));
-        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("dir/deeper/x.txt"), b("x"), true));
+        assertThrows(
+                PlainFiles.NotPlain.class,
+                () -> PlainFiles.write(root, root.resolve("dir/deeper/x.txt"), b("x"), true));
         Files.writeString(outside.resolve("t.txt"), "keep\n");
         assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.delete(root, root.resolve("dir/t.txt")));
         Files.createSymbolicLink(root.resolve("file.txt"), outside.resolve("t.txt"));
-        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("file.txt"), b("x"), false), "a file that is a link");
+        assertThrows(
+                PlainFiles.NotPlain.class,
+                () -> PlainFiles.write(root, root.resolve("file.txt"), b("x"), false),
+                "a file that is a link");
         assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("file.txt"), b("x"), true));
         assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.delete(root, root.resolve("file.txt")));
         assertEquals("keep\n", Files.readString(outside.resolve("t.txt")));
@@ -63,18 +71,28 @@ class PlainFilesTest {
             assertEquals(1, l.count(), "nothing new outside");
         }
         Files.writeString(root.resolve("plain"), "f\n");
-        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("plain/x.txt"), b("x"), true), "a file isn't a folder");
+        assertThrows(
+                PlainFiles.NotPlain.class,
+                () -> PlainFiles.write(root, root.resolve("plain/x.txt"), b("x"), true),
+                "a file isn't a folder");
         Files.createDirectories(root.resolve("folder"));
-        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.delete(root, root.resolve("folder")), "only files are deleted");
+        assertThrows(
+                PlainFiles.NotPlain.class,
+                () -> PlainFiles.delete(root, root.resolve("folder")),
+                "only files are deleted");
     }
 
     @Test
     void pathsOutsideTheRootAreRefused() {
-        assertThrows(Workspace.PathException.class, () -> PlainFiles.write(root, outside.resolve("x.txt"), b("x"), true));
+        assertThrows(
+                Workspace.PathException.class, () -> PlainFiles.write(root, outside.resolve("x.txt"), b("x"), true));
         assertThrows(Workspace.PathException.class, () -> PlainFiles.write(root, root, b("x"), true));
-        assertThrows(Workspace.PathException.class, () -> PlainFiles.write(root, root.resolve("a/../../x.txt"), b("x"), true));
+        assertThrows(
+                Workspace.PathException.class,
+                () -> PlainFiles.write(root, root.resolve("a/../../x.txt"), b("x"), true));
         assertThrows(Workspace.PathException.class, () -> PlainFiles.delete(root, tmp.resolve("x.txt")));
-        assertThrows(java.nio.file.NoSuchFileException.class, () -> PlainFiles.delete(root, root.resolve("none/x.txt")));
+        assertThrows(
+                java.nio.file.NoSuchFileException.class, () -> PlainFiles.delete(root, root.resolve("none/x.txt")));
     }
 
     /** Re-review N1: a parent swapped for a link right before its missing folder is made: refused, nothing made outside. */
@@ -89,7 +107,11 @@ class PlainFilesTest {
                 throw new java.io.UncheckedIOException(e);
             }
         };
-        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("a/b/c.txt"), b("x"), true, stage -> { if (stage.equals("mkdir")) swap.run(); }));
+        assertThrows(
+                PlainFiles.NotPlain.class,
+                () -> PlainFiles.write(root, root.resolve("a/b/c.txt"), b("x"), true, stage -> {
+                    if (stage.equals("mkdir")) swap.run();
+                }));
         assertFalse(Files.exists(outside.resolve("b")), "no folder made through the link");
         assertFalse(Files.exists(root.resolve("a-moved/b")));
     }
@@ -102,13 +124,16 @@ class PlainFilesTest {
     void hardLinksAndFifosAreRefusedAndAReplacedFileKeepsItsMode() throws Exception {
         Files.writeString(outside.resolve("t.txt"), "keep\n");
         Files.createLink(root.resolve("h.txt"), outside.resolve("t.txt"));
-        assertTrue(assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("h.txt"), b("x"), false))
-                .getMessage().contains("more than one name"));
+        assertTrue(assertThrows(
+                        PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("h.txt"), b("x"), false))
+                .getMessage()
+                .contains("more than one name"));
         assertEquals("keep\n", Files.readString(outside.resolve("t.txt")));
 
         Path fifo = root.resolve("pipe.txt");
         assertEquals(0, new ProcessBuilder("mkfifo", fifo.toString()).start().waitFor());
-        assertTimeoutPreemptively(java.time.Duration.ofSeconds(10),
+        assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(10),
                 () -> assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, fifo, b("x"), false)));
 
         Path run = root.resolve("run.sh");
@@ -116,7 +141,8 @@ class PlainFilesTest {
         Files.setPosixFilePermissions(run, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-x---"));
         PlainFiles.write(root, run, b("new\n"), false);
         assertEquals("new\n", Files.readString(run));
-        assertEquals("rwxr-x---", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(run)));
+        assertEquals(
+                "rwxr-x---", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(run)));
         try (var l = Files.list(root)) {
             assertTrue(l.noneMatch(x -> x.getFileName().toString().endsWith(".tmp")), "no temporary file left");
         }
@@ -137,7 +163,9 @@ class PlainFilesTest {
         Path su = root.resolve("su.sh");
         Files.writeString(su, "old\n");
         Files.setAttribute(su, "unix:mode", 04755);
-        assertTrue(assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, su, b("new\n"), false)).getMessage().contains("setuid"));
+        assertTrue(assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, su, b("new\n"), false))
+                .getMessage()
+                .contains("setuid"));
         assertEquals("old\n", Files.readString(su));
 
         Path longName = root.resolve("n".repeat(250) + ".txt");
@@ -152,7 +180,9 @@ class PlainFilesTest {
     /** Swaps this folder's temporary file for a link to {@code to}. */
     private void tempToLink(Path to) {
         try (var l = Files.list(root)) {
-            Path t = l.filter(x -> x.getFileName().toString().startsWith(".jh-")).findFirst().orElseThrow();
+            Path t = l.filter(x -> x.getFileName().toString().startsWith(".jh-"))
+                    .findFirst()
+                    .orElseThrow();
             Files.delete(t);
             Files.createSymbolicLink(t, to);
         } catch (java.io.IOException e) {
@@ -172,16 +202,21 @@ class PlainFilesTest {
             Path f = root.resolve("e.txt");
             Files.deleteIfExists(f);
             Files.writeString(f, "old\n");
-            assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("server text\n"), false, s -> {
-                if (s.equals(stage)) {
-                    tempToLink(target);
-                }
-            }), stage);
+            assertThrows(
+                    PlainFiles.NotPlain.class,
+                    () -> PlainFiles.write(root, f, b("server text\n"), false, s -> {
+                        if (s.equals(stage)) {
+                            tempToLink(target);
+                        }
+                    }),
+                    stage);
             assertEquals("outside\n", Files.readString(target), stage);
             assertFalse(Files.isSymbolicLink(f), stage);
             assertEquals("old\n", Files.readString(f), stage);
             try (var l = Files.list(root)) {
-                assertTrue(l.noneMatch(x -> x.getFileName().toString().startsWith(".jh-")), stage + ": no temporary file or link left");
+                assertTrue(
+                        l.noneMatch(x -> x.getFileName().toString().startsWith(".jh-")),
+                        stage + ": no temporary file or link left");
             }
         }
     }
@@ -192,16 +227,18 @@ class PlainFilesTest {
         Path target = outside.resolve("dotfile");
         Files.writeString(target, "outside\n");
         Path f = root.resolve("n.txt");
-        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("server text\n"), true, s -> {
-            if (s.equals("created")) {
-                try {
-                    Files.delete(f);
-                    Files.createSymbolicLink(f, target);
-                } catch (java.io.IOException e) {
-                    throw new java.io.UncheckedIOException(e);
-                }
-            }
-        }));
+        assertThrows(
+                PlainFiles.NotPlain.class,
+                () -> PlainFiles.write(root, f, b("server text\n"), true, s -> {
+                    if (s.equals("created")) {
+                        try {
+                            Files.delete(f);
+                            Files.createSymbolicLink(f, target);
+                        } catch (java.io.IOException e) {
+                            throw new java.io.UncheckedIOException(e);
+                        }
+                    }
+                }));
         assertEquals("outside\n", Files.readString(target));
         assertFalse(Files.exists(f, java.nio.file.LinkOption.NOFOLLOW_LINKS));
     }
@@ -213,7 +250,11 @@ class PlainFilesTest {
 
     private static void moveOver(Path from, Path to) {
         try {
-            Files.move(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            Files.move(
+                    from,
+                    to,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
         }
@@ -231,33 +272,51 @@ class PlainFilesTest {
         Path f = root.resolve("a.txt");
         Files.writeString(f, "old\n");
         Path fifo = mkfifo(outside.resolve("p1"));
-        assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class,
-                () -> PlainFiles.read(root, f, s -> { if (s.equals("open")) moveOver(fifo, f); })), "read");
+        assertTimeoutPreemptively(
+                IN_TIME,
+                () -> assertThrows(
+                        PlainFiles.NotPlain.class,
+                        () -> PlainFiles.read(root, f, s -> {
+                            if (s.equals("open")) moveOver(fifo, f);
+                        })),
+                "read");
 
         Files.delete(f);
         Files.writeString(f, "old\n");
         Path fifo2 = mkfifo(outside.resolve("p2"));
-        assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class,
-                () -> PlainFiles.write(root, f, b("new\n"), false, s -> { if (s.equals("read")) moveOver(fifo2, f); })), "replace's read of the old text");
+        assertTimeoutPreemptively(
+                IN_TIME,
+                () -> assertThrows(
+                        PlainFiles.NotPlain.class,
+                        () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
+                            if (s.equals("read")) moveOver(fifo2, f);
+                        })),
+                "replace's read of the old text");
 
         Files.createDirectories(root.resolve("sub"));
         Files.writeString(root.resolve("sub/x.txt"), "x\n");
         Path fifo3 = mkfifo(outside.resolve("p3"));
-        assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.read(root, root.resolve("sub/x.txt"), s -> {
-            if (s.equals("folder")) {
-                try {
-                    Files.delete(root.resolve("sub/x.txt"));
-                    Files.delete(root.resolve("sub"));
-                } catch (java.io.IOException e) {
-                    throw new java.io.UncheckedIOException(e);
-                }
-                moveOver(fifo3, root.resolve("sub"));
-            }
-        })), "a folder on the way");
+        assertTimeoutPreemptively(
+                IN_TIME,
+                () -> assertThrows(
+                        PlainFiles.NotPlain.class,
+                        () -> PlainFiles.read(root, root.resolve("sub/x.txt"), s -> {
+                            if (s.equals("folder")) {
+                                try {
+                                    Files.delete(root.resolve("sub/x.txt"));
+                                    Files.delete(root.resolve("sub"));
+                                } catch (java.io.IOException e) {
+                                    throw new java.io.UncheckedIOException(e);
+                                }
+                                moveOver(fifo3, root.resolve("sub"));
+                            }
+                        })),
+                "a folder on the way");
 
         Path g = root.resolve("g.txt");
         Files.writeString(g, "g\n");
-        assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> assertArrayEquals(b("g\n"), PlainFiles.read(root, g)));
+        assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(10), () -> assertArrayEquals(b("g\n"), PlainFiles.read(root, g)));
     }
 
     /**
@@ -273,8 +332,14 @@ class PlainFilesTest {
             Path fifo = mkfifo(outside.resolve("d2-" + i));
             Path plain = Files.writeString(outside.resolve("d2-plain-" + i), "p\n");
             int round = i;
-            assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class,
-                    () -> PlainFiles.read(root, f, s -> { if (s.equals("open")) moveOver(fifo, f); })), "round " + round);
+            assertTimeoutPreemptively(
+                    IN_TIME,
+                    () -> assertThrows(
+                            PlainFiles.NotPlain.class,
+                            () -> PlainFiles.read(root, f, s -> {
+                                if (s.equals("open")) moveOver(fifo, f);
+                            })),
+                    "round " + round);
             moveOver(plain, f);
         }
         assertTimeoutPreemptively(IN_TIME, () -> {
@@ -328,7 +393,8 @@ class PlainFilesTest {
         boolean[] swapped = {false};
         dev.jharness.lsp.NonBlockingFolder.watchOpens(() -> {
             try (var l = Files.list(root)) {
-                var t = l.filter(x -> x.getFileName().toString().startsWith(".jh-")).findFirst();
+                var t = l.filter(x -> x.getFileName().toString().startsWith(".jh-"))
+                        .findFirst();
                 if (t.isPresent() && !swapped[0]) {
                     swapped[0] = true;
                     Files.delete(t.get());
@@ -344,10 +410,13 @@ class PlainFilesTest {
             dev.jharness.lsp.NonBlockingFolder.watchOpens(null);
         }
         assertTrue(swapped[0], "the mode was set again");
-        assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(secret)));
+        assertEquals(
+                "rw-------",
+                java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(secret)));
         assertEquals("old\n", Files.readString(f));
         assertEquals(1, Files.getAttribute(f, "unix:nlink"));
-        assertEquals(1, Files.getAttribute(secret, "unix:nlink"), "no name in the workspace left for the file elsewhere");
+        assertEquals(
+                1, Files.getAttribute(secret, "unix:nlink"), "no name in the workspace left for the file elsewhere");
     }
 
     /** Re-review A3: the temporary file swapped for a FIFO right before its mode is set again: refused at once, the file kept. */
@@ -355,20 +424,28 @@ class PlainFilesTest {
     void aTemporaryFileSwappedForAFifoBeforeItsModeIsSetIsRefusedInTime() throws Exception {
         Path f = root.resolve("m.txt");
         Files.writeString(f, "old\n");
-        assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
-            if (s.equals("chmod")) {
-                try (var l = Files.list(root)) {
-                    Path t = l.filter(x -> x.getFileName().toString().startsWith(".jh-")).findFirst().orElseThrow();
-                    Files.delete(t);
-                    mkfifo(t);
-                } catch (Exception e) {
-                    throw new IllegalStateException(e);
-                }
-            }
-        })));
+        assertTimeoutPreemptively(
+                IN_TIME,
+                () -> assertThrows(
+                        PlainFiles.NotPlain.class,
+                        () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
+                            if (s.equals("chmod")) {
+                                try (var l = Files.list(root)) {
+                                    Path t = l.filter(x ->
+                                                    x.getFileName().toString().startsWith(".jh-"))
+                                            .findFirst()
+                                            .orElseThrow();
+                                    Files.delete(t);
+                                    mkfifo(t);
+                                } catch (Exception e) {
+                                    throw new IllegalStateException(e);
+                                }
+                            }
+                        })));
         assertEquals("old\n", Files.readString(f));
         try (var l = Files.list(root)) {
-            assertTrue(l.noneMatch(x -> x.getFileName().toString().startsWith(".jh-")), "no temporary file or FIFO left");
+            assertTrue(
+                    l.noneMatch(x -> x.getFileName().toString().startsWith(".jh-")), "no temporary file or FIFO left");
         }
     }
 
@@ -382,31 +459,37 @@ class PlainFilesTest {
         Files.writeString(target, "outside\n");
         Path f = root.resolve("r.txt");
         Files.writeString(f, "old\n");
-        String put = assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
-            if (s.equals("renamed")) {
-                try {
-                    Files.delete(f);
-                    Files.createSymbolicLink(f, target);
-                } catch (java.io.IOException e) {
-                    throw new java.io.UncheckedIOException(e);
-                }
-            }
-        })).getMessage();
+        String put = assertThrows(
+                        PlainFiles.NotPlain.class,
+                        () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
+                            if (s.equals("renamed")) {
+                                try {
+                                    Files.delete(f);
+                                    Files.createSymbolicLink(f, target);
+                                } catch (java.io.IOException e) {
+                                    throw new java.io.UncheckedIOException(e);
+                                }
+                            }
+                        }))
+                .getMessage();
         assertTrue(put.contains("its old text was put back"), put);
         assertEquals("old\n", Files.readString(f));
         assertFalse(Files.isSymbolicLink(f));
         assertEquals("outside\n", Files.readString(target));
 
-        String notPut = assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
-            if (s.equals("renamed")) {
-                try {
-                    Files.delete(f);
-                    Files.writeString(f, "theirs\n");
-                } catch (java.io.IOException e) {
-                    throw new java.io.UncheckedIOException(e);
-                }
-            }
-        })).getMessage();
+        String notPut = assertThrows(
+                        PlainFiles.NotPlain.class,
+                        () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
+                            if (s.equals("renamed")) {
+                                try {
+                                    Files.delete(f);
+                                    Files.writeString(f, "theirs\n");
+                                } catch (java.io.IOException e) {
+                                    throw new java.io.UncheckedIOException(e);
+                                }
+                            }
+                        }))
+                .getMessage();
         assertFalse(notPut.contains("was put back"), notPut);
         assertTrue(notPut.contains("couldn't be put back"), notPut);
         assertEquals("theirs\n", Files.readString(f));

@@ -2,17 +2,15 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.testing.Await;
 import java.io.Writer;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.jline.utils.NonBlocking;
 import org.jline.utils.NonBlockingPumpReader;
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.testing.Await;
 
 /** Spec 154 (D-190): the Esc watcher keeps the other keys, in order, for the next prompt. */
 class EscWatcherTest {

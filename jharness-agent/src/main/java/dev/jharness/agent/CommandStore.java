@@ -1,5 +1,9 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -8,12 +12,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
 
 /**
  * Spec 069: {@code api.commands}, {@code api.saveCommand} and {@code api.deleteCommand}. A request is checked first, so the
@@ -26,7 +24,11 @@ final class CommandStore {
     record Change(Path file, String name, String kind, String scope, String text, boolean delete, String summary) {
 
         ObjectNode detail() {
-            return Json.object().put("path", shown()).put("name", name).put("scope", scope).put("text", text);
+            return Json.object()
+                    .put("path", shown())
+                    .put("name", name)
+                    .put("scope", scope)
+                    .put("text", text);
         }
 
         String shown() {
@@ -42,7 +44,13 @@ final class CommandStore {
     private final EventBus bus;
     private final Supplier<dev.jharness.events.Origin> origin;
 
-    CommandStore(Path home, Path workspace, boolean trusted, Supplier<CommandRunner> runner, Runnable reload, EventBus bus,
+    CommandStore(
+            Path home,
+            Path workspace,
+            boolean trusted,
+            Supplier<CommandRunner> runner,
+            Runnable reload,
+            EventBus bus,
             Supplier<dev.jharness.events.Origin> origin) {
         this.home = home;
         this.workspace = workspace;
@@ -58,8 +66,14 @@ final class CommandStore {
         var o = Json.object();
         var a = o.putArray("commands");
         CommandRunner r = runner.get();
-        r.commands().values().forEach(c -> a.addObject().put("name", c.name()).put("command", "/c-" + c.name()).put("kind", c.kind())
-                .put("source", c.source()).put("description", c.description()));
+        r.commands()
+                .values()
+                .forEach(c -> a.addObject()
+                        .put("name", c.name())
+                        .put("command", "/c-" + c.name())
+                        .put("kind", c.kind())
+                        .put("source", c.source())
+                        .put("description", c.description()));
         // Spec 079: files that didn't load, apart from the commands, so the model can fix them.
         var e = o.putArray("errors");
         r.errors().forEach((f, why) -> e.addObject().put("path", f).put("error", why));
@@ -77,9 +91,10 @@ final class CommandStore {
         if (!q.isObject()) {
             throw new IllegalArgumentException("expected an object such as {name: \"review\", text: \"…\"}");
         }
-        for (var it = q.fieldNames(); it.hasNext();) {
+        for (var it = q.fieldNames(); it.hasNext(); ) {
             String k = it.next();
-            if (!(delete ? java.util.Set.of("name", "scope") : java.util.Set.of("name", "text", "kind", "scope")).contains(k)) {
+            if (!(delete ? java.util.Set.of("name", "scope") : java.util.Set.of("name", "text", "kind", "scope"))
+                    .contains(k)) {
                 throw new IllegalArgumentException("unknown field \"" + k + "\"");
             }
         }
@@ -88,14 +103,16 @@ final class CommandStore {
             name = name.substring(2);
         }
         if (!CommandRunner.NAME.matcher(name).matches()) {
-            throw new IllegalArgumentException("\"name\" uses lower-case letters, digits and '-', starting with a letter, at most 40 (it becomes /c-NAME)");
+            throw new IllegalArgumentException(
+                    "\"name\" uses lower-case letters, digits and '-', starting with a letter, at most 40 (it becomes /c-NAME)");
         }
         String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
         if (scope.equals("project") && !trusted) {
-            throw new IllegalArgumentException("this project isn't trusted, so its commands don't load; use scope \"user\"");
+            throw new IllegalArgumentException(
+                    "this project isn't trusted, so its commands don't load; use scope \"user\"");
         }
         Path dir = scope.equals("user") ? CommandRunner.userFolder(home) : CommandRunner.projectFolder(workspace);
         checkFolder(dir);
@@ -113,7 +130,8 @@ final class CommandStore {
                     return new Change(f, name, kind, scope, text, true, "delete /c-" + name + " (" + c.shown() + ")");
                 }
             }
-            throw new IllegalArgumentException("there is no " + (q.has("scope") ? scope + " " : "") + "command " + name);
+            throw new IllegalArgumentException(
+                    "there is no " + (q.has("scope") ? scope + " " : "") + "command " + name);
         }
         String kind = q.path("kind").asText("md");
         if (!kind.equals("md") && !kind.equals("js")) {
@@ -129,7 +147,8 @@ final class CommandStore {
         Path f = dir.resolve(name + "." + kind);
         Path other = dir.resolve(name + "." + (kind.equals("md") ? "js" : "md"));
         if (Files.exists(other, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IllegalArgumentException(other.getFileName() + " already defines /c-" + name + "; delete it first");
+            throw new IllegalArgumentException(
+                    other.getFileName() + " already defines /c-" + name + "; delete it first");
         }
         if (Files.exists(f, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException(f.getFileName() + " isn't a regular file");
@@ -141,7 +160,14 @@ final class CommandStore {
         }
         boolean replaces = Files.exists(f, LinkOption.NOFOLLOW_LINKS);
         Change c = new Change(f, name, kind, scope, text, false, null);
-        return new Change(f, name, kind, scope, text, false, (replaces ? "replace" : "save") + " /c-" + name + " (" + c.shown() + ")");
+        return new Change(
+                f,
+                name,
+                kind,
+                scope,
+                text,
+                false,
+                (replaces ? "replace" : "save") + " /c-" + name + " (" + c.shown() + ")");
     }
 
     /** After the user's yes: makes the change, reloads the commands and says what happened, as JSON. */
@@ -169,9 +195,18 @@ final class CommandStore {
             }
         }
         reload.run();
-        bus.publish(origin.get(), "command.changed", Json.object().put("name", c.name()).put("scope", c.scope()).put("kind", c.kind())
-                .put("change", change));
-        var r = Json.object().put("command", "/c-" + c.name()).put("change", change).put("path", c.shown());
+        bus.publish(
+                origin.get(),
+                "command.changed",
+                Json.object()
+                        .put("name", c.name())
+                        .put("scope", c.scope())
+                        .put("kind", c.kind())
+                        .put("change", change));
+        var r = Json.object()
+                .put("command", "/c-" + c.name())
+                .put("change", change)
+                .put("path", c.shown());
         CommandRunner now = runner.get();
         String err = now.errors().get(c.shown());
         if (err != null) {
@@ -183,12 +218,16 @@ final class CommandStore {
     /** Spec 079: a delete without a scope finds the command: the project's first, then the user's. */
     private String deleteScope(String name) {
         for (String kind : new String[] {"md", "js"}) {
-            if (trusted && Files.isRegularFile(CommandRunner.projectFolder(workspace).resolve(name + "." + kind), LinkOption.NOFOLLOW_LINKS)) {
+            if (trusted
+                    && Files.isRegularFile(
+                            CommandRunner.projectFolder(workspace).resolve(name + "." + kind),
+                            LinkOption.NOFOLLOW_LINKS)) {
                 return "project";
             }
         }
         for (String kind : new String[] {"md", "js"}) {
-            if (Files.isRegularFile(CommandRunner.userFolder(home).resolve(name + "." + kind), LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.isRegularFile(
+                    CommandRunner.userFolder(home).resolve(name + "." + kind), LinkOption.NOFOLLOW_LINKS)) {
                 return "user";
             }
         }

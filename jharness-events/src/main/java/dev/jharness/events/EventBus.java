@@ -1,5 +1,7 @@
 package dev.jharness.events;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -7,9 +9,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * Stamps, validates and publishes events (D-006). Publishing is serialised, and subscribers are
@@ -38,8 +37,9 @@ public final class EventBus {
         return newSessionId(java.time.Instant.now());
     }
 
-    static final java.time.format.DateTimeFormatter ID_TIME =
-            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HHmmss'Z'").withZone(java.time.ZoneOffset.UTC);
+    static final java.time.format.DateTimeFormatter ID_TIME = java.time.format.DateTimeFormatter.ofPattern(
+                    "yyyy-MM-dd'T'HHmmss'Z'")
+            .withZone(java.time.ZoneOffset.UTC);
 
     static String newSessionId(java.time.Instant at) {
         byte[] b = new byte[2];
@@ -85,7 +85,8 @@ public final class EventBus {
         JsonNode t = body.get("type");
         String type = t != null && t.isTextual() ? t.asText() : null;
         if (!EventTypes.isGuestType(type)) {
-            throw new EventException("guest events must have type agent.* or custom.*, got " + (type == null ? "none" : type));
+            throw new EventException(
+                    "guest events must have type agent.* or custom.*, got " + (type == null ? "none" : type));
         }
         Event.ENVELOPE.forEach(body::remove);
         return emit(origin, "guest", type, body);
@@ -120,7 +121,8 @@ public final class EventBus {
         JsonNode t = body.get("type");
         String type = t != null && t.isTextual() ? t.asText() : null;
         if (!EventTypes.isPluginType(plugin, type)) {
-            throw new EventException("a plugin's events must have type plugin." + plugin + ".*, got " + (type == null ? "none" : type));
+            throw new EventException(
+                    "a plugin's events must have type plugin." + plugin + ".*, got " + (type == null ? "none" : type));
         }
         Event.ENVELOPE.forEach(f -> {
             if (!f.equals("type")) {
@@ -132,7 +134,8 @@ public final class EventBus {
 
     private synchronized Event emit(Origin origin, String source, String type, ObjectNode body) {
         Instant now = clock.instant();
-        Event e = new Event(nextId(now.toEpochMilli()), now, session, origin.agent(), origin.turn(), source, type, body);
+        Event e =
+                new Event(nextId(now.toEpochMilli()), now, session, origin.agent(), origin.turn(), source, type, body);
         for (Consumer<Event> s : subscribers) {
             s.accept(e);
         }

@@ -2,6 +2,10 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Json;
+import dev.jharness.security.Operation;
+import dev.jharness.security.Prompter.Answer;
+import dev.jharness.testing.Await;
 import java.io.ByteArrayOutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
@@ -14,16 +18,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.jline.reader.LineReaderBuilder;
 import org.jline.terminal.impl.DumbTerminal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.events.Json;
-import dev.jharness.security.Operation;
-import dev.jharness.security.Prompter.Answer;
-import dev.jharness.testing.Await;
 
 /**
  * Spec 120 (D-154): every answer claims its question once, from the terminal or the browser; the first wins, and a later
@@ -73,7 +71,9 @@ class AnswerOnceTest {
     }
 
     private static long askedInTerminal(TerminalPrompter p) {
-        Await.until("a question asked in the terminal", () -> p.waiting().stream().anyMatch(TerminalPrompter.Waiting::asking));
+        Await.until(
+                "a question asked in the terminal",
+                () -> p.waiting().stream().anyMatch(TerminalPrompter.Waiting::asking));
         return p.waiting().getFirst().id();
     }
 
@@ -89,8 +89,7 @@ class AnswerOnceTest {
     void theTerminalsLineAfterTheBrowsersAnswerChangesNothing() throws Exception {
         TerminalPrompter p = prompter();
         // The read isn't ended by the browser's answer, as when the user's Enter was already on its way.
-        p.wake = t -> {
-        };
+        p.wake = t -> {};
         CompletableFuture<Answer> asked = CompletableFuture.supplyAsync(() -> p.ask(write("a.txt")), threads);
         long id = askedInTerminal(p);
         p.answer(id, Answer.DENY);
@@ -104,11 +103,13 @@ class AnswerOnceTest {
     void aBrowsersAnswerAfterTheTerminalsIsToldWhoAnswered() throws Exception {
         TerminalPrompter p = prompter();
         CompletableFuture<String> by = new CompletableFuture<>();
-        CompletableFuture<Answer> asked = CompletableFuture.supplyAsync(() -> {
-            Answer a = p.ask(write("b.txt"));
-            by.complete(dev.jharness.security.AnsweredBy.take());
-            return a;
-        }, threads);
+        CompletableFuture<Answer> asked = CompletableFuture.supplyAsync(
+                () -> {
+                    Answer a = p.ask(write("b.txt"));
+                    by.complete(dev.jharness.security.AnsweredBy.take());
+                    return a;
+                },
+                threads);
         long id = askedInTerminal(p);
         type("y\n");
         assertEquals(Answer.ONCE, asked.get(5, TimeUnit.SECONDS));
@@ -123,11 +124,13 @@ class AnswerOnceTest {
         TerminalPrompter p = prompter();
         p.hold = true;
         CompletableFuture<String> by = new CompletableFuture<>();
-        CompletableFuture<Answer> asked = CompletableFuture.supplyAsync(() -> {
-            Answer a = p.ask(write("c.txt"));
-            by.complete(dev.jharness.security.AnsweredBy.take());
-            return a;
-        }, threads);
+        CompletableFuture<Answer> asked = CompletableFuture.supplyAsync(
+                () -> {
+                    Answer a = p.ask(write("c.txt"));
+                    by.complete(dev.jharness.security.AnsweredBy.take());
+                    return a;
+                },
+                threads);
         Await.until("a held question", () -> !p.waiting().isEmpty());
         long id = p.waiting().getFirst().id();
         int n = 8;
@@ -136,18 +139,20 @@ class AnswerOnceTest {
         List<CompletableFuture<String>> tries = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) {
             Answer a = i % 2 == 0 ? Answer.ONCE : Answer.DENY;
-            tries.add(CompletableFuture.supplyAsync(() -> {
-                try {
-                    go.await();
-                    p.answer(id, a);
-                    won.incrementAndGet();
-                    return null;
-                } catch (IllegalStateException e) {
-                    return e.getMessage();
-                } catch (InterruptedException e) {
-                    throw new IllegalStateException(e);
-                }
-            }, threads));
+            tries.add(CompletableFuture.supplyAsync(
+                    () -> {
+                        try {
+                            go.await();
+                            p.answer(id, a);
+                            won.incrementAndGet();
+                            return null;
+                        } catch (IllegalStateException e) {
+                            return e.getMessage();
+                        } catch (InterruptedException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    },
+                    threads));
         }
         go.countDown();
         Answer got = asked.get(5, TimeUnit.SECONDS);
@@ -174,7 +179,11 @@ class AnswerOnceTest {
         p.hold = true;
         CompletableFuture<Answer> held = CompletableFuture.supplyAsync(() -> p.ask(write("e.txt")), threads);
         Await.until("a held question too", () -> p.waiting().size() == 2);
-        long heldId = p.waiting().stream().filter(w -> !w.asking()).findFirst().orElseThrow().id();
+        long heldId = p.waiting().stream()
+                .filter(w -> !w.asking())
+                .findFirst()
+                .orElseThrow()
+                .id();
         CompletableFuture.runAsync(() -> p.answer(heldId, Answer.ONCE), threads).get(2, TimeUnit.SECONDS);
         assertEquals(Answer.ONCE, held.get(5, TimeUnit.SECONDS));
         CompletableFuture.runAsync(() -> p.answer(id, Answer.ONCE), threads).get(2, TimeUnit.SECONDS);

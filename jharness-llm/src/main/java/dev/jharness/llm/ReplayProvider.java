@@ -1,5 +1,10 @@
 package dev.jharness.llm;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.config.ModelPrice;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -8,13 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.config.ModelPrice;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
 
 /**
  * Plays back recorded replies for deterministic tests (US-6.2). A recording is JSONL, one line per
@@ -200,20 +198,32 @@ public final class ReplayProvider implements ModelProvider {
         cancelled = true;
     }
 
-    private synchronized ChatReply stream(ChatRequest request, Consumer<String> onDelta, Supplier<Origin> origin) throws ModelException {
+    private synchronized ChatReply stream(ChatRequest request, Consumer<String> onDelta, Supplier<Origin> origin)
+            throws ModelException {
         cancelled = false;
         requests.add(request);
-        bus.publish(origin.get(), "model.request", Json.object().put("provider", "replay").put("model", "replay")
-                .put("messages", request.messages().size()));
+        bus.publish(
+                origin.get(),
+                "model.request",
+                Json.object()
+                        .put("provider", "replay")
+                        .put("model", "replay")
+                        .put("messages", request.messages().size()));
         if (next >= lines.size()) {
             String m = "replay recording has no more replies (" + lines.size() + " used)";
-            bus.publish(origin.get(), "model.error", Json.object().put("provider", "replay").put("message", m));
+            bus.publish(
+                    origin.get(),
+                    "model.error",
+                    Json.object().put("provider", "replay").put("message", m));
             throw new ModelException(m);
         }
         JsonNode line = lines.get(next++);
         if (line.has("error")) {
             String m = line.get("error").asText();
-            bus.publish(origin.get(), "model.error", Json.object().put("provider", "replay").put("message", m));
+            bus.publish(
+                    origin.get(),
+                    "model.error",
+                    Json.object().put("provider", "replay").put("message", m));
             throw new ModelException(m);
         }
         String text = line.get("reply").asText();
@@ -236,8 +246,15 @@ public final class ReplayProvider implements ModelProvider {
             from = to;
         }
         // A recording may give the token counts the real model reported (spec 039).
-        ChatReply reply = new ChatReply(text, thinking, line.path("stopReason").asText("replay"), line.path("inputTokens").asInt(0), line.path("outputTokens").asInt(0),
-                line.path("cacheReadTokens").asInt(0), line.path("cacheWriteTokens").asInt(0), line.path("cacheWrite1hTokens").asInt(0));
+        ChatReply reply = new ChatReply(
+                text,
+                thinking,
+                line.path("stopReason").asText("replay"),
+                line.path("inputTokens").asInt(0),
+                line.path("outputTokens").asInt(0),
+                line.path("cacheReadTokens").asInt(0),
+                line.path("cacheWriteTokens").asInt(0),
+                line.path("cacheWrite1hTokens").asInt(0));
         bus.publish(origin.get(), "model.completed", ModelEvents.completed("replay", "replay", reply, price));
         return reply;
     }
@@ -255,7 +272,10 @@ public final class ReplayProvider implements ModelProvider {
         }
         if (cancelled) {
             String m = "replay cancelled";
-            bus.publish(origin.get(), "model.error", Json.object().put("provider", "replay").put("message", m));
+            bus.publish(
+                    origin.get(),
+                    "model.error",
+                    Json.object().put("provider", "replay").put("message", m));
             throw new ModelException(m);
         }
     }

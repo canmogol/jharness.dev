@@ -1,12 +1,11 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * {@code /reviewer} (spec 143, D-178): what the action reviewer is and how its reviews went since the session started,
@@ -20,6 +19,7 @@ final class ReviewerStatus {
     JsonNode ready;
     /** The local model's state: loading, ready, failed, stopped; null for a server or before {@code reviewer.ready}. */
     String helperState;
+
     JsonNode helperStarted;
     String helperError;
     int allowed;
@@ -30,6 +30,7 @@ final class ReviewerStatus {
     int timedOut;
     /** Spec 153: the helper's last calibration, the last stop (kept after a restart) and the restarts after timeouts. */
     JsonNode calibrated;
+
     String lastStop;
     int timeoutRestarts;
     int checks;
@@ -97,7 +98,7 @@ final class ReviewerStatus {
             }
             case "review.check" -> checks++;
             case "review.skipped" -> skipped++;
-            default -> { }
+            default -> {}
         }
     }
 
@@ -156,8 +157,10 @@ final class ReviewerStatus {
             return out;
         }
         out.add("Action reviewer: " + which());
-        out.add("  " + thresholds(ready) + (ready.path("checks").asBoolean(true) ? " · rule checks on" : " · rule checks off"));
-        out.add("  timeoutMs " + ready.path("timeoutMs").asLong() + " · onError " + ready.path("onError").asText("ask"));
+        out.add("  " + thresholds(ready)
+                + (ready.path("checks").asBoolean(true) ? " · rule checks on" : " · rule checks off"));
+        out.add("  timeoutMs " + ready.path("timeoutMs").asLong() + " · onError "
+                + ready.path("onError").asText("ask"));
         if (local(ready) && !"missing".equals(helperState)) {
             out.add("  Input: " + input());
         }
@@ -165,13 +168,22 @@ final class ReviewerStatus {
             out.add("  Last stop: " + lastStop + "; it started again");
         }
         if (timeoutRestarts > 0) {
-            out.add("  Restarted " + timeoutRestarts + (timeoutRestarts == 1 ? " time" : " times") + " after a review timed out");
+            out.add("  Restarted " + timeoutRestarts + (timeoutRestarts == 1 ? " time" : " times")
+                    + " after a review timed out");
         }
         if (reviews() == 0) {
             out.add("Reviews: none yet" + extras());
         } else {
-            out.add(String.format(Locale.ROOT, "Reviews: %d (%d allowed, %d asked, %d refused) · %d failed%s%s", reviews(), allowed, asked, refused,
-                    failed, failedOutcome(), extras()));
+            out.add(String.format(
+                    Locale.ROOT,
+                    "Reviews: %d (%d allowed, %d asked, %d refused) · %d failed%s%s",
+                    reviews(),
+                    allowed,
+                    asked,
+                    refused,
+                    failed,
+                    failedOutcome(),
+                    extras()));
         }
         if (!durations.isEmpty() || timedOut > 0) {
             List<String> parts = new ArrayList<>();
@@ -179,7 +191,8 @@ final class ReviewerStatus {
                 parts.add("median " + seconds(medianMs()) + ", slowest " + seconds(slowestMs) + chars(slowestChars));
             }
             if (timedOut > 0) {
-                parts.add(timedOut + " timed out at " + seconds(ready.path("timeoutMs").asLong()));
+                parts.add(timedOut + " timed out at "
+                        + seconds(ready.path("timeoutMs").asLong()));
             }
             if (longestWaitMs > 0) {
                 parts.add("waited up to " + seconds(longestWaitMs) + " for the model to load or an earlier review");
@@ -219,16 +232,29 @@ final class ReviewerStatus {
         }
         int n = calibrated.path("inputBudgetChars").asInt();
         String target = seconds(calibrated.path("targetMs").asLong(3000));
-        String shortOne = calibrated.has("shortMs") ? seconds(calibrated.path("shortMs").asLong()) : null;
+        String shortOne =
+                calibrated.has("shortMs") ? seconds(calibrated.path("shortMs").asLong()) : null;
         if (calibrated.has("error")) {
-            return String.format(Locale.ROOT, "%,d characters of request per review, the least: %s", n, calibrated.path("error").asText());
+            return String.format(
+                    Locale.ROOT,
+                    "%,d characters of request per review, the least: %s",
+                    n,
+                    calibrated.path("error").asText());
         }
         if (calibrated.path("reached").asBoolean()) {
-            return String.format(Locale.ROOT, "up to %,d characters of request per review, for about %s here%s", n, target,
+            return String.format(
+                    Locale.ROOT,
+                    "up to %,d characters of request per review, for about %s here%s",
+                    n,
+                    target,
                     shortOne == null ? "" : " (a short review takes " + shortOne + ")");
         }
-        return String.format(Locale.ROOT, "%,d characters of request per review, the least; a review takes longer than %s here even so%s", n,
-                target, shortOne == null ? "" : " (a short one takes " + shortOne + ")");
+        return String.format(
+                Locale.ROOT,
+                "%,d characters of request per review, the least; a review takes longer than %s here even so%s",
+                n,
+                target,
+                shortOne == null ? "" : " (a short one takes " + shortOne + ")");
     }
 
     private String extras() {
@@ -241,8 +267,10 @@ final class ReviewerStatus {
             return ready.path("model").asText() + " at " + ready.path("url").asText();
         }
         String state = switch (helperState) {
-            case "missing" -> ready.path("missing").asText().startsWith("Laya is not downloaded") ? "not downloaded (run jharness models pull laya)"
-                    : "can't run: " + ready.path("missing").asText();
+            case "missing" ->
+                ready.path("missing").asText().startsWith("Laya is not downloaded")
+                        ? "not downloaded (run jharness models pull laya)"
+                        : "can't run: " + ready.path("missing").asText();
             case "ready" -> "ready" + loaded();
             case "failed" -> "failed: " + helperError;
             case "stopped" -> "stopped";
@@ -266,16 +294,31 @@ final class ReviewerStatus {
         int n = reviews();
         if (timedOut > 0 && (timedOut >= MANY_FAILURES || 2 * timedOut >= n)) {
             String t = seconds(ready.path("timeoutMs").asLong());
-            String wait = longestWaitMs > 0 ? "; one waited " + seconds(longestWaitMs) + " before the model saw it" : "";
-            String slowest = durations.isEmpty() ? "none finished"
+            String wait =
+                    longestWaitMs > 0 ? "; one waited " + seconds(longestWaitMs) + " before the model saw it" : "";
+            String slowest = durations.isEmpty()
+                    ? "none finished"
                     : "the slowest that finished took " + seconds(slowestMs)
-                            + (slowestChars >= 0 ? String.format(Locale.ROOT, " with %,d characters", slowestChars) : "");
-            return String.format(Locale.ROOT, "%d of %d reviews timed out (%s); %s%s. A larger reviewer.timeoutMs (at most %d) gives each"
-                    + " more time; a timeout restarts the model, so it doesn't delay the next review.", timedOut, n, t, slowest, wait,
+                            + (slowestChars >= 0
+                                    ? String.format(Locale.ROOT, " with %,d characters", slowestChars)
+                                    : "");
+            return String.format(
+                    Locale.ROOT,
+                    "%d of %d reviews timed out (%s); %s%s. A larger reviewer.timeoutMs (at most %d) gives each"
+                            + " more time; a timeout restarts the model, so it doesn't delay the next review.",
+                    timedOut,
+                    n,
+                    t,
+                    slowest,
+                    wait,
                     dev.jharness.config.ReviewerSettings.MAX_TIMEOUT_MS);
         }
         if (failed >= MANY_FAILURES) {
-            return String.format(Locale.ROOT, "%d of %d reviews failed, so each %s; see the last failure above.", failed, n,
+            return String.format(
+                    Locale.ROOT,
+                    "%d of %d reviews failed, so each %s; see the last failure above.",
+                    failed,
+                    n,
                     ready.path("onError").asText("ask").equals("deny") ? "was refused" : "asked you");
         }
         return null;
@@ -284,14 +327,26 @@ final class ReviewerStatus {
     /** "asks below 0.60 (0.15 for build, write), denies below 0.02", as the start-up line says it. */
     static String thresholds(JsonNode ready) {
         Map<Double, List<String>> byValue = new TreeMap<>();
-        ready.path("askBelowByKind").properties().forEach(k -> byValue.computeIfAbsent(k.getValue().asDouble(), x -> new ArrayList<>()).add(k.getKey()));
-        StringBuilder b = new StringBuilder(String.format(Locale.ROOT, "asks below %.2f", ready.path("askBelow").asDouble()));
+        ready.path("askBelowByKind")
+                .properties()
+                .forEach(k -> byValue.computeIfAbsent(k.getValue().asDouble(), x -> new ArrayList<>())
+                        .add(k.getKey()));
+        StringBuilder b = new StringBuilder(String.format(
+                Locale.ROOT, "asks below %.2f", ready.path("askBelow").asDouble()));
         if (!byValue.isEmpty()) {
             List<String> parts = new ArrayList<>();
-            byValue.forEach((v, kinds) -> parts.add(String.format(Locale.ROOT, "%.2f for %s", v, String.join(", ", kinds.stream().sorted().toList()))));
+            byValue.forEach((v, kinds) -> parts.add(String.format(
+                    Locale.ROOT,
+                    "%.2f for %s",
+                    v,
+                    String.join(", ", kinds.stream().sorted().toList()))));
             b.append(" (").append(String.join("; ", parts)).append(')');
         }
-        return b.append(String.format(Locale.ROOT, ", denies below %.2f", ready.path("denyBelow").asDouble())).toString();
+        return b.append(String.format(
+                        Locale.ROOT,
+                        ", denies below %.2f",
+                        ready.path("denyBelow").asDouble()))
+                .toString();
     }
 
     static String seconds(long ms) {

@@ -2,6 +2,9 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.process.Executable;
+import dev.jharness.process.ProcessRunner;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -10,14 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.process.Executable;
-import dev.jharness.process.ProcessRunner;
 
 /** Spec 147: the terminal's live text, fed from the recorder into a {@link LiveTranscriber}, and the key in the hints. */
 class DictationLiveTest {
@@ -92,54 +89,56 @@ class DictationLiveTest {
         return max > 2500 ? "again" : "";
     }
 
-    final Dictation dictation = new Dictation(new Dictation.Host() {
-        @Override
-        public Optional<Executable> whisper() {
-            return dev.jharness.process.Executables.resolve("true", "/usr/bin:/bin", tmp);
-        }
+    final Dictation dictation = new Dictation(
+            new Dictation.Host() {
+                @Override
+                public Optional<Executable> whisper() {
+                    return dev.jharness.process.Executables.resolve("true", "/usr/bin:/bin", tmp);
+                }
 
-        @Override
-        public Optional<Path> model() {
-            return Optional.of(tmp.resolve("ggml-base.en.bin"));
-        }
+                @Override
+                public Optional<Path> model() {
+                    return Optional.of(tmp.resolve("ggml-base.en.bin"));
+                }
 
-        @Override
-        public Path tmp() {
-            return tmp;
-        }
+                @Override
+                public Path tmp() {
+                    return tmp;
+                }
 
-        @Override
-        public ProcessRunner runner() {
-            throw new AssertionError("the tests give canned text");
-        }
+                @Override
+                public ProcessRunner runner() {
+                    throw new AssertionError("the tests give canned text");
+                }
 
-        @Override
-        public void publish(String type, ObjectNode body) {
-            events.add(type + " " + body);
-        }
+                @Override
+                public void publish(String type, ObjectNode body) {
+                    events.add(type + " " + body);
+                }
 
-        @Override
-        public void notice(String text) {
-            notices.add(text);
-        }
+                @Override
+                public void notice(String text) {
+                    notices.add(text);
+                }
 
-        @Override
-        public void insert(String text) {
-            inserted.add(text);
-        }
+                @Override
+                public void insert(String text) {
+                    inserted.add(text);
+                }
 
-        @Override
-        public void redraw() {
-            redraws++;
-        }
-    }, () -> recorder);
+                @Override
+                public void redraw() {
+                    redraws++;
+                }
+            },
+            () -> recorder);
 
     DictationLiveTest() {
         dictation.clock = () -> now;
         dictation.worker = work::add;
         // A pass after each block, on the feeding thread, so each step's text can be seen at once.
-        dictation.transcribers = listener -> new LiveTranscriber(this::whisper, new LiveTranscriber.Tuning(0, 600, 25_000, 1_000), () -> now,
-                Runnable::run, listener);
+        dictation.transcribers = listener -> new LiveTranscriber(
+                this::whisper, new LiveTranscriber.Tuning(0, 600, 25_000, 1_000), () -> now, Runnable::run, listener);
     }
 
     static byte[] tone(double seconds, int amplitude) {
@@ -274,19 +273,30 @@ class DictationLiveTest {
 
     @Test
     void previewRowsWrapAtSpacesAndKeepTheTail() {
-        assertEquals(List.of(new Dictation.PreviewRow("hello world again", 11)), Dictation.previewRows("hello world", "again", 80, 3, true));
-        assertEquals(List.of(new Dictation.PreviewRow("hello world", 11), new Dictation.PreviewRow("again", 0)),
+        assertEquals(
+                List.of(new Dictation.PreviewRow("hello world again", 11)),
+                Dictation.previewRows("hello world", "again", 80, 3, true));
+        assertEquals(
+                List.of(new Dictation.PreviewRow("hello world", 11), new Dictation.PreviewRow("again", 0)),
                 Dictation.previewRows("hello world", "again", 12, 3, true));
-        assertEquals(List.of(new Dictation.PreviewRow("…again", 0)), Dictation.previewRows("hello world", "again", 12, 1, true),
+        assertEquals(
+                List.of(new Dictation.PreviewRow("…again", 0)),
+                Dictation.previewRows("hello world", "again", 12, 1, true),
                 "one row: the newest words, the ellipsis with the draft");
-        assertEquals(List.of(new Dictation.PreviewRow("...again", 0)), Dictation.previewRows("hello world", "again", 12, 1, false));
-        assertEquals(List.of(new Dictation.PreviewRow("…three", 6), new Dictation.PreviewRow("four", 4)),
+        assertEquals(
+                List.of(new Dictation.PreviewRow("...again", 0)),
+                Dictation.previewRows("hello world", "again", 12, 1, false));
+        assertEquals(
+                List.of(new Dictation.PreviewRow("…three", 6), new Dictation.PreviewRow("four", 4)),
                 Dictation.previewRows("one two three four", "", 10, 2, true));
-        assertEquals(List.of(new Dictation.PreviewRow("draft only", 0)), Dictation.previewRows("", " draft  only ", 80, 3, true));
+        assertEquals(
+                List.of(new Dictation.PreviewRow("draft only", 0)),
+                Dictation.previewRows("", " draft  only ", 80, 3, true));
         assertTrue(Dictation.previewRows("", "", 80, 3, true).isEmpty());
         assertTrue(Dictation.previewRows("text", "", 80, 0, true).isEmpty());
         for (int w = 2; w < 30; w++) {
-            for (Dictation.PreviewRow r : Dictation.previewRows("a few final words", "and a draft tail of words", w, 3, true)) {
+            for (Dictation.PreviewRow r :
+                    Dictation.previewRows("a few final words", "and a draft tail of words", w, 3, true)) {
                 assertTrue(r.text().length() <= Math.max(1, w - 1), w + ": " + r);
                 assertTrue(r.split() >= 0 && r.split() <= r.text().length(), w + ": " + r);
             }

@@ -1,18 +1,9 @@
 package dev.jharness.process;
 
-import java.net.URI;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.config.GitCredentials;
+import dev.jharness.events.Json;
 import dev.jharness.net.forge.BitbucketDataCenterForge;
 import dev.jharness.net.forge.Forge;
 import dev.jharness.net.forge.ForgeClient;
@@ -21,9 +12,16 @@ import dev.jharness.net.forge.Forges;
 import dev.jharness.net.forge.GitHubForge;
 import dev.jharness.net.forge.GitRemote;
 import dev.jharness.net.forge.Proposal;
-import dev.jharness.events.Json;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Workspace;
+import java.net.URI;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Typed git operations (D-008, D-039, D-055). Requests are JSON objects such as
@@ -45,27 +43,46 @@ public final class GitOperations {
      * literal pathspecs (spec 015).
      */
     static final List<String> HARDENING = List.of(
-            "-c", "core.hooksPath=/dev/null",
-            "-c", "core.fsmonitor=false",
-            "-c", "protocol.allow=never",
-            "-c", "protocol.ext.allow=never",
-            "-c", "core.pager=cat",
-            "-c", "credential.helper=",
-            "-c", "commit.gpgSign=false",
-            "-c", "tag.gpgSign=false",
-            "-c", "log.showSignature=false",
-            // Spec 193: a fast-forward merge (pull, switch with update) that verifies signatures runs gpg.program; so would
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "core.pager=cat",
+            "-c",
+            "credential.helper=",
+            "-c",
+            "commit.gpgSign=false",
+            "-c",
+            "tag.gpgSign=false",
+            "-c",
+            "log.showSignature=false",
+            // Spec 193: a fast-forward merge (pull, switch with update) that verifies signatures runs gpg.program; so
+            // would
             // a signed push that the server asks for.
-            "-c", "merge.verifySignatures=false",
-            "-c", "push.gpgSign=false",
-            // Review R1, R2: a repository can still ask for a signature check (branch.<name>.mergeOptions, a format with
+            "-c",
+            "merge.verifySignatures=false",
+            "-c",
+            "push.gpgSign=false",
+            // Review R1, R2: a repository can still ask for a signature check (branch.<name>.mergeOptions, a format
+            // with
             // %G, branch.sort=signature); an empty program name makes git run nothing for it.
-            "-c", "gpg.program=",
-            "-c", "gpg.ssh.program=",
-            "-c", "gpg.x509.program=",
-            "-c", "submodule.recurse=false",
-            "-c", "gc.auto=0",
-            "-c", "maintenance.auto=false",
+            "-c",
+            "gpg.program=",
+            "-c",
+            "gpg.ssh.program=",
+            "-c",
+            "gpg.x509.program=",
+            "-c",
+            "submodule.recurse=false",
+            "-c",
+            "gc.auto=0",
+            "-c",
+            "maintenance.auto=false",
             "--no-pager",
             "--literal-pathspecs");
 
@@ -97,10 +114,12 @@ public final class GitOperations {
     /** Spec 200: {@code prList}'s default {@code max}. */
     static final int LIST_DEFAULT = 20;
 
-    private static final Set<String> WRITES = Set.of("add", "commit", "restore", "pull", "push", "clone", "switch", "pr");
+    private static final Set<String> WRITES =
+            Set.of("add", "commit", "restore", "pull", "push", "clone", "switch", "pr");
 
     /** Spec 114: the host whose {@code git.credentials} token opens pull requests, and the API it is sent to. */
     public static final String GITHUB = "github.com";
+
     static final int TITLE_MAX = 256;
     static final int BODY_MAX = 65_536;
 
@@ -127,12 +146,14 @@ public final class GitOperations {
      * itself; {@code core.gitProxy} and a remote's {@code vcs} helper start programs too. Keys from an included file show
      * with the scope of the file that includes it, so {@code --show-scope} finds them as well.
      */
-    static final String RISKY_KEYS = "^(filter|credential|protocol)\\.|^core\\.(askpass|sshcommand|alternaterefscommand|gitproxy)$"
-            + "|^http\\..*cookiefile$|^remote\\..*\\.(uploadpack|receivepack|vcs)$";
+    static final String RISKY_KEYS =
+            "^(filter|credential|protocol)\\.|^core\\.(askpass|sshcommand|alternaterefscommand|gitproxy)$"
+                    + "|^http\\..*cookiefile$|^remote\\..*\\.(uploadpack|receivepack|vcs)$";
 
     private static final String REMOTE = "[A-Za-z0-9][A-Za-z0-9._-]{0,99}";
     /** Branch or tag names for fetch, pull and push: no refspecs, no '+', no ':'. */
     private static final String REF = "[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}";
+
     private static final String DIR = "[A-Za-z0-9_][A-Za-z0-9._-]{0,99}";
 
     /** Revisions: names, hashes and the usual suffixes; never starting with '-'. */
@@ -149,6 +170,7 @@ public final class GitOperations {
     private final Map<GitCredentials.Key, String> byKey;
     /** Spec 134: each key's secret name, for messages; never a token. */
     private final Map<String, String> secretNames;
+
     private final List<Map.Entry<String, String>> extraConfig;
     /** Spec 172: which pull request adapter serves a remote's host. */
     private final Forges forges;
@@ -166,7 +188,13 @@ public final class GitOperations {
      * @param offline refuse network operations at once (D-033, D-055)
      * @param tokens key ({@code HOST}, {@code HOST/OWNER} or {@code HOST/OWNER/REPO}) to token, from the user's {@code git.credentials} (AC-06)
      */
-    public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout, Duration max, boolean offline,
+    public GitOperations(
+            ProcessRunner runner,
+            Executable git,
+            Workspace workspace,
+            Duration timeout,
+            Duration max,
+            boolean offline,
             Map<String, String> tokens) {
         this(runner, git, workspace, timeout, max, offline, tokens, List.of());
     }
@@ -175,8 +203,15 @@ public final class GitOperations {
      * @param extraConfig more {@code GIT_CONFIG_*} entries for network operations. Only tests and the
      *     smoke binary pass any (a CA file for their local HTTPS server); sessions never do
      */
-    public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout, Duration max, boolean offline,
-            Map<String, String> tokens, List<Map.Entry<String, String>> extraConfig) {
+    public GitOperations(
+            ProcessRunner runner,
+            Executable git,
+            Workspace workspace,
+            Duration timeout,
+            Duration max,
+            boolean offline,
+            Map<String, String> tokens,
+            List<Map.Entry<String, String>> extraConfig) {
         this(runner, git, workspace, timeout, max, offline, tokens, extraConfig, Map.of());
     }
 
@@ -184,14 +219,31 @@ public final class GitOperations {
      * @param tokens {@code git.credentials} key ({@code HOST}, {@code HOST/OWNER} or {@code HOST/OWNER/REPO}, spec 134) to token
      * @param secretNames each key's secret name, named in messages that say how to fix a missing or refused token
      */
-    public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout, Duration max, boolean offline,
-            Map<String, String> tokens, List<Map.Entry<String, String>> extraConfig, Map<String, String> secretNames) {
+    public GitOperations(
+            ProcessRunner runner,
+            Executable git,
+            Workspace workspace,
+            Duration timeout,
+            Duration max,
+            boolean offline,
+            Map<String, String> tokens,
+            List<Map.Entry<String, String>> extraConfig,
+            Map<String, String> secretNames) {
         this(runner, git, workspace, timeout, max, offline, tokens, extraConfig, secretNames, Forges.builtIn());
     }
 
     /** @param forges spec 172: the built-in git hosts and the user's {@code git.hosts}, for pull requests */
-    public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout, Duration max, boolean offline,
-            Map<String, String> tokens, List<Map.Entry<String, String>> extraConfig, Map<String, String> secretNames, Forges forges) {
+    public GitOperations(
+            ProcessRunner runner,
+            Executable git,
+            Workspace workspace,
+            Duration timeout,
+            Duration max,
+            boolean offline,
+            Map<String, String> tokens,
+            List<Map.Entry<String, String>> extraConfig,
+            Map<String, String> secretNames,
+            Forges forges) {
         this.forges = forges;
         this.offline = offline;
         this.tokens = Map.copyOf(tokens);
@@ -224,7 +276,8 @@ public final class GitOperations {
     static String op(ObjectNode req) {
         JsonNode op = req.get("op");
         if (op == null || !op.isTextual() || !FIELDS.containsKey(op.asText())) {
-            throw new OperationException("git op must be one of " + String.join(", ", new java.util.TreeSet<>(FIELDS.keySet())));
+            throw new OperationException(
+                    "git op must be one of " + String.join(", ", new java.util.TreeSet<>(FIELDS.keySet())));
         }
         return op.asText();
     }
@@ -234,10 +287,13 @@ public final class GitOperations {
         String op = op(req);
         for (Iterator<String> it = req.fieldNames(); it.hasNext(); ) {
             String f = it.next();
-            if (!f.equals("op") && !f.equals(CallTimeout.FIELD) && !FIELDS.get(op).contains(f)) {
+            if (!f.equals("op")
+                    && !f.equals(CallTimeout.FIELD)
+                    && !FIELDS.get(op).contains(f)) {
                 List<String> takes = new ArrayList<>(new java.util.TreeSet<>(FIELDS.get(op)));
                 takes.add(CallTimeout.FIELD);
-                throw new OperationException("git " + op + " does not take \"" + f + "\" (takes: " + String.join(", ", takes) + ")");
+                throw new OperationException(
+                        "git " + op + " does not take \"" + f + "\" (takes: " + String.join(", ", takes) + ")");
             }
         }
         List<String> a = new ArrayList<>();
@@ -264,7 +320,10 @@ public final class GitOperations {
                 }
                 a.addAll(List.of("log", "--no-color", "--no-ext-diff", "--no-textconv", "-n", Integer.toString(max)));
                 // Review R2: a built-in format, so the repository's format.pretty can't ask for signatures.
-                a.addAll(bool(req, "oneline") ? List.of("--format=oneline", "--abbrev-commit") : List.of("--format=medium"));
+                a.addAll(
+                        bool(req, "oneline")
+                                ? List.of("--format=oneline", "--abbrev-commit")
+                                : List.of("--format=medium"));
                 rev(a, req, false);
                 paths(a, req, false);
             }
@@ -275,7 +334,8 @@ public final class GitOperations {
                 }
                 rev(a, req, true);
             }
-            // Review F2: for-each-ref reads no branch.sort or format from config, on any git; the format has no signature
+            // Review F2: for-each-ref reads no branch.sort or format from config, on any git; the format has no
+            // signature
             // atom. A detached HEAD is a separate call (branchList).
             case "branch" -> a.addAll(BRANCH_LIST);
             case "add" -> {
@@ -310,7 +370,14 @@ public final class GitOperations {
                 ref(a, req);
             }
             case "pull" -> {
-                a.addAll(List.of("pull", "--ff-only", "--no-verify-signatures", "--no-rebase", "--no-recurse-submodules", "--no-edit", remote(req)));
+                a.addAll(List.of(
+                        "pull",
+                        "--ff-only",
+                        "--no-verify-signatures",
+                        "--no-rebase",
+                        "--no-recurse-submodules",
+                        "--no-edit",
+                        remote(req)));
                 ref(a, req);
             }
             case "push" -> {
@@ -331,7 +398,8 @@ public final class GitOperations {
                 boolean create = bool(req, "create");
                 boolean update = bool(req, "update");
                 if (create && update) {
-                    throw new OperationException("\"update\" fast-forwards an existing branch to its upstream; it can't be used with \"create\"");
+                    throw new OperationException(
+                            "\"update\" fast-forwards an existing branch to its upstream; it can't be used with \"create\"");
                 }
                 if (create) {
                     a.add("-c");
@@ -389,7 +457,9 @@ public final class GitOperations {
 
         /** The repository as the summary names it: with its host unless the host is built in. */
         public String shown() {
-            return forge.builtInHosts().contains(where.host()) ? where.fullName() : where.host() + "/" + where.fullName();
+            return forge.builtInHosts().contains(where.host())
+                    ? where.fullName()
+                    : where.host() + "/" + where.fullName();
         }
     }
 
@@ -411,9 +481,15 @@ public final class GitOperations {
         try {
             found = forges.find(GitRemote.parse(raw));
         } catch (IllegalArgumentException e) {
-            throw new OperationException("remote \"" + remote + "\" is " + withoutUserInfo(raw) + "; " + e.getMessage());
+            throw new OperationException(
+                    "remote \"" + remote + "\" is " + withoutUserInfo(raw) + "; " + e.getMessage());
         }
-        return new PullTarget(op, found.forge(), found.repo(), op.equals("prList") ? listMax(req) : 0, op.equals("prView") ? number(req) : 0);
+        return new PullTarget(
+                op,
+                found.forge(),
+                found.repo(),
+                op.equals("prList") ? listMax(req) : 0,
+                op.equals("prView") ? number(req) : 0);
     }
 
     /** Spec 200: whether the op reads pull requests through the host's API. */
@@ -431,7 +507,12 @@ public final class GitOperations {
             return null;
         }
         String v = r.isTextual() ? r.asText() : "";
-        if (!v.matches(REF) || v.contains("..") || v.endsWith("/") || v.endsWith(".") || v.endsWith(".lock") || v.contains("//")
+        if (!v.matches(REF)
+                || v.contains("..")
+                || v.endsWith("/")
+                || v.endsWith(".")
+                || v.endsWith(".lock")
+                || v.contains("//")
                 || v.contains("@{")) {
             throw new OperationException("\"" + field + "\" must be a branch name such as main or feature/x");
         }
@@ -446,7 +527,10 @@ public final class GitOperations {
             }
             return null;
         }
-        if (!t.isTextual() || required && t.asText().isBlank() || t.asText().length() > max || t.asText().indexOf('\0') >= 0) {
+        if (!t.isTextual()
+                || required && t.asText().isBlank()
+                || t.asText().length() > max
+                || t.asText().indexOf('\0') >= 0) {
             throw new OperationException("\"" + field + "\" must be text of at most " + max + " characters");
         }
         return t.asText();
@@ -457,12 +541,30 @@ public final class GitOperations {
      * the adapter for the remote's host and {@code where} the repository on it; {@code owner} is everything before the
      * repository's name (a GitLab group and its subgroups).
      */
-    public record PullRequest(String owner, String repo, String title, String body, String base, String head, boolean draft, Forge forge,
+    public record PullRequest(
+            String owner,
+            String repo,
+            String title,
+            String body,
+            String base,
+            String head,
+            boolean draft,
+            Forge forge,
             ForgeRepo where) {
 
         /** A pull request on github.com. */
-        public PullRequest(String owner, String repo, String title, String body, String base, String head, boolean draft) {
-            this(owner, repo, title, body, base, head, draft, GitHubForge.INSTANCE, new ForgeRepo(GITHUB, List.of(owner, repo)));
+        public PullRequest(
+                String owner, String repo, String title, String body, String base, String head, boolean draft) {
+            this(
+                    owner,
+                    repo,
+                    title,
+                    body,
+                    base,
+                    head,
+                    draft,
+                    GitHubForge.INSTANCE,
+                    new ForgeRepo(GITHUB, List.of(owner, repo)));
         }
 
         public String repository() {
@@ -497,34 +599,55 @@ public final class GitOperations {
         try {
             found = forges.find(GitRemote.parse(raw));
         } catch (IllegalArgumentException e) {
-            throw new OperationException("remote \"" + remote + "\" is " + withoutUserInfo(raw) + "; " + e.getMessage());
+            throw new OperationException(
+                    "remote \"" + remote + "\" is " + withoutUserInfo(raw) + "; " + e.getMessage());
         }
         Forge forge = found.forge();
         ForgeRepo where = found.repo();
         if (bool(req, "draft") && !forge.drafts()) {
             throw new OperationException(forge.noDrafts());
         }
-        // Spec 134: the token for this repository (HOST/OWNER/REPO, then HOST/OWNER, then HOST); none means a message that says how.
+        // Spec 134: the token for this repository (HOST/OWNER/REPO, then HOST/OWNER, then HOST); none means a message
+        // that says how.
         // Spec 172: always the git host's key, whatever host the adapter's API is on.
         GitCredentials.Target target = where.target();
         if (GitCredentials.best(byKey, target) == null) {
-            throw new OperationException(setup("opening a " + forge.noun() + " on " + where.fullName() + " needs a " + forge.product() + " token",
-                    target, forge.tokenNeeds(), true));
+            throw new OperationException(setup(
+                    "opening a " + forge.noun() + " on " + where.fullName() + " needs a " + forge.product() + " token",
+                    target,
+                    forge.tokenNeeds(),
+                    true));
         }
         String head = branch(req, "head", false);
         if (head == null) {
-            ProcessResult r = runner.run(git, concat(HARDENING, List.of("rev-parse", "--abbrev-ref", "HEAD")), workspace.root(), t, env(), LOCAL);
+            ProcessResult r = runner.run(
+                    git,
+                    concat(HARDENING, List.of("rev-parse", "--abbrev-ref", "HEAD")),
+                    workspace.root(),
+                    t,
+                    env(),
+                    LOCAL);
             head = r.full().strip();
             if (r.exitCode() != 0 || head.equals("HEAD") || !head.matches(REF)) {
-                throw new OperationException("no current branch to open a pull request from; pass \"head\" or switch to a branch");
+                throw new OperationException(
+                        "no current branch to open a pull request from; pass \"head\" or switch to a branch");
             }
         }
         String base = branch(req, "base", true);
         if (head.equals(base)) {
-            throw new OperationException("\"head\" and \"base\" are both " + base + "; push the work to another branch first");
+            throw new OperationException(
+                    "\"head\" and \"base\" are both " + base + "; push the work to another branch first");
         }
-        return new PullRequest(where.namespace(), where.name(), text(req, "title", TITLE_MAX, true), text(req, "body", BODY_MAX, false), base,
-                head, bool(req, "draft"), forge, where);
+        return new PullRequest(
+                where.namespace(),
+                where.name(),
+                text(req, "title", TITLE_MAX, true),
+                text(req, "body", BODY_MAX, false),
+                base,
+                head,
+                bool(req, "draft"),
+                forge,
+                where);
     }
 
     /**
@@ -536,7 +659,8 @@ public final class GitOperations {
         argv.addAll(List.of("remote", "get-url", "--push", remote));
         ProcessResult r = runner.run(git, argv, workspace.root(), t, env(), LOCAL);
         if (r.exitCode() != 0) {
-            throw new OperationException("no remote named \"" + remote + "\" (" + r.output().strip() + ")");
+            throw new OperationException(
+                    "no remote named \"" + remote + "\" (" + r.output().strip() + ")");
         }
         String url = r.full().strip();
         return url.regionMatches(true, 0, "https://", 0, 8) ? remoteUrl(remote, true, t) : url;
@@ -559,16 +683,38 @@ public final class GitOperations {
     }
 
     private static String configMessage(String doing, String changed, String verb) {
-        return doing + " would change .jharness/ (" + changed + "), JHarness project configuration, which the agent can't change; ask the user to " + verb;
+        return doing + " would change .jharness/ (" + changed
+                + "), JHarness project configuration, which the agent can't change; ask the user to " + verb;
     }
 
     /** The first file under {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
     private String configChange(String rev, Duration t, Map<String, String> env) {
-        ProcessResult d = runner.run(git, concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "HEAD", rev,
-                "--", ".jharness")), workspace.root(), t, env, LOCAL);
+        ProcessResult d = runner.run(
+                git,
+                concat(
+                        HARDENING,
+                        List.of(
+                                "diff",
+                                "--name-only",
+                                "--no-ext-diff",
+                                "--no-textconv",
+                                "HEAD",
+                                rev,
+                                "--",
+                                ".jharness")),
+                workspace.root(),
+                t,
+                env,
+                LOCAL);
         if (d.exitCode() != 0) {
             // No HEAD yet (or no such rev): everything the target holds under .jharness/ would be new.
-            d = runner.run(git, concat(HARDENING, List.of("ls-tree", "-r", "--name-only", rev, "--", ".jharness")), workspace.root(), t, env, LOCAL);
+            d = runner.run(
+                    git,
+                    concat(HARDENING, List.of("ls-tree", "-r", "--name-only", rev, "--", ".jharness")),
+                    workspace.root(),
+                    t,
+                    env,
+                    LOCAL);
             if (d.exitCode() != 0) {
                 return null;
             }
@@ -617,24 +763,29 @@ public final class GitOperations {
         ProcessResult u = query(t, env, "for-each-ref", "--format=%(upstream)", local);
         String upstream = u.exitCode() == 0 ? u.full().strip() : "";
         if (upstream.isEmpty() || upstream.contains("\n")) {
-            throw new OperationException(branch + " has no upstream branch, so \"update\" has nothing to fast-forward to; switch without update,"
+            throw new OperationException(branch
+                    + " has no upstream branch, so \"update\" has nothing to fast-forward to; switch without update,"
                     + " or push it with setUpstream first");
         }
         if (!upstream.startsWith("refs/remotes/")) {
-            throw new OperationException(branch + "'s upstream is " + upstream + ", not a remote branch; \"update\" fast-forwards to remote branches only");
+            throw new OperationException(branch + "'s upstream is " + upstream
+                    + ", not a remote branch; \"update\" fast-forwards to remote branches only");
         }
         String name = upstream.substring("refs/remotes/".length());
         String to = commitOf(upstream, t, env);
         if (to == null) {
-            throw new OperationException(branch + "'s upstream " + name + " isn't here yet; fetch it first (api.git({op: \"fetch\"}))");
+            throw new OperationException(
+                    branch + "'s upstream " + name + " isn't here yet; fetch it first (api.git({op: \"fetch\"}))");
         }
         if (from.equals(to)) {
             return new FastForward(branch, upstream, from, to, 0);
         }
         int ahead = count(to + ".." + from, t, env);
         if (ahead != 0) {
-            throw new OperationException(branch + " has " + ahead + (ahead == 1 ? " commit" : " commits") + " that " + name + " doesn't have;"
-                    + " \"update\" only fast-forwards, so it moved nothing. Switch without update, then merge or pull, or ask the user");
+            throw new OperationException(
+                    branch + " has " + ahead + (ahead == 1 ? " commit" : " commits") + " that " + name
+                            + " doesn't have;"
+                            + " \"update\" only fast-forwards, so it moved nothing. Switch without update, then merge or pull, or ask the user");
         }
         return new FastForward(branch, upstream, from, to, count(from + ".." + to, t, env));
     }
@@ -648,7 +799,8 @@ public final class GitOperations {
         } catch (NumberFormatException e) {
             // reported below
         }
-        throw new OperationException("git rev-list failed (exit " + r.exitCode() + "): " + r.output().strip());
+        throw new OperationException(
+                "git rev-list failed (exit " + r.exitCode() + "): " + r.output().strip());
     }
 
     /**
@@ -687,7 +839,8 @@ public final class GitOperations {
             try {
                 FastForward ff = fastForward(branch, t, env);
                 if (ff != null && ff.moves() && configChange(ff.to(), t, env) == null) {
-                    hint = ". " + branch + " is " + ff.counted() + " behind " + ff.upstreamName() + ", whose .jharness/ matches the current one:"
+                    hint = ". " + branch + " is " + ff.counted() + " behind " + ff.upstreamName()
+                            + ", whose .jharness/ matches the current one:"
                             + " switch with update: true to fast-forward it and switch";
                 }
             } catch (OperationException e) {
@@ -715,31 +868,59 @@ public final class GitOperations {
         if (!current) {
             ProcessResult w = query(t, env, "worktree", "list", "--porcelain");
             if (w.exitCode() == 0 && w.full().lines().anyMatch(l -> l.equals("branch " + local))) {
-                throw new OperationException(branch + " is checked out in another worktree; \"update\" won't move it there. Ask the user");
+                throw new OperationException(
+                        branch + " is checked out in another worktree; \"update\" won't move it there. Ask the user");
             }
         }
-        String moved = "Fast-forwarded " + branch + " from " + ff.from().substring(0, 12) + " to " + ff.to().substring(0, 12) + " ("
-                + ff.counted() + ", " + ff.upstreamName() + ").\n";
+        String moved = "Fast-forwarded " + branch + " from " + ff.from().substring(0, 12) + " to "
+                + ff.to().substring(0, 12) + " (" + ff.counted() + ", " + ff.upstreamName() + ").\n";
         if (current) {
-            ProcessResult m = runLocal(List.of("merge", "--ff-only", "--no-verify-signatures", "--no-edit", ff.to()), t, env);
+            ProcessResult m =
+                    runLocal(List.of("merge", "--ff-only", "--no-verify-signatures", "--no-edit", ff.to()), t, env);
             return m.exitCode() == 0 ? prefixed(m, moved) : m;
         }
-        ProcessResult u = query(t, env, "update-ref", "-m", "jharness: switch --update to " + ff.upstreamName(), local, ff.to(), ff.from());
+        ProcessResult u = query(
+                t,
+                env,
+                "update-ref",
+                "-m",
+                "jharness: switch --update to " + ff.upstreamName(),
+                local,
+                ff.to(),
+                ff.from());
         if (u.exitCode() != 0) {
-            throw new OperationException(branch + " changed while it was being fast-forwarded; nothing was switched (" + u.output().strip() + ")");
+            throw new OperationException(branch + " changed while it was being fast-forwarded; nothing was switched ("
+                    + u.output().strip() + ")");
         }
         ProcessResult s = runLocal(List.of("switch", branch), t, env);
         if (s.exitCode() == 0) {
             return prefixed(s, moved);
         }
-        ProcessResult back = query(t, env, "update-ref", "-m", "jharness: switch --update failed", local, ff.from(), ff.to());
-        String note = back.exitCode() == 0 ? "\n" + branch + " was left at " + ff.from().substring(0, 12) + "; nothing was switched."
-                : "\n" + branch + " is now at " + ff.to().substring(0, 12) + " (" + ff.upstreamName() + "); it was at " + ff.from().substring(0, 12) + ".";
-        return new ProcessResult(s.exitCode(), s.output() + note, s.truncated(), s.full() + note, s.fullTruncated(), s.timedOut(), s.durationMs());
+        ProcessResult back =
+                query(t, env, "update-ref", "-m", "jharness: switch --update failed", local, ff.from(), ff.to());
+        String note = back.exitCode() == 0
+                ? "\n" + branch + " was left at " + ff.from().substring(0, 12) + "; nothing was switched."
+                : "\n" + branch + " is now at " + ff.to().substring(0, 12) + " (" + ff.upstreamName() + "); it was at "
+                        + ff.from().substring(0, 12) + ".";
+        return new ProcessResult(
+                s.exitCode(),
+                s.output() + note,
+                s.truncated(),
+                s.full() + note,
+                s.fullTruncated(),
+                s.timedOut(),
+                s.durationMs());
     }
 
     private static ProcessResult prefixed(ProcessResult r, String line) {
-        return new ProcessResult(r.exitCode(), line + r.output(), r.truncated(), line + r.full(), r.fullTruncated(), r.timedOut(), r.durationMs());
+        return new ProcessResult(
+                r.exitCode(),
+                line + r.output(),
+                r.truncated(),
+                line + r.full(),
+                r.fullTruncated(),
+                r.timedOut(),
+                r.durationMs());
     }
 
     /** A local git write with the repository's filter drivers turned off. */
@@ -755,16 +936,26 @@ public final class GitOperations {
      * project configuration; then the agent names the files to restore, or the user restores.
      */
     private void refuseConfigRestore(List<String> paths, Duration t, Map<String, String> env) {
-        boolean covers = paths.stream().anyMatch(p -> p.isEmpty() || p.equals(".") || ".jharness".startsWith(p.endsWith("/") ? p : p + "/")
-                || p.equals(".jharness"));
+        boolean covers = paths.stream()
+                .anyMatch(p -> p.isEmpty()
+                        || p.equals(".")
+                        || ".jharness".startsWith(p.endsWith("/") ? p : p + "/")
+                        || p.equals(".jharness"));
         if (!covers) {
             return;
         }
-        ProcessResult d = runner.run(git, concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "--", ".jharness")),
-                workspace.root(), t, env, LOCAL);
+        ProcessResult d = runner.run(
+                git,
+                concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "--", ".jharness")),
+                workspace.root(),
+                t,
+                env,
+                LOCAL);
         if (d.exitCode() == 0 && !d.full().isBlank()) {
-            throw new OperationException("restoring " + String.join(" ", paths) + " would change .jharness/ (" + d.full().strip().lines().findFirst().orElse("")
-                    + "), JHarness project configuration, which the agent can't change; name the files to restore, or ask the user");
+            throw new OperationException(
+                    "restoring " + String.join(" ", paths) + " would change .jharness/ ("
+                            + d.full().strip().lines().findFirst().orElse("")
+                            + "), JHarness project configuration, which the agent can't change; name the files to restore, or ask the user");
         }
     }
 
@@ -823,7 +1014,8 @@ public final class GitOperations {
 
     /** Spec 172: which secret and key gave this pull request's token, for the 401 and 403 messages; never the token. */
     public String tokenSource(PullRequest p) {
-        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, p.where().target());
+        Map.Entry<GitCredentials.Key, String> e =
+                GitCredentials.best(byKey, p.where().target());
         return e == null ? "no token" : source(e.getKey());
     }
 
@@ -851,16 +1043,31 @@ public final class GitOperations {
     static String setup(String what, GitCredentials.Target t, String needs, boolean sentence) {
         List<String> keys = t.keys();
         String secret = suggestedSecret(t.host());
-        StringBuilder b = new StringBuilder(what).append(", and none is mapped for ").append(t.text())
-                .append(". The user (not the agent) sets one up: 1. add \"git\": {\"credentials\": {\"").append(keys.getFirst()).append("\": \"")
-                .append(secret).append("\"}} to ~/.jharness/settings.json");
+        StringBuilder b = new StringBuilder(what)
+                .append(", and none is mapped for ")
+                .append(t.text())
+                .append(". The user (not the agent) sets one up: 1. add \"git\": {\"credentials\": {\"")
+                .append(keys.getFirst())
+                .append("\": \"")
+                .append(secret)
+                .append("\"}} to ~/.jharness/settings.json");
         if (keys.size() > 1) {
-            b.append(" (or the key ").append(keys.subList(1, keys.size()).stream().map(k -> "\"" + k + "\"").reduce((x, y) -> x + " or " + y).orElse(""))
-                    .append(keys.size() == 3 ? ", for the owner's repositories or every repository on the host" : ", for every repository on the host")
+            b.append(" (or the key ")
+                    .append(keys.subList(1, keys.size()).stream()
+                            .map(k -> "\"" + k + "\"")
+                            .reduce((x, y) -> x + " or " + y)
+                            .orElse(""))
+                    .append(
+                            keys.size() == 3
+                                    ? ", for the owner's repositories or every repository on the host"
+                                    : ", for every repository on the host")
                     .append(")");
         }
-        b.append("; 2. put ").append(secret).append("=<the token> in ~/.jharness/secrets (mode 0600) or in the environment; 3. restart JHarness,"
-                + " which reads settings and secrets only at start. ").append(needs);
+        b.append("; 2. put ")
+                .append(secret)
+                .append("=<the token> in ~/.jharness/secrets (mode 0600) or in the environment; 3. restart JHarness,"
+                        + " which reads settings and secrets only at start. ")
+                .append(needs);
         return b.toString();
     }
 
@@ -883,7 +1090,8 @@ public final class GitOperations {
     }
 
     /** Spec 134: a git failure that looks like a missing or refused token: the message for the agent and a short one for the user. */
-    public record CredentialHint(String op, String target, String key, String secret, boolean refused, String message, String notice) {}
+    public record CredentialHint(
+            String op, String target, String key, String secret, boolean refused, String message, String notice) {}
 
     /** git's words when the server wants credentials it didn't get, or refused the ones it got. */
     static final java.util.regex.Pattern AUTH_FAILED = java.util.regex.Pattern.compile(
@@ -897,12 +1105,17 @@ public final class GitOperations {
      */
     public CredentialHint credentialHint(ObjectNode req, ProcessResult r) {
         String op = op(req);
-        if (!NETWORK_OPS.contains(op) || r.exitCode() == 0 || r.timedOut() || !AUTH_FAILED.matcher(r.full()).find()) {
+        if (!NETWORK_OPS.contains(op)
+                || r.exitCode() == 0
+                || r.timedOut()
+                || !AUTH_FAILED.matcher(r.full()).find()) {
             return null;
         }
         GitCredentials.Target t;
         try {
-            String url = op.equals("clone") ? cloneUrl(req).toString() : remoteUrl(remote(req), op.equals("push"), CallTimeout.of(req, timeout, max));
+            String url = op.equals("clone")
+                    ? cloneUrl(req).toString()
+                    : remoteUrl(remote(req), op.equals("push"), CallTimeout.of(req, timeout, max));
             t = gitTarget(url);
         } catch (RuntimeException e) {
             return null;
@@ -914,23 +1127,48 @@ public final class GitOperations {
         Map.Entry<GitCredentials.Key, String> chosen = GitCredentials.best(byKey, t);
         if (chosen == null) {
             String secret = suggestedSecret(t.host());
-            return new CredentialHint(op, t.text(), null, null, false,
-                    needs == null ? setup("git " + op + " to " + t.text() + " needs a token", t, permissions + " (and Pull requests: read and write to open pull requests)")
-                            : setup("git " + op + " to " + t.text() + " needs a " + forge.product() + " token", t, needs, true),
-                    "git " + op + " to " + t.text() + " needs a token: add \"git\": {\"credentials\": {\"" + t.keys().getFirst() + "\": \"" + secret
-                            + "\"}} to ~/.jharness/settings.json, put " + secret + " in ~/.jharness/secrets (0600) or the environment, and restart JHarness");
+            return new CredentialHint(
+                    op,
+                    t.text(),
+                    null,
+                    null,
+                    false,
+                    needs == null
+                            ? setup(
+                                    "git " + op + " to " + t.text() + " needs a token",
+                                    t,
+                                    permissions + " (and Pull requests: read and write to open pull requests)")
+                            : setup(
+                                    "git " + op + " to " + t.text() + " needs a " + forge.product() + " token",
+                                    t,
+                                    needs,
+                                    true),
+                    "git " + op + " to " + t.text() + " needs a token: add \"git\": {\"credentials\": {\""
+                            + t.keys().getFirst() + "\": \"" + secret + "\"}} to ~/.jharness/settings.json, put "
+                            + secret + " in ~/.jharness/secrets (0600) or the environment, and restart JHarness");
         }
         String key = chosen.getKey().text();
         String name = secretNames.get(key);
         String in = name == null ? "the secret" : name;
-        return new CredentialHint(op, t.text(), key, name, true,
-                "git " + op + " to " + t.text() + " was refused with " + source(chosen.getKey()) + ": it may have expired or been revoked,"
-                        + " or not cover this repository. " + (needs == null ? "A fine-grained GitHub token needs " + permissions + " on the repository." : needs)
+        return new CredentialHint(
+                op,
+                t.text(),
+                key,
+                name,
+                true,
+                "git " + op + " to " + t.text() + " was refused with " + source(chosen.getKey())
+                        + ": it may have expired or been revoked,"
+                        + " or not cover this repository. "
+                        + (needs == null
+                                ? "A fine-grained GitHub token needs " + permissions + " on the repository."
+                                : needs)
                         + " The user (not the agent)"
-                        + " puts a new token in " + in + " in ~/.jharness/secrets (mode 0600) or the environment, or maps a key for " + t.text()
+                        + " puts a new token in " + in
+                        + " in ~/.jharness/secrets (mode 0600) or the environment, or maps a key for " + t.text()
                         + " in ~/.jharness/settings.json, then restarts JHarness, which reads settings and secrets only at start.",
-                "git " + op + " to " + t.text() + " was refused with the token in " + in + " (key \"" + key + "\"): check it hasn't expired and has "
-                        + (needs == null ? permissions : forge.permissions()) + "; after changing it, restart JHarness");
+                "git " + op + " to " + t.text() + " was refused with the token in " + in + " (key \"" + key
+                        + "\"): check it hasn't expired and has " + (needs == null ? permissions : forge.permissions())
+                        + "; after changing it, restart JHarness");
     }
 
     /** The remote name, {@code origin} by default (AC-01). */
@@ -969,12 +1207,16 @@ public final class GitOperations {
         } catch (java.net.URISyntaxException e) {
             throw new OperationException("\"url\" is not a valid URL: " + e.getReason());
         }
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getRawPath() == null
+        if (!"https".equalsIgnoreCase(uri.getScheme())
+                || uri.getHost() == null
+                || uri.getRawPath() == null
                 || uri.getRawPath().isEmpty()) {
-            throw new OperationException("\"url\" must be an https:// URL with a host and a path (ssh and http remotes aren't allowed)");
+            throw new OperationException(
+                    "\"url\" must be an https:// URL with a host and a path (ssh and http remotes aren't allowed)");
         }
         if (uri.getRawUserInfo() != null) {
-            throw new OperationException("\"url\" must not contain a user name or password; map a token in git.credentials instead");
+            throw new OperationException(
+                    "\"url\" must not contain a user name or password; map a token in git.credentials instead");
         }
         if (uri.getRawQuery() != null || uri.getRawFragment() != null) {
             throw new OperationException("\"url\" must not have a query or fragment");
@@ -1034,7 +1276,8 @@ public final class GitOperations {
                 refuseOffline(op);
                 String remote = remote(req);
                 String ref = req.hasNonNull("ref") ? " " + req.get("ref").asText() : "";
-                yield "git " + op + " " + remote + ref + " → " + remoteUrl(remote, op.equals("push"), CallTimeout.of(req, timeout, max));
+                yield "git " + op + " " + remote + ref + " → "
+                        + remoteUrl(remote, op.equals("push"), CallTimeout.of(req, timeout, max));
             }
             case "clone" -> {
                 refuseOffline(op);
@@ -1043,21 +1286,27 @@ public final class GitOperations {
             case "switch" -> {
                 String b = a.get(a.size() - 1);
                 FastForward ff = bool(req, "update") ? fastForward(b, CallTimeout.of(req, timeout, max), env()) : null;
-                yield "git switch " + (bool(req, "create") ? "-c " : "") + b + (ff == null ? ""
-                        : ff.moves() ? " (fast-forward to " + ff.upstreamName() + ": " + ff.counted() + ")" : " (already at " + ff.upstreamName() + ")");
+                yield "git switch " + (bool(req, "create") ? "-c " : "") + b
+                        + (ff == null
+                                ? ""
+                                : ff.moves()
+                                        ? " (fast-forward to " + ff.upstreamName() + ": " + ff.counted() + ")"
+                                        : " (already at " + ff.upstreamName() + ")");
             }
             case "pr" -> {
                 PullRequest p = pullRequest(req);
-                yield p.forge().product() + " " + p.forge().noun() + " on " + p.shown() + ": " + p.head() + " → " + p.base() + (p.draft() ? " (draft)" : "")
-                        + ": " + p.title();
+                yield p.forge().product() + " " + p.forge().noun() + " on " + p.shown() + ": " + p.head() + " → "
+                        + p.base() + (p.draft() ? " (draft)" : "") + ": " + p.title();
             }
             case "prList" -> {
                 PullTarget p = pullTarget(req);
-                yield "list open " + p.forge().product() + " " + p.forge().noun() + "s on " + p.shown() + " (up to " + p.max() + ")";
+                yield "list open " + p.forge().product() + " " + p.forge().noun() + "s on " + p.shown() + " (up to "
+                        + p.max() + ")";
             }
             case "prView" -> {
                 PullTarget p = pullTarget(req);
-                yield "view " + p.forge().product() + " " + p.forge().noun() + " " + p.forge().reference(p.number()) + " on " + p.shown();
+                yield "view " + p.forge().product() + " " + p.forge().noun() + " "
+                        + p.forge().reference(p.number()) + " on " + p.shown();
             }
             default -> "git " + op;
         };
@@ -1075,18 +1324,23 @@ public final class GitOperations {
         argv.addAll(push ? List.of("remote", "get-url", "--push", remote) : List.of("remote", "get-url", remote));
         ProcessResult r = runner.run(git, argv, workspace.root(), t, env(), LOCAL);
         if (r.exitCode() != 0) {
-            throw new OperationException("no remote named \"" + remote + "\" (" + r.output().strip() + ")");
+            throw new OperationException(
+                    "no remote named \"" + remote + "\" (" + r.output().strip() + ")");
         }
         String url = r.full().strip();
         if (!url.regionMatches(true, 0, "https://", 0, 8)) {
-            throw new OperationException("remote \"" + remote + "\" is " + withoutUserInfo(url) + "; git network operations use https:// remotes only");
+            throw new OperationException("remote \"" + remote + "\" is " + withoutUserInfo(url)
+                    + "; git network operations use https:// remotes only");
         }
-        // Spec 134: a user name or password in the URL is a credential JHarness neither knows nor redacts; tokens come from git.credentials.
+        // Spec 134: a user name or password in the URL is a credential JHarness neither knows nor redacts; tokens come
+        // from git.credentials.
         int at = url.indexOf('@');
         int slash = url.indexOf('/', 8);
         if (at >= 0 && (slash < 0 || at < slash)) {
-            throw new OperationException("remote \"" + remote + "\"'s URL has a user name or password in it; JHarness sends only tokens mapped in"
-                    + " git.credentials. The user removes it with git remote set-url " + remote + " " + withoutUserInfo(url));
+            throw new OperationException("remote \"" + remote
+                    + "\"'s URL has a user name or password in it; JHarness sends only tokens mapped in"
+                    + " git.credentials. The user removes it with git remote set-url " + remote + " "
+                    + withoutUserInfo(url));
         }
         return url;
     }
@@ -1105,7 +1359,8 @@ public final class GitOperations {
         try {
             return new URI(url);
         } catch (java.net.URISyntaxException e) {
-            throw new OperationException((remote == null ? "the remote" : "remote \"" + remote + "\"") + "'s URL isn't a valid URL (" + e.getReason() + ")");
+            throw new OperationException((remote == null ? "the remote" : "remote \"" + remote + "\"")
+                    + "'s URL isn't a valid URL (" + e.getReason() + ")");
         }
     }
 
@@ -1115,19 +1370,23 @@ public final class GitOperations {
             return List.of();
         }
         if (r.exitCode() != 0) {
-            throw new OperationException("git config failed (exit " + r.exitCode() + "): " + r.output().strip());
+            throw new OperationException("git config failed (exit " + r.exitCode() + "): "
+                    + r.output().strip());
         }
         List<String> keys = new ArrayList<>();
         for (String line : r.full().split("\n")) {
             int tab = line.indexOf('\t');
-            if (tab >= 0 && REPO_SCOPES.contains(line.substring(0, tab)) && !line.substring(tab + 1).startsWith("filter.")) {
+            if (tab >= 0
+                    && REPO_SCOPES.contains(line.substring(0, tab))
+                    && !line.substring(tab + 1).startsWith("filter.")) {
                 keys.add(line.substring(tab + 1).strip());
             }
         }
         return keys;
     }
 
-    static final List<String> RISKY_QUERY = concat(HARDENING, List.of("config", "--show-scope", "--name-only", "--get-regexp", RISKY_KEYS));
+    static final List<String> RISKY_QUERY =
+            concat(HARDENING, List.of("config", "--show-scope", "--name-only", "--get-regexp", RISKY_KEYS));
 
     /**
      * {@code GIT_CONFIG_*} entries for a network operation (AC-05, AC-06): the proxy with its
@@ -1135,14 +1394,19 @@ public final class GitOperations {
      */
     List<Map.Entry<String, String>> networkConfig(ChildSandbox.ProxyRoute route, String url) {
         List<Map.Entry<String, String>> c = new ArrayList<>();
-        c.add(Map.entry("http.proxy", "http://" + route.user() + ":" + route.password() + "@127.0.0.1:" + route.port()));
+        c.add(Map.entry(
+                "http.proxy", "http://" + route.user() + ":" + route.password() + "@127.0.0.1:" + route.port()));
         c.add(Map.entry("http.proxyAuthMethod", "basic"));
-        // Spec 134: one token at most, the most specific key's for this URL, and git sends it only to this URL and below it.
+        // Spec 134: one token at most, the most specific key's for this URL, and git sends it only to this URL and
+        // below it.
         String token = tokenFor(url);
         if (token != null) {
-            // Spec 173: the header the URL's git host takes (Basic x-access-token, Bitbucket Cloud's x-token-auth, Data Center's Bearer).
+            // Spec 173: the header the URL's git host takes (Basic x-access-token, Bitbucket Cloud's x-token-auth, Data
+            // Center's Bearer).
             Forge f = forges.forHost(gitTarget(url).host());
-            c.add(Map.entry("http." + url + ".extraHeader", "Authorization: " + (f == null ? "Basic " + basic(token) : f.gitAuthorization(token))));
+            c.add(Map.entry(
+                    "http." + url + ".extraHeader",
+                    "Authorization: " + (f == null ? "Basic " + basic(token) : f.gitAuthorization(token))));
         }
         c.addAll(extraConfig);
         return c;
@@ -1186,7 +1450,8 @@ public final class GitOperations {
     }
 
     static String basic(String token) {
-        return java.util.Base64.getEncoder().encodeToString(("x-access-token:" + token).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return java.util.Base64.getEncoder()
+                .encodeToString(("x-access-token:" + token).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private ProcessResult runNetwork(String op, List<String> args, Duration t) {
@@ -1227,9 +1492,18 @@ public final class GitOperations {
         // runs on macOS 14). Nothing reached the proxy then, so the run is safe to repeat.
         String refused = "Failed to connect to 127.0.0.1 port " + route.port() + " ";
         Map<String, String> fixed = Map.copyOf(env);
-        return runner.retryingProxyRefusals(git.name(), t,
+        return runner.retryingProxyRefusals(
+                git.name(),
+                t,
                 r -> r.full().contains(refused) || ProcessRunner.proxyRefused(r.full(), route.port()),
-                left -> runner.run(git, argv, workspace.root(), left, fixed, new ChildSandbox.Grants(List.of(), true).withReads(ChildSandbox.Reads.DENIED_FILES), secrets));
+                left -> runner.run(
+                        git,
+                        argv,
+                        workspace.root(),
+                        left,
+                        fixed,
+                        new ChildSandbox.Grants(List.of(), true).withReads(ChildSandbox.Reads.DENIED_FILES),
+                        secrets));
     }
 
     static final int PROXY_CONNECT_ATTEMPTS = ProcessRunner.PROXY_ATTEMPTS;
@@ -1243,9 +1517,11 @@ public final class GitOperations {
      * The local branches by name, one a line: {@code * } before the current one, {@code + } before one checked out in
      * another worktree, two spaces before the rest, as {@code git branch --list} marks them.
      */
-    static final List<String> BRANCH_LIST = List.of("for-each-ref",
+    static final List<String> BRANCH_LIST = List.of(
+            "for-each-ref",
             "--format=%(if)%(HEAD)%(then)* %(else)%(if)%(worktreepath)%(then)+ %(else)  %(end)%(end)%(refname:lstrip=2)",
-            "--sort=refname", "refs/heads/");
+            "--sort=refname",
+            "refs/heads/");
 
     /**
      * Review F2: the branch list without {@code git branch}, which would sort by the repository's {@code branch.sort}
@@ -1297,8 +1573,8 @@ public final class GitOperations {
     }
 
     /** Lists every {@code filter.*} key with the scope it comes from. Exit 1 means none. */
-    static final List<String> FILTER_QUERY = concat(HARDENING,
-            List.of("config", "--show-scope", "--name-only", "--get-regexp", "^filter\\."));
+    static final List<String> FILTER_QUERY =
+            concat(HARDENING, List.of("config", "--show-scope", "--name-only", "--get-regexp", "^filter\\."));
 
     /** Scopes that come from the repository rather than the user (D-052). */
     private static final Set<String> REPO_SCOPES = Set.of("local", "worktree");
@@ -1312,7 +1588,8 @@ public final class GitOperations {
             return Set.of();
         }
         if (r.exitCode() != 0) {
-            throw new OperationException("git config failed (exit " + r.exitCode() + "): " + r.output().strip());
+            throw new OperationException("git config failed (exit " + r.exitCode() + "): "
+                    + r.output().strip());
         }
         Set<String> drivers = new java.util.TreeSet<>();
         for (String line : r.full().split("\n")) {
@@ -1363,8 +1640,12 @@ public final class GitOperations {
 
     /** Spec 134: with {@code hint}, how the user fixes the failure (a missing or refused token), when there is one. */
     public static String toJson(ProcessResult r, String hint) {
-        ObjectNode o = Json.object().put("exitCode", r.exitCode()).put("output", r.output())
-                .put("truncated", r.truncated()).put("timedOut", r.timedOut()).put("durationMs", r.durationMs());
+        ObjectNode o = Json.object()
+                .put("exitCode", r.exitCode())
+                .put("output", r.output())
+                .put("truncated", r.truncated())
+                .put("timedOut", r.timedOut())
+                .put("durationMs", r.durationMs());
         if (hint != null) {
             o.put("hint", hint);
         }
@@ -1390,8 +1671,11 @@ public final class GitOperations {
             }
             return;
         }
-        if (!r.isTextual() || !r.asText().matches(REV) || r.asText().contains("..") && r.asText().startsWith(".")) {
-            throw new OperationException("\"rev\" must be a branch, tag, hash or range such as main..HEAD, not an option");
+        if (!r.isTextual()
+                || !r.asText().matches(REV)
+                || r.asText().contains("..") && r.asText().startsWith(".")) {
+            throw new OperationException(
+                    "\"rev\" must be a branch, tag, hash or range such as main..HEAD, not an option");
         }
         a.add(r.asText());
     }

@@ -1,5 +1,11 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.config.CheckSettings;
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.sandbox.RunResult;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
@@ -12,14 +18,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.config.CheckSettings;
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.sandbox.RunResult;
-
 /**
  * Spec 164 (D-200): the {@code checks} setting at work. It follows the session's file changes per agent, and runs the
  * {@code afterEdit} checks after a step that changed files and the {@code beforeDone} checks when a turn would end. Each
@@ -29,12 +27,15 @@ import dev.jharness.sandbox.RunResult;
 final class Checks {
 
     /** Lines that look like a failure: put first when output is cut. */
-    static final Pattern FAILING = Pattern.compile("(?i)\\b(errors?|fail(ed|ure|ures|ing)?|fatal|panic(ked)?|exception)\\b|\\[ERROR]|\\bFAIL\\b"
-            + "|✗|✘|^\\s*\\S+\\.[A-Za-z0-9]+:\\d+(:\\d+)?\\b");
+    static final Pattern FAILING = Pattern.compile(
+            "(?i)\\b(errors?|fail(ed|ure|ures|ing)?|fatal|panic(ked)?|exception)\\b|\\[ERROR]|\\bFAIL\\b"
+                    + "|✗|✘|^\\s*\\S+\\.[A-Za-z0-9]+:\\d+(:\\d+)?\\b");
+
     static final int LINE_CHARS = 500;
     static final String AFTER_EDIT_HEAD = "JHarness ran these checks after this step (checks.afterEdit):\n";
-    static final String BEFORE_DONE_HEAD = "Before you finish, JHarness ran these checks (checks.beforeDone), and at least one failed. "
-            + "Fix what they report, or say why you can't, then finish again";
+    static final String BEFORE_DONE_HEAD =
+            "Before you finish, JHarness ran these checks (checks.beforeDone), and at least one failed. "
+                    + "Fix what they report, or say why you can't, then finish again";
 
     /** Runs code in the agent's isolate; the agent loop passes its own. */
     interface Runner {
@@ -42,8 +43,17 @@ final class Checks {
     }
 
     /** One check's outcome. */
-    record Result(String when, String label, String outcome, int exitCode, boolean timedOut, long durationMs, String summary, String output,
-            String agent, java.time.Instant at) {
+    record Result(
+            String when,
+            String label,
+            String outcome,
+            int exitCode,
+            boolean timedOut,
+            long durationMs,
+            String summary,
+            String output,
+            String agent,
+            java.time.Instant at) {
 
         boolean failed() {
             return outcome.equals("failed");
@@ -61,11 +71,13 @@ final class Checks {
     private final EventBus bus;
     /** The main agent's counter, for the switch's event. */
     private final java.util.function.Supplier<dev.jharness.events.Origin> origin;
+
     private volatile boolean on = true;
     /** Paths changed since the agent's step began, per bucket. */
     private final Map<String, Set<String>> stepChanges = new LinkedHashMap<>();
     /** Buckets with changes since their {@code beforeDone} checks last ran. */
     private final Set<String> dirty = new LinkedHashSet<>();
+
     private final Map<String, Result> last = new LinkedHashMap<>();
 
     Checks(CheckSettings settings, EventBus bus, java.util.function.Supplier<dev.jharness.events.Origin> origin) {
@@ -82,7 +94,8 @@ final class Checks {
     /** {@code /checks on|off}: for this session. */
     void turn(boolean value, String by) {
         on = value;
-        bus.publish(origin.get(), "checks.toggled", Json.object().put("on", value).put("by", by));
+        bus.publish(
+                origin.get(), "checks.toggled", Json.object().put("on", value).put("by", by));
     }
 
     /** Whether an agent runs checks: main always, a subagent only with {@code checks.subagents}. */
@@ -131,7 +144,8 @@ final class Checks {
      * After a step: the {@code afterEdit} checks whose globs match a path the step changed, each once. Returns the text to
      * add to the step's result, or "" when none ran.
      */
-    String afterStep(String agent, int step, TurnCounter turns, Runner run, java.util.function.BooleanSupplier stopped) {
+    String afterStep(
+            String agent, int step, TurnCounter turns, Runner run, java.util.function.BooleanSupplier stopped) {
         if (!on || !runsFor(agent) || settings.afterEdit().isEmpty()) {
             return "";
         }
@@ -177,7 +191,13 @@ final class Checks {
      *
      * @param tries how many times this turn already went on for them
      */
-    Done beforeDone(String agent, TurnCounter turns, Runner run, boolean again, int tries, java.util.function.BooleanSupplier stopped) {
+    Done beforeDone(
+            String agent,
+            TurnCounter turns,
+            Runner run,
+            boolean again,
+            int tries,
+            java.util.function.BooleanSupplier stopped) {
         if (!on || !runsFor(agent) || settings.beforeDone().isEmpty()) {
             return new Done(false, List.of(), "");
         }
@@ -198,7 +218,8 @@ final class Checks {
             }
             sb.append(line(r));
         }
-        String text = BEFORE_DONE_HEAD + " (" + (tries + 1) + " of " + settings.maxContinues() + "):\n" + sb.toString().stripTrailing();
+        String text = BEFORE_DONE_HEAD + " (" + (tries + 1) + " of " + settings.maxContinues() + "):\n"
+                + sb.toString().stripTrailing();
         return new Done(true, List.copyOf(failing), text);
     }
 
@@ -221,8 +242,15 @@ final class Checks {
         RunResult rr = run.run(code(c));
         long ms = (System.nanoTime() - t0) / 1_000_000;
         Result r = result(c, when, rr, ms, agent);
-        var done = Json.object().put("check", c.label()).put("when", when).put("tool", c.tool()).put("outcome", r.outcome())
-                .put("exitCode", r.exitCode()).put("timedOut", r.timedOut()).put("durationMs", r.durationMs()).put("summary", r.summary());
+        var done = Json.object()
+                .put("check", c.label())
+                .put("when", when)
+                .put("tool", c.tool())
+                .put("outcome", r.outcome())
+                .put("exitCode", r.exitCode())
+                .put("timedOut", r.timedOut())
+                .put("durationMs", r.durationMs())
+                .put("summary", r.summary());
         if (step > 0) {
             done.put("step", step);
         }
@@ -243,17 +271,29 @@ final class Checks {
     static Result result(CheckSettings.Check c, String when, RunResult rr, long ms, String agent) {
         java.time.Instant now = java.time.Instant.now();
         if (!rr.ok() || rr.value() == null) {
-            String err = rr.error() != null ? rr.error() : rr.status() + (rr.limit() != null ? " (" + rr.limit() + ")" : "");
+            String err =
+                    rr.error() != null ? rr.error() : rr.status() + (rr.limit() != null ? " (" + rr.limit() + ")" : "");
             return new Result(when, c.label(), "error", -1, false, ms, cut(err, 300), "", agent, now);
         }
         JsonNode v;
         try {
             v = Json.parse(rr.value());
         } catch (RuntimeException e) {
-            return new Result(when, c.label(), "error", -1, false, ms, "the check's result didn't parse", "", agent, now);
+            return new Result(
+                    when, c.label(), "error", -1, false, ms, "the check's result didn't parse", "", agent, now);
         }
         if (!v.path("ok").asBoolean(false)) {
-            return new Result(when, c.label(), "error", -1, false, ms, cut(v.path("error").asText("it failed"), 300), "", agent, now);
+            return new Result(
+                    when,
+                    c.label(),
+                    "error",
+                    -1,
+                    false,
+                    ms,
+                    cut(v.path("error").asText("it failed"), 300),
+                    "",
+                    agent,
+                    now);
         }
         JsonNode res = v.path("result");
         int exit = res.path("exitCode").asInt(-1);
@@ -261,7 +301,17 @@ final class Checks {
         long took = res.has("durationMs") ? res.path("durationMs").asLong() : ms;
         String output = res.path("output").asText("");
         boolean passed = exit == 0 && !timedOut;
-        return new Result(when, c.label(), passed ? "passed" : "failed", exit, timedOut, took, passed ? "" : summary(output), output, agent, now);
+        return new Result(
+                when,
+                c.label(),
+                passed ? "passed" : "failed",
+                exit,
+                timedOut,
+                took,
+                passed ? "" : summary(output),
+                output,
+                agent,
+                now);
     }
 
     /** The first line that looks like a failure, else the last line that isn't blank. */
@@ -284,8 +334,9 @@ final class Checks {
         String time = seconds(r.durationMs());
         return switch (r.outcome()) {
             case "passed" -> "- " + r.label() + ": passed (" + time + ")\n";
-            case "failed" -> "- " + r.label() + ": FAILED (" + (r.timedOut() ? "timed out" : "exit " + r.exitCode()) + ", " + time + ")\n"
-                    + indent(trim(r.output(), settings.outputChars())) + "\n";
+            case "failed" ->
+                "- " + r.label() + ": FAILED (" + (r.timedOut() ? "timed out" : "exit " + r.exitCode()) + ", " + time
+                        + ")\n" + indent(trim(r.output(), settings.outputChars())) + "\n";
             default -> "- " + r.label() + ": could not run: " + r.summary() + "\n";
         };
     }
@@ -344,7 +395,9 @@ final class Checks {
             sb.append("Failing lines:\n").append(fail);
         }
         sb.append("Last lines:\n").append(String.join("\n", tail));
-        sb.append("\n[").append(String.format(java.util.Locale.ROOT, "%,d", Math.max(0, out.length() - shown))).append(" characters left out]");
+        sb.append("\n[")
+                .append(String.format(java.util.Locale.ROOT, "%,d", Math.max(0, out.length() - shown)))
+                .append(" characters left out]");
         return sb.toString();
     }
 
@@ -388,7 +441,8 @@ final class Checks {
     synchronized List<String> describe() {
         List<String> out = new ArrayList<>();
         out.add("Checks are " + (on ? "on" : "off for this session (/checks on starts them again)") + "; subagents "
-                + (settings.subagents() ? "run them too" : "leave them to the main agent") + "; a failing beforeDone makes the agent go on up to "
+                + (settings.subagents() ? "run them too" : "leave them to the main agent")
+                + "; a failing beforeDone makes the agent go on up to "
                 + settings.maxContinues() + " times a turn.");
         section(out, "After a step that changed files (checks.afterEdit):", settings.afterEdit(), "afterEdit", true);
         section(out, "Before the turn ends (checks.beforeDone):", settings.beforeDone(), "beforeDone", false);
@@ -402,9 +456,13 @@ final class Checks {
         out.add(head);
         for (CheckSettings.Check c : list) {
             Result r = last.get(when + "\u0000" + c.label());
-            String status = r == null ? "not run yet" : r.outcome() + " in " + seconds(r.durationMs()) + " at "
-                    + java.time.LocalTime.ofInstant(r.at(), java.time.ZoneId.systemDefault()).withNano(0) + (r.summary().isEmpty() ? "" : ": " + r.summary());
-            out.add("  " + c.label() + (paths && !c.paths().isEmpty() ? " (" + String.join(", ", c.paths()) + ")" : "") + " · " + status);
+            String status = r == null
+                    ? "not run yet"
+                    : r.outcome() + " in " + seconds(r.durationMs()) + " at "
+                            + java.time.LocalTime.ofInstant(r.at(), java.time.ZoneId.systemDefault())
+                                    .withNano(0) + (r.summary().isEmpty() ? "" : ": " + r.summary());
+            out.add("  " + c.label() + (paths && !c.paths().isEmpty() ? " (" + String.join(", ", c.paths()) + ")" : "")
+                    + " · " + status);
         }
     }
 }

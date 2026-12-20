@@ -3,19 +3,7 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
@@ -23,8 +11,16 @@ import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.process.ToolDefinition.Source;
 import dev.jharness.security.Workspace;
-
 import dev.jharness.testing.Await;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 092: background processes, in the real OS sandbox. */
 class BackgroundProcessesTest {
@@ -32,7 +28,12 @@ class BackgroundProcessesTest {
     /** The folder of the test classes, which is all {@link Ticker} needs. */
     static String classes() {
         try {
-            return Path.of(Ticker.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
+            return Path.of(Ticker.class
+                            .getProtectionDomain()
+                            .getCodeSource()
+                            .getLocation()
+                            .toURI())
+                    .toString();
         } catch (java.net.URISyntaxException e) {
             throw new IllegalStateException(e);
         }
@@ -59,11 +60,17 @@ class BackgroundProcessesTest {
                   },
                   "fields": {}
                 }
-                """.replace("RUN", run).replace("LISTEN", port == 0 ? "" : ",\n\"listen\": {\"args\": [" + run + "\"listen\", \"" + port + "\"], \"serves\": " + port + "}");
+                """.replace("RUN", run).replace(
+                "LISTEN",
+                port == 0
+                        ? ""
+                        : ",\n\"listen\": {\"args\": [" + run + "\"listen\", \"" + port + "\"], \"serves\": " + port
+                                + "}");
     }
 
     @TempDir
     Path tmp;
+
     Path root;
     TestProxy net;
     BuildOperations ops;
@@ -94,8 +101,16 @@ class BackgroundProcessesTest {
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
         ToolDefinition d = ToolDefinition.parse("ticker", definition(port), Source.USER, "ticker.json", "h");
         Path java = Path.of(ProcessHandle.current().info().command().orElseThrow());
-        ops = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("ticker", d)),
-                Map.of("ticker", new Executable("java", java)), Files.createDirectories(tmp.resolve("home")), null, false);
+        ops = new BuildOperations(
+                runner,
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.of(Map.of("ticker", d)),
+                Map.of("ticker", new Executable("java", java)),
+                Files.createDirectories(tmp.resolve("home")),
+                null,
+                false);
         ops.useProcessLimits(2, 10_000);
         ops.onProcessExit(p -> {
             synchronized (exited) {
@@ -128,15 +143,33 @@ class BackgroundProcessesTest {
         assumeTrue(sleep != null, "sleep is not on PATH");
         Path home = Files.createDirectories(tmp.resolve("home3"));
         Path held = Files.createDirectories(home.resolve(".cache/held"));
-        ToolDefinition d = ToolDefinition.parse("holder", "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"],"
-                + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}", Source.USER, "holder.json", "h");
+        ToolDefinition d = ToolDefinition.parse(
+                "holder",
+                "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"],"
+                        + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}",
+                Source.USER,
+                "holder.json",
+                "h");
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
-        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", d)),
-                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        BuildOperations o = new BuildOperations(
+                runner,
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.of(Map.of("holder", d)),
+                Map.of("holder", new Executable("sleep", sleep)),
+                home,
+                null,
+                false);
         try {
-            var run = java.util.concurrent.CompletableFuture.supplyAsync(() -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
-            Await.until("the run's folder to be held", java.time.Duration.ofSeconds(10),
-                    () -> o.runningWrites().stream().anyMatch(w -> Path.of(w.folder()).endsWith(held.getParent().getFileName().resolve("held"))));
+            var run = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            Await.until(
+                    "the run's folder to be held",
+                    java.time.Duration.ofSeconds(10),
+                    () -> o.runningWrites().stream()
+                            .anyMatch(w -> Path.of(w.folder())
+                                    .endsWith(held.getParent().getFileName().resolve("held"))));
             assertEquals(0, run.get().exitCode());
             assertEquals(List.of(), o.runningWrites(), "released when it ends");
         } finally {
@@ -154,11 +187,20 @@ class BackgroundProcessesTest {
         assumeTrue(sleep != null, "sleep is not on PATH");
         Path home = Files.createDirectories(tmp.resolve("home4"));
         Files.createDirectories(home.resolve(".cache/held"));
-        String json = "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"], \"operations\": {\"run\": {\"args\": [\"0\"]}}}";
+        String json =
+                "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"], \"operations\": {\"run\": {\"args\": [\"0\"]}}}";
         ToolDefinition old = ToolDefinition.parse("holder", json, Source.USER, "holder.json", "h1");
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
-        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", old)),
-                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        BuildOperations o = new BuildOperations(
+                runner,
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.of(Map.of("holder", old)),
+                Map.of("holder", new Executable("sleep", sleep)),
+                home,
+                null,
+                false);
         try {
             List<ToolDefinition> later = new ArrayList<>();
             for (int i = 2; i < 6; i++) {
@@ -166,13 +208,16 @@ class BackgroundProcessesTest {
             }
             var n = new java.util.concurrent.atomic.AtomicInteger();
             o.afterPrepare(() -> o.useTools(ToolDefinitions.of(Map.of("holder", later.get(n.getAndIncrement())))));
-            OperationException e = assertThrows(OperationException.class, () -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            OperationException e =
+                    assertThrows(OperationException.class, () -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
             assertTrue(e.getMessage().contains("changed while this run was being set up"), e.getMessage());
-            OperationException b = assertThrows(OperationException.class,
+            OperationException b = assertThrows(
+                    OperationException.class,
                     () -> o.startBackground("holder", Json.parseObject("{\"op\":\"run\"}"), "main", null));
             assertTrue(b.getMessage().contains("changed while this run was being set up"), b.getMessage());
             o.afterPrepare(null);
-            assertEquals(0, o.run("holder", Json.parseObject("{\"op\":\"run\"}")).exitCode(), "the new definitions run");
+            assertEquals(
+                    0, o.run("holder", Json.parseObject("{\"op\":\"run\"}")).exitCode(), "the new definitions run");
             assertEquals(List.of(), o.runningWrites());
         } finally {
             o.close();
@@ -189,16 +234,38 @@ class BackgroundProcessesTest {
         assumeTrue(sleep != null, "sleep is not on PATH");
         Path home = Files.createDirectories(tmp.resolve("home5"));
         Files.createDirectories(home.resolve(".cache/held"));
-        ToolDefinition holder = ToolDefinition.parse("holder", "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"],"
-                + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}", Source.USER, "holder.json", "h");
-        ToolDefinition reader = ToolDefinition.parse("reader", "{\"executable\": \"sleep\", \"proxy\": \"none\", \"reads\": [\"~/.cache/held/token\"],"
-                + " \"operations\": {\"x\": {\"args\": [\"0\"]}}}", Source.USER, "reader.json", "r");
+        ToolDefinition holder = ToolDefinition.parse(
+                "holder",
+                "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"],"
+                        + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}",
+                Source.USER,
+                "holder.json",
+                "h");
+        ToolDefinition reader = ToolDefinition.parse(
+                "reader",
+                "{\"executable\": \"sleep\", \"proxy\": \"none\", \"reads\": [\"~/.cache/held/token\"],"
+                        + " \"operations\": {\"x\": {\"args\": [\"0\"]}}}",
+                Source.USER,
+                "reader.json",
+                "r");
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
-        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", holder)),
-                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        BuildOperations o = new BuildOperations(
+                runner,
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.of(Map.of("holder", holder)),
+                Map.of("holder", new Executable("sleep", sleep)),
+                home,
+                null,
+                false);
         try {
-            var run = java.util.concurrent.CompletableFuture.supplyAsync(() -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
-            Await.until("the run's folder to be held", java.time.Duration.ofSeconds(10), () -> !o.runningWrites().isEmpty());
+            var run = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            Await.until(
+                    "the run's folder to be held",
+                    java.time.Duration.ofSeconds(10),
+                    () -> !o.runningWrites().isEmpty());
             ToolDefinitions next = ToolDefinitions.of(Map.of("holder", holder, "reader", reader));
             List<String> seen = new ArrayList<>();
             ToolDefinitions used = o.useTools(next, held -> {
@@ -212,7 +279,9 @@ class BackgroundProcessesTest {
             });
             assertEquals(List.of("not yet"), seen);
             assertFalse(used.tools().containsKey("reader"), used.errors().toString());
-            assertTrue(used.errors().get("reader").contains("a running holder child"), used.errors().toString());
+            assertTrue(
+                    used.errors().get("reader").contains("a running holder child"),
+                    used.errors().toString());
             assertThrows(OperationException.class, () -> o.definition("reader"));
             assertEquals(0, run.get().exitCode());
         } finally {
@@ -232,14 +301,31 @@ class BackgroundProcessesTest {
         Path a = Files.createDirectories(home.resolve("a"));
         Files.createDirectories(home.resolve("b"));
         Path wl = Files.createSymbolicLink(home.resolve("wl"), a);
-        ToolDefinition holder = ToolDefinition.parse("holder", "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/wl\"],"
-                + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}", Source.USER, "holder.json", "h");
+        ToolDefinition holder = ToolDefinition.parse(
+                "holder",
+                "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/wl\"],"
+                        + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}",
+                Source.USER,
+                "holder.json",
+                "h");
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
-        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", holder)),
-                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        BuildOperations o = new BuildOperations(
+                runner,
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.of(Map.of("holder", holder)),
+                Map.of("holder", new Executable("sleep", sleep)),
+                home,
+                null,
+                false);
         try {
-            var run = java.util.concurrent.CompletableFuture.supplyAsync(() -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
-            Await.until("the run's folder to be held", java.time.Duration.ofSeconds(10), () -> !o.runningWrites().isEmpty());
+            var run = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            Await.until(
+                    "the run's folder to be held",
+                    java.time.Duration.ofSeconds(10),
+                    () -> !o.runningWrites().isEmpty());
             Files.delete(wl);
             Files.createSymbolicLink(wl, home.resolve("b"));
             Path realA = a.toRealPath();
@@ -247,7 +333,9 @@ class BackgroundProcessesTest {
             for (var w : o.runningWrites()) {
                 placed.add(ToolDefinitions.forms(Path.of(w.folder())));
             }
-            assertTrue(placed.stream().anyMatch(f -> f != null && f.contains(realA)), "still where the child writes: " + placed);
+            assertTrue(
+                    placed.stream().anyMatch(f -> f != null && f.contains(realA)),
+                    "still where the child writes: " + placed);
             assertEquals(0, run.get().exitCode());
         } finally {
             o.close();
@@ -257,21 +345,36 @@ class BackgroundProcessesTest {
     /** Spec 150 AC-07: with folder, a foreground and a background run start in that folder, and process.started says so. */
     @Test
     void bothRunsStartInTheFolder() throws Exception {
-        String def = definition().replace("\"operations\": {", "\"folder\": {},\n\"operations\": {")
-                .replace("\"fail\": {\"args\": [", "\"pwd\": {\"args\": [" + "\"-cp\", " + Json.write(com.fasterxml.jackson.databind.node.TextNode.valueOf(classes()))
-                        + ", \"dev.jharness.process.Ticker\", \"pwd\"]},\n\"fail\": {\"args\": [");
+        String def = definition()
+                .replace("\"operations\": {", "\"folder\": {},\n\"operations\": {")
+                .replace(
+                        "\"fail\": {\"args\": [",
+                        "\"pwd\": {\"args\": [" + "\"-cp\", "
+                                + Json.write(com.fasterxml.jackson.databind.node.TextNode.valueOf(classes()))
+                                + ", \"dev.jharness.process.Ticker\", \"pwd\"]},\n\"fail\": {\"args\": [");
         ToolDefinition d = ToolDefinition.parse("ticker", def, Source.USER, "ticker.json", "h");
         Path java = Path.of(ProcessHandle.current().info().command().orElseThrow());
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
-        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("ticker", d)),
-                Map.of("ticker", new Executable("java", java)), Files.createDirectories(tmp.resolve("home2")), null, false);
+        BuildOperations o = new BuildOperations(
+                runner,
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.of(Map.of("ticker", d)),
+                Map.of("ticker", new Executable("java", java)),
+                Files.createDirectories(tmp.resolve("home2")),
+                null,
+                false);
         Path app = Files.createDirectories(root.resolve("apps/web"));
         try {
             ProcessResult fg = o.run("ticker", Json.parseObject("{\"op\":\"pwd\",\"folder\":\"apps/web\"}"));
             assertEquals(0, fg.exitCode(), fg.output());
             assertTrue(fg.output().contains("cwd " + app), fg.output());
-            JsonNode bg = Json.parse(o.startBackground("ticker", Json.parseObject("{\"op\":\"pwd\",\"folder\":\"apps/web\"}"), "main", "cwd"));
-            Await.until("the background run ends", () -> !o.started().getFirst().process().alive());
+            JsonNode bg = Json.parse(o.startBackground(
+                    "ticker", Json.parseObject("{\"op\":\"pwd\",\"folder\":\"apps/web\"}"), "main", "cwd"));
+            Await.until(
+                    "the background run ends",
+                    () -> !o.started().getFirst().process().alive());
             assertTrue(o.processOutput(bg.get("id").asText(), 0L).contains("cwd " + app), bg.toString());
             ProcessResult top = o.run("ticker", Json.parseObject("{\"op\":\"pwd\"}"));
             assertTrue(top.output().contains("cwd " + root + "\n"), top.output());
@@ -280,7 +383,10 @@ class BackgroundProcessesTest {
         }
         List<String> cwds;
         synchronized (events) {
-            cwds = events.stream().filter(e -> e.type().equals("process.started")).map(e -> e.body().path("cwd").asText()).toList();
+            cwds = events.stream()
+                    .filter(e -> e.type().equals("process.started"))
+                    .map(e -> e.body().path("cwd").asText())
+                    .toList();
         }
         assertEquals(List.of("apps/web", "apps/web", "."), cwds);
     }
@@ -310,10 +416,18 @@ class BackgroundProcessesTest {
         assertEquals(-1, stopped.get("exitCode").asInt());
         assertTrue(exited.isEmpty(), "a stopped process isn't reported as ended by itself: " + exited);
         synchronized (events) {
-            assertTrue(events.stream().anyMatch(e -> e.type().equals("process.started") && e.body().path("background").asBoolean()
-                    && e.body().path("process").asText().equals("p1")), events.toString());
-            assertTrue(events.stream().anyMatch(e -> e.type().equals("process.completed") && e.body().path("process").asText().equals("p1")
-                    && e.body().path("stopped").asBoolean()), events.toString());
+            assertTrue(
+                    events.stream()
+                            .anyMatch(e -> e.type().equals("process.started")
+                                    && e.body().path("background").asBoolean()
+                                    && e.body().path("process").asText().equals("p1")),
+                    events.toString());
+            assertTrue(
+                    events.stream()
+                            .anyMatch(e -> e.type().equals("process.completed")
+                                    && e.body().path("process").asText().equals("p1")
+                                    && e.body().path("stopped").asBoolean()),
+                    events.toString());
         }
     }
 
@@ -336,12 +450,18 @@ class BackgroundProcessesTest {
         assertEquals("http://localhost:" + port, p.get("url").asText());
         assertEquals("hello from the sandbox\n", fetch(port));
         assertEquals("hello from the sandbox\n", fetch(port), "every connection");
-        assertTrue(ops.serving("ticker", Json.parseObject("{\"op\":\"listen\"}")).startsWith("serving http://localhost:" + port));
+        assertTrue(ops.serving("ticker", Json.parseObject("{\"op\":\"listen\"}"))
+                .startsWith("serving http://localhost:" + port));
         assertNull(ops.serving("ticker", Json.parseObject("{\"op\":\"serve\"}")));
         synchronized (events) {
-            assertTrue(events.stream().anyMatch(e -> e.type().equals("process.started") && e.body().path("serves").asInt() == port), events.toString());
+            assertTrue(
+                    events.stream()
+                            .anyMatch(e -> e.type().equals("process.started")
+                                    && e.body().path("serves").asInt() == port),
+                    events.toString());
         }
-        String taken = assertThrows(OperationException.class, () -> start("listen", null)).getMessage();
+        String taken = assertThrows(OperationException.class, () -> start("listen", null))
+                .getMessage();
         assertTrue(taken.startsWith("port " + port + " on this computer is in use"), taken);
         assertEquals(1, ops.started().size(), "nothing started for the taken port");
         ops.stopProcess("p1");
@@ -359,7 +479,8 @@ class BackgroundProcessesTest {
         JsonNode list = Json.parse(ops.processesJson());
         assertEquals("exited", list.get(0).get("status").asText());
         assertEquals(3, list.get(0).get("exitCode").asInt());
-        assertTrue(Json.parse(ops.processOutput("p1", null)).get("output").asText().contains("broken"));
+        assertTrue(
+                Json.parse(ops.processOutput("p1", null)).get("output").asText().contains("broken"));
     }
 
     @Test
@@ -369,21 +490,32 @@ class BackgroundProcessesTest {
         assertTrue(all.get("skipped").asLong() > 0, "only the last 10,000 characters are kept: " + all.get("skipped"));
         assertTrue(all.get("output").asText().length() <= 15_000);
         JsonNode last = Json.parse(ops.processOutput("p1", null));
-        assertTrue(last.get("output").asText().endsWith("line 2999\n"), last.get("output").asText());
-        assertEquals("\"from\" must be from 0 to " + last.get("outputChars").asLong() + ", the characters printed so far",
-                assertThrows(OperationException.class, () -> ops.processOutput("p1", 1_000_000L)).getMessage());
+        assertTrue(
+                last.get("output").asText().endsWith("line 2999\n"),
+                last.get("output").asText());
+        assertEquals(
+                "\"from\" must be from 0 to " + last.get("outputChars").asLong() + ", the characters printed so far",
+                assertThrows(OperationException.class, () -> ops.processOutput("p1", 1_000_000L))
+                        .getMessage());
     }
 
     @Test
     void theLimitAndTheSessionsEnd() throws Exception {
         start("serve", null);
         start("serve", null);
-        assertTrue(assertThrows(OperationException.class, () -> start("serve", null)).getMessage()
+        assertTrue(assertThrows(OperationException.class, () -> start("serve", null))
+                .getMessage()
                 .startsWith("2 background processes are running, the most allowed (processes.max)"));
-        assertEquals("no background process p9 (known: p1, p2)", assertThrows(OperationException.class, () -> ops.stopProcess("p9")).getMessage());
+        assertEquals(
+                "no background process p9 (known: p1, p2)",
+                assertThrows(OperationException.class, () -> ops.stopProcess("p9"))
+                        .getMessage());
         ops.close();
         assertTrue(ops.started().stream().noneMatch(x -> x.process().alive()), "the session's end stops them");
-        assertEquals("the session is ending", assertThrows(OperationException.class, () -> start("serve", null)).getMessage());
+        assertEquals(
+                "the session is ending",
+                assertThrows(OperationException.class, () -> start("serve", null))
+                        .getMessage());
         ops.useProcessLimits(0, 10_000);
     }
 }
