@@ -67,7 +67,8 @@ Command line:
 | `--model NAME`, `--mode MODE`, `--agent NAME` | Pick a model profile, a permission mode, or a custom agent |
 | `--offline`, `--debug` | Allow only rule-listed connections; show every event and the thinking |
 | `--no-plugins` | Don't load plugins this session |
-| `jharness log` | List this folder's sessions, or show one's events |
+| `--log-model-bodies` | Write each model request and response, keys redacted, beside the session log (for debugging) |
+| `jharness log` | List this folder's sessions, or show one's events (`--bodies` with the logged model bodies) |
 | `jharness models` | List, download or remove the local reviewer's model (`jharness models pull laya`) |
 | `jharness tools` | List, show, check, reset or update the tool definitions |
 | `jharness usage` | Show tokens and cost of recent sessions |

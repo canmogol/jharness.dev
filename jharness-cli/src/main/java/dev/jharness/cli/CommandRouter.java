@@ -146,6 +146,10 @@ final class CommandRouter {
                     String said = tui.modelDuringTurn(session, parts[1].strip());
                     tui.out.println(said);
                     if (said.startsWith("Model: ") || said.startsWith("Switched to ")) {
+                        if (session.bodyLogPath() != null) {
+                            // Spec 206: the new profile logs bodies.
+                            tui.raw.println(tui.styler.dim(TerminalSafe.escape(Tui.bodiesLine(session.bodyLogPath()))));
+                        }
                         tui.contextLine(session);
                     }
                 }

@@ -72,7 +72,8 @@ public final class BodyLog implements AutoCloseable {
 
     private final Path path;
     private final long maxFile;
-    private final String prefix = Long.toHexString(System.nanoTime() & 0xfffff | 0x100000).substring(1);
+    /** Ids differ between runs that append to one file (a resumed session). */
+    private final String prefix = String.format("%08x", new java.security.SecureRandom().nextInt());
     private final AtomicLong next = new AtomicLong();
     private final List<String> secrets = new CopyOnWriteArrayList<>();
     private final ExecutorService writer;
