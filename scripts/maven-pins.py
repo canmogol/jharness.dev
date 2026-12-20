@@ -42,11 +42,12 @@ BUILD = ["clean", "install", "-Dmaven.install.skip=true", "-Pcoverage", "-Dtest=
 PLATFORM = ["-pl", "jharness-sandbox", "-am", "-DskipTests", "-Dcheckstyle.skip", "test-compile"]
 # The nightly and weekly tools: SpotBugs runs on one module (it loads FindSecBugs when it runs); PIT and
 # dependency-check load their plugins and stop. The dependency plugin writes the CLI's class path for the differential
-# test's JVM side (spec 170, build.yml's native job).
+# test's JVM side (spec 170, build.yml's native job) and the unused-code check's (spec 182); Spotless loads its formatter
+# when it checks (spec 182).
 TOOLS = ["-Pmutation", "-pl", "jharness-events", "-DskipTests", "-Dcheckstyle.skip", "-DskipPitest=true",
          "-Ddependency-check.skip=true", "test-compile", "com.github.spotbugs:spotbugs-maven-plugin:spotbugs",
          "org.pitest:pitest-maven:mutationCoverage", "org.owasp:dependency-check-maven:aggregate",
-         "org.apache.maven.plugins:maven-dependency-plugin:build-classpath"]
+         "org.apache.maven.plugins:maven-dependency-plugin:build-classpath", "com.diffplug.spotless:spotless-maven-plugin:check"]
 NATIVE = ["-Pnative", "-pl", "jharness-cli,jharness-testkit,jharness-model-helper", "-am", "-DskipTests", "package"]
 
 MISSING = re.compile(r"Missing from \S+ trusted checksum\(s\) \[[^\]]*\] for artifact (\S+)")
