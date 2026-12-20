@@ -103,10 +103,11 @@ final class EscWatcher implements AutoCloseable {
             return;
         }
         if (c == 27) {
-            if (!paused && (running || escWhileStopping)) {
+            // Spec 181 review R-1: only a lone Esc acts. One with a byte right behind it is an arrow, a function key or an
+            // Alt key, which doesn't stop a turn at the prompt either.
+            if (!skipSequence() && !paused && (running || escWhileStopping)) {
                 onEsc.run();
             }
-            skipSequence();
             return;
         }
         if (keep(c)) {
@@ -119,23 +120,28 @@ final class EscWatcher implements AutoCloseable {
     }
 
     /**
-     * The rest of a key sequence that starts with Esc (an arrow, a function key), so its letters don't end up in the
-     * prompt as text: {@code ESC [} up to its final byte, or {@code ESC O} and one more.
+     * The rest of a key sequence that starts with Esc (an arrow, a function key, an Alt key), so its letters don't end up
+     * in the prompt as text: {@code ESC [} up to its final byte, {@code ESC O} and one more, or {@code ESC} and one byte.
+     *
+     * @return whether a byte came right after the Esc, so it was a sequence and not a lone Esc
      */
-    private void skipSequence() throws IOException {
+    private boolean skipSequence() throws IOException {
         int n = reader.peek(DRAIN_MS);
+        if (n < 0) {
+            return false;
+        }
+        reader.read(DRAIN_MS);
         if (n == '[') {
-            reader.read(DRAIN_MS);
             for (int i = 0; i < 32; i++) {
                 int c = reader.read(DRAIN_MS);
                 if (c < 0 || (c >= 0x40 && c <= 0x7e)) {
-                    return;
+                    return true;
                 }
             }
         } else if (n == 'O') {
             reader.read(DRAIN_MS);
-            reader.read(DRAIN_MS);
         }
+        return true;
     }
 
     /** Text, Enter, Tab and Backspace are kept; other control keys (Ctrl-D among them) are not typed into a prompt later. */
