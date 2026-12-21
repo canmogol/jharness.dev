@@ -65,6 +65,8 @@ public final class EventTypes {
         HOST.put("model.completed", List.of("provider", "model", "stopReason"));
         HOST.put("model.context_window", List.of("profile", "model", "window", "from"));
         HOST.put("model.error", List.of("provider", "message"));
+        // Spec 214 (D-252): a headless run's --max-cost reached, or a request it couldn't price.
+        HOST.put("cost.limit_reached", List.of("limitUsd", "costUsd", "reason"));
         HOST.put("model.retry", List.of("provider", "model", "attempt", "attempts", "waitMs", "reason"));
         HOST.put("subagent.started", List.of("task", "customAgent", "maxSteps", "background"));
         HOST.put("subagent.completed", List.of("stopReason", "steps", "durationMs"));

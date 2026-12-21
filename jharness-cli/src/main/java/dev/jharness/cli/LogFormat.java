@@ -101,6 +101,7 @@ final class LogFormat {
                             "text")),
             Map.entry("model.error", List.of("message")),
             Map.entry("model.retry", List.of("reason", "attempt", "attempts", "waitMs")),
+            Map.entry("cost.limit_reached", List.of("reason", "costUsd", "limitUsd", "from")),
             Map.entry("loop.code", List.of("step", "lines")),
             Map.entry("loop.nudged", List.of("reason")),
             Map.entry("loop.result", List.of("step", "status", "limit", "error")),
