@@ -344,7 +344,8 @@ final class Tui {
      * this says which they are and returns null.
      */
     String subagentFor(Session session, String name) {
-        return Completion.subagentFor(session.subagents(), name, out::println);
+        // Spec 195: no such subagent, or a name that means more than one, in the warning color.
+        return Completion.subagentFor(session.subagents(), name, l -> raw.println(styler.warn(l)));
     }
 
     static String subagentFor(List<Session.Subagent> all, String name, java.util.function.Consumer<String> say) {
@@ -820,12 +821,15 @@ final class Tui {
      * {@code /exit} work as they do for a turn; then the queued messages run.
      */
     void startCompact(Session session) {
-        startJob(session, () -> {
-            out.println("Compacting…");
-            out.flush();
-            out.println(session.loop().compact());
-            out.flush();
-        });
+        startJob(session, () -> compact(session));
+    }
+
+    /** {@code /compact} from the terminal or the browser (spec 195): the same lines, in the same colors. */
+    void compact(Session session) {
+        raw.println(styler.dim("Compacting…"));
+        out.flush();
+        raw.println(CommandStyle.compacted(styler, session.loop().compact()));
+        out.flush();
     }
 
     /** Under {@link #turns}: runs {@code job} on the worker like a turn (spec 098, spec 167), then the queued messages. */
@@ -1110,7 +1114,8 @@ final class Tui {
             default -> false;
         };
         if (waits && busy) {
-            out.println(notDuringTurn(cmd, "Esc stops the turn now"));
+            // Spec 195: a command that didn't run, in the warning color.
+            raw.println(styler.warn(notDuringTurn(cmd, "Esc stops the turn now")));
             return true;
         }
         return false;

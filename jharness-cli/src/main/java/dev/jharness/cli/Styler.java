@@ -398,6 +398,16 @@ final class Styler {
         return paint(codes.dim(), text);
     }
 
+    /** Spec 195: text in the warning color, such as a nearly full context or a command that did nothing. */
+    String warn(String text) {
+        return paint(codes.warn(), text);
+    }
+
+    /** Spec 195: text as it is, escaped as the painted parts are, for a line put together from them. */
+    String plain(String text) {
+        return TerminalSafe.text(text);
+    }
+
     /** Spec 121: text in the code color, such as a table's first column. */
     String code(String text) {
         return paint(codes.code(), text);

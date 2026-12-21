@@ -84,6 +84,11 @@ class TuiTest {
         return screen.toString(StandardCharsets.UTF_8);
     }
 
+    /** Spec 195: the text without its colors, for commands whose output a live xterm paints. */
+    private static String colorless(String s) {
+        return s.replaceAll("\u001b\\[[0-9;]*m", "");
+    }
+
     @Test
     void sessionWithStepsApprovalsModelsAndHistory() throws Exception {
         Path home = tmp.resolve("home");
@@ -1806,8 +1811,8 @@ class TuiTest {
                 "the reply shows here: " + sc);
         assertEquals(1, replay[0].requests().size(), "the main agent took no turn with it");
         assertTrue(
-                sc.contains("Your agents (/a-NAME TASK starts one in the background):")
-                        && sc.matches("(?s).*/a-jack +checks things.*"),
+                colorless(sc).contains("Your agents (/a-NAME TASK starts one in the background):")
+                        && colorless(sc).matches("(?s).*/a-jack +checks things.*"),
                 sc);
     }
 
@@ -2530,7 +2535,7 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("none") && sc.contains("steps") && sc.contains("all"), "listed: " + sc);
-        assertTrue(sc.contains("Events: steps"), "the second Tab in the menu picked steps: " + sc);
+        assertTrue(colorless(sc).contains("Events: steps"), "the second Tab in the menu picked steps: " + sc);
     }
 
     /** Spec 042 AC-01, AC-02: the status line shows on real terminals, follows ui.statusLine, and a script can replace it. */
@@ -2816,7 +2821,7 @@ class TuiTest {
         }
         sc = screen();
         assertTrue(sc.contains("No model profiles in settings.json."), "/model by Tab ran /model: " + sc);
-        assertTrue(sc.contains("Thinking: shown"), "/thi + Tab ran /thinking: " + sc);
+        assertTrue(colorless(sc).contains("Thinking: shown"), "/thi + Tab ran /thinking: " + sc);
         assertFalse(sc.contains("Unknown command"), sc);
 
         screen.reset();
