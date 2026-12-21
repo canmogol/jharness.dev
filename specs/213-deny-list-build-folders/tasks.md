@@ -19,7 +19,7 @@ The user decided the exemption (D-249).
 ## Group 3 — Docs and checks
 - [x] T008 D-249, Q260, D-247 and D-041 amended; threat model (T-10, T-20, T-26, F-15, F-23); user guide; roadmap row (AC-10)
 - [x] T009 `mvn verify` on `jharness-security`, `jharness-process`, `jharness-sandbox`, `jharness-testkit`; `ThreatModelTest` (AC-01–AC-10)
-- [ ] T010 CI green
+- [x] T010 CI green
 
 ## Group 4 — Review fixes (PR #345)
 - [x] T011 R1: the AC-09 test with checkpoints first; `Checkpoints` names a deny-listed file by its folder and a number, no diff (AC-09)
