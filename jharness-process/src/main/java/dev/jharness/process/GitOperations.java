@@ -355,6 +355,8 @@ public final class GitOperations {
                         "--no-textconv",
                         "--ignore-submodules=all",
                         "--submodule=short",
+                        // Review F3 of round 2: a merge's combined diff, whatever log.diffMerges says.
+                        "--diff-merges=dense-combined",
                         "--format=medium"));
                 if (bool(req, "stat")) {
                     a.add("--stat");
@@ -1656,9 +1658,11 @@ public final class GitOperations {
                     }
                     List<String> argv = new ArrayList<>(literal ? HARDENING : HARDENING_MAGIC);
                     argv.addAll(filters);
-                    argv.addAll(List.of("-c", "diff.relative=false"));
+                    // Paths from the top, as the exclusions name them; a root commit's changes listed as git shows
+                    // them.
+                    argv.addAll(List.of("-c", "diff.relative=false", "-c", "log.showRoot=true"));
                     argv.addAll(a);
-                    return runner.run(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
+                    return runner.runSeparate(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
                 },
                 hidden,
                 workspace.root(),

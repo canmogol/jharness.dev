@@ -290,6 +290,165 @@ public final class ProcessRunner {
         return r;
     }
 
+    /**
+     * Spec 216 (review F1, F2 of PR #348): a run's standard output as bytes, apart from its error stream, for output that is
+     * parsed ({@code git ... -z}) and must not be mixed with the program's own messages.
+     *
+     * @param stdout up to {@link #FULL_OUTPUT_CHARS} bytes of standard output, as written
+     * @param stdoutCut whether there was more
+     * @param stderr up to {@link #FULL_OUTPUT_CHARS} characters of the error stream
+     */
+    // The bytes are read once and never changed; a copy for each reader would double every listing.
+    @SuppressWarnings("ArrayRecordComponent")
+    public record Separate(
+            int exitCode, byte[] stdout, boolean stdoutCut, String stderr, boolean timedOut, long durationMs) {
+
+        /** Standard output as text (invalid UTF-8 as U+FFFD), for what isn't parsed byte by byte. */
+        public String text() {
+            return new String(stdout, java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    /**
+     * Spec 216: as {@link #run(Executable, List, Path, Duration, Map, ChildSandbox.Grants)}, with standard output and the
+     * error stream read apart. The events are the same: {@code process.completed}'s output is the error stream, then the
+     * standard output as text.
+     */
+    public Separate runSeparate(
+            Executable exe,
+            List<String> args,
+            Path cwd,
+            Duration timeout,
+            Map<String, String> env,
+            ChildSandbox.Grants grants) {
+        if (!sandbox.available()) {
+            throw new OperationException("cannot run " + exe.name() + ": no OS sandbox (" + sandbox.reason() + ")");
+        }
+        checkArgs(args);
+        checkEnv(env);
+        try {
+            exe.verify();
+        } catch (OperationException ex) {
+            bus.publish(
+                    origin.get(),
+                    "process.refused",
+                    Json.object()
+                            .put("executable", exe.name())
+                            .put("path", exe.path().toString())
+                            .put("reason", ex.getMessage()));
+            throw ex;
+        }
+        List<String> argv = new ArrayList<>(args.size() + 1);
+        argv.add(exe.launchPath().toString());
+        argv.addAll(args);
+        Map<String, String> childEnv = childEnv(env);
+        ChildSandbox.Launch launch = prepare(exe, argv, cwd, grants, childEnv);
+        var started = Json.object()
+                .put("executable", exe.name())
+                .put("path", exe.path().toString())
+                .put("cwd", cwdShown(cwd))
+                .put("sandbox", sandbox.mechanism().wire())
+                .put("network", grants.network())
+                .put("loopback", grants.loopback());
+        var argsJson = started.putArray("args");
+        args.forEach(argsJson::add);
+        bus.publish(origin.get(), "process.started", started);
+        long t0 = System.nanoTime();
+        Process p;
+        try {
+            p = launch(launch, cwd, childEnv, false, false);
+        } catch (IOException ex) {
+            throw startFailed(exe, ex, null);
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        boolean[] outCut = {false};
+        Thread outReader = Thread.ofVirtual().name("jharness-process-stdout").start(() -> {
+            byte[] buf = new byte[8192];
+            try (var in = p.getInputStream()) {
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    synchronized (out) {
+                        int room = FULL_OUTPUT_CHARS - out.size();
+                        if (n > room) {
+                            outCut[0] = true;
+                        }
+                        out.write(buf, 0, Math.max(0, Math.min(room, n)));
+                    }
+                }
+            } catch (IOException ignored) {
+                // The stream closes when the process ends.
+            }
+        });
+        ChildSandbox.ProxyRoute route = sandbox.route();
+        Capture err = new Capture(FULL_OUTPUT_CHARS, route == null ? List.of() : List.of(route.password()));
+        Thread errReader = Thread.ofVirtual().name("jharness-process-stderr").start(() -> {
+            char[] buf = new char[8192];
+            try (Reader r = new InputStreamReader(p.getErrorStream(), StandardCharsets.UTF_8)) {
+                int n;
+                while ((n = r.read(buf)) > 0) {
+                    synchronized (err) {
+                        err.keep(err.redactor.feed(java.nio.CharBuffer.wrap(buf, 0, n)));
+                    }
+                }
+            } catch (IOException ignored) {
+                // The stream closes when the process ends.
+            }
+            synchronized (err) {
+                err.keep(err.redactor.finish());
+            }
+        });
+        boolean timedOut = false;
+        try {
+            if (!p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                timedOut = true;
+                kill(p);
+            }
+            outReader.join(Duration.ofSeconds(5));
+            errReader.join(Duration.ofSeconds(5));
+        } catch (InterruptedException ie) {
+            kill(p);
+            bus.publish(
+                    origin.get(),
+                    "process.completed",
+                    Json.object()
+                            .put("executable", exe.name())
+                            .put("exitCode", -1)
+                            .put("durationMs", (System.nanoTime() - t0) / 1_000_000)
+                            .put("timedOut", false)
+                            .put("cancelled", true)
+                            .put("output", "")
+                            .put("outputTruncated", false));
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while running " + exe.name());
+        }
+        int code = timedOut ? -1 : p.exitValue();
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        byte[] bytes;
+        boolean cut;
+        synchronized (out) {
+            bytes = out.toByteArray();
+            cut = outCut[0];
+        }
+        String errText;
+        synchronized (err) {
+            errText = err.result(code, timedOut, ms).full();
+        }
+        String shown = errText + new String(bytes, StandardCharsets.UTF_8);
+        bus.publish(
+                origin.get(),
+                "process.completed",
+                Json.object()
+                        .put("executable", exe.name())
+                        .put("exitCode", code)
+                        .put("durationMs", ms)
+                        .put("timedOut", timedOut)
+                        .put(
+                                "output",
+                                shown.length() > FULL_OUTPUT_CHARS ? shown.substring(0, FULL_OUTPUT_CHARS) : shown)
+                        .put("outputTruncated", cut || shown.length() > FULL_OUTPUT_CHARS));
+        return new Separate(code, bytes, cut, errText, timedOut, ms);
+    }
+
     /** The clean environment every child starts with: a short {@code PATH}, the home, UTF-8, then the run's and the sandbox's. */
     private Map<String, String> childEnv(Map<String, String> env) {
         Map<String, String> e = new java.util.LinkedHashMap<>();

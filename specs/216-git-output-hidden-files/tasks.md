@@ -31,6 +31,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T016 F5: hidden names out of commit, switch and pull output (AC-14)
 - [x] T017 F6 and F-25: macOS check, threat model row; Q-1 and Q-2 answered (AC-13)
 
+## Group 6 — Second review fixes (PR #348)
+- [x] T018 F1, F2: separate streams, whole tokens as bytes, no edited output; deny globs across line breaks (AC-15)
+- [x] T019 F3: pinned merge options (AC-15)
+- [x] T020 F4 and (a): status from bytes; failed runs refused (AC-15)
+- [x] T021 (b): events in the spec (AC-13)
+
 ## Traceability
 
 | AC | Tasks |
@@ -49,3 +55,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-12 | T002, T005 |
 | AC-13 | T009, T010, T011, T017 |
 | AC-14 | T013, T014, T015, T016 |
+| AC-15 | T018, T019, T020 |

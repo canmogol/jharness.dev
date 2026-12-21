@@ -62,10 +62,29 @@ public final class DenyList {
     }
 
     /**
+     * Spec 216 (review F1 of PR #348, round 2): a name with a line break in it, as {@code *} and {@code ?} take it. A glob
+     * becomes a regular expression whose {@code .} doesn't match a line terminator, so {@code vault/**} missed
+     * {@code vault/a\nb}; each terminator is matched as one other character instead.
+     */
+    static String flat(String p) {
+        return LINE_BREAKS.matcher(p).replaceAll("\uE000");
+    }
+
+    private static final java.util.regex.Pattern LINE_BREAKS =
+            java.util.regex.Pattern.compile("[\\n\\r\\u0085\\u2028\\u2029]");
+
+    private static Path flat(Path p) {
+        String s = p.toString();
+        String f = flat(s);
+        return f.equals(s) ? p : Path.of(f);
+    }
+
+    /**
      * Spec 177: for a walk that stops at denied folders, whether this entry is denied, given that its parent folders
      * aren't: its whole path against the path globs, and only its own name against the name globs.
      */
-    public boolean deniedEntry(Path relative) {
+    public boolean deniedEntry(Path given) {
+        Path relative = flat(given);
         Path name = relative.getFileName();
         if (name == null) {
             return false;
@@ -88,7 +107,7 @@ public final class DenyList {
         if (relative == null || relative.isEmpty() || relative.equals(".")) {
             return false;
         }
-        Path p = Path.of(relative);
+        Path p = Path.of(flat(relative));
         for (PathMatcher m : byPath) {
             if (m.matches(p)) {
                 return true;

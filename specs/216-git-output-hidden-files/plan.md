@@ -54,6 +54,17 @@ Spec: `spec.md` · Status: Done (D-250) · Created: 2026-12-21
 | F6 | The macOS check ticked with the lead's run | — |
 | Outside the diff | Children read `.git` (D-213): accepted risk F-25 in the threat model | — |
 
+Second review, at `ecec8386`:
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| F1 | git's standard output read apart from its messages (`ProcessRunner.runSeparate`); every whole `-z` token checked as bytes; deny globs match names with line breaks | `HiddenGitOutputTest#aHiddenNameWithALineBreakIsCheckedWhole`, `GitOutputFilterTest#everyWholeTokenIsChecked`, `DenyListLineBreakTest#namesWithLineBreaksAreMatched` |
+| F2 | The message scrub over output removed: the result is git's standard output, or the call is refused | `HiddenGitOutputTest#patchFileAndCommitTextIsNeverEdited`, `GitOutputFilterTest#patchAndFileTextIsNeverEdited` |
+| F3 | `--diff-merges=separate` in the show listing, `dense-combined` in its output, `log.showRoot=true` | `HiddenGitOutputTest#aMergeIsFilteredWhateverLogDiffMergesSays` |
+| F4 | status quotes names from git's bytes | `HiddenGitOutputTest#statusWritesANameThatIsntUtf8AsGitDoes`, `GitOutputFilterTest#quotesAsGitDoes` |
+| (a) | A failed listing or output run is refused, git's message only if no word of it is hidden | `GitOutputFilterTest#aFailedRunIsRefused` |
+| (b) | The spec says the output runs' arguments name the excluded paths | — |
+
 ## Constitution check
 
 | Article | Answer | Pass |
@@ -74,5 +85,5 @@ Spec: `spec.md` · Status: Done (D-250) · Created: 2026-12-21
 
 - [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-sandbox,jharness-agent -am verify`
 - [x] `ThreatModelTest`, `ApiReferenceTest`, `SystemPromptTest`, `SkillsTest`
-- [x] macOS: `HiddenGitOutputTest` 9, `GitOutputFilterTest` 9, `ChildSandboxTest` 62 (8 skipped), `HomeCredentialsPolicyTest` 4, `HomeCredentialsApiTest` 2, `JharnessHomeApiTest` 3, all passing (the lead, on the Mac, at `d595a4aa`; to run again after the review fixes)
+- [x] macOS: `HiddenGitOutputTest` 9, `GitOutputFilterTest` 9, `ChildSandboxTest` 62 (8 skipped), `HomeCredentialsPolicyTest` 4, `HomeCredentialsApiTest` 2, `JharnessHomeApiTest` 3, all passing (the lead, on the Mac, at `d595a4aa`; to run again after the second review's fixes)
 - [x] CI green

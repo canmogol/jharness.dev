@@ -2285,4 +2285,16 @@ class ChildSandboxTest {
         assertTrue(next.contains("done"), next);
         assertFalse(next.contains("SECRET"), next);
     }
+
+    /** Spec 216 (review F1 of PR #348, round 2): a deny-listed name with a line break in it is hidden from children too. */
+    @Test
+    void aDenyListedNameWithALineBreakIsHidden() throws Exception {
+        Files.createDirectories(ws.resolve("keys"));
+        Files.writeString(ws.resolve("keys/a\n.key"), "SECRET-LINEBREAK\n");
+        Files.writeString(ws.resolve("keys/plain.txt"), "VISIBLE\n");
+        ChildSandbox s = sandbox();
+        String o = run(s, "cat keys/* 2>/dev/null; echo done").output();
+        assertTrue(o.contains("VISIBLE") && o.contains("done"), o);
+        assertFalse(o.contains("SECRET"), o);
+    }
 }

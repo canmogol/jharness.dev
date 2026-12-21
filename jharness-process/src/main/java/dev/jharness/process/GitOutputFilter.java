@@ -1,8 +1,12 @@
 package dev.jharness.process;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -12,15 +16,19 @@ import java.util.function.Predicate;
  * Spec 216 (D-250): {@code api.git} {@code status}, {@code diff} and {@code show} leave out what the file policy hides from
  * file calls: deny-listed files (in build folders too, D-249), JHarness's own folder (D-248) and the home's credential
  * files. git reads its own objects, not the files, so the paths come from git and each is checked with the file policy's
- * {@code hidden}:
+ * {@code hidden}. Every git run here reads standard output apart from git's own messages ({@link
+ * ProcessRunner#runSeparate}); listings are parsed as bytes, token by token, and anything that can't be parsed or matched
+ * whole refuses the call. Patch, file and commit text is never edited: the result is git's own standard output, or the
+ * call is refused.
  *
  * <ul>
- *   <li>{@code status} runs once with {@code -z}; the entries are checked and the porcelain v1 lines written again here.
- *       A rename or copy with one hidden side keeps only the other, as an add or a delete.
+ *   <li>{@code status} runs once with {@code -z}; the entries are checked and the porcelain v1 lines written again from
+ *       their bytes. A rename or copy with one hidden side keeps only the other, as an add or a delete.
  *   <li>{@code diff} and {@code show} first list the paths they touch ({@code --name-only -z --no-renames}, every parent of
- *       a merge), then run with each hidden one left out by an {@code :(top,literal,exclude)} pathspec, both sides of a
- *       rename included. Then the same selection is listed again, and the output is refused if that names a hidden path:
- *       a file changed in between, or an exclusion git didn't match (a name that isn't UTF-8; on macOS a decomposed one).
+ *       a merge with {@code --diff-merges=separate}), then the same selection with each hidden one left out by an
+ *       {@code :(top,literal,exclude)} pathspec is listed again: if that still names a hidden path (a name git stores in
+ *       other bytes; on macOS a decomposed one), nothing is printed. A diff of the working tree or the index is listed once
+ *       more after its output.
  *   <li>Revs are resolved to full hashes once, so a branch or HEAD that moves meanwhile changes nothing between runs.
  *   <li>A {@code rev} names commits only, except {@code show REV:PATH}, whose path is checked first; a folder's listing
  *       there is written here from {@code ls-tree}, without the hidden entries. A blob or tree by its hash is refused: its
@@ -36,7 +44,7 @@ final class GitOutputFilter {
 
     /** Runs git with these arguments after the executable; {@code literal} keeps {@code --literal-pathspecs}. */
     interface Git {
-        ProcessResult run(boolean literal, List<String> args);
+        ProcessRunner.Separate run(boolean literal, List<String> args);
     }
 
     private final Git git;
@@ -57,30 +65,89 @@ final class GitOutputFilter {
         this.outputChars = outputChars;
     }
 
+    // ---------------------------------------------------------------------------------------------------------------
+    // results
+
+    /** A result whose output is this text: the last {@code outputChars} characters for the model, as a run gives. */
+    private ProcessResult result(ProcessRunner.Separate r, String text, boolean cut) {
+        boolean longer = text.length() > outputChars;
+        String tail = longer ? text.substring(text.length() - outputChars) : text;
+        return new ProcessResult(r.exitCode(), tail, longer || cut, text, cut, r.timedOut(), r.durationMs());
+    }
+
+    /**
+     * The output of a run that printed what the model gets: git's standard output as it is. One that failed or timed out is
+     * refused, with git's message unless that names a hidden path.
+     */
+    private ProcessResult printed(String what, ProcessRunner.Separate r) {
+        if (r.exitCode() != 0 || r.timedOut()) {
+            throw failed(what, r);
+        }
+        return result(r, r.text(), r.stdoutCut());
+    }
+
+    /** Review (a): a run that failed is refused; git's message goes with it unless a line of it names a hidden path. */
+    private OperationException failed(String what, ProcessRunner.Separate r) {
+        String err = r.stderr().strip();
+        boolean names = false;
+        for (String line : err.split("\n")) {
+            names |= namesHidden(line);
+        }
+        // Any word of it that is a hidden path keeps the message out too ("fatal: bad object .env").
+        for (String word : err.split("[\\s'\"(),]+")) {
+            names |= !word.isEmpty() && hides(word.endsWith(":") ? word.substring(0, word.length() - 1) : word);
+        }
+        return new OperationException(what
+                + (r.timedOut() ? " ran out of time" : " failed (exit " + r.exitCode() + ")")
+                + (err.isEmpty() || names ? "" : ": " + err));
+    }
+
+    /** Whether one of git's message lines names a hidden path: its text before {@code ": "}, or a quoted part. */
+    private boolean namesHidden(String line) {
+        int colon = line.indexOf(": ");
+        if (colon > 0) {
+            String head = line.substring(0, colon);
+            if (!List.of("error", "warning", "fatal").contains(head) && hides(head)) {
+                return true;
+            }
+        }
+        var m = QUOTED.matcher(line);
+        while (m.find()) {
+            if (hides(m.group(1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("[\"']([^\"'\\n]+)[\"']");
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // the repository and paths
+
     /**
      * Finds the repository's top folder and the workspace's place in it: null when found, else git's answer, returned in
      * place of the command's (which is never run unchecked).
      */
     private ProcessResult repository() {
-        ProcessResult r = git.run(true, List.of("rev-parse", "--show-toplevel", "--show-prefix"));
-        if (r.exitCode() != 0 || r.fullTruncated() || r.timedOut()) {
-            return r.exitCode() != 0 ? r : failed(r, "git rev-parse gave no repository folder");
+        ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--show-toplevel", "--show-prefix"));
+        if (r.exitCode() != 0 || r.stdoutCut() || r.timedOut()) {
+            String err = r.stderr().strip();
+            String msg = (err.isEmpty() ? "git found no repository" : err) + "\n";
+            return new ProcessResult(r.exitCode() == 0 ? 128 : r.exitCode(), msg, false, msg, false, r.timedOut(), 0);
         }
-        String[] lines = r.full().split("\n", -1);
+        String[] lines = r.text().split("\n", -1);
         try {
             if (lines.length < 2 || lines[0].isEmpty()) {
-                return failed(r, "git rev-parse gave no repository folder");
+                throw new IllegalArgumentException();
             }
             top = Path.of(lines[0]).toAbsolutePath().normalize();
         } catch (RuntimeException e) {
-            return failed(r, "git rev-parse gave a repository folder that isn't a path");
+            String msg = "git rev-parse gave no repository folder\n";
+            return new ProcessResult(128, msg, false, msg, false, false, 0);
         }
         prefix = lines[1];
         return null;
-    }
-
-    private static ProcessResult failed(ProcessResult r, String message) {
-        return new ProcessResult(128, message + "\n", false, message + "\n", false, r.timedOut(), r.durationMs());
     }
 
     /** Whether a path git names (relative to the repository's top, '/'-separated) is hidden by the file policy. */
@@ -107,6 +174,37 @@ final class GitOutputFilter {
         return hidden.test(abs.toString()) || hidden.test(rel);
     }
 
+    /** The NUL-terminated tokens of {@code -z} output; refuses text after the last NUL unless the output was cut. */
+    private static List<byte[]> tokens(ProcessRunner.Separate r, String what) {
+        List<byte[]> out = new ArrayList<>();
+        byte[] b = r.stdout();
+        int start = 0;
+        for (int i = 0; i < b.length; i++) {
+            if (b[i] == 0) {
+                out.add(Arrays.copyOfRange(b, start, i));
+                start = i + 1;
+            }
+        }
+        if (start < b.length && !r.stdoutCut()) {
+            throw new OperationException(what + " printed a listing that can't be read, so nothing is shown");
+        }
+        return out;
+    }
+
+    /** A token as text if it is valid UTF-8, else null. */
+    static String utf8(byte[] token) {
+        try {
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(token))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            return null;
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // status
 
@@ -118,32 +216,32 @@ final class GitOutputFilter {
         }
         List<String> z = new ArrayList<>(args);
         z.add(1, "-z");
-        ProcessResult r = git.run(true, z);
+        ProcessRunner.Separate r = git.run(true, z);
         if (r.exitCode() != 0 && !r.timedOut()) {
-            // An error has no entries.
-            return r;
+            throw failed("git status", r);
         }
-        String[] tok = r.full().split("\0", -1);
-        // The last token follows the last NUL: empty when the output is whole, part of an entry when it was cut.
-        int n = tok.length - 1;
+        // A status cut short (its size or its time) loses only its last, partial entry.
+        List<byte[]> tok = tokens(
+                new ProcessRunner.Separate(0, r.stdout(), r.stdoutCut() || r.timedOut(), "", false, 0), "git status");
+        int n = tok.size();
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < n; i++) {
-            String e = entry(tok[i]);
-            if (e == null) {
+            byte[] e = tok.get(i);
+            if (i == 0 && startsWith(e, "## ")) {
+                out.append(new String(e, StandardCharsets.UTF_8)).append('\n');
                 continue;
             }
-            if (e.startsWith("## ")) {
-                out.append(e).append('\n');
-                continue;
+            if (e.length < 4 || e[2] != ' ' || " MTADRCU?!".indexOf(e[0]) < 0 || " MTADRCU?!".indexOf(e[1]) < 0) {
+                throw new OperationException("git status printed an entry that can't be read, so nothing is shown");
             }
-            char x = e.charAt(0);
-            char y = e.charAt(1);
-            String path = e.substring(3);
+            char x = (char) e[0];
+            char y = (char) e[1];
+            byte[] path = Arrays.copyOfRange(e, 3, e.length);
             if (moved(x) || moved(y)) {
                 if (i + 1 >= n) {
                     break;
                 }
-                String from = tok[++i];
+                byte[] from = tok.get(++i);
                 boolean hideTo = hides(path);
                 boolean hideFrom = hides(from);
                 if (!hideTo && !hideFrom) {
@@ -178,53 +276,50 @@ final class GitOutputFilter {
                 out.append(x).append(y).append(' ').append(quote(path)).append('\n');
             }
         }
-        return replaced(r, out.toString(), r.fullTruncated() || r.timedOut());
+        return result(r, out.toString(), r.stdoutCut() || r.timedOut());
+    }
+
+    /** A path git printed as bytes, checked as the file calls see it (a byte that isn't UTF-8 as U+FFFD). */
+    private boolean hides(byte[] path) {
+        return hides(new String(path, StandardCharsets.UTF_8));
+    }
+
+    private static boolean startsWith(byte[] b, String ascii) {
+        if (b.length < ascii.length()) {
+            return false;
+        }
+        for (int i = 0; i < ascii.length(); i++) {
+            if (b[i] != ascii.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean moved(char c) {
         return c == 'R' || c == 'C';
     }
 
-    /**
-     * An entry token ({@code XY path} or the branch line), or null. Text git printed on its error stream before an entry
-     * is dropped: it reaches the same stream without a NUL.
-     */
-    private static String entry(String token) {
-        if (isEntry(token)) {
-            return token;
-        }
-        int nl = token.lastIndexOf('\n');
-        if (nl >= 0 && isEntry(token.substring(nl + 1))) {
-            return token.substring(nl + 1);
-        }
-        return null;
-    }
-
-    private static boolean isEntry(String t) {
-        if (t.startsWith("## ")) {
-            return true;
-        }
-        return t.length() > 3
-                && " MTADRCU?!".indexOf(t.charAt(0)) >= 0
-                && " MTADRCU?!".indexOf(t.charAt(1)) >= 0
-                && t.charAt(2) == ' ';
-    }
-
     /** A path as git's porcelain v1 status writes it: in double quotes with C escapes when it has to be. */
     static String quote(String path) {
+        return quote(path.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Review F4: from the bytes git printed, so a name that isn't UTF-8 is written as git writes it. */
+    static String quote(byte[] path) {
         boolean plain = true;
-        for (int i = 0; i < path.length(); i++) {
-            char c = path.charAt(i);
+        for (byte raw : path) {
+            int c = raw & 0xff;
             if (c < 0x21 || c >= 0x7f || c == '"' || c == '\\') {
                 plain = false;
                 break;
             }
         }
         if (plain) {
-            return path;
+            return new String(path, StandardCharsets.US_ASCII);
         }
         StringBuilder b = new StringBuilder("\"");
-        for (byte raw : path.getBytes(StandardCharsets.UTF_8)) {
+        for (byte raw : path) {
             int c = raw & 0xff;
             switch (c) {
                 case 7 -> b.append("\\a");
@@ -249,64 +344,14 @@ final class GitOutputFilter {
         return b.append('"').toString();
     }
 
-    private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("[\"']([^\"'\n]+)[\"']");
+    // ---------------------------------------------------------------------------------------------------------------
+    // commit, switch, pull
 
     /**
-     * The result without git's own messages that name a hidden path: on macOS git's child is refused the home's credential
-     * files and JHarness's folder, and says so by name ({@code .netrc: Operation not permitted},
-     * {@code error: open(".netrc"): ...}). A line whose text before its first {@code ": "}, or a quoted part of it, is a
-     * hidden path is dropped; patch, stat and commit lines start with a mark or spaces, so none reads as a bare path.
-     */
-    ProcessResult scrubbed(ProcessResult r) {
-        String full = scrub(r.full());
-        String out = scrub(r.output());
-        if (full.equals(r.full()) && out.equals(r.output())) {
-            return r;
-        }
-        return new ProcessResult(
-                r.exitCode(), out, r.truncated(), full, r.fullTruncated(), r.timedOut(), r.durationMs(), r.unlisted());
-    }
-
-    private String scrub(String text) {
-        if (!text.contains(": ")) {
-            return text;
-        }
-        StringBuilder b = new StringBuilder();
-        for (String line : text.split("(?<=\\n)", -1)) {
-            if (!namesHidden(line)) {
-                b.append(line);
-            }
-        }
-        return b.toString();
-    }
-
-    private boolean namesHidden(String line) {
-        int colon = line.indexOf(": ");
-        if (colon <= 0) {
-            return false;
-        }
-        String head = line.substring(0, colon);
-        for (String prefix : List.of("error", "warning", "fatal")) {
-            if (head.equals(prefix)) {
-                head = "";
-            }
-        }
-        if (!head.isEmpty() && !head.startsWith(" ") && hides(head)) {
-            return true;
-        }
-        var m = QUOTED.matcher(line);
-        while (m.find()) {
-            if (hides(m.group(1))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Review F5: the output of a commit, switch or pull without the lines that name a hidden path: {@code create mode
-     * 100644 src/.env}, {@code M\t.env}, a stat line {@code  .env | 2 +-}, a rename {@code src/{a => .env}}. These print
-     * no file text. Unchanged when git finds no repository.
+     * Review F5 of round 1: the output of a commit, switch or pull without the lines that name a hidden path. Only lines in
+     * the forms git prints about changed files are looked at ({@code  create mode 100644 src/.env}, {@code M\t.env}, a stat
+     * line {@code  .env | 2 +-}, {@code  rename src/{a => .env} (100%)}); the commit's own line ({@code [main 1a2b3c] ...})
+     * and git's other messages are left as they are. These ops print no file text. Unchanged when git finds no repository.
      */
     ProcessResult withoutHiddenNames(ProcessResult r) {
         if (repository() != null) {
@@ -322,9 +367,12 @@ final class GitOutputFilter {
     }
 
     private static final java.util.regex.Pattern MODE_LINE = java.util.regex.Pattern.compile(
-            "^\\s*(?:create|delete) mode [0-7]+ (.+)$|^\\s*mode change [0-7]+ => [0-7]+ (.+)$");
+            "^ (?:create|delete) mode [0-7]{6} (.+)$|^ mode change [0-7]{6} => [0-7]{6} (.+)$");
     private static final java.util.regex.Pattern MOVE_LINE =
-            java.util.regex.Pattern.compile("^\\s*(?:rename|copy) (.+) \\([0-9]+%\\)$");
+            java.util.regex.Pattern.compile("^ (?:rename|copy) (.+) \\([0-9]{1,3}%\\)$");
+    private static final java.util.regex.Pattern STAT_LINE =
+            java.util.regex.Pattern.compile("^ (.+?) +\\| +(?:[0-9]+ ?[+-]*|Bin .*)$");
+    private static final java.util.regex.Pattern STATUS_LINE = java.util.regex.Pattern.compile("^[MADRCTU]\t(.+)$");
 
     private String withoutNames(String text) {
         StringBuilder b = new StringBuilder();
@@ -336,35 +384,23 @@ final class GitOutputFilter {
         return b.toString();
     }
 
-    /** Whether a line of commit, switch or pull output names a hidden path, in any of the forms git prints them. */
+    /** Whether a line of commit, switch or pull output names a hidden path, in the forms git prints them. */
     boolean namesHiddenFile(String line) {
         List<String> candidates = new ArrayList<>();
-        int tab = line.lastIndexOf('\t');
-        if (tab >= 0) {
-            candidates.add(line.substring(tab + 1));
-        }
-        int bar = line.indexOf(" | ");
-        if (bar >= 0) {
-            candidates.add(line.substring(0, bar).strip());
-        }
-        java.util.regex.Matcher m = MODE_LINE.matcher(line);
-        if (m.matches()) {
-            candidates.add(m.group(1) != null ? m.group(1) : m.group(2));
-        }
-        m = MOVE_LINE.matcher(line);
-        if (m.matches()) {
-            candidates.add(m.group(1));
-        }
-        List<String> all = new ArrayList<>();
-        for (String c : candidates) {
-            all.addAll(sides(unquoted(c)));
-        }
-        for (String c : all) {
-            if (!c.isEmpty() && hides(c)) {
-                return true;
+        for (java.util.regex.Pattern p : List.of(MODE_LINE, MOVE_LINE, STAT_LINE, STATUS_LINE)) {
+            java.util.regex.Matcher m = p.matcher(line);
+            if (m.matches()) {
+                candidates.add(m.group(1) != null ? m.group(1) : m.group(2));
             }
         }
-        return namesHidden(line);
+        for (String c : candidates) {
+            for (String side : sides(unquoted(c))) {
+                if (!side.isEmpty() && hides(side)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** A path as git may quote it, with its quotes taken off (escapes left as they are). */
@@ -391,14 +427,6 @@ final class GitOutputFilter {
         return List.of(p.substring(0, arrow), p.substring(arrow + 4));
     }
 
-    /** The result with this text as its output: the last {@code outputChars} characters for the model, as a run gives. */
-    private ProcessResult replaced(ProcessResult r, String text, boolean cut) {
-        boolean longer = text.length() > outputChars;
-        String tail = longer ? text.substring(text.length() - outputChars) : text;
-        return new ProcessResult(
-                r.exitCode(), tail, longer || cut, text, cut, r.timedOut(), r.durationMs(), r.unlisted());
-    }
-
     // ---------------------------------------------------------------------------------------------------------------
     // diff
 
@@ -412,18 +440,14 @@ final class GitOutputFilter {
         if (noRepo != null) {
             return noRepo;
         }
-        ProcessResult first = git.run(true, listing(a, "diff"));
-        if (first.exitCode() != 0) {
-            return first;
-        }
-        Set<String> hide = hiddenOf(first);
+        Set<String> hide = hiddenOf(git.run(true, listing(a, "diff")), "git diff");
         List<String> run = hide.isEmpty() ? a : excluding(a, hide, false);
         if (!hide.isEmpty()) {
-            // An exclusion may not match what git stores (a name that isn't UTF-8): before anything is printed, the
-            // selection with the exclusions, listed, must name nothing hidden.
+            // Before anything is printed: the selection with its exclusions must name nothing hidden (git may store a
+            // name in other bytes than the exclusion's).
             verify(false, listing(run, "diff"), "git diff");
         }
-        ProcessResult out = scrubbed(git.run(hide.isEmpty(), run));
+        ProcessResult out = printed("git diff", git.run(hide.isEmpty(), run));
         if (!bothSides(rev)) {
             // The working tree or the index may have changed while git ran: listed once more, it must name nothing
             // hidden either.
@@ -446,31 +470,23 @@ final class GitOutputFilter {
     }
 
     /**
-     * Fails closed: lists what {@code args} selects and refuses the call's output if a hidden path is named in it. An
-     * exclusion git didn't match (a stored name that isn't UTF-8, decoded here as U+FFFD; on macOS a decomposed name that
-     * git composes) or a file changed in between shows here.
+     * Fails closed: lists what {@code args} selects and refuses the call if any whole token of it is a hidden path, isn't
+     * UTF-8, or the listing can't be read whole.
      */
     private void verify(boolean literal, List<String> args, String what) {
-        ProcessResult v = git.run(literal, args);
-        if (v.exitCode() != 0 || v.fullTruncated() || v.timedOut()) {
-            throw new OperationException(what + "'s output couldn't be checked against the file policy, so it was"
-                    + " dropped; run it again, or name fewer \"paths\"");
+        ProcessRunner.Separate v = git.run(literal, args);
+        if (v.exitCode() != 0 || v.stdoutCut() || v.timedOut()) {
+            throw new OperationException(what + "'s output couldn't be checked against the file policy, so nothing is"
+                    + " shown; run it again, or name fewer \"paths\"");
         }
-        for (String p : v.full().split("\0", -1)) {
-            int nl = p.lastIndexOf('\n');
-            // git's own messages reach the same stream before a path (on macOS ".netrc: Operation not permitted" for
-            // the files its child is refused): what follows the last line break is the path. The token whole counts
-            // too, for a name with a line break, unless a line before it is such a message.
-            boolean message = nl >= 0 && p.substring(0, nl).contains(": ");
-            for (String candidate :
-                    nl < 0 ? List.of(p) : message ? List.of(p.substring(nl + 1)) : List.of(p, p.substring(nl + 1))) {
-                if (!candidate.isEmpty() && hides(candidate)) {
-                    throw new OperationException(what + " would show a file the file policy hides ("
-                            + (candidate.indexOf('\uFFFD') >= 0
-                                    ? "its name isn't UTF-8, so it can't be left out"
-                                    : "it changed while git ran, or its name can't be left out")
-                            + "), so its output was dropped; name the \"paths\" to show");
-                }
+        for (byte[] t : tokens(v, what)) {
+            String p = utf8(t);
+            if (p == null ? hides(t) : hides(p)) {
+                throw new OperationException(what + " would show a file the file policy hides ("
+                        + (p == null
+                                ? "a name that isn't UTF-8, which can't be left out"
+                                : "it changed while git ran, or its name can't be left out")
+                        + "), so nothing is shown; name the \"paths\" to show");
             }
         }
     }
@@ -489,8 +505,8 @@ final class GitOutputFilter {
 
     /** The full hash of a rev's object, or null. */
     private String hash(String rev) {
-        ProcessResult r = git.run(true, List.of("rev-parse", "--verify", "--quiet", rev));
-        String h = r.full().strip();
+        ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--verify", "--quiet", rev));
+        String h = r.text().strip();
         return r.exitCode() == 0 && h.matches("[0-9a-f]{40,64}") ? h : null;
     }
 
@@ -535,6 +551,7 @@ final class GitOutputFilter {
             return noRepo;
         }
         String listed = target.contains("..") ? target : target + "^{commit}";
+        // Review F3: --diff-merges=separate, whatever log.diffMerges says, so every parent's changes of a merge count.
         List<String> listing = List.of(
                 "show",
                 "--format=",
@@ -544,20 +561,16 @@ final class GitOutputFilter {
                 "--no-ext-diff",
                 "--no-textconv",
                 "--ignore-submodules=all",
-                "-m",
+                "--diff-merges=separate",
                 listed);
-        ProcessResult first = git.run(true, listing);
-        if (first.exitCode() != 0) {
-            return first;
-        }
-        Set<String> hide = hiddenOf(first);
+        Set<String> hide = hiddenOf(git.run(true, listing), "git show");
         if (hide.isEmpty()) {
-            return scrubbed(git.run(true, a));
+            return printed("git show", git.run(true, a));
         }
         // Fixed commits: the selection with the exclusions, listed before anything is printed, must name nothing
         // hidden.
         verify(false, excluding(listing, hide, true), "git show");
-        return scrubbed(git.run(false, excluding(a, hide, true)));
+        return printed("git show", git.run(false, excluding(a, hide, true)));
     }
 
     /** {@code show REV:PATH}, {@code :PATH} or {@code :N:PATH}: the path is checked before git reads anything. */
@@ -591,45 +604,49 @@ final class GitOutputFilter {
                     + ", which the file policy hides (the deny list, JHarness's own folder or a credential file)");
         }
         String h = hash(rev);
-        if (h == null) {
-            // No such path or rev: git's own answer, for a path already checked.
-            return scrubbed(git.run(true, args));
-        }
-        String type = type(h);
+        String type = h == null ? "" : type(h);
         if (type.equals("blob")) {
-            return scrubbed(git.run(true, withRev(args, rev, h)));
+            return printed("git show", git.run(true, withRev(args, rev, h)));
         }
         if (!type.equals("tree")) {
-            // No such path (git says so), or something else at it: git's own answer, for a path already checked.
-            if (type.isEmpty()) {
-                return scrubbed(git.run(true, args));
-            }
-            throw new OperationException("\"rev\" " + rev + " is a " + type + "; show a commit, a file or a folder");
+            throw new OperationException(
+                    type.isEmpty()
+                            ? "\"rev\" " + rev + " names no file or folder git has"
+                            : "\"rev\" " + rev + " is a " + type + "; show a commit, a file or a folder");
         }
-        ProcessResult r = git.run(true, List.of("ls-tree", "-z", h));
-        if (r.exitCode() != 0) {
-            return r;
+        ProcessRunner.Separate r = git.run(true, List.of("ls-tree", "-z", h));
+        if (r.exitCode() != 0 || r.timedOut()) {
+            throw failed("git show", r);
         }
         StringBuilder out = new StringBuilder("tree ").append(rev).append("\n\n");
-        String[] tok = r.full().split("\0", -1);
-        for (int i = 0; i < tok.length - 1; i++) {
-            int tab = tok[i].indexOf('\t');
+        for (byte[] t : tokens(r, "git show")) {
+            int tab = indexOf(t, (byte) '\t');
             if (tab < 0) {
-                continue;
+                throw new OperationException("git ls-tree printed an entry that can't be read, so nothing is shown");
             }
-            String name = tok[i].substring(tab + 1);
-            boolean folder = tok[i].substring(0, tab).contains(" tree ");
-            if (!hides(norm.isEmpty() ? name : norm + "/" + name)) {
+            byte[] name = Arrays.copyOfRange(t, tab + 1, t.length);
+            boolean folder = new String(t, 0, tab, StandardCharsets.US_ASCII).contains(" tree ");
+            String n = new String(name, StandardCharsets.UTF_8);
+            if (!hides(norm.isEmpty() ? n : norm + "/" + n)) {
                 out.append(quote(name)).append(folder ? "/" : "").append('\n');
             }
         }
-        return replaced(r, out.toString(), r.fullTruncated());
+        return result(r, out.toString(), r.stdoutCut());
+    }
+
+    private static int indexOf(byte[] b, byte x) {
+        for (int i = 0; i < b.length; i++) {
+            if (b[i] == x) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /** The object type of a rev ({@code commit}, {@code tag}, {@code tree}, {@code blob}), or empty if git finds none. */
     private String type(String rev) {
-        ProcessResult r = git.run(true, List.of("cat-file", "-t", rev));
-        String t = r.full().strip();
+        ProcessRunner.Separate r = git.run(true, List.of("cat-file", "-t", rev));
+        String t = r.text().strip();
         return r.exitCode() == 0 && t.matches("[a-z]+") ? t : "";
     }
 
@@ -701,21 +718,30 @@ final class GitOutputFilter {
         return l;
     }
 
-    /** The hidden paths a listing names; refuses a listing cut short, which can't be checked whole. */
-    private Set<String> hiddenOf(ProcessResult listing) {
-        if (listing.fullTruncated() || listing.timedOut()) {
-            throw new OperationException("git touches too many files to check them against the file policy in time;"
-                    + " name fewer \"paths\" or a smaller range");
+    /**
+     * The hidden paths a listing names. Refuses a listing that failed, was cut short or can't be read whole, and a hidden
+     * path that isn't UTF-8, which no exclusion can name.
+     */
+    private Set<String> hiddenOf(ProcessRunner.Separate listing, String what) {
+        if (listing.exitCode() != 0 || listing.stdoutCut() || listing.timedOut()) {
+            if (listing.exitCode() != 0 && !listing.timedOut()) {
+                throw failed(what, listing);
+            }
+            throw new OperationException(what + " touches too many files to check them against the file policy in"
+                    + " time; name fewer \"paths\" or a smaller range");
         }
         Set<String> out = new LinkedHashSet<>();
-        for (String p : listing.full().split("\0", -1)) {
-            // A warning git printed reaches the same stream without a NUL, before a path: the path is then what follows
-            // its last line break. Both readings are checked, and each one hidden is left out.
-            int nl = p.lastIndexOf('\n');
-            for (String candidate : nl < 0 ? List.of(p) : List.of(p, p.substring(nl + 1))) {
-                if (!candidate.isEmpty() && hides(candidate)) {
-                    out.add(candidate);
+        for (byte[] t : tokens(listing, what)) {
+            String p = utf8(t);
+            if (p == null) {
+                if (hides(t)) {
+                    throw new OperationException(what + " touches a file the file policy hides whose name isn't UTF-8,"
+                            + " which can't be left out, so nothing is shown; name the \"paths\" to show");
                 }
+                continue;
+            }
+            if (!p.isEmpty() && hides(p)) {
+                out.add(p);
             }
         }
         int chars = out.stream().mapToInt(String::length).sum();

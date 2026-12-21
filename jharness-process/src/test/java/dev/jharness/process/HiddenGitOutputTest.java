@@ -521,10 +521,25 @@ class HiddenGitOutputTest {
         assertEquals(0, p.waitFor(), out);
     }
 
+    /** A path in double quotes with octal escapes for every byte that isn't plain ASCII, as fast-import reads it. */
+    private static byte[] cQuoted(byte[] path) {
+        StringBuilder q = new StringBuilder("\"");
+        for (byte raw : path) {
+            int c = raw & 0xff;
+            if (c < 0x20 || c >= 0x7f || c == '"' || c == '\\') {
+                q.append(String.format("\\%03o", c));
+            } else {
+                q.append((char) c);
+            }
+        }
+        return q.append('"').toString().getBytes(StandardCharsets.US_ASCII);
+    }
+
     private static void add(java.io.ByteArrayOutputStream b, byte[] path, String text) throws Exception {
         byte[] data = text.getBytes(StandardCharsets.UTF_8);
         b.write("M 100644 inline ".getBytes(StandardCharsets.US_ASCII));
-        b.write(path);
+        // C-quoted where it has to be, as fast-import reads it (a line break in a name).
+        b.write(cQuoted(path));
         b.write(("\ndata " + data.length + "\n").getBytes(StandardCharsets.US_ASCII));
         b.write(data);
         b.write('\n');
@@ -627,5 +642,128 @@ class HiddenGitOutputTest {
         assertEquals(0, sw.exitCode(), sw.output());
         assertTrue(sw.output().contains("a.txt"), sw.output());
         clean(sw, ".env", "SECRET");
+    }
+
+    /** Writes {@code n} commits on {@code branch} with fast-import, each adding a file at {@code path} (bytes) and a.txt. */
+    private void oddCommits(String branch, byte[] path) throws Exception {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        for (int n = 1; n <= 2; n++) {
+            b.write(("commit refs/heads/" + branch + "\ncommitter T <t@example.invalid> " + (1_700_000_000 + n)
+                            + " +0000\ndata 4\nodd" + n + "\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            add(b, path, "SECRET-WHOLE-" + n + "\n");
+            add(b, "a.txt".getBytes(StandardCharsets.US_ASCII), "A" + n + "\n");
+        }
+        fastImport(b.toByteArray());
+    }
+
+    /**
+     * Review F1 of round 2: a hidden name with a line break and ": " in it ({@code vault/\\377: \nx}, under the deny glob
+     * {@code vault/**}) is checked whole: nothing prints its text, in the result or in any event.
+     */
+    @Test
+    void aHiddenNameWithALineBreakIsCheckedWhole() throws Exception {
+        open();
+        byte[] head = "vault/".getBytes(StandardCharsets.US_ASCII);
+        byte[] path = new byte[head.length + 5];
+        System.arraycopy(head, 0, path, 0, head.length);
+        System.arraycopy(new byte[] {(byte) 0xff, ':', ' ', '\n', 'x'}, 0, path, head.length, 5);
+        oddCommits("odd", path);
+        oddCommits("plain", "vault/y: \nz".getBytes(StandardCharsets.UTF_8));
+        for (String req : List.of(
+                "{\"op\":\"show\",\"rev\":\"odd\"}",
+                "{\"op\":\"diff\",\"rev\":\"odd~1..odd\"}",
+                "{\"op\":\"show\",\"rev\":\"plain\"}",
+                "{\"op\":\"diff\",\"rev\":\"plain~1..plain\"}",
+                "{\"op\":\"diff\",\"rev\":\"plain~1..plain\",\"stat\":true}")) {
+            events.clear();
+            try {
+                clean(run(req), "SECRET");
+            } catch (OperationException e) {
+                assertFalse(e.getMessage().contains("SECRET"), e.getMessage());
+            }
+            noSecretInEvents();
+        }
+    }
+
+    /**
+     * Review F2 of round 2: patch, file and commit text is git's own, whatever it says: lines with ": " and a hidden name in
+     * them stay, on every platform.
+     */
+    @Test
+    void patchFileAndCommitTextIsNeverEdited() throws Exception {
+        open();
+        String app = "require('dotenv').config({ path: '.env' })\nconsole.log(1)\n";
+        String compose = "services:\n  web:\n    env_file: \".env\"\n";
+        String make = ".env: .env.example\n\tcp .env.example .env\n";
+        write("app.js", app);
+        write("compose.yml", compose);
+        write("Makefile", make);
+        host("add", "-A");
+        host("commit", "-q", "--no-verify", "-m", "fix: load '.env' first", "-m", ".env: read at start");
+        ProcessResult show = run("{\"op\":\"show\",\"rev\":\"HEAD\"}");
+        for (String line : List.of(
+                "+require('dotenv').config({ path: '.env' })",
+                "+    env_file: \".env\"",
+                "+.env: .env.example",
+                "    fix: load '.env' first",
+                "    .env: read at start")) {
+            assertTrue(show.output().contains(line + "\n"), line + " in:\n" + show.output());
+        }
+        assertEquals(
+                compose, run("{\"op\":\"show\",\"rev\":\"HEAD:compose.yml\"}").output());
+        assertEquals(app, run("{\"op\":\"show\",\"rev\":\"HEAD:app.js\"}").output());
+        write("app.js", app + "// path: '.env'\n");
+        assertTrue(run("{\"op\":\"diff\"}").output().contains("+// path: '.env'\n"));
+    }
+
+    /**
+     * Review F3 of round 2: with {@code log.diffMerges} set to {@code remerge} or {@code first-parent}, a merge that brought
+     * in a hidden file's change names it nowhere.
+     */
+    @Test
+    void aMergeIsFilteredWhateverLogDiffMergesSays() throws Exception {
+        open();
+        write("a.txt", "A1\n");
+        write(".env", "SECRET-M-1\n");
+        commitAll("one");
+        host("switch", "-q", "-c", "side");
+        write(".env", "SECRET-M-2\n");
+        commitAll("side");
+        host("switch", "-q", "main");
+        write("a.txt", "A2\n");
+        commitAll("main two");
+        host("merge", "-q", "--no-edit", "--no-ff", "side");
+        for (String mode : List.of("remerge", "first-parent", "separate", "combined")) {
+            host("config", "log.diffMerges", mode);
+            for (String req : List.of(
+                    "{\"op\":\"show\",\"rev\":\"HEAD\"}",
+                    "{\"op\":\"show\",\"rev\":\"HEAD\",\"stat\":true}",
+                    "{\"op\":\"show\",\"rev\":\"HEAD~1..HEAD\",\"stat\":true}")) {
+                events.clear();
+                ProcessResult r = run(req);
+                clean(r, ".env", "SECRET");
+                noSecretInEvents();
+            }
+        }
+    }
+
+    /** Review F4 of round 2: status writes a name that isn't UTF-8 as git does, from its bytes. */
+    @Test
+    void statusWritesANameThatIsntUtf8AsGitDoes() throws Exception {
+        open();
+        write("a.txt", "A\n");
+        String blob = hostOut("hash-object", "-w", "a.txt").strip();
+        Process p = new ProcessBuilder(exe.path().toString(), "update-index", "--index-info")
+                .directory(ws.toFile())
+                .redirectErrorStream(true)
+                .start();
+        try (var in = p.getOutputStream()) {
+            in.write(("100644 " + blob + "\t").getBytes(StandardCharsets.US_ASCII));
+            in.write(new byte[] {'d', (byte) 0xff, '.', 't', 'x', 't', '\n'});
+        }
+        assertEquals(0, p.waitFor());
+        ProcessResult st = run("{\"op\":\"status\"}");
+        assertTrue(st.output().contains("AD \"d\\377.txt\"\n"), st.output());
     }
 }
