@@ -294,9 +294,66 @@ public final class FilePolicy {
         return t;
     }
 
-    /** Whether a workspace-relative path is on the deny list (spec 056: a folder to delete must hold none). */
+    /** Whether a workspace-relative path is on the deny list. */
     public boolean denied(String relative) {
         return deny.denied(relative);
+    }
+
+    /**
+     * Spec 056: whether a file or folder inside a folder to delete keeps the folder from being deleted, because it is on the
+     * deny list. Since spec 213 (D-249) not one below a build folder ({@link DenyList#BUILD_FOLDERS}), unless that folder or
+     * one above it is: builds and package managers make and remove those folders with whatever they hold, and so may the
+     * agent. Reading, writing, moving, staging or deleting such a file by name is still refused.
+     */
+    public boolean keepsFolder(String relative) {
+        return deny.deniedInWorkspace(relative, this::buildFolder);
+    }
+
+    /**
+     * Spec 213 (D-249): whether the workspace-relative {@code prefix} is a build folder as the OS sandbox's walk sees one: a
+     * real folder, through no link from the workspace's root, whose name in its parent folder is exactly the last name of
+     * {@code prefix}. A folder spelled in another case, on a file system that ignores case, is not one.
+     */
+    boolean buildFolder(String prefix) {
+        Path d;
+        try {
+            d = workspace.root().resolve(prefix).normalize();
+        } catch (RuntimeException e) {
+            return false;
+        }
+        if (!d.startsWith(workspace.root()) || d.equals(workspace.root())) {
+            return false;
+        }
+        // No link on the way from the workspace's root: the walk follows none.
+        Path cur = workspace.root();
+        for (Path part : workspace.root().relativize(d)) {
+            cur = cur.resolve(part);
+            if (java.nio.file.Files.isSymbolicLink(cur)
+                    || !java.nio.file.Files.exists(cur, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                return false;
+            }
+        }
+        if (!java.nio.file.Files.isDirectory(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        // On a file system that ignores case, exists() also finds another spelling; the folder's own listing tells them
+        // apart.
+        Path fileName = d.getFileName();
+        Path parent = d.getParent();
+        if (fileName == null || parent == null) {
+            return false;
+        }
+        String name = fileName.toString();
+        try (var entries = java.nio.file.Files.newDirectoryStream(parent)) {
+            for (Path e : entries) {
+                if (name.equals(String.valueOf(e.getFileName()))) {
+                    return true;
+                }
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            return false;
+        }
+        return false;
     }
 
     /**

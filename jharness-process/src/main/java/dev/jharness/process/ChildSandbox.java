@@ -1343,8 +1343,9 @@ public final class ChildSandbox {
     }
 
     /**
-     * Spec 177, F-02: the workspace's files and folders on the deny list, except {@code keep} and {@code .git} (which builds
-     * and git read). Links are not followed; a folder on the list is one entry. More than {@link #MAX_HIDDEN_FILES} fail closed.
+     * Spec 177, F-02: the workspace's files and folders on the deny list, except {@code keep}, {@code .git} (which builds
+     * and git read) and, since spec 213 (D-249), what a real {@code node_modules} or {@code target} folder holds.
+     * Links are not followed; a folder on the list is one entry. More than {@link #MAX_HIDDEN_FILES} fail closed.
      */
     static List<Path> deniedInWorkspace(Policy p, List<String> keep) {
         return deniedInWorkspace(p, keep, new ArrayList<>());
@@ -1370,6 +1371,11 @@ public final class ChildSandbox {
                         add(dir, false);
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
+                    if (buildFolder(dir)) {
+                        // Spec 213 (D-249): what a build folder holds is neither hidden nor held in place, so
+                        // builds and package managers remove and remake it. A real folder only: no link is followed.
+                        return java.nio.file.FileVisitResult.SKIP_SUBTREE;
+                    }
                     return java.nio.file.FileVisitResult.CONTINUE;
                 }
 
@@ -1393,6 +1399,10 @@ public final class ChildSandbox {
                     // unreadable
                     // while another run lists the workspace can't keep a deny-listed file in it out of the list.
                     Path folder = Files.isDirectory(f, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? f : f.getParent();
+                    if (f.equals(folder) && buildFolder(f) && !denied(f)) {
+                        // Spec 213 (D-249): an unreadable build folder holds nothing to hide either.
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
                     if (folder == null || folder.equals(ws) || !folder.startsWith(ws)) {
                         throw new OperationException(
                                 "cannot list " + ws + " for its deny-listed files (" + e.getMessage() + "), and the OS"
@@ -1414,6 +1424,13 @@ public final class ChildSandbox {
 
                 private boolean denied(Path x) {
                     return p.deny().deniedEntry(ws.relativize(x));
+                }
+
+                /** Spec 213 (D-249): a folder inside the workspace named exactly as a build folder, as listed. */
+                private boolean buildFolder(Path dir) {
+                    return !dir.equals(ws)
+                            && dir.startsWith(ws)
+                            && DenyList.BUILD_FOLDERS.contains(String.valueOf(dir.getFileName()));
                 }
 
                 private boolean isKept(Path x) {

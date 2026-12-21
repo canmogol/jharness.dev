@@ -465,8 +465,8 @@ declare const api: {
   stat(path: string | { path: string }): StatJson;
   /**
    * Deletes a folder and everything in it. Always asks the user unless a saved rule or auto mode allows it.
-   * Refused for the workspace root, .git, .jharness, mounts, and folders with links, denied files, files over
-   * 10 MB or more than 1,000 files. /undo brings the files back.
+   * Refused for the workspace root, .git, .jharness, mounts, and folders with links, denied files (except inside a
+   * node_modules or target folder), files over 10 MB or more than 1,000 files. /undo brings the files back.
    */
   deleteFolder(path: string | { path: string }): DeleteFolderResultJson;
   /** Lists files, skipping hidden and git-ignored ones. */

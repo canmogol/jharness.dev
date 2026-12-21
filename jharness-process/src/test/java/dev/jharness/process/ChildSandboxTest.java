@@ -1128,6 +1128,94 @@ class ChildSandboxTest {
                 ChildSandbox.pins(List.of(ws.resolve(".jharness/x/a.key")), List.of(ws), ws.resolve(".jharness")));
     }
 
+    /**
+     * Spec 213 (D-249): the walk leaves what a real {@code node_modules} or {@code target} folder holds alone, at any depth:
+     * no hide bind or Seatbelt deny, no pin, no clone deny for it; deny-listed files beside it are hidden and pinned as
+     * before; a link named {@code target}, another spelling, a file of that name, a folder the deny list names and a
+     * workspace that is itself a target folder get no exemption.
+     */
+    @Test
+    void buildFoldersAreNeitherHiddenNorPinned() throws Exception {
+        Path ws = this.ws.toRealPath();
+        for (String f : List.of(
+                "node_modules/pkg/test/server.key",
+                "node_modules/pkg/node_modules/dep/.env",
+                "web/node_modules/x/id_rsa",
+                "target/classes/.env",
+                "app/target/certs/out.pem",
+                "lib/Target/up.key",
+                "targets/plural.key",
+                "conf/secrets/prod.key",
+                "vault/target/in-vault.txt")) {
+            Files.createDirectories(ws.resolve(f).getParent());
+            Files.writeString(ws.resolve(f), "x");
+        }
+        Files.writeString(ws.resolve("lib.key"), "x");
+        Files.createDirectories(ws.resolve("link-to"));
+        Files.writeString(ws.resolve("link-to/linked.key"), "x");
+        Files.createDirectories(ws.resolve("a"));
+        Files.createSymbolicLink(ws.resolve("a/target"), ws.resolve("link-to"));
+        Files.createDirectories(ws.resolve("b"));
+        Files.writeString(ws.resolve("b/target"), "a file named target");
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of("vault"));
+        ChildSandbox.Hidden h = ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false);
+        List<Path> denied =
+                h.paths().stream().filter(x -> x.startsWith(ws)).sorted().toList();
+        assertEquals(
+                List.of(
+                        ws.resolve("conf/secrets/prod.key"),
+                        ws.resolve("lib.key"),
+                        ws.resolve("lib/Target/up.key"),
+                        ws.resolve("link-to/linked.key"),
+                        ws.resolve("targets/plural.key"),
+                        ws.resolve("vault")),
+                denied);
+        assertEquals(
+                List.of(
+                        ws.resolve("conf"),
+                        ws.resolve("conf/secrets"),
+                        ws.resolve("lib"),
+                        ws.resolve("lib/Target"),
+                        ws.resolve("link-to"),
+                        ws.resolve("targets")),
+                h.pins());
+        List<String> args = ChildSandbox.bubblewrapArgs(p, ws, ChildSandbox.Grants.NONE, null, List.of());
+        String profile = ChildSandbox.seatbeltProfile(p);
+        for (Path exempt : List.of(
+                ws.resolve("node_modules"),
+                ws.resolve("web/node_modules"),
+                ws.resolve("target"),
+                ws.resolve("app/target"))) {
+            String e = exempt.toString();
+            assertFalse(args.stream().anyMatch(a -> a.equals(e) || a.startsWith(e + "/")), e + ": " + args);
+            assertFalse(profile.contains("\"" + e + "\"") || profile.contains("\"" + e + "/"), e + ": " + profile);
+        }
+        String b = String.join(" ", args);
+        assertTrue(b.contains(ws.resolve("conf/secrets/prod.key").toString()), b);
+        assertTrue(profile.contains("(literal \"" + ws.resolve("conf/secrets") + "\")"), profile);
+
+        // A folder the deny list names stays hidden whole, build folder or not.
+        ChildSandbox.Policy named = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of("target"));
+        List<Path> n = ChildSandbox.deniedInWorkspace(named, List.of());
+        assertTrue(n.contains(ws.resolve("target")) && n.contains(ws.resolve("app/target")), n.toString());
+        ChildSandbox.Policy glob =
+                ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of("node_modules/**"));
+        assertTrue(ChildSandbox.deniedInWorkspace(glob, List.of()).contains(ws.resolve("node_modules")));
+    }
+
+    /** Spec 213 (D-249): only names inside the workspace count; a workspace that is itself a target folder isn't one. */
+    @Test
+    void aWorkspaceNamedTargetHidesItsFiles() throws Exception {
+        Path w = Files.createDirectories(base.resolve("node_modules/target")).toRealPath();
+        Files.writeString(w.resolve("x.key"), "x");
+        Files.createDirectories(w.resolve("sub"));
+        Files.writeString(w.resolve("sub/.env"), "x");
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(w, childTmp.toRealPath(), home);
+        assertEquals(
+                List.of(w.resolve("sub/.env"), w.resolve("x.key")),
+                ChildSandbox.deniedInWorkspace(p, List.of()).stream().sorted().toList());
+    }
+
     private static int indexOfBind(List<String> args, String kind, Path p) {
         for (int i = 0; i + 2 < args.size(); i++) {
             if (args.get(i).equals(kind)

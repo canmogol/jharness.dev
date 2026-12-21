@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Globs for files the agent may never read or write (D-041). A glob without '/' matches the file or
@@ -16,6 +17,12 @@ public final class DenyList {
     /** Spec 206: {@code *.bodies.jsonl}, the model body log, for a workspace that holds {@code ~/.jharness} (the home folder). */
     public static final List<String> BUILT_IN = List.of(
             ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ecdsa*", "id_ed25519*", ".git/**", "*.bodies.jsonl");
+
+    /**
+     * Spec 213 (D-249): build and dependency folders, by exact name, whose contents the deny list leaves alone inside the
+     * workspace: builds and package managers delete and recreate them.
+     */
+    public static final List<String> BUILD_FOLDERS = List.of("node_modules", "target");
 
     private final List<String> globs;
     private final List<PathMatcher> byName = new ArrayList<>();
@@ -95,5 +102,45 @@ public final class DenyList {
             }
         }
         return false;
+    }
+
+    /**
+     * Spec 213 (D-249): as {@link #denied(String)} for a workspace path, except below a build folder. When a folder named
+     * exactly {@code node_modules} or {@code target} lies above the entry, and {@code buildFolder} says that path (relative,
+     * '/'-separated, up to and including the folder) is a real folder of that name, the entry is denied only when that
+     * folder, or a folder above it, is. The first folder that is one counts. A path with {@code .} or {@code ..} in it gets no
+     * exemption.
+     */
+    public boolean deniedInWorkspace(String relative, Predicate<String> buildFolder) {
+        if (relative == null || relative.isEmpty() || relative.equals(".")) {
+            return false;
+        }
+        String[] parts = relative.split("/", -1);
+        for (String part : parts) {
+            if (part.isEmpty() || part.equals(".") || part.equals("..")) {
+                return denied(relative);
+            }
+        }
+        StringBuilder prefix = new StringBuilder();
+        for (int i = 0; i < parts.length - 1; i++) {
+            if (i > 0) {
+                prefix.append('/');
+            }
+            prefix.append(parts[i]);
+            if (BUILD_FOLDERS.contains(parts[i]) && buildFolder.test(prefix.toString())) {
+                StringBuilder up = new StringBuilder();
+                for (int j = 0; j <= i; j++) {
+                    if (j > 0) {
+                        up.append('/');
+                    }
+                    up.append(parts[j]);
+                    if (denied(up.toString())) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+        return denied(relative);
     }
 }

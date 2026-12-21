@@ -149,7 +149,7 @@ Types: [`StatJson`](#statjson)
 api.deleteFolder(path: string | { path: string }): DeleteFolderResultJson
 ```
 
-Deletes a folder and everything in it. Always asks the user unless a saved rule or auto mode allows it. Refused for the workspace root, .git, .jharness, mounts, and folders with links, denied files, files over 10 MB or more than 1,000 files. /undo brings the files back.
+Deletes a folder and everything in it. Always asks the user unless a saved rule or auto mode allows it. Refused for the workspace root, .git, .jharness, mounts, and folders with links, denied files (except inside a node_modules or target folder), files over 10 MB or more than 1,000 files. /undo brings the files back.
 
 Types: [`DeleteFolderResultJson`](#deletefolderresultjson)
 

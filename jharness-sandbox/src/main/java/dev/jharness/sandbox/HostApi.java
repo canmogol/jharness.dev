@@ -817,7 +817,8 @@ public final class HostApi {
             try (Stream<Path> walk = Files.walk(p)) {
                 for (Path x : (Iterable<Path>) walk::iterator) {
                     String r = s.workspace().relative(x);
-                    if (s.files().denied(r)
+                    // Spec 213 (D-249): what a build folder (node_modules, target) holds doesn't keep it.
+                    if (s.files().keepsFolder(r)
                             || r.equals(".git")
                             || r.endsWith("/.git")
                             || r.contains("/.git/")
@@ -856,19 +857,20 @@ public final class HostApi {
         long total = bytes;
         ObjectNode detail = Json.object().put("path", rel).put("files", count).put("bytes", total);
         var first = detail.putArray("first");
-        files.stream().limit(20).forEach(f -> first.add(s.workspace().relative(f)));
+        // Spec 213: deny-listed files a build folder holds go with it, counted but never named.
+        List<String> named = files.stream()
+                .map(f -> s.workspace().relative(f))
+                .filter(f -> !s.files().hidden(f))
+                .limit(20)
+                .toList();
+        named.forEach(first::add);
         String summary = "delete folder " + rel + "/ and its " + count + (count == 1 ? " file" : " files") + " ("
                 + total + " bytes)"
                 + (count == 0
                         ? ""
-                        : ": "
-                                + String.join(
-                                        ", ",
-                                        files.stream()
-                                                .limit(20)
-                                                .map(f -> s.workspace().relative(f))
-                                                .toList())
-                                + (count > 20 ? ", …" : ""));
+                        : named.isEmpty()
+                                ? ": …"
+                                : ": " + String.join(", ", named) + (count > named.size() ? ", …" : ""));
         return call("deleteFolder", Operation.Kind.DELETE, summary, detail, () -> {
             for (Path f : files) {
                 if (Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
