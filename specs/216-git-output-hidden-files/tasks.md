@@ -19,7 +19,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 `HiddenHome` from `ChildSandbox`; `FilePolicy.credential` in `guard`, `hidden`, `keepsFolder` (AC-10, AC-11)
 
 ## Group 4 — Docs and checks
-- [x] T009 [P] `api.d.ts` and `docs/api.md` for git (AC-13)
+- [x] T009 [P] Refusal messages that say what to give; `api.d.ts` left as it is, at the prompt's budget (AC-13)
 - [x] T010 D-250, Q261; threat model (T-10, T-20, F-22, F-24); user guide; roadmap row (AC-13)
 - [x] T011 `mvn verify` on `jharness-security`, `jharness-process`, `jharness-sandbox`, `jharness-agent`; `ThreatModelTest`, `ApiReferenceTest` (AC-01–AC-13)
 - [ ] T012 CI green

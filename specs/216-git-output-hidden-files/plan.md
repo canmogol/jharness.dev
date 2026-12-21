@@ -21,7 +21,7 @@ Spec: `spec.md` · Status: Done (D-250) · Created: 2026-12-21
 | Wiring | `GitOperations.run(req, hidden)`, `filtered` (one filter-driver query, `diff.relative=false`, the call's deadline), `HARDENING_MAGIC`; `HostApi.git` and `readContext` pass `s.files()::hidden` |
 | The home list | `HiddenHome` (new, `jharness-security`): `PATHS`, `envHidden`, `HOST_ENV`, moved from `ChildSandbox`, which keeps `HOME_HIDDEN`, `envHidden` and `HOST_ENV_HIDDEN` as references |
 | File policy | `FilePolicy.credentials` (made once per policy), `credential(path, holding)`; `guard`, `hidden` and `keepsFolder` use it |
-| Model-facing docs | `api.d.ts` `GitRequest`, and `docs/api.md` from it (`scripts/api-reference.sh`) |
+| Model-facing docs | None: a line in `api.d.ts` took the system prompt over its budget (`SystemPromptTest`, `SkillsTest`), so the refusals name what to give instead (`REV:PATH`, commits) |
 | Tests | `HiddenGitOutputTest`, `GitOutputFilterTest`, `HomeCredentialsPolicyTest`, `HomeCredentialsApiTest` (new); `ChildSandboxTest` (two tests) |
 | Docs | `product/decisions.md` (D-250, Q261), `docs/testing/threat-model.md` (T-10, T-20, F-22, F-24), `docs/user-guide.md`, `product/roadmap.md` |
 
@@ -62,6 +62,6 @@ Spec: `spec.md` · Status: Done (D-250) · Created: 2026-12-21
 ## Checks
 
 - [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-sandbox,jharness-agent -am verify`
-- [x] `ThreatModelTest`, `ApiReferenceTest`
+- [x] `ThreatModelTest`, `ApiReferenceTest`, `SystemPromptTest`, `SkillsTest`
 - [ ] macOS: `HiddenGitOutputTest`, `GitOutputFilterTest`, `ChildSandboxTest`, `HomeCredentialsPolicyTest`, `HomeCredentialsApiTest`, `JharnessHomeApiTest`
 - [ ] CI green

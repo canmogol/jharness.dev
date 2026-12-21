@@ -65,7 +65,7 @@ credential files like the deny list (D-250, Q261).
 | AC-10 | The file policy refuses and hides the credential files with the home as the workspace, above it, mounted, through a link, in another case; a folder holding one can't be staged or deleted; a project's own `.netrc` is ordinary. Proof: `HomeCredentialsPolicyTest` |
 | AC-11 | Through the api with an allow-all gate, for a home that is the workspace and its child: every file call, listing, search, `readContext` and git op refuses or leaves out the credential files, deny-listed files and `.jharness`, and no event of the reads holds their text. Proof: `HomeCredentialsApiTest#credentialFilesStayOutOfReachWhenTheWorkspaceIsTheHome`, `#credentialFilesStayOutOfReachWhenTheWorkspaceIsTheHomesParent` |
 | AC-12 | A warning glued to a path, a listing cut short, too many hidden paths and a hidden file changed during a diff don't leak. Proof: `GitOutputFilterTest#aWarningGluedToAHiddenPathStillLeavesItOut`, `#aListingCutShortIsRefused`, `#tooManyHiddenPathsAreRefused`, `#aHiddenFileChangedWhileTheDiffRanFailsIt` |
-| AC-13 | `product/decisions.md` has D-250 and Q261; `docs/testing/threat-model.md` names the tests in T-10, T-20 and F-22 and adds F-24; the user guide and `docs/api.md` say it; `ThreatModelTest` and `ApiReferenceTest` pass |
+| AC-13 | `product/decisions.md` has D-250 and Q261; `docs/testing/threat-model.md` names the tests in T-10, T-20 and F-22 and adds F-24; the user guide says it; `api.d.ts` is unchanged (the system prompt is at its size budget, `SystemPromptTest`, `SkillsTest`), and refusals say what to give instead; `ThreatModelTest` passes |
 
 ## Covered and not covered
 
