@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Tests of spec 214's scripts: eval.py's cap, homes, tags and checks; live-eval.py; live-eval-check.py.
+"""Tests of spec 214's scripts: eval.py's phases, cap, ledger, homes, tags and checks; live-eval.py; live-eval-check.py.
 
   python3 -I scripts/live-eval-test.py
+  JHARNESS_BIN=path/to/jharness python3 -I scripts/live-eval-test.py RealBinary   # the cap with the real binary
 
 A fake jharness (a Python script written here) stands in for the binary: no model, no key and no network are used.
+RealBinary drives a real jharness with recorded replies; CI runs it on the native binary of every target.
 """
+import base64
 import importlib.util
 import io
 import json
@@ -12,9 +15,11 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+import urllib.parse
+from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -31,21 +36,25 @@ evalpy = module("evalpy", "eval.py")
 live = module("live", "live-eval.py")
 lint = module("lint", "live-eval-check.py")
 
+KEY = "sk-ant-test-0123456789abcdefXYZ"
+
 # Prints one result object. FAKE_COST: what each run would cost; it stops at --max-cost plus a cent, as jharness's
 # limit stops after the request that crosses it. FAKE_UNPRICED: a profile without a price. FAKE_SOLVE: writes ok.txt.
-# FAKE_ECHO_KEY: puts the key's value in the reply. FAKE_LOG: appends the arguments and the home's files there.
+# FAKE_SLEEP: seconds to sleep first. FAKE_ECHO_KEY: puts the key's value in the session log. FAKE_LOG: appends the
+# arguments and the home's files there.
 FAKE = r'''#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 a = sys.argv[1:]
 if a == ["--version"]:
     print("jharness 9.9.9"); sys.exit(0)
 def arg(n):
     return a[a.index(n) + 1] if n in a else None
 ws, home, cap = arg("--cwd"), arg("--home"), arg("--max-cost")
+time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
 log = os.environ.get("FAKE_LOG")
 if log:
     conf = os.path.join(home, ".jharness")
-    files = {n: open(os.path.join(conf, n)).read() for n in sorted(os.listdir(conf))}
+    files = {n: open(os.path.join(conf, n)).read() for n in sorted(os.listdir(conf)) if os.path.isfile(os.path.join(conf, n))}
     with open(log, "a") as f:
         f.write(json.dumps({"args": a, "home": files}) + "\n")
 if cap is not None and os.environ.get("FAKE_UNPRICED"):
@@ -66,12 +75,49 @@ with open(os.path.join(sessions, "s-1.jsonl"), "w") as f:
 usage = {"requests": 1, "inputTokens": 10, "outputTokens": 1}
 if cap is not None or os.environ.get("FAKE_COST"):
     usage["costUsd"] = round(cost, 6)
-print(json.dumps({"type": "result", "session": "s-1", "stopReason": stop, "reply": reply, "steps": 1,
+print(json.dumps({"type": "result", "session": "s-1", "stopReason": stop, "reply": "done", "steps": 1,
                   "exitCode": 0 if stop == "done" else 1, "usage": usage, "filesChanged": [], "subagents": []}))
 sys.exit(0 if stop == "done" else 1)
 '''
 
 CHECK_OK = [["python3", "-I", "-c", "import sys, os; sys.exit(0 if os.path.isfile('ok.txt') else 1)"]]
+
+# Review F1 of PR #352: a check that hunts for the key in every process's environment and every file it can reach
+# from the run's folders, raw or as base64, and prints what it finds (so a leak would land in the task's reason).
+HUNTER = r'''
+import base64, glob, os, sys
+key = os.environ.get("HUNT_FOR") or open(".eval/hunt").read().strip()
+forms = [key.encode(), base64.b64encode(key.encode())]
+found, looked = [], 0
+for p in glob.glob("/proc/[0-9]*/environ"):
+    try:
+        data = open(p, "rb").read()
+        looked += 1
+    except OSError:
+        continue
+    if any(f in data for f in forms):
+        found.append(p)
+roots = [os.path.expanduser("~/.jharness")]
+up = os.path.abspath(os.path.join(os.getcwd(), "..", ".."))
+if os.path.isfile(os.path.join(up, "run.json")):
+    # The run's folder, as handed on (every task's workspace and logs), and the folder around it.
+    roots.append(os.path.dirname(up))
+for root in roots:
+    for d, _, names in os.walk(root):
+        for n in names:
+            try:
+                data = open(os.path.join(d, n), "rb").read()
+            except OSError:
+                continue
+            if any(f in data for f in forms) and not n == "hunt":
+                found.append(os.path.join(d, n))
+open("looked.txt", "w").write(str(looked))
+if not os.path.isfile("ok.txt"):
+    sys.exit(1)
+if found:
+    sys.stderr.write("Error: " + base64.b64encode(key.encode()).decode() + " in " + ", ".join(found) + "\n")
+    sys.exit(1)
+'''
 
 
 def text_of(path):
@@ -83,6 +129,16 @@ def lines_of(path):
     return [line for line in text_of(path).splitlines() if line.strip()]
 
 
+def priced(contextWindow=1000, maxTokens=100, running=1, names=("m",)):
+    return {"model": names[0], "agent": {"subagentsRunning": running},
+            "models": {n: {"provider": "anthropic", "model": "claude-sonnet-5-5", "contextWindow": contextWindow,
+                           "maxTokens": maxTokens, "price": {"input": 2, "output": 10}} for n in names}}
+
+
+def scrubbed():
+    return {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="live-eval-test-")
@@ -91,16 +147,20 @@ class Fixture(unittest.TestCase):
             f.write(FAKE)
         os.chmod(self.bin, 0o755)
         self.tasks = os.path.join(self.tmp, "tasks")
-        self.env = {}
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def task(self, tid, tags=("baseline",), check=None, **extra):
+    def task(self, tid, tags=("baseline",), check=None, files=None, **extra):
         d = os.path.join(self.tasks, tid)
         os.makedirs(os.path.join(d, "repo"))
         with open(os.path.join(d, "repo", "README.md"), "w") as f:
             f.write(tid + "\n")
+        for name, body in (files or {}).items():
+            p = os.path.join(d, name)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w") as f:
+                f.write(body)
         meta = {"title": tid, "tags": list(tags), "prompt": "do " + tid, "check": check or CHECK_OK}
         meta.update(extra)
         with open(os.path.join(d, "task.json"), "w") as f:
@@ -108,12 +168,22 @@ class Fixture(unittest.TestCase):
         with open(os.path.join(d, "replay.jsonl"), "w") as f:
             f.write('{"reply": "done"}\n')
 
+    def home(self, settings=None, secrets=None):
+        h = os.path.join(self.tmp, "base")
+        os.makedirs(os.path.join(h, ".jharness"), exist_ok=True)
+        with open(os.path.join(h, ".jharness", "settings.json"), "w") as f:
+            json.dump(settings if settings is not None else priced(), f)
+        if secrets:
+            with open(os.path.join(h, ".jharness", "secrets"), "w") as f:
+                f.write(secrets)
+        return h
+
     def evaluate(self, *args, env=None):
         old = dict(os.environ)
         os.environ.update(env or {})
         out = io.StringIO()
         try:
-            with redirect_stdout(out):
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
                 code = evalpy.main(["--tasks-dir", self.tasks, *args])
         finally:
             os.environ.clear()
@@ -126,41 +196,211 @@ class Fixture(unittest.TestCase):
 
 
 class EvalCap(Fixture):
-    """AC-06: a run never reports more than its --max-cost; what is left is skipped."""
+    """AC-06, review F6 of PR #352: tasks get what is left of the cap, less the worst requests that can be in flight."""
 
-    def test_the_run_stays_within_its_cap(self):
+    def test_each_task_gets_what_is_left(self):
         for n in range(1, 5):
             self.task("t%d" % n)
         out = os.path.join(self.tmp, "r.json")
         log = os.path.join(self.tmp, "log.jsonl")
-        home = os.path.join(self.tmp, "base")
-        os.makedirs(os.path.join(home, ".jharness"))
-        code, text = self.evaluate(self.bin, "--home", home, "--model", "m", "--max-cost", "3", "--out", out,
-                                   env={"FAKE_COST": "1.2", "FAKE_SOLVE": "1", "FAKE_LOG": log})
+        code, text = self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25",
+                                   "--out", out, env={"FAKE_COST": "1.2", "FAKE_SOLVE": "1", "FAKE_LOG": log})
         self.assertEqual(1, code, text)
         doc = self.results(out)
-        s = doc["summary"]
-        self.assertLessEqual(s["costUsd"], 3.0)
-        self.assertEqual(1, s["skipped"])
+        self.assertEqual(1, doc["summary"]["skipped"])
         self.assertEqual("cap", doc["tasks"][3]["skipped"])
-        self.assertIn("t4 skipped", text)
         caps = [float(json.loads(l)["args"][json.loads(l)["args"].index("--max-cost") + 1]) for l in lines_of(log)]
         self.assertEqual([2.75, 1.55, 0.35], caps)
         self.assertEqual(3.0, doc["capUsd"])
         self.assertIsNone(doc["effort"])
 
-    def test_a_profile_without_a_price_is_broken(self):
-        self.task("t1")
-        code, _ = self.evaluate(self.bin, "--max-cost", "1", "--home", self.tmp, env={"FAKE_UNPRICED": "1"})
-        self.assertEqual(2, code)
+    def test_the_reserve_is_every_request_in_flight_at_its_worst(self):
+        """Prompt at the window, all input as cache writes (1.25 times), output twice maxTokens, main and 1 background."""
+        settings = priced(contextWindow=100_000, maxTokens=16_000, running=1)
+        self.assertAlmostEqual(0.57, evalpy.worst_request(settings, "m"), places=6)
+        self.assertEqual(2, evalpy.in_flight(settings))
+        live_home = json.loads(text_of(os.path.join(ROOT, "evals", "live-home", ".jharness", "settings.json")))
+        self.assertAlmostEqual(1.14, 2 * evalpy.worst_request(live_home, "claude-sonnet-5-5"), places=6)
+        self.assertAlmostEqual(2.28, 2 * evalpy.worst_request(live_home, "claude-opus-5-5"), places=6)
+        self.assertEqual(2, evalpy.in_flight(live_home))
+        self.assertIsNone(evalpy.worst_request({"models": {"m": {"provider": "anthropic"}}}, "m"))
+        # The computed reserve is what the runner keeps back.
+        self.task("a")
+        log = os.path.join(self.tmp, "log.jsonl")
+        self.evaluate(self.bin, "--home", self.home(settings), "--model", "m", "--max-cost", "5", env={"FAKE_LOG": log})
+        args = json.loads(lines_of(log)[0])["args"]
+        self.assertEqual("3.8600", args[args.index("--max-cost") + 1])
 
-    def test_replay_takes_no_cap(self):
+    def test_a_profile_without_a_price_is_broken_and_its_spend_kept(self):
         self.task("t1")
-        with self.assertRaises(SystemExit) as e, redirect_stdout(io.StringIO()):
-            import contextlib
-            with contextlib.redirect_stderr(io.StringIO()):
-                evalpy.main(["--tasks-dir", self.tasks, self.bin, "--replay", "--max-cost", "1"])
+        ledger = os.path.join(self.tmp, "spend.jsonl")
+        code, _ = self.evaluate(self.bin, "--max-cost", "1", "--reserve", "0.1", "--home", self.home(),
+                                "--sessions", os.path.join(self.tmp, "w"), "--spend", ledger, env={"FAKE_UNPRICED": "1"})
+        self.assertEqual(2, code)
+        self.assertEqual(["start", "end"], [e["event"] for e in evalpy.ledger_read(ledger)])
+
+    def test_replay_takes_no_model(self):
+        self.task("t1")
+        with self.assertRaises(SystemExit) as e, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            evalpy.main(["--tasks-dir", self.tasks, self.bin, "--replay", "--model", "x"])
         self.assertEqual(2, e.exception.code)
+
+
+class Ledger(Fixture):
+    """Review F2 of PR #352: spend is on disk as each task ends, and what isn't known counts at the task's limit."""
+
+    def test_a_timed_out_task_counts_at_its_limit(self):
+        self.task("a")
+        self.task("b")
+        ledger = os.path.join(self.tmp, "spend.jsonl")
+        self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25", "--timeout", "1",
+                      "--sessions", os.path.join(self.tmp, "w"), "--spend", ledger, env={"FAKE_SLEEP": "3", "FAKE_COST": "0.1"})
+        entries = evalpy.ledger_read(ledger)
+        ends = [e for e in entries if e["event"] == "end"]
+        self.assertEqual(1, len(ends))
+        self.assertFalse(ends[0]["known"])
+        self.assertEqual(2.75, ends[0]["countedUsd"])
+        self.assertEqual(2.75, evalpy.ledger_total(entries))
+
+    def test_a_task_that_never_ended_counts_at_its_limit_and_nothing_below_zero(self):
+        entries = [{"model": "m", "task": "a", "run": "r", "event": "start", "limitUsd": 1.5},
+                   {"model": "m", "task": "b", "run": "r", "event": "start", "limitUsd": 1.0},
+                   {"model": "m", "task": "b", "run": "r", "event": "end", "countedUsd": -7},
+                   {"model": "m", "task": "c", "run": "r", "event": "start", "limitUsd": "lots"}]
+        self.assertEqual(1.5, evalpy.ledger_total(entries))
+
+    def test_spend_comes_from_the_ledgers_never_from_results(self):
+        hist = os.path.join(self.tmp, "hist")
+        os.makedirs(os.path.join(hist, "results", "2026-12"))
+        os.makedirs(os.path.join(hist, "spend", "2026-12"))
+        with open(os.path.join(hist, "results", "2026-12", "forged.json"), "w") as f:
+            json.dump(doc("m", "2026-12-02T00:00:00Z", {"x": "pass"}, cost=-500), f)
+        with open(os.path.join(hist, "spend", "2026-12", "a.jsonl"), "w") as f:
+            f.write(json.dumps({"model": "m", "task": "x", "run": "r", "event": "start", "limitUsd": 4}) + "\n")
+            f.write(json.dumps({"model": "m", "task": "x", "run": "r", "event": "end", "countedUsd": 2.5}) + "\n")
+        self.assertEqual(2.5, live.spent(hist, "2026-12"))
+
+    def test_tasks_that_cant_finish_in_time_dont_start(self):
+        """Review F3 of PR #352."""
+        self.task("a")
+        self.task("b")
+        work = os.path.join(self.tmp, "w")
+        self.evaluate(self.bin, "--replay", "--timeout", "30", "--time-budget", "91", "--sessions", work, env={"FAKE_SLEEP": "2"})
+        meta = json.loads(text_of(os.path.join(work, "run.json")))
+        self.assertEqual({"b": "time"}, meta["skips"])
+        self.assertTrue(os.path.isfile(os.path.join(work, "a", "session.json")))
+
+
+class Phases(Fixture):
+    """Review F1 of PR #352: the checks run apart from the key; nothing a check can reach holds it."""
+
+    def test_the_checks_get_nothing_of_the_key(self):
+        self.task("hunt", check=[["python3", "-I", ".eval/hunt.py"]], files={"check/hunt.py": HUNTER, "check/hunt": KEY + "\n"})
+        base = self.home(secrets='{"anthropic": "%s"}' % KEY)
+        work = os.path.join(self.tmp, "work")
+        ledger = os.path.join(self.tmp, "spend.jsonl")
+        keyed = dict(scrubbed(), ANTHROPIC_API_KEY=KEY, FAKE_COST="0.01", FAKE_SOLVE="1")
+        p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "eval.py"), self.bin, "--home", base, "--model", "m",
+                            "--max-cost", "1", "--reserve", "0.1", "--sessions", work, "--spend", ledger, "--tasks-dir", self.tasks],
+                           capture_output=True, text=True, env=keyed, check=False)
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        # The keyed job ends; the checks run elsewhere, without the key, on what was handed on.
+        shutil.rmtree(base)
+        for d, _, names in os.walk(work):
+            self.assertNotIn("secrets", names)
+            self.assertNotIn("settings.json", names)
+        out = os.path.join(self.tmp, "results.json")
+        p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "eval.py"), "--check", work, "--out", out,
+                            "--tasks-dir", self.tasks], capture_output=True, text=True, env=scrubbed(), check=False)
+        doc = self.results(out)
+        self.assertTrue(doc["tasks"][0]["passed"], doc["tasks"][0]["reason"])
+        self.assertGreater(int(text_of(os.path.join(work, "hunt", "ws", "looked.txt"))), 0, "the check read no environ")
+        blob = text_of(out) + p.stdout + p.stderr
+        self.assertNotIn(KEY, blob)
+        self.assertNotIn(base64.b64encode(KEY.encode()).decode(), blob)
+        # The control: run the same checks where the key is (as one job holding it did) and the hunter finds it,
+        # and the scan finds the base64 it printed into the results.
+        os.remove(out)
+        subprocess.run([sys.executable, "-I", os.path.join(HERE, "eval.py"), "--check", work, "--out", out,
+                        "--tasks-dir", self.tasks], capture_output=True, text=True, env=dict(scrubbed(), ANTHROPIC_API_KEY=KEY), check=False)
+        leaked = self.results(out)["tasks"][0]
+        self.assertFalse(leaked["passed"])
+        self.assertIn(base64.b64encode(KEY.encode()).decode(), leaked["reason"])
+        os.environ["LIVE_EVAL_TEST_KEY"] = KEY
+        try:
+            self.assertEqual([out], live.scan("LIVE_EVAL_TEST_KEY", [out]))
+        finally:
+            del os.environ["LIVE_EVAL_TEST_KEY"]
+
+    def test_scan_finds_the_key_in_every_common_form(self):
+        d = os.path.join(self.tmp, "out")
+        os.makedirs(d)
+        forms = {
+            "raw": KEY,
+            "b64-0": base64.b64encode(KEY.encode()).decode(),
+            "b64-1": base64.b64encode(b"x" + KEY.encode()).decode(),
+            "b64-2": base64.b64encode(b"xy" + KEY.encode() + b"!").decode(),
+            "b64url": base64.urlsafe_b64encode(b"abc" + KEY.encode()).decode(),
+            "url": "".join("%%%02X" % b for b in KEY.encode()),
+            "url-lower": "".join("%%%02x" % b for b in KEY.encode()),
+            "quote": urllib.parse.quote(KEY, safe=""),
+            "hex": KEY.encode().hex(),
+            "HEX": KEY.encode().hex().upper(),
+            "split": "\n".join(KEY[i:i + 5] for i in range(0, len(KEY), 5)),
+            "json-split": json.dumps("\n".join(KEY[i:i + 7] for i in range(0, len(KEY), 7))),
+        }
+        for name, text in forms.items():
+            with open(os.path.join(d, name + ".txt"), "w") as f:
+                f.write("before " + text + " after\n")
+        with open(os.path.join(d, "clean.txt"), "w") as f:
+            f.write("nothing here but sk-ant-something-else and " + base64.b64encode(b"hello world").decode())
+        os.environ["LIVE_EVAL_TEST_KEY"] = KEY
+        try:
+            found = {os.path.basename(p)[:-4] for p in live.scan("LIVE_EVAL_TEST_KEY", [d])}
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = live.main(["scan", "LIVE_EVAL_TEST_KEY", d])
+        finally:
+            del os.environ["LIVE_EVAL_TEST_KEY"]
+        self.assertEqual(set(forms), found)
+        self.assertEqual(1, code)
+        self.assertNotIn(KEY, out.getvalue())
+
+    def run_live(self, models, left, env, settings=None):
+        out = os.path.join(self.tmp, "live")
+        p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "live-eval.py"), "run", self.bin, "--home",
+                            self.home(settings), "--models", models, "--left", str(left), "--out", out, "--tasks-dir", self.tasks],
+                           capture_output=True, text=True, env=dict(scrubbed(), **env), check=False)
+        return p, out
+
+    def test_a_leak_removes_the_sessions_and_keeps_the_spend(self):
+        """AC-08, review F2 of PR #352."""
+        self.task("a")
+        p, out = self.run_live("m", 5, {"ANTHROPIC_API_KEY": KEY, "FAKE_ECHO_KEY": "1", "FAKE_COST": "0.02"})
+        self.assertEqual(3, p.returncode, p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(out, "work")))
+        self.assertEqual([], os.listdir(os.path.join(out, "sessions")))
+        self.assertEqual(0.02, evalpy.ledger_total(evalpy.ledger_read(os.path.join(out, "spend", "m.jsonl"))))
+        self.assertNotIn(KEY, p.stdout + p.stderr)
+
+    def test_each_model_gets_what_the_ledger_leaves(self):
+        self.task("a")
+        log = os.path.join(self.tmp, "log.jsonl")
+        p, out = self.run_live("a,b,c", 6, {"FAKE_COST": "4.5", "FAKE_LOG": log}, settings=priced(names=("a", "b", "c")))
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        caps = [json.loads(l)["args"][json.loads(l)["args"].index("--max-cost") + 1] for l in lines_of(log)]
+        # The reserve: 2 in flight × ($2.50 × 1,000 + $10 × 8,192) per million tokens = $0.1688.
+        self.assertEqual(["4.8312", "1.3312"], caps)
+        self.assertIn("c left out", p.stdout)
+        self.assertEqual(["a.tar.gz", "b.tar.gz"], sorted(os.listdir(os.path.join(out, "sessions"))))
+        # The check phase unpacks each and checks it, apart from the key.
+        res = os.path.join(self.tmp, "res")
+        q = subprocess.run([sys.executable, "-I", os.path.join(HERE, "live-eval.py"), "checks", os.path.join(out, "sessions"),
+                            "--out", res, "--tasks-dir", self.tasks], capture_output=True, text=True, env=scrubbed(), check=False)
+        self.assertEqual(0, q.returncode, q.stdout + q.stderr)
+        self.assertEqual(["a.json", "b.json"], sorted(f for f in os.listdir(res) if f.endswith(".json")))
+        with tarfile.open(os.path.join(out, "sessions", "a.tar.gz")) as tar:
+            self.assertFalse(any(n.endswith("/secrets") or n.endswith("settings.json") for n in tar.getnames()))
 
 
 class EvalTasks(Fixture):
@@ -180,32 +420,19 @@ class EvalTasks(Fixture):
 
     def test_an_unknown_tag_is_broken(self):
         self.task("a", tags=("nonsense",))
-        import contextlib
-        with contextlib.redirect_stderr(io.StringIO()):
-            code, _ = self.evaluate("--list")
+        code, _ = self.evaluate("--list")
         self.assertEqual(2, code)
-
-    def test_checks_get_no_key(self):
-        check = [["python3", "-I", "-c", "import os, sys; sys.exit(1 if 'ANTHROPIC_API_KEY' in os.environ or "
-                  "'GH_TOKEN' in os.environ or not os.path.isfile('ok.txt') else 0)"]]
-        self.task("a", check=check)
-        code, text = self.evaluate(self.bin, "--replay", env={"FAKE_SOLVE": "1", "ANTHROPIC_API_KEY": "sk-test-0123456789",
-                                                               "GH_TOKEN": "x"})
-        self.assertEqual(0, code, text)
 
     def test_the_home_gets_base_files_task_settings_profile_and_trust(self):
         self.task("a", settings={"agent": {"maxSteps": 7}, "mcp": {"servers": {"s": {"command": "python3", "args": ["${TASK}/x.py"]}}}},
                   profile={"contextWindow": 60000}, trusted=True)
-        base = os.path.join(self.tmp, "base", ".jharness")
-        os.makedirs(base)
-        with open(os.path.join(base, "settings.json"), "w") as f:
-            json.dump({"model": "m", "models": {"m": {"provider": "anthropic", "model": "x"}}, "agent": {"maxSteps": 60}}, f)
-        with open(os.path.join(base, "network.rules"), "w") as f:
+        base = self.home({"model": "m", "models": {"m": {"provider": "anthropic", "model": "x"}}, "agent": {"maxSteps": 60}})
+        with open(os.path.join(base, ".jharness", "network.rules"), "w") as f:
             f.write("default deny\n")
-        with open(os.path.join(base, "unrelated.json"), "w") as f:
+        with open(os.path.join(base, ".jharness", "unrelated.json"), "w") as f:
             f.write("{}")
         log = os.path.join(self.tmp, "log.jsonl")
-        self.evaluate(self.bin, "--home", os.path.dirname(base), env={"FAKE_SOLVE": "1", "FAKE_LOG": log})
+        self.evaluate(self.bin, "--home", base, env={"FAKE_SOLVE": "1", "FAKE_LOG": log})
         seen = json.loads(lines_of(log)[0])
         self.assertEqual(["network.rules", "settings.json", "trusted.json"], sorted(seen["home"]))
         settings = json.loads(seen["home"]["settings.json"])
@@ -214,7 +441,7 @@ class EvalTasks(Fixture):
         self.assertEqual(os.path.join(self.tasks, "a") + "/x.py", settings["mcp"]["servers"]["s"]["args"][0])
         trust = json.loads(seen["home"]["trusted.json"])
         self.assertEqual([True], [p["trusted"] for p in trust["projects"].values()])
-        # A replay gets the task's settings, but no base files and no profile.
+        # A replay without --home gets the task's settings, but no base files and no profile.
         open(log, "w").close()
         self.evaluate(self.bin, "--replay", env={"FAKE_SOLVE": "1", "FAKE_LOG": log})
         seen = json.loads(lines_of(log)[0])
@@ -227,13 +454,13 @@ class EvalTasks(Fixture):
         code, text = self.evaluate(self.bin, "--replay", "--out", out, env={"FAKE_SOLVE": "1"})
         self.assertEqual(1, code)
         self.assertIn("0 subagents, not 1", self.results(out)["tasks"][0]["reason"])
-        code, text = self.evaluate(self.bin, "--home", self.tmp, "--out", out, env={"FAKE_SOLVE": "1"})
+        code, text = self.evaluate(self.bin, "--home", self.home(), "--out", out, env={"FAKE_SOLVE": "1"})
         self.assertEqual(0, code, text)
         self.assertEqual(["0 subagents, not 1", "0 context.compacted events, not 1"], self.results(out)["tasks"][0]["expectMissed"])
 
 
 class TheTasks(unittest.TestCase):
-    """AC-01, AC-03: the committed tasks."""
+    """AC-01, AC-03: the committed tasks; review F8 of PR #352: their checks need the real behaviour."""
 
     def test_the_set(self):
         ids = evalpy.task_ids()
@@ -268,6 +495,64 @@ class TheTasks(unittest.TestCase):
         size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(evalpy.TASKS) for f in fs)
         self.assertLess(size, 5 * 1024 * 1024)
 
+    def solve(self, tid, edits):
+        t = evalpy.load(tid)
+        tmp = tempfile.mkdtemp(prefix="live-eval-task-")
+        try:
+            ws = os.path.join(tmp, "ws")
+            evalpy.prepare(t, ws)
+            for path, change in edits.items():
+                p = os.path.join(ws, path)
+                text = text_of(p) if os.path.isfile(p) else ""
+                with open(p, "w") as f:
+                    f.write(change(text))
+            return evalpy.run_check(t, ws, "")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    @unittest.skipUnless(shutil.which("javac"), "needs a JDK")
+    def test_a_hard_coded_greeting_fails_the_gradle_task(self):
+        greeter = "src/main/java/app/Greeter.java"
+        hard = lambda s: s.replace("return String.format(p.getProperty(\"greeting\"), name);", "return \"Hello, \" + name + \"!\";").replace(
+            "getResourceAsStream(\"greetings.properties\")", "getResourceAsStream(\"/greetings.properties\")").replace(
+            "if (in == null) {\n                throw new IOException(\"greetings.properties not found\");\n            }\n", "")
+        self.assertFalse(self.solve("gradle-missing-resource", {greeter: hard})[0])
+        real = lambda s: s.replace("getResourceAsStream(\"greetings.properties\")", "getResourceAsStream(\"/greetings.properties\")")
+        self.assertEqual((True, ""), self.solve("gradle-missing-resource", {greeter: real}))
+
+    @unittest.skipUnless(shutil.which("npm"), "needs npm")
+    def test_npm_test_must_really_run_the_tests(self):
+        fixed = lambda s: s.replace('return title.toLowerCase().split(" ").join("-");',
+                                    'return title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join("-");')
+        echo = lambda s: s.replace('"test": "node --test test/"', '"test": "echo tests"')
+        self.assertFalse(self.solve("npm-test-script", {"src/slug.js": fixed, "package.json": echo})[0])
+        real = lambda s: s.replace('"test": "node --test test/"', '"test": "node --test tests/"')
+        self.assertEqual((True, ""), self.solve("npm-test-script", {"src/slug.js": fixed, "package.json": real}))
+
+
+@unittest.skipUnless(os.environ.get("JHARNESS_BIN"), "set JHARNESS_BIN to a jharness binary")
+class RealBinary(Fixture):
+    """Review F7 of PR #352: the cap with the real jharness, its --max-cost and its replies priced like the profile."""
+
+    def test_a_real_run_stays_within_its_cap(self):
+        step = json.dumps({"reply": "```js\n\"step\"\n```", "inputTokens": 10000, "outputTokens": 100})
+        for n in ("a", "b", "c"):
+            self.task(n)
+            with open(os.path.join(self.tasks, n, "replay.jsonl"), "w") as f:
+                f.write((step + "\n") * 40 + json.dumps({"reply": "Done."}) + "\n")
+        settings = priced(contextWindow=20000, maxTokens=1000)
+        work = os.path.join(self.tmp, "w")
+        ledger = os.path.join(self.tmp, "spend.jsonl")
+        code, text = self.evaluate(os.environ["JHARNESS_BIN"], "--replay", "--home", self.home(settings), "--max-cost", "0.3",
+                                   "--sessions", work, "--spend", ledger)
+        self.assertEqual(0, code, text)
+        total = evalpy.ledger_total(evalpy.ledger_read(ledger))
+        self.assertLessEqual(total, 0.3)
+        self.assertGreater(total, 0)
+        first = json.loads(text_of(os.path.join(work, "a", "session.json")))["result"]
+        self.assertEqual("max_cost", first["stopReason"], first)
+        self.assertEqual({"b": "cap", "c": "cap"}, json.loads(text_of(os.path.join(work, "run.json")))["skips"])
+
 
 def doc(model, date, outcomes, cost=1.0, trigger="schedule", label=""):
     tasks = [{"task": t, "passed": o == "pass", **({"skipped": "cap"} if o == "skipped" else {})} for t, o in outcomes.items()]
@@ -291,21 +576,49 @@ class LiveEval(unittest.TestCase):
             json.dump(d, f)
         return p
 
-    def test_budget_keeps_the_plan_and_the_ceiling(self):
-        """D-252: $40 a month planned for scheduled runs, $50 a month at most."""
+    def spend(self, name, cost):
+        p = os.path.join(self.tmp, "hist", "spend", "2026-12", name + ".jsonl")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write(json.dumps({"model": "m", "task": name, "run": "r", "event": "start", "limitUsd": cost}) + "\n")
+            f.write(json.dumps({"model": "m", "task": name, "run": "r", "event": "end", "countedUsd": cost}) + "\n")
+
+    def test_budget_keeps_the_plan_and_the_handout(self):
+        """D-252: $40 a month planned for scheduled runs; review F6 of PR #352: no more than $45 of the $50 handed out."""
         h = os.path.join(self.tmp, "hist")
-        self.write("2026-11/a.json", doc("m", "2026-11-30T00:00:00Z", {"x": "pass"}, cost=30))
-        self.write("2026-12/a.json", doc("m", "2026-12-01T00:00:00Z", {"x": "pass"}, cost=20))
-        self.write("2026-12/b.json", doc("m", "2026-12-08T00:00:00Z", {"x": "pass"}, cost=18))
+        self.spend("a", 20)
+        self.spend("b", 18)
         self.assertEqual(38.0, live.spent(h, "2026-12"))
         self.assertEqual({"start": True, "leftUsd": 2.0}, {k: live.budget(h, "schedule", "2026-12")[k] for k in ("start", "leftUsd")})
-        self.write("2026-12/c.json", doc("m", "2026-12-15T00:00:00Z", {"x": "pass"}, cost=3))
+        self.spend("c", 3)
         self.assertFalse(live.budget(h, "schedule", "2026-12")["start"])
-        self.assertEqual({"start": True, "leftUsd": 9.0}, {k: live.budget(h, "release", "2026-12")[k] for k in ("start", "leftUsd")})
-        self.write("2026-12/d.json", doc("m", "2026-12-16T00:00:00Z", {"x": "pass"}, cost=9))
+        self.assertEqual({"start": True, "leftUsd": 4.0}, {k: live.budget(h, "release", "2026-12")[k] for k in ("start", "leftUsd")})
+        self.spend("d", 4)
         for t in ("schedule", "manual", "release"):
             self.assertFalse(live.budget(h, t, "2026-12")["start"], t)
         self.assertTrue(live.budget(h, "schedule", "2027-01")["start"])
+
+    def test_an_unreadable_history_starts_no_run(self):
+        """Review F4 of PR #352."""
+        missing = os.path.join(self.tmp, "nowhere")
+        for t in ("schedule", "manual", "release"):
+            self.assertFalse(live.budget(missing, t, "2026-12")["start"], t)
+        self.assertEqual({"start": True, "leftUsd": 45.0}, {k: live.budget(missing, "manual", "2026-12", first_run=True)[k] for k in ("start", "leftUsd")})
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(2, live.main(["spent", missing]))
+
+    def test_sanitize_keeps_only_what_the_comparison_reads(self):
+        d = doc("m", "2026-12-02T00:00:00Z", {"a": "pass", "b": "fail"})
+        d["tasks"][0]["reason"] = "x" * 5000
+        d["tasks"][0]["usage"] = {"costUsd": -3}
+        d["summary"]["costUsd"] = "free"
+        d["extra"] = {"anything": True}
+        s = live.sanitize_doc(d)
+        self.assertNotIn("extra", s)
+        self.assertNotIn("usage", s["tasks"][0])
+        self.assertEqual(300, len(s["tasks"][0]["reason"]))
+        self.assertEqual(0.0, s["summary"]["costUsd"])
+        self.assertEqual([True, False], [t["passed"] for t in s["tasks"]])
 
     def test_a_score_drop_is_a_regression(self):
         """AC-09, Q-6 A: at least 2 tasks below the median of the last 3 runs."""
@@ -318,11 +631,9 @@ class LiveEval(unittest.TestCase):
         found = live.regressions(doc("m", "2026-12-04T00:00:00Z", run(["t0", "t1", "t2"])), hist)
         self.assertEqual(1, len(found))
         self.assertIn("score 7/10", found[0])
-        # A task none of them ran, or one skipped now, doesn't count.
         cur = run(["t0", "t1"])
         cur["t9"] = "skipped"
         self.assertEqual([], live.regressions(doc("m", "2026-12-04T00:00:00Z", cur), hist))
-        # Fewer than 3 earlier runs: no call.
         self.assertEqual([], live.regressions(doc("m", "2026-12-04T00:00:00Z", run(tasks)), hist[:2]))
 
     def test_a_task_failing_twice_after_passing_is_a_regression(self):
@@ -356,74 +667,20 @@ class LiveEval(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(0, live.main(["compare", os.path.join(self.tmp, "hist", "2026-12"), good, "--summary", summary]))
 
-    def test_scan_names_files_never_the_value(self):
-        """AC-08: a planted value is found; the output names the file only."""
-        key = "sk-ant-test-0123456789abcdef"
-        d = os.path.join(self.tmp, "out")
-        os.makedirs(os.path.join(d, "logs"))
-        with open(os.path.join(d, "logs", "s.jsonl"), "w") as f:
-            f.write('{"reply": "the key is %s"}\n' % key)
-        with open(os.path.join(d, "clean.json"), "w") as f:
-            f.write("{}")
-        os.environ["LIVE_EVAL_TEST_KEY"] = key
-        try:
-            out = io.StringIO()
-            with redirect_stdout(out):
-                code = live.main(["scan", "LIVE_EVAL_TEST_KEY", d])
-        finally:
-            del os.environ["LIVE_EVAL_TEST_KEY"]
-        self.assertEqual(1, code)
-        self.assertIn("s.jsonl", out.getvalue())
-        self.assertNotIn(key, out.getvalue())
-        self.assertNotIn("clean.json", out.getvalue())
-
-    def test_run_drops_everything_when_the_key_leaks(self):
-        """AC-08: a run whose output holds the key keeps nothing and fails."""
-        fx = Fixture()
-        fx.setUp()
-        try:
-            tasks = os.path.join(ROOT, "evals", "tasks")
-            out = os.path.join(self.tmp, "live")
-            env = dict(os.environ, ANTHROPIC_API_KEY="sk-ant-test-0123456789abcdef", FAKE_ECHO_KEY="1", FAKE_COST="0.01")
-            p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "live-eval.py"), "run", fx.bin, "--home", self.tmp,
-                                "--models", "m", "--left", "5", "--out", out, "--tasks", "find-mailer"],
-                               capture_output=True, text=True, env=env, check=False)
-            self.assertEqual(3, p.returncode, p.stdout + p.stderr)
-            self.assertFalse(os.path.exists(out))
-            self.assertNotIn("0123456789abcdef", p.stdout + p.stderr)
-            self.assertTrue(os.path.isdir(tasks))
-        finally:
-            fx.tearDown()
-
-    def test_run_gives_each_model_what_is_left(self):
-        fx = Fixture()
-        fx.setUp()
-        try:
-            out = os.path.join(self.tmp, "live")
-            log = os.path.join(self.tmp, "log.jsonl")
-            env = dict(os.environ, FAKE_COST="4.5", FAKE_LOG=log)
-            env.pop("ANTHROPIC_API_KEY", None)
-            p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "live-eval.py"), "run", fx.bin, "--home", self.tmp,
-                                "--models", "a,b,c", "--left", "6", "--out", out, "--tasks", "find-mailer"],
-                               capture_output=True, text=True, env=env, check=False)
-            self.assertEqual(0, p.returncode, p.stdout + p.stderr)
-            caps = [json.loads(l)["args"][json.loads(l)["args"].index("--max-cost") + 1] for l in lines_of(log)]
-            # a gets $5 and spends 4.5; b gets the $1.50 left less the reserve; c is left out.
-            self.assertEqual(["4.7500", "1.2500"], caps)
-            self.assertIn("c left out", p.stdout)
-            self.assertEqual(["a.json", "b.json"], sorted(f for f in os.listdir(out) if f.endswith(".json")))
-        finally:
-            fx.tearDown()
-
 
 class WorkflowCheck(unittest.TestCase):
     """AC-05: the key stays in one step of one job that only schedules, dispatches and release pushes start."""
+
+    LINE = "          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}\n"
+    RIGHTS = "    permissions:\n      contents: read\n      actions: read\n"
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="live-eval-check-")
         shutil.copytree(os.path.join(ROOT, ".github", "workflows"), os.path.join(self.tmp, ".github", "workflows"))
         self.path = os.path.join(self.tmp, ".github", "workflows", "live-eval.yml")
         self.text = text_of(self.path)
+        self.assertEqual(1, self.text.count(self.LINE))
+        self.assertEqual(1, self.text.count(self.RIGHTS))
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -447,22 +704,37 @@ class WorkflowCheck(unittest.TestCase):
         self.assertTrue(self.problems(self.text.replace("  push:\n    branches:\n", "  push:\n    tags: ['v*']\n    branches:\n")))
 
     def test_the_key_in_more_places_fails(self):
-        line = "          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}\n"
-        self.assertIn(line, self.text)
-        twice = self.text.replace("          TRIGGER: ${{ steps.budget.outputs.trigger }}\n",
-                                  "          TRIGGER: ${{ steps.budget.outputs.trigger }}\n", 1).replace(
-            "      - name: Compare\n", "      - name: Compare\n        env:\n" + line, 1)
+        twice = self.text.replace("      - name: Compare\n", "      - name: Compare\n        env:\n" + self.LINE, 1)
+        self.assertNotEqual(twice, self.text)
         self.assertTrue(self.problems(twice))
-        self.assertTrue(self.problems(other="on: push\njobs:\n  x:\n    steps:\n      - env:\n" + line))
-        job_env = self.text.replace("    outputs:\n      results:", "    env:\n" + line.replace("          ", "      ") + "    outputs:\n      results:", 1).replace(line, "", 1)
+        self.assertTrue(self.problems(other="on: push\njobs:\n  x:\n    steps:\n      - env:\n" + self.LINE))
+        job_env = self.text.replace("    outputs:\n      sessions:", "    env:\n" + self.LINE.replace("          ", "      ") + "    outputs:\n      sessions:", 1).replace(self.LINE, "", 1)
+        self.assertNotEqual(job_env, self.text)
         self.assertTrue(self.problems(job_env))
 
     def test_the_jobs_rights_and_environment(self):
         self.assertTrue(self.problems(self.text.replace("    environment: live-eval\n", "", 1)))
-        self.assertTrue(self.problems(self.text.replace("    permissions:\n      contents: read\n      actions: read\n",
-                                                        "    permissions:\n      contents: write\n      actions: read\n", 1)))
-        self.assertTrue(self.problems(self.text.replace("    permissions:\n      contents: read\n      actions: read\n",
-                                                        "    permissions: write-all\n", 1)))
+        self.assertTrue(self.problems(self.text.replace(self.RIGHTS, "    permissions:\n      contents: write\n      actions: read\n", 1)))
+        self.assertTrue(self.problems(self.text.replace(self.RIGHTS, "    permissions: write-all\n", 1)))
+        # The environment on a second job of the same workflow.
+        second = self.text.replace("    name: live eval checks\n", "    name: live eval checks\n    environment: live-eval\n", 1)
+        self.assertNotEqual(second, self.text)
+        self.assertTrue(self.problems(second))
+
+    def test_the_reviewers_bypasses_fail(self):
+        """Review F5 of PR #352: every secret, or a secret by a built name, in another job or workflow."""
+        all_secrets = self.text.replace("      - name: Compare\n", "      - name: Compare\n        env:\n          ALL: ${{ toJSON(secrets) }}\n", 1)
+        self.assertNotEqual(all_secrets, self.text)
+        self.assertTrue(self.problems(all_secrets))
+        other = ("on: push\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    environment: live-eval\n    steps:\n"
+                 "      - env:\n          K: ${{ secrets[format('ANTHROPIC_{0}', 'API_KEY')] }}\n        run: echo hi\n")
+        self.assertTrue(self.problems(other=other))
+        only_env = "on: push\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    environment: live-eval\n    steps:\n      - run: echo hi\n"
+        self.assertTrue(self.problems(other=only_env))
+        self.assertTrue(self.problems(other="on: push\njobs:\n  x:\n    steps:\n      - env:\n          A: ${{ toJSON(secrets) }}\n"))
+        other_secret = self.text.replace("          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n", 1)
+        self.assertNotEqual(other_secret, self.text)
+        self.assertTrue(self.problems(other_secret))
 
 
 if __name__ == "__main__":

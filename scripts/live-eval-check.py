@@ -4,14 +4,19 @@
   live-eval-check.py [ROOT]
 
 Checks the workflows under ROOT/.github/workflows (default: this checkout):
-  1. Only live-eval.yml names ANTHROPIC_API_KEY, and only once: in the env of one step.
-  2. live-eval.yml starts only on schedule, workflow_dispatch, or a push to release-* branches: never pull_request,
+  1. Only live-eval.yml names ANTHROPIC_API_KEY, and only once: in the env of one step. live-eval.yml uses no other
+     secret at all (no `secrets.`, `secrets[`, `toJSON(secrets)` or `secrets: inherit`) outside that line.
+  2. No workflow reads secrets by a built name or all at once (`secrets[`, `toJSON(secrets)`), and no job but that one
+     names the live-eval environment.
+  3. live-eval.yml starts only on schedule, workflow_dispatch, or a push to release-* branches: never pull_request,
      pull_request_target, workflow_run or any other event, so code from a fork or a pull request never runs with it.
-  3. The job holding the key runs in the live-eval environment and may only read the repository (contents: read,
+  4. The job holding the key runs in the live-eval environment and may only read the repository (contents: read,
      actions: read).
 
-Reads the small subset of YAML the workflows use (block mappings and lists, one key per line), and fails on what it
-can't read rather than guess. Exits 1 with one line per problem.
+This guards against honest mistakes. The control that holds against a hostile edit is the environment's branch rule
+(only master and release-* may use live-eval), which a pull request can't change. Reads the small subset of YAML the
+workflows use (block mappings and lists, one key per line), and fails on what it can't read rather than guess. Exits 1
+with one line per problem.
 """
 import os
 import re
@@ -109,6 +114,7 @@ def check_job(lines, problems):
         problems.append(FILE + ": %s is outside every job" % KEY)
         return
     name, i = job
+    span = (i, block_end(lines, i))
     kind = child_indent(lines, i)
     keys = {k: (v, j) for k, v, j in blocks(lines, i + 1, kind)}
     env = keys.get("environment", ("", 0))[0].strip("\"'")
@@ -130,6 +136,28 @@ def check_job(lines, problems):
     steps = keys.get("steps")
     if steps is None or not (steps[1] < h):
         problems.append(FILE + ": %s must be in a step's env, not the job's" % KEY)
+    return span
+
+
+ENV_LINE = re.compile(r"^\s*environment:\s*[\"']?live-eval[\"']?\s*(#.*)?$")
+# Any way a workflow reads secrets by a built name, or all of them.
+WIDE = re.compile(r"secrets\s*\[|toJSON\s*\(\s*secrets|secrets\s*:\s*inherit|\bsecrets\s*\)")
+
+
+def code(line):
+    """A line without its comment (the workflows put no # inside strings)."""
+    return line.split(" #")[0] if not line.lstrip().startswith("#") else ""
+
+
+def check_others(name, lines, problems):
+    for i, l in enumerate(lines):
+        c = code(l)
+        if KEY in c:
+            problems.append("%s:%d: names %s; only %s may hold it" % (name, i + 1, KEY, FILE))
+        if WIDE.search(c):
+            problems.append("%s:%d: reads secrets by a built name or all at once" % (name, i + 1))
+        if ENV_LINE.match(c) or ("environment" in c and "live-eval" in c):
+            problems.append("%s:%d: uses the live-eval environment; only %s's eval job may" % (name, i + 1, FILE))
 
 
 def check(root):
@@ -139,8 +167,7 @@ def check(root):
         if not name.endswith((".yml", ".yaml")) or name == FILE:
             continue
         with open(os.path.join(folder, name), encoding="utf-8") as f:
-            if KEY in f.read():
-                problems.append(name + ": names %s; only %s may hold it" % (KEY, FILE))
+            check_others(name, f.read().split("\n"), problems)
     path = os.path.join(folder, FILE)
     if not os.path.isfile(path):
         problems.append(FILE + ": missing")
@@ -148,10 +175,21 @@ def check(root):
     with open(path, encoding="utf-8") as f:
         lines = f.read().split("\n")
     for bad in ("pull_request", "workflow_run", "pull_request_target", "issue_comment"):
-        if any(re.search(r"\b%s\b" % bad, l.split("#")[0]) for l in lines):
+        if any(re.search(r"\b%s\b" % bad, code(l)) for l in lines):
             problems.append(FILE + ": mentions %s outside a comment" % bad)
+    secret_lines = [i for i, l in enumerate(lines) if re.search(r"\bsecrets\b", code(l))]
+    key_lines = [i for i, l in enumerate(lines) if KEY in code(l)]
+    for i in secret_lines:
+        if i not in key_lines or WIDE.search(code(lines[i])):
+            problems.append("%s:%d: uses a secret other than the key's one line" % (FILE, i + 1))
+    envs = [i for i, l in enumerate(lines) if "environment" in code(l) and "live-eval" in code(l)]
     check_triggers(lines, problems)
-    check_job(lines, problems)
+    job = check_job(lines, problems)
+    if job is not None:
+        start, end = job
+        for i in envs:
+            if not (start < i < end) or not ENV_LINE.match(code(lines[i])):
+                problems.append("%s:%d: names the live-eval environment outside the job that holds the key" % (FILE, i + 1))
     return problems
 
 

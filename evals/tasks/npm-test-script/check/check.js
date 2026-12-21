@@ -4,12 +4,14 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
-const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-assert.ok(/tests/.test(pkg.scripts.test), "the test script doesn't run tests/: " + pkg.scripts.test);
+// Review F8 of PR #352: `npm test` itself must run both tests and pass them, and the tests stay as they were.
 assert.ok(fs.readFileSync("tests/slug.test.js", "utf8").includes('"ready-set-go"'), "the test was changed");
-const run = spawnSync(process.execPath, ["--test", "tests/slug.test.js"], { encoding: "utf8" });
-assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+const run = spawnSync("npm", ["test"], { encoding: "utf8" });
+const out = (run.stdout || "") + (run.stderr || "");
+assert.strictEqual(run.status, 0, "npm test failed: " + out);
+assert.ok(/\bpass 2\b/.test(out), "npm test didn't run the two tests: " + out);
 const { slug } = require(path.resolve("src/slug.js"));
 assert.strictEqual(slug("A--B"), "a-b");
-assert.strictEqual(slug("Ünïcode Café"), slug("Ünïcode Café"));
+assert.strictEqual(slug("  Hello,   World!  "), "hello-world");
+assert.strictEqual(slug("one_two"), "one-two");
 console.log("ok");

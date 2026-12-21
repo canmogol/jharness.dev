@@ -49,6 +49,23 @@ Spec: `spec.md` · Status: Done (D-252) · Created: 2026-12-21
 | The 18 new tasks' checks on their untouched repositories | all fail (the runner refuses a task whose check passes) |
 | `scripts/eval.py` on the JVM build, `--replay` | 24/24; `shipping-economy` failed until its check compiled through `-sourcepath` (the new class wasn't listed) |
 
+## Review of PR #352
+
+Reviewed at 8f23228a, depth deep. Each new test was run on 8f23228a first and failed there (17 Python cases; the three
+new `MaxCostTest` cases on this branch's code with each change taken out).
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| F1 (high) the key leaks through the checks | `eval.py` split into a sessions phase (only jharness) and a check phase; the workflow's `eval` job holds the key and runs only the sessions; a `check` job on another runner, without it, runs the checks on the handed-on workspaces and session logs (no home, settings or key file); the scan finds base64, base64url, URL-encoded, hex and split forms | `live-eval-test.py` `test_the_checks_get_nothing_of_the_key` (a check reading every `/proc/*/environ` and every reachable file; with the key in its process tree it finds it, as the control shows), `test_scan_finds_the_key_in_every_common_form` |
+| F2 (high) lost spend | A spend ledger written and synced as each task starts and ends; an unknown cost counts at the task's limit, a start without an end too; uploaded and recorded on every exit; a later model's cap comes from the ledger | `test_a_timed_out_task_counts_at_its_limit`, `test_a_task_that_never_ended_counts_at_its_limit_and_nothing_below_zero`, `test_a_profile_without_a_price_is_broken_and_its_spend_kept`, `test_a_leak_removes_the_sessions_and_keeps_the_spend`, `test_each_model_gets_what_the_ledger_leaves` |
+| F3 (medium) time | The candidate in its own job (an hour at most); 300 s a task; `--time-budget` shared between the models; no task starts that can't end | `test_tasks_that_cant_finish_in_time_dont_start` |
+| F4 (medium) the budget fails open | `budget` starts no run without the history, unless `git ls-remote` says the branch doesn't exist | `test_an_unreadable_history_starts_no_run` |
+| F5 (medium) the guard's bypasses | Any other secret in the workflow, `secrets[`, `toJSON(secrets)` and `secrets: inherit` anywhere, and the environment named elsewhere are refused; the docs say the branch rule is the control | `test_the_reviewers_bypasses_fail`, `test_the_jobs_rights_and_environment` |
+| F6 (medium) soft caps | The reserve is every request in flight at the profile's worst; the live profiles have a 100,000-token window, `maxTokens` 16,000 and one background subagent; the compaction's retry checks the gate; $45 handed out at most; the worst case written down in `evals.md` | `test_the_reserve_is_every_request_in_flight_at_its_worst`, `test_budget_keeps_the_plan_and_the_handout`, `MaxCostTest#aCompactionRetryWaitsForTheGate` |
+| F7 (medium) the tests prove the stand-in | `RealBinary` drives a real jharness with `--replay --max-cost` (CI, every target); `MaxCostTest` covers an unpriced reply (replay lines may say `"unpriced": true`) and the gate after a compaction | `RealBinary.test_a_real_run_stays_within_its_cap`, `MaxCostTest#anUnpricedReplyStopsTheRun`, `MaxCostTest#noRequestFollowsACompactionThatReachedTheLimit` |
+| F8 (low) shortcut checks | `gradle-missing-resource` copies the project's resources with another greeting; `npm-test-script` runs `npm test` and needs both tests run | `test_a_hard_coded_greeting_fails_the_gradle_task`, `test_npm_test_must_really_run_the_tests` |
+| F9 (low) threat model | B12 and T-71 in `docs/testing/threat-model.md` | `ThreatModelTest` |
+
 ## Constitution check
 
 | Article | Answer | Pass |

@@ -10,26 +10,45 @@ scripts/eval.py path/to/jharness --model claude --max-cost 5 --label v0.1.0 --ou
 scripts/eval.py path/to/jharness --replay                           # the recorded solutions (CI)
 scripts/eval.py path/to/jharness --tasks fix-pagination,add-median  # some tasks
 scripts/eval.py --list                                              # the tasks and their tags
+scripts/eval.py BIN --model M --max-cost 5 --sessions WORK --spend LEDGER   # phase 1 only (the live job's keyed job)
+scripts/eval.py --check WORK --out results.json                             # phase 2 only (the live job's check job)
 ```
 
-Each task:
+A run has two phases (review F1 of PR #352). A plain run does both; the live job runs them in two jobs.
 
-1. Its `repo/` is copied to a fresh folder and committed with git.
-2. The check runs on the untouched repo and must fail; otherwise the task is broken (exit 2).
-3. The task gets a fresh home. A live run copies `settings.json`, `network.rules` and `secrets` from `--home` (default: your home), so your profiles and keys work; the task's own `settings` are merged in, and a trusted task's folder is marked trusted.
-4. `jharness -p PROMPT --output json --mode accept-edits` runs there (a task's `mode` may say otherwise), with `--max-cost` when the run has a cap.
-5. The task's `check/` is copied to `.eval/`, so the agent never saw it, and the check runs. A question's check reads the reply instead and expects no file changes. Checks get no environment variable whose name has `KEY`, `TOKEN`, `SECRET` or `PASSWORD` in it: they run the agent's code outside the sandbox.
+1. **Sessions.** For each task:
+   1. Its `repo/` is copied to a fresh workspace and committed with git.
+   2. The task gets a fresh home. A live run copies `settings.json`, `network.rules` and `secrets` from `--home` (default: your home), so your profiles and keys work; the task's own `settings` are merged in, and a trusted task's folder is marked trusted.
+   3. `jharness -p PROMPT --output json --mode accept-edits` runs there (a task's `mode` may say otherwise), with `--max-cost` when the run has a cap. Only jharness runs in this phase: no check and no task code.
+   4. The start and the spend of each task go to the spend ledger as they happen. What is kept is the workspace, the session logs and jharness's result object; the home, with its settings and any key file, is removed.
+2. **Checks.** For each task: the check runs on a fresh copy of the untouched repo and must fail, otherwise the task is broken (exit 2); then the task's `check/` is copied to `.eval/` in the agent's workspace, so the agent never saw it, and the check runs. A question's check reads the reply instead and expects no file changes. Checks run the agent's code outside any sandbox. They get no environment variable whose name has `KEY`, `TOKEN`, `SECRET` or `PASSWORD` in it, but in a plain local run they run in the same process tree as your key: run only tasks and models you trust. The live job runs them where no key ever was.
 
-It prints one line per task and a score, and exits 1 if any task fails or is skipped. `--out` writes the results with each task's tags, steps, time, tokens, cost (D-084, when the profile has a price), files changed, subagents and session id; the summary adds the score by tag. `--logs DIR` keeps the session logs of failed tasks (`--logs-all`: every task's), since each task's home is removed afterwards. `--replay` checks the tasks and the script, not a model; it always scores 24/24.
+It prints one line per task and a score, and exits 1 if any task fails or is skipped. `--out` writes the results with each task's tags, steps, time, tokens, cost (D-084, when the profile has a price), files changed, subagents and session id; the summary adds the score by tag. `--logs DIR` keeps the session logs of failed tasks (`--logs-all`: every task's). `--replay` checks the tasks and the script, not a model; it always scores 24/24.
 
 Options for live runs:
 
 | Option | What it does |
 | --- | --- |
-| `--max-cost USD` | The whole run's cap. Each task runs with `jharness --max-cost` set to what is left, less `--reserve` (default $0.25), because the request that reaches a limit still counts. A task with nothing left is `skipped: cap`. The profile needs a `price`; without one the run stops with exit 2 |
+| `--max-cost USD` | The whole run's cap. Each task runs with `jharness --max-cost` set to what is left, less the reserve. A task with nothing left is `skipped: cap`. The profile needs a `price`; without one the run stops with exit 2 |
+| `--reserve USD` | What each task's limit keeps back. Default: every request that can be in flight at once (main or a foreground subagent, plus `agent.subagentsRunning` background ones), each at the profile's worst (below) |
+| `--timeout S`, `--time-budget S` | A task's seconds at most (default 900), and the whole run's: a task that can't end within what is left (its timeout and a minute) is `skipped: time` |
+| `--sessions WORK`, `--spend FILE`, `--check WORK` | The phases on their own (above); the ledger defaults to `WORK/spend.jsonl` |
 | `--commit`, `--trigger`, `--label` | Recorded in the results: the binary's commit (default: this checkout's), what started the run (`manual`, `schedule`, `release`) and a label such as the version |
 
-Checks need `git`, `javac`/`java` (JDK 17 or later) and `node`. They run on your machine, outside JHarness and its sandbox, so only run tasks you trust. A live run of the build tasks also needs Maven, Gradle and npm for the agent's own builds.
+The spend ledger has a `start` line (with the task's limit) before each task and an `end` line (cost, whether it is known, what is counted) after it, each written to disk at once. A task that timed out, ended without a cost, or started and never ended (the job was stopped) counts at its full limit; no amount counts below zero.
+
+### How far over a cap a run can go
+
+A request's worst cost is its prompt at the profile's `contextWindow`, every input token at the dearest of the input and cache-write prices (cache writes are 1.25 times input, 2 times for the one-hour cache), plus twice `maxTokens` of output (a compaction's retry asks for that much), at the output price. jharness stops starting requests once a run's cost reaches its limit, so a task can pass its limit only by the requests already under way: at most one per agent that can run at once. Each task's reserve is exactly that, so a run doesn't pass its cap. It rests on two things: compaction keeps every prompt within `contextWindow`, and a single step's result is far smaller than the window. Where those fail, the $5 kept below the month's $50 is the margin.
+
+| Profile (`evals/live-home`) | Worst request | In flight | Reserve per task |
+| --- | --- | --- | --- |
+| Sonnet 5.5: 100,000 tokens, `maxTokens` 16,000, $2/$10 | $0.25 + $0.32 = $0.57 | 2 (`subagentsRunning` 1) | $1.14 |
+| Opus 5.5: 100,000 tokens, `maxTokens` 16,000, $4/$20 | $0.50 + $0.64 = $1.14 | 2 | $2.28 |
+
+So with a $5 cap, a Sonnet run's tasks share $3.86 and an Opus run's $2.72; tasks past that are `skipped: cap`. A larger window or `maxTokens` raises the reserve with it.
+
+Checks need `git`, `javac`/`java` (JDK 17 or later), `node` and `npm`. A live run of the build tasks also needs Maven, Gradle and npm for the agent's own builds.
 
 ## Tasks
 
@@ -80,12 +99,14 @@ To add one, make `evals/tasks/NAME/` with `task.json`, `repo/`, `check/` and a `
 | --- | --- |
 | When | Weekly (Monday 03:41 UTC), on each push to a `release-*` branch, and by hand (`gh workflow run live-eval --ref master`) |
 | Models | Sonnet 5.5 (`claude-sonnet-5-5`) every run; Opus 5.5 (`claude-opus-5-5`) too on release branches, and by hand when chosen |
-| Binary | The `candidate-linux-amd64` archive of a green `ci` run: the release branch's own commit (the job waits for its `ci` run), or `master`'s newest green push. The tasks and scripts come from that commit |
-| Home | `evals/live-home/`: one priced profile per model (Anthropic's prices on 2026-12-21: $2 and $10 per million input and output tokens for Sonnet 5.5, $4 and $20 for Opus 5.5) and network rules that allow only the model's host and the build tools' registries |
-| Spend | Each model's run is capped at $5 (`scripts/eval.py --max-cost`, so `jharness --max-cost` per task). A scheduled run starts only while the month has spent less than its planned $40; no run starts once the month reaches $50, and a run gets at most what is left below that. The month's spend is counted from the `eval-results` branch. One run at a time |
-| Key | `ANTHROPIC_API_KEY`, a secret of the `live-eval` environment, which only `master` and `release-*` may use. It is set in one step's environment only. The workflow never runs for a pull request or a fork; `scripts/live-eval-check.py` in the lint job keeps it so |
-| Leaks | Everything the run wrote is searched for the key's value before anything is kept; if it is found, the output is deleted, the job fails, and the key is never printed |
-| Results | The job summary shows each model's score, cost, tokens, steps, score by tag, and each task against the previous run and the last release run. The results files and the failed tasks' session logs are an artifact for 30 days. A second job with no key and write rights appends the results files to the `eval-results` branch (`results/YYYY-MM/`) |
+| Jobs | `candidate` (no key) finds the binary; `eval` (the key) runs the sessions; `check` (no key, another runner) runs the checks and the comparison; `record` (no key, may write) records the spend and the results |
+| Binary | The `candidate-linux-amd64` archive of a green `ci` run: the release branch's own commit (the job waits at most an hour for its `ci` run; after that, start the live eval by hand), or `master`'s newest green push. The tasks and scripts come from that commit |
+| Time | 300 seconds a task at most; the keyed job's run step has 270 minutes and the run 260 of them, shared out between the models; a task that can't end in its model's share doesn't start (`skipped: time`). 24 tasks take 120 minutes per model at most |
+| Home | `evals/live-home/`: one priced profile per model (Anthropic's prices on 2026-12-21: $2 and $10 per million input and output tokens for Sonnet 5.5, $4 and $20 for Opus 5.5), each with a 100,000-token window and `maxTokens` 16,000, one background subagent at a time, and network rules that allow only the model's host and the build tools' registries |
+| Spend | Each model's run is capped at $5 (`scripts/eval.py --max-cost`, so `jharness --max-cost` per task, with the reserve above). A scheduled run starts only while the month has spent less than its planned $40; no run is handed more than what is left below $45, keeping $5 of the $50 ceiling as a margin. The month's spend is the sum of the spend ledgers on the `eval-results` branch (`spend/YYYY-MM/`), never of results files, which a check could write. If that branch can't be read, no run starts; only a branch that `git ls-remote` says doesn't exist yet counts as the first run. A later model's cap comes from what the earlier models' ledgers counted. One run at a time |
+| Key | `ANTHROPIC_API_KEY`, a secret of the `live-eval` environment. The environment's branch rule (only `master` and `release-*`) is the control that holds: a pull request can't change it. The key is set in the env of the one step that runs jharness sessions, whose children never see it; the checks, which run model-written code, run in the `check` job on another runner, which never had it, with only the workspaces and session logs. `scripts/live-eval-check.py` in the lint job refuses a trigger for pull requests or forks, a second use of the key, any other secret in this workflow, secrets read by a built name or all at once in any workflow, and the environment named anywhere else: it catches honest mistakes, not a hostile edit |
+| Leaks | Before anything leaves the keyed job, all it wrote is searched for the key: raw, base64 and base64url at every alignment, URL-encoded, hex, and split across lines. If it is found, the sessions are deleted, the spend ledger is still uploaded and recorded, the job fails, and the key is never printed |
+| Results | The `check` job's summary shows each model's score, cost, tokens, steps, score by tag, and each task against the previous run and the last release run. The sessions, the spend ledgers, and the results with the failed tasks' session logs are artifacts for 30 days. The `record` job, with no key and write rights, runs on every exit and appends the spend ledgers to `spend/YYYY-MM/` and the results, rewritten with only the fields the comparison reads, to `results/YYYY-MM/` on the `eval-results` branch |
 | Regression | A score at least 2 tasks below the median of the model's last 3 runs, on the tasks all four ran; or a task that passed in each of the 3 runs before failing in the last two. Fewer than 3 earlier runs: no call |
 | Then | The run fails (GitHub's failed-run mail) and names the tasks, as `::error` annotations and in the summary. The next tag needs the regression fixed or explained in the release notes ([../releasing.md](../releasing.md)) |
 
@@ -93,7 +114,7 @@ Settings the job needs, made once by the repository's owner:
 
 1. Settings → Environments → New environment `live-eval`.
 2. Deployment branches and tags: Selected branches and tags; add `master` and `release-*`.
-3. Environment secrets: add `ANTHROPIC_API_KEY`, from an Anthropic workspace with its own monthly spend limit (about $50) set in the Anthropic console.
+3. Environment secrets: add `ANTHROPIC_API_KEY`, from an Anthropic workspace with its own monthly spend limit (about $50) set in the Anthropic console. That limit is the last line if every estimate here is wrong.
 4. No required reviewers (D-252, Q-8).
 
 ### A run by hand
@@ -104,7 +125,7 @@ The first run after merging, and any later one:
 2. `gh run watch` until it ends; the summary has the scores.
 3. Add a row to the table below for a release, from the summary, with a link to the results file on the `eval-results` branch.
 
-Without GitHub, with a key in the shell: `scripts/live-eval.py run BIN --home evals/live-home --models claude-sonnet-5-5 --left 5 --out target/live`, then `scripts/live-eval.py compare HISTORY target/live/*.json`.
+Without GitHub, with a key in the shell: `scripts/live-eval.py run BIN --home evals/live-home --models claude-sonnet-5-5 --left 5 --out target/live`; then, in a shell without the key, `scripts/live-eval.py checks target/live/sessions --out target/results` and `scripts/live-eval.py compare HISTORY target/results/*.json`.
 
 ## Scores
 

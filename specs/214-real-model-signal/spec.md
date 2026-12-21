@@ -64,8 +64,8 @@ The answers are in [Questions](#questions); D-252 records them.
 | `jharness -p … --max-cost USD` | Adds up each `model.completed` event's `costUsd`, every agent's. Once the total reaches the limit, or a request comes back without a price, it records `cost.limit_reached` (`limitUsd`, `costUsd`, `reason`, `from`), and no agent sends another request: each loop checks a gate before every request, compactions included (`AgentLoop.useRequestGate`, shared with subagents). The result's `stopReason` is `max_cost`, exit code 1 |
 | Refusals | Without `-p`, a value that isn't a positive number, or a profile without a `price`: exit 2 before the session opens |
 | `--replay` | Replies are priced like the session's profile when it has a price, so the limit can be tested without a model |
-| `scripts/eval.py --max-cost USD` | The run's cap: each task gets `jharness --max-cost` set to what is left, less `--reserve` ($0.25); a task with nothing left is `skipped: cap`; a profile without a price stops the run (exit 2) |
-| `scripts/live-eval.py budget` | From the `eval-results` branch: a scheduled run starts only while the month spent under $40; no run starts at $50, and a run gets at most what is left below its line |
+| `scripts/eval.py --max-cost USD` | The run's cap: each task gets `jharness --max-cost` set to what is left, less a reserve of every request that can be in flight at the profile's worst (review F6 of PR #352); a task with nothing left is `skipped: cap`; a profile without a price stops the run (exit 2). Spend goes to a ledger as each task ends; a task without a known cost counts at its full limit (review F2) |
+| `scripts/live-eval.py budget` | From the spend ledgers on the `eval-results` branch: a scheduled run starts only while the month spent under $40; no run is handed more than what is left below $45; an unreadable branch starts no run (review F4, F6) |
 | `scripts/live-eval.py run` | One `eval.py` per model, each with `min($5, what is left)`; a model with under $0.50 left is skipped |
 | The workspace limit | The user sets one on the key's Anthropic workspace, in the Anthropic console |
 
@@ -76,9 +76,10 @@ The answers are in [Questions](#questions); D-252 records them.
 | Workflow | `.github/workflows/live-eval.yml`: `schedule` (Mondays 03:41 UTC), `workflow_dispatch` (models, tasks), `push` to `release-*`. One run at a time |
 | Binary | The `candidate-linux-amd64` archive of a green `ci` run: for a release push, that commit's (the job waits for it); otherwise `master`'s newest green push. The tasks and scripts are checked out at the same commit |
 | Home | `evals/live-home/.jharness/`: priced profiles for `claude-sonnet-5-5` ($2/$10 per million tokens) and `claude-opus-5-5` ($4/$20), `agent.maxSteps` 60, network rules allowing only the model's host and the build tools' registries |
-| Key | `secrets.ANTHROPIC_API_KEY` of the `live-eval` environment, in the `Eval` step's env only; the job has `contents: read` and `actions: read` |
+| Jobs | `candidate` finds the binary; `eval` holds the key and runs only jharness sessions; `check` runs the hidden checks on another runner without it; `record` writes the spend and the results (review F1) |
+| Key | `secrets.ANTHROPIC_API_KEY` of the `live-eval` environment, in the `Eval` step's env only; the job has `contents: read` and `actions: read`. The environment's branch rule is the control that holds |
 | Guard | `scripts/live-eval-check.py`, in the lint job: only this workflow names the key, once, in one step; its triggers are only the three above, and push only for `release-*`; the job runs in `live-eval` with read rights only |
-| Leak check | After the run, everything it wrote is searched for the key's value; if it is there, the output is deleted and the job fails, naming files only |
+| Leak check | After the sessions, everything they wrote is searched for the key raw, as base64 and base64url, URL-encoded, as hex and split across lines; if it is there, the sessions are deleted, the spend is kept, and the job fails, naming files only |
 | Summary | `scripts/live-eval.py compare`: per model, score, cost, tokens, steps and skipped tasks against the previous run and the last release run; the score by tag; each task's outcome in the three runs; then the regression verdict |
 | Regression | At least 2 tasks below the median of the last 3 runs on the tasks all four ran, or a task that passed in each of the 3 runs before failing in the last two. The run fails with an `::error` per regression |
 | Results | Artifact `live-eval` (results and failed tasks' session logs, 30 days); the `record` job, with no key and `contents: write`, appends the results files to `results/YYYY-MM/` on the `eval-results` branch |

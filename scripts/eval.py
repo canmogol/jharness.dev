@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
 """Evals on real repo tasks (spec 051, D-085; spec 214, D-252).
 
-Runs each task in evals/tasks/ with a jharness binary in headless mode and scores it with the task's hidden check:
+Runs each task in evals/tasks/ with a jharness binary in headless mode and scores it with the task's hidden check, in
+two phases that a live CI run keeps apart (review F1 of PR #352):
 
-  1. Copy the task's repo/ to a fresh folder and commit it with git.
-  2. Run the check on the untouched repo: it must fail, or the task is broken.
-  3. Make a fresh home for the task: a live run copies settings.json, network.rules and secrets from --home (default
-     your home); the task's own settings are merged in, and a trusted task's folder is marked trusted.
-  4. Run `jharness -p PROMPT --output json --mode MODE` there, with --max-cost when the run has a cap.
-  5. Copy check/ to .eval/ (the agent never sees it) and run the check, or compare the reply.
+  sessions  For each task: copy repo/ to a fresh workspace and commit it with git; make a fresh home (a live run
+            copies settings.json, network.rules and secrets from --home, default your home; the task's settings are
+            merged in; a trusted task's folder is marked trusted); run `jharness -p PROMPT --output json` there, with
+            --max-cost when the run has a cap. Only jharness runs here: no check, no task code. Each task's start and
+            spend go to the spend ledger as they happen. What is kept is the workspace, the session logs and
+            jharness's result object; the home, with its settings and keys, is removed.
+  checks    For each task: the check on a fresh copy of the untouched repo must fail (else the task is broken), then
+            check/ is copied to .eval/ (the agent never saw it) and the check runs on the agent's workspace, or the
+            reply is compared. These run the agent's code, outside any sandbox: in CI they run in a job without the key.
+
+  scripts/eval.py BIN --replay                 # both phases, recorded solutions; CI checks the tasks and this script
+  scripts/eval.py BIN --model claude           # both phases, a live run with your settings and keys
+  scripts/eval.py BIN --model M --max-cost 5 --sessions WORK --spend LEDGER   # the live job's keyed phase
+  scripts/eval.py --check WORK --out results.json                             # the live job's check phase
+  scripts/eval.py --list                       # the tasks and their tags
 
 A task folder holds task.json, repo/, check/ and replay.jsonl. task.json:
   "title", "prompt", "check": a list of commands (argv lists) run in the workspace that must all exit 0, or
@@ -20,19 +30,14 @@ A task folder holds task.json, repo/, check/ and replay.jsonl. task.json:
       "expect": {"subagents": N, "events": {"context.compacted": N}}, what a replay must show (a live run reports a
       miss but is scored by its check only).
 
-Usage:
-  scripts/eval.py path/to/jharness --replay            # the recorded solutions; CI checks the tasks and this script
-  scripts/eval.py path/to/jharness --model claude      # a live run with your settings and keys
-  scripts/eval.py path/to/jharness --model sonnet --max-cost 5 --label v0.1.0 --out evals/results/v0.1.0-sonnet.json
-  scripts/eval.py --list                               # the tasks and their tags
-
-Prints one "eval TASK pass|fail|skipped ..." line per task and a score; exits 1 if any task fails or is skipped, 2 for a
-broken task, a profile without a price under --max-cost, or bad arguments.
+Prints one line per task and a score; exits 1 if any task fails or is skipped, 2 for a broken task, a profile without a
+price under --max-cost, or bad arguments.
 """
 import argparse
 import datetime
 import glob
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -43,11 +48,15 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TASKS = os.path.join(ROOT, "evals", "tasks")
 CHECK_TIMEOUT = 120
-# The request that reaches a task's --max-cost still counts, and subagents may have one in flight each: keep this much
-# of the run's cap back from each task's limit.
-DEFAULT_RESERVE = 0.25
 TAGS = {"baseline", "multi-file", "build", "large-repo", "multi-step", "compaction", "subagents", "mcp", "question"}
 HOME_FILES = ("settings.json", "network.rules", "secrets")
+# jharness's defaults, for the worst request a profile can send (review F6 of PR #352).
+DEFAULT_WINDOW = 1_000_000
+DEFAULT_MAX_TOKENS = 8192
+SUMMARY_TOKENS = 4096
+DEFAULT_RUNNING = 4
+# Seconds kept for a task's setup and its checks on top of its timeout, when deciding whether it can still start.
+TASK_MARGIN = 60
 
 
 class Broken(Exception):
@@ -109,30 +118,41 @@ def placeholders(value, folder):
     return value
 
 
-def make_home(t, args, tmp, ws):
+def base_settings(args):
+    """The settings a live run starts from (--home, default yours), or {} for a replay without --home."""
+    if args.replay and not args.home:
+        return {}
+    path = os.path.join(args.home or os.path.expanduser("~"), ".jharness", "settings.json")
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def task_settings(t, args):
+    """The settings the task's home gets: the base's, the task's own, and its profile settings on the run's profile."""
+    settings = merge(base_settings(args), placeholders(t.get("settings") or {}, t["folder"]))
+    name = args.model or settings.get("model")
+    if t.get("profile") and not args.replay and name in settings.get("models", {}):
+        settings["models"][name] = merge(settings["models"][name], t["profile"])
+    return settings
+
+
+def make_home(t, args, homes, ws):
     """A fresh home for one task: the base files for a live run, the task's settings, and its trust."""
-    home = os.path.join(tmp, "home-" + t["id"])
+    home = os.path.join(homes, "home-" + t["id"])
     conf = os.path.join(home, ".jharness")
     os.makedirs(conf)
     os.chmod(conf, 0o700)
-    if not args.replay:
+    if not args.replay or args.home:
         base = os.path.join(args.home or os.path.expanduser("~"), ".jharness")
         for name in HOME_FILES:
             src = os.path.join(base, name)
             if os.path.isfile(src):
                 shutil.copy2(src, os.path.join(conf, name))
-    settings_file = os.path.join(conf, "settings.json")
-    if t.get("settings") or (t.get("profile") and not args.replay):
-        settings = {}
-        if os.path.isfile(settings_file):
-            with open(settings_file, encoding="utf-8") as f:
-                settings = json.load(f)
-        settings = merge(settings, placeholders(t.get("settings") or {}, t["folder"]))
-        # A live run's profile gets the task's profile settings, such as a smaller contextWindow; a replay has none.
-        name = args.model or settings.get("model")
-        if t.get("profile") and not args.replay and name in settings.get("models", {}):
-            settings["models"][name] = merge(settings["models"][name], t["profile"])
-        with open(settings_file, "w", encoding="utf-8") as f:
+    settings = task_settings(t, args)
+    if settings:
+        with open(os.path.join(conf, "settings.json"), "w", encoding="utf-8") as f:
             json.dump(settings, f, indent=2)
     if t.get("trusted"):
         trust = {"projects": {os.path.realpath(ws): {"trusted": True, "date": datetime.date.today().isoformat()}}}
@@ -143,8 +163,47 @@ def make_home(t, args, tmp, ws):
     return home
 
 
+def worst_request(settings, profile_name):
+    """Dollars of the dearest single request the profile can send, or None without a price (review F6 of PR #352).
+
+    The prompt is at most the profile's contextWindow (compaction keeps it there), every input token priced as the
+    dearest of input and cache writes; the output at most twice maxTokens (a compaction's retry asks for that)."""
+    name = profile_name or settings.get("model")
+    p = (settings.get("models") or {}).get(name) or {}
+    price = p.get("price")
+    if not isinstance(price, dict) or "input" not in price or "output" not in price:
+        return None
+    tiers = [t for t in price.get("tiers", []) if isinstance(t, dict)]
+    inputs = [price["input"]] + [t.get("input", 0) for t in tiers]
+    one_hour = p.get("promptCacheTtl") == "1h"
+    writes = []
+    for level in [price] + tiers:
+        if "input" in level:
+            writes.append(level.get("cacheWrite", level["input"] * 1.25))
+            if one_hour:
+                writes.append(level.get("cacheWrite1h", level["input"] * 2))
+    outputs = [price["output"]] + [t.get("output", 0) for t in tiers]
+    window = p.get("contextWindow", DEFAULT_WINDOW)
+    out_tokens = 2 * max(p.get("maxTokens", DEFAULT_MAX_TOKENS), SUMMARY_TOKENS)
+    return (window * max(inputs + writes) + out_tokens * max(outputs)) / 1e6
+
+
+def in_flight(settings):
+    """Requests that can be under way at once: main, or a foreground subagent, and each background subagent."""
+    return 1 + int((settings.get("agent") or {}).get("subagentsRunning", DEFAULT_RUNNING))
+
+
+def reserve_for(t, args):
+    """What a task's limit keeps back from what is left of the cap: every request that can be in flight, at its worst."""
+    if args.reserve is not None:
+        return args.reserve
+    settings = task_settings(t, args)
+    worst = worst_request(settings, args.model)
+    return None if worst is None else round(in_flight(settings) * worst, 4)
+
+
 def check_env():
-    """The checks run the agent's code outside any sandbox: they get no key, token or secret from the environment."""
+    """No key, token or secret from the environment for the checks (a local run's; in CI they have none at all)."""
     return {k: v for k, v in os.environ.items() if not any(w in k.upper() for w in ("KEY", "TOKEN", "SECRET", "PASSWORD"))}
 
 
@@ -188,10 +247,10 @@ def run_check(t, ws, reply):
         shutil.rmtree(os.path.join(ws, ".eval"), ignore_errors=True)
 
 
-def session_events(home):
-    """Every event of the task's sessions, in order."""
+def session_events(sessions):
+    """Every event of the task's session logs (a home's .jharness/sessions, as handed on), in order."""
     events = []
-    for path in sorted(glob.glob(os.path.join(home, ".jharness", "sessions", "**", "*.jsonl"), recursive=True)):
+    for path in sorted(glob.glob(os.path.join(sessions, "**", "*.jsonl"), recursive=True)):
         if path.endswith(".bodies.jsonl"):
             continue
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -203,12 +262,12 @@ def session_events(home):
     return events
 
 
-def missed(t, result, home):
+def missed(t, result, sessions):
     """What the task's "expect" asks for that the run didn't show, as a list of phrases."""
     expect = t.get("expect") or {}
     if not expect:
         return []
-    events = session_events(home)
+    events = session_events(sessions)
     out = []
     want = expect.get("subagents")
     if want is not None and len(result.get("subagents", [])) < want:
@@ -220,32 +279,73 @@ def missed(t, result, home):
     return out
 
 
-def keep_logs(t, home, logs):
-    src = os.path.join(home, ".jharness", "sessions")
-    if logs and os.path.isdir(src):
-        shutil.copytree(src, os.path.join(logs, t["id"]), dirs_exist_ok=True)
+# ---------------------------------------------------------------- the spend ledger (review F2 of PR #352)
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def run_task(t, args, tmp, limit):
-    ws = os.path.join(tmp, t["id"])
+def ledger_write(path, entry):
+    """Appends one entry and flushes it to disk at once, so a job that is stopped loses none."""
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def ledger_read(path):
+    entries = []
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(e, dict):
+                    entries.append(e)
+    return entries
+
+
+def number(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and not math.isnan(v) else 0.0
+
+
+def ledger_total(entries):
+    """The dollars a ledger counts: each ended task's counted spend, and each task that started and never ended at its
+    full limit. No amount counts below zero."""
+    started, ended = {}, {}
+    for e in entries:
+        key = (e.get("model"), e.get("task"), e.get("run"))
+        if e.get("event") == "start":
+            started[key] = max(0.0, number(e.get("limitUsd")))
+        elif e.get("event") == "end":
+            ended[key] = max(0.0, number(e.get("countedUsd")))
+    return round(sum(ended.values()) + sum(v for k, v in started.items() if k not in ended), 6)
+
+
+# ---------------------------------------------------------------- phase 1: jharness sessions
+
+def run_session(t, args, work, homes, limit):
+    """Runs jharness on one task; returns the session record kept for the checks."""
+    folder = os.path.join(work, t["id"])
+    ws = os.path.join(folder, "ws")
+    os.makedirs(folder)
     prepare(t, ws)
-    if isinstance(t["check"], list):
-        ok, _ = run_check(t, ws, "")
-        if ok:
-            raise Broken(t["id"] + ": the check passes before the agent ran")
-    home = make_home(t, args, tmp, ws)
+    home = make_home(t, args, homes, ws)
     cmd = [args.bin, "--cwd", ws, "--home", home, "--output", "json", "--mode", t.get("mode", "accept-edits")]
     if args.replay:
         cmd += ["--replay", os.path.join(t["folder"], "replay.jsonl")]
-    elif args.model:
+    if args.model:
         cmd += ["--model", args.model]
     if limit is not None:
         cmd += ["--max-cost", "%.4f" % limit]
     cmd += ["-p", t["prompt"]]
     started = time.monotonic()
     env = dict(os.environ, NO_COLOR="1")
+    timeout = min(t.get("timeout", args.timeout), args.timeout)
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=t.get("timeout", args.timeout), env=env, check=False)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env, check=False)
         lines = [l for l in p.stdout.splitlines() if l.strip()]
         result = json.loads(lines[-1]) if lines else {}
         code = p.returncode
@@ -253,9 +353,96 @@ def run_task(t, args, tmp, limit):
         result, code = {}, None
     except json.JSONDecodeError:
         result, code = {}, p.returncode
-    seconds = round(time.monotonic() - started, 1)
-    if code == 2 and "--max-cost needs" in result.get("error", ""):
-        raise Broken("the model profile has no price, so --max-cost can't count the run: " + result["error"])
+    if not isinstance(result, dict):
+        result = {}
+    record = {"task": t["id"], "exitCode": code, "seconds": round(time.monotonic() - started, 1), "result": result}
+    # Hand on the session logs only; the home's settings and any key file stay behind and are removed.
+    src = os.path.join(home, ".jharness", "sessions")
+    if os.path.isdir(src):
+        shutil.copytree(src, os.path.join(folder, "sessions"))
+    shutil.rmtree(home, ignore_errors=True)
+    with open(os.path.join(folder, "session.json"), "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=2)
+    return record
+
+
+def sessions_phase(tasks, args, work):
+    """Phase 1. Returns (records, spent); raises Broken for a profile without a price under --max-cost."""
+    os.makedirs(work, exist_ok=True)
+    spend = args.spend or os.path.join(work, "spend.jsonl")
+    run_id = "%s-%d" % (now(), os.getpid())
+    version = subprocess.run([args.bin, "--version"], capture_output=True, text=True, check=True).stdout.strip()
+    meta = {"version": version, "mode": "replay" if args.replay else "live", "model": args.model,
+            "commit": args.commit if args.commit is not None else commit_of(ROOT), "trigger": args.trigger,
+            "label": args.label, "capUsd": args.max_cost, "date": now(), "tasks": [t["id"] for t in tasks]}
+    with open(os.path.join(work, "run.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+    records = {}
+    spent = 0.0
+    began = time.monotonic()
+    homes = tempfile.mkdtemp(prefix="jharness-eval-homes-")
+    try:
+        for t in tasks:
+            if args.time_budget is not None and time.monotonic() - began + min(t.get("timeout", args.timeout), args.timeout) + TASK_MARGIN > args.time_budget:
+                records[t["id"]] = {"task": t["id"], "skipped": "time"}
+                print("eval %s skipped  not enough time left for it" % t["id"], flush=True)
+                continue
+            limit = None
+            if args.max_cost is not None:
+                reserve = reserve_for(t, args)
+                if reserve is None:
+                    raise Broken("the model profile has no price, so --max-cost can't count the run")
+                limit = round(args.max_cost - spent - reserve, 4)
+                if limit <= 0:
+                    records[t["id"]] = {"task": t["id"], "skipped": "cap"}
+                    print("eval %s skipped  the run's --max-cost $%.2f is spent ($%.4f, $%.2f kept back)" % (
+                        t["id"], args.max_cost, spent, reserve), flush=True)
+                    continue
+            base = {"model": args.model, "task": t["id"], "run": run_id}
+            ledger_write(spend, dict(base, event="start", limitUsd=limit, at=now()))
+            r = run_session(t, args, work, homes, limit)
+            usage = r["result"].get("usage") if isinstance(r["result"].get("usage"), dict) else {}
+            known = r["exitCode"] is not None and "costUsd" in usage
+            cost = max(0.0, number(usage.get("costUsd")))
+            counted = cost if known else (limit if limit is not None else cost)
+            ledger_write(spend, dict(base, event="end", costUsd=cost, known=known, countedUsd=counted, at=now()))
+            spent += counted
+            records[t["id"]] = r
+            if r["exitCode"] == 2 and "--max-cost needs" in str(r["result"].get("error", "")):
+                raise Broken("the model profile has no price, so --max-cost can't count the run: " + r["result"]["error"])
+            print("eval %s ran  exit=%s steps=%s cost=%s %.1fs" % (t["id"], r["exitCode"], r["result"].get("steps"),
+                  ("$%.4f" % cost) if known else "unknown, counted $%.4f" % counted, r["seconds"]), flush=True)
+    finally:
+        shutil.rmtree(homes, ignore_errors=True)
+        meta["skips"] = {k: v["skipped"] for k, v in records.items() if "skipped" in v}
+        with open(os.path.join(work, "run.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
+    return records, spent
+
+
+# ---------------------------------------------------------------- phase 2: the checks
+
+def baseline(t, scratch):
+    """The check on a fresh copy of the untouched repo must fail; otherwise the task is broken."""
+    if not isinstance(t["check"], list):
+        return
+    ws = os.path.join(scratch, "baseline-" + t["id"])
+    prepare(t, ws)
+    ok, _ = run_check(t, ws, "")
+    if ok:
+        raise Broken(t["id"] + ": the check passes before the agent ran")
+
+
+def skipped(t, why):
+    return {"task": t["id"], "title": t["title"], "tags": t["tags"], "passed": False, "skipped": why,
+            "reason": "not run: " + why, "exitCode": None, "stopReason": None, "steps": None, "seconds": 0.0,
+            "session": None, "filesChanged": [], "subagents": [], "usage": {}}
+
+
+def check_task(t, record, folder, replay):
+    result = record["result"]
+    code = record["exitCode"]
+    ws = os.path.join(folder, "ws")
     notes = []
     if code is None:
         passed, reason = False, "jharness timed out"
@@ -265,15 +452,13 @@ def run_task(t, args, tmp, limit):
         passed, reason = run_check(t, ws, result.get("reply", ""))
         if passed and code != 0:
             reason = "check passed, but the turn ended with " + str(result.get("stopReason"))
-        notes = missed(t, result, home)
-        if notes and args.replay and passed:
+        notes = missed(t, result, os.path.join(folder, "sessions"))
+        if notes and replay and passed:
             passed, reason = False, "the replay showed " + "; ".join(notes)
-    if not passed or args.logs_all:
-        keep_logs(t, home, args.logs)
-    usage = result.get("usage", {})
+    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
     out = {
         "task": t["id"], "title": t["title"], "tags": t["tags"], "passed": passed, "reason": reason, "exitCode": code,
-        "stopReason": result.get("stopReason"), "steps": result.get("steps"), "seconds": seconds,
+        "stopReason": result.get("stopReason"), "steps": result.get("steps"), "seconds": record.get("seconds", 0.0),
         "session": result.get("session"), "filesChanged": result.get("filesChanged", []),
         "subagents": result.get("subagents", []), "usage": usage,
     }
@@ -282,24 +467,53 @@ def run_task(t, args, tmp, limit):
     return out
 
 
-def skipped(t, why):
-    return {"task": t["id"], "title": t["title"], "tags": t["tags"], "passed": False, "skipped": why,
-            "reason": "not run: " + why, "exitCode": None, "stopReason": None, "steps": None, "seconds": 0.0,
-            "session": None, "filesChanged": [], "subagents": [], "usage": {}}
+def checks_phase(tasks, work, logs=None, logs_all=False):
+    """Phase 2. Reads every session record before any check runs, since checks run the agent's code."""
+    with open(os.path.join(work, "run.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    records = {}
+    for t in tasks:
+        path = os.path.join(work, t["id"], "session.json")
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                records[t["id"]] = json.load(f)
+    results = []
+    scratch = tempfile.mkdtemp(prefix="jharness-eval-checks-")
+    try:
+        for t in tasks:
+            baseline(t, scratch)
+        for t in tasks:
+            if t["id"] not in records:
+                results.append(skipped(t, meta.get("skips", {}).get(t["id"], "not run")))
+                print("eval %s skipped" % t["id"], flush=True)
+                continue
+            folder = os.path.join(work, t["id"])
+            r = check_task(t, records[t["id"]], folder, meta.get("mode") == "replay")
+            results.append(r)
+            if logs and (not r["passed"] or logs_all) and os.path.isdir(os.path.join(folder, "sessions")):
+                shutil.copytree(os.path.join(folder, "sessions"), os.path.join(logs, t["id"]), dirs_exist_ok=True)
+            u = r["usage"]
+            cost = ("$%.4f" % u["costUsd"]) if "costUsd" in u else "-"
+            print("eval %s %s  steps=%s tokens=%s cost=%s %.1fs%s" % (r["task"], "pass" if r["passed"] else "fail", r["steps"],
+                  u.get("inputTokens", 0) + u.get("outputTokens", 0), cost, r["seconds"], ("  " + r["reason"]) if r["reason"] else ""), flush=True)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return meta, results
 
 
 def summary(results):
     passed = sum(1 for r in results if r["passed"])
     total = len(results)
     def add(key):
-        return sum(r["usage"].get(key, 0) for r in results)
+        return sum(number(r["usage"].get(key, 0)) for r in results)
     s = {"passed": passed, "total": total, "score": round(100.0 * passed / total, 1) if total else 0.0,
          "skipped": sum(1 for r in results if r.get("skipped")),
-         "steps": sum(r["steps"] or 0 for r in results), "seconds": round(sum(r["seconds"] for r in results), 1),
-         "inputTokens": add("inputTokens"), "outputTokens": add("outputTokens"), "cacheReadTokens": add("cacheReadTokens"),
-         "unpricedRequests": add("unpricedRequests")}
+         "steps": sum(r["steps"] or 0 for r in results if isinstance(r["steps"], int)),
+         "seconds": round(sum(number(r["seconds"]) for r in results), 1),
+         "inputTokens": int(add("inputTokens")), "outputTokens": int(add("outputTokens")),
+         "cacheReadTokens": int(add("cacheReadTokens")), "unpricedRequests": int(add("unpricedRequests"))}
     if any("costUsd" in r["usage"] for r in results):
-        s["costUsd"] = round(sum(r["usage"].get("costUsd", 0) for r in results), 6)
+        s["costUsd"] = round(add("costUsd"), 6)
     by_tag = {}
     for r in results:
         for g in r.get("tags", []):
@@ -315,35 +529,55 @@ def commit_of(root):
     return p.stdout.strip() if p.returncode == 0 else ""
 
 
+def report(meta, results, out):
+    s = summary(results)
+    print("score %d/%d (%s%%)  steps=%d tokens=%d%s  %.0fs%s" % (s["passed"], s["total"], s["score"], s["steps"],
+          s["inputTokens"] + s["outputTokens"], ("  cost=$%.4f" % s["costUsd"]) if "costUsd" in s else "", s["seconds"],
+          ("  skipped=%d" % s["skipped"]) if s["skipped"] else ""))
+    if out:
+        doc = {"label": meta.get("label", ""), "version": meta.get("version"), "mode": meta.get("mode"),
+               "model": meta.get("model"), "commit": meta.get("commit"), "trigger": meta.get("trigger"),
+               "capUsd": meta.get("capUsd"), "effort": None, "date": meta.get("date"), "summary": s, "tasks": results}
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(doc, f, indent=2)
+            f.write("\n")
+    return 0 if s["passed"] == s["total"] else 1
+
+
 def parse(argv):
     ap = argparse.ArgumentParser(description="Run the evals in evals/tasks/ with a jharness binary.")
     ap.add_argument("bin", nargs="?", help="the jharness binary")
     ap.add_argument("--list", action="store_true", help="list the tasks with their tags, and check each task.json")
     ap.add_argument("--replay", action="store_true", help="use each task's recorded replies (checks the tasks, not a model)")
     ap.add_argument("--model", help="the model profile for a live run (default: your settings' default)")
-    ap.add_argument("--home", help="a live run's base home folder: its settings, rules and keys are copied (default: yours)")
+    ap.add_argument("--home", help="the base home folder: its settings, rules and keys are copied (default for a live run: yours)")
     ap.add_argument("--tasks", help="comma-separated task ids (default: all)")
-    ap.add_argument("--timeout", type=int, default=900, help="seconds per task (default: 900)")
+    ap.add_argument("--timeout", type=int, default=900, help="seconds per task at most (default: 900)")
+    ap.add_argument("--time-budget", type=int, help="seconds the whole run may take; a task that can't finish in what is left doesn't start")
     ap.add_argument("--max-cost", type=float, help="US dollars the whole run may spend; tasks get what is left (needs a priced profile)")
-    ap.add_argument("--reserve", type=float, default=DEFAULT_RESERVE,
-                    help="dollars kept back from each task's limit for the requests that cross it (default: %.2f)" % DEFAULT_RESERVE)
+    ap.add_argument("--reserve", type=float,
+                    help="dollars kept back from each task's limit (default: every request that can be in flight, at the profile's worst)")
     ap.add_argument("--label", default="", help="what this run measures, such as a version")
     ap.add_argument("--commit", help="the commit the binary was built from (default: this checkout's HEAD)")
     ap.add_argument("--trigger", default="manual", help="what started the run: manual, schedule or release")
     ap.add_argument("--out", help="write the results as JSON to this file")
     ap.add_argument("--logs", help="copy the session logs of failed tasks to this folder")
     ap.add_argument("--logs-all", action="store_true", help="with --logs, keep every task's session logs")
+    ap.add_argument("--sessions", metavar="WORK", help="phase 1 only: run the sessions into WORK, no checks")
+    ap.add_argument("--spend", help="the spend ledger (default: WORK/spend.jsonl)")
+    ap.add_argument("--check", metavar="WORK", help="phase 2 only: check the sessions in WORK")
     ap.add_argument("--tasks-dir", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    if args.list:
+    if args.list or args.check:
         return args
     if not args.bin:
         ap.error("the jharness binary is required")
-    if args.replay and (args.model or args.home or args.max_cost is not None):
-        ap.error("--replay doesn't take --model, --home or --max-cost")
+    if args.replay and args.model:
+        ap.error("--replay doesn't take --model")
     if args.max_cost is not None and not args.max_cost > 0:
         ap.error("--max-cost must be a positive number of US dollars")
-    if args.reserve < 0:
+    if args.reserve is not None and args.reserve < 0:
         ap.error("--reserve can't be negative")
     args.bin = os.path.abspath(args.bin)
     return args
@@ -352,8 +586,12 @@ def parse(argv):
 def main(argv=None):
     args = parse(sys.argv[1:] if argv is None else argv)
     base = args.tasks_dir or TASKS
-    ids = args.tasks.split(",") if args.tasks else task_ids(base)
     try:
+        if args.check:
+            with open(os.path.join(args.check, "run.json"), encoding="utf-8") as f:
+                ids = json.load(f)["tasks"]
+        else:
+            ids = args.tasks.split(",") if args.tasks else task_ids(base)
         tasks = [load(i, base) for i in ids]
     except Broken as e:
         print("eval broken: " + str(e), file=sys.stderr)
@@ -363,46 +601,25 @@ def main(argv=None):
             print("%-26s %-34s %s" % (t["id"], ",".join(t["tags"]), t["title"]))
         print("%d tasks" % len(tasks))
         return 0
-    version = subprocess.run([args.bin, "--version"], capture_output=True, text=True, check=True).stdout.strip()
-    results = []
-    spent = 0.0
-    tmp = tempfile.mkdtemp(prefix="jharness-eval-")
+    work = args.sessions or args.check or tempfile.mkdtemp(prefix="jharness-eval-")
     try:
-        for t in tasks:
-            limit = None
-            if args.max_cost is not None:
-                limit = round(args.max_cost - spent - args.reserve, 4)
-                if limit <= 0:
-                    r = skipped(t, "cap")
-                    results.append(r)
-                    print("eval %s skipped  the run's --max-cost $%.2f is spent ($%.4f)" % (t["id"], args.max_cost, spent), flush=True)
-                    continue
-            r = run_task(t, args, tmp, limit)
-            results.append(r)
-            u = r["usage"]
-            spent += u.get("costUsd", 0)
-            cost = ("$%.4f" % u["costUsd"]) if "costUsd" in u else "-"
-            print("eval %s %s  steps=%s tokens=%s cost=%s %.1fs%s" % (r["task"], "pass" if r["passed"] else "fail", r["steps"],
-                  u.get("inputTokens", 0) + u.get("outputTokens", 0), cost, r["seconds"], ("  " + r["reason"]) if r["reason"] else ""), flush=True)
-    except Broken as e:
-        print("eval broken: " + str(e), file=sys.stderr)
-        return 2
+        if not args.check:
+            try:
+                sessions_phase(tasks, args, work)
+            except Broken as e:
+                print("eval broken: " + str(e), file=sys.stderr)
+                return 2
+            if args.sessions:
+                return 0
+        try:
+            meta, results = checks_phase(tasks, work, args.logs, args.logs_all)
+        except Broken as e:
+            print("eval broken: " + str(e), file=sys.stderr)
+            return 2
+        return report(meta, results, args.out)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    s = summary(results)
-    print("score %d/%d (%s%%)  steps=%d tokens=%d%s  %.0fs%s" % (s["passed"], s["total"], s["score"], s["steps"],
-          s["inputTokens"] + s["outputTokens"], ("  cost=$%.4f" % s["costUsd"]) if "costUsd" in s else "", s["seconds"],
-          ("  skipped=%d" % s["skipped"]) if s["skipped"] else ""))
-    if args.out:
-        doc = {"label": args.label, "version": version, "mode": "replay" if args.replay else "live", "model": args.model,
-               "commit": args.commit if args.commit is not None else commit_of(ROOT), "trigger": args.trigger,
-               "capUsd": args.max_cost, "effort": None,
-               "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "summary": s, "tasks": results}
-        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-        with open(args.out, "w", encoding="utf-8") as f:
-            json.dump(doc, f, indent=2)
-            f.write("\n")
-    return 0 if s["passed"] == s["total"] else 1
+        if not args.sessions and not args.check:
+            shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":

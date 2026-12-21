@@ -1,10 +1,13 @@
 # Spec 214, D-252: the evals against a real model, so a change that makes the agent worse with a real model shows up
 # while every replayed check stays green. Weekly with Sonnet 5.5, and with Opus 5.5 too on a release branch or by hand.
 # The candidate a green ci run built is what runs, on linux-amd64. Each model's run stops at $5 (jharness --max-cost);
-# a scheduled run starts only below the month's planned $40, and no run goes past $50 a month. The key lives in the
-# live-eval environment, which only master and release-* may use; this workflow never runs for a pull request or a fork
-# (scripts/live-eval-check.py, in the lint job, keeps it so). Results go to the eval-results branch from a job with no
-# key; a regression fails the run.
+# a scheduled run starts only below the month's planned $40, and no run is handed more than $45 of the $50 ceiling.
+# The key lives in the live-eval environment, which only master and release-* may use; this workflow never runs for a
+# pull request or a fork (scripts/live-eval-check.py, in the lint job, keeps it so; the environment's branch rule is
+# the control that holds). Review F1 of PR #352: the job with the key runs only jharness sessions, whose children are
+# sandboxed and never see it; the checks, which run model-written code, run in another job on another runner, with no
+# key. Spend comes from the keyed job's own ledger and is recorded on every exit; results go to the eval-results
+# branch from a job with no key; a regression fails the run.
 name: live eval
 
 on:
@@ -37,24 +40,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  eval:
-    name: live eval (linux-amd64)
+  # The binary: a release branch's own commit once its ci run is green (waiting at most an hour), otherwise master's
+  # newest green push (ci runs on master pushes; a commit that changed only Markdown has no run of its own).
+  candidate:
+    name: candidate
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
-    environment: live-eval
+    timeout-minutes: 70
     permissions:
-      contents: read
       actions: read
     outputs:
-      results: ${{ steps.eval.outputs.results }}
+      run: ${{ steps.find.outputs.run }}
+      commit: ${{ steps.find.outputs.commit }}
     defaults:
       run:
         shell: bash
     steps:
-      # The binary first: a release branch's own commit once its ci run is green; otherwise master's newest green one.
-      # (ci runs on master pushes; a commit that changed only Markdown has no run of its own.)
-      - name: Candidate
-        id: candidate
+      - name: Find
+        id: find
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -62,12 +64,12 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           if [[ "$REF" == release-* ]]; then
-            for _ in $(seq 72); do
+            for _ in $(seq 24); do
               run=$(gh run list --workflow ci --commit "$SHA" --json databaseId,status,conclusion --jq 'map(select(.status == "completed"))[0] // empty | "\(.databaseId) \(.conclusion)"')
               [ -n "$run" ] && break
               sleep 150
             done
-            [ -n "$run" ] || { echo "::error::no finished ci run for $SHA"; exit 1; }
+            [ -n "$run" ] || { echo "::error::no finished ci run for $SHA within an hour; start the live eval by hand once it is green"; exit 1; }
             [ "${run#* }" = success ] || { echo "::error::ci run ${run% *} for $SHA ended ${run#* }"; exit 1; }
             id=${run% *}
             commit=$SHA
@@ -80,23 +82,54 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "Candidate: ci run $id, commit $commit"
 
-      # The tasks and scripts of the binary's own commit.
+  # The only job with the key. It runs jharness sessions and nothing else that the model or a task wrote.
+  eval:
+    name: live eval (linux-amd64)
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 320
+    environment: live-eval
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sessions: ${{ steps.eval.outputs.sessions }}
+    defaults:
+      run:
+        shell: bash
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.candidate.outputs.commit }}
+          ref: ${{ needs.candidate.outputs.commit }}
+          persist-credentials: false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Review F4 of PR #352: the month's spend must be readable, or no run starts. A branch that doesn't exist yet is
+      # the first run; any other failure to read it stops here.
+      - name: Spend history
         id: history
-        continue-on-error: true
-        with:
-          ref: eval-results
-          path: eval-history
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set +e
+          git ls-remote --exit-code --heads "https://github.com/$REPO.git" eval-results > /dev/null
+          code=$?
+          set -e
+          if [ "$code" = 2 ]; then
+            echo "first=true" >> "$GITHUB_OUTPUT"
+            echo "No eval-results branch yet: the first run."
+          elif [ "$code" = 0 ]; then
+            git clone -q --depth 1 --branch eval-results "https://github.com/$REPO.git" "$RUNNER_TEMP/history"
+            echo "first=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::the eval-results branch can't be read (git ls-remote exit $code); no run starts"
+            exit 1
+          fi
 
       - name: Binary
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN: ${{ steps.candidate.outputs.run }}
+          RUN: ${{ needs.candidate.outputs.run }}
         run: |
           gh run download "$RUN" --name candidate-linux-amd64 --dir "$RUNNER_TEMP/candidate"
           tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/candidate/jharness-linux-amd64.tar.gz"
@@ -115,14 +148,16 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           MODELS_IN: ${{ inputs.models }}
+          FIRST: ${{ steps.history.outputs.first }}
         run: |
           case "$EVENT" in
             schedule) trigger=schedule; models=claude-sonnet-5-5 ;;
             push) trigger=release; models=claude-sonnet-5-5,claude-opus-5-5 ;;
             *) trigger=manual; models=${MODELS_IN:-claude-sonnet-5-5} ;;
           esac
-          mkdir -p eval-history/results
-          b=$(python3 -I scripts/live-eval.py budget eval-history/results --trigger "$trigger")
+          first=()
+          if [ "$FIRST" = true ]; then first=(--first-run); fi
+          b=$(python3 -I scripts/live-eval.py budget "$RUNNER_TEMP/history" --trigger "$trigger" "${first[@]}")
           echo "$b"
           {
             echo "trigger=$trigger"
@@ -135,16 +170,19 @@ jobs:
             jq -r .reason <<<"$b" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # The only step with the key. live-eval.py searches all it wrote for the key before anything is kept.
+      # The only step with the key: jharness sessions, 300 seconds a task at most, no task started that can't end
+      # before the step's own limit. live-eval.py searches all it wrote for the key, in any common encoding, before
+      # anything is kept.
       - name: Eval
         id: eval
         if: steps.budget.outputs.start == 'true'
+        timeout-minutes: 270
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           MODELS: ${{ steps.budget.outputs.models }}
           LEFT: ${{ steps.budget.outputs.left }}
           TRIGGER: ${{ steps.budget.outputs.trigger }}
-          COMMIT: ${{ steps.candidate.outputs.commit }}
+          COMMIT: ${{ needs.candidate.outputs.commit }}
           TASKS: ${{ inputs.tasks }}
           REF: ${{ github.ref_name }}
         run: |
@@ -153,29 +191,90 @@ jobs:
           set +e
           python3 -I scripts/live-eval.py run "$RUNNER_TEMP/jharness-linux-amd64/jharness" --home evals/live-home \
             --models "$MODELS" --left "$LEFT" --out "$RUNNER_TEMP/live" --trigger "$TRIGGER" --label "$label" \
-            --commit "$COMMIT" --tasks "$TASKS"
+            --commit "$COMMIT" --tasks "$TASKS" --timeout 300 --time-budget 15600
           code=$?
           set -e
-          if ls "$RUNNER_TEMP"/live/*.json > /dev/null 2>&1; then echo "results=true" >> "$GITHUB_OUTPUT"; fi
+          if ls "$RUNNER_TEMP"/live/sessions/*.tar.gz > /dev/null 2>&1; then echo "sessions=true" >> "$GITHUB_OUTPUT"; fi
           exit "$code"
 
-      - name: Compare
-        if: always() && steps.eval.outputs.results == 'true'
-        run: python3 -I scripts/live-eval.py compare eval-history/results "$RUNNER_TEMP"/live/*.json --summary "$GITHUB_STEP_SUMMARY"
-
-      - name: Results
-        if: always() && steps.eval.outputs.results == 'true'
+      # Review F2 of PR #352: the spend, as amounts only, on every exit: a key hit, a broken task, a timeout.
+      - name: Spend
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: live-eval
-          path: ${{ runner.temp }}/live/
+          name: live-eval-spend
+          path: ${{ runner.temp }}/live/spend/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Sessions
+        if: always() && steps.eval.outputs.sessions == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-eval-sessions
+          path: ${{ runner.temp }}/live/sessions/
           retention-days: 30
 
-  # Appends the run's results to the eval-results branch. No key here; this job may write, the one above may not.
+  # The hidden checks: the agent's code, run outside any sandbox, so in a job and on a runner that never had the key.
+  check:
+    name: live eval checks
+    needs: [candidate, eval]
+    if: always() && needs.eval.outputs.sessions == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      results: ${{ steps.checks.outputs.results }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.candidate.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-eval-sessions
+          path: ${{ runner.temp }}/sessions
+
+      - name: Checks
+        id: checks
+        run: |
+          python3 -I scripts/live-eval.py checks "$RUNNER_TEMP/sessions" --out "$RUNNER_TEMP/results"
+          if ls "$RUNNER_TEMP"/results/*.json > /dev/null 2>&1; then echo "results=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: History
+        if: always() && steps.checks.outputs.results == 'true'
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/history/results"
+          if git ls-remote --exit-code --heads "https://github.com/$REPO.git" eval-results > /dev/null; then
+            git clone -q --depth 1 --branch eval-results "https://github.com/$REPO.git" "$RUNNER_TEMP/history-branch"
+            cp -R "$RUNNER_TEMP/history-branch/results/." "$RUNNER_TEMP/history/results/" 2> /dev/null || true
+          fi
+
+      - name: Compare
+        if: always() && steps.checks.outputs.results == 'true'
+        run: python3 -I scripts/live-eval.py compare "$RUNNER_TEMP/history/results" "$RUNNER_TEMP"/results/*.json --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Results
+        if: always() && steps.checks.outputs.results == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-eval-results
+          path: ${{ runner.temp }}/results/
+          retention-days: 30
+
+  # Appends the spend (always) and the results (when there are any) to the eval-results branch. No key here; this job
+  # may write, the ones above may not. Results files are rewritten with only the fields the comparison reads.
   record:
     name: record results
-    needs: eval
-    if: always() && needs.eval.outputs.results == 'true'
+    needs: [eval, check]
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -188,15 +287,31 @@ jobs:
         with:
           path: store
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: live-eval
-          path: ${{ runner.temp }}/live
+          path: code
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: live-eval-spend
+          path: ${{ runner.temp }}/spend
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: live-eval-results
+          path: ${{ runner.temp }}/results
 
       - name: Commit
         env:
           RUN_ID: ${{ github.run_id }}
         run: |
+          shopt -s nullglob
+          spend=("$RUNNER_TEMP"/spend/*.jsonl)
+          results=("$RUNNER_TEMP"/results/*.json)
+          if [ ${#spend[@]} = 0 ] && [ ${#results[@]} = 0 ]; then echo "Nothing to record."; exit 0; fi
           cd store
           if git ls-remote --exit-code --heads origin eval-results > /dev/null; then
             git fetch -q --depth 1 origin eval-results
@@ -204,16 +319,18 @@ jobs:
           else
             git checkout -q --orphan eval-results
             git rm -rqf .
-            printf '# eval-results\n\nLive eval results (spec 214, D-252), one file per model and run, written by the live eval workflow.\n' > README.md
+            printf '# eval-results\n\nLive eval spend and results (spec 214, D-252), written by the live eval workflow.\n' > README.md
           fi
           month=$(date -u +%Y-%m)
-          mkdir -p "results/$month"
-          for f in "$RUNNER_TEMP"/live/*.json; do
-            model=$(basename "$f" .json)
-            commit=$(jq -r '.commit // "unknown"' "$f")
-            cp "$f" "results/$month/$(date -u +%Y-%m-%dT%H%M%SZ)-$model-${commit:0:7}.json"
+          stamp=$(date -u +%Y-%m-%dT%H%M%SZ)
+          mkdir -p "spend/$month" "results/$month"
+          for f in "${spend[@]}"; do
+            cp "$f" "spend/$month/$stamp-$RUN_ID-$(basename "$f")"
+          done
+          for f in "${results[@]}"; do
+            python3 -I ../code/scripts/live-eval.py sanitize "$f" "results/$month/$stamp-$RUN_ID-$(basename "$f")"
           done
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "Live eval results, run $RUN_ID"
+            commit -q -m "Live eval spend and results, run $RUN_ID"
           git push -q origin eval-results

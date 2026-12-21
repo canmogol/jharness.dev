@@ -8,6 +8,10 @@
   "mode": "auto",
   "check": [
     [
+      "java",
+      ".eval/Prep.java"
+    ],
+    [
       "javac",
       "-d",
       ".eval/out",
@@ -17,7 +21,7 @@
     [
       "java",
       "-cp",
-      ".eval/out:src/main/resources",
+      ".eval/out:.eval/res",
       "CheckGreeter"
     ]
   ]

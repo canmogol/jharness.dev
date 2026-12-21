@@ -32,6 +32,15 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 - [x] T016 CI green
 - [ ] T017 After merge, by hand: the `live-eval` environment and secret (the user), then the first live run of each model (AC-10, AC-11)
 
+## Group 6 — Review fixes (PR #352)
+- [x] T018 Tests first, failing on 8f23228a: phases, scan forms, ledger, time, budget, reserve, guard bypasses, task checks, `RealBinary`, `MaxCostTest` cases (AC-03–AC-09)
+- [x] T019 F1: sessions and checks apart; the `check` job without the key; the scan's encodings (AC-08)
+- [x] T020 F2, F3, F4: the spend ledger on every exit; time budget; fail-closed history (AC-06, AC-07, AC-10)
+- [x] T021 F5: the guard refuses other secrets, built names and the environment elsewhere (AC-05)
+- [x] T022 F6, F7: the reserve, the live profiles, the gated compaction retry, $45 handed out; `RealBinary` in CI (AC-06)
+- [x] T023 F8, F9: the two checks; B12 and T-71 (AC-02, AC-13)
+- [ ] T024 CI green after the fixes
+
 ## Traceability
 
 | AC | Tasks |
