@@ -417,7 +417,10 @@ final class PlainFiles {
      */
     static void save(Path root, Path file, byte[] data) throws IOException {
         if (!NonBlockingFolder.supported()) {
-            Files.createDirectories(file.getParent());
+            Path parent = file.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             Files.write(file, data);
             return;
         }
