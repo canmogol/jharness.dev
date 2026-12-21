@@ -196,6 +196,12 @@ def type_matches(pattern, t):
 def mask(record, allow):
     """The record with the allow-list's fields set to "<allowed>"; None when an entry drops the whole event."""
     e = record["event"]
+    # The view's copy of an event carries it under data: the same entries apply to it as to the event itself.
+    if e.get("type") == "view.event" and isinstance(e.get("data"), dict) and "type" in e["data"]:
+        inner = mask(dict(record, agent=e["data"].get("agent", record["agent"]), event=e["data"]), allow)
+        if inner is None:
+            return None
+        e = dict(e, data=inner["event"])
     for a in allow:
         if not type_matches(a["type"], e.get("type")):
             continue
