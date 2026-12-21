@@ -36,7 +36,7 @@
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <graalvm.polyglot.version>25.0.5.1</graalvm.polyglot.version>
     <native.maven.plugin.version>1.1.21</native.maven.plugin.version>
-    <jackson.version>2.23.0</jackson.version>
+    <jackson.version>2.23.1</jackson.version>
     <junit.version>6.1.3</junit.version>
     <jazzer.version>0.30.0</jazzer.version>
     <jacoco.version>0.8.16</jacoco.version>
@@ -46,8 +46,8 @@
     <spotbugs.plugin.version>4.10.5.0</spotbugs.plugin.version>
     <spotbugs.version>4.10.5</spotbugs.version>
     <findsecbugs.version>1.14.0</findsecbugs.version>
-    <dependency.check.version>13.0.0</dependency.check.version>
-    <pitest.version>1.30.2</pitest.version>
+    <dependency.check.version>13.1.0</dependency.check.version>
+    <pitest.version>1.31.0</pitest.version>
     <!-- Spec 182, D-218: one Java formatter, checked in CI (spotless:check); mvn spotless:apply formats. -->
     <spotless.version>3.12.0</spotless.version>
     <palantir.java.format.version>2.103.0</palantir.java.format.version>
@@ -155,7 +155,7 @@
               <path>
                 <groupId>com.google.errorprone</groupId>
                 <artifactId>error_prone_core</artifactId>
-                <version>2.53.0</version>
+                <version>2.54.0</version>
               </path>
             </annotationProcessorPaths>
           </configuration>
