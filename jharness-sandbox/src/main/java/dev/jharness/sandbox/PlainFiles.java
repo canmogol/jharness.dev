@@ -395,6 +395,77 @@ final class PlainFiles {
         }
     }
 
+    /**
+     * Review R4 of PR #343 (spec 212, F-22): the plain file {@code file} opened for reading through the folders from
+     * {@code root} down, none followed if it is a link, so the file read is at the very path the file policy checked: a
+     * folder swapped since for a link (to the JHarness folder, or out of the workspace) is refused, never followed. Where
+     * the platform has no non-blocking open (none JHarness ships for), by path as before.
+     *
+     * @throws NoSuchFileException when nothing has the name
+     * @throws NotPlain when a folder on the way or the file isn't plain any more (a link, a FIFO, a folder)
+     */
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
+    // it.
+    @SuppressWarnings("ReferenceEquality")
+    static SeekableByteChannel openForReading(Path root, Path file) throws IOException {
+        if (!NonBlockingFolder.supported()) {
+            return Files.newByteChannel(file, java.nio.file.StandardOpenOption.READ);
+        }
+        List<Path> parts = parts(root, file);
+        try (NonBlockingFolder top = top(root)) {
+            NonBlockingFolder dir = folder(top, root, parts, false, PlainFiles::noHook);
+            try {
+                Path name = parts.getLast();
+                BasicFileAttributes a = attributes(dir, name);
+                if (!a.isRegularFile()) {
+                    throw new NotPlain(file + " isn't a plain file" + (a.isSymbolicLink() ? " (a link)" : ""));
+                }
+                try {
+                    return dir.forReading(name, a.fileKey());
+                } catch (NonBlockingFolder.NotAFile e) {
+                    throw new NotPlain(file + " isn't a plain file any more (" + e.kind() + ")");
+                } catch (NonBlockingFolder.NotTheFileChecked e) {
+                    throw new NotPlain(file + " changed while it was opened");
+                }
+            } finally {
+                if (dir != top) {
+                    dir.close();
+                }
+            }
+        }
+    }
+
+    /**
+     * Review R4 of PR #343: writes {@code data} to {@code file} as {@link #restore} does, through folders opened from
+     * {@code root} without following a link, creating the missing ones; a file with other names gets only this one
+     * replaced. Where the platform has no non-blocking open, by path as before.
+     */
+    static void save(Path root, Path file, byte[] data) throws IOException {
+        if (!NonBlockingFolder.supported()) {
+            Path parent = file.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Files.write(file, data);
+            return;
+        }
+        boolean create = !exists(file);
+        if (!create && !Files.isWritable(file)) {
+            // The rename would replace a file its mode keeps from being written, as Files.write never did.
+            throw new java.nio.file.AccessDeniedException(file.toString(), null, "the file isn't writable");
+        }
+        restore(root, file, data, create);
+    }
+
+    /** Review R4 of PR #343: deletes the plain file {@code file} as {@link #delete(Path, Path, boolean)} does, any number of names. */
+    static void remove(Path root, Path file) throws IOException {
+        if (!NonBlockingFolder.supported()) {
+            Files.delete(file);
+            return;
+        }
+        delete(root, file, true);
+    }
+
     /** The file's {@code unix:mode}, read by path and used only while that path is still the checked file; 0 where unknown. */
     private static int mode(Path file, Object key) throws IOException {
         try {

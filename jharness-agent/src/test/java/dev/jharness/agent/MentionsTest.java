@@ -38,7 +38,7 @@ class MentionsTest {
         Files.write(ws.resolve("logo.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G', 0, 0, 1});
         Files.writeString(mount.resolve("guide.md"), "Read me.\n");
         Files.writeString(tmp.resolve("outside.txt"), "no\n");
-        files = new FilePolicy(new Workspace(ws), List.of(mount), List.of());
+        files = new FilePolicy(new Workspace(ws), List.of(mount), List.of(), null);
     }
 
     @Test

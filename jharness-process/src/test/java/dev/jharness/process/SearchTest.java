@@ -109,7 +109,10 @@ class SearchTest {
             }
         }
         List<String> l = s.listArgs(ws.resolve("src"), null);
-        assertEquals(List.of("--files", "--no-config", "--sort=path", "--no-messages"), l.subList(0, 4));
+        assertEquals(
+                List.of("--files", "--no-config", "--sort=path", "--null", "--no-messages", "--no-ignore-messages"),
+                l.subList(0, 6),
+                "paths end in NUL, and only fatal errors are printed (reviews R3 and R7 of PR #343)");
         assertEquals(List.of("--", "src"), l.subList(l.size() - 2, l.size()));
         assertTrue(
                 l.contains("!*.pem") && l.get(l.indexOf("!*.pem") - 1).equals("-g"), "deny globs become -g exclusions");
@@ -153,5 +156,79 @@ class SearchTest {
                 "[]",
                 s.listFiles(ws.root(), "*.pem", 100).get("files").toString(),
                 "a glob that names them doesn't bring them back");
+    }
+
+    /** Spec 212: a folder rg can't read (macOS's denied ~/.jharness in a home workspace) leaves the rest of a listing. */
+    @Test
+    void anUnreadableFolderLeavesTheRestListed() throws Exception {
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        Path locked = Files.createDirectories(ws.root().resolve("locked"));
+        Files.writeString(locked.resolve("x.txt"), "x");
+        Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
+        try {
+            assumeTrue(!Files.isReadable(locked), "running as root");
+            RipgrepSearch s = new RipgrepSearch(
+                    new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())),
+                    rg().get(),
+                    ws,
+                    Duration.ofSeconds(60),
+                    new dev.jharness.security.DenyList(List.of()));
+            var listed = s.listFiles(ws.root(), "**/*", 100);
+            String files = listed.get("files").toString();
+            assertTrue(files.contains("src/main/App.java") && !files.contains("locked"), files);
+            // Review R3 of PR #343: the listing says it isn't whole.
+            assertTrue(listed.get("truncated").asBoolean(), listed.toString());
+            var sub = s.listFiles(ws.resolve("src"), null, 100);
+            assertFalse(sub.get("truncated").asBoolean(), "a listing that leaves nothing out is whole: " + sub);
+        } finally {
+            Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    /** Review R3 of PR #343: an rg error (a bad glob, a missing folder) fails the listing; its text is never a file name. */
+    @Test
+    void anRgErrorFailsTheListing() throws Exception {
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        RipgrepSearch s = new RipgrepSearch(
+                new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())),
+                rg().get(),
+                ws,
+                Duration.ofSeconds(60),
+                new dev.jharness.security.DenyList(List.of()));
+        OperationException e = assertThrows(OperationException.class, () -> s.listFiles(ws.root(), "{a", 100));
+        assertTrue(e.getMessage().contains("rg failed") && e.getMessage().contains("glob"), e.getMessage());
+        assertThrows(OperationException.class, () -> s.listFiles(ws.resolve("src"), "{a", 100));
+    }
+
+    /**
+     * Review R7 of PR #343: a file name with a newline is one file, not two, and doesn't turn a partial listing into
+     * an error; a folder that isn't there fails the listing.
+     */
+    @Test
+    void aFileNameWithANewlineIsOneFile() throws Exception {
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        Files.writeString(ws.root().resolve("a\nb"), "x");
+        RipgrepSearch s = new RipgrepSearch(
+                new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())),
+                rg().get(),
+                ws,
+                Duration.ofSeconds(60),
+                new dev.jharness.security.DenyList(List.of()));
+        var whole = s.listFiles(ws.root(), null, 100);
+        List<String> names = new java.util.ArrayList<>();
+        whole.get("files").forEach(f -> names.add(f.asText()));
+        assertTrue(names.contains("a\nb") && !names.contains("a") && !names.contains("b"), names.toString());
+        assertFalse(whole.get("truncated").asBoolean(), whole.toString());
+        Path locked = Files.createDirectories(ws.root().resolve("locked"));
+        Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
+        try {
+            assumeTrue(!Files.isReadable(locked), "running as root");
+            var part = s.listFiles(ws.root(), "**/*", 100);
+            assertTrue(part.get("files").toString().contains("a\\nb"), part.toString());
+            assertTrue(part.get("truncated").asBoolean(), part.toString());
+        } finally {
+            Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+        assertThrows(OperationException.class, () -> s.listFiles(ws.resolve("missing"), null, 100));
     }
 }

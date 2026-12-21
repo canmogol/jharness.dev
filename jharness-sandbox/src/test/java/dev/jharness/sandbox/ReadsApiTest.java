@@ -33,7 +33,7 @@ class ReadsApiTest {
     @BeforeEach
     void setUp() throws Exception {
         fx = new Fixture(tmp);
-        FilePolicy policy = new FilePolicy(fx.ws, List.of(), List.of());
+        FilePolicy policy = new FilePolicy(fx.ws, List.of(), List.of(), null);
         api = new ApiServices(
                 policy,
                 PermissionGate.allowAll(),

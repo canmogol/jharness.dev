@@ -258,6 +258,7 @@ Last updated: 2026-12-20
 | D-245 | Amends D-234 (spec 205): only Fable and Mythos 5.1 and later read the cache at 0.025 × input, plain Fable 5 and Mythos 5 at 0.1 ×; a 1-hour write has its own price (`cacheWrite1h`, default 2 × that price's own input even when `cacheWrite` is set); the model family is matched anywhere in the id, else 0.1; the TTL shows in events, the banner and `/model`; writes a reply doesn't split by TTL are priced at the TTL asked for | Accepted |
 | D-246 | Spec 201's defaults: on bubblewrap older than 0.8 or glibc older than 2.34, `processes.readable` folders are bound by path with one start-up notice naming the F-13 risk, while a tool's `reads` and deny-list read-backs are refused, reported at start; D-232's user-namespace step is left to the containers spec; only `reads`, `processes.readable` and read-back binds go by descriptor for now (the rest is gap F-14) | Accepted |
 | D-247 | Hidden files stay hidden (spec 210, gap F-15): inside a child, each folder on the way to a deny-listed workspace file is mounted onto itself on Linux and write-protected in Seatbelt on macOS, so it can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across its edge fails (`mv` copies); a folder the deny-list walk can't read is hidden whole | Accepted |
+| D-248 | The agent never reads, lists, writes, stages, deletes or moves anything in the JHarness home folder (`~/.jharness`, the session's and the user's), whatever the workspace is, the home, a folder above it or `/` included (spec 212, gap F-22): the file policy refuses a path in it, through links and in any case, and a write, stage or delete of a folder holding it; mounts can't hold it; children see it empty and read-only (Linux) or denied (macOS) | Accepted |
 
 ---
 
@@ -4586,6 +4587,26 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-19: "build the full fix and accept its trade-off".
 
+## D-248 — The agent stays out of the JHarness home
+
+**Decision.** Spec 212: the agent never reads, lists, writes, stages, deletes or moves anything in the JHarness home folder, whatever the workspace is.
+
+| Part | Choice |
+| --- | --- |
+| Which folders | `.jharness` in the session's home and in the real user's home (they differ only with the test option `--home`), as written and with links resolved |
+| File policy | Every path call (reads, listings, searches, writes, edits, moves, deletes, git paths, mentions) refuses a path in one, compared ignoring case; writes, stages and deletes also refuse a folder that holds one (`git add .` at the home, the home, `/`); results inside one are dropped |
+| Mounts | A folder in or holding one can't be mounted |
+| OS sandbox | Hidden as before (D-048), the user's own folder too with `--home`; on Linux its empty stand-in folder is read-only, so the sandbox works with the workspace at the home |
+| Linked folder | A link on the way to one that lies in a folder processes may write (a dotfile manager's `~/.jharness` with the workspace at the home): on Linux no process runs, with a message (bubblewrap can't mount over a link, which a child could replace with a folder of settings); Seatbelt denies removing or renaming it. Every link on the way counts, those where a link leads included; a missing JHarness folder that would be made in such a folder stops processes on Linux too |
+| Opening | Reads, writes, edits, moves and deletes of files open the checked path from the workspace or mount root without following a link, so a folder swapped for a link after the check is refused |
+| Not covered | Copies git keeps of files the user tracks there (`git show HEAD:.jharness/...` in a home repository); JHarness's own saves after the user's yes; a swap between the check and the use for `api.stat`, the emptied folders `deleteFolder` removes, `@` mentions, instruction files and the Java search without rg |
+
+**Why.** A workspace at the home, above it or at `/` made the user's keys, settings and sessions ordinary workspace files to the agent.
+
+**Rejected.** Refusing to start in those workspaces (the user's choice keeps them); a deny glob (it matches workspace-relative names only and follows no link).
+
+**Source.** User, 2026-12-20: option 1.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4847,6 +4868,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q256 | Keep spec 205's defaults, and correct D-234's cache-read multiplier for plain Fable 5 and Mythos 5? | Yes to all five; plain Fable 5 and Mythos 5 read at 0.1 × | The user, 2026-12-19, after spec 205's price check | D-245 |
 | Q257 | Keep spec 201's defaults for older bubblewrap and glibc, D-232's helper wording and the binds left by path? | Yes to all four | The user, 2026-12-19, after spec 201 | D-246 |
 | Q258 | Close the deny-list gaps by pinning the folders on the way to hidden files, accepting that a child can't rename or `chmod` them and that a direct `rename(2)` across them fails on Linux? | Yes, the full fix | The user, 2026-12-19, after spec 210's measurements | D-247 |
+| Q259 | Must the agent stay out of `~/.jharness` whatever the workspace is, including the home itself, a folder above it and `/`? | Yes (option 1): it never reads, lists, writes, stages, deletes or moves anything there | The user, 2026-12-20 | D-248 |
 
 ---
 

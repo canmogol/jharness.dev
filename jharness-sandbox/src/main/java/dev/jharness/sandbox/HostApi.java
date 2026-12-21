@@ -15,6 +15,7 @@ import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Workspace;
 import java.io.IOException;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -297,18 +298,50 @@ public final class HostApi {
     }
 
     /** The file's current text for a diff, or null if it is missing, too large or not UTF-8. */
-    private static String currentText(Path p) {
+    private String currentText(Path p) {
         try {
-            if (!Files.isRegularFile(p) || Files.size(p) > MAX_READ_BYTES) {
+            if (!Files.isRegularFile(p)) {
                 return null;
             }
-            return StandardCharsets.UTF_8
-                    .newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .decode(java.nio.ByteBuffer.wrap(Files.readAllBytes(p)))
-                    .toString();
-        } catch (IOException e) {
+            byte[] b = workspaceBytes(p, MAX_READ_BYTES);
+            return b == null
+                    ? null
+                    : StandardCharsets.UTF_8
+                            .newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .decode(java.nio.ByteBuffer.wrap(b))
+                            .toString();
+        } catch (IOException | RuntimeException e) {
             return null;
+        }
+    }
+
+    /**
+     * Review R4 of PR #343 (spec 212, F-22): the file a checked path names, opened through the folders from its root (the
+     * workspace or its mount) without following a link, so a folder swapped since the check for a link to the JHarness
+     * folder or out of the workspace is refused, never read through.
+     */
+    private SeekableByteChannel open(Path p, boolean mounted, String rel) throws IOException {
+        Path root = s.workspace().root();
+        if (mounted) {
+            root = s.files().mounts().stream()
+                    .filter(p::startsWith)
+                    .max(java.util.Comparator.comparingInt(Path::getNameCount))
+                    .orElseThrow(() -> new IllegalArgumentException(rel + " is in no mount now"));
+        }
+        try {
+            return PlainFiles.openForReading(root, p);
+        } catch (PlainFiles.NotPlain e) {
+            throw new IllegalArgumentException(
+                    rel + " changed after it was checked (" + e.getMessage() + "); nothing was read");
+        }
+    }
+
+    /** A workspace file's bytes, read as {@link #open} does; null when it is larger than {@code max}. */
+    private byte[] workspaceBytes(Path p, long max) throws IOException {
+        try (SeekableByteChannel ch = open(p, false, s.workspace().relative(p))) {
+            long size = ch.size();
+            return size > max ? null : Reads.all(ch, size);
         }
     }
 
@@ -317,8 +350,13 @@ public final class HostApi {
         if (s.checkpoints() != null) {
             s.checkpoints().beforeChange(turn(), p, rel);
         }
-        Files.createDirectories(p.getParent());
-        Files.write(p, bytes);
+        // Review R4 of PR #343: through the folders from the workspace root, none followed if it is a link.
+        try {
+            PlainFiles.save(s.workspace().root(), p, bytes);
+        } catch (PlainFiles.NotPlain e) {
+            throw new IllegalArgumentException(
+                    rel + " changed after it was checked (" + e.getMessage() + "); nothing was written");
+        }
         if (s.checkpoints() != null) {
             s.checkpoints().afterChange(turn(), p);
         }
@@ -395,10 +433,12 @@ public final class HostApi {
         Path p;
         String rel;
         ObjectNode o;
+        boolean mounted;
         try {
             FilePolicy.Target t = s.files().read(path);
             p = t.path();
             rel = t.display();
+            mounted = t.mounted();
             touch(t, false);
             o = args(json);
             Reads.checkTextOptions(o);
@@ -416,25 +456,28 @@ public final class HostApi {
                         throw new IllegalArgumentException(
                                 Files.isDirectory(p) ? rel + " is a folder" : "no such file: " + rel);
                     }
-                    if (!o.isEmpty()) {
-                        // Spec 061: a part of the file, by lines or bytes, as UTF-8 text.
-                        return Reads.text(p, rel, o);
-                    }
-                    long size = Files.size(p);
-                    if (size > MAX_READ_BYTES) {
-                        throw new IllegalArgumentException(
-                                rel + " is " + size + " bytes; readFile reads up to " + MAX_READ_BYTES
-                                        + " at a time: read it in parts with {fromLine, lines} or {offset, length}, or use api.readBytes for binary files");
-                    }
-                    try {
-                        return StandardCharsets.UTF_8
-                                .newDecoder()
-                                .onMalformedInput(CodingErrorAction.REPORT)
-                                .decode(java.nio.ByteBuffer.wrap(Files.readAllBytes(p)))
-                                .toString();
-                    } catch (CharacterCodingException e) {
-                        throw new IllegalArgumentException(rel
-                                + " is not UTF-8 text; api.readBytes reads it as base64 or hex, or in another charset");
+                    try (SeekableByteChannel ch = open(p, mounted, rel)) {
+                        if (!o.isEmpty()) {
+                            // Spec 061: a part of the file, by lines or bytes, as UTF-8 text.
+                            return Reads.text(ch, rel, o);
+                        }
+                        long size = ch.size();
+                        if (size > MAX_READ_BYTES) {
+                            throw new IllegalArgumentException(
+                                    rel + " is " + size + " bytes; readFile reads up to " + MAX_READ_BYTES
+                                            + " at a time: read it in parts with {fromLine, lines} or {offset, length}, or use api.readBytes for binary files");
+                        }
+                        try {
+                            return StandardCharsets.UTF_8
+                                    .newDecoder()
+                                    .onMalformedInput(CodingErrorAction.REPORT)
+                                    .decode(java.nio.ByteBuffer.wrap(Reads.all(ch, size)))
+                                    .toString();
+                        } catch (CharacterCodingException e) {
+                            throw new IllegalArgumentException(
+                                    rel
+                                            + " is not UTF-8 text; api.readBytes reads it as base64 or hex, or in another charset");
+                        }
                     }
                 });
     }
@@ -444,10 +487,12 @@ public final class HostApi {
         Path p;
         String rel;
         ObjectNode o;
+        boolean mounted;
         try {
             FilePolicy.Target t = s.files().read(path);
             p = t.path();
             rel = t.display();
+            mounted = t.mounted();
             touch(t, false);
             o = args(json);
             Reads.checkByteOptions(o);
@@ -464,7 +509,9 @@ public final class HostApi {
                         throw new IllegalArgumentException(
                                 Files.isDirectory(p) ? rel + " is a folder" : "no such file: " + rel);
                     }
-                    return Json.write(Reads.bytes(p, rel, o));
+                    try (SeekableByteChannel ch = open(p, mounted, rel)) {
+                        return Json.write(Reads.bytes(ch, rel, o));
+                    }
                 });
     }
 
@@ -537,10 +584,20 @@ public final class HostApi {
                     if (!Files.isRegularFile(p)) {
                         throw new IllegalArgumentException("no such file: " + rel);
                     }
-                    if (Files.size(p) > MAX_WRITE_BYTES) {
+                    byte[] old = workspaceBytes(p, MAX_WRITE_BYTES);
+                    if (old == null) {
                         throw new IllegalArgumentException(rel + " is too large to edit");
                     }
-                    String text = Files.readString(p, StandardCharsets.UTF_8);
+                    String text;
+                    try {
+                        text = StandardCharsets.UTF_8
+                                .newDecoder()
+                                .onMalformedInput(CodingErrorAction.REPORT)
+                                .decode(java.nio.ByteBuffer.wrap(old))
+                                .toString();
+                    } catch (CharacterCodingException e) {
+                        throw new IllegalArgumentException(rel + " is not UTF-8 text");
+                    }
                     int first = text.indexOf(oldText);
                     if (first < 0) {
                         throw new IllegalArgumentException("oldText was not found in " + rel);
@@ -666,7 +723,11 @@ public final class HostApi {
                     if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         throw new IllegalArgumentException(relTo + " already exists");
                     }
-                    change(dst, relTo, diff, Files.readAllBytes(src));
+                    byte[] moved = workspaceBytes(src, Checkpoints.MAX_BYTES);
+                    if (moved == null) {
+                        throw new IllegalArgumentException(relFrom + " grew past " + Checkpoints.MAX_BYTES + " bytes");
+                    }
+                    change(dst, relTo, diff, moved);
                     remove(src, relFrom);
                     s.bus()
                             .publish(
@@ -832,7 +893,13 @@ public final class HostApi {
         if (s.checkpoints() != null) {
             s.checkpoints().beforeChange(turn(), p, rel);
         }
-        Files.delete(p);
+        // Review R4 of PR #343: through the folders from the workspace root, none followed if it is a link.
+        try {
+            PlainFiles.remove(s.workspace().root(), p);
+        } catch (PlainFiles.NotPlain e) {
+            throw new IllegalArgumentException(
+                    rel + " changed after it was checked (" + e.getMessage() + "); nothing was deleted");
+        }
         if (s.checkpoints() != null) {
             s.checkpoints().afterChange(turn(), p);
         }

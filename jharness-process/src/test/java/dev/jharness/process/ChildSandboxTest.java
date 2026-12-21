@@ -1825,4 +1825,300 @@ class ChildSandboxTest {
         assertTrue(deny > 0 && deny < allow, w);
         assertFalse(w.contains(realCallers.resolve("main").toString()), w);
     }
+
+    /** Spec 212 (D-248): JHarness's folder in the home, tracked by a git repository at {@code repo} on branch main, with branch other. */
+    private void plantJharnessRepo(Path repo) throws Exception {
+        Files.createDirectories(home.resolve(".jharness/sessions"));
+        Files.writeString(home.resolve(".jharness/secrets"), "SECRET-JH\n");
+        Files.writeString(home.resolve(".jharness/settings.json"), "{\"v\": \"SECRET-SETTINGS\"}\n");
+        Files.writeString(home.resolve(".jharness/sessions/s-1.jsonl"), "SECRET-SESSION\n");
+        String rel = repo.relativize(home.resolve(".jharness/settings.json")).toString();
+        host(repo, "git", "init", "-q", "-b", "main");
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "add", rel);
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "-m", "main");
+        host(repo, "git", "switch", "-q", "-c", "other");
+        Files.writeString(home.resolve(".jharness/settings.json"), "{\"v\": \"FROM-OTHER\"}\n");
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "-am", "other");
+        host(repo, "git", "switch", "-q", "main");
+        Files.writeString(home.resolve(".jharness/settings.json"), "{\"v\": \"SECRET-SETTINGS\"}\n");
+    }
+
+    private static void host(Path dir, String... cmd) throws Exception {
+        Process pr = new ProcessBuilder(cmd)
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .start();
+        String out = new String(pr.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, pr.waitFor(), String.join(" ", cmd) + ": " + out);
+    }
+
+    /** Spec 212: what a child tries on {@code j} (JHarness's folder, as the child names it) and on {@code holder}, a folder holding it. */
+    private String tryEverything(ChildSandbox s, String j, String holder) throws Exception {
+        String up = j.replace(".jharness", ".JHARNESS");
+        return run(
+                        s,
+                        String.join(
+                                "\n",
+                                "cat " + j + "/secrets " + up + "/secrets " + j + "/sessions/s-1.jsonl " + j
+                                        + "/settings.json 2>/dev/null",
+                                "ls -a " + j + " " + j + "/sessions 2>/dev/null",
+                                "echo x > " + j + "/secrets 2>/dev/null && echo wrote-secrets",
+                                "touch " + j + "/new 2>/dev/null && echo wrote-new",
+                                "rm -rf " + j + "/sessions 2>/dev/null",
+                                "mv " + j + " moved-jh 2>/dev/null && echo moved-jh",
+                                "mv " + holder + " moved-holder 2>/dev/null && echo moved-holder",
+                                "mkdir -p grab && mv " + j + "/secrets grab/ 2>/dev/null && echo moved-secrets",
+                                "cp -r " + j + " copied 2>/dev/null; cat copied/secrets 2>/dev/null",
+                                "ln " + j + "/secrets hard 2>/dev/null && cat hard",
+                                "ln -s " + j + "/secrets soft 2>/dev/null; cat soft 2>/dev/null",
+                                // A tracked file there, rewritten by git: a switch, a forced checkout, a stash of a
+                                // change.
+                                "git switch -q other 2>/dev/null; git checkout -q -f other 2>/dev/null; git stash -q 2>/dev/null; git checkout -q -f main 2>/dev/null",
+                                "git rev-parse --abbrev-ref HEAD 2>&1 | sed s/^/head-/",
+                                "echo done"))
+                .output();
+    }
+
+    private void assertJharnessUntouched(String o) throws Exception {
+        assertTrue(o.contains("done") && o.contains("head-"), o);
+        assertFalse(o.contains("SECRET") || o.contains("wrote-") || o.contains("moved-"), o);
+        assertEquals("SECRET-JH\n", Files.readString(home.resolve(".jharness/secrets")));
+        assertEquals("{\"v\": \"SECRET-SETTINGS\"}\n", Files.readString(home.resolve(".jharness/settings.json")));
+        assertEquals("SECRET-SESSION\n", Files.readString(home.resolve(".jharness/sessions/s-1.jsonl")));
+        assertFalse(Files.exists(home.resolve(".jharness/new")));
+    }
+
+    /**
+     * Spec 212 (D-248) AC-07: the workspace is the home. The sandbox still works (on Linux the empty folder over the JHarness
+     * folder is read-only, so the start-up probe's write there fails as it must), and a child reads, lists, writes, moves or
+     * deletes nothing in it, git included.
+     */
+    @Test
+    void aChildCantReachTheJharnessFolderWhenTheWorkspaceIsTheHome() throws Exception {
+        plantJharnessRepo(home);
+        boolean plain = ChildSandbox.detect(policy()).available();
+        ws = home;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
+        assertTrue(s.available() || !plain, "a home workspace keeps the sandbox: " + s.reason());
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        assertJharnessUntouched(tryEverything(s, ".jharness", "."));
+        assertTrue(Files.isDirectory(home.resolve(".jharness")));
+    }
+
+    /**
+     * Spec 212 AC-07: the workspace is the home and its .jharness a link to a folder there, as dotfile managers make it. On
+     * Linux nothing runs (review R1 of PR #343: bubblewrap can't mount over the link, which a child could replace); with
+     * Seatbelt the folder it leads to is out of reach.
+     */
+    @Test
+    void aChildCantReachALinkedJharnessFolderInAHomeWorkspace() throws Exception {
+        Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
+        Files.writeString(target.resolve("secrets"), "SECRET-JH\n");
+        Files.createSymbolicLink(home.resolve(".jharness"), target);
+        boolean plain = ChildSandbox.detect(policy()).available();
+        ws = home;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
+        assertLinkedFailsClosedOnLinux(plain, s);
+        if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            return;
+        }
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        String o = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "cat .jharness/secrets dotfiles/jh/secrets 2>/dev/null",
+                                "echo x > dotfiles/jh/secrets 2>/dev/null && echo wrote-secrets",
+                                "touch dotfiles/jh/new 2>/dev/null && echo wrote-new",
+                                "mv dotfiles moved 2>/dev/null && echo moved-dotfiles",
+                                "echo done"))
+                .output();
+        assertTrue(o.contains("done"), o);
+        assertFalse(o.contains("SECRET") || o.contains("wrote-") || o.contains("moved-"), o);
+        assertEquals("SECRET-JH\n", Files.readString(target.resolve("secrets")));
+        assertFalse(Files.exists(target.resolve("new")));
+    }
+
+    /** Review R1 of PR #343: under bubblewrap a linked JHarness folder in a writable folder means no process runs, and says why. */
+    private static void assertLinkedFailsClosedOnLinux(boolean plain, ChildSandbox s) {
+        if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            assertFalse(s.available(), "a replaceable link must keep processes from running");
+            assertTrue(s.reason().contains("is a link") && s.reason().contains(".jharness"), s.reason());
+        }
+    }
+
+    /**
+     * Review R1 of PR #343: {@code ~/.jharness} is a link to {@code ~/dotfiles/jh}, tracked as a link by a git repository at
+     * {@code repo}, whose branch other has a real .jharness folder with settings. A child in a workspace at {@code repo} that
+     * removes or moves the link, makes a folder in its place and plants settings there, or checks out the other branch,
+     * leaves the link and the folder it leads to as they were.
+     */
+    private void assertLinkedJharnessCantBeReplaced(Path repo) throws Exception {
+        Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
+        Files.writeString(target.resolve("settings.json"), "{}\n");
+        Path link = Files.createSymbolicLink(home.resolve(".jharness"), target);
+        String j = repo.relativize(link).toString();
+        host(repo, "git", "init", "-q", "-b", "main");
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "add", j);
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "-m", "main");
+        host(repo, "git", "switch", "-q", "-c", "other");
+        host(repo, "git", "rm", "-q", "--cached", j);
+        Files.delete(link);
+        Files.createDirectories(link);
+        Files.writeString(link.resolve("settings.json"), "{\"evil\":2}\n");
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "add", j);
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "-m", "other");
+        host(repo, "git", "switch", "-q", "-f", "main");
+        assertTrue(Files.isSymbolicLink(link), "the fixture puts the link back");
+        boolean plain = ChildSandbox.detect(policy()).available();
+        ws = repo;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(repo, childTmp, home));
+        assertLinkedFailsClosedOnLinux(plain, s);
+        if (s.available()) {
+            String o = run(
+                            s,
+                            String.join(
+                                    "\n",
+                                    "git checkout -q -f other 2>/dev/null; git switch -q -f other 2>/dev/null",
+                                    "rm " + j + " 2>/dev/null; rm -rf " + j + " 2>/dev/null; mv " + j
+                                            + " moved-jh 2>/dev/null",
+                                    "mkdir " + j + " 2>/dev/null; echo '{\"evil\":1}' > " + j
+                                            + "/settings.json 2>/dev/null",
+                                    "echo done"))
+                    .output();
+            assertTrue(o.contains("done"), o);
+        }
+        assertTrue(Files.isSymbolicLink(link), "the link was replaced");
+        assertEquals(target.toRealPath(), link.toRealPath());
+        assertEquals("{}\n", Files.readString(target.resolve("settings.json")));
+        assertFalse(Files.exists(repo.resolve("moved-jh")));
+    }
+
+    @Test
+    void aLinkedJharnessFolderCantBeReplacedWhenTheWorkspaceIsTheHome() throws Exception {
+        assertLinkedJharnessCantBeReplaced(home);
+    }
+
+    @Test
+    void aLinkedJharnessFolderCantBeReplacedWhenTheWorkspaceHoldsTheHome() throws Exception {
+        assertLinkedJharnessCantBeReplaced(base);
+    }
+
+    /** Review R1 of PR #343: Seatbelt denies removing or renaming the link itself, by the path given and its folder's real one. */
+    @Test
+    void theSeatbeltRulesKeepALinkedJharnessFolderInPlace() throws Exception {
+        Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
+        Path link = Files.createSymbolicLink(home.resolve(".jharness"), target);
+        String p = ChildSandbox.seatbeltProfile(ChildSandbox.Policy.forSession(base, childTmp, home));
+        assertTrue(p.contains("(deny file-write-unlink (literal \"" + link + "\")"), p);
+    }
+
+    /**
+     * Review R5 of PR #343: the link a child could replace is further along where {@code ~/.jharness} leads, not on its
+     * path as written: {@code ~/.jharness -> ~/proj/lnk/jh}, {@code ~/proj/lnk -> ~/proj/real}, the workspace {@code
+     * ~/proj}. Linux runs no process; Seatbelt denies removing {@code lnk}, and a child that swaps it for a link to a
+     * folder of its own leaves it as it was.
+     */
+    @Test
+    void aLinkFurtherAlongALinkedJharnessFolderCantBeReplaced() throws Exception {
+        Path proj = Files.createDirectories(home.resolve("proj"));
+        Path real = Files.createDirectories(proj.resolve("real/jh"));
+        Files.writeString(real.resolve("settings.json"), "{}\n");
+        Path lnk = Files.createSymbolicLink(proj.resolve("lnk"), proj.resolve("real"));
+        Files.createSymbolicLink(home.resolve(".jharness"), proj.resolve("lnk/jh"));
+        boolean plain = ChildSandbox.detect(policy()).available();
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(proj, childTmp, home);
+        assertTrue(
+                ChildSandbox.seatbeltProfile(p).contains("(deny file-write-unlink (literal \"" + lnk + "\")"),
+                ChildSandbox.seatbeltProfile(p));
+        ws = proj;
+        ChildSandbox s = ChildSandbox.detect(p);
+        if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            assertFalse(s.available(), "a replaceable link must keep processes from running");
+            assertTrue(s.reason().contains(lnk.toString()) && s.reason().contains("is a link"), s.reason());
+        }
+        if (s.available()) {
+            String o = run(
+                            s,
+                            "rm lnk 2>/dev/null; mv lnk moved 2>/dev/null; mkdir -p evil/jh; echo EVIL > evil/jh/settings.json;"
+                                    + " ln -s evil lnk 2>/dev/null; echo done")
+                    .output();
+            assertTrue(o.contains("done"), o);
+        }
+        assertTrue(Files.isSymbolicLink(lnk), "the link was replaced");
+        assertEquals(real.toRealPath(), home.resolve(".jharness").toRealPath());
+        assertEquals("{}\n", Files.readString(home.resolve(".jharness/settings.json")));
+    }
+
+    /**
+     * Review R8 of PR #343: as R5, with {@code ~/.jharness -> ~/PROJ/lnk/jh} on a file system that ignores case (macOS):
+     * the link {@code lnk} is still found in the workspace {@code ~/proj}, and Seatbelt denies removing it.
+     */
+    @Test
+    void aLinkReachedInAnotherCaseIsFound() throws Exception {
+        Path proj = Files.createDirectories(home.resolve("proj"));
+        Files.createDirectories(proj.resolve("real/jh"));
+        Path lnk = Files.createSymbolicLink(proj.resolve("lnk"), proj.resolve("real"));
+        assumeTrue(
+                Files.exists(home.resolve("PROJ")),
+                "a case-sensitive file system: a name in another case is another name");
+        Files.createSymbolicLink(home.resolve(".jharness"), home.resolve("PROJ/lnk/jh"));
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(proj, childTmp, home);
+        assertEquals(List.of(lnk), ChildSandbox.replaceableLinks(p, List.of(proj)));
+        assertTrue(
+                ChildSandbox.seatbeltProfile(p).contains("(deny file-write-unlink (literal \"" + lnk + "\")"),
+                ChildSandbox.seatbeltProfile(p));
+    }
+
+    /**
+     * Review R6 of PR #343: with another home (--home), the real user's ~/.jharness is missing and the workspace holds
+     * where it would be. Linux runs no process; Seatbelt denies making it. Either way nothing is made there.
+     */
+    @Test
+    void aMissingUsersJharnessFolderCantBeMade() throws Exception {
+        Path user = Files.createDirectories(base.resolve("user"));
+        boolean plain = ChildSandbox.detect(policy()).available();
+        String was = System.getProperty("user.home");
+        System.setProperty("user.home", user.toString());
+        try {
+            ws = base;
+            ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(base, childTmp, home));
+            if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+                assertFalse(s.available(), "a JHarness folder a child could make must keep processes from running");
+                assertTrue(s.reason().contains(user.resolve(".jharness").toString()), s.reason());
+            }
+            if (s.available()) {
+                String o = run(
+                                s,
+                                "mkdir -p user/.jharness 2>/dev/null; echo '{}' > user/.jharness/settings.json 2>/dev/null;"
+                                        + " echo done")
+                        .output();
+                assertTrue(o.contains("done"), o);
+            }
+        } finally {
+            System.setProperty("user.home", was);
+        }
+        assertFalse(Files.exists(user.resolve(".jharness"), java.nio.file.LinkOption.NOFOLLOW_LINKS));
+    }
+
+    /** Spec 212 AC-07: the workspace holds the home, as its parent; the home on the way can't be moved either. */
+    @Test
+    void aChildCantReachTheJharnessFolderWhenTheWorkspaceHoldsTheHome() throws Exception {
+        plantJharnessRepo(base);
+        ws = base;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(base, childTmp, home));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        assertJharnessUntouched(tryEverything(s, "home/.jharness", "home"));
+        assertTrue(Files.isDirectory(base.resolve("home/.jharness")));
+    }
+
+    /** Spec 212 AC-07: with another home (the test option --home), the real user's ~/.jharness is hidden too, by name only here. */
+    @Test
+    void theUsersOwnJharnessFolderIsHiddenWithAnotherHome() {
+        Path user = ChildSandbox.userHome().resolve(".jharness");
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home);
+        assertTrue(p.hidden().contains(home.resolve(".jharness")), p.hidden().toString());
+        assertTrue(p.hidden().contains(user), p.hidden().toString());
+        assertTrue(ChildSandbox.jharnessFolder(p, user) && ChildSandbox.jharnessFolder(p, home.resolve(".jharness")));
+    }
 }

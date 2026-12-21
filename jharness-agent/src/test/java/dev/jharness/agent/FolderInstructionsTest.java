@@ -22,7 +22,7 @@ class FolderInstructionsTest {
 
     private FolderInstructions folders(List<String> deny, List<String> listed) throws Exception {
         ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
-        FolderInstructions f = new FolderInstructions(new Workspace(ws), deny, true);
+        FolderInstructions f = new FolderInstructions(new Workspace(ws), null, deny, true);
         f.register("main", () -> listed);
         return f;
     }
@@ -213,7 +213,7 @@ class FolderInstructionsTest {
                 List.of("web/src/AGENTS.md"),
                 paths(f.take("main")),
                 "web/ came with the saved conversation; an assistant line doesn't count");
-        FolderInstructions off = new FolderInstructions(new Workspace(ws), List.of(), false);
+        FolderInstructions off = new FolderInstructions(new Workspace(ws), null, List.of(), false);
         off.register("main", () -> List.of("AGENTS.md"));
         off.touched("main", "web");
         assertEquals(FolderInstructions.Take.NONE, off.take("main"));
@@ -228,5 +228,27 @@ class FolderInstructionsTest {
         assertEquals(
                 List.of("AGENTS.md", "CLAUDE.md", "JHARNESS.md"),
                 FolderInstructions.names(List.of("JHARNESS.md", "AGENTS.md", "docs/X.md", "CLAUDE.md", "AGENTS.md")));
+    }
+
+    /**
+     * Review R2 of PR #343 (spec 212): with another home (--home) in the workspace, a folder's instruction file linked
+     * into the home's .jharness is never read.
+     */
+    @Test
+    void aFileLinkedIntoTheSessionHomesJharnessFolderIsRefused() throws Exception {
+        ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        Path home = Files.createDirectories(ws.resolve("home"));
+        Path secret = Files.writeString(
+                Files.createDirectories(home.resolve(".jharness")).resolve("secrets"), "MARKER-SECRET");
+        FolderInstructions f = new FolderInstructions(new Workspace(ws), home, List.of(), true);
+        f.register("main", () -> List.of("AGENTS.md"));
+        write("web/x.ts", "x");
+        Files.createSymbolicLink(ws.resolve("web/AGENTS.md"), secret);
+        Files.createSymbolicLink(ws.resolve("web/JHARNESS.md"), secret);
+        f.touched("main", "web");
+        var t = f.take("main");
+        assertEquals(List.of(), paths(t), refused(t).toString());
+        assertEquals(2, refused(t).size(), refused(t).toString());
+        assertFalse(t.text().contains("MARKER-SECRET"), t.text());
     }
 }

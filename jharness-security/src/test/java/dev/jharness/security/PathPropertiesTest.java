@@ -54,7 +54,7 @@ class PathPropertiesTest {
         Files.createSymbolicLink(root.resolve("in"), root.resolve("a"));
         Files.createSymbolicLink(root.resolve("dangling"), root.resolve("nowhere"));
         Files.createSymbolicLink(root.resolve("envlink"), root.resolve(".env"));
-        policy = new FilePolicy(new Workspace(root), List.of(), List.of());
+        policy = new FilePolicy(new Workspace(root), List.of(), List.of(), null);
         denied = List.of(
                 root.resolve(".env"),
                 root.resolve("a/.env.local"),

@@ -8,16 +8,13 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
-import java.nio.channels.FileChannel;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -85,7 +82,7 @@ final class Reads {
     }
 
     /** UTF-8 text of some lines, or of a byte range cut to whole characters. */
-    static String text(Path p, String rel, ObjectNode o) throws IOException {
+    static String text(SeekableByteChannel p, String rel, ObjectNode o) throws IOException {
         if (o.has("offset") || o.has("length")) {
             long offset = o.path("offset").asLong(0);
             Chunk c = decode(p, rel, offset, o.path("length").asInt(MAX), StandardCharsets.UTF_8, true);
@@ -100,7 +97,8 @@ final class Reads {
         StringBuilder out = new StringBuilder();
         long bytes = 0;
         long n = 0;
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(Files.newInputStream(p), dec))) {
+        try (BufferedReader r =
+                new BufferedReader(new InputStreamReader(java.nio.channels.Channels.newInputStream(p), dec))) {
             String line;
             long no = 0;
             while (n < want && (line = r.readLine()) != null) {
@@ -128,11 +126,11 @@ final class Reads {
     }
 
     /** {path, size, offset, length, nextOffset, eof, encoding, content}. */
-    static ObjectNode bytes(Path p, String rel, ObjectNode o) throws IOException {
+    static ObjectNode bytes(SeekableByteChannel p, String rel, ObjectNode o) throws IOException {
         long offset = o.path("offset").asLong(0);
         int length = o.path("length").asInt(MAX);
         String enc = o.path("encoding").asText("base64");
-        long size = Files.size(p);
+        long size = p.size();
         ObjectNode r = Json.object().put("path", rel).put("size", size).put("offset", offset);
         if (enc.equalsIgnoreCase("base64") || enc.equalsIgnoreCase("hex")) {
             byte[] b = read(p, offset, length, size);
@@ -162,9 +160,10 @@ final class Reads {
      * Decodes a byte range strictly. A character cut at the end is left for the next call; with {@code skipLead}, UTF-8
      * continuation bytes at the start (a cut at the front) are skipped.
      */
-    private static Chunk decode(Path p, String rel, long offset, int length, Charset cs, boolean skipLead)
+    private static Chunk decode(
+            SeekableByteChannel p, String rel, long offset, int length, Charset cs, boolean skipLead)
             throws IOException {
-        long size = Files.size(p);
+        long size = p.size();
         byte[] b = read(p, offset, length, size);
         int start = 0;
         if (skipLead && cs.equals(StandardCharsets.UTF_8)) {
@@ -197,22 +196,25 @@ final class Reads {
         return new Chunk(out.toString(), in.position());
     }
 
-    private static byte[] read(Path p, long offset, int length, long size) throws IOException {
+    private static byte[] read(SeekableByteChannel ch, long offset, int length, long size) throws IOException {
         if (offset >= size) {
             return new byte[0];
         }
         int n = (int) Math.min(length, size - offset);
         ByteBuffer buf = ByteBuffer.allocate(n);
-        try (FileChannel ch = FileChannel.open(p, StandardOpenOption.READ)) {
-            ch.position(offset);
-            while (buf.hasRemaining() && ch.read(buf) >= 0) {
-                // Reads until the range is full or the file ends.
-            }
+        ch.position(offset);
+        while (buf.hasRemaining() && ch.read(buf) >= 0) {
+            // Reads until the range is full or the file ends.
         }
         byte[] b = new byte[buf.position()];
         buf.flip();
         buf.get(b);
         return b;
+    }
+
+    /** Review R4 of PR #343: the whole of an opened file of {@code size} bytes (at most {@link #MAX}), from its start. */
+    static byte[] all(SeekableByteChannel ch, long size) throws IOException {
+        return read(ch, 0, (int) Math.min(size, Integer.MAX_VALUE - 16L), size);
     }
 
     private static Charset charset(String name) {

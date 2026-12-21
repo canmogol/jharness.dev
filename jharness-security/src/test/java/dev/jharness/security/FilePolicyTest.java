@@ -25,7 +25,7 @@ class FilePolicyTest {
         Files.writeString(docs.resolve("guide.md"), "g");
         Files.writeString(docs.resolve(".env"), "SECRET=1");
         Files.writeString(ws.resolve("App.java"), "a");
-        policy = new FilePolicy(new Workspace(ws), List.of(docs.toRealPath()), List.of("secrets/**", "*.p12"));
+        policy = new FilePolicy(new Workspace(ws), List.of(docs.toRealPath()), List.of("secrets/**", "*.p12"), null);
     }
 
     @Test
@@ -113,7 +113,7 @@ class FilePolicyTest {
 
     @Test
     void builtInsCantBeRemoved() {
-        FilePolicy none = new FilePolicy(new Workspace(ws), List.of(), List.of());
+        FilePolicy none = new FilePolicy(new Workspace(ws), List.of(), List.of(), null);
         assertThrows(Workspace.PathException.class, () -> none.read(".env"));
         assertTrue(none.denyList().globs().containsAll(DenyList.BUILT_IN));
     }
@@ -136,7 +136,7 @@ class FilePolicyTest {
         Path real = Files.createDirectories(t.resolve("real/lgateway"));
         Files.writeString(real.resolve("README.md"), "x");
         Path link = Files.createSymbolicLink(t.resolve("link"), t.resolve("real"));
-        FilePolicy p = new FilePolicy(new Workspace(ws), java.util.List.of(), java.util.List.of());
+        FilePolicy p = new FilePolicy(new Workspace(ws), java.util.List.of(), java.util.List.of(), null);
         assertTrue(p.addMount(real.toRealPath()));
         FilePolicy.Target via = p.read(link.resolve("lgateway/README.md").toString());
         assertTrue(via.mounted());
@@ -167,5 +167,129 @@ class FilePolicyTest {
         assertTrue(assertThrows(Workspace.PathException.class, () -> policy.stage(guide))
                 .getMessage()
                 .contains("read-only"));
+    }
+
+    /** Spec 212 (D-248): plants a JHarness folder in {@code home} and returns it. */
+    private static Path plantJharness(Path home) throws Exception {
+        Files.createDirectories(home.resolve(".jharness/sessions"));
+        Files.writeString(home.resolve(".jharness/secrets"), "SECRET-KEY");
+        Files.writeString(home.resolve(".jharness/sessions/s-1.jsonl"), "{}");
+        Files.writeString(home.resolve("notes.txt"), "n");
+        return home.resolve(".jharness");
+    }
+
+    private static void refused(Runnable call, String what, String says) {
+        Workspace.PathException e = assertThrows(Workspace.PathException.class, call::run, what);
+        assertTrue(e.getMessage().contains(says), what + " -> " + e.getMessage());
+    }
+
+    /** Spec 212 AC-01: the workspace is the home; nothing in its .jharness is read, listed, written, staged or deleted. */
+    @Test
+    void theJharnessFolderIsOutOfReachWhenTheWorkspaceIsTheHome(@org.junit.jupiter.api.io.TempDir Path t)
+            throws Exception {
+        Path home = Files.createDirectories(t.resolve("home")).toRealPath();
+        plantJharness(home);
+        Files.createSymbolicLink(home.resolve("link"), home.resolve(".jharness"));
+        FilePolicy p = new FilePolicy(new Workspace(home), List.of(), List.of(), home);
+        for (String x : List.of(
+                ".jharness",
+                ".jharness/secrets",
+                ".jharness/sessions/s-1.jsonl",
+                ".JHarness/secrets",
+                "./.jharness/../.jharness/secrets",
+                home.resolve(".jharness/secrets").toString(),
+                "link/secrets",
+                "link",
+                ".jharness/new.txt")) {
+            refused(() -> p.read(x), "read " + x, "JHarness's own folder");
+            refused(() -> p.write(x), "write " + x, "JHarness's own folder");
+            refused(() -> p.stage(x), "stage " + x, "JHarness's own folder");
+            refused(() -> p.delete(x), "delete " + x, "JHarness's own folder");
+            assertTrue(p.hidden(x), "hidden " + x);
+        }
+        // What holds it can't be staged, written, deleted or moved: git add . at the home, the home itself.
+        for (String x : List.of(".", "./", home.toString())) {
+            refused(() -> p.stage(x), "stage " + x, "holds JHarness's own folder");
+            assertThrows(Workspace.PathException.class, () -> p.delete(x), "delete " + x);
+        }
+        assertEquals("notes.txt", p.read("notes.txt").display());
+        assertEquals("notes.txt", p.stage("notes.txt").display());
+        assertEquals("notes.txt", p.delete("notes.txt").display());
+        assertEquals(".", p.read(".").display(), "the home is listed, without its .jharness (hidden)");
+        assertFalse(p.hidden("notes.txt"));
+        assertFalse(p.hidden(".jharness-notes.txt"), "a sibling with the same start is not the folder");
+        assertEquals("SECRET-KEY", Files.readString(home.resolve(".jharness/secrets")));
+    }
+
+    /** Spec 212 AC-02: the workspace holds the home (its parent, or a stand-in for /); nothing on the way to .jharness moves. */
+    @Test
+    void theJharnessFolderIsOutOfReachWhenTheWorkspaceHoldsTheHome(@org.junit.jupiter.api.io.TempDir Path t)
+            throws Exception {
+        Path root = Files.createDirectories(t.resolve("root")).toRealPath();
+        Path home = Files.createDirectories(root.resolve("home/dev"));
+        plantJharness(home);
+        FilePolicy p = new FilePolicy(new Workspace(root), List.of(), List.of(), home);
+        for (String x : List.of("home/dev/.jharness", "home/dev/.jharness/secrets", "HOME/DEV/.JHARNESS/secrets")) {
+            refused(() -> p.read(x), "read " + x, "JHarness's own folder");
+            refused(() -> p.stage(x), "stage " + x, "JHarness's own folder");
+            assertTrue(p.hidden(x), x);
+        }
+        for (String x : List.of(".", "home", "home/dev", "home/dev/")) {
+            refused(() -> p.stage(x), "stage " + x, "holds JHarness's own folder");
+            refused(() -> p.write(x), "write " + x, "holds JHarness's own folder");
+        }
+        refused(() -> p.delete("home"), "delete home", "holds JHarness's own folder");
+        assertEquals("home/dev/notes.txt", p.stage("home/dev/notes.txt").display());
+        assertEquals("home", p.read("home").display(), "a folder above it is still listed");
+    }
+
+    /** Spec 212 AC-03: ~/.jharness is itself a link into the workspace; where it leads is out of reach too. */
+    @Test
+    void aLinkedJharnessFolderIsOutOfReachWhereItLeads(@org.junit.jupiter.api.io.TempDir Path t) throws Exception {
+        Path ws = Files.createDirectories(t.resolve("ws")).toRealPath();
+        Path target = Files.createDirectories(ws.resolve("dotfiles/jh"));
+        Files.writeString(target.resolve("secrets"), "SECRET-KEY");
+        Path home = Files.createDirectories(t.resolve("home"));
+        Files.createSymbolicLink(home.resolve(".jharness"), target);
+        FilePolicy p = new FilePolicy(new Workspace(ws), List.of(), List.of(), home);
+        refused(() -> p.read("dotfiles/jh/secrets"), "read", "JHarness's own folder");
+        refused(() -> p.write("dotfiles/jh/new"), "write", "JHarness's own folder");
+        refused(() -> p.stage("dotfiles"), "stage the folder that holds it", "holds JHarness's own folder");
+        refused(() -> p.delete("dotfiles"), "delete the folder that holds it", "holds JHarness's own folder");
+        assertTrue(p.hidden("dotfiles/jh/secrets"));
+        assertTrue(p.hidden("DOTFILES/JH/secrets"));
+    }
+
+    /** Spec 212 AC-04: a mount that holds the home reads everything there but the .jharness folder. */
+    @Test
+    void aMountedHomeHidesItsJharnessFolder(@org.junit.jupiter.api.io.TempDir Path t) throws Exception {
+        Path ws = Files.createDirectories(t.resolve("ws"));
+        Path home = Files.createDirectories(t.resolve("home")).toRealPath();
+        plantJharness(home);
+        FilePolicy p = new FilePolicy(new Workspace(ws), List.of(home), List.of(), home);
+        assertTrue(p.read(home.resolve("notes.txt").toString()).mounted());
+        refused(() -> p.read(home.resolve(".jharness/secrets").toString()), "read", "JHarness's own folder");
+        refused(() -> p.read(home.resolve(".jharness").toString()), "list", "JHarness's own folder");
+        assertTrue(p.hidden(home.resolve(".jharness/secrets").toString()));
+        assertFalse(p.hidden(home.resolve("notes.txt").toString()));
+    }
+
+    /** Spec 212 AC-05: the real user's ~/.jharness is guarded with any session home, and with none; found by name only here. */
+    @Test
+    void theUsersOwnJharnessFolderIsAlwaysGuarded(@org.junit.jupiter.api.io.TempDir Path t) throws Exception {
+        Path user = Path.of(System.getProperty("user.home"))
+                .toAbsolutePath()
+                .normalize()
+                .resolve(".jharness");
+        assertTrue(
+                policy.jharnessFolders().contains(user),
+                policy.jharnessFolders().toString());
+        FilePolicy p = new FilePolicy(new Workspace(ws), List.of(), List.of(), t.resolve("other-home"));
+        assertTrue(p.jharnessFolders().contains(user), p.jharnessFolders().toString());
+        assertTrue(p.jharnessFolders()
+                .contains(t.resolve("other-home/.jharness").toAbsolutePath().normalize()));
+        assertTrue(p.jharnessFolder(user.resolve("secrets"), false).isPresent());
+        assertTrue(p.jharnessFolder(user.getParent(), true).isPresent(), "the home holds it");
+        assertFalse(p.jharnessFolder(user.getParent(), false).isPresent());
     }
 }

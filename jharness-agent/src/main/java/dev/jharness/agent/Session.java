@@ -444,8 +444,9 @@ public final class Session implements AutoCloseable {
                 Environment.get("JAVA_HOME"),
                 settings.offline());
         builds.useProcessLimits(settings.processes().max(), settings.processes().outputChars());
+        // Spec 212 (D-248): the session's home too, so its .jharness is out of reach as the user's is.
         FilePolicy files =
-                new FilePolicy(ws, settings.files().mounts(), settings.files().deny());
+                new FilePolicy(ws, settings.files().mounts(), settings.files().deny(), home);
         builds.useDenyList(files.denyList());
         Search search = Search.create(ws, runner, settings.timeouts(), files.denyList());
         // Spec 069: a custom agent's mode only makes the session stricter.
@@ -604,7 +605,7 @@ public final class Session implements AutoCloseable {
         // Spec 144 (D-179): the profile's instruction files (AGENTS.md unless set), then JHARNESS.md; the user's own
         // file last.
         InstructionFiles.Loaded instructions = InstructionFiles.read(
-                ws, settings.files().deny(), settings.models().instructions(profileName));
+                ws, home, settings.files().deny(), settings.models().instructions(profileName));
         bus.publish(
                 turns.get(),
                 "instructions.loaded",
@@ -633,7 +634,7 @@ public final class Session implements AutoCloseable {
         loop.useCompaction(settings.agent().autoCompact(), settings.agent().compactAt());
         // Spec 165 (D-201): instruction files of the subfolders each agent works in, with the step's result.
         FolderInstructions folderFiles =
-                new FolderInstructions(ws, settings.files().deny(), settings.folderInstructions());
+                new FolderInstructions(ws, home, settings.files().deny(), settings.folderInstructions());
         Session[] self = new Session[1];
         if (folderFiles.enabled()) {
             bus.subscribe(folderFiles::onEvent);
@@ -666,7 +667,10 @@ public final class Session implements AutoCloseable {
                 loop,
                 contextJson,
                 p -> InstructionFiles.read(
-                                ws, settings.files().deny(), settings.models().instructions(p))
+                                ws,
+                                home,
+                                settings.files().deny(),
+                                settings.models().instructions(p))
                         .files(),
                 userMd,
                 toolsText);
@@ -1217,7 +1221,7 @@ public final class Session implements AutoCloseable {
             return;
         }
         InstructionFiles.Loaded now =
-                InstructionFiles.read(workspace, settings.files().deny(), next);
+                InstructionFiles.read(workspace, home, settings.files().deny(), next);
         instructions = now;
         loop.useSystem(SystemPrompt.build(promptParts.contextJson(), now.files(), promptParts.userMd(), agent)
                 + promptParts.tail());
@@ -2434,7 +2438,10 @@ public final class Session implements AutoCloseable {
     private Instructions readInstructions() {
         return new Instructions(
                 InstructionFiles.read(
-                        workspace, settings.files().deny(), settings.models().instructions(profile)),
+                        workspace,
+                        home,
+                        settings.files().deny(),
+                        settings.models().instructions(profile)),
                 SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md")));
     }
 

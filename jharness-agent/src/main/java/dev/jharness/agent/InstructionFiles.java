@@ -54,9 +54,13 @@ public final class InstructionFiles {
         }
     }
 
-    /** Reads the listed files and then {@code JHARNESS.md} from the workspace. */
-    public static Loaded read(Workspace ws, List<String> denyGlobs, List<String> listed) {
-        FilePolicy policy = new FilePolicy(ws, List.of(), denyGlobs == null ? List.of() : denyGlobs);
+    /**
+     * Reads the listed files and then {@code JHARNESS.md} from the workspace.
+     *
+     * @param home the session's home, whose {@code .jharness} no file reaches (spec 212, review R2 of PR #343), or null
+     */
+    public static Loaded read(Workspace ws, Path home, List<String> denyGlobs, List<String> listed) {
+        FilePolicy policy = new FilePolicy(ws, List.of(), denyGlobs == null ? List.of() : denyGlobs, home);
         List<File> files = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         List<Refused> refused = new ArrayList<>();

@@ -961,6 +961,9 @@ class TuiTest {
                         bus,
                         turns))) {
             tui.run(session);
+            // The background subagent writes after the answer; its first write opens the file through the folder
+            // (review R4 of PR #343), so give it time before the session closes.
+            Await.until("the subagent's write of c.txt", () -> Files.exists(ws.resolve("c.txt")));
         }
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-1] is waiting for you: write c.txt (5 bytes) (/answer sub-1 to answer)"), sc);

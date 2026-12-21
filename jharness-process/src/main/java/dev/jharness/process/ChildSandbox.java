@@ -266,6 +266,14 @@ public final class ChildSandbox {
         static Policy forSession(Path workspace, Path tmp, Path home, List<String> deny, Map<String, String> env) {
             List<Path> hidden =
                     new ArrayList<>(HOME_HIDDEN.stream().map(home::resolve).toList());
+            // Spec 212 (D-248): the real user's JHarness folder too, when the session has another home (the test option
+            // --home).
+            Path user = userHome();
+            if (user != null
+                    && !hidden.contains(user.resolve(".jharness"))
+                    && hideable(user.resolve(".jharness"), home, workspace)) {
+                hidden.add(user.resolve(".jharness"));
+            }
             for (Path e : env == null ? HOST_ENV_HIDDEN : envHidden(env)) {
                 if (!hidden.contains(e) && hideable(e, home, workspace)) {
                     hidden.add(e);
@@ -978,6 +986,134 @@ public final class ChildSandbox {
                 userHome(), p.tmp(), runtime, readable, toolReads, commands, env, p.workspace(), g.confined());
     }
 
+    /**
+     * Spec 212 (D-248): whether {@code h} is JHarness's own folder: the session's, or the real user's {@code ~/.jharness}, as
+     * written or where its links lead (the hidden paths are real).
+     */
+    static boolean jharnessFolder(Policy p, Path h) {
+        Path user = userHome();
+        for (Path j : java.util.Arrays.asList(p.state(), user == null ? null : user.resolve(".jharness"))) {
+            if (j != null && (h.equals(j) || h.equals(realOrAbsolute(j)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Review R1 of PR #343 (spec 212, D-248): the links on the way to JHarness's folders (the workspace's {@code .jharness},
+     * the session's, the real user's {@code ~/.jharness}, and any folder above them) that lie in one of {@code writable}.
+     * A child may remove or rename such a link there, make a real folder in its place and plant settings that the next start
+     * reads as the user's; a mount can't be put over a link, so bubblewrap can't stop it.
+     */
+    static List<Path> replaceableLinks(Policy p, List<Path> writable) {
+        List<Path> roots = writable.stream().map(ChildSandbox::realOrAbsolute).toList();
+        java.util.LinkedHashSet<Path> out = new java.util.LinkedHashSet<>();
+        for (Path c : jharnessCandidates(p)) {
+            Path abs = c.toAbsolutePath().normalize();
+            Path cur = abs.getRoot();
+            if (cur == null) {
+                continue;
+            }
+            // Review R5 of PR #343: resolved as realpath(3) does, a name at a time, so every link on the way counts,
+            // those where a link leads included; each is checked in the real folder that holds it.
+            java.util.ArrayDeque<String> rest = new java.util.ArrayDeque<>();
+            abs.forEach(n -> rest.addLast(n.toString()));
+            int hops = 0;
+            while (!rest.isEmpty()) {
+                String n = rest.pollFirst();
+                if (n.isEmpty() || n.equals(".")) {
+                    continue;
+                }
+                if (n.equals("..")) {
+                    Path up = cur.getParent();
+                    cur = up == null ? cur : up;
+                    continue;
+                }
+                Path q = cur.resolve(n);
+                if (!Files.isSymbolicLink(q)) {
+                    // Review R8 of PR #343: as the file system has it (on macOS a name written in another case is the
+                    // same folder), so the folder a later link is in compares with the real writable folders.
+                    cur = Files.exists(q, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? realOrAbsolute(q) : q;
+                    continue;
+                }
+                Path folder = cur;
+                // And ignoring case, so a folder that couldn't be resolved still counts (as FilePolicy compares).
+                if (roots.stream().anyMatch(r -> dev.jharness.security.FilePolicy.under(folder, r))) {
+                    out.add(linkAsNamed(q));
+                }
+                Path target;
+                try {
+                    target = Files.readSymbolicLink(q);
+                } catch (IOException e) {
+                    break;
+                }
+                if (++hops > MAX_LINK_HOPS) {
+                    break;
+                }
+                List<String> names = new ArrayList<>();
+                target.forEach(x -> names.add(x.toString()));
+                for (int k = names.size() - 1; k >= 0; k--) {
+                    rest.addFirst(names.get(k));
+                }
+                if (target.isAbsolute() && target.getRoot() != null) {
+                    cur = target.getRoot();
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** Review R8 of PR #343: the link {@code q} itself, not followed, with its name in the case the file system keeps. */
+    private static Path linkAsNamed(Path q) {
+        try {
+            return q.toRealPath(java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException e) {
+            return q;
+        }
+    }
+
+    /** Review R5 of PR #343: links followed at most this often on one path, as the kernel's 40 (ELOOP). */
+    static final int MAX_LINK_HOPS = 40;
+
+    /** Spec 212: the workspace's {@code .jharness}, the session's JHarness folder and the real user's, as written. */
+    private static List<Path> jharnessCandidates(Policy p) {
+        Path user = userHome();
+        List<Path> out = new ArrayList<>();
+        for (Path c : java.util.Arrays.asList(
+                p.workspace().resolve(".jharness"), p.state(), user == null ? null : user.resolve(".jharness"))) {
+            if (c != null) {
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Review R6 of PR #343: the session's or the real user's JHarness folder when it doesn't exist and the folder it
+     * would be made in lies in one of {@code writable} (the user's, with the test option {@code --home}): a child could
+     * make it there with settings of its own. Empty if none.
+     */
+    static java.util.Optional<Path> makeableJharnessFolder(Policy p, List<Path> writable) {
+        List<Path> roots = writable.stream().map(ChildSandbox::realOrAbsolute).toList();
+        Path user = userHome();
+        for (Path c : java.util.Arrays.asList(p.state(), user == null ? null : user.resolve(".jharness"))) {
+            if (c == null || Files.exists(c, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            Path up = c.toAbsolutePath().normalize().getParent();
+            Path name = c.getFileName();
+            if (up == null || name == null) {
+                continue;
+            }
+            Path there = realOrAbsolute(up).resolve(name);
+            if (roots.stream().anyMatch(r -> dev.jharness.security.FilePolicy.under(there, r))) {
+                return java.util.Optional.of(c);
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
     /** The real user's home, which every child gets as {@code HOME} ({@link ProcessRunner}). */
     static Path userHome() {
         String h = System.getProperty("user.home");
@@ -1104,10 +1240,6 @@ public final class ChildSandbox {
      * or change, so it can't move a hidden file out of its own or another run's sight.
      */
     record Hidden(List<Path> paths, List<Path> back, List<Path> readOnly, List<Path> pins, List<Path> writable) {
-        Hidden(List<Path> paths, List<Path> back, List<Path> readOnly) {
-            this(paths, back, readOnly, List.of(), List.of());
-        }
-
         /** Whether {@code h} lies in a folder the run may write, where another child can change it as the run starts. */
         boolean inWritable(Path h) {
             Path hn = h.toAbsolutePath().normalize();
@@ -1428,9 +1560,12 @@ public final class ChildSandbox {
         }
         userTemp.ifPresent(t -> sb.append(" (subpath ").append(quote(t)).append(')'));
         sb.append(" (literal \"/dev/null\") (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n");
-        sb.append("(deny file-write* (subpath ")
-                .append(quote(p.workspace().resolve(".jharness")))
-                .append("))\n");
+        // Spec 212: as written and where a link leads (a dotfile manager's ~/.jharness when the workspace is the home).
+        sb.append("(deny file-write*");
+        for (Path j : seatbeltPaths(List.of(p.workspace().resolve(".jharness")))) {
+            sb.append(" (subpath ").append(quote(j)).append(')');
+        }
+        sb.append(")\n");
         {
             // Review N1 of PR #336: the folders the run may write can't be renamed themselves either, or a child could
             // move
@@ -1453,6 +1588,37 @@ public final class ChildSandbox {
                 sb.append(" (literal ").append(quote(r)).append(')');
             }
             sb.append(")\n");
+        }
+        {
+            // Review R1 of PR #343 (spec 212): a link on the way to a JHarness folder, in a folder the run may write (a
+            // dotfile manager's ~/.jharness with the workspace at the home or above it), can't be removed or renamed,
+            // so no
+            // child puts a folder of its own in its place. By the path given and with its folder resolved (Seatbelt
+            // matches
+            // the link itself, under its folder's real path).
+            List<Path> roots = new ArrayList<>(g.writable());
+            if (!g.noWorkspace()) {
+                roots.add(p.workspace());
+            }
+            roots.add(p.tmp());
+            userTemp.ifPresent(roots::add);
+            List<Path> links = replaceableLinks(p, roots);
+            if (!links.isEmpty()) {
+                java.util.LinkedHashSet<Path> linked = new java.util.LinkedHashSet<>();
+                for (Path l : links) {
+                    linked.add(l);
+                    Path up = l.getParent();
+                    Path name = l.getFileName();
+                    if (up != null && name != null) {
+                        linked.add(realOrAbsolute(up).resolve(name));
+                    }
+                }
+                sb.append("(deny file-write-unlink");
+                for (Path l : linked) {
+                    sb.append(" (literal ").append(quote(l)).append(')');
+                }
+                sb.append(")\n");
+            }
         }
         if (!hidden.pins().isEmpty()) {
             // Spec 210 (D-247, W-4): Seatbelt decides by the path an access names, so a child that renamed a hidden
@@ -1870,6 +2036,35 @@ public final class ChildSandbox {
             ReadsDescriptors fds) {
         String ws = p.workspace().toString();
         String jh = p.workspace().resolve(".jharness").toString();
+        {
+            // Review R1 of PR #343 (spec 212): fail closed on a JHarness folder reached through a link the run could
+            // replace.
+            List<Path> writable = new ArrayList<>(g.writable());
+            writable.add(p.tmp());
+            if (!hideWorkspace && !g.noWorkspace()) {
+                writable.add(p.workspace());
+            }
+            if (g.serves() != 0) {
+                writable.add(g.serveSocket().getParent());
+            }
+            List<Path> links = replaceableLinks(p, writable);
+            if (!links.isEmpty()) {
+                Path l = links.getFirst();
+                throw new OperationException(
+                        l + " is a link (to " + realOrAbsolute(l) + ") in a folder processes may write, so a"
+                                + " process could replace it with a folder of its own that JHarness would read as your settings; JHarness"
+                                + " runs no processes here. Make it a real folder (move what it leads to into its place), or start"
+                                + " JHarness in a folder that doesn't hold it");
+            }
+            java.util.Optional<Path> missing = makeableJharnessFolder(p, writable);
+            if (missing.isPresent()) {
+                throw new OperationException(
+                        missing.get() + " doesn't exist and would be made in a folder processes may write, so"
+                                + " a process could make it with settings JHarness would read as yours; JHarness runs no processes"
+                                + " here. Start JHarness once without --home (it makes the folder), or start it in a folder that"
+                                + " doesn't hold it");
+            }
+        }
         // Spec 101, D-134: a private, empty /tmp first, so tools that ignore TMPDIR (native-image) can write there and
         // no
         // child sees the host's /tmp; the binds after it put the workspace and the session's folders back in place.
@@ -1965,6 +2160,8 @@ public final class ChildSandbox {
         }
         List<Path> inRoot = new ArrayList<>(root.folders());
         inRoot.addAll(boundBack(p, g, route, named, hideWorkspace, sockets, hidden));
+        // Spec 212 (D-248): JHarness's own folders hidden here, made read-only once every bind inside them is made.
+        List<Path> ownFolders = new ArrayList<>();
         for (Path d : hidden.pins()) {
             // Spec 210 (D-247, F-15): each folder on the way to a hidden path is a mount point in this child, which the
             // kernel
@@ -1988,6 +2185,9 @@ public final class ChildSandbox {
             }
             if (Files.isDirectory(h)) {
                 a.addAll(List.of("--tmpfs", h.toString()));
+                if (jharnessFolder(p, h)) {
+                    ownFolders.add(h);
+                }
             } else if (Files.exists(h)) {
                 // Spec 186 (D-222): an empty regular file, so the file reads as empty. /dev/null on a bind mount, which
                 // bubblewrap makes nodev, refused every read (EACCES), and tools that read the file at start failed.
@@ -2032,6 +2232,12 @@ public final class ChildSandbox {
                 route == null ? List.of() : List.of(route.socket()),
                 root.folders())) {
             a.addAll(List.of("--ro-bind", "/dev/null", c.toString()));
+        }
+        for (Path o : ownFolders) {
+            // Spec 212 (D-248): no child writes there, not even into its own empty copy, as with the workspace's
+            // .jharness
+            // when the workspace is the home; the start-up probe's write there must fail.
+            a.addAll(List.of("--remount-ro", o.toString()));
         }
         // Spec 197: the root itself read-only, last, once every folder above has its place in it.
         a.addAll(List.of("--remount-ro", "/", "--chdir", cwd.toString()));

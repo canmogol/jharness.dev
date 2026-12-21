@@ -125,6 +125,12 @@ public final class MountStore {
         if (real.startsWith(realHome.resolve(".jharness"))) {
             throw new IllegalArgumentException(real + " is JHarness's own folder");
         }
+        // Spec 212 (D-248): nor one in or holding any JHarness folder (the user's too, ignoring case, through links).
+        var own = files.jharnessFolder(real, true);
+        if (own.isPresent()) {
+            throw new IllegalArgumentException(real + (FilePolicy.under(real, own.get()) ? " is in" : " holds")
+                    + " JHarness's own folder " + own.get() + ", which the agent can't read");
+        }
         return real;
     }
 

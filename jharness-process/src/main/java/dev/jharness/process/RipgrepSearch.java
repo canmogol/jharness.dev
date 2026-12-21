@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.Json;
 import dev.jharness.security.DenyList;
 import dev.jharness.security.Workspace;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -82,7 +83,11 @@ public final class RipgrepSearch implements Search {
     }
 
     List<String> listArgs(Path dir, String glob) {
-        List<String> a = new ArrayList<>(List.of("--files", "--no-config", "--sort=path", "--no-messages"));
+        // Reviews R3 and R7 of PR #343: each path ends in NUL (a name may hold a newline), and rg prints no message
+        // about
+        // a file or folder it can't read or an ignore file it can't parse, so the only text left is a fatal error.
+        List<String> a = new ArrayList<>(
+                List.of("--files", "--no-config", "--sort=path", "--null", "--no-messages", "--no-ignore-messages"));
         if (glob != null) {
             a.add("-g");
             a.add(glob);
@@ -150,20 +155,35 @@ public final class RipgrepSearch implements Search {
 
     @Override
     public ObjectNode listFiles(Path dir, String glob, int max) {
+        if (!Files.isDirectory(dir)) {
+            // With --no-messages rg says nothing about a folder that isn't there.
+            throw new OperationException("rg failed: no such folder: " + Search.display(ws, dir));
+        }
         ProcessResult r = runner.run(rg, listArgs(dir, glob), ws.root(), timeout, Map.of(), GRANTS);
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
-        if (r.exitCode() == 2) {
-            throw new OperationException("rg failed: " + Search.clip(r.output()));
+        // Spec 212: as grep does, a folder rg can't read (on macOS the hidden ~/.jharness of a home workspace, which a
+        // glob such as **/* brings into the walk) leaves the rest listed, marked truncated (review R3 of PR #343).
+        // Review R7: every path ends in NUL; text after the last one is a fatal error (a bad glob), printed before
+        // any path, or the cut-off end of output too long to keep.
+        String full = r.full();
+        int end = full.lastIndexOf('\0') + 1;
+        String tail = full.substring(end);
+        if (r.exitCode() == 2 && !tail.isBlank() && !r.fullTruncated()) {
+            throw new OperationException("rg failed: " + Search.clip(tail));
+        }
+        String prefix = Search.display(ws, dir) + "/";
+        List<String> paths = new ArrayList<>();
+        for (String p : full.substring(0, end).split("\0")) {
+            if (p.startsWith(prefix)) {
+                paths.add(p);
+            }
         }
         ObjectNode out = Json.object();
         ArrayNode files = out.putArray("files");
-        boolean truncated = r.fullTruncated();
-        for (String line : r.full().split("\n")) {
-            if (line.isBlank()) {
-                continue;
-            }
+        boolean truncated = r.fullTruncated() || r.exitCode() == 2;
+        for (String line : paths) {
             if (files.size() >= max) {
                 truncated = true;
                 break;

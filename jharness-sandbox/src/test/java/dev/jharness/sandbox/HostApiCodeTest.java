@@ -104,7 +104,7 @@ class HostApiCodeTest {
                 return null;
             }
         };
-        FilePolicy files = new FilePolicy(fx.ws, List.of(), List.of());
+        FilePolicy files = new FilePolicy(fx.ws, List.of(), List.of(), null);
         ApiServices services = new ApiServices(
                         files, gate, fx.bus, () -> Origin.main(1), fx.search, fx.git, checkpoints)
                 .withCode(lsp.code());
@@ -260,7 +260,7 @@ class HostApiCodeTest {
         };
         return new HostApi(
                 new ApiServices(
-                                new FilePolicy(fx.ws, List.of(), List.of()),
+                                new FilePolicy(fx.ws, List.of(), List.of(), null),
                                 gate,
                                 fx.bus,
                                 () -> Origin.main(1),

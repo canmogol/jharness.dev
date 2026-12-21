@@ -2,6 +2,5 @@
 #   KEY  # the reason it stays
 # KEY is the finding as the check prints it. A new finding not listed here fails the CI step, and so does a listed one
 # the check no longer finds; remove the code rather than add a line when you can.
-dev.jharness.process.ChildSandbox$Hidden#<init>(List,List,List)  # in spec 212's files; remove after #343 merges
 dev.jharness.process.HostSockets#covered(List,List,List)  # the base form whose Javadoc the spec 197 overload builds on; sandbox code, not changed here
 dev.jharness.process.HostSockets#visible(Path,List,List)  # the base form whose Javadoc the spec 197 overload builds on; sandbox code, not changed here
