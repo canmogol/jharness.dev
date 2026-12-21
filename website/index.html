@@ -294,7 +294,7 @@ api.tool("maven", {op: "test"});</pre>
 <div class="code wide">
 <pre tabindex="0" role="region" aria-label="Install script"><span class="c"># script: SHA-256; the attestation when the GitHub CLI is installed and logged in
 </span>curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh</pre>
-<button type="button" class="btn copy" data-copy aria-label="Copy: The lanes a step passes through, in order" hidden>Copy</button>
+<button type="button" class="btn copy" data-copy aria-label="Copy: Install script" hidden>Copy</button>
 </div>
 <div class="code wide">
 <pre tabindex="0" role="region" aria-label="Install script, verified builds only"><span class="c"># install nothing without the attestation
@@ -307,9 +307,9 @@ api.tool("maven", {op: "test"});</pre>
 <button type="button" class="btn copy" data-copy aria-label="Copy: Install with Homebrew" hidden>Copy</button>
 </div>
 <div class="code settings">
-<pre tabindex="0" role="region" aria-label="Model settings"><span class="c"># then a model: a new settings file
+<pre tabindex="0" role="region" aria-label="Model settings"><span class="c"># then a model: a new settings file (an existing one is kept)
 </span>mkdir -p ~/.jharness
-cat &gt; ~/.jharness/settings.json &lt;&lt;'EOF'
+[ -e ~/.jharness/settings.json ] || cat &gt; ~/.jharness/settings.json &lt;&lt;'EOF'
 {
   "model": "claude",
   "models": {
