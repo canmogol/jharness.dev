@@ -24,6 +24,13 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T011 `mvn verify` on `jharness-security`, `jharness-process`, `jharness-sandbox`, `jharness-agent`; `ThreatModelTest`, `ApiReferenceTest` (AC-01–AC-13)
 - [x] T012 CI green
 
+## Group 5 — Review fixes (PR #348)
+- [x] T013 F1: submodule flags on show and diff, with the test first (AC-14)
+- [x] T014 F2, F3: list the excluded selection before the output and refuse a hidden path still named (AC-14)
+- [x] T015 F4: revs resolved to hashes once (AC-14)
+- [x] T016 F5: hidden names out of commit, switch and pull output (AC-14)
+- [x] T017 F6 and F-25: macOS check, threat model row; Q-1 and Q-2 answered (AC-13)
+
 ## Traceability
 
 | AC | Tasks |
@@ -40,4 +47,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-10 | T003, T008 |
 | AC-11 | T003, T007, T008 |
 | AC-12 | T002, T005 |
-| AC-13 | T009, T010, T011 |
+| AC-13 | T009, T010, T011, T017 |
+| AC-14 | T013, T014, T015, T016 |

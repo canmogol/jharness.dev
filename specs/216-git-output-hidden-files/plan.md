@@ -43,6 +43,17 @@ Spec: `spec.md` · Status: Done (D-250) · Created: 2026-12-21
 | `HomeCredentialsPolicyTest` on master's `FilePolicy` | `read .aws/credentials` is allowed with the home as the workspace |
 | `ChildSandboxTest#aReplacedCredentialLinkLeavesWhatItLedToHidden` on master's `ChildSandbox` | Passes: the gap suspected (R-4) wasn't there |
 
+## Review of PR #348
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| F1 | `show` and `diff` run with `--ignore-submodules=all --submodule=short` | `HiddenGitOutputTest#aSubmodulesInnerDiffShowsNothing` |
+| F2, F3 | Before the output run, the selection with its exclusions is listed and the call refused if it still names a hidden path | `HiddenGitOutputTest#aHiddenFileUnderANameThatDoesntRoundTripShowsNothing`, `GitOutputFilterTest#anExclusionGitDoesntMatchRefusesTheOutput` |
+| F4 | Revs resolved to full hashes once, used by every run | `HiddenGitOutputTest#everyRunOfACallReadsTheSameCommits`, `GitOutputFilterTest#revsAreResolvedOnceForEveryRun` |
+| F5 | Lines naming hidden paths dropped from commit, switch and pull output; `--no-stat` on their fast-forward merges | `HiddenGitOutputTest#commitAndSwitchNameNoHiddenFile`, `GitOutputFilterTest#commitSwitchAndPullLinesNamingHiddenFilesAreFound` |
+| F6 | The macOS check ticked with the lead's run | — |
+| Outside the diff | Children read `.git` (D-213): accepted risk F-25 in the threat model | — |
+
 ## Constitution check
 
 | Article | Answer | Pass |
@@ -63,5 +74,5 @@ Spec: `spec.md` · Status: Done (D-250) · Created: 2026-12-21
 
 - [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-sandbox,jharness-agent -am verify`
 - [x] `ThreatModelTest`, `ApiReferenceTest`, `SystemPromptTest`, `SkillsTest`
-- [ ] macOS: `HiddenGitOutputTest`, `GitOutputFilterTest`, `ChildSandboxTest`, `HomeCredentialsPolicyTest`, `HomeCredentialsApiTest`, `JharnessHomeApiTest`
+- [x] macOS: `HiddenGitOutputTest` 9, `GitOutputFilterTest` 9, `ChildSandboxTest` 62 (8 skipped), `HomeCredentialsPolicyTest` 4, `HomeCredentialsApiTest` 2, `JharnessHomeApiTest` 3, all passing (the lead, on the Mac, at `d595a4aa`; to run again after the review fixes)
 - [x] CI green

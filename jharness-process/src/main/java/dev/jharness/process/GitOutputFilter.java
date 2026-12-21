@@ -19,8 +19,9 @@ import java.util.function.Predicate;
  *       A rename or copy with one hidden side keeps only the other, as an add or a delete.
  *   <li>{@code diff} and {@code show} first list the paths they touch ({@code --name-only -z --no-renames}, every parent of
  *       a merge), then run with each hidden one left out by an {@code :(top,literal,exclude)} pathspec, both sides of a
- *       rename included. A diff against the working tree or the index lists again afterwards and refuses its result if a
- *       hidden path changed in between.
+ *       rename included. Then the same selection is listed again, and the output is refused if that names a hidden path:
+ *       a file changed in between, or an exclusion git didn't match (a name that isn't UTF-8; on macOS a decomposed one).
+ *   <li>Revs are resolved to full hashes once, so a branch or HEAD that moves meanwhile changes nothing between runs.
  *   <li>A {@code rev} names commits only, except {@code show REV:PATH}, whose path is checked first; a folder's listing
  *       there is written here from {@code ls-tree}, without the hidden entries. A blob or tree by its hash is refused: its
  *       path is unknown.
@@ -302,6 +303,94 @@ final class GitOutputFilter {
         return false;
     }
 
+    /**
+     * Review F5: the output of a commit, switch or pull without the lines that name a hidden path: {@code create mode
+     * 100644 src/.env}, {@code M\t.env}, a stat line {@code  .env | 2 +-}, a rename {@code src/{a => .env}}. These print
+     * no file text. Unchanged when git finds no repository.
+     */
+    ProcessResult withoutHiddenNames(ProcessResult r) {
+        if (repository() != null) {
+            return r;
+        }
+        String full = withoutNames(r.full());
+        String out = withoutNames(r.output());
+        if (full.equals(r.full()) && out.equals(r.output())) {
+            return r;
+        }
+        return new ProcessResult(
+                r.exitCode(), out, r.truncated(), full, r.fullTruncated(), r.timedOut(), r.durationMs(), r.unlisted());
+    }
+
+    private static final java.util.regex.Pattern MODE_LINE = java.util.regex.Pattern.compile(
+            "^\\s*(?:create|delete) mode [0-7]+ (.+)$|^\\s*mode change [0-7]+ => [0-7]+ (.+)$");
+    private static final java.util.regex.Pattern MOVE_LINE =
+            java.util.regex.Pattern.compile("^\\s*(?:rename|copy) (.+) \\([0-9]+%\\)$");
+
+    private String withoutNames(String text) {
+        StringBuilder b = new StringBuilder();
+        for (String line : text.split("(?<=\\n)", -1)) {
+            if (!namesHiddenFile(line.endsWith("\n") ? line.substring(0, line.length() - 1) : line)) {
+                b.append(line);
+            }
+        }
+        return b.toString();
+    }
+
+    /** Whether a line of commit, switch or pull output names a hidden path, in any of the forms git prints them. */
+    boolean namesHiddenFile(String line) {
+        List<String> candidates = new ArrayList<>();
+        int tab = line.lastIndexOf('\t');
+        if (tab >= 0) {
+            candidates.add(line.substring(tab + 1));
+        }
+        int bar = line.indexOf(" | ");
+        if (bar >= 0) {
+            candidates.add(line.substring(0, bar).strip());
+        }
+        java.util.regex.Matcher m = MODE_LINE.matcher(line);
+        if (m.matches()) {
+            candidates.add(m.group(1) != null ? m.group(1) : m.group(2));
+        }
+        m = MOVE_LINE.matcher(line);
+        if (m.matches()) {
+            candidates.add(m.group(1));
+        }
+        List<String> all = new ArrayList<>();
+        for (String c : candidates) {
+            all.addAll(sides(unquoted(c)));
+        }
+        for (String c : all) {
+            if (!c.isEmpty() && hides(c)) {
+                return true;
+            }
+        }
+        return namesHidden(line);
+    }
+
+    /** A path as git may quote it, with its quotes taken off (escapes left as they are). */
+    private static String unquoted(String p) {
+        String s = p.strip();
+        return s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"") ? s.substring(1, s.length() - 1) : s;
+    }
+
+    /** Both sides of {@code a => b} and of {@code dir/{a => b}/x}; the path itself otherwise. */
+    static List<String> sides(String p) {
+        int arrow = p.indexOf(" => ");
+        if (arrow < 0) {
+            return List.of(p);
+        }
+        int open = p.lastIndexOf('{', arrow);
+        int close = p.indexOf('}', arrow);
+        if (open >= 0 && close > arrow) {
+            String pre = p.substring(0, open);
+            String post = p.substring(close + 1);
+            String from = pre + p.substring(open + 1, arrow) + post;
+            String to = pre + p.substring(arrow + 4, close) + post;
+            return List.of(from.replace("//", "/"), to.replace("//", "/"));
+        }
+        return List.of(p.substring(0, arrow), p.substring(arrow + 4));
+    }
+
     /** The result with this text as its output: the last {@code outputChars} characters for the model, as a run gives. */
     private ProcessResult replaced(ProcessResult r, String text, boolean cut) {
         boolean longer = text.length() > outputChars;
@@ -315,34 +404,30 @@ final class GitOutputFilter {
 
     /**
      * {@code args}: the diff arguments {@link GitOperations} built, starting with {@code diff}; {@code rev}: the request's
-     * rev or null.
+     * rev or null. The rev's commits are resolved to hashes once, so every run reads the same ones.
      */
     ProcessResult diff(List<String> args, String rev) {
-        if (rev != null) {
-            commits(rev);
-        }
+        List<String> a = rev == null ? args : withRev(args, rev, commits(rev));
         ProcessResult noRepo = repository();
         if (noRepo != null) {
             return noRepo;
         }
-        List<String> listing = listing(args, "diff");
-        ProcessResult first = git.run(true, listing);
+        ProcessResult first = git.run(true, listing(a, "diff"));
         if (first.exitCode() != 0) {
             return first;
         }
         Set<String> hide = hiddenOf(first);
-        if (hide.isEmpty()) {
-            return scrubbed(git.run(true, args));
+        List<String> run = hide.isEmpty() ? a : excluding(a, hide, false);
+        if (!hide.isEmpty()) {
+            // An exclusion may not match what git stores (a name that isn't UTF-8): before anything is printed, the
+            // selection with the exclusions, listed, must name nothing hidden.
+            verify(false, listing(run, "diff"), "git diff");
         }
-        ProcessResult out = scrubbed(git.run(false, excluding(args, hide, false)));
+        ProcessResult out = scrubbed(git.run(hide.isEmpty(), run));
         if (!bothSides(rev)) {
-            // The working tree or the index may have changed while git ran; a hidden path that wasn't left out fails
-            // it.
-            ProcessResult again = git.run(true, listing);
-            if (again.exitCode() != 0 || again.fullTruncated() || !hide.containsAll(hiddenOf(again))) {
-                throw new OperationException(
-                        "a file the file policy hides changed while git diff ran, so its output was dropped; run it again");
-            }
+            // The working tree or the index may have changed while git ran: listed once more, it must name nothing
+            // hidden either.
+            verify(hide.isEmpty(), listing(run, "diff"), "git diff");
         }
         return out;
     }
@@ -360,6 +445,50 @@ final class GitOutputFilter {
         return dots > 0 && end < rev.length();
     }
 
+    /**
+     * Fails closed: lists what {@code args} selects and refuses the call's output if a hidden path is named in it. An
+     * exclusion git didn't match (a stored name that isn't UTF-8, decoded here as U+FFFD; on macOS a decomposed name that
+     * git composes) or a file changed in between shows here.
+     */
+    private void verify(boolean literal, List<String> args, String what) {
+        ProcessResult v = git.run(literal, args);
+        if (v.exitCode() != 0 || v.fullTruncated() || v.timedOut()) {
+            throw new OperationException(what + "'s output couldn't be checked against the file policy, so it was"
+                    + " dropped; run it again, or name fewer \"paths\"");
+        }
+        for (String p : v.full().split("\0", -1)) {
+            int nl = p.lastIndexOf('\n');
+            for (String candidate : nl < 0 ? List.of(p) : List.of(p, p.substring(nl + 1))) {
+                if (!candidate.isEmpty() && hides(candidate)) {
+                    throw new OperationException(what + " would show a file the file policy hides ("
+                            + (candidate.indexOf('\uFFFD') >= 0
+                                    ? "its name isn't UTF-8, so it can't be left out"
+                                    : "it changed while git ran, or its name can't be left out")
+                            + "), so its output was dropped; name the \"paths\" to show");
+                }
+            }
+        }
+    }
+
+    /** {@code args} with the request's rev replaced by the resolved one. */
+    private static List<String> withRev(List<String> args, String rev, String resolved) {
+        List<String> a = new ArrayList<>(args);
+        int dash = a.indexOf("--");
+        int at = a.subList(0, dash < 0 ? a.size() : dash).lastIndexOf(rev);
+        if (at < 0) {
+            throw new IllegalStateException("rev not in the arguments");
+        }
+        a.set(at, resolved);
+        return a;
+    }
+
+    /** The full hash of a rev's object, or null. */
+    private String hash(String rev) {
+        ProcessResult r = git.run(true, List.of("rev-parse", "--verify", "--quiet", rev));
+        String h = r.full().strip();
+        return r.exitCode() == 0 && h.matches("[0-9a-f]{40,64}") ? h : null;
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // show
 
@@ -373,12 +502,14 @@ final class GitOutputFilter {
         if (c >= 0) {
             return showPath(args, rev, c);
         }
+        String target;
         if (rev.contains("..")) {
-            commits(rev);
+            target = commits(rev);
         } else {
-            String type = type(rev);
+            target = hash(rev);
+            String type = target == null ? "" : type(target);
             if (type.equals("tag")) {
-                String peeled = type(rev + "^{}");
+                String peeled = type(target + "^{}");
                 if (!peeled.equals("commit")) {
                     throw new OperationException("\"rev\" " + rev + " is a tag of a " + peeled
                             + ", not of a commit; show a file or folder as REV:PATH, such as HEAD:src/App.java");
@@ -393,11 +524,12 @@ final class GitOutputFilter {
                                 + rev);
             }
         }
+        List<String> a = withRev(args, rev, target);
         ProcessResult noRepo = repository();
         if (noRepo != null) {
             return noRepo;
         }
-        String listed = rev.contains("..") ? rev : rev + "^{commit}";
+        String listed = target.contains("..") ? target : target + "^{commit}";
         List<String> listing = List.of(
                 "show",
                 "--format=",
@@ -415,9 +547,12 @@ final class GitOutputFilter {
         }
         Set<String> hide = hiddenOf(first);
         if (hide.isEmpty()) {
-            return scrubbed(git.run(true, args));
+            return scrubbed(git.run(true, a));
         }
-        return scrubbed(git.run(false, excluding(args, hide, true)));
+        // Fixed commits: the selection with the exclusions, listed before anything is printed, must name nothing
+        // hidden.
+        verify(false, excluding(listing, hide, true), "git show");
+        return scrubbed(git.run(false, excluding(a, hide, true)));
     }
 
     /** {@code show REV:PATH}, {@code :PATH} or {@code :N:PATH}: the path is checked before git reads anything. */
@@ -450,9 +585,14 @@ final class GitOutputFilter {
             throw new OperationException("\"rev\" names " + norm
                     + ", which the file policy hides (the deny list, JHarness's own folder or a credential file)");
         }
-        String type = type(rev);
-        if (type.equals("blob")) {
+        String h = hash(rev);
+        if (h == null) {
+            // No such path or rev: git's own answer, for a path already checked.
             return scrubbed(git.run(true, args));
+        }
+        String type = type(h);
+        if (type.equals("blob")) {
+            return scrubbed(git.run(true, withRev(args, rev, h)));
         }
         if (!type.equals("tree")) {
             // No such path (git says so), or something else at it: git's own answer, for a path already checked.
@@ -461,7 +601,7 @@ final class GitOutputFilter {
             }
             throw new OperationException("\"rev\" " + rev + " is a " + type + "; show a commit, a file or a folder");
         }
-        ProcessResult r = git.run(true, List.of("ls-tree", "-z", rev));
+        ProcessResult r = git.run(true, List.of("ls-tree", "-z", h));
         if (r.exitCode() != 0) {
             return r;
         }
@@ -507,31 +647,37 @@ final class GitOutputFilter {
     /**
      * Refuses a rev that doesn't name commits: each side of a range ({@code A..B}, {@code A...B}), or one commit with an
      * optional {@code ^!}, {@code ^@} or {@code ^-N}. A blob range ({@code HEAD:a..HEAD:b}) would print two files' text.
+     * Returns the rev with each commit as its full hash, so every run of the call reads the same commits.
      */
-    void commits(String rev) {
+    String commits(String rev) {
         if (colon(rev) >= 0) {
             throw new OperationException("\"rev\" must name commits, such as main or main..HEAD; to see a file at a"
                     + " commit use api.git({op: \"show\", rev: \"REV:PATH\"})");
         }
-        List<String> sides = new ArrayList<>();
         int dots = rev.indexOf("..");
         if (dots >= 0) {
             int end = rev.startsWith("...", dots) ? dots + 3 : dots + 2;
-            sides.add(rev.substring(0, dots));
-            sides.add(rev.substring(end));
-        } else {
-            sides.add(rev.replaceFirst("\\^(!|@|-[0-9]*)$", ""));
+            String left = rev.substring(0, dots);
+            String right = rev.substring(end);
+            // A side left out is HEAD, as git reads it; resolved here so a moving HEAD can't change it between runs.
+            return commit(left.isEmpty() ? "HEAD" : left)
+                    + rev.substring(dots, end)
+                    + commit(right.isEmpty() ? "HEAD" : right);
         }
-        for (String side : sides) {
-            if (side.isEmpty()) {
-                continue;
-            }
-            ProcessResult r = git.run(true, List.of("rev-parse", "--verify", "--quiet", side + "^{commit}"));
-            if (r.exitCode() != 0) {
-                throw new OperationException(
-                        "\"rev\" must name commits, such as main or main..HEAD; git found no" + " commit " + side);
-            }
+        java.util.regex.Matcher m =
+                java.util.regex.Pattern.compile("\\^(!|@|-[0-9]*)$").matcher(rev);
+        String suffix = m.find() ? m.group() : "";
+        return commit(rev.substring(0, rev.length() - suffix.length())) + suffix;
+    }
+
+    /** The full hash of the commit a rev names; refuses one that names none. */
+    private String commit(String side) {
+        String h = hash(side + "^{commit}");
+        if (h == null) {
+            throw new OperationException(
+                    "\"rev\" must name commits, such as main or main..HEAD; git found no" + " commit " + side);
         }
+        return h;
     }
 
     // ---------------------------------------------------------------------------------------------------------------

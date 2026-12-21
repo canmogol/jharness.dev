@@ -474,4 +474,158 @@ class HiddenGitOutputTest {
             assertTrue(e.getMessage().contains("hides"), e.getMessage());
         }
     }
+
+    /** Review F1: a repository's or user's diff.submodule=diff would print a submodule's own diff, hidden files included. */
+    @Test
+    void aSubmodulesInnerDiffShowsNothing() throws Exception {
+        open();
+        Path sub = Files.createDirectories(ws.resolve("sub"));
+        host(sub, "init", "-q", "-b", "main");
+        host(sub, "config", "user.email", "test@example.invalid");
+        host(sub, "config", "user.name", "Test");
+        Files.writeString(sub.resolve(".env"), "SECRET-SUB-1\n");
+        Files.writeString(sub.resolve("in.txt"), "IN1\n");
+        host(sub, "add", "-A");
+        host(sub, "commit", "-q", "--no-verify", "-m", "inner one");
+        write("a.txt", "A1\n");
+        host("add", "a.txt", "sub");
+        host("commit", "-q", "--no-verify", "-m", "outer one");
+        Files.writeString(sub.resolve(".env"), "SECRET-SUB-2\n");
+        Files.writeString(sub.resolve("in.txt"), "IN2\n");
+        host(sub, "commit", "-q", "--no-verify", "-am", "inner two");
+        host("add", "sub");
+        host("commit", "-q", "--no-verify", "-m", "outer two");
+        Files.writeString(sub.resolve(".env"), "SECRET-SUB-3\n");
+        host("config", "diff.submodule", "diff");
+        for (String req : List.of(
+                "{\"op\":\"show\",\"rev\":\"HEAD\"}",
+                "{\"op\":\"show\",\"rev\":\"HEAD\",\"stat\":true}",
+                "{\"op\":\"diff\",\"rev\":\"HEAD~1..HEAD\"}",
+                "{\"op\":\"diff\",\"rev\":\"HEAD~1\"}",
+                "{\"op\":\"diff\"}")) {
+            ProcessResult r = run(req);
+            clean(r, ".env", "SECRET", "IN2");
+        }
+    }
+
+    /** Test setup only: commits written byte for byte with git fast-import, for names Java can't make on disk. */
+    private void fastImport(byte[] stream) throws Exception {
+        Process p = new ProcessBuilder(exe.path().toString(), "fast-import", "--quiet")
+                .directory(ws.toFile())
+                .redirectErrorStream(true)
+                .start();
+        try (var in = p.getOutputStream()) {
+            in.write(stream);
+        }
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, p.waitFor(), out);
+    }
+
+    private static void add(java.io.ByteArrayOutputStream b, byte[] path, String text) throws Exception {
+        byte[] data = text.getBytes(StandardCharsets.UTF_8);
+        b.write("M 100644 inline ".getBytes(StandardCharsets.US_ASCII));
+        b.write(path);
+        b.write(("\ndata " + data.length + "\n").getBytes(StandardCharsets.US_ASCII));
+        b.write(data);
+        b.write('\n');
+    }
+
+    /**
+     * Review F2, F3: a hidden file under a folder whose stored name isn't UTF-8 ({@code d\\377}), or is decomposed
+     * ({@code cafe\u0301}, which macOS's git composes): an exclusion git doesn't match must not let its text through. Each
+     * call shows it left out or is refused; none shows the text.
+     */
+    @Test
+    void aHiddenFileUnderANameThatDoesntRoundTripShowsNothing() throws Exception {
+        open();
+        for (byte[] dir : List.of(
+                new byte[] {'d', (byte) 0xff},
+                "cafe\u0301".getBytes(StandardCharsets.UTF_8),
+                "caf\u00e9".getBytes(StandardCharsets.UTF_8))) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            for (int n = 1; n <= 2; n++) {
+                b.write(("commit refs/heads/odd\ncommitter T <t@example.invalid> " + (1_700_000_000 + n)
+                                + " +0000\ndata 4\nodd" + n + "\n")
+                        .getBytes(StandardCharsets.US_ASCII));
+                byte[] path = java.util.Arrays.copyOf(dir, dir.length + 5);
+                System.arraycopy("/.env".getBytes(StandardCharsets.US_ASCII), 0, path, dir.length, 5);
+                add(b, path, "SECRET-ODD-" + n + "\n");
+                add(b, "a.txt".getBytes(StandardCharsets.US_ASCII), "A" + n + "\n");
+            }
+            host("update-ref", "-d", "refs/heads/odd");
+            fastImport(b.toByteArray());
+            for (String req : List.of(
+                    "{\"op\":\"show\",\"rev\":\"odd\"}",
+                    "{\"op\":\"show\",\"rev\":\"odd~1\",\"stat\":true}",
+                    "{\"op\":\"show\",\"rev\":\"odd~1..odd\"}",
+                    "{\"op\":\"diff\",\"rev\":\"odd~1..odd\"}",
+                    "{\"op\":\"diff\",\"rev\":\"odd\"}",
+                    "{\"op\":\"show\",\"rev\":\"odd:\"}")) {
+                events.clear();
+                try {
+                    clean(run(req), "SECRET");
+                } catch (OperationException e) {
+                    assertFalse(e.getMessage().contains("SECRET"), e.getMessage());
+                }
+                noSecretInEvents();
+            }
+        }
+    }
+
+    /** Review F4: each commit is resolved once; the runs that print name the hash, never the name that could move. */
+    @Test
+    void everyRunOfACallReadsTheSameCommits() throws Exception {
+        open();
+        history();
+        String head = hostOut("rev-parse", "HEAD").strip();
+        events.clear();
+        run("{\"op\":\"show\",\"rev\":\"main\"}");
+        run("{\"op\":\"diff\",\"rev\":\"main~2..main\"}");
+        int printing = 0;
+        for (Event e : events) {
+            if (!e.type().equals("process.started")) {
+                continue;
+            }
+            List<String> args = new ArrayList<>();
+            e.body().path("args").forEach(n -> args.add(n.asText()));
+            int at = args.indexOf("show") >= 0 ? args.indexOf("show") : args.indexOf("diff");
+            if (at < 0) {
+                continue;
+            }
+            printing++;
+            List<String> rest = args.subList(at, args.size());
+            assertFalse(
+                    rest.contains("main") || rest.contains("main~2..main") || rest.contains("main^{commit}"),
+                    rest.toString());
+            assertTrue(rest.stream().anyMatch(a -> a.contains(head)), rest.toString());
+        }
+        assertTrue(printing >= 4, "listing, output and check runs: " + printing);
+    }
+
+    /** Review F5: commit and switch name the files they changed; hidden ones are left out of what they print. */
+    @Test
+    void commitAndSwitchNameNoHiddenFile() throws Exception {
+        open();
+        write("a.txt", "A1\n");
+        write(".env", "SECRET-1\n");
+        commitAll("one");
+        host("branch", "other");
+        write("src/.env", "SECRET-SRC\n");
+        write("src/App.java", "class App {}\n");
+        write("src/old.txt", "x\n");
+        host("add", "src");
+        ProcessResult c = run("{\"op\":\"commit\",\"message\":\"add src\"}");
+        assertEquals(0, c.exitCode(), c.output());
+        assertTrue(c.output().contains("src/App.java"), c.output());
+        clean(c, ".env");
+        host("mv", "src/old.txt", "src/id_rsa");
+        ProcessResult moved = run("{\"op\":\"commit\",\"message\":\"move\"}");
+        clean(moved, "id_rsa");
+        write(".env", "SECRET-2\n");
+        write("a.txt", "A2\n");
+        ProcessResult sw = run("{\"op\":\"switch\",\"branch\":\"other\"}");
+        assertEquals(0, sw.exitCode(), sw.output());
+        assertTrue(sw.output().contains("a.txt"), sw.output());
+        clean(sw, ".env", "SECRET");
+    }
 }

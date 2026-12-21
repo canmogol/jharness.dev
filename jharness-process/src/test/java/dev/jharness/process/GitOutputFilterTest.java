@@ -16,6 +16,8 @@ class GitOutputFilterTest {
 
     static final Path ROOT = Path.of("/ws");
 
+    static final String HASH = "a".repeat(40);
+
     /** Hidden: {@code .env} and {@code *.key} anywhere, as the deny list would have them. */
     static boolean hidden(String p) {
         String name = Path.of(p).getFileName().toString();
@@ -31,7 +33,24 @@ class GitOutputFilterTest {
                     if (args.getFirst().equals("rev-parse") && args.contains("--show-toplevel")) {
                         return ok("/ws\n\n");
                     }
-                    return answer.apply(args);
+                    if (args.getFirst().equals("rev-parse") && args.contains("--verify")) {
+                        return ok(HASH + "\n");
+                    }
+                    ProcessResult r = answer.apply(args);
+                    if (!args.contains("--name-only")) {
+                        return r;
+                    }
+                    // Git leaves out what a call excludes.
+                    StringBuilder kept = new StringBuilder();
+                    String[] tok = r.full().split("\0", -1);
+                    for (int i = 0; i < tok.length - 1; i++) {
+                        String name = tok[i].substring(tok[i].lastIndexOf('\n') + 1);
+                        if (!args.contains(":(top,literal,exclude)" + name)) {
+                            kept.append(tok[i]).append('\0');
+                        }
+                    }
+                    return new ProcessResult(
+                            0, kept.toString(), r.truncated(), kept.toString(), r.fullTruncated(), false, 1);
                 },
                 GitOutputFilterTest::hidden,
                 ROOT,
@@ -48,12 +67,18 @@ class GitOutputFilterTest {
 
     private static final List<String> DIFF = List.of("diff", "--no-color", "--no-ext-diff");
 
+    private static List<String> withRev(String rev) {
+        List<String> a = new ArrayList<>(DIFF);
+        a.add(rev);
+        return a;
+    }
+
     @Test
     void aWarningGluedToAHiddenPathStillLeavesItOut() {
         ProcessResult r = filter(a -> a.contains("--name-only")
                         ? ok("warning: could not open directory 'x/': Permission denied\n.env\0a.txt\0")
                         : ok("patch"))
-                .diff(DIFF, "HEAD~1..HEAD");
+                .diff(withRev("HEAD~1..HEAD"), "HEAD~1..HEAD");
         assertEquals("patch", r.output());
         List<String> out = calls.getLast();
         assertTrue(out.contains(":(top,literal,exclude).env"), out.toString());
@@ -64,7 +89,7 @@ class GitOutputFilterTest {
     void aListingCutShortIsRefused() {
         GitOutputFilter f = filter(a -> cut("a.txt\0b.txt\0c.t"));
         assertThrows(OperationException.class, () -> f.diff(DIFF, null));
-        assertThrows(OperationException.class, () -> f.show(List.of("show", "HEAD"), "HEAD~1..HEAD"));
+        assertThrows(OperationException.class, () -> f.show(List.of("show", "HEAD~1..HEAD"), "HEAD~1..HEAD"));
         assertTrue(calls.stream().noneMatch(c -> c.size() == DIFF.size() && c.equals(DIFF)), "the diff never ran");
     }
 
@@ -75,7 +100,8 @@ class GitOutputFilterTest {
             b.append("k").append(i).append(".key\0");
         }
         assertThrows(
-                OperationException.class, () -> filter(a -> ok(b.toString())).diff(DIFF, "HEAD~1..HEAD"));
+                OperationException.class,
+                () -> filter(a -> ok(b.toString())).diff(withRev("HEAD~1..HEAD"), "HEAD~1..HEAD"));
     }
 
     @Test
@@ -88,11 +114,11 @@ class GitOutputFilterTest {
             return ok("+SECRET of b.key");
         });
         OperationException e = assertThrows(OperationException.class, () -> f.diff(DIFF, null));
-        assertTrue(e.getMessage().contains("changed while git diff ran"), e.getMessage());
-        // Two fixed commits can't change: no second listing.
+        assertTrue(e.getMessage().contains("changed while git ran"), e.getMessage());
+        // Two fixed commits with nothing hidden can't change: no second listing.
         calls.clear();
-        listings[0] = 0;
-        filter(a -> a.contains("--name-only") ? ok("a.key\0") : ok("out")).diff(DIFF, "HEAD~1..HEAD");
+        filter(a -> a.contains("--name-only") ? ok("a.txt\0") : ok("out"))
+                .diff(withRev("HEAD~1..HEAD"), "HEAD~1..HEAD");
         assertEquals(1, calls.stream().filter(c -> c.contains("--name-only")).count());
     }
 
@@ -164,5 +190,79 @@ class GitOutputFilterTest {
                 "error: open(\"a.txt\"): Operation not permitted\ndiff --git a/a.txt b/a.txt\n-.env: a line of a.txt\n",
                 r.output());
         assertEquals(r.output(), r.full());
+    }
+
+    /** Review F4: a rev is resolved once; every run of the call names the hashes, never the moving name. */
+    @Test
+    void revsAreResolvedOnceForEveryRun() {
+        filter(a -> a.contains("--name-only") ? ok(".env\0a.txt\0") : ok("out"))
+                .diff(withRev("main..HEAD"), "main..HEAD");
+        filter(a -> a.contains("--name-only") ? ok(".env\0a.txt\0") : a.contains("-t") ? ok("commit\n") : ok("out"))
+                .show(List.of("show", "--format=medium", "main"), "main");
+        for (List<String> c : calls) {
+            if (c.getFirst().equals("diff") || c.getFirst().equals("show")) {
+                assertFalse(
+                        c.contains("main") || c.contains("main..HEAD") || c.contains("main^{commit}"), c.toString());
+                assertTrue(c.stream().anyMatch(x -> x.startsWith(HASH)), c.toString());
+            }
+        }
+    }
+
+    /**
+     * Review F2, F3: git doesn't match an exclusion (a stored name that isn't UTF-8 decodes to U+FFFD here; macOS composes
+     * a decomposed one), so the selection listed again still names the hidden path: the output is refused.
+     */
+    @Test
+    void anExclusionGitDoesntMatchRefusesTheOutput() {
+        GitOutputFilter f = new GitOutputFilter(
+                (literal, args) -> {
+                    if (args.getFirst().equals("rev-parse") && args.contains("--show-toplevel")) {
+                        return ok("/ws\n\n");
+                    }
+                    if (args.getFirst().equals("rev-parse")) {
+                        return ok(HASH + "\n");
+                    }
+                    if (args.contains("-t")) {
+                        return ok("commit\n");
+                    }
+                    return args.contains("--name-only") ? ok("d\uFFFD/.env\0a.txt\0") : ok("+SECRET");
+                },
+                GitOutputFilterTest::hidden,
+                ROOT,
+                1000);
+        OperationException e = assertThrows(
+                OperationException.class, () -> f.show(List.of("show", "--format=medium", "HEAD"), "HEAD"));
+        assertTrue(e.getMessage().contains("isn't UTF-8"), e.getMessage());
+        assertThrows(OperationException.class, () -> f.diff(withRev("HEAD~1..HEAD"), "HEAD~1..HEAD"));
+    }
+
+    /** Review F5: the lines commit, switch and pull print about hidden files. */
+    @Test
+    void commitSwitchAndPullLinesNamingHiddenFilesAreFound() {
+        GitOutputFilter f = filter(a -> ok(""));
+        f.withoutHiddenNames(ok("")); // finds the repository
+        for (String line : List.of(
+                " create mode 100644 src/.env",
+                " delete mode 100644 a.key",
+                " mode change 100644 => 100755 bin/run.key",
+                " rename src/{notes.txt => .env} (100%)",
+                " rename .env => notes.txt (100%)",
+                " copy a.txt => b.key (90%)",
+                "M\t.env",
+                "D\t\"sp ace.key\"",
+                " src/.env | 2 +-",
+                " src/{a.txt => .env} | 0")) {
+            assertTrue(f.namesHiddenFile(line), line);
+        }
+        for (String line : List.of(
+                "[main 1234abc] add things",
+                " create mode 100644 src/App.java",
+                " rename a.txt => b.txt (100%)",
+                "M\tsrc/App.java",
+                " 2 files changed, 3 insertions(+)")) {
+            assertFalse(f.namesHiddenFile(line), line);
+        }
+        ProcessResult r = f.withoutHiddenNames(ok("[main 1] m\n create mode 100644 .env\n create mode 100644 a.txt\n"));
+        assertEquals("[main 1] m\n create mode 100644 a.txt\n", r.output());
     }
 }
