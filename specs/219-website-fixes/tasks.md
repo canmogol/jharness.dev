@@ -24,7 +24,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T011 `website-check.py`: the head tags, the image, the sitemap, `404.html`, Copy blocks, the poster; cases in `website-check-test.py` (AC-09)
 - [x] T012 [P] `docs/testing/README.md`, `docs/testing/manual-checks.md`; D-254 and Q265; the roadmap row (AC-09)
 - [x] T013 Screenshots at 1440, 768 and 375 px in both themes; overflow and console (AC-07, AC-10)
-- [ ] T014 Local checks and CI green (AC-09)
+- [x] T014 Local checks and CI green (AC-09)
 
 ## Group 5 — Video seeking
 - [x] T015 `site.js` plays a fetched video from a `blob:` URL, with the plain sources as fallback; CSP `media-src 'self' blob:`, `connect-src 'self'`; the check and its cases (AC-11, AC-09)

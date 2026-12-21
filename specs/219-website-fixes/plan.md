@@ -52,7 +52,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-21
 - [x] `python3 -I scripts/testing-docs-check-test.py && python3 -I scripts/testing-docs-check.py .`
 - [x] Playwright Chromium and WebKit against `python3 -m http.server` (it answers Range with 200, like the host): seek to 20 s after play, the fetch blocked, no fetch before play
 - [x] Playwright Chromium, served locally: 1440, 768 and 375 px, light and dark; no sideways overflow, no console error, no outside request
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
