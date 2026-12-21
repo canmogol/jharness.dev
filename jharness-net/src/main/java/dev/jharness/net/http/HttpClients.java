@@ -36,7 +36,9 @@ public final class HttpClients {
     }
 
     /** As above; {@code callers} gives the credentials for an agent other than main or a plugin ({@code Caller.current()}). */
-    public static synchronized void useProxy(InetSocketAddress address, PasswordAuthentication credentials,
+    public static synchronized void useProxy(
+            InetSocketAddress address,
+            PasswordAuthentication credentials,
             java.util.function.Function<String, PasswordAuthentication> callers) {
         perCaller = callers;
         authenticator = new Authenticator() {
@@ -83,7 +85,9 @@ public final class HttpClients {
             a = new Authenticator() {
                 @Override
                 protected PasswordAuthentication getPasswordAuthentication() {
-                    return getRequestorType() == RequestorType.PROXY && getRequestingPort() == at.getPort() ? mine : null;
+                    return getRequestorType() == RequestorType.PROXY && getRequestingPort() == at.getPort()
+                            ? mine
+                            : null;
                 }
             };
         }

@@ -2,6 +2,9 @@ package dev.jharness.process;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,13 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 /**
  * Spec 163: children that fail the way real tools do. Each run ends in bounded time with {@code process.completed},
@@ -62,7 +60,11 @@ class ProcessChaosTest {
 
     @Test
     void aChildKilledMidRunReportsTheSignal() throws Exception {
-        ProcessResult r = run(runner(10_000), fixture("echo before; kill -9 $$; echo after"), Duration.ofSeconds(10), Duration.ofSeconds(8));
+        ProcessResult r = run(
+                runner(10_000),
+                fixture("echo before; kill -9 $$; echo after"),
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(8));
         assertEquals(137, r.exitCode(), "128 + SIGKILL");
         assertFalse(r.timedOut());
         assertEquals("before\n", r.output());
@@ -89,8 +91,11 @@ class ProcessChaosTest {
             for (var e : shapes.entrySet()) {
                 Path started = tmp.resolve(e.getKey() + ".started");
                 Path late = tmp.resolve(e.getKey() + ".late");
-                Executable exe = fixture(e.getValue().replace("STARTED", started.toString()).replace("LATE", late.toString()));
-                runs.put(e.getKey(), pool.submit(() -> runner.run(exe, List.of(), tmp, Duration.ofSeconds(1), Map.of())));
+                Executable exe = fixture(
+                        e.getValue().replace("STARTED", started.toString()).replace("LATE", late.toString()));
+                runs.put(
+                        e.getKey(),
+                        pool.submit(() -> runner.run(exe, List.of(), tmp, Duration.ofSeconds(1), Map.of())));
             }
             for (var e : runs.entrySet()) {
                 ProcessResult r = e.getValue().get(15, TimeUnit.SECONDS);
@@ -98,37 +103,58 @@ class ProcessChaosTest {
                 assertEquals(-1, r.exitCode(), e.getKey());
             }
         }
-        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0) < 10_000, "every run returned soon after its timeout");
+        assertTrue(
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0) < 10_000,
+                "every run returned soon after its timeout");
         assertEquals("ready\n", runs.get("ignores-term").get().output());
         long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
-        Thread.sleep(Math.max(0, 3_500 - waited)); // real time: past the moment each child, started before its timeout, would have written its file
+        Thread.sleep(Math.max(
+                0, 3_500 - waited)); // real time: past the moment each child, started before its timeout, would have
+        // written its file
         for (String shape : shapes.keySet()) {
-            assertTrue(Files.exists(tmp.resolve(shape + ".started")), shape + ": the child never started, so the kill proved nothing");
+            assertTrue(
+                    Files.exists(tmp.resolve(shape + ".started")),
+                    shape + ": the child never started, so the kill proved nothing");
             assertFalse(Files.exists(tmp.resolve(shape + ".late")), shape + ": a child outlived the kill");
         }
-        assertEquals(4, events.stream().filter(e -> e.type().equals("process.completed") && e.body().get("timedOut").asBoolean()).count());
+        assertEquals(
+                4,
+                events.stream()
+                        .filter(e -> e.type().equals("process.completed")
+                                && e.body().get("timedOut").asBoolean())
+                        .count());
     }
 
     @Test
     void hugeOutputKeepsItsLimits() throws Exception {
         // 64 MiB with no newline, then a tail the agent should see.
-        ProcessResult r = run(runner(2000), fixture("head -c 67108864 /dev/zero | tr '\\0' x; echo; echo the-end"),
-                Duration.ofSeconds(60), Duration.ofSeconds(60));
+        ProcessResult r = run(
+                runner(2000),
+                fixture("head -c 67108864 /dev/zero | tr '\\0' x; echo; echo the-end"),
+                Duration.ofSeconds(60),
+                Duration.ofSeconds(60));
         assertEquals(0, r.exitCode());
         assertEquals(2000, r.output().length());
         assertTrue(r.truncated());
         assertTrue(r.output().endsWith("x\nthe-end\n"), r.output().substring(1900));
         assertEquals(ProcessRunner.FULL_OUTPUT_CHARS, r.full().length(), "the full copy is capped too");
         assertTrue(r.fullTruncated());
-        assertEquals(ProcessRunner.FULL_OUTPUT_CHARS, events.getLast().body().get("output").asText().length());
+        assertEquals(
+                ProcessRunner.FULL_OUTPUT_CHARS,
+                events.getLast().body().get("output").asText().length());
     }
 
     @Test
     void hugeOutputUntilTheTimeoutIsCutAndKilled() throws Exception {
-        ProcessResult r = run(runner(1000), fixture("while :; do echo spam; done"), Duration.ofSeconds(2), Duration.ofSeconds(10));
+        ProcessResult r = run(
+                runner(1000), fixture("while :; do echo spam; done"), Duration.ofSeconds(2), Duration.ofSeconds(10));
         assertTrue(r.timedOut());
         assertEquals(1000, r.output().length());
-        assertTrue(r.output().endsWith("spam\n") || r.output().endsWith("spa") || r.output().contains("spam"), r.output());
+        assertTrue(
+                r.output().endsWith("spam\n")
+                        || r.output().endsWith("spa")
+                        || r.output().contains("spam"),
+                r.output());
     }
 
     /**
@@ -136,7 +162,8 @@ class ProcessChaosTest {
      * namespace, so a grandchild left in the background there outlives its run (spec 163, open item).
      */
     private void assumePidNamespace() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(runner(1).sandbox().mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP,
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                runner(1).sandbox().mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP,
                 "no PID namespace on " + runner(1).sandbox().mechanism().wire());
     }
 
@@ -144,8 +171,11 @@ class ProcessChaosTest {
     void aBackgroundGrandchildDoesNotOutliveARunThatEnded() throws Exception {
         assumePidNamespace();
         Path marker = tmp.resolve("orphan");
-        ProcessResult r = run(runner(10_000), fixture("(sleep 2; touch " + marker + ") > /dev/null 2>&1 & echo parent-done"),
-                Duration.ofSeconds(10), Duration.ofSeconds(8));
+        ProcessResult r = run(
+                runner(10_000),
+                fixture("(sleep 2; touch " + marker + ") > /dev/null 2>&1 & echo parent-done"),
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(8));
         assertEquals(0, r.exitCode());
         assertEquals("parent-done\n", r.output());
         Thread.sleep(2500); // real time: past the moment the orphan would have written its file
@@ -156,8 +186,11 @@ class ProcessChaosTest {
     void aGrandchildHoldingTheOutputDoesNotHoldTheRun() throws Exception {
         assumePidNamespace();
         Path marker = tmp.resolve("holder");
-        ProcessResult r = run(runner(10_000), fixture("(sleep 4; touch " + marker + ") & echo parent-done"),
-                Duration.ofSeconds(10), Duration.ofSeconds(8));
+        ProcessResult r = run(
+                runner(10_000),
+                fixture("(sleep 4; touch " + marker + ") & echo parent-done"),
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(8));
         assertEquals(0, r.exitCode());
         assertTrue(r.output().startsWith("parent-done"), r.output());
         Thread.sleep(4500); // real time: past the moment it would have written its file
@@ -167,7 +200,8 @@ class ProcessChaosTest {
     /** On every OS: a grandchild that keeps the output open holds the run at most the reader's 5 s wait. */
     @Test
     void aGrandchildHoldingTheOutputHoldsTheRunAtMostFiveSeconds() throws Exception {
-        ProcessResult r = run(runner(10_000), fixture("sleep 30 & echo parent-done"), Duration.ofSeconds(20), Duration.ofSeconds(10));
+        ProcessResult r = run(
+                runner(10_000), fixture("sleep 30 & echo parent-done"), Duration.ofSeconds(20), Duration.ofSeconds(10));
         assertEquals(0, r.exitCode());
         assertTrue(r.output().startsWith("parent-done"), r.output());
     }
@@ -184,7 +218,9 @@ class ProcessChaosTest {
     void anExecutableDeletedAfterItWasResolvedIsRefused() throws Exception {
         Executable exe = fixture("echo hi");
         Files.delete(exe.path());
-        assertThrows(OperationException.class, () -> runner(10_000).run(exe, List.of(), tmp, Duration.ofSeconds(5), Map.of()));
+        assertThrows(
+                OperationException.class,
+                () -> runner(10_000).run(exe, List.of(), tmp, Duration.ofSeconds(5), Map.of()));
         assertEquals(List.of("process.refused"), types());
     }
 
@@ -193,16 +229,21 @@ class ProcessChaosTest {
         Path gone = Files.createDirectories(tmp.resolve("gone"));
         Executable exe = fixture("echo hi");
         Files.delete(gone);
-        assertThrows(UncheckedIOException.class, () -> runner(10_000).run(exe, List.of(), gone, Duration.ofSeconds(5), Map.of()));
+        assertThrows(
+                UncheckedIOException.class,
+                () -> runner(10_000).run(exe, List.of(), gone, Duration.ofSeconds(5), Map.of()));
         assertEquals(List.of("process.started", "process.completed"), types(), "every start has its end");
         Event done = events.getLast();
         assertEquals(-1, done.body().get("exitCode").asInt());
-        assertTrue(done.body().get("error").asText().startsWith("cannot start fixture"), done.body().toString());
+        assertTrue(
+                done.body().get("error").asText().startsWith("cannot start fixture"),
+                done.body().toString());
     }
 
     @Test
     void aLiveChildKilledFromOutsideIsSeenAndClosedOnce() throws Exception {
-        ProcessRunner.Live live = runner(10_000).start(fixture("echo up; kill -9 $$"), List.of(), tmp, Map.of(), ChildSandbox.Grants.NONE);
+        ProcessRunner.Live live = runner(10_000)
+                .start(fixture("echo up; kill -9 $$"), List.of(), tmp, Map.of(), ChildSandbox.Grants.NONE);
         assertEquals(137, live.awaitExit(Duration.ofSeconds(10)));
         assertFalse(live.alive());
         assertEquals(-1, live.stdout().read(new byte[64]) > 0 ? live.stdout().read() : -1, "stdout ends");
@@ -215,8 +256,13 @@ class ProcessChaosTest {
     @Test
     void aLiveChildThatIgnoresSigtermIsKilledOnClose() throws Exception {
         Path marker = tmp.resolve("live-survived");
-        ProcessRunner.Live live = runner(10_000).start(fixture("trap '' TERM INT HUP; sleep 3; touch " + marker), List.of(), tmp, Map.of(),
-                ChildSandbox.Grants.NONE);
+        ProcessRunner.Live live = runner(10_000)
+                .start(
+                        fixture("trap '' TERM INT HUP; sleep 3; touch " + marker),
+                        List.of(),
+                        tmp,
+                        Map.of(),
+                        ChildSandbox.Grants.NONE);
         long t0 = System.nanoTime();
         live.close();
         assertTrue(System.nanoTime() - t0 < Duration.ofSeconds(6).toNanos());
@@ -236,13 +282,15 @@ class ProcessChaosTest {
     @Test
     void aKillWhileBubblewrapIsStillStartingStopsTheSandboxedProgram() throws Exception {
         ChildSandbox sandbox = TestSandboxes.in(tmp);
-        org.junit.jupiter.api.Assumptions.assumeTrue(sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "bubblewrap only");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "bubblewrap only");
         List<Path> markers = new java.util.ArrayList<>();
         for (int i = 0; i < 5; i++) {
             Path marker = tmp.resolve("killed-early-" + i);
             markers.add(marker);
             Executable exe = fixture("trap '' TERM INT HUP; sleep 1; touch " + marker);
-            List<String> argv = new java.util.ArrayList<>(sandbox.wrap(List.of(exe.launchPath().toString()), tmp));
+            List<String> argv = new java.util.ArrayList<>(
+                    sandbox.wrap(List.of(exe.launchPath().toString()), tmp));
             for (int m = 0; m < 1000; m++) {
                 argv.addAll(argv.indexOf("--"), List.of("--tmpfs", "/tmp/slow-" + m));
             }

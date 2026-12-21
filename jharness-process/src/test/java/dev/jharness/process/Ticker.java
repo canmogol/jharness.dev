@@ -22,7 +22,9 @@ public final class Ticker {
                     System.out.flush();
                     while (true) {
                         try (var c = server.accept()) {
-                            c.getOutputStream().write("hello from the sandbox\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            c.getOutputStream()
+                                    .write("hello from the sandbox\n"
+                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
                         }
                     }
                 }

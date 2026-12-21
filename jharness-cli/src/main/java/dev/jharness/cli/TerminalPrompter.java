@@ -1,11 +1,10 @@
 package dev.jharness.cli;
 
+import dev.jharness.security.Operation;
+import dev.jharness.security.Prompter;
 import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
 import org.jline.reader.UserInterruptException;
-
-import dev.jharness.security.Operation;
-import dev.jharness.security.Prompter;
 
 /** Asks for approval in the terminal (AC-04): {@code y} once, {@code a} always for this project, {@code n} no. */
 final class TerminalPrompter implements Prompter {
@@ -14,6 +13,7 @@ final class TerminalPrompter implements Prompter {
     private final Styler styler;
     /** Escaping writer for text and the raw writer for styled output (spec 022). */
     private final java.io.PrintWriter out;
+
     private final java.io.PrintWriter raw;
     volatile EscWatcher watcher;
     /** The path whose diff the last question showed, so the TUI doesn't print it twice. */
@@ -28,17 +28,15 @@ final class TerminalPrompter implements Prompter {
      */
     volatile boolean hold;
     /** Told when a question starts and stops waiting: {@code waiting(op)}, then {@code ended("asked"|"stopped")}. */
-    volatile Holds holds = new Holds() {
-    };
+    volatile Holds holds = new Holds() {};
+
     private final java.util.List<Ticket> held = new java.util.ArrayList<>();
 
     /** Listens to held questions (spec 055). */
     interface Holds {
-        default void waiting(Operation op) {
-        }
+        default void waiting(Operation op) {}
 
-        default void ended(Operation op, String outcome) {
-        }
+        default void ended(Operation op, String outcome) {}
     }
 
     private static final class Ticket {
@@ -85,8 +83,7 @@ final class TerminalPrompter implements Prompter {
     }
 
     /** The question asked in the terminal now, its thread, and the browser's answer to it. */
-    private record Asking(long id, Operation op, Thread thread) {
-    }
+    private record Asking(long id, Operation op, Thread thread) {}
 
     /** Guarded by {@code held}, as is {@link #released}, so a question is always in exactly one of them or in held. */
     private volatile Asking asking;
@@ -226,8 +223,7 @@ final class TerminalPrompter implements Prompter {
     }
 
     /** Spec 123 (release test F-02): told {@code true} when the terminal starts asking a question, {@code false} when it ends. */
-    volatile java.util.function.Consumer<Boolean> onAsking = a -> {
-    };
+    volatile java.util.function.Consumer<Boolean> onAsking = a -> {};
 
     /** Spec 067: the output under the TUI, which holds other threads' text while a question is shown; null for none. */
     volatile AboveWriter output;
@@ -242,7 +238,9 @@ final class TerminalPrompter implements Prompter {
             }
             // Let go and about to be asked in the terminal (it may wait for another question to end first).
             released.stream().filter(t -> t.web == null).forEach(t -> w.add(new Waiting(t.id, t.op, true)));
-            held.stream().filter(t -> !t.go && !t.cancelled && t.web == null).forEach(t -> w.add(new Waiting(t.id, t.op, false)));
+            held.stream()
+                    .filter(t -> !t.go && !t.cancelled && t.web == null)
+                    .forEach(t -> w.add(new Waiting(t.id, t.op, false)));
         }
         return w;
     }
@@ -296,7 +294,8 @@ final class TerminalPrompter implements Prompter {
                     throw late(claimed);
                 }
                 check(new Waiting(id, now.op(), true), a);
-                // askNow holds this object's lock while it asks, so the claim is handed over through a field, then the read ends.
+                // askNow holds this object's lock while it asks, so the claim is handed over through a field, then the
+                // read ends.
                 claimed = mine;
                 answered.put(id, mine);
                 wake.accept(now.thread());
@@ -312,8 +311,10 @@ final class TerminalPrompter implements Prompter {
 
     /** Spec 120: a late answer, told who answered and how. */
     private static IllegalStateException late(Claim c) {
-        return new IllegalStateException(c.by().equals("stop") ? "That question was stopped."
-                : "Already answered in the " + c.by() + ": " + c.word() + ".");
+        return new IllegalStateException(
+                c.by().equals("stop")
+                        ? "That question was stopped."
+                        : "Already answered in the " + c.by() + ": " + c.word() + ".");
     }
 
     private static void check(Waiting w, Answer a) {
@@ -406,7 +407,6 @@ final class TerminalPrompter implements Prompter {
         }
     }
 
-
     private Answer question(Operation op) {
         out.println();
         out.flush();
@@ -463,7 +463,8 @@ final class TerminalPrompter implements Prompter {
         while (true) {
             String line;
             try {
-                line = reader.readLine(config ? "[y] yes  [n] no: " : "[y] once  [a] always for this project  [n] no: ");
+                line = reader.readLine(
+                        config ? "[y] yes  [n] no: " : "[y] once  [a] always for this project  [n] no: ");
             } catch (UserInterruptException | EndOfFileException e) {
                 // The browser's answer (spec 097), or Ctrl+C, which is no; askNow decides (spec 120).
                 return null;

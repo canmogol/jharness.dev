@@ -1,22 +1,7 @@
 package dev.jharness.sandbox;
 
-import java.io.IOException;
-import java.nio.channels.SeekableByteChannel;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.ZoneId;
-import java.time.LocalDate;
-import java.util.List;
-import java.util.stream.Stream;
-
-import org.graalvm.polyglot.HostAccess;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.events.EventException;
 import dev.jharness.events.Json;
 import dev.jharness.net.http.HttpException;
@@ -29,6 +14,18 @@ import dev.jharness.security.Decision;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Workspace;
+import java.io.IOException;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.stream.Stream;
+import org.graalvm.polyglot.HostAccess;
 
 /**
  * The host side of {@code api} (constitution Articles II and VI). Every method takes and returns
@@ -74,8 +71,15 @@ public final class HostApi {
                 clock.resume();
             }
             if (blocked != null) {
-                s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "blocked").put("summary", summary)
-                        .put("error", blocked));
+                s.bus()
+                        .publish(
+                                s.origin().get(),
+                                "api.call",
+                                Json.object()
+                                        .put("api", api)
+                                        .put("status", "blocked")
+                                        .put("summary", summary)
+                                        .put("error", blocked));
                 post(hooks, agent, api, kind, summary, "blocked", null, blocked);
                 return error("blocked by hook " + blocked);
             }
@@ -87,7 +91,11 @@ public final class HostApi {
         } finally {
             clock.resume();
         }
-        var decided = Json.object().put("api", api).put("kind", kind.wire()).put("allowed", d.allowed()).put("reason", d.reason())
+        var decided = Json.object()
+                .put("api", api)
+                .put("kind", kind.wire())
+                .put("allowed", d.allowed())
+                .put("reason", d.reason())
                 .put("summary", summary);
         if (d.by() != null) {
             // Spec 120: who answered the question.
@@ -95,7 +103,14 @@ public final class HostApi {
         }
         s.bus().publish(s.origin().get(), "permission.decided", decided);
         if (!d.allowed()) {
-            s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "denied").put("summary", summary));
+            s.bus()
+                    .publish(
+                            s.origin().get(),
+                            "api.call",
+                            Json.object()
+                                    .put("api", api)
+                                    .put("status", "denied")
+                                    .put("summary", summary));
             post(hooks, agent, api, kind, summary, "denied", null, d.reason());
             return error("permission denied: " + d.reason());
         }
@@ -108,7 +123,11 @@ public final class HostApi {
             return Json.write(Json.object().put("value", v));
         } catch (Exception e) {
             String msg = message(e);
-            var failed = Json.object().put("api", api).put("status", "error").put("summary", summary).put("error", msg);
+            var failed = Json.object()
+                    .put("api", api)
+                    .put("status", "error")
+                    .put("summary", summary)
+                    .put("error", msg);
             putFolders(failed, folders);
             s.bus().publish(s.origin().get(), "api.call", failed);
             post(hooks, agent, api, kind, summary, "error", null, msg);
@@ -116,7 +135,15 @@ public final class HostApi {
         }
     }
 
-    private void post(Hooks hooks, String agent, String api, Operation.Kind kind, String summary, String status, String result, String err) {
+    private void post(
+            Hooks hooks,
+            String agent,
+            String api,
+            Operation.Kind kind,
+            String summary,
+            String status,
+            String result,
+            String err) {
         if (hooks == null) {
             return;
         }
@@ -138,9 +165,21 @@ public final class HostApi {
         if (d == null || d.allowed()) {
             return null;
         }
-        s.bus().publish(s.origin().get(), "permission.decided", Json.object().put("api", api).put("kind", Operation.Kind.CONFIG.wire())
-                .put("allowed", false).put("reason", d.reason()).put("summary", api));
-        s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "denied").put("summary", api));
+        s.bus()
+                .publish(
+                        s.origin().get(),
+                        "permission.decided",
+                        Json.object()
+                                .put("api", api)
+                                .put("kind", Operation.Kind.CONFIG.wire())
+                                .put("allowed", false)
+                                .put("reason", d.reason())
+                                .put("summary", api));
+        s.bus()
+                .publish(
+                        s.origin().get(),
+                        "api.call",
+                        Json.object().put("api", api).put("status", "denied").put("summary", api));
         return error("permission denied: " + d.reason());
     }
 
@@ -173,7 +212,15 @@ public final class HostApi {
     private String reject(String api, Exception e) {
         touching.clear();
         String msg = message(e);
-        s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "error").put("summary", api).put("error", msg));
+        s.bus()
+                .publish(
+                        s.origin().get(),
+                        "api.call",
+                        Json.object()
+                                .put("api", api)
+                                .put("status", "error")
+                                .put("summary", api)
+                                .put("error", msg));
         return error(msg);
     }
 
@@ -208,9 +255,14 @@ public final class HostApi {
     }
 
     private static String message(Exception e) {
-        if (e instanceof Workspace.PathException || e instanceof OperationException || e instanceof EventException
-                || e instanceof IllegalArgumentException || e instanceof HttpException || e instanceof dev.jharness.mcp.McpClient.McpException
-                || e instanceof dev.jharness.lsp.CodeEdits.Failed || e instanceof dev.jharness.lsp.WorkspaceEdits.Refused) {
+        if (e instanceof Workspace.PathException
+                || e instanceof OperationException
+                || e instanceof EventException
+                || e instanceof IllegalArgumentException
+                || e instanceof HttpException
+                || e instanceof dev.jharness.mcp.McpClient.McpException
+                || e instanceof dev.jharness.lsp.CodeEdits.Failed
+                || e instanceof dev.jharness.lsp.WorkspaceEdits.Refused) {
             return e.getMessage();
         }
         if (e instanceof java.nio.file.NoSuchFileException n) {
@@ -252,8 +304,13 @@ public final class HostApi {
                 return null;
             }
             byte[] b = workspaceBytes(p, MAX_READ_BYTES);
-            return b == null ? null : StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .decode(java.nio.ByteBuffer.wrap(b)).toString();
+            return b == null
+                    ? null
+                    : StandardCharsets.UTF_8
+                            .newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .decode(java.nio.ByteBuffer.wrap(b))
+                            .toString();
         } catch (IOException | RuntimeException e) {
             return null;
         }
@@ -267,13 +324,16 @@ public final class HostApi {
     private SeekableByteChannel open(Path p, boolean mounted, String rel) throws IOException {
         Path root = s.workspace().root();
         if (mounted) {
-            root = s.files().mounts().stream().filter(p::startsWith).max(java.util.Comparator.comparingInt(Path::getNameCount))
+            root = s.files().mounts().stream()
+                    .filter(p::startsWith)
+                    .max(java.util.Comparator.comparingInt(Path::getNameCount))
                     .orElseThrow(() -> new IllegalArgumentException(rel + " is in no mount now"));
         }
         try {
             return PlainFiles.openForReading(root, p);
         } catch (PlainFiles.NotPlain e) {
-            throw new IllegalArgumentException(rel + " changed after it was checked (" + e.getMessage() + "); nothing was read");
+            throw new IllegalArgumentException(
+                    rel + " changed after it was checked (" + e.getMessage() + "); nothing was read");
         }
     }
 
@@ -294,12 +354,17 @@ public final class HostApi {
         try {
             PlainFiles.save(s.workspace().root(), p, bytes);
         } catch (PlainFiles.NotPlain e) {
-            throw new IllegalArgumentException(rel + " changed after it was checked (" + e.getMessage() + "); nothing was written");
+            throw new IllegalArgumentException(
+                    rel + " changed after it was checked (" + e.getMessage() + "); nothing was written");
         }
         if (s.checkpoints() != null) {
             s.checkpoints().afterChange(turn(), p);
         }
-        s.bus().publish(s.origin().get(), "file.changed", Json.object().put("path", rel).put("diff", diff));
+        s.bus()
+                .publish(
+                        s.origin().get(),
+                        "file.changed",
+                        Json.object().put("path", rel).put("diff", diff));
     }
 
     /** Drops results the deny list hides; a second line of defence behind the search exclusions. */
@@ -354,7 +419,10 @@ public final class HostApi {
             var files = o.putArray("files");
             try (Stream<Path> st = Files.list(s.workspace().root())) {
                 st.filter(p -> !s.files().hidden(p.getFileName().toString()))
-                        .map(p -> p.getFileName().toString() + (Files.isDirectory(p) ? "/" : "")).sorted().limit(200).forEach(files::add);
+                        .map(p -> p.getFileName().toString() + (Files.isDirectory(p) ? "/" : ""))
+                        .sorted()
+                        .limit(200)
+                        .forEach(files::add);
             }
             return Json.write(o);
         });
@@ -378,28 +446,40 @@ public final class HostApi {
             return reject("readFile", e);
         }
         String what = Reads.describe(o);
-        return call("readFile", Operation.Kind.READ, "read " + rel + what, Json.object().put("path", rel), () -> {
-            if (!Files.isRegularFile(p)) {
-                throw new IllegalArgumentException(Files.isDirectory(p) ? rel + " is a folder" : "no such file: " + rel);
-            }
-            try (SeekableByteChannel ch = open(p, mounted, rel)) {
-                if (!o.isEmpty()) {
-                    // Spec 061: a part of the file, by lines or bytes, as UTF-8 text.
-                    return Reads.text(ch, rel, o);
-                }
-                long size = ch.size();
-                if (size > MAX_READ_BYTES) {
-                    throw new IllegalArgumentException(rel + " is " + size + " bytes; readFile reads up to " + MAX_READ_BYTES
-                            + " at a time: read it in parts with {fromLine, lines} or {offset, length}, or use api.readBytes for binary files");
-                }
-                try {
-                    return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                            .decode(java.nio.ByteBuffer.wrap(Reads.all(ch, size))).toString();
-                } catch (CharacterCodingException e) {
-                    throw new IllegalArgumentException(rel + " is not UTF-8 text; api.readBytes reads it as base64 or hex, or in another charset");
-                }
-            }
-        });
+        return call(
+                "readFile",
+                Operation.Kind.READ,
+                "read " + rel + what,
+                Json.object().put("path", rel),
+                () -> {
+                    if (!Files.isRegularFile(p)) {
+                        throw new IllegalArgumentException(
+                                Files.isDirectory(p) ? rel + " is a folder" : "no such file: " + rel);
+                    }
+                    try (SeekableByteChannel ch = open(p, mounted, rel)) {
+                        if (!o.isEmpty()) {
+                            // Spec 061: a part of the file, by lines or bytes, as UTF-8 text.
+                            return Reads.text(ch, rel, o);
+                        }
+                        long size = ch.size();
+                        if (size > MAX_READ_BYTES) {
+                            throw new IllegalArgumentException(
+                                    rel + " is " + size + " bytes; readFile reads up to " + MAX_READ_BYTES
+                                            + " at a time: read it in parts with {fromLine, lines} or {offset, length}, or use api.readBytes for binary files");
+                        }
+                        try {
+                            return StandardCharsets.UTF_8
+                                    .newDecoder()
+                                    .onMalformedInput(CodingErrorAction.REPORT)
+                                    .decode(java.nio.ByteBuffer.wrap(Reads.all(ch, size)))
+                                    .toString();
+                        } catch (CharacterCodingException e) {
+                            throw new IllegalArgumentException(
+                                    rel
+                                            + " is not UTF-8 text; api.readBytes reads it as base64 or hex, or in another charset");
+                        }
+                    }
+                });
     }
 
     @HostAccess.Export
@@ -419,14 +499,20 @@ public final class HostApi {
         } catch (RuntimeException e) {
             return reject("readBytes", e);
         }
-        return call("readBytes", Operation.Kind.READ, "read bytes of " + rel + Reads.describe(o), Json.object().put("path", rel), () -> {
-            if (!Files.isRegularFile(p)) {
-                throw new IllegalArgumentException(Files.isDirectory(p) ? rel + " is a folder" : "no such file: " + rel);
-            }
-            try (SeekableByteChannel ch = open(p, mounted, rel)) {
-                return Json.write(Reads.bytes(ch, rel, o));
-            }
-        });
+        return call(
+                "readBytes",
+                Operation.Kind.READ,
+                "read bytes of " + rel + Reads.describe(o),
+                Json.object().put("path", rel),
+                () -> {
+                    if (!Files.isRegularFile(p)) {
+                        throw new IllegalArgumentException(
+                                Files.isDirectory(p) ? rel + " is a folder" : "no such file: " + rel);
+                    }
+                    try (SeekableByteChannel ch = open(p, mounted, rel)) {
+                        return Json.write(Reads.bytes(ch, rel, o));
+                    }
+                });
     }
 
     @HostAccess.Export
@@ -447,10 +533,15 @@ public final class HostApi {
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
         boolean existed = Files.exists(p);
         String diff = Diffs.unified(rel, existed ? currentText(p) : null, content);
-        return call("writeFile", Operation.Kind.WRITE, "write " + rel + " (" + bytes.length + " bytes)",
-                Json.object().put("path", rel).put("bytes", bytes.length).put("diff", diff), () -> {
+        return call(
+                "writeFile",
+                Operation.Kind.WRITE,
+                "write " + rel + " (" + bytes.length + " bytes)",
+                Json.object().put("path", rel).put("bytes", bytes.length).put("diff", diff),
+                () -> {
                     if (bytes.length > MAX_WRITE_BYTES) {
-                        throw new IllegalArgumentException("content is " + bytes.length + " bytes; the limit is " + MAX_WRITE_BYTES);
+                        throw new IllegalArgumentException(
+                                "content is " + bytes.length + " bytes; the limit is " + MAX_WRITE_BYTES);
                     }
                     if (Files.isDirectory(p)) {
                         throw new IllegalArgumentException(rel + " is a folder");
@@ -476,38 +567,53 @@ public final class HostApi {
             return reject("editFile", e);
         }
         String before = currentText(p);
-        String diff = before == null || before.indexOf(oldText) < 0 ? ""
-                : Diffs.unified(rel, before, before.replaceFirst(java.util.regex.Pattern.quote(oldText), java.util.regex.Matcher.quoteReplacement(newText)));
-        return call("editFile", Operation.Kind.WRITE, "edit " + rel, Json.object().put("path", rel).put("diff", diff), () -> {
-            if (!Files.isRegularFile(p)) {
-                throw new IllegalArgumentException("no such file: " + rel);
-            }
-            byte[] old = workspaceBytes(p, MAX_WRITE_BYTES);
-            if (old == null) {
-                throw new IllegalArgumentException(rel + " is too large to edit");
-            }
-            String text;
-            try {
-                text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                        .decode(java.nio.ByteBuffer.wrap(old)).toString();
-            } catch (CharacterCodingException e) {
-                throw new IllegalArgumentException(rel + " is not UTF-8 text");
-            }
-            int first = text.indexOf(oldText);
-            if (first < 0) {
-                throw new IllegalArgumentException("oldText was not found in " + rel);
-            }
-            if (text.indexOf(oldText, first + 1) >= 0) {
-                int n = 0;
-                for (int i = text.indexOf(oldText); i >= 0; i = text.indexOf(oldText, i + 1)) {
-                    n++;
-                }
-                throw new IllegalArgumentException("oldText occurs " + n + " times in " + rel + "; include more context so it occurs once");
-            }
-            String after = text.substring(0, first) + newText + text.substring(first + oldText.length());
-            change(p, rel, Diffs.unified(rel, text, after), after.getBytes(StandardCharsets.UTF_8));
-            return Json.write(Json.object().put("path", rel).put("replacements", 1));
-        });
+        String diff = before == null || before.indexOf(oldText) < 0
+                ? ""
+                : Diffs.unified(
+                        rel,
+                        before,
+                        before.replaceFirst(
+                                java.util.regex.Pattern.quote(oldText),
+                                java.util.regex.Matcher.quoteReplacement(newText)));
+        return call(
+                "editFile",
+                Operation.Kind.WRITE,
+                "edit " + rel,
+                Json.object().put("path", rel).put("diff", diff),
+                () -> {
+                    if (!Files.isRegularFile(p)) {
+                        throw new IllegalArgumentException("no such file: " + rel);
+                    }
+                    byte[] old = workspaceBytes(p, MAX_WRITE_BYTES);
+                    if (old == null) {
+                        throw new IllegalArgumentException(rel + " is too large to edit");
+                    }
+                    String text;
+                    try {
+                        text = StandardCharsets.UTF_8
+                                .newDecoder()
+                                .onMalformedInput(CodingErrorAction.REPORT)
+                                .decode(java.nio.ByteBuffer.wrap(old))
+                                .toString();
+                    } catch (CharacterCodingException e) {
+                        throw new IllegalArgumentException(rel + " is not UTF-8 text");
+                    }
+                    int first = text.indexOf(oldText);
+                    if (first < 0) {
+                        throw new IllegalArgumentException("oldText was not found in " + rel);
+                    }
+                    if (text.indexOf(oldText, first + 1) >= 0) {
+                        int n = 0;
+                        for (int i = text.indexOf(oldText); i >= 0; i = text.indexOf(oldText, i + 1)) {
+                            n++;
+                        }
+                        throw new IllegalArgumentException("oldText occurs " + n + " times in " + rel
+                                + "; include more context so it occurs once");
+                    }
+                    String after = text.substring(0, first) + newText + text.substring(first + oldText.length());
+                    change(p, rel, Diffs.unified(rel, text, after), after.getBytes(StandardCharsets.UTF_8));
+                    return Json.write(Json.object().put("path", rel).put("replacements", 1));
+                });
     }
 
     /** The most files one {@code deleteFolder} may remove (spec 056), so undo stays complete and the question readable. */
@@ -518,7 +624,12 @@ public final class HostApi {
     public String help(String name) {
         String guide = s.planning() == null ? null : s.planning().guide();
         String n = name == null ? "" : name.strip();
-        return call("help", Operation.Kind.READ, "help " + n, Json.object().put("name", n), () -> ApiDocs.shipped().help(n, guide));
+        return call(
+                "help",
+                Operation.Kind.READ,
+                "help " + n,
+                Json.object().put("name", n),
+                () -> ApiDocs.shipped().help(n, guide));
     }
 
     /** {@code api.stat(path)} (spec 079): whether a path exists, and its type, size and time; a read. */
@@ -539,8 +650,14 @@ public final class HostApi {
             if (!Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 return Json.write(o.put("exists", false).putNull("type"));
             }
-            var a = Files.readAttributes(p, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
-            o.put("exists", true).put("type", a.isDirectory() ? "folder" : a.isRegularFile() ? "file" : a.isSymbolicLink() ? "link" : "other");
+            var a = Files.readAttributes(
+                    p, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            o.put("exists", true)
+                    .put(
+                            "type",
+                            a.isDirectory()
+                                    ? "folder"
+                                    : a.isRegularFile() ? "file" : a.isSymbolicLink() ? "link" : "other");
             if (a.isRegularFile()) {
                 o.put("bytes", a.size());
             }
@@ -586,16 +703,20 @@ public final class HostApi {
             }
             size = Files.size(src);
             if (size > Checkpoints.MAX_BYTES) {
-                throw new IllegalArgumentException(relFrom + " is " + size + " bytes; moveFile moves up to " + Checkpoints.MAX_BYTES
-                        + ", so that undo can bring it back");
+                throw new IllegalArgumentException(relFrom + " is " + size + " bytes; moveFile moves up to "
+                        + Checkpoints.MAX_BYTES + ", so that undo can bring it back");
             }
         } catch (RuntimeException | IOException e) {
             return reject("moveFile", e);
         }
         String text = currentText(src);
         String diff = text == null ? "" : Diffs.unified(relTo, null, text);
-        return call("moveFile", Operation.Kind.WRITE, "move " + relFrom + " to " + relTo + " (" + size + " bytes)",
-                Json.object().put("path", relTo).put("from", relFrom).put("bytes", size), () -> {
+        return call(
+                "moveFile",
+                Operation.Kind.WRITE,
+                "move " + relFrom + " to " + relTo + " (" + size + " bytes)",
+                Json.object().put("path", relTo).put("from", relFrom).put("bytes", size),
+                () -> {
                     if (!Files.isRegularFile(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         throw new IllegalArgumentException("no such file: " + relFrom);
                     }
@@ -608,9 +729,17 @@ public final class HostApi {
                     }
                     change(dst, relTo, diff, moved);
                     remove(src, relFrom);
-                    s.bus().publish(s.origin().get(), "file.changed", Json.object().put("path", relFrom).put("diff", "").put("deleted", true)
-                            .put("movedTo", relTo));
-                    return Json.write(Json.object().put("from", relFrom).put("to", relTo).put("bytes", size));
+                    s.bus()
+                            .publish(
+                                    s.origin().get(),
+                                    "file.changed",
+                                    Json.object()
+                                            .put("path", relFrom)
+                                            .put("diff", "")
+                                            .put("deleted", true)
+                                            .put("movedTo", relTo));
+                    return Json.write(
+                            Json.object().put("from", relFrom).put("to", relTo).put("bytes", size));
                 });
     }
 
@@ -632,21 +761,36 @@ public final class HostApi {
             }
             size = Files.size(p);
             if (size > Checkpoints.MAX_BYTES) {
-                throw new IllegalArgumentException(rel + " is " + size + " bytes; deleteFile deletes up to " + Checkpoints.MAX_BYTES
-                        + ", so that undo can bring it back");
+                throw new IllegalArgumentException(rel + " is " + size + " bytes; deleteFile deletes up to "
+                        + Checkpoints.MAX_BYTES + ", so that undo can bring it back");
             }
         } catch (RuntimeException | IOException e) {
             return reject("deleteFile", e);
         }
         String before = currentText(p);
         String diff = before == null ? "" : Diffs.unified(rel, before, null);
-        return call("deleteFile", Operation.Kind.WRITE, "delete " + rel + " (" + size + " bytes)",
-                Json.object().put("path", rel).put("bytes", size).put("diff", diff).put("deleted", true), () -> {
+        return call(
+                "deleteFile",
+                Operation.Kind.WRITE,
+                "delete " + rel + " (" + size + " bytes)",
+                Json.object()
+                        .put("path", rel)
+                        .put("bytes", size)
+                        .put("diff", diff)
+                        .put("deleted", true),
+                () -> {
                     if (!Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         throw new IllegalArgumentException("no such file: " + rel);
                     }
                     remove(p, rel);
-                    s.bus().publish(s.origin().get(), "file.changed", Json.object().put("path", rel).put("diff", diff).put("deleted", true));
+                    s.bus()
+                            .publish(
+                                    s.origin().get(),
+                                    "file.changed",
+                                    Json.object()
+                                            .put("path", rel)
+                                            .put("diff", diff)
+                                            .put("deleted", true));
                     return Json.write(Json.object().put("path", rel).put("bytes", size));
                 });
     }
@@ -664,31 +808,41 @@ public final class HostApi {
             rel = t.display();
             touch(t, false);
             if (!Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                throw new IllegalArgumentException(Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                        ? rel + " is not a folder; use api.deleteFile" : "no such folder: " + rel);
+                throw new IllegalArgumentException(
+                        Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                                ? rel + " is not a folder; use api.deleteFile"
+                                : "no such folder: " + rel);
             }
             // Never follows links: a link inside could lead out of the workspace, and undo can't bring one back.
             try (Stream<Path> walk = Files.walk(p)) {
                 for (Path x : (Iterable<Path>) walk::iterator) {
                     String r = s.workspace().relative(x);
-                    if (s.files().denied(r) || r.equals(".git") || r.endsWith("/.git") || r.contains("/.git/") || r.startsWith(".git/")) {
-                        throw new IllegalArgumentException(rel + " holds " + r + ", which is off limits; the folder can't be deleted");
+                    if (s.files().denied(r)
+                            || r.equals(".git")
+                            || r.endsWith("/.git")
+                            || r.contains("/.git/")
+                            || r.startsWith(".git/")) {
+                        throw new IllegalArgumentException(
+                                rel + " holds " + r + ", which is off limits; the folder can't be deleted");
                     }
                     if (Files.isSymbolicLink(x)) {
-                        throw new IllegalArgumentException(rel + " holds the link " + r + "; delete it with api.deleteFile first");
+                        throw new IllegalArgumentException(
+                                rel + " holds the link " + r + "; delete it with api.deleteFile first");
                     }
                     if (Files.isDirectory(x, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         folders.add(x);
                     } else if (Files.isRegularFile(x, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         long n = Files.size(x);
                         if (n > Checkpoints.MAX_BYTES) {
-                            throw new IllegalArgumentException(r + " is " + n + " bytes; a folder can be deleted only if every file is up to "
-                                    + Checkpoints.MAX_BYTES + ", so that undo can bring it back");
+                            throw new IllegalArgumentException(
+                                    r + " is " + n + " bytes; a folder can be deleted only if every file is up to "
+                                            + Checkpoints.MAX_BYTES + ", so that undo can bring it back");
                         }
                         bytes += n;
                         files.add(x);
                         if (files.size() > MAX_DELETE_FILES) {
-                            throw new IllegalArgumentException(rel + " has more than " + MAX_DELETE_FILES + " files; delete smaller folders");
+                            throw new IllegalArgumentException(
+                                    rel + " has more than " + MAX_DELETE_FILES + " files; delete smaller folders");
                         }
                     } else {
                         throw new IllegalArgumentException(rel + " holds " + r + ", which is not a file or folder");
@@ -703,9 +857,18 @@ public final class HostApi {
         ObjectNode detail = Json.object().put("path", rel).put("files", count).put("bytes", total);
         var first = detail.putArray("first");
         files.stream().limit(20).forEach(f -> first.add(s.workspace().relative(f)));
-        String summary = "delete folder " + rel + "/ and its " + count + (count == 1 ? " file" : " files") + " (" + total + " bytes)"
-                + (count == 0 ? "" : ": " + String.join(", ", files.stream().limit(20).map(f -> s.workspace().relative(f)).toList())
-                        + (count > 20 ? ", …" : ""));
+        String summary = "delete folder " + rel + "/ and its " + count + (count == 1 ? " file" : " files") + " ("
+                + total + " bytes)"
+                + (count == 0
+                        ? ""
+                        : ": "
+                                + String.join(
+                                        ", ",
+                                        files.stream()
+                                                .limit(20)
+                                                .map(f -> s.workspace().relative(f))
+                                                .toList())
+                                + (count > 20 ? ", …" : ""));
         return call("deleteFolder", Operation.Kind.DELETE, summary, detail, () -> {
             for (Path f : files) {
                 if (Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
@@ -716,7 +879,11 @@ public final class HostApi {
             for (int i = folders.size() - 1; i >= 0; i--) {
                 Files.deleteIfExists(folders.get(i));
             }
-            s.bus().publish(s.origin().get(), "folder.deleted", Json.object().put("path", rel).put("files", count).put("bytes", total));
+            s.bus()
+                    .publish(
+                            s.origin().get(),
+                            "folder.deleted",
+                            Json.object().put("path", rel).put("files", count).put("bytes", total));
             return Json.write(Json.object().put("path", rel).put("files", count).put("bytes", total));
         });
     }
@@ -730,7 +897,8 @@ public final class HostApi {
         try {
             PlainFiles.remove(s.workspace().root(), p);
         } catch (PlainFiles.NotPlain e) {
-            throw new IllegalArgumentException(rel + " changed after it was checked (" + e.getMessage() + "); nothing was deleted");
+            throw new IllegalArgumentException(
+                    rel + " changed after it was checked (" + e.getMessage() + "); nothing was deleted");
         }
         if (s.checkpoints() != null) {
             s.checkpoints().afterChange(turn(), p);
@@ -822,17 +990,27 @@ public final class HostApi {
             } catch (OperationException e) {
                 GitOperations.Unmapped u = GitOperations.unmapped(e.getMessage());
                 if (u != null) {
-                    // Spec 134: a pull request with no token for its repository; the agent's message names the keys, the user's view the short form.
+                    // Spec 134: a pull request with no token for its repository; the agent's message names the keys,
+                    // the user's view the short form.
                     String secret = GitOperations.suggestedSecret(u.target().split("/", 2)[0]);
-                    credentialsNeeded("pr", u.target(), null, null, false, "opening a " + u.noun() + " on " + u.target() + " needs a " + u.product()
-                            + " token: add \"git\": {\"credentials\": {\"" + u.target() + "\": \"" + secret + "\"}} to ~/.jharness/settings.json, put "
-                            + secret + " in ~/.jharness/secrets (0600) or the environment, and restart JHarness");
+                    credentialsNeeded(
+                            "pr",
+                            u.target(),
+                            null,
+                            null,
+                            false,
+                            "opening a " + u.noun() + " on " + u.target() + " needs a " + u.product()
+                                    + " token: add \"git\": {\"credentials\": {\"" + u.target() + "\": \"" + secret
+                                    + "\"}} to ~/.jharness/settings.json, put "
+                                    + secret
+                                    + " in ~/.jharness/secrets (0600) or the environment, and restart JHarness");
                 }
                 throw e;
             }
             String gitOp = a.path("op").asText();
             // Spec 114: staging and unstaging only record files as they are, so project configuration may be staged.
-            boolean stages = gitOp.equals("add") || gitOp.equals("restore") && a.path("staged").asBoolean(false);
+            boolean stages = gitOp.equals("add")
+                    || gitOp.equals("restore") && a.path("staged").asBoolean(false);
             for (JsonNode p : a.path("paths")) {
                 // add and restore change files; every path must pass the file policy.
                 if (kind == Operation.Kind.GIT_WRITE && stages) {
@@ -856,8 +1034,12 @@ public final class HostApi {
         return call("git", kind, summary, a, () -> {
             List<Path> restored = new java.util.ArrayList<>();
             if (s.checkpoints() != null && kind == Operation.Kind.GIT_WRITE) {
-                // Spec 136: undo doesn't move a fast-forwarded branch back; its note names the op, and the result names the old commit.
-                s.checkpoints().touchedGit(turn(), op.equals("switch") && a.path("update").asBoolean(false) ? "switch with update" : op);
+                // Spec 136: undo doesn't move a fast-forwarded branch back; its note names the op, and the result names
+                // the old commit.
+                s.checkpoints()
+                        .touchedGit(
+                                turn(),
+                                op.equals("switch") && a.path("update").asBoolean(false) ? "switch with update" : op);
                 if (op.equals("restore") && !a.path("staged").asBoolean(false)) {
                     for (JsonNode p : a.path("paths")) {
                         FilePolicy.Target t = s.files().write(p.asText());
@@ -871,7 +1053,8 @@ public final class HostApi {
             ProcessResult result = outsideRunClock(() -> s.git().run(a));
             // Spec 134: a missing or refused token says how the user fixes it, to the agent and in the user's view.
             GitOperations.CredentialHint hint = result.exitCode() != 0 && GitOperations.network(a)
-                    ? outsideRunClock(() -> s.git().credentialHint(a, result)) : null;
+                    ? outsideRunClock(() -> s.git().credentialHint(a, result))
+                    : null;
             if (hint != null) {
                 credentialsNeeded(hint.op(), hint.target(), hint.key(), hint.secret(), hint.refused(), hint.notice());
             }
@@ -891,7 +1074,8 @@ public final class HostApi {
         GitOperations.PullRequest p;
         try {
             if (s.http() == null) {
-                throw new IllegalArgumentException("pull requests need network access, which this session doesn't have");
+                throw new IllegalArgumentException(
+                        "pull requests need network access, which this session doesn't have");
             }
             p = s.git().pullRequest(a);
         } catch (RuntimeException e) {
@@ -900,23 +1084,47 @@ public final class HostApi {
         return call("git", kind, summary, a, () -> {
             ObjectNode r;
             try {
-                r = outsideRunClock(() -> s.http().forges().open(p.forge(), p.where(), p.proposal(), s.git().token(p), s.git().tokenSource(p),
-                        s.git().timeout(a)));
+                r = outsideRunClock(() -> s.http()
+                        .forges()
+                        .open(
+                                p.forge(),
+                                p.where(),
+                                p.proposal(),
+                                s.git().token(p),
+                                s.git().tokenSource(p),
+                                s.git().timeout(a)));
             } catch (HttpException e) {
                 if (e.status() == 401 || e.status() == 403) {
-                    credentialsNeeded("pr", p.where().host() + "/" + p.repository(), null, null, true, p.forge().product() + " refused the "
-                            + p.forge().noun() + " on " + p.repository() + " (HTTP " + e.status() + ") with " + s.git().tokenSource(p)
-                            + ": check it hasn't expired and has " + p.forge().permissions() + "; after changing it, restart JHarness");
+                    credentialsNeeded(
+                            "pr",
+                            p.where().host() + "/" + p.repository(),
+                            null,
+                            null,
+                            true,
+                            p.forge().product() + " refused the "
+                                    + p.forge().noun() + " on " + p.repository() + " (HTTP " + e.status() + ") with "
+                                    + s.git().tokenSource(p)
+                                    + ": check it hasn't expired and has "
+                                    + p.forge().permissions() + "; after changing it, restart JHarness");
                 }
                 throw e;
             }
-            ObjectNode created = Json.object().put("repository", r.get("repository").asText())
-                    .put("number", r.get("number").asInt()).put("url", r.get("url").asText()).put("base", p.base()).put("head", p.head());
+            ObjectNode created = Json.object()
+                    .put("repository", r.get("repository").asText())
+                    .put("number", r.get("number").asInt())
+                    .put("url", r.get("url").asText())
+                    .put("base", p.base())
+                    .put("head", p.head());
             if (p.forge().kind().equals("github") && p.where().host().equals(GitOperations.GITHUB)) {
                 s.bus().publish(s.origin().get(), "github.pr_created", created);
             } else {
                 // Spec 172: every other host, with its kind and host.
-                s.bus().publish(s.origin().get(), "git.pr_created", created.put("provider", p.forge().kind()).put("host", p.where().host()));
+                s.bus()
+                        .publish(
+                                s.origin().get(),
+                                "git.pr_created",
+                                created.put("provider", p.forge().kind())
+                                        .put("host", p.where().host()));
             }
             return Json.write(r);
         });
@@ -931,7 +1139,8 @@ public final class HostApi {
         GitOperations.PullTarget p;
         try {
             if (s.http() == null) {
-                throw new IllegalArgumentException("reading pull requests needs network access, which this session doesn't have");
+                throw new IllegalArgumentException(
+                        "reading pull requests needs network access, which this session doesn't have");
             }
             p = s.git().pullTarget(a);
         } catch (RuntimeException e) {
@@ -943,23 +1152,67 @@ public final class HostApi {
             ObjectNode r;
             try {
                 r = outsideRunClock(() -> p.op().equals("prList")
-                        ? s.http().forges().list(p.forge(), p.where(), p.max(), token, source, s.git().timeout(a))
-                        : s.http().forges().view(p.forge(), p.where(), p.number(), token, source, s.git().timeout(a)));
+                        ? s.http()
+                                .forges()
+                                .list(
+                                        p.forge(),
+                                        p.where(),
+                                        p.max(),
+                                        token,
+                                        source,
+                                        s.git().timeout(a))
+                        : s.http()
+                                .forges()
+                                .view(
+                                        p.forge(),
+                                        p.where(),
+                                        p.number(),
+                                        token,
+                                        source,
+                                        s.git().timeout(a)));
             } catch (HttpException e) {
                 if (e.status() == 401 || e.status() == 403) {
-                    credentialsNeeded(p.op(), p.where().host() + "/" + p.where().fullName(), null, null, token != null, p.forge().product()
-                            + " refused reading " + p.forge().noun() + "s on " + p.where().fullName() + " (HTTP " + e.status() + ") with " + source
-                            + (token == null ? ": map a token for " + p.where().host() + "/" + p.where().fullName() + " in git.credentials"
-                                    : ": check it hasn't expired and can read the repository") + "; after changing it, restart JHarness");
+                    credentialsNeeded(
+                            p.op(),
+                            p.where().host() + "/" + p.where().fullName(),
+                            null,
+                            null,
+                            token != null,
+                            p.forge().product()
+                                    + " refused reading " + p.forge().noun() + "s on "
+                                    + p.where().fullName() + " (HTTP " + e.status() + ") with " + source
+                                    + (token == null
+                                            ? ": map a token for " + p.where().host() + "/"
+                                                    + p.where().fullName() + " in git.credentials"
+                                            : ": check it hasn't expired and can read the repository")
+                                    + "; after changing it, restart JHarness");
                 }
                 throw e;
             }
-            ObjectNode ev = Json.object().put("provider", p.forge().kind()).put("host", p.where().host()).put("repository", p.where().fullName());
+            ObjectNode ev = Json.object()
+                    .put("provider", p.forge().kind())
+                    .put("host", p.where().host())
+                    .put("repository", p.where().fullName());
             if (p.op().equals("prList")) {
-                s.bus().publish(s.origin().get(), "git.pr_listed", ev.put("count", r.get("count").asInt()).put("truncated", r.get("truncated").asBoolean()));
+                s.bus()
+                        .publish(
+                                s.origin().get(),
+                                "git.pr_listed",
+                                ev.put("count", r.get("count").asInt())
+                                        .put("truncated", r.get("truncated").asBoolean()));
             } else {
-                s.bus().publish(s.origin().get(), "git.pr_viewed", ev.put("number", r.get("number").asInt()).put("state", r.get("state").asText())
-                        .put("checks", r.path("checks").path("state").asText()).put("review", r.path("review").path("state").asText()));
+                s.bus()
+                        .publish(
+                                s.origin().get(),
+                                "git.pr_viewed",
+                                ev.put("number", r.get("number").asInt())
+                                        .put("state", r.get("state").asText())
+                                        .put(
+                                                "checks",
+                                                r.path("checks").path("state").asText())
+                                        .put(
+                                                "review",
+                                                r.path("review").path("state").asText()));
             }
             return Json.write(r);
         });
@@ -969,7 +1222,8 @@ public final class HostApi {
      * Spec 134: {@code git.credentials_needed}: a git or GitHub call failed for want of a token, or with one that was refused.
      * Names the target, key and secret name only; the TUI shows {@code notice}.
      */
-    private void credentialsNeeded(String op, String target, String key, String secret, boolean refused, String notice) {
+    private void credentialsNeeded(
+            String op, String target, String key, String secret, boolean refused, String notice) {
         ObjectNode b = Json.object().put("op", op).put("refused", refused).put("notice", notice);
         if (target != null) {
             b.put("target", target);
@@ -997,7 +1251,8 @@ public final class HostApi {
                 throw new IllegalArgumentException("tools are not available in this session");
             }
             if (tool.isBlank()) {
-                throw new IllegalArgumentException("api.tool needs a tool name first, such as api.tool(\"maven\", {op: \"test\"}); api.tools() lists them");
+                throw new IllegalArgumentException(
+                        "api.tool needs a tool name first, such as api.tool(\"maven\", {op: \"test\"}); api.tools() lists them");
             }
             a = json != null && !json.startsWith("{") ? Json.object().put("op", json) : args(json);
             // Spec 092: background and waitFor are the call's, not the tool's fields.
@@ -1007,9 +1262,15 @@ public final class HostApi {
             }
             background = bg != null && bg.asBoolean();
             JsonNode w = a.remove("waitFor");
-            if (w != null && (!background || !w.isTextual() || w.asText().isEmpty() || w.asText().length() > 200)) {
-                throw new IllegalArgumentException(background ? "\"waitFor\" must be text of 1 to 200 characters that the output will contain"
-                        : "\"waitFor\" goes with background: true");
+            if (w != null
+                    && (!background
+                            || !w.isTextual()
+                            || w.asText().isEmpty()
+                            || w.asText().length() > 200)) {
+                throw new IllegalArgumentException(
+                        background
+                                ? "\"waitFor\" must be text of 1 to 200 characters that the output will contain"
+                                : "\"waitFor\" goes with background: true");
             }
             waitFor = w == null ? null : w.asText();
             s.builds().check(tool, a);
@@ -1036,17 +1297,29 @@ public final class HostApi {
         if (background) {
             String agent = s.origin().get().agent();
             String wf = waitFor;
-            return call("tool", Operation.Kind.BUILD, summary, detail,
+            return call(
+                    "tool",
+                    Operation.Kind.BUILD,
+                    summary,
+                    detail,
                     () -> outsideRunClock(() -> s.builds().startBackground(tool, a, agent, wf)));
         }
-        return call("tool", Operation.Kind.BUILD, summary, detail,
+        return call(
+                "tool",
+                Operation.Kind.BUILD,
+                summary,
+                detail,
                 () -> s.builds().toJson(tool, outsideRunClock(() -> s.builds().run(tool, a))));
     }
 
     /** {@code api.processes()} (spec 092): the session's background processes. */
     @HostAccess.Export
     public String processes() {
-        return call("processes", Operation.Kind.READ, "list background processes", Json.object(),
+        return call(
+                "processes",
+                Operation.Kind.READ,
+                "list background processes",
+                Json.object(),
                 () -> s.builds() == null ? "[]" : s.builds().processesJson());
     }
 
@@ -1068,17 +1341,23 @@ public final class HostApi {
             }
             id = optText(a, "id");
             if (id == null || id.isBlank()) {
-                throw new IllegalArgumentException("processOutput needs a process id, such as api.processOutput({id: \"p1\"})");
+                throw new IllegalArgumentException(
+                        "processOutput needs a process id, such as api.processOutput({id: \"p1\"})");
             }
             JsonNode f = a.get("from");
             if (f != null && !f.isNull() && (!f.isIntegralNumber() || f.asLong() < 0)) {
-                throw new IllegalArgumentException("\"from\" must be a whole number of characters, such as the last result's next");
+                throw new IllegalArgumentException(
+                        "\"from\" must be a whole number of characters, such as the last result's next");
             }
             from = f == null || f.isNull() ? null : f.asLong();
         } catch (RuntimeException e) {
             return reject("processOutput", e);
         }
-        return call("processOutput", Operation.Kind.READ, "read the output of " + id, Json.object().put("id", id),
+        return call(
+                "processOutput",
+                Operation.Kind.READ,
+                "read the output of " + id,
+                Json.object().put("id", id),
                 () -> s.builds().processOutput(id, from));
     }
 
@@ -1086,18 +1365,30 @@ public final class HostApi {
     @HostAccess.Export
     public String stopProcess(String id) {
         if (s.builds() == null) {
-            return reject("stopProcess", new IllegalArgumentException("background processes are not available in this session"));
+            return reject(
+                    "stopProcess",
+                    new IllegalArgumentException("background processes are not available in this session"));
         }
         if (id == null || id.isBlank()) {
             return reject("stopProcess", new IllegalArgumentException("stopProcess needs a process id, such as p1"));
         }
-        return call("stopProcess", Operation.Kind.SESSION, "stop " + id, Json.object().put("id", id), () -> s.builds().stopProcess(id));
+        return call(
+                "stopProcess",
+                Operation.Kind.SESSION,
+                "stop " + id,
+                Json.object().put("id", id),
+                () -> s.builds().stopProcess(id));
     }
 
     /** {@code api.tools()} (spec 028, D-067): the defined tools, their operations and fields, and whether each can run here. */
     @HostAccess.Export
     public String tools() {
-        return call("tools", Operation.Kind.READ, "list tools", Json.object(), () -> s.builds() == null ? "[]" : s.builds().list());
+        return call(
+                "tools",
+                Operation.Kind.READ,
+                "list tools",
+                Json.object(),
+                () -> s.builds() == null ? "[]" : s.builds().list());
     }
 
     /** Process runs have their own timeout (D-028), so they don't count against the run's wall clock. */
@@ -1122,7 +1413,12 @@ public final class HostApi {
         } catch (RuntimeException e) {
             return reject("http", e);
         }
-        return call("http", r.kind(), r.summary(), r.detail(), () -> Json.write(outsideRunClock(() -> s.http().http(r))));
+        return call(
+                "http",
+                r.kind(),
+                r.summary(),
+                r.detail(),
+                () -> Json.write(outsideRunClock(() -> s.http().http(r))));
     }
 
     /** {@code api.fetch} (spec 016): a GET whose page comes back as Markdown-like text. */
@@ -1137,7 +1433,12 @@ public final class HostApi {
         } catch (RuntimeException e) {
             return reject("fetch", e);
         }
-        return call("fetch", r.kind(), "fetch " + r.uri(), r.detail(), () -> Json.write(outsideRunClock(() -> s.http().fetch(r))));
+        return call(
+                "fetch",
+                r.kind(),
+                "fetch " + r.uri(),
+                r.detail(),
+                () -> Json.write(outsideRunClock(() -> s.http().fetch(r))));
     }
 
     /** {@code api.spawnAgent} (spec 026): runs a subagent on a task; its own api calls ask as usual. */
@@ -1147,7 +1448,8 @@ public final class HostApi {
         String summary;
         try {
             if (s.subagents() == null) {
-                throw new IllegalArgumentException("spawnAgent is not available here (a subagent can't start other agents)");
+                throw new IllegalArgumentException(
+                        "spawnAgent is not available here (a subagent can't start other agents)");
             }
             a = args(json);
             String task = optText(a, "task");
@@ -1157,8 +1459,8 @@ public final class HostApi {
             String agent = optText(a, "agent");
             String model = optText(a, "model");
             String t = task.strip().replaceAll("\\s+", " ");
-            summary = "spawn " + (agent != null ? "agent " + agent : "a subagent") + (model != null ? " on " + model : "") + ": "
-                    + (t.length() > 80 ? t.substring(0, 80) + "…" : t);
+            summary = "spawn " + (agent != null ? "agent " + agent : "a subagent")
+                    + (model != null ? " on " + model : "") + ": " + (t.length() > 80 ? t.substring(0, 80) + "…" : t);
         } catch (RuntimeException e) {
             return reject("spawnAgent", e);
         }
@@ -1187,30 +1489,52 @@ public final class HostApi {
     @HostAccess.Export
     public String models() {
         if (s.subagents() == null) {
-            return reject("models", new IllegalArgumentException("models is not available here (a subagent can't start other agents)"));
+            return reject(
+                    "models",
+                    new IllegalArgumentException("models is not available here (a subagent can't start other agents)"));
         }
-        return call("models", Operation.Kind.READ, "list model profiles", Json.object(), () -> s.subagents().models());
+        return call(
+                "models",
+                Operation.Kind.READ,
+                "list model profiles",
+                Json.object(),
+                () -> s.subagents().models());
     }
 
     /** {@code api.agents} (spec 027): this session's subagents. */
     @HostAccess.Export
     public String agents() {
         if (s.subagents() == null) {
-            return reject("agents", new IllegalArgumentException("agents is not available here (a subagent can't start other agents)"));
+            return reject(
+                    "agents",
+                    new IllegalArgumentException("agents is not available here (a subagent can't start other agents)"));
         }
-        return call("agents", Operation.Kind.READ, "list subagents", Json.object(), () -> s.subagents().agents());
+        return call(
+                "agents",
+                Operation.Kind.READ,
+                "list subagents",
+                Json.object(),
+                () -> s.subagents().agents());
     }
 
     /** {@code api.stopAgent} (spec 027): stops a running background subagent; spec 148: or closes an idle one. */
     @HostAccess.Export
     public String stopAgent(String name) {
         if (s.subagents() == null) {
-            return reject("stopAgent", new IllegalArgumentException("stopAgent is not available here (a subagent can't start other agents)"));
+            return reject(
+                    "stopAgent",
+                    new IllegalArgumentException(
+                            "stopAgent is not available here (a subagent can't start other agents)"));
         }
         if (name == null || name.isBlank()) {
             return reject("stopAgent", new IllegalArgumentException("stopAgent needs a subagent name, such as sub-1"));
         }
-        return call("stopAgent", Operation.Kind.AGENT, "stop " + name, Json.object().put("agent", name), () -> agentCall(() -> s.subagents().stopAgent(name)));
+        return call(
+                "stopAgent",
+                Operation.Kind.AGENT,
+                "stop " + name,
+                Json.object().put("agent", name),
+                () -> agentCall(() -> s.subagents().stopAgent(name)));
     }
 
     private interface AgentCall {
@@ -1261,12 +1585,14 @@ public final class HostApi {
         String op;
         try {
             if (s.code() == null) {
-                throw new IllegalArgumentException("api.code isn't available here; the main agent and subagents have it");
+                throw new IllegalArgumentException(
+                        "api.code isn't available here; the main agent and subagents have it");
             }
             a = args(json);
             op = optText(a, "op");
             if (op == null || !CODE_FIELDS.containsKey(op)) {
-                throw new IllegalArgumentException("api.code needs op: \"rename\", \"organizeImports\", \"actions\" or \"apply\"");
+                throw new IllegalArgumentException(
+                        "api.code needs op: \"rename\", \"organizeImports\", \"actions\" or \"apply\"");
             }
             for (var it = a.fieldNames(); it.hasNext(); ) {
                 String f = it.next();
@@ -1287,7 +1613,11 @@ public final class HostApi {
                 Integer endLine = codeOptInt(a, "endLine");
                 Integer endColumn = codeOptInt(a, "endColumn");
                 String only = optText(a, "only");
-                return call("code", Operation.Kind.READ, "list code actions for " + t.display() + ":" + line, Json.object().put("path", t.display()),
+                return call(
+                        "code",
+                        Operation.Kind.READ,
+                        "list code actions for " + t.display() + ":" + line,
+                        Json.object().put("path", t.display()),
                         () -> Json.write(s.code().actions(t.path(), line, column, endLine, endColumn, only)));
             }
             switch (op) {
@@ -1302,18 +1632,21 @@ public final class HostApi {
                     }
                     edit = s.code().rename(t.path(), line, column, symbol, newName);
                 }
-                case "organizeImports" -> edit = s.code().organizeImports(codeTarget(a, true).path());
+                case "organizeImports" ->
+                    edit = s.code().organizeImports(codeTarget(a, true).path());
                 default -> {
                     String id = optText(a, "id");
                     if (id == null) {
-                        throw new IllegalArgumentException("apply needs the id of an action api.code({op: \"actions\", …}) listed");
+                        throw new IllegalArgumentException(
+                                "apply needs the id of an action api.code({op: \"actions\", …}) listed");
                     }
                     edit = s.code().action(id);
                 }
             }
         } catch (dev.jharness.lsp.WorkspaceEdits.Refused r) {
             codeRefused(op, r.server(), "edit", r.getMessage());
-            return reject("code", new IllegalArgumentException("refused the language server's edit: " + r.getMessage()));
+            return reject(
+                    "code", new IllegalArgumentException("refused the language server's edit: " + r.getMessage()));
         } catch (dev.jharness.lsp.CodeEdits.Failed e) {
             return reject("code", new IllegalArgumentException(e.getMessage()));
         } catch (RuntimeException e) {
@@ -1330,7 +1663,8 @@ public final class HostApi {
         }
         FilePolicy.Target t = write ? s.files().write(path) : s.files().read(path);
         if (t.mounted()) {
-            throw new IllegalArgumentException(path + " is in a mounted folder; language servers work on workspace files");
+            throw new IllegalArgumentException(
+                    path + " is in a mounted folder; language servers work on workspace files");
         }
         touch(t, false);
         return t;
@@ -1356,8 +1690,15 @@ public final class HostApi {
     }
 
     private void codeRefused(String op, String server, String via, String reason) {
-        s.bus().publish(s.origin().get(), "code.refused", Json.object().put("op", op).put("server", server == null ? "" : server).put("via", via)
-                .put("reason", reason));
+        s.bus()
+                .publish(
+                        s.origin().get(),
+                        "code.refused",
+                        Json.object()
+                                .put("op", op)
+                                .put("server", server == null ? "" : server)
+                                .put("via", via)
+                                .put("reason", reason));
     }
 
     /**
@@ -1368,20 +1709,30 @@ public final class HostApi {
         List<Checked> out = new java.util.ArrayList<>();
         java.util.Map<Path, String> rels = new java.util.HashMap<>();
         for (var c : plan.changes()) {
-            FilePolicy.Target t = c.after() == null ? s.files().delete(c.path().toString()) : s.files().write(c.path().toString());
+            FilePolicy.Target t = c.after() == null
+                    ? s.files().delete(c.path().toString())
+                    : s.files().write(c.path().toString());
             if (t.mounted() || !t.path().equals(c.path())) {
-                throw new Workspace.PathException(c.path() + " goes through a link; api.code edits only plain workspace paths");
+                throw new Workspace.PathException(
+                        c.path() + " goes through a link; api.code edits only plain workspace paths");
             }
             if (c.before() != null && c.before().getBytes(StandardCharsets.UTF_8).length > Checkpoints.MAX_BYTES) {
-                throw new IllegalArgumentException(t.display() + " is larger than " + Checkpoints.MAX_BYTES + " bytes, so that undo couldn't bring it back");
+                throw new IllegalArgumentException(t.display() + " is larger than " + Checkpoints.MAX_BYTES
+                        + " bytes, so that undo couldn't bring it back");
             }
             if (c.after() != null && c.after().getBytes(StandardCharsets.UTF_8).length > MAX_WRITE_BYTES) {
-                throw new IllegalArgumentException("the edit makes " + t.display() + " larger than " + MAX_WRITE_BYTES + " bytes");
+                throw new IllegalArgumentException(
+                        "the edit makes " + t.display() + " larger than " + MAX_WRITE_BYTES + " bytes");
             }
             rels.put(c.path(), t.display());
         }
         for (var c : plan.changes()) {
-            out.add(new Checked(c, rels.get(c.path()), c.movedFrom() == null ? null : rels.getOrDefault(c.movedFrom(), c.movedFrom().toString())));
+            out.add(new Checked(
+                    c,
+                    rels.get(c.path()),
+                    c.movedFrom() == null
+                            ? null
+                            : rels.getOrDefault(c.movedFrom(), c.movedFrom().toString())));
         }
         return out;
     }
@@ -1395,11 +1746,17 @@ public final class HostApi {
             codeRefused(e.op(), e.server(), "edit", message(x));
             return reject("code", new IllegalArgumentException("refused the language server's edit: " + message(x)));
         }
-        ObjectNode result = Json.object().put("op", e.op()).put("server", e.server()).put("title", e.title());
+        ObjectNode result =
+                Json.object().put("op", e.op()).put("server", e.server()).put("title", e.title());
         if (checked.isEmpty() && e.commandName() == null) {
             result.putArray("files");
             result.put("edits", 0).put("message", "nothing to change");
-            return call("code", Operation.Kind.READ, e.title() + ": nothing to change", Json.object(), () -> Json.write(result));
+            return call(
+                    "code",
+                    Operation.Kind.READ,
+                    e.title() + ": nothing to change",
+                    Json.object(),
+                    () -> Json.write(result));
         }
         if (!checked.isEmpty()) {
             String r = call("code", Operation.Kind.WRITE, codeSummary(e, checked), codeDetail(checked), () -> {
@@ -1415,16 +1772,23 @@ public final class HostApi {
             result.putArray("files");
             result.put("edits", 0);
         }
-        String c = call("code", Operation.Kind.BUILD, "run " + e.server() + "'s command " + e.commandName() + " (" + e.commandTitle() + ")",
-                Json.object().put("op", "lsp " + e.server() + " " + e.commandName()).put("server", e.server()).put("command", e.commandName()), () -> {
+        String c = call(
+                "code",
+                Operation.Kind.BUILD,
+                "run " + e.server() + "'s command " + e.commandName() + " (" + e.commandTitle() + ")",
+                Json.object()
+                        .put("op", "lsp " + e.server() + " " + e.commandName())
+                        .put("server", e.server())
+                        .put("command", e.commandName()),
+                () -> {
                     ObjectNode cmd = runCode(e);
                     result.set("command", cmd);
                     return Json.write(result);
                 });
         JsonNode cv = Json.parse(c);
         if (cv.has("error") && !checked.isEmpty()) {
-            return error(cv.get("error").asText() + " (the action's edit of " + checked.size() + " file" + (checked.size() == 1 ? "" : "s")
-                    + " was applied before its command)");
+            return error(cv.get("error").asText() + " (the action's edit of " + checked.size() + " file"
+                    + (checked.size() == 1 ? "" : "s") + " was applied before its command)");
         }
         return c;
     }
@@ -1433,20 +1797,40 @@ public final class HostApi {
     private ObjectNode runCode(dev.jharness.lsp.CodeEdits.Edit e) throws Exception {
         long t0 = System.nanoTime();
         int[] edits = {0};
-        ObjectNode ev = Json.object().put("server", e.server()).put("command", e.commandName()).put("title", e.commandTitle());
+        ObjectNode ev = Json.object()
+                .put("server", e.server())
+                .put("command", e.commandName())
+                .put("title", e.commandTitle());
         dev.jharness.lsp.CodeEdits.CommandResult r;
         try {
             r = s.code().runCommand(e, we -> serverEdit(e, we, edits));
         } catch (dev.jharness.lsp.CodeEdits.Failed x) {
             // Review F5: the edits it sent and the user allowed were written; say so, here and in the event.
-            s.bus().publish(s.origin().get(), "code.command", ev.put("applyEdits", edits[0]).put("outcome", "failed").put("error", x.getMessage())
-                    .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
-            throw new IllegalArgumentException(x.getMessage() + (edits[0] == 0 ? "; none of its edits were applied"
-                    : "; " + edits[0] + (edits[0] == 1 ? " edit" : " edits") + " it sent before were applied (/undo brings them back)"));
+            s.bus()
+                    .publish(
+                            s.origin().get(),
+                            "code.command",
+                            ev.put("applyEdits", edits[0])
+                                    .put("outcome", "failed")
+                                    .put("error", x.getMessage())
+                                    .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
+            throw new IllegalArgumentException(x.getMessage()
+                    + (edits[0] == 0
+                            ? "; none of its edits were applied"
+                            : "; " + edits[0] + (edits[0] == 1 ? " edit" : " edits")
+                                    + " it sent before were applied (/undo brings them back)"));
         }
-        s.bus().publish(s.origin().get(), "code.command", ev.put("applyEdits", r.applyEdits()).put("outcome", "ok")
-                .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
-        return Json.object().put("name", e.commandName()).put("title", e.commandTitle()).put("edits", edits[0]);
+        s.bus()
+                .publish(
+                        s.origin().get(),
+                        "code.command",
+                        ev.put("applyEdits", r.applyEdits())
+                                .put("outcome", "ok")
+                                .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
+        return Json.object()
+                .put("name", e.commandName())
+                .put("title", e.commandTitle())
+                .put("edits", edits[0]);
     }
 
     /** A {@code workspace/applyEdit} during a command: the same checks and a question of its own; the answer for the server. */
@@ -1462,24 +1846,34 @@ public final class HostApi {
         if (checked.isEmpty()) {
             return Json.object().put("applied", true);
         }
-        String r = call("code", Operation.Kind.WRITE, "apply " + e.server() + "'s edit from its command " + e.commandName() + ": "
-                + filesShort(checked), codeDetail(checked), () -> {
+        String r = call(
+                "code",
+                Operation.Kind.WRITE,
+                "apply " + e.server() + "'s edit from its command " + e.commandName() + ": " + filesShort(checked),
+                codeDetail(checked),
+                () -> {
                     writePlan(e, checked);
                     return "applied";
                 });
         JsonNode v = Json.parse(r);
         if (v.has("error")) {
-            return Json.object().put("applied", false).put("failureReason", v.get("error").asText());
+            return Json.object()
+                    .put("applied", false)
+                    .put("failureReason", v.get("error").asText());
         }
         applied[0]++;
         return Json.object().put("applied", true);
     }
 
     private static String filesShort(List<Checked> checked) {
-        List<String> shown = checked.stream().filter(c -> c.change().after() != null).map(Checked::rel).toList();
+        List<String> shown = checked.stream()
+                .filter(c -> c.change().after() != null)
+                .map(Checked::rel)
+                .toList();
         int edits = checked.stream().mapToInt(c -> c.change().edits()).sum();
         String names = String.join(", ", shown.stream().limit(3).toList()) + (shown.size() > 3 ? ", …" : "");
-        return shown.size() + (shown.size() == 1 ? " file" : " files") + ", " + edits + (edits == 1 ? " edit" : " edits") + " (" + names + ")";
+        return shown.size() + (shown.size() == 1 ? " file" : " files") + ", " + edits
+                + (edits == 1 ? " edit" : " edits") + " (" + names + ")";
     }
 
     private static String codeSummary(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) {
@@ -1501,7 +1895,9 @@ public final class HostApi {
         }
         if (checked.stream().anyMatch(c -> c.movedFrom() != null)) {
             var moves = d.putArray("moves");
-            checked.stream().filter(c -> c.movedFrom() != null).forEach(c -> moves.addObject().put("from", c.movedFrom()).put("to", c.rel()));
+            checked.stream()
+                    .filter(c -> c.movedFrom() != null)
+                    .forEach(c -> moves.addObject().put("from", c.movedFrom()).put("to", c.rel()));
         }
         StringBuilder diff = new StringBuilder();
         for (Checked c : checked) {
@@ -1510,8 +1906,15 @@ public final class HostApi {
             }
             String before = c.change().before();
             if (c.movedFrom() != null) {
-                diff.append("renamed ").append(c.movedFrom()).append(" to ").append(c.rel()).append('\n');
-                before = checked.stream().filter(o -> o.change().path().equals(c.change().movedFrom())).map(o -> o.change().before()).findFirst()
+                diff.append("renamed ")
+                        .append(c.movedFrom())
+                        .append(" to ")
+                        .append(c.rel())
+                        .append('\n');
+                before = checked.stream()
+                        .filter(o -> o.change().path().equals(c.change().movedFrom()))
+                        .map(o -> o.change().before())
+                        .findFirst()
                         .orElse(null);
             }
             diff.append(Diffs.unified(c.rel(), before, c.change().after()));
@@ -1527,7 +1930,9 @@ public final class HostApi {
             if (c.change().after() == null) {
                 continue;
             }
-            ObjectNode f = files.addObject().put("path", c.rel()).put("edits", c.change().edits());
+            ObjectNode f = files.addObject()
+                    .put("path", c.rel())
+                    .put("edits", c.change().edits());
             if (c.change().created()) {
                 f.put("created", true);
             }
@@ -1547,7 +1952,9 @@ public final class HostApi {
     private String recheck(Checked c) {
         Path p = c.change().path();
         try {
-            FilePolicy.Target t = c.change().after() == null ? s.files().delete(p.toString()) : s.files().write(p.toString());
+            FilePolicy.Target t = c.change().after() == null
+                    ? s.files().delete(p.toString())
+                    : s.files().write(p.toString());
             if (t.mounted() || !t.path().equals(p)) {
                 return c.rel() + " goes through a link now; nothing was written";
             }
@@ -1652,7 +2059,11 @@ public final class HostApi {
                     if (c.change().after() == null) {
                         PlainFiles.delete(root, p);
                     } else {
-                        PlainFiles.write(root, p, c.change().after().getBytes(StandardCharsets.UTF_8), c.change().before() == null);
+                        PlainFiles.write(
+                                root,
+                                p,
+                                c.change().after().getBytes(StandardCharsets.UTF_8),
+                                c.change().before() == null);
                     }
                 } catch (IOException | RuntimeException x) {
                     if (saved) {
@@ -1667,32 +2078,63 @@ public final class HostApi {
             }
         } catch (IOException | RuntimeException x) {
             List<String> left = putBack(root, touched);
-            String why = x instanceof PlainFiles.NotPlain ? "refused: " + x.getMessage() : String.valueOf(x.getMessage());
+            String why =
+                    x instanceof PlainFiles.NotPlain ? "refused: " + x.getMessage() : String.valueOf(x.getMessage());
             if (x instanceof PlainFiles.NotPlain) {
                 codeRefused(e.op(), e.server(), "edit", x.getMessage());
             }
-            throw new IOException("couldn't write the edit (" + why + "); " + (left.isEmpty() ? "the files it touched were put back"
-                    : "these couldn't be put back: " + String.join(", ", left) + "; /undo has their checkpoints"), x);
+            throw new IOException(
+                    "couldn't write the edit (" + why + "); "
+                            + (left.isEmpty()
+                                    ? "the files it touched were put back"
+                                    : "these couldn't be put back: " + String.join(", ", left)
+                                            + "; /undo has their checkpoints"),
+                    x);
         }
         for (Checked c : checked) {
             if (c.change().after() != null) {
-                s.bus().publish(s.origin().get(), "file.changed", Json.object().put("path", c.rel())
-                        .put("diff", Diffs.unified(c.rel(), c.movedFrom() != null ? null : c.change().before(), c.change().after())));
+                s.bus()
+                        .publish(
+                                s.origin().get(),
+                                "file.changed",
+                                Json.object()
+                                        .put("path", c.rel())
+                                        .put(
+                                                "diff",
+                                                Diffs.unified(
+                                                        c.rel(),
+                                                        c.movedFrom() != null
+                                                                ? null
+                                                                : c.change().before(),
+                                                        c.change().after())));
             }
         }
         for (Checked c : checked) {
             if (c.change().after() == null) {
-                String to = checked.stream().filter(o -> c.change().path().equals(o.change().movedFrom())).map(Checked::rel).findFirst().orElse(null);
-                ObjectNode ev = Json.object().put("path", c.rel()).put("diff", "").put("deleted", true);
+                String to = checked.stream()
+                        .filter(o -> c.change().path().equals(o.change().movedFrom()))
+                        .map(Checked::rel)
+                        .findFirst()
+                        .orElse(null);
+                ObjectNode ev =
+                        Json.object().put("path", c.rel()).put("diff", "").put("deleted", true);
                 if (to != null) {
                     ev.put("movedTo", to);
                 }
                 s.bus().publish(s.origin().get(), "file.changed", ev);
             }
         }
-        s.code().applied(e, new dev.jharness.lsp.WorkspaceEdits.Plan(checked.stream().map(Checked::change).toList(), 0));
-        ObjectNode ev = Json.object().put("op", e.op()).put("server", e.server()).put("title", e.title())
-                .put("files", (int) checked.stream().filter(c -> c.change().after() != null).count())
+        s.code()
+                .applied(
+                        e,
+                        new dev.jharness.lsp.WorkspaceEdits.Plan(
+                                checked.stream().map(Checked::change).toList(), 0));
+        ObjectNode ev = Json.object()
+                .put("op", e.op())
+                .put("server", e.server())
+                .put("title", e.title())
+                .put("files", (int)
+                        checked.stream().filter(c -> c.change().after() != null).count())
                 .put("edits", checked.stream().mapToInt(c -> c.change().edits()).sum());
         var paths = ev.putArray("paths");
         checked.stream().filter(c -> c.change().after() != null).limit(20).forEach(c -> paths.add(c.rel()));
@@ -1707,13 +2149,16 @@ public final class HostApi {
         ObjectNode a;
         try {
             if (s.mcp() == null || !s.mcp().any()) {
-                throw new IllegalArgumentException("no MCP servers are set up (add them to \"mcp\" in ~/.jharness/settings.json)");
+                throw new IllegalArgumentException(
+                        "no MCP servers are set up (add them to \"mcp\" in ~/.jharness/settings.json)");
             }
             a = args(json);
             for (var it = a.fieldNames(); it.hasNext(); ) {
                 String f = it.next();
-                if (!java.util.Set.of("server", "tool", "input", "timeoutMs", "list").contains(f)) {
-                    throw new IllegalArgumentException("api.mcp does not take \"" + f + "\" (takes: input, list, server, timeoutMs, tool)");
+                if (!java.util.Set.of("server", "tool", "input", "timeoutMs", "list")
+                        .contains(f)) {
+                    throw new IllegalArgumentException(
+                            "api.mcp does not take \"" + f + "\" (takes: input, list, server, timeoutMs, tool)");
                 }
             }
         } catch (RuntimeException e) {
@@ -1723,14 +2168,20 @@ public final class HostApi {
         String tool = optText(a, "tool");
         if (a.path("list").asBoolean(false) || tool == null) {
             if (tool == null && !a.path("list").asBoolean(false)) {
-                return reject("mcp", new IllegalArgumentException("api.mcp needs a \"tool\", or {list: true} to see the tools"));
+                return reject(
+                        "mcp",
+                        new IllegalArgumentException("api.mcp needs a \"tool\", or {list: true} to see the tools"));
             }
             try {
                 s.mcp().list(server);
             } catch (RuntimeException e) {
                 return reject("mcp", e);
             }
-            return call("mcp", Operation.Kind.READ, "list MCP tools" + (server == null ? "" : " of " + server), Json.object(),
+            return call(
+                    "mcp",
+                    Operation.Kind.READ,
+                    "list MCP tools" + (server == null ? "" : " of " + server),
+                    Json.object(),
                     () -> Json.write(s.mcp().list(server)));
         }
         java.time.Duration timeout;
@@ -1748,10 +2199,19 @@ public final class HostApi {
             return reject("mcp", e);
         }
         String shown = input == null || input.isNull() ? "" : Json.write(input);
-        String summary = "mcp " + server + "/" + tool + (shown.isEmpty() || shown.equals("{}") ? "" : " " + (shown.length() > 80 ? shown.substring(0, 80) + "…" : shown));
-        ObjectNode detail = Json.object().put("server", server).put("tool", tool).put("op", server + "/" + tool);
+        String summary = "mcp " + server + "/" + tool
+                + (shown.isEmpty() || shown.equals("{}")
+                        ? ""
+                        : " " + (shown.length() > 80 ? shown.substring(0, 80) + "…" : shown));
+        ObjectNode detail =
+                Json.object().put("server", server).put("tool", tool).put("op", server + "/" + tool);
         detail.set("input", input == null ? Json.object() : input);
-        return call("mcp", Operation.Kind.MCP, summary, detail, () -> agentCall(() -> Json.write(s.mcp().call(server, tool, input, timeout))));
+        return call(
+                "mcp",
+                Operation.Kind.MCP,
+                summary,
+                detail,
+                () -> agentCall(() -> Json.write(s.mcp().call(server, tool, input, timeout))));
     }
 
     private static long timeoutMs(ObjectNode a) {
@@ -1769,7 +2229,11 @@ public final class HostApi {
             return reject("todos", new IllegalArgumentException("todos is not available in this session"));
         }
         String agent = s.origin().get().agent();
-        return call("todos", Operation.Kind.SESSION, json == null ? "read the todo list" : "update the todo list", Json.object(),
+        return call(
+                "todos",
+                Operation.Kind.SESSION,
+                json == null ? "read the todo list" : "update the todo list",
+                Json.object(),
                 () -> s.planning().todos(agent, json));
     }
 
@@ -1780,7 +2244,12 @@ public final class HostApi {
             return reject("mode", new IllegalArgumentException("mode is not available in this session"));
         }
         String agent = s.origin().get().agent();
-        return call("mode", Operation.Kind.READ, "read the permission mode", Json.object(), () -> s.planning().mode(agent));
+        return call(
+                "mode",
+                Operation.Kind.READ,
+                "read the permission mode",
+                Json.object(),
+                () -> s.planning().mode(agent));
     }
 
     /** {@code api.commands()} (spec 069): the slash commands. */
@@ -1789,7 +2258,12 @@ public final class HostApi {
         if (s.planning() == null) {
             return reject("commands", new IllegalArgumentException("commands is not available in this session"));
         }
-        return call("commands", Operation.Kind.READ, "list slash commands", Json.object(), () -> s.planning().commands());
+        return call(
+                "commands",
+                Operation.Kind.READ,
+                "list slash commands",
+                Json.object(),
+                () -> s.planning().commands());
     }
 
     /** {@code api.saveCommand(request)} (spec 069): always asks, showing the whole file. */
@@ -1814,21 +2288,28 @@ public final class HostApi {
         }
         ObjectNode change;
         try {
-            // A JS command is loaded once to check it, which may take a moment; outside this run's clock. Its calls while it
+            // A JS command is loaded once to check it, which may take a moment; outside this run's clock. Its calls
+            // while it
             // loads go through this caller's gate.
             change = outsideRunClock(() -> s.planning().commandChange(json, delete, s.gate()));
         } catch (RuntimeException e) {
             return reject(api, e);
         }
         String summary = change.remove("summary").asText();
-        return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyCommandChange(json, delete, s.gate()));
+        return call(
+                api,
+                Operation.Kind.CONFIG,
+                summary,
+                change,
+                () -> s.planning().applyCommandChange(json, delete, s.gate()));
     }
 
     /** {@code api.requestMount(request)} (spec 082): asks the user to make a folder readable, always. */
     @HostAccess.Export
     public String requestMount(String json) {
         if (s.planning() == null) {
-            return reject("requestMount", new IllegalArgumentException("requestMount is not available in this session"));
+            return reject(
+                    "requestMount", new IllegalArgumentException("requestMount is not available in this session"));
         }
         ObjectNode change;
         try {
@@ -1837,16 +2318,27 @@ public final class HostApi {
             return reject("requestMount", e);
         }
         String summary = change.remove("summary").asText();
-        return call("requestMount", Operation.Kind.CONFIG, summary, change, () -> s.planning().applyMount(json));
+        return call(
+                "requestMount",
+                Operation.Kind.CONFIG,
+                summary,
+                change,
+                () -> s.planning().applyMount(json));
     }
 
     /** {@code api.customAgents()} (spec 080). */
     @HostAccess.Export
     public String customAgents() {
         if (s.planning() == null) {
-            return reject("customAgents", new IllegalArgumentException("customAgents is not available in this session"));
+            return reject(
+                    "customAgents", new IllegalArgumentException("customAgents is not available in this session"));
         }
-        return call("customAgents", Operation.Kind.READ, "list custom agents", Json.object(), () -> s.planning().customAgents());
+        return call(
+                "customAgents",
+                Operation.Kind.READ,
+                "list custom agents",
+                Json.object(),
+                () -> s.planning().customAgents());
     }
 
     /** {@code api.saveAgent(request)} (spec 080): always asks, showing the agent's files. */
@@ -1877,7 +2369,8 @@ public final class HostApi {
             return reject(api, e);
         }
         String summary = change.remove("summary").asText();
-        return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyAgentChange(json, delete, caller));
+        return call(
+                api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyAgentChange(json, delete, caller));
     }
 
     /** {@code api.messageAgent(request)} (spec 080): a follow-up for an idle subagent, in its own conversation. */
@@ -1887,7 +2380,8 @@ public final class HostApi {
         String summary;
         try {
             if (s.subagents() == null) {
-                throw new IllegalArgumentException("messageAgent is not available here (a subagent can't message other agents)");
+                throw new IllegalArgumentException(
+                        "messageAgent is not available here (a subagent can't message other agents)");
             }
             a = args(json);
             String name = optText(a, "agent");
@@ -1900,21 +2394,26 @@ public final class HostApi {
         } catch (RuntimeException e) {
             return reject("messageAgent", e);
         }
-        return call("messageAgent", Operation.Kind.AGENT, summary, Json.object().put("agent", a.path("agent").asText()), () -> {
-            try {
-                return outsideRunClock(() -> {
+        return call(
+                "messageAgent",
+                Operation.Kind.AGENT,
+                summary,
+                Json.object().put("agent", a.path("agent").asText()),
+                () -> {
                     try {
-                        return s.subagents().message(a);
-                    } catch (RuntimeException e) {
-                        throw e;
-                    } catch (Exception e) {
-                        throw new IllegalStateException(e);
+                        return outsideRunClock(() -> {
+                            try {
+                                return s.subagents().message(a);
+                            } catch (RuntimeException e) {
+                                throw e;
+                            } catch (Exception e) {
+                                throw new IllegalStateException(e);
+                            }
+                        });
+                    } catch (IllegalStateException e) {
+                        throw e.getCause() instanceof Exception x ? x : e;
                     }
                 });
-            } catch (IllegalStateException e) {
-                throw e.getCause() instanceof Exception x ? x : e;
-            }
-        });
     }
 
     @HostAccess.Export
@@ -1922,7 +2421,12 @@ public final class HostApi {
         if (s.planning() == null) {
             return reject("functions", new IllegalArgumentException("functions is not available in this session"));
         }
-        return call("functions", Operation.Kind.READ, "list functions", Json.object(), () -> s.planning().functions());
+        return call(
+                "functions",
+                Operation.Kind.READ,
+                "list functions",
+                Json.object(),
+                () -> s.planning().functions());
     }
 
     /** {@code api.saveFunction(request)} (spec 079): a project function is decided like a write; a user one always asks. */
@@ -1947,14 +2451,19 @@ public final class HostApi {
         }
         ObjectNode change;
         try {
-            // The code is loaded once to check it; outside this run's clock. Its calls while it loads go through this caller's gate.
+            // The code is loaded once to check it; outside this run's clock. Its calls while it loads go through this
+            // caller's gate.
             change = outsideRunClock(() -> s.planning().functionChange(json, delete, s.gate()));
         } catch (RuntimeException e) {
             return reject(api, e);
         }
         String summary = change.remove("summary").asText();
         boolean user = change.remove("user").asBoolean();
-        return call(api, user ? Operation.Kind.CONFIG : Operation.Kind.WRITE, summary, change,
+        return call(
+                api,
+                user ? Operation.Kind.CONFIG : Operation.Kind.WRITE,
+                summary,
+                change,
                 () -> s.planning().applyFunctionChange(json, delete, s.gate()));
     }
 
@@ -1964,7 +2473,12 @@ public final class HostApi {
         if (s.planning() == null) {
             return reject("skills", new IllegalArgumentException("skills is not available in this session"));
         }
-        return call("skills", Operation.Kind.READ, "list skills", Json.object(), () -> s.planning().skills());
+        return call(
+                "skills",
+                Operation.Kind.READ,
+                "list skills",
+                Json.object(),
+                () -> s.planning().skills());
     }
 
     /** {@code api.skill(name, {file})} (spec 122): a skill's instructions and files, or one of its files; a read. */
@@ -1981,7 +2495,7 @@ public final class HostApi {
                 throw new IllegalArgumentException("skill needs a skill's name, such as api.skill(\"release-notes\")");
             }
             ObjectNode o = args(json);
-            for (var it = o.fieldNames(); it.hasNext();) {
+            for (var it = o.fieldNames(); it.hasNext(); ) {
                 String k = it.next();
                 if (!k.equals("file")) {
                     throw new IllegalArgumentException("unknown field \"" + k + "\"; expected file");
@@ -1992,8 +2506,12 @@ public final class HostApi {
             return reject("skill", e);
         }
         String agent = s.origin().get().agent();
-        return call("skill", Operation.Kind.READ, file == null ? "read the skill " + n : "read " + file + " of the skill " + n,
-                Json.object().put("name", n).put("file", file), () -> s.planning().skill(agent, n, file));
+        return call(
+                "skill",
+                Operation.Kind.READ,
+                file == null ? "read the skill " + n : "read " + file + " of the skill " + n,
+                Json.object().put("name", n).put("file", file),
+                () -> s.planning().skill(agent, n, file));
     }
 
     /** {@code api.saveSkill(request)} (spec 122): always asks, showing the whole skill. */
@@ -2013,20 +2531,31 @@ public final class HostApi {
             return reject("saveSkill", e);
         }
         String summary = change.remove("summary").asText();
-        return call("saveSkill", Operation.Kind.CONFIG, summary, change, () -> s.planning().applySkillChange(json));
+        return call(
+                "saveSkill",
+                Operation.Kind.CONFIG,
+                summary,
+                change,
+                () -> s.planning().applySkillChange(json));
     }
 
     /** {@code api.proposePlan(text)} (spec 036): in plan mode, asks the user to approve the plan. */
     @HostAccess.Export
     public String proposePlan(String text) {
         if (s.planning() == null) {
-            return reject("proposePlan", new IllegalArgumentException("proposePlan is not available here (only the main agent plans)"));
+            return reject(
+                    "proposePlan",
+                    new IllegalArgumentException("proposePlan is not available here (only the main agent plans)"));
         }
         if (text == null || text.isBlank()) {
             return reject("proposePlan", new IllegalArgumentException("proposePlan needs the plan as text"));
         }
         String agent = s.origin().get().agent();
-        return call("proposePlan", Operation.Kind.SESSION, "propose a plan", Json.object(),
+        return call(
+                "proposePlan",
+                Operation.Kind.SESSION,
+                "propose a plan",
+                Json.object(),
                 () -> outsideRunClock(() -> s.planning().proposePlan(agent, text)));
     }
 
@@ -2035,7 +2564,10 @@ public final class HostApi {
         return call("emit", Operation.Kind.EMIT, "emit event", Json.object(), () -> {
             dev.jharness.events.Origin o = s.origin().get();
             // Spec 128 (D-167): a plugin emits only its own plugin.NAME.* events.
-            return o.agent().startsWith("plugin-") ? s.bus().publishPlugin(o, o.agent().substring("plugin-".length()), json).id()
+            return o.agent().startsWith("plugin-")
+                    ? s.bus()
+                            .publishPlugin(o, o.agent().substring("plugin-".length()), json)
+                            .id()
                     : s.bus().publishGuest(o, json).id();
         });
     }

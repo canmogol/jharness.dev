@@ -2,20 +2,17 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.List;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 175 (D-211), AC-03 and AC-04: which extensions pick up changes by themselves, and what {@code /extensions reload}
@@ -26,6 +23,7 @@ class ExtensionReloadTest {
 
     @TempDir
     Path tmp;
+
     ReplayProvider replay;
 
     interface During {
@@ -42,7 +40,11 @@ class ExtensionReloadTest {
 
     List<JsonNode> session(boolean trusted, During during) throws Exception {
         Path log;
-        try (Session s = Session.open(home(), ws(), Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(trusted),
+        try (Session s = Session.open(
+                home(),
+                ws(),
+                Settings.defaults(),
+                Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(trusted),
                 (bus, tc) -> replay = ReplayProvider.ofReplies(List.of("one", "two", "three"), bus, tc))) {
             during.run(s);
             assertTrue(s.awaitReload(Duration.ofSeconds(90)));
@@ -61,7 +63,9 @@ class ExtensionReloadTest {
 
     static List<String> changes(JsonNode reloaded) {
         List<String> out = new java.util.ArrayList<>();
-        reloaded.get("changes").forEach(c -> out.add(c.get("kind").asText() + ":" + c.get("name").asText() + ":" + c.get("what").asText()));
+        reloaded.get("changes")
+                .forEach(c -> out.add(c.get("kind").asText() + ":"
+                        + c.get("name").asText() + ":" + c.get("what").asText()));
         return out;
     }
 
@@ -72,7 +76,8 @@ class ExtensionReloadTest {
             Path d = Files.createDirectories(home().resolve(".jharness/commands"));
             Files.writeString(d.resolve("ship.md"), "Ship it: $ARGUMENTS\n");
             assertTrue(s.commands().commands().containsKey("ship"), "read again since the folder changed");
-            assertTrue(s.extensions("commands").rows().stream().anyMatch(r -> r.getFirst().equals("/c-ship")));
+            assertTrue(s.extensions("commands").rows().stream()
+                    .anyMatch(r -> r.getFirst().equals("/c-ship")));
         });
     }
 
@@ -83,7 +88,8 @@ class ExtensionReloadTest {
             Path d = Files.createDirectories(home().resolve(".jharness/hooks"));
             Files.writeString(d.resolve("guard.js"), "function preTool(c) { return null; }\n");
             assertEquals(List.of("hooks:guard:start-only"), what(s.extensionChanges("hooks")));
-            assertEquals("Hook guard (user) changed since start; hooks load only at start, so restart jharness to use it.",
+            assertEquals(
+                    "Hook guard (user) changed since start; hooks load only at start, so restart jharness to use it.",
                     s.extensionChanges("hooks").getFirst().pending());
             Session.Reload r = s.reloadExtensions("terminal");
             assertFalse(r.waits());
@@ -101,7 +107,9 @@ class ExtensionReloadTest {
             assertEquals(List.of(), s.extensionChanges("tools"));
             Files.delete(tools.resolve("gofmt.json"));
             String go = Files.readString(tools.resolve("go.json"));
-            Files.writeString(tools.resolve("go.json"), go.replaceFirst("\"description\": \"[^\"]*\"", "\"description\": \"Go, edited\""));
+            Files.writeString(
+                    tools.resolve("go.json"),
+                    go.replaceFirst("\"description\": \"[^\"]*\"", "\"description\": \"Go, edited\""));
             assertEquals(List.of("tools:go:changed", "tools:gofmt:removed"), what(s.extensionChanges("tools")));
             assertFalse(s.reloadExtensions("terminal").waits());
             assertTrue(s.awaitReload(Duration.ofSeconds(60)));
@@ -118,7 +126,13 @@ class ExtensionReloadTest {
     void aProjectToolNotConfirmedKeepsEveryToolAsItIs() throws Exception {
         ws();
         Path log;
-        try (Session s = Session.open(home(), ws(), Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(true).projectTools(true),
+        try (Session s = Session.open(
+                home(),
+                ws(),
+                Settings.defaults(),
+                Session.Access.prompter(op -> Prompter.Answer.ONCE)
+                        .trusted(true)
+                        .projectTools(true),
                 (bus, tc) -> ReplayProvider.ofReplies(List.of("one"), bus, tc))) {
             Path d = Files.createDirectories(ws().resolve(".jharness/tools"));
             Files.copy(home().resolve(".jharness/tools/gofmt.json"), d.resolve("fmt.json"));
@@ -142,20 +156,35 @@ class ExtensionReloadTest {
     void aReloadedServersWritableFolderDropsAToolThatReadsThere() throws Exception {
         ws();
         Files.createDirectories(home().resolve(".jharness/tools"));
-        Files.writeString(home().resolve(".jharness/tools/mine.json"),
+        Files.writeString(
+                home().resolve(".jharness/tools/mine.json"),
                 "{\"executable\": \"mytool\", \"proxy\": \"none\", \"reads\": [\"~/.cache/docs/token\"], \"operations\": {\"x\": {\"args\": [\"x\"]}}}");
         Path log;
-        try (Session s = Session.open(home(), ws(), Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(true).projectTools(true),
+        try (Session s = Session.open(
+                home(),
+                ws(),
+                Settings.defaults(),
+                Session.Access.prompter(op -> Prompter.Answer.ONCE)
+                        .trusted(true)
+                        .projectTools(true),
                 (bus, tc) -> ReplayProvider.ofReplies(List.of("one"), bus, tc))) {
-            assertTrue(s.tools().tools().containsKey("mine"), "loaded at start: " + s.tools().errors());
+            assertTrue(
+                    s.tools().tools().containsKey("mine"),
+                    "loaded at start: " + s.tools().errors());
             Path d = Files.createDirectories(ws().resolve(".jharness/tools"));
-            Files.writeString(d.resolve("fmt.json"), "{\"executable\": \"gofmt\", \"proxy\": \"none\", \"operations\": {\"x\": {\"args\": [\"x\"]}}}");
+            Files.writeString(
+                    d.resolve("fmt.json"),
+                    "{\"executable\": \"gofmt\", \"proxy\": \"none\", \"operations\": {\"x\": {\"args\": [\"x\"]}}}");
             assertEquals(List.of("tools:fmt:unconfirmed"), what(s.extensionChanges("tools")));
             Path settings = home().resolve(".jharness/settings.json");
-            Files.writeString(settings, "{\"mcp\": {\"servers\": {\"docs\": {\"command\": \"jharness-no-such-server\", \"writable\": [\"~/.cache/docs\"]}}}}");
-            Files.setPosixFilePermissions(settings, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            Files.writeString(
+                    settings,
+                    "{\"mcp\": {\"servers\": {\"docs\": {\"command\": \"jharness-no-such-server\", \"writable\": [\"~/.cache/docs\"]}}}}");
+            Files.setPosixFilePermissions(
+                    settings, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
             // The tool is loaded at start already, so the reload's own check is what drops it.
-            assertTrue(dev.jharness.process.ToolDefinitions.serverWrites(Settings.userMcp(home()), null).contains(new dev.jharness.process.ToolDefinitions.Writes("the MCP server docs", "~/.cache/docs")));
+            assertTrue(dev.jharness.process.ToolDefinitions.serverWrites(Settings.userMcp(home()), null)
+                    .contains(new dev.jharness.process.ToolDefinitions.Writes("the MCP server docs", "~/.cache/docs")));
             s.reloadExtensions("terminal");
             assertTrue(s.awaitReload(Duration.ofSeconds(60)));
             assertFalse(s.tools().tools().containsKey("mine"), "dropped");
@@ -172,12 +201,16 @@ class ExtensionReloadTest {
     void mcpServersFromTheUserSettingsAreStartedAndStopped() throws Exception {
         List<JsonNode> events = session(false, s -> {
             assertEquals(List.of(), s.extensionChanges("mcp"));
-            Files.writeString(home().resolve(".jharness/settings.json"), "{\"mcp\": {\"servers\": {\"docs\": {\"url\": \"http://127.0.0.1:9/mcp\"}}}}");
+            Files.writeString(
+                    home().resolve(".jharness/settings.json"),
+                    "{\"mcp\": {\"servers\": {\"docs\": {\"url\": \"http://127.0.0.1:9/mcp\"}}}}");
             assertEquals(List.of("mcp:docs:added"), what(s.extensionChanges("mcp")));
             s.reloadExtensions("terminal");
             assertTrue(s.awaitReload(Duration.ofSeconds(90)));
             assertEquals(List.of(), s.extensionChanges("mcp"));
-            assertTrue(s.describeMcp().getFirst().startsWith("docs  http  unavailable: "), s.describeMcp().toString());
+            assertTrue(
+                    s.describeMcp().getFirst().startsWith("docs  http  unavailable: "),
+                    s.describeMcp().toString());
             Files.writeString(home().resolve(".jharness/settings.json"), "{}");
             assertEquals(List.of("mcp:docs:removed"), what(s.extensionChanges("mcp")));
             s.reloadExtensions("terminal");
@@ -189,7 +222,8 @@ class ExtensionReloadTest {
         List<JsonNode> reloads = of(events, "extensions.reloaded");
         assertEquals(List.of("mcp:docs:broken"), changes(reloads.get(0)), "it didn't connect, and says why");
         assertEquals(List.of("mcp:docs:removed"), changes(reloads.get(1)));
-        assertEquals("removed", of(events, "mcp.stopped").getFirst().get("reason").asText());
+        assertEquals(
+                "removed", of(events, "mcp.stopped").getFirst().get("reason").asText());
         assertEquals(1, of(events, "mcp.connected").size());
     }
 
@@ -200,7 +234,8 @@ class ExtensionReloadTest {
         Files.writeString(f, "DOCS_PIN_193=12\n");
         Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
         List<JsonNode> events = session(false, s -> {
-            Files.writeString(home().resolve(".jharness/settings.json"),
+            Files.writeString(
+                    home().resolve(".jharness/settings.json"),
                     "{\"mcp\": {\"servers\": {\"docs\": {\"url\": \"http://127.0.0.1:9/mcp\", \"tokenSecret\": \"DOCS_PIN_193\"}}}}");
             s.reloadExtensions("terminal");
             assertTrue(s.awaitReload(Duration.ofSeconds(90)));
@@ -227,9 +262,14 @@ class ExtensionReloadTest {
             assertEquals(List.of(), s.extensionChanges("instructions"));
             s.turn("hi", d -> {});
         });
-        assertEquals(List.of("AGENTS.md"), EventsText.texts(of(events, "instructions.changed").getFirst().get("listed")).stream()
-                .filter(n -> n.equals("AGENTS.md")).toList());
-        assertEquals(List.of("instructions:AGENTS.md:added"), changes(of(events, "extensions.reloaded").getFirst()));
+        assertEquals(
+                List.of("AGENTS.md"),
+                EventsText.texts(of(events, "instructions.changed").getFirst().get("listed")).stream()
+                        .filter(n -> n.equals("AGENTS.md"))
+                        .toList());
+        assertEquals(
+                List.of("instructions:AGENTS.md:added"),
+                changes(of(events, "extensions.reloaded").getFirst()));
         assertTrue(replay.requests().getLast().system().contains("Always answer in haiku."));
     }
 

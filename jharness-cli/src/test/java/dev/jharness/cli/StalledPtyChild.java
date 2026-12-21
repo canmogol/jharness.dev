@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-
 import org.jline.terminal.Terminal;
 
 /**
@@ -35,7 +34,8 @@ public final class StalledPtyChild {
             record(result, "wrote " + (System.nanoTime() - t0) / 1_000_000);
         });
         agent.join(30_000);
-        if (BufferedTerminal.buffered(t) && ((BufferedTerminal.Sys) t).buffer().awaitEmpty(java.time.Duration.ofSeconds(30))) {
+        if (BufferedTerminal.buffered(t)
+                && ((BufferedTerminal.Sys) t).buffer().awaitEmpty(java.time.Duration.ofSeconds(30))) {
             record(result, "drained");
         }
         t.close();
@@ -44,7 +44,8 @@ public final class StalledPtyChild {
 
     private static void record(Path result, String line) {
         try {
-            Files.writeString(result, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            Files.writeString(
+                    result, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
         }

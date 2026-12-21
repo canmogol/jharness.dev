@@ -1,5 +1,15 @@
 package dev.jharness.lsp;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.LanguageServerSettings;
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.process.ChildSandbox;
+import dev.jharness.process.Executable;
+import dev.jharness.process.Executables;
+import dev.jharness.process.ProcessRunner;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
@@ -27,18 +37,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.LanguageServerSettings;
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.process.ChildSandbox;
-import dev.jharness.process.Executable;
-import dev.jharness.process.Executables;
-import dev.jharness.process.ProcessRunner;
-
 /**
  * Spec 166 (D-202): the session's language servers. It follows each agent's file changes; after a step that changed files a
  * server checks, it starts that server if it isn't running (lazily, on a session thread, so nothing waits for a slow start),
@@ -57,7 +55,8 @@ public final class LanguageServers implements AutoCloseable {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     /** Why a server isn't used: its program isn't on {@code PATH}, or the settings turn it off. */
-    private record Config(LanguageServerSettings.Server server, Executable exe, String unavailable, List<PathMatcher> files) {}
+    private record Config(
+            LanguageServerSettings.Server server, Executable exe, String unavailable, List<PathMatcher> files) {}
 
     private record Key(String server, Path root) {}
 
@@ -83,16 +82,20 @@ public final class LanguageServers implements AutoCloseable {
     private final Map<String, List<Pending>> pending = new LinkedHashMap<>();
     /** Agents told a server was turned off for the session, so each hears it once. */
     private final Set<String> told = new LinkedHashSet<>();
+
     private volatile boolean on = true;
     private volatile boolean closed;
     /** Runs on the start thread right before a server's process starts; tests use it to order a stop against a start. */
-    volatile Runnable beforeStart = () -> { };
+    volatile Runnable beforeStart = () -> {};
     /** Spec 202: how long {@link #close} waits for a start that is already running. */
     static final java.time.Duration START_WAIT = java.time.Duration.ofSeconds(10);
     /** Starts every server: bubblewrap's --die-with-parent ends a child when the thread that started it ends. */
-    private final ExecutorService starter = Executors.newSingleThreadExecutor(r -> Thread.ofPlatform().daemon().name("lsp-start").unstarted(r));
+    private final ExecutorService starter = Executors.newSingleThreadExecutor(
+            r -> Thread.ofPlatform().daemon().name("lsp-start").unstarted(r));
+
     private final java.util.concurrent.ScheduledFuture<?> watching;
-    private final ScheduledExecutorService watch = Executors.newSingleThreadScheduledExecutor(r -> Thread.ofPlatform().daemon().name("lsp-watch").unstarted(r));
+    private final ScheduledExecutorService watch = Executors.newSingleThreadScheduledExecutor(
+            r -> Thread.ofPlatform().daemon().name("lsp-watch").unstarted(r));
 
     /**
      * @param workspace the workspace's real path
@@ -100,7 +103,13 @@ public final class LanguageServers implements AutoCloseable {
      * @param trusted whether the project is trusted: servers may run its code (a workspace {@code typescript}, Gradle build
      *     scripts, a {@code .venv}), so they start only in a trusted project
      */
-    public LanguageServers(LanguageServerSettings settings, ProcessRunner runner, Path workspace, Path home, boolean trusted, EventBus bus,
+    public LanguageServers(
+            LanguageServerSettings settings,
+            ProcessRunner runner,
+            Path workspace,
+            Path home,
+            boolean trusted,
+            EventBus bus,
             Supplier<Origin> origin) {
         this.runner = runner;
         this.workspace = workspace;
@@ -123,7 +132,13 @@ public final class LanguageServers implements AutoCloseable {
                     why = e.getMessage();
                 }
             }
-            configs.put(s.name(), new Config(s, exe, why, s.files().stream().map(LanguageServers::matcher).toList()));
+            configs.put(
+                    s.name(),
+                    new Config(
+                            s,
+                            exe,
+                            why,
+                            s.files().stream().map(LanguageServers::matcher).toList()));
         }
         bus.subscribe(this::onEvent);
         long every = WATCH_EVERY.toMillis();
@@ -133,10 +148,6 @@ public final class LanguageServers implements AutoCloseable {
     /** Whether any server could start here: trusted, and one has its program. */
     public boolean any() {
         return trusted && configs.values().stream().anyMatch(c -> c.unavailable() == null);
-    }
-
-    public boolean on() {
-        return on;
     }
 
     /** {@code /lsp on|off}, for this session; off stops every running server. */
@@ -242,7 +253,8 @@ public final class LanguageServers implements AutoCloseable {
             if (!abs.startsWith(workspace)) {
                 continue;
             }
-            LanguageServerSettings.Server s = serverFor(workspace.relativize(abs).toString());
+            LanguageServerSettings.Server s =
+                    serverFor(workspace.relativize(abs).toString());
             if (s == null) {
                 continue;
             }
@@ -258,7 +270,8 @@ public final class LanguageServers implements AutoCloseable {
                     continue;
                 }
             }
-            byServer.computeIfAbsent(new Key(s.name(), rootFor(s, abs)), k -> new ArrayList<>()).add(abs);
+            byServer.computeIfAbsent(new Key(s.name(), rootFor(s, abs)), k -> new ArrayList<>())
+                    .add(abs);
         }
         Map<Key, LspServer> used = new LinkedHashMap<>();
         Map<Key, Set<Path>> files = new LinkedHashMap<>();
@@ -307,7 +320,8 @@ public final class LanguageServers implements AutoCloseable {
             long deadline = t0 + srv.config.maxWait().toNanos();
             // A server that has been starting for longer than its wait gets no more of this step's time.
             if (srv.state() == LspServer.State.STARTING) {
-                deadline = Math.min(deadline, srv.launchedNanos + srv.config.maxWait().toNanos());
+                deadline = Math.min(
+                        deadline, srv.launchedNanos + srv.config.maxWait().toNanos());
             }
             if (onlyLate) {
                 deadline = System.nanoTime();
@@ -348,8 +362,14 @@ public final class LanguageServers implements AutoCloseable {
         LspServer s = new LspServer(c.server(), key.root(), new LspServer.Events() {
             @Override
             public void ready(LspServer srv, long durationMs) {
-                bus.publish(origin.get(), "lsp.started", Json.object().put("server", srv.name()).put("command", srv.config.command())
-                        .put("root", shown(srv.root)).put("durationMs", durationMs));
+                bus.publish(
+                        origin.get(),
+                        "lsp.started",
+                        Json.object()
+                                .put("server", srv.name())
+                                .put("command", srv.config.command())
+                                .put("root", shown(srv.root))
+                                .put("durationMs", durationMs));
             }
 
             @Override
@@ -360,8 +380,14 @@ public final class LanguageServers implements AutoCloseable {
             @Override
             public void applyEditRefused(LspServer srv, String why) {
                 // Spec 180: a server asked to edit files by itself; nothing changed.
-                bus.publish(origin.get(), "code.refused", Json.object().put("op", "applyEdit").put("server", srv.name()).put("via", "applyEdit")
-                        .put("reason", why));
+                bus.publish(
+                        origin.get(),
+                        "code.refused",
+                        Json.object()
+                                .put("op", "applyEdit")
+                                .put("server", srv.name())
+                                .put("via", "applyEdit")
+                                .put("reason", why));
             }
         });
         running.put(key, s);
@@ -376,7 +402,8 @@ public final class LanguageServers implements AutoCloseable {
                 beforeStart.run();
                 s.attach(start(c, key.root()));
             } catch (RuntimeException | IOException e) {
-                s.failed("it couldn't start: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                s.failed("it couldn't start: "
+                        + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
             } catch (Error e) {
                 s.failed("it couldn't start: " + e);
             }
@@ -388,7 +415,9 @@ public final class LanguageServers implements AutoCloseable {
     private ProcessRunner.Live start(Config c, Path root) throws IOException {
         LanguageServerSettings.Server s = c.server();
         Path cache = cacheFor(s.name(), root);
-        List<String> args = s.args().stream().map(a -> a.replace("{cache}", cache.toString())).toList();
+        List<String> args = s.args().stream()
+                .map(a -> a.replace("{cache}", cache.toString()))
+                .toList();
         Map<String, String> env = new LinkedHashMap<>();
         StringBuilder path = new StringBuilder();
         Set<String> dirs = new LinkedHashSet<>();
@@ -438,7 +467,10 @@ public final class LanguageServers implements AutoCloseable {
     Path cacheFor(String server, Path root) throws IOException {
         String hash;
         try {
-            hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(root.toString().getBytes(StandardCharsets.UTF_8))).substring(0, 16);
+            hash = HexFormat.of()
+                    .formatHex(MessageDigest.getInstance("SHA-256")
+                            .digest(root.toString().getBytes(StandardCharsets.UTF_8)))
+                    .substring(0, 16);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
@@ -471,34 +503,55 @@ public final class LanguageServers implements AutoCloseable {
             lastStop.put(key.server(), why);
             reopen = srv.files();
             if (off) {
-                disabled.put(key.server(), (n == 2 ? "it stopped twice" : "it stopped " + n + " times") + "; last: " + why);
+                disabled.put(
+                        key.server(), (n == 2 ? "it stopped twice" : "it stopped " + n + " times") + "; last: " + why);
             } else if (on) {
                 launch(key, reopen);
             }
         }
-        bus.publish(origin.get(), "lsp.stopped", Json.object().put("server", key.server()).put("root", shown(key.root())).put("reason", reason)
-                .put("message", why).put("restarting", !off && on).put("disabled", off)
-                .put("durationMs", (System.nanoTime() - srv.launchedNanos) / 1_000_000));
+        bus.publish(
+                origin.get(),
+                "lsp.stopped",
+                Json.object()
+                        .put("server", key.server())
+                        .put("root", shown(key.root()))
+                        .put("reason", reason)
+                        .put("message", why)
+                        .put("restarting", !off && on)
+                        .put("disabled", off)
+                        .put("durationMs", (System.nanoTime() - srv.launchedNanos) / 1_000_000));
         if (off) {
             stopAll(key.server(), "disabled");
         }
     }
 
     /** Builds one server's lines for the step and records them for {@code /lsp}. */
-    private List<String> report(Origin who, int step, Key key, LspServer srv, Set<Path> fs, LspServer.Waited w, boolean onlyLate, long t0) {
+    private List<String> report(
+            Origin who, int step, Key key, LspServer srv, Set<Path> fs, LspServer.Waited w, boolean onlyLate, long t0) {
         LanguageServerSettings.Server s = srv.config;
         long waited = (System.nanoTime() - t0) / 1_000_000;
         List<String> lines = new ArrayList<>();
-        ObjectNode ev = Json.object().put("server", s.name()).put("root", shown(key.root())).put("step", step).put("files", fs.size())
-                .put("waitedMs", waited).put("outcome", w.name().toLowerCase(java.util.Locale.ROOT)).put("late", onlyLate);
+        ObjectNode ev = Json.object()
+                .put("server", s.name())
+                .put("root", shown(key.root()))
+                .put("step", step)
+                .put("files", fs.size())
+                .put("waitedMs", waited)
+                .put("outcome", w.name().toLowerCase(java.util.Locale.ROOT))
+                .put("late", onlyLate);
         if (w == LspServer.Waited.STARTING || w == LspServer.Waited.STOPPED) {
             if (w == LspServer.Waited.STARTING) {
                 keepPending(who.agent(), key, fs);
             }
             if (!onlyLate) {
-                lines.add("- " + label(s) + ": " + (w == LspServer.Waited.STARTING ? "still starting; its diagnostics come with a later step"
-                        : "stopped while checking" + (srv.endedFor() == null ? "" : ": " + srv.endedFor())));
-                bus.publish(who, "lsp.diagnostics", ev.put("errors", 0).put("warnings", 0).put("shown", 0));
+                lines.add("- " + label(s) + ": "
+                        + (w == LspServer.Waited.STARTING
+                                ? "still starting; its diagnostics come with a later step"
+                                : "stopped while checking" + (srv.endedFor() == null ? "" : ": " + srv.endedFor())));
+                bus.publish(
+                        who,
+                        "lsp.diagnostics",
+                        ev.put("errors", 0).put("warnings", 0).put("shown", 0));
             }
             return lines;
         }
@@ -538,7 +591,8 @@ public final class LanguageServers implements AutoCloseable {
         String where = mine.size() == 1 ? shown(mine.keySet().iterator().next()) : mine.size() + " files";
         String head = "- " + label(s) + (onlyLate ? " (for earlier edits)" : "") + ": ";
         if (errors + warnings == 0) {
-            head += mine.isEmpty() ? "no diagnostics yet within " + seconds(s.maxWait().toMillis()) + "; they come with a later step"
+            head += mine.isEmpty()
+                    ? "no diagnostics yet within " + seconds(s.maxWait().toMillis()) + "; they come with a later step"
                     : "no errors or warnings in " + where;
         } else {
             head += counts + (mine.isEmpty() ? "" : " (checked " + where + ")");
@@ -548,9 +602,20 @@ public final class LanguageServers implements AutoCloseable {
         if (hidden > 0) {
             lines.add("  - " + hidden + " more not shown (languageServers." + s.name() + ".maxDiagnostics)");
         }
-        bus.publish(who, "lsp.diagnostics", ev.put("errors", errors).put("warnings", warnings).put("shown", shown.size()));
+        bus.publish(
+                who,
+                "lsp.diagnostics",
+                ev.put("errors", errors).put("warnings", warnings).put("shown", shown.size()));
         synchronized (this) {
-            last.put(s.name(), new Report(s.name(), LocalTime.now(java.time.ZoneId.systemDefault()).format(CLOCK), errors, warnings, mine.size(), List.copyOf(shown)));
+            last.put(
+                    s.name(),
+                    new Report(
+                            s.name(),
+                            LocalTime.now(java.time.ZoneId.systemDefault()).format(CLOCK),
+                            errors,
+                            warnings,
+                            mine.size(),
+                            List.copyOf(shown)));
         }
         return lines;
     }
@@ -622,14 +687,16 @@ public final class LanguageServers implements AutoCloseable {
      */
     Located locate(Path file) throws CodeEdits.Failed {
         if (!trusted) {
-            throw new CodeEdits.Failed("language servers don't start in an untrusted project (they may run its code), and api.code needs one; "
-                    + "the user can trust the project");
+            throw new CodeEdits.Failed(
+                    "language servers don't start in an untrusted project (they may run its code), and api.code needs one; "
+                            + "the user can trust the project");
         }
         if (closed) {
             throw new CodeEdits.Failed("the session is ending");
         }
         if (!on) {
-            throw new CodeEdits.Failed("language servers are off for this session (the user turned them off with /lsp off; /lsp on turns them on)");
+            throw new CodeEdits.Failed(
+                    "language servers are off for this session (the user turned them off with /lsp off; /lsp on turns them on)");
         }
         if (!file.startsWith(workspace) || file.equals(workspace)) {
             throw new CodeEdits.Failed(file + " is outside the workspace");
@@ -637,8 +704,14 @@ public final class LanguageServers implements AutoCloseable {
         String rel = shown(file);
         LanguageServerSettings.Server s = serverFor(rel);
         if (s == null) {
-            throw new CodeEdits.Failed("no language server checks " + rel + " (languageServers in settings: " + String.join(", ", configs.values().stream()
-                    .map(c -> c.server().name() + " " + String.join(" ", c.server().files())).toList()) + ")");
+            throw new CodeEdits.Failed("no language server checks " + rel + " (languageServers in settings: "
+                    + String.join(
+                            ", ",
+                            configs.values().stream()
+                                    .map(c -> c.server().name() + " "
+                                            + String.join(" ", c.server().files()))
+                                    .toList())
+                    + ")");
         }
         Config c = configs.get(s.name());
         if (c.unavailable() != null) {
@@ -658,10 +731,12 @@ public final class LanguageServers implements AutoCloseable {
         LspServer.State state = srv.awaitReady(deadline);
         if (state != LspServer.State.READY) {
             if (state == LspServer.State.STOPPED) {
-                throw new CodeEdits.Failed(label(s) + " stopped" + (srv.endedFor() == null ? "" : ": " + srv.endedFor()));
+                throw new CodeEdits.Failed(
+                        label(s) + " stopped" + (srv.endedFor() == null ? "" : ": " + srv.endedFor()));
             }
-            throw new CodeEdits.Failed(label(s) + " is still starting after " + LanguageServerSettings.text(s.edits().request())
-                    + " (languageServers." + s.name() + ".request); try again later");
+            throw new CodeEdits.Failed(label(s) + " is still starting after "
+                    + LanguageServerSettings.text(s.edits().request()) + " (languageServers." + s.name()
+                    + ".request); try again later");
         }
         return new Located(srv, s, rel);
     }
@@ -697,7 +772,8 @@ public final class LanguageServers implements AutoCloseable {
                 if (s.state() == LspServer.State.STOPPED) {
                     continue;
                 }
-                if (s.state() == LspServer.State.READY && now - s.lastUsedNanos() > s.config.idle().toNanos()) {
+                if (s.state() == LspServer.State.READY
+                        && now - s.lastUsedNanos() > s.config.idle().toNanos()) {
                     stopOne(e.getKey(), s, "idle", "not used for " + LanguageServerSettings.text(s.config.idle()));
                     continue;
                 }
@@ -718,10 +794,12 @@ public final class LanguageServers implements AutoCloseable {
     /** Why a reading is over the server's limits, or null. */
     static String overLimit(LanguageServerSettings.Server s, ProcessUsage.Reading r) {
         if (r.residentBytes() > s.memoryBytes()) {
-            return "it used more than " + (s.memoryBytes() >> 20) + " MB of memory (languageServers." + s.name() + ".memory)";
+            return "it used more than " + (s.memoryBytes() >> 20) + " MB of memory (languageServers." + s.name()
+                    + ".memory)";
         }
         if (r.cpu().compareTo(s.cpu()) > 0) {
-            return "it used more than " + LanguageServerSettings.text(s.cpu()) + " of CPU time (languageServers." + s.name() + ".cpu)";
+            return "it used more than " + LanguageServerSettings.text(s.cpu()) + " of CPU time (languageServers."
+                    + s.name() + ".cpu)";
         }
         return null;
     }
@@ -734,9 +812,17 @@ public final class LanguageServers implements AutoCloseable {
             running.remove(key);
         }
         s.stop();
-        bus.publish(origin.get(), "lsp.stopped", Json.object().put("server", key.server()).put("root", shown(key.root())).put("reason", reason)
-                .put("message", message).put("restarting", false).put("disabled", false)
-                .put("durationMs", (System.nanoTime() - s.launchedNanos) / 1_000_000));
+        bus.publish(
+                origin.get(),
+                "lsp.stopped",
+                Json.object()
+                        .put("server", key.server())
+                        .put("root", shown(key.root()))
+                        .put("reason", reason)
+                        .put("message", message)
+                        .put("restarting", false)
+                        .put("disabled", false)
+                        .put("durationMs", (System.nanoTime() - s.launchedNanos) / 1_000_000));
     }
 
     private void stopAll(String reason) {
@@ -751,11 +837,15 @@ public final class LanguageServers implements AutoCloseable {
         }
         for (var e : all) {
             if (server == null || e.getKey().server().equals(server)) {
-                stopOne(e.getKey(), e.getValue(), reason, switch (reason) {
-                    case "off" -> "turned off for this session with /lsp off";
-                    case "exit" -> "the session ended";
-                    default -> "turned off for this session";
-                });
+                stopOne(
+                        e.getKey(),
+                        e.getValue(),
+                        reason,
+                        switch (reason) {
+                            case "off" -> "turned off for this session with /lsp off";
+                            case "exit" -> "the session ended";
+                            default -> "turned off for this session";
+                        });
             }
         }
     }
@@ -766,7 +856,8 @@ public final class LanguageServers implements AutoCloseable {
     public synchronized List<String> describe() {
         List<String> out = new ArrayList<>();
         if (!trusted) {
-            out.add("Language servers don't start in an untrusted project: they may run its code. Trust the project to use them.");
+            out.add(
+                    "Language servers don't start in an untrusted project: they may run its code. Trust the project to use them.");
         } else if (!on) {
             out.add("Language servers are off for this session; /lsp on turns them on.");
         } else {
@@ -775,7 +866,10 @@ public final class LanguageServers implements AutoCloseable {
         for (Config c : configs.values()) {
             LanguageServerSettings.Server s = c.server();
             String state;
-            List<LspServer> mine = running.entrySet().stream().filter(e -> e.getKey().server().equals(s.name())).map(Map.Entry::getValue).toList();
+            List<LspServer> mine = running.entrySet().stream()
+                    .filter(e -> e.getKey().server().equals(s.name()))
+                    .map(Map.Entry::getValue)
+                    .toList();
             if (c.unavailable() != null) {
                 state = c.unavailable();
             } else if (disabled.containsKey(s.name())) {
@@ -785,20 +879,22 @@ public final class LanguageServers implements AutoCloseable {
                 for (Map.Entry<Key, LspServer> e : running.entrySet()) {
                     if (e.getKey().server().equals(s.name())) {
                         LspServer x = e.getValue();
-                        parts.add((x.state() == LspServer.State.READY ? "running" : x.state() == LspServer.State.STARTING ? "starting" : "stopped")
+                        parts.add((x.state() == LspServer.State.READY
+                                        ? "running"
+                                        : x.state() == LspServer.State.STARTING ? "starting" : "stopped")
                                 + " in " + shown(e.getKey().root()) + ", " + count(x.openFiles(), "file") + " open");
                     }
                 }
                 state = String.join("; ", parts);
             } else {
-                state = "starts when the agent edits " + String.join(", ", s.files()) + (lastStop.containsKey(s.name()) ? " (last stop: "
-                        + lastStop.get(s.name()) + ")" : "");
+                state = "starts when the agent edits " + String.join(", ", s.files())
+                        + (lastStop.containsKey(s.name()) ? " (last stop: " + lastStop.get(s.name()) + ")" : "");
             }
             out.add("  " + label(s) + ": " + state);
             Report r = last.get(s.name());
             if (r != null) {
-                out.add("    last diagnostics at " + r.at() + ": " + count(r.errors(), "error") + ", " + count(r.warnings(), "warning")
-                        + " in " + count(r.files(), "file"));
+                out.add("    last diagnostics at " + r.at() + ": " + count(r.errors(), "error") + ", "
+                        + count(r.warnings(), "warning") + " in " + count(r.files(), "file"));
                 r.lines().stream().limit(10).forEach(l -> out.add("    " + l.strip()));
             }
         }

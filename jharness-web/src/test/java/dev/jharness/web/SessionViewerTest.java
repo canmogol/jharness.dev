@@ -2,6 +2,7 @@ package dev.jharness.web;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.testing.Await;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -15,21 +16,22 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.testing.Await;
 
 /** Spec 048: the viewer serves only GET, only on loopback, only with its token and a matching Host and Origin. */
 class SessionViewerTest {
 
     @TempDir
     Path tmp;
+
     SessionViewer viewer;
     // Test code talks to the viewer directly; product code has no client here.
-    final HttpClient http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(5)).build();
+    final HttpClient http = HttpClient.newBuilder()
+            .proxy(HttpClient.Builder.NO_PROXY)
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
 
     @AfterEach
     void tearDown() {
@@ -39,7 +41,10 @@ class SessionViewerTest {
     }
 
     private HttpResponse<String> get(String pathAndQuery) throws Exception {
-        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + pathAndQuery)).timeout(Duration.ofSeconds(5)).build(),
+        return http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + pathAndQuery))
+                        .timeout(Duration.ofSeconds(5))
+                        .build(),
                 HttpResponse.BodyHandlers.ofString());
     }
 
@@ -51,17 +56,27 @@ class SessionViewerTest {
         var page = get("/?t=" + t);
         assertEquals(200, page.statusCode());
         assertTrue(page.body().contains("<script src=\"app.js?t=" + t + "\""), page.body());
-        assertEquals(SessionViewer.CSP, page.headers().firstValue("Content-Security-Policy").orElse(""));
+        assertEquals(
+                SessionViewer.CSP,
+                page.headers().firstValue("Content-Security-Policy").orElse(""));
         assertEquals("no-referrer", page.headers().firstValue("Referrer-Policy").orElse(""));
-        assertEquals("nosniff", page.headers().firstValue("X-Content-Type-Options").orElse(""));
+        assertEquals(
+                "nosniff", page.headers().firstValue("X-Content-Type-Options").orElse(""));
         assertEquals(200, get("/app.js?t=" + t).statusCode());
-        assertTrue(get("/app.css?t=" + t).headers().firstValue("Content-Type").orElse("").startsWith("text/css"));
+        assertTrue(get("/app.css?t=" + t)
+                .headers()
+                .firstValue("Content-Type")
+                .orElse("")
+                .startsWith("text/css"));
         assertEquals(403, get("/").statusCode(), "no token");
         assertEquals(403, get("/?t=" + t.substring(1) + "x").statusCode(), "wrong token");
         assertEquals(403, get("/app.js").statusCode(), "assets need it too");
         assertEquals(404, get("/../../etc/passwd?t=" + t).statusCode());
-        var post = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/?t=" + t))
-                .POST(HttpRequest.BodyPublishers.ofString("x")).build(), HttpResponse.BodyHandlers.ofString());
+        var post = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/?t=" + t))
+                        .POST(HttpRequest.BodyPublishers.ofString("x"))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
         assertEquals(405, post.statusCode(), "read-only");
     }
 
@@ -79,7 +94,8 @@ class SessionViewerTest {
         files.add("reopen.html");
         for (String f : files) {
             assertNotNull(SessionViewer.class.getResource(f), f);
-            assertTrue(list.contains("\"dev/jharness/web/" + f + "\""), f + " is missing from the native resource list");
+            assertTrue(
+                    list.contains("\"dev/jharness/web/" + f + "\""), f + " is missing from the native resource list");
         }
     }
 
@@ -94,8 +110,15 @@ class SessionViewerTest {
             js = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
         String code = js.replaceAll("(?m)//.*$", "");
-        for (String nav : List.of("location.replace", "location.assign", "location.href", "location.search", "location =", "pushState",
-                "replaceState", "window.open")) {
+        for (String nav : List.of(
+                "location.replace",
+                "location.assign",
+                "location.href",
+                "location.search",
+                "location =",
+                "pushState",
+                "replaceState",
+                "window.open")) {
             assertFalse(code.contains(nav), "reopen.js navigates: " + nav);
         }
         assertTrue(code.contains("fetch(location.pathname + \"?t=\""), code);
@@ -113,19 +136,33 @@ class SessionViewerTest {
         String t = viewer.token();
         var reopen = get("/");
         assertEquals(403, reopen.statusCode());
-        assertTrue(reopen.headers().firstValue("Content-Type").orElse("").startsWith("text/html"), reopen.headers().toString());
+        assertTrue(
+                reopen.headers().firstValue("Content-Type").orElse("").startsWith("text/html"),
+                reopen.headers().toString());
         assertTrue(reopen.body().contains("<script src=\"reopen.js\"></script>"), reopen.body());
-        assertEquals(SessionViewer.CSP, reopen.headers().firstValue("Content-Security-Policy").orElse(""), "no inline script runs");
+        assertEquals(
+                SessionViewer.CSP,
+                reopen.headers().firstValue("Content-Security-Policy").orElse(""),
+                "no inline script runs");
         var js = get("/reopen.js");
         assertEquals(200, js.statusCode());
-        assertTrue(js.body().contains("sessionStorage.getItem(key)") && js.body().contains("document.write(html)"), js.body());
+        assertTrue(
+                js.body().contains("sessionStorage.getItem(key)") && js.body().contains("document.write(html)"),
+                js.body());
         assertFalse(reopen.body().contains(t) || js.body().contains(t), "no token in either");
-        assertEquals("403 missing or wrong token", get("/?t=" + t.substring(1) + "x").body(), "a wrong token: the plain refusal");
+        assertEquals(
+                "403 missing or wrong token",
+                get("/?t=" + t.substring(1) + "x").body(),
+                "a wrong token: the plain refusal");
         assertEquals(403, get("/app.js").statusCode());
         assertEquals(403, get("/events").statusCode());
 
-        String app = new String(SessionViewer.class.getResourceAsStream("app.js").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(app.contains("history.replaceState(") && app.contains("sessionStorage.setItem(\"jharness.t:\""), "the page drops the token and keeps it");
+        String app = new String(
+                SessionViewer.class.getResourceAsStream("app.js").readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(
+                app.contains("history.replaceState(") && app.contains("sessionStorage.setItem(\"jharness.t:\""),
+                "the page drops the token and keeps it");
     }
 
     /**
@@ -134,19 +171,34 @@ class SessionViewerTest {
      */
     @Test
     void theCspRunsOnlyThePagesOwnFiles() throws Exception {
-        List<String> directives = java.util.Arrays.stream(SessionViewer.CSP.split(";")).map(String::strip).toList();
+        List<String> directives = java.util.Arrays.stream(SessionViewer.CSP.split(";"))
+                .map(String::strip)
+                .toList();
         assertTrue(directives.contains("default-src 'none'"), SessionViewer.CSP);
         assertTrue(directives.contains("script-src 'self'"), SessionViewer.CSP);
         assertTrue(directives.contains("connect-src 'self'"), SessionViewer.CSP);
         assertTrue(directives.contains("frame-ancestors 'none'"), SessionViewer.CSP);
-        assertTrue(directives.contains("base-uri 'none'") && directives.contains("form-action 'none'"), SessionViewer.CSP);
-        for (String loose : List.of("'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", "'wasm-unsafe-eval'", "*", "http:", "https:", "blob:")) {
-            assertTrue(directives.stream().noneMatch(d -> List.of(d.split(" ")).contains(loose)), loose + " in " + SessionViewer.CSP);
+        assertTrue(
+                directives.contains("base-uri 'none'") && directives.contains("form-action 'none'"), SessionViewer.CSP);
+        for (String loose : List.of(
+                "'unsafe-inline'",
+                "'unsafe-eval'",
+                "'unsafe-hashes'",
+                "'wasm-unsafe-eval'",
+                "*",
+                "http:",
+                "https:",
+                "blob:")) {
+            assertTrue(
+                    directives.stream().noneMatch(d -> List.of(d.split(" ")).contains(loose)),
+                    loose + " in " + SessionViewer.CSP);
         }
         viewer = SessionViewer.start(new EventFeed(), 0);
         var refused = get("/");
         assertEquals(403, refused.statusCode());
-        assertEquals(SessionViewer.CSP, refused.headers().firstValue("Content-Security-Policy").orElse(""));
+        assertEquals(
+                SessionViewer.CSP,
+                refused.headers().firstValue("Content-Security-Policy").orElse(""));
         assertEquals("DENY", refused.headers().firstValue("X-Frame-Options").orElse(""));
     }
 
@@ -157,7 +209,10 @@ class SessionViewerTest {
         java.net.InetAddress other = null;
         for (var nic : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
             for (var a : java.util.Collections.list(nic.getInetAddresses())) {
-                if (nic.isUp() && !a.isLoopbackAddress() && !a.isLinkLocalAddress() && a instanceof java.net.Inet4Address) {
+                if (nic.isUp()
+                        && !a.isLoopbackAddress()
+                        && !a.isLinkLocalAddress()
+                        && a instanceof java.net.Inet4Address) {
                     other = a;
                 }
             }
@@ -165,7 +220,9 @@ class SessionViewerTest {
         org.junit.jupiter.api.Assumptions.assumeTrue(other != null, "needs a non-loopback IPv4 address");
         try (var s = new java.net.Socket()) {
             java.net.InetAddress target = other;
-            assertThrows(java.io.IOException.class, () -> s.connect(new java.net.InetSocketAddress(target, viewer.port()), 2000),
+            assertThrows(
+                    java.io.IOException.class,
+                    () -> s.connect(new java.net.InetSocketAddress(target, viewer.port()), 2000),
                     "reached the viewer at " + other.getHostAddress());
         }
     }
@@ -174,7 +231,8 @@ class SessionViewerTest {
      * Spec 050 regression: a browser loads the script and stylesheet exactly as the page links them. Before the fix the
      * links had no token, so both got 403 and the page stayed unstyled at "connecting…".
      */
-    private static final java.util.regex.Pattern CSP_ALLOWS_DATA_IMAGES = java.util.regex.Pattern.compile("img-src [^;]*data:");
+    private static final java.util.regex.Pattern CSP_ALLOWS_DATA_IMAGES =
+            java.util.regex.Pattern.compile("img-src [^;]*data:");
 
     @Test
     void thePagesOwnLinksLoad() throws Exception {
@@ -211,7 +269,9 @@ class SessionViewerTest {
         assertEquals("403 wrong Origin", viewer.refused("GET", "127.0.0.1:" + p, "http://evil.example", ok));
         assertEquals("403 wrong Origin", viewer.refused("GET", "127.0.0.1:" + p, "null", ok));
         assertTrue(viewer.refused("PUT", "127.0.0.1:" + p, null, ok).startsWith("405"));
-        assertTrue(viewer.refused("GET", "127.0.0.1:" + p, null, URI.create("/events?x=1&t=" + viewer.token())) == null, "token anywhere in the query");
+        assertTrue(
+                viewer.refused("GET", "127.0.0.1:" + p, null, URI.create("/events?x=1&t=" + viewer.token())) == null,
+                "token anywhere in the query");
     }
 
     @Test
@@ -220,18 +280,28 @@ class SessionViewerTest {
         feed.add("{\"type\":\"session.started\",\"n\":1}");
         feed.add("{\"type\":\"turn.started\",\"prompt\":\"a\\nb\"}");
         viewer = SessionViewer.start(feed, 0);
-        var res = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token())).build(),
+        var res = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token()))
+                        .build(),
                 HttpResponse.BodyHandlers.ofInputStream());
         assertEquals(200, res.statusCode());
         assertTrue(res.headers().firstValue("Content-Type").orElse("").startsWith("text/event-stream"));
-        try (InputStream in = res.body(); BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+        try (InputStream in = res.body();
+                BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             List<String> data = new ArrayList<>();
             readData(r, data, 2);
             // Spec 176: lines without a level (an older log's) get the host's.
-            assertEquals(List.of("{\"type\":\"session.started\",\"level\":\"all\",\"n\":1}", "{\"type\":\"turn.started\",\"level\":\"none\",\"prompt\":\"a\\nb\"}"), data);
+            assertEquals(
+                    List.of(
+                            "{\"type\":\"session.started\",\"level\":\"all\",\"n\":1}",
+                            "{\"type\":\"turn.started\",\"level\":\"none\",\"prompt\":\"a\\nb\"}"),
+                    data);
             feed.add("{\"type\":\"model.delta\",\"level\":\"none\",\"text\":\"hi\"}");
             readData(r, data, 3);
-            assertEquals("{\"type\":\"model.delta\",\"level\":\"none\",\"text\":\"hi\"}", data.get(2), "a stamped line stays as it is");
+            assertEquals(
+                    "{\"type\":\"model.delta\",\"level\":\"none\",\"text\":\"hi\"}",
+                    data.get(2),
+                    "a stamped line stays as it is");
         }
     }
 
@@ -268,8 +338,15 @@ class SessionViewerTest {
             try (InputStream in = SessionViewer.class.getResourceAsStream(file)) {
                 js = new String(in.readAllBytes(), StandardCharsets.UTF_8);
             }
-            for (String sink : List.of("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function",
-                    "setAttribute", "srcdoc")) {
+            for (String sink : List.of(
+                    "innerHTML",
+                    "outerHTML",
+                    "insertAdjacentHTML",
+                    "document.write",
+                    "eval(",
+                    "new Function",
+                    "setAttribute",
+                    "srcdoc")) {
                 assertFalse(js.contains(sink), file + " uses " + sink);
             }
         }
@@ -277,7 +354,9 @@ class SessionViewerTest {
         try (InputStream in = SessionViewer.class.getResourceAsStream("index.html")) {
             html = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
-        assertFalse(html.contains("<script>") || html.contains("onclick") || html.contains("http"), "no inline script or outside resource");
+        assertFalse(
+                html.contains("<script>") || html.contains("onclick") || html.contains("http"),
+                "no inline script or outside resource");
     }
 
     /** Spec 097: a Control that records what it was asked. */
@@ -329,8 +408,10 @@ class SessionViewerTest {
         }
     }
 
-    private HttpResponse<String> post(String path, String token, String origin, String type, String body) throws Exception {
-        var b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + path)).timeout(Duration.ofSeconds(5))
+    private HttpResponse<String> post(String path, String token, String origin, String type, String body)
+            throws Exception {
+        var b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + path))
+                .timeout(Duration.ofSeconds(5))
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         if (token != null) {
             b.header("X-JHarness-Token", token);
@@ -349,8 +430,15 @@ class SessionViewerTest {
     void theControlLinkIsSeparateFromTheWatchLink() throws Exception {
         viewer = SessionViewer.start(new EventFeed(), 0);
         assertNull(viewer.controlUrl(), "no Control, no control link");
-        assertEquals(404, http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/control/state"))
-                .header("X-JHarness-Token", viewer.token()).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(
+                404,
+                http.send(
+                                HttpRequest.newBuilder(
+                                                URI.create("http://127.0.0.1:" + viewer.port() + "/control/state"))
+                                        .header("X-JHarness-Token", viewer.token())
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString())
+                        .statusCode());
         viewer.close();
 
         Recorder r = new Recorder();
@@ -364,22 +452,44 @@ class SessionViewerTest {
         assertTrue(page.contains("data-control=\"1\""), page);
         assertTrue(page.contains("app.js?t=" + c), "its assets load with the token it was opened with");
         assertEquals(200, get("/app.js?t=" + c).statusCode());
-        assertNull(viewer.refused("GET", "127.0.0.1:" + viewer.port(), null, URI.create("/events?t=" + c)), "the control link watches too");
+        assertNull(
+                viewer.refused("GET", "127.0.0.1:" + viewer.port(), null, URI.create("/events?t=" + c)),
+                "the control link watches too");
         String origin = "http://127.0.0.1:" + viewer.port();
         var ok = post("/control/send", c, origin, "application/json", "{\"text\":\"fix the test\"}");
         assertEquals(200, ok.statusCode(), ok.body());
         assertEquals("{\"ok\":true,\"message\":\"Sent.\"}", ok.body());
-        assertEquals(200, post("/control/answer", c, origin, "application/json", "{\"id\":3,\"choice\":\"y\"}").statusCode());
-        assertEquals(200, post("/control/stop", c, origin, "application/json; charset=utf-8", "{}").statusCode());
-        assertEquals(200, post("/control/mode", c, "http://localhost:" + viewer.port(), "application/json", "{\"mode\":\"plan\"}").statusCode());
-        assertEquals(200, post("/control/act", c, origin, "application/json", "{\"action\":\"todo\",\"value\":\"x\"}").statusCode());
+        assertEquals(
+                200,
+                post("/control/answer", c, origin, "application/json", "{\"id\":3,\"choice\":\"y\"}")
+                        .statusCode());
+        assertEquals(
+                200,
+                post("/control/stop", c, origin, "application/json; charset=utf-8", "{}")
+                        .statusCode());
+        assertEquals(
+                200,
+                post("/control/mode", c, "http://localhost:" + viewer.port(), "application/json", "{\"mode\":\"plan\"}")
+                        .statusCode());
+        assertEquals(
+                200,
+                post("/control/act", c, origin, "application/json", "{\"action\":\"todo\",\"value\":\"x\"}")
+                        .statusCode());
         var unknown = post("/control/act", c, origin, "application/json", "{\"action\":\"rm\"}");
         assertEquals(400, unknown.statusCode());
         assertEquals("{\"ok\":false,\"message\":\"unknown action rm\"}", unknown.body());
-        assertEquals(400, post("/control/act", c, origin, "application/json", "{}").statusCode(), "no action");
-        assertEquals(403, post("/control/act", viewer.token(), origin, "application/json", "{\"action\":\"todo\"}").statusCode(), "the watch token");
+        assertEquals(
+                400, post("/control/act", c, origin, "application/json", "{}").statusCode(), "no action");
+        assertEquals(
+                403,
+                post("/control/act", viewer.token(), origin, "application/json", "{\"action\":\"todo\"}")
+                        .statusCode(),
+                "the watch token");
         assertEquals(List.of("send fix the test", "answer 3 y", "stop", "mode plan", "act todo x"), r.calls);
-        var st = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/control/state")).header("X-JHarness-Token", c).build(),
+        var st = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/control/state"))
+                        .header("X-JHarness-Token", c)
+                        .build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(200, st.statusCode());
         assertTrue(st.body().contains("\"questions\":[]"), st.body());
@@ -394,31 +504,87 @@ class SessionViewerTest {
         String c = viewer.controlToken();
         String origin = "http://127.0.0.1:" + viewer.port();
         String body = "{\"text\":\"x\"}";
-        assertEquals(403, post("/control/send", null, origin, "application/json", body).statusCode(), "no token");
-        assertEquals(403, post("/control/send", w, origin, "application/json", body).statusCode(), "the watch token can't control");
-        assertEquals(403, post("/control/send", c.substring(1) + "x", origin, "application/json", body).statusCode(), "wrong token");
-        assertEquals(403, post("/control/send?t=" + c, null, origin, "application/json", body).statusCode(), "not in the address");
-        assertEquals(403, post("/control/send", c, null, "application/json", body).statusCode(), "a POST needs its Origin");
-        assertEquals(403, post("/control/send", c, "http://evil.example", "application/json", body).statusCode(), "another site");
-        assertEquals(403, post("/control/send", c, "null", "application/json", body).statusCode(), "a sandboxed page");
+        assertEquals(
+                403,
+                post("/control/send", null, origin, "application/json", body).statusCode(),
+                "no token");
+        assertEquals(
+                403,
+                post("/control/send", w, origin, "application/json", body).statusCode(),
+                "the watch token can't control");
+        assertEquals(
+                403,
+                post("/control/send", c.substring(1) + "x", origin, "application/json", body)
+                        .statusCode(),
+                "wrong token");
+        assertEquals(
+                403,
+                post("/control/send?t=" + c, null, origin, "application/json", body)
+                        .statusCode(),
+                "not in the address");
+        assertEquals(
+                403, post("/control/send", c, null, "application/json", body).statusCode(), "a POST needs its Origin");
+        assertEquals(
+                403,
+                post("/control/send", c, "http://evil.example", "application/json", body)
+                        .statusCode(),
+                "another site");
+        assertEquals(
+                403, post("/control/send", c, "null", "application/json", body).statusCode(), "a sandboxed page");
         assertEquals(415, post("/control/send", c, origin, "text/plain", body).statusCode(), "a form can't send JSON");
         assertEquals(415, post("/control/send", c, origin, null, body).statusCode());
-        assertEquals(405, post("/control/state", c, origin, "application/json", "{}").statusCode());
-        assertEquals(405, post("/control/exec", c, origin, "application/json", "{}").statusCode(), "only the four actions");
+        assertEquals(
+                405, post("/control/state", c, origin, "application/json", "{}").statusCode());
+        assertEquals(
+                405, post("/control/exec", c, origin, "application/json", "{}").statusCode(), "only the four actions");
         assertEquals(405, post("/?t=" + c, c, origin, "application/json", "{}").statusCode(), "the page is GET only");
-        assertEquals(405, http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/control/send"))
-                .header("X-JHarness-Token", c).build(), HttpResponse.BodyHandlers.ofString()).statusCode(), "sending needs POST");
+        assertEquals(
+                405,
+                http.send(
+                                HttpRequest.newBuilder(
+                                                URI.create("http://127.0.0.1:" + viewer.port() + "/control/send"))
+                                        .header("X-JHarness-Token", c)
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString())
+                        .statusCode(),
+                "sending needs POST");
         assertEquals(403, get("/control/state?t=" + c).statusCode(), "state needs the header too");
-        assertEquals(413, post("/control/send", c, origin, "application/json", "{\"text\":\"" + "x".repeat(SessionViewer.MAX_BODY) + "\"}").statusCode());
-        assertEquals(400, post("/control/send", c, origin, "application/json", "[1]").statusCode());
-        assertEquals(400, post("/control/send", c, origin, "application/json", "{\"text\":1}").statusCode());
-        assertEquals(400, post("/control/answer", c, origin, "application/json", "{\"id\":\"x\",\"choice\":\"y\"}").statusCode());
+        assertEquals(
+                413,
+                post(
+                                "/control/send",
+                                c,
+                                origin,
+                                "application/json",
+                                "{\"text\":\"" + "x".repeat(SessionViewer.MAX_BODY) + "\"}")
+                        .statusCode());
+        assertEquals(
+                400, post("/control/send", c, origin, "application/json", "[1]").statusCode());
+        assertEquals(
+                400,
+                post("/control/send", c, origin, "application/json", "{\"text\":1}")
+                        .statusCode());
+        assertEquals(
+                400,
+                post("/control/answer", c, origin, "application/json", "{\"id\":\"x\",\"choice\":\"y\"}")
+                        .statusCode());
         var bad = post("/control/send", c, origin, "application/json", "{\"text\":\" \"}");
         assertEquals(400, bad.statusCode());
         assertEquals("{\"ok\":false,\"message\":\"Write a message first.\"}", bad.body());
-        assertEquals(409, post("/control/send", c, origin, "application/json", "{\"text\":\"busy\"}").statusCode());
+        assertEquals(
+                409,
+                post("/control/send", c, origin, "application/json", "{\"text\":\"busy\"}")
+                        .statusCode());
         assertEquals(List.of(), r.calls, "nothing refused reached the session");
-        assertEquals("403 wrong Host", viewer.refused("POST", "evil.example:" + viewer.port(), origin, URI.create("/control/send"), c, "application/json"));
+        assertEquals(
+                "403 wrong Host",
+                viewer.refused(
+                        "POST",
+                        "evil.example:" + viewer.port(),
+                        origin,
+                        URI.create("/control/send"),
+                        c,
+                        "application/json"));
     }
 
     /**
@@ -433,7 +599,9 @@ class SessionViewerTest {
             feed.add("{\"type\":\"model.delta\",\"n\":" + i + "}");
         }
         viewer = SessionViewer.start(feed, 0);
-        var res = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token())).build(),
+        var res = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token()))
+                        .build(),
                 HttpResponse.BodyHandlers.ofInputStream());
         BufferedReader r = new BufferedReader(new InputStreamReader(res.body(), StandardCharsets.UTF_8));
         List<String> data = java.util.Collections.synchronizedList(new ArrayList<>());
@@ -472,9 +640,12 @@ class SessionViewerTest {
         viewer = SessionViewer.start(feed, 0);
         try (var stuck = new java.net.Socket()) {
             stuck.setReceiveBufferSize(4096);
-            stuck.connect(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), viewer.port()), 5000);
-            stuck.getOutputStream().write(("GET /events?t=" + viewer.token() + " HTTP/1.1\r\nHost: 127.0.0.1:" + viewer.port() + "\r\n\r\n")
-                    .getBytes(StandardCharsets.UTF_8));
+            stuck.connect(
+                    new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), viewer.port()), 5000);
+            stuck.getOutputStream()
+                    .write(("GET /events?t=" + viewer.token() + " HTTP/1.1\r\nHost: 127.0.0.1:" + viewer.port()
+                                    + "\r\n\r\n")
+                            .getBytes(StandardCharsets.UTF_8));
             Await.until("the stuck viewer took a slot", () -> viewer.viewers() == 1);
             String line = "{\"type\":\"model.delta\",\"text\":\"" + "x".repeat(100) + "\"}";
             // One string, so the queue holds references; more lines than the queue and the socket buffers hold.
@@ -483,7 +654,9 @@ class SessionViewerTest {
             }
             Await.until("the stuck viewer was cut", Duration.ofSeconds(20), () -> viewer.viewers() == 0);
         }
-        var res = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token())).build(),
+        var res = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token()))
+                        .build(),
                 HttpResponse.BodyHandlers.ofInputStream());
         assertEquals(200, res.statusCode(), "a new viewer gets the slot");
         res.body().close();
@@ -513,14 +686,16 @@ class SessionViewerTest {
     }
 
     private static String cookieOf(String response) {
-        var m = java.util.regex.Pattern.compile("(?im)^Set-Cookie: ([^\\r\\n]*)").matcher(response);
+        var m = java.util.regex.Pattern.compile("(?im)^Set-Cookie: ([^\\r\\n]*)")
+                .matcher(response);
         return m.find() ? m.group(1) : null;
     }
 
     /** AC-02: the remote names are answered at their https origin; other names and origins are refused as before. */
     @Test
     void remoteHostNamesAreAnsweredAtTheirHttpsOrigin() throws Exception {
-        viewer = SessionViewer.start(new EventFeed(), 0, new Recorder(), new SessionViewer.Remote(List.of(TS), "/my-website"));
+        viewer = SessionViewer.start(
+                new EventFeed(), 0, new Recorder(), new SessionViewer.Remote(List.of(TS), "/my-website"));
         String w = viewer.token();
         String c = viewer.controlToken();
         URI page = URI.create("/?t=" + w);
@@ -533,8 +708,12 @@ class SessionViewerTest {
         assertEquals("403 wrong Host", viewer.refused("GET", TS + ":8443", null, page));
         URI send = URI.create("/control/send");
         assertNull(viewer.refused("POST", TS, "https://" + TS, send, c, "application/json"));
-        assertEquals("403 wrong Origin", viewer.refused("POST", TS, "http://" + TS, send, c, "application/json"), "https only");
-        assertEquals("403 wrong Origin", viewer.refused("POST", TS, "https://evil.example", send, c, "application/json"));
+        assertEquals(
+                "403 wrong Origin",
+                viewer.refused("POST", TS, "http://" + TS, send, c, "application/json"),
+                "https only");
+        assertEquals(
+                "403 wrong Origin", viewer.refused("POST", TS, "https://evil.example", send, c, "application/json"));
         assertEquals("https://" + TS + "/my-website/?t=" + w, viewer.remoteUrl());
         assertEquals("https://" + TS + "/my-website/?t=" + c, viewer.remoteControlUrl());
         // Without a Remote, nothing changes.
@@ -561,32 +740,57 @@ class SessionViewerTest {
         String wrong = raw("GET /pair?c=AAAA-AAAA HTTP/1.1\r\nHost: " + TS + "\r\nConnection: close\r\n\r\n");
         assertTrue(wrong.startsWith("HTTP/1.1 403"), wrong);
         assertNull(cookieOf(wrong));
-        String ok = raw("GET /pair?c=" + code.toLowerCase(java.util.Locale.ROOT) + " HTTP/1.1\r\nHost: " + TS + "\r\nConnection: close\r\n\r\n");
+        String ok = raw("GET /pair?c=" + code.toLowerCase(java.util.Locale.ROOT) + " HTTP/1.1\r\nHost: " + TS
+                + "\r\nConnection: close\r\n\r\n");
         assertTrue(ok.startsWith("HTTP/1.1 303"), ok);
         assertTrue(ok.contains("\r\nLocation: ./\r\n"), ok);
         String cookie = cookieOf(ok);
         assertNotNull(cookie, ok);
         assertTrue(cookie.startsWith(viewer.cookieName() + "="), cookie);
-        assertTrue(cookie.contains("; Path=/my-website/;") && cookie.contains("; HttpOnly") && cookie.contains("; SameSite=Strict")
-                && cookie.endsWith("; Secure"), cookie);
+        assertTrue(
+                cookie.contains("; Path=/my-website/;")
+                        && cookie.contains("; HttpOnly")
+                        && cookie.contains("; SameSite=Strict")
+                        && cookie.endsWith("; Secure"),
+                cookie);
         String value = cookie.substring(0, cookie.indexOf(';'));
-        assertFalse(value.contains(viewer.controlToken()) || value.contains(viewer.token()), "the cookie is its own token");
+        assertFalse(
+                value.contains(viewer.controlToken()) || value.contains(viewer.token()), "the cookie is its own token");
         String again = raw("GET /pair?c=" + code + " HTTP/1.1\r\nHost: " + TS + "\r\nConnection: close\r\n\r\n");
         assertTrue(again.startsWith("HTTP/1.1 403"), "a code works once: " + again);
         assertEquals(List.of(TS + " false false", TS + " true false", TS + " false false"), said);
         // The cookie opens the control page without a token in the address.
-        String page = raw("GET / HTTP/1.1\r\nHost: " + TS + "\r\nCookie: other=1; " + value + "\r\nConnection: close\r\n\r\n");
+        String page = raw(
+                "GET / HTTP/1.1\r\nHost: " + TS + "\r\nCookie: other=1; " + value + "\r\nConnection: close\r\n\r\n");
         assertTrue(page.startsWith("HTTP/1.1 200") && page.contains("data-control=\"1\""), page);
-        assertTrue(page.contains("app.js?t=" + viewer.controlToken()), "the page carries the control token for its requests");
+        assertTrue(
+                page.contains("app.js?t=" + viewer.controlToken()),
+                "the page carries the control token for its requests");
         assertNull(viewer.refused("GET", TS, null, URI.create("/events"), null, null, value));
         // Never for a control request, and not with another token in the address, nor a cookie it didn't give.
-        assertEquals("403 missing or wrong control token", viewer.refused("GET", TS, null, URI.create("/control/state"), null, null, value));
-        assertEquals("403 missing or wrong control token",
-                viewer.refused("POST", TS, "https://" + TS, URI.create("/control/send"), null, "application/json", value));
-        assertEquals("403 missing or wrong token", viewer.refused("GET", TS, null, URI.create("/?t=nope"), null, null, value));
-        assertEquals("403 missing or wrong token",
-                viewer.refused("GET", TS, null, URI.create("/"), null, null, viewer.cookieName() + "=" + viewer.controlToken()));
-        assertEquals("403 missing or wrong token", viewer.refused("GET", TS, null, URI.create("/"), null, null, "jharness-1=" + value.split("=")[1]));
+        assertEquals(
+                "403 missing or wrong control token",
+                viewer.refused("GET", TS, null, URI.create("/control/state"), null, null, value));
+        assertEquals(
+                "403 missing or wrong control token",
+                viewer.refused(
+                        "POST", TS, "https://" + TS, URI.create("/control/send"), null, "application/json", value));
+        assertEquals(
+                "403 missing or wrong token",
+                viewer.refused("GET", TS, null, URI.create("/?t=nope"), null, null, value));
+        assertEquals(
+                "403 missing or wrong token",
+                viewer.refused(
+                        "GET",
+                        TS,
+                        null,
+                        URI.create("/"),
+                        null,
+                        null,
+                        viewer.cookieName() + "=" + viewer.controlToken()));
+        assertEquals(
+                "403 missing or wrong token",
+                viewer.refused("GET", TS, null, URI.create("/"), null, null, "jharness-1=" + value.split("=")[1]));
     }
 
     /** AC-03: five wrong tries void the code; it runs out after ten minutes; a new code replaces the old. */
@@ -594,7 +798,10 @@ class SessionViewerTest {
     void aPairingCodeIsVoidedByWrongTriesAndTime() throws Exception {
         viewer = SessionViewer.start(new EventFeed(), 0, new Recorder());
         String code = viewer.newPairingCode();
-        assertEquals("http://127.0.0.1:" + viewer.port() + "/pair?c=" + code, viewer.pairUrl(code), "without a Remote, on this machine");
+        assertEquals(
+                "http://127.0.0.1:" + viewer.port() + "/pair?c=" + code,
+                viewer.pairUrl(code),
+                "without a Remote, on this machine");
         for (int i = 0; i < SessionViewer.PAIR_TRIES; i++) {
             assertEquals(403, get("/pair?c=2222-2222").statusCode());
         }
@@ -605,11 +812,15 @@ class SessionViewerTest {
         viewer.expirePairing();
         assertEquals(403, get("/pair?c=" + old).statusCode(), "expired");
         String fresh = viewer.newPairingCode();
-        var ok = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/pair?c=" + fresh)).build(),
+        var ok = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/pair?c=" + fresh))
+                        .build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(303, ok.statusCode());
         String cookie = ok.headers().firstValue("Set-Cookie").orElseThrow();
-        assertTrue(cookie.contains("; Path=/;") && !cookie.contains("Secure"), "on this machine: plain http, the whole host: " + cookie);
+        assertTrue(
+                cookie.contains("; Path=/;") && !cookie.contains("Secure"),
+                "on this machine: plain http, the whole host: " + cookie);
         // A read-only viewer has no pairing.
         viewer.close();
         viewer = SessionViewer.start(new EventFeed(), 0);

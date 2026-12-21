@@ -1,5 +1,13 @@
 package dev.jharness.process;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
+import dev.jharness.net.EgressProxy;
+import dev.jharness.net.NetworkRules;
+import dev.jharness.net.RulesFile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,19 +21,8 @@ import java.security.KeyStore;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
-
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
-import dev.jharness.net.EgressProxy;
-import dev.jharness.net.NetworkRules;
-import dev.jharness.net.RulesFile;
 
 /**
  * Test fixture for spec 017: an HTTPS git server ({@code git http-backend} as a CGI) for
@@ -52,6 +49,7 @@ final class GitServer implements AutoCloseable {
     final Map<String, String> repoTokens = new java.util.concurrent.ConcurrentHashMap<>();
     /** Spec 134: path prefixes answered with a redirect to another path, such as {@code /moved/} to {@code /b/}. */
     final Map<String, String> redirects = new java.util.concurrent.ConcurrentHashMap<>();
+
     volatile boolean requireAuth = true;
 
     GitServer(Path tmp, Path workspace, EventBus bus) throws Exception {
@@ -63,7 +61,17 @@ final class GitServer implements AutoCloseable {
         sh(seed, git.toString(), "init", "-q", "-b", "main");
         Files.writeString(seed.resolve("README.md"), "seed\n");
         sh(seed, git.toString(), "add", "README.md");
-        sh(seed, git.toString(), "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "seed");
+        sh(
+                seed,
+                git.toString(),
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "seed");
         sh(seed, git.toString(), "push", "-q", root.resolve("repo.git").toString(), "main");
         // Spec 134: owner/repository paths for per-owner and per-repository tokens.
         for (String r : List.of("a/x.git", "a/y.git", "b/x.git")) {
@@ -74,11 +82,44 @@ final class GitServer implements AutoCloseable {
         }
 
         Path ks = tmp.resolve("server.p12");
-        String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
-        sh(tmp, keytool, "-genkeypair", "-alias", "s", "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=" + HOST,
-                "-ext", "SAN=dns:" + HOST, "-validity", "2", "-storetype", "PKCS12", "-keystore", ks.toString(), "-storepass", "changeit");
+        String keytool =
+                Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
+        sh(
+                tmp,
+                keytool,
+                "-genkeypair",
+                "-alias",
+                "s",
+                "-keyalg",
+                "EC",
+                "-groupname",
+                "secp256r1",
+                "-dname",
+                "CN=" + HOST,
+                "-ext",
+                "SAN=dns:" + HOST,
+                "-validity",
+                "2",
+                "-storetype",
+                "PKCS12",
+                "-keystore",
+                ks.toString(),
+                "-storepass",
+                "changeit");
         ca = tmp.resolve("ca.pem");
-        sh(tmp, keytool, "-exportcert", "-rfc", "-alias", "s", "-keystore", ks.toString(), "-storepass", "changeit", "-file", ca.toString());
+        sh(
+                tmp,
+                keytool,
+                "-exportcert",
+                "-rfc",
+                "-alias",
+                "s",
+                "-keystore",
+                ks.toString(),
+                "-storepass",
+                "changeit",
+                "-file",
+                ca.toString());
         KeyStore store = KeyStore.getInstance("PKCS12");
         try (InputStream in = Files.newInputStream(ks)) {
             store.load(in, "changeit".toCharArray());
@@ -96,9 +137,15 @@ final class GitServer implements AutoCloseable {
         Path g = tmp.resolve("rules/general");
         Files.createDirectories(g.getParent());
         Files.writeString(g, "default deny\nallow " + HOST + "\n");
-        proxy = EgressProxy.start(() -> new NetworkRules(RulesFile.load(g), RulesFile.empty(tmp.resolve("rules/project")), true, List.of()),
-                null, bus, () -> Origin.main(1), tmp.resolve("rules/project"),
-                h -> h.equals(HOST) ? new InetAddress[] {InetAddress.getLoopbackAddress()}
+        proxy = EgressProxy.start(
+                () -> new NetworkRules(
+                        RulesFile.load(g), RulesFile.empty(tmp.resolve("rules/project")), true, List.of()),
+                null,
+                bus,
+                () -> Origin.main(1),
+                tmp.resolve("rules/project"),
+                h -> h.equals(HOST)
+                        ? new InetAddress[] {InetAddress.getLoopbackAddress()}
                         : new InetAddress[] {InetAddress.ofLiteral("93.184.216.34")});
         sessionDir = Files.createTempDirectory("jh-git-");
         Path sock = sessionDir.resolve("proxy.sock");
@@ -107,7 +154,9 @@ final class GitServer implements AutoCloseable {
             proxy.serveUnix(sock);
         }
         var cred = proxy.credentials();
-        sandbox = base.withProxy(new ChildSandbox.ProxyRoute(proxy.address().getPort(), sock, cred.getUserName(), new String(cred.getPassword())),
+        sandbox = base.withProxy(
+                new ChildSandbox.ProxyRoute(
+                        proxy.address().getPort(), sock, cred.getUserName(), new String(cred.getPassword())),
                 ChildSandbox.selfBridgeCommand());
     }
 
@@ -136,7 +185,8 @@ final class GitServer implements AutoCloseable {
 
     /** The test-only config that makes git trust the self-signed certificate. */
     List<Map.Entry<String, String>> caConfig() {
-        // Next to the proxy socket, which the sandbox binds read-only; a bubblewrap child doesn't see the host's /tmp (spec 101).
+        // Next to the proxy socket, which the sandbox binds read-only; a bubblewrap child doesn't see the host's /tmp
+        // (spec 101).
         Path visible = sessionDir.resolve("ca.pem");
         try {
             Files.copy(ca, visible, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -152,7 +202,10 @@ final class GitServer implements AutoCloseable {
     }
 
     static String sh(Path dir, String... cmd) throws Exception {
-        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(cmd)
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         if (p.waitFor() != 0) {
             throw new IllegalStateException(String.join(" ", cmd) + ": " + out);
@@ -171,8 +224,11 @@ final class GitServer implements AutoCloseable {
             requests.add(path + " " + (auth == null ? "-" : auth));
             for (Map.Entry<String, String> r : redirects.entrySet()) {
                 if (path.startsWith(r.getKey())) {
-                    x.getResponseHeaders().add("Location", "https://" + hostKey() + r.getValue() + path.substring(r.getKey().length())
-                            + (query == null ? "" : "?" + query));
+                    x.getResponseHeaders()
+                            .add(
+                                    "Location",
+                                    "https://" + hostKey() + r.getValue()
+                                            + path.substring(r.getKey().length()) + (query == null ? "" : "?" + query));
                     x.sendResponseHeaders(302, -1);
                     return;
                 }

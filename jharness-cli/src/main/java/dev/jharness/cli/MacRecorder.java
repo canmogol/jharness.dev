@@ -29,6 +29,7 @@ final class MacRecorder implements Recorder {
     private static final int BUFFER_BYTES = RATE / 10 * 2 * CHANNELS;
     /** AudioQueueBuffer: mAudioData at 8, mAudioDataByteSize at 16 (64-bit). */
     private static final long DATA = 8;
+
     private static final long DATA_SIZE = 16;
 
     private final ByteArrayOutputStream pcm = new ByteArrayOutputStream();
@@ -39,7 +40,7 @@ final class MacRecorder implements Recorder {
     private MemorySegment queue = MemorySegment.NULL;
     private volatile boolean stopping;
     private volatile boolean ended;
-    private volatile java.util.function.Consumer<byte[]> blocks = b -> { };
+    private volatile java.util.function.Consumer<byte[]> blocks = b -> {};
 
     @Override
     public void listen(java.util.function.Consumer<byte[]> blocks) {
@@ -52,20 +53,27 @@ final class MacRecorder implements Recorder {
     public void start() throws DictationException {
         Linker linker = Linker.nativeLinker();
         try {
-            // Freed by the garbage collector once the recorder is gone (Native Image supports shared arenas only with an
+            // Freed by the garbage collector once the recorder is gone (Native Image supports shared arenas only with
+            // an
             // extra option). The field keeps the upcall stub alive while the queue may call it.
             arena = Arena.ofAuto();
-            SymbolLookup lib = SymbolLookup.libraryLookup("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", arena);
-            MethodHandle newInput = linker.downcallHandle(lib.find("AudioQueueNewInput").orElseThrow(),
+            SymbolLookup lib =
+                    SymbolLookup.libraryLookup("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", arena);
+            MethodHandle newInput = linker.downcallHandle(
+                    lib.find("AudioQueueNewInput").orElseThrow(),
                     FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS));
-            MethodHandle allocate = linker.downcallHandle(lib.find("AudioQueueAllocateBuffer").orElseThrow(),
+            MethodHandle allocate = linker.downcallHandle(
+                    lib.find("AudioQueueAllocateBuffer").orElseThrow(),
                     FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS));
-            enqueue = linker.downcallHandle(lib.find("AudioQueueEnqueueBuffer").orElseThrow(),
+            enqueue = linker.downcallHandle(
+                    lib.find("AudioQueueEnqueueBuffer").orElseThrow(),
                     FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS));
-            MethodHandle startQueue = linker.downcallHandle(lib.find("AudioQueueStart").orElseThrow(),
-                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
-            stopQueue = linker.downcallHandle(lib.find("AudioQueueStop").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BYTE));
-            dispose = linker.downcallHandle(lib.find("AudioQueueDispose").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BYTE));
+            MethodHandle startQueue = linker.downcallHandle(
+                    lib.find("AudioQueueStart").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+            stopQueue = linker.downcallHandle(
+                    lib.find("AudioQueueStop").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BYTE));
+            dispose = linker.downcallHandle(
+                    lib.find("AudioQueueDispose").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BYTE));
 
             MemorySegment format = arena.allocate(40, 8);
             format.set(JAVA_DOUBLE, 0, RATE);
@@ -77,15 +85,28 @@ final class MacRecorder implements Recorder {
             format.set(JAVA_INT, 28, CHANNELS);
             format.set(JAVA_INT, 32, 16);
 
-            MethodHandle target = MethodHandles.lookup().findVirtual(MacRecorder.class, "filled",
-                    MethodType.methodType(void.class, MemorySegment.class, MemorySegment.class, MemorySegment.class, MemorySegment.class,
-                            int.class, MemorySegment.class)).bindTo(this);
-            MemorySegment callback = linker.upcallStub(target,
-                    FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS), arena);
+            MethodHandle target = MethodHandles.lookup()
+                    .findVirtual(
+                            MacRecorder.class,
+                            "filled",
+                            MethodType.methodType(
+                                    void.class,
+                                    MemorySegment.class,
+                                    MemorySegment.class,
+                                    MemorySegment.class,
+                                    MemorySegment.class,
+                                    int.class,
+                                    MemorySegment.class))
+                    .bindTo(this);
+            MemorySegment callback = linker.upcallStub(
+                    target, FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS), arena);
             MemorySegment out = arena.allocate(ADDRESS);
-            int rc = (int) newInput.invokeExact(format, callback, MemorySegment.NULL, MemorySegment.NULL, MemorySegment.NULL, 0, out);
+            int rc = (int) newInput.invokeExact(
+                    format, callback, MemorySegment.NULL, MemorySegment.NULL, MemorySegment.NULL, 0, out);
             if (rc != 0) {
-                throw new DictationException("no-device", "no microphone: AudioQueue can't record from the default input (OSStatus " + rc + ")");
+                throw new DictationException(
+                        "no-device",
+                        "no microphone: AudioQueue can't record from the default input (OSStatus " + rc + ")");
             }
             queue = out.get(ADDRESS, 0);
             for (int i = 0; i < BUFFERS; i++) {
@@ -95,12 +116,16 @@ final class MacRecorder implements Recorder {
                     rc = (int) enqueue.invokeExact(queue, b.get(ADDRESS, 0), 0, MemorySegment.NULL);
                 }
                 if (rc != 0) {
-                    throw new DictationException("no-device", "AudioQueue can't set up its buffers (OSStatus " + rc + ")");
+                    throw new DictationException(
+                            "no-device", "AudioQueue can't set up its buffers (OSStatus " + rc + ")");
                 }
             }
             rc = (int) startQueue.invokeExact(queue, MemorySegment.NULL);
             if (rc != 0) {
-                throw new DictationException("no-device", "the microphone didn't start (OSStatus " + rc + "); is an input device connected and chosen in System Settings → Sound → Input?");
+                throw new DictationException(
+                        "no-device",
+                        "the microphone didn't start (OSStatus " + rc
+                                + "); is an input device connected and chosen in System Settings → Sound → Input?");
             }
         } catch (DictationException e) {
             release();
@@ -113,7 +138,13 @@ final class MacRecorder implements Recorder {
 
     /** AudioQueue's input callback, on its own thread: keep the audio and give the buffer back. */
     @SuppressWarnings("unused")
-    private void filled(MemorySegment user, MemorySegment aq, MemorySegment buffer, MemorySegment time, int packets, MemorySegment descs) {
+    private void filled(
+            MemorySegment user,
+            MemorySegment aq,
+            MemorySegment buffer,
+            MemorySegment time,
+            int packets,
+            MemorySegment descs) {
         try {
             MemorySegment b = buffer.reinterpret(40);
             int size = b.get(JAVA_INT, DATA_SIZE);

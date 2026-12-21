@@ -1,5 +1,8 @@
 package dev.jharness.llm;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.config.ModelProfile;
+import dev.jharness.events.Json;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -11,11 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.config.ModelProfile;
-import dev.jharness.events.Json;
 
 /**
  * Spec 066: asks an OpenAI-compatible server how much context it loaded the model with. Each server says it its own way;
@@ -96,34 +94,45 @@ final class ContextProbe {
         // Ollama: /api/ps for a loaded model's context, else a num_ctx parameter from /api/show.
         asks.add(get(log, p, http, root + "/api/ps", apiKey, deadline).thenApply(j -> {
             for (JsonNode m : j.path("models")) {
-                if (model.equals(m.path("name").asText()) || model.equals(m.path("model").asText())) {
+                if (model.equals(m.path("name").asText())
+                        || model.equals(m.path("model").asText())) {
                     int n = m.path("context_length").asInt(0);
                     return n > 0 ? new Found("Ollama", n) : null;
                 }
             }
             return null;
         }));
-        asks.add(post(log, p, http, root + "/api/show", apiKey, Json.write(Json.object().put("model", model)), deadline).thenApply(j -> {
-            String params = j.path("parameters").asText("");
-            for (String line : params.split("\n")) {
-                String[] w = line.strip().split("\\s+");
-                if (w.length == 2 && w[0].equals("num_ctx")) {
-                    try {
-                        return new Found("Ollama", Integer.parseInt(w[1]));
-                    } catch (NumberFormatException e) {
-                        return null;
+        asks.add(post(
+                        log,
+                        p,
+                        http,
+                        root + "/api/show",
+                        apiKey,
+                        Json.write(Json.object().put("model", model)),
+                        deadline)
+                .thenApply(j -> {
+                    String params = j.path("parameters").asText("");
+                    for (String line : params.split("\n")) {
+                        String[] w = line.strip().split("\\s+");
+                        if (w.length == 2 && w[0].equals("num_ctx")) {
+                            try {
+                                return new Found("Ollama", Integer.parseInt(w[1]));
+                            } catch (NumberFormatException e) {
+                                return null;
+                            }
+                        }
                     }
-                }
-            }
-            return null;
-        }));
+                    return null;
+                }));
         long end = System.nanoTime() + deadline.toNanos();
         Found best = null;
         for (CompletableFuture<Found> a : asks) {
             try {
                 long left = Math.max(1, end - System.nanoTime());
                 Found f = a.get(left, TimeUnit.NANOSECONDS);
-                if (f != null && f.tokens() >= ModelProfile.MIN_CONTEXT_WINDOW && f.tokens() <= ModelProfile.MAX_CONTEXT_WINDOW) {
+                if (f != null
+                        && f.tokens() >= ModelProfile.MIN_CONTEXT_WINDOW
+                        && f.tokens() <= ModelProfile.MAX_CONTEXT_WINDOW) {
                     best = f;
                     break;
                 }
@@ -131,7 +140,9 @@ final class ContextProbe {
                 // Spec 156: the caller was interrupted: stop waiting and keep the interrupt for it.
                 Thread.currentThread().interrupt();
                 break;
-            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException | RuntimeException e) {
+            } catch (java.util.concurrent.ExecutionException
+                    | java.util.concurrent.TimeoutException
+                    | RuntimeException e) {
                 // No answer from this kind of server: try the next.
             }
         }
@@ -152,18 +163,28 @@ final class ContextProbe {
         if (apiKey == null) {
             return null;
         }
-        String url = p.baseUrl().replaceAll("/+$", "") + "/v1/models/" + URLEncoder.encode(p.model(), StandardCharsets.UTF_8);
+        String url = p.baseUrl().replaceAll("/+$", "") + "/v1/models/"
+                + URLEncoder.encode(p.model(), StandardCharsets.UTF_8);
         HttpRequest r;
         try {
-            r = HttpRequest.newBuilder(URI.create(url)).timeout(deadline).header("accept", "application/json")
-                    .header("x-api-key", apiKey).header("anthropic-version", AnthropicProvider.VERSION).GET().build();
+            r = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(deadline)
+                    .header("accept", "application/json")
+                    .header("x-api-key", apiKey)
+                    .header("anthropic-version", AnthropicProvider.VERSION)
+                    .GET()
+                    .build();
         } catch (IllegalArgumentException e) {
             return null;
         }
         CompletableFuture<JsonNode> ask = send(log, p, http, r, null);
         try {
-            int n = ask.get(deadline.toNanos(), TimeUnit.NANOSECONDS).path("max_input_tokens").asInt(0);
-            return n >= ModelProfile.MIN_CONTEXT_WINDOW && n <= ModelProfile.MAX_CONTEXT_WINDOW ? new Found("Anthropic", n) : null;
+            int n = ask.get(deadline.toNanos(), TimeUnit.NANOSECONDS)
+                    .path("max_input_tokens")
+                    .asInt(0);
+            return n >= ModelProfile.MIN_CONTEXT_WINDOW && n <= ModelProfile.MAX_CONTEXT_WINDOW
+                    ? new Found("Anthropic", n)
+                    : null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;
@@ -195,18 +216,27 @@ final class ContextProbe {
         return 0;
     }
 
-    private static CompletableFuture<JsonNode> get(Log log, ModelProfile p, HttpClient http, String url, String key, Duration timeout) {
+    private static CompletableFuture<JsonNode> get(
+            Log log, ModelProfile p, HttpClient http, String url, String key, Duration timeout) {
         return send(log, p, http, builder(url, key, timeout).GET().build(), null);
     }
 
-    private static CompletableFuture<JsonNode> post(Log log, ModelProfile p, HttpClient http, String url, String key, String body,
-            Duration timeout) {
-        return send(log, p, http, builder(url, key, timeout).header("content-type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), body);
+    private static CompletableFuture<JsonNode> post(
+            Log log, ModelProfile p, HttpClient http, String url, String key, String body, Duration timeout) {
+        return send(
+                log,
+                p,
+                http,
+                builder(url, key, timeout)
+                        .header("content-type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build(),
+                body);
     }
 
     private static HttpRequest.Builder builder(String url, String key, Duration timeout) {
-        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(timeout).header("accept", "application/json");
+        HttpRequest.Builder b =
+                HttpRequest.newBuilder(URI.create(url)).timeout(timeout).header("accept", "application/json");
         if (key != null) {
             b.header("authorization", "Bearer " + key);
         }
@@ -214,30 +244,45 @@ final class ContextProbe {
     }
 
     /** Spec 206: logs the lookup's request before it is sent, and its response when it comes or fails. */
-    private static CompletableFuture<JsonNode> send(Log log, ModelProfile p, HttpClient http, HttpRequest r, String body) {
-        dev.jharness.events.BodyLog.Exchange ex = log == null || log.bodies() == null ? dev.jharness.events.BodyLog.Exchange.NONE
-                : log.bodies().request(log.agent(), p.name(), 1, r.method(), r.uri(), r.headers().map(), body,
-                        log.key() == null ? List.of() : List.of(log.key()));
+    private static CompletableFuture<JsonNode> send(
+            Log log, ModelProfile p, HttpClient http, HttpRequest r, String body) {
+        dev.jharness.events.BodyLog.Exchange ex = log == null || log.bodies() == null
+                ? dev.jharness.events.BodyLog.Exchange.NONE
+                : log.bodies()
+                        .request(
+                                log.agent(),
+                                p.name(),
+                                1,
+                                r.method(),
+                                r.uri(),
+                                r.headers().map(),
+                                body,
+                                log.key() == null ? List.of() : List.of(log.key()));
         try {
-            return http.sendAsync(r, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).whenComplete((resp, err) -> {
-                if (resp != null) {
-                    ex.received(resp.statusCode(), resp.headers().map());
-                    ex.bytes(resp.body().getBytes(StandardCharsets.UTF_8));
-                    ex.ended(dev.jharness.events.BodyLog.COMPLETE, null);
-                } else {
-                    ex.ended(err instanceof java.util.concurrent.CancellationException ? dev.jharness.events.BodyLog.CANCELLED
-                            : dev.jharness.events.BodyLog.ERROR, err == null ? null : String.valueOf(err.getMessage()));
-                }
-            }).thenApply(resp -> {
-                if (resp.statusCode() != 200 || resp.body().length() > 4_000_000) {
-                    return Json.object();
-                }
-                try {
-                    return Json.parse(resp.body());
-                } catch (IllegalArgumentException e) {
-                    return Json.object();
-                }
-            });
+            return http.sendAsync(r, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+                    .whenComplete((resp, err) -> {
+                        if (resp != null) {
+                            ex.received(resp.statusCode(), resp.headers().map());
+                            ex.bytes(resp.body().getBytes(StandardCharsets.UTF_8));
+                            ex.ended(dev.jharness.events.BodyLog.COMPLETE, null);
+                        } else {
+                            ex.ended(
+                                    err instanceof java.util.concurrent.CancellationException
+                                            ? dev.jharness.events.BodyLog.CANCELLED
+                                            : dev.jharness.events.BodyLog.ERROR,
+                                    err == null ? null : String.valueOf(err.getMessage()));
+                        }
+                    })
+                    .thenApply(resp -> {
+                        if (resp.statusCode() != 200 || resp.body().length() > 4_000_000) {
+                            return Json.object();
+                        }
+                        try {
+                            return Json.parse(resp.body());
+                        } catch (IllegalArgumentException e) {
+                            return Json.object();
+                        }
+                    });
         } catch (IllegalArgumentException e) {
             ex.ended(dev.jharness.events.BodyLog.ERROR, e.getMessage());
             return CompletableFuture.completedFuture(Json.object());

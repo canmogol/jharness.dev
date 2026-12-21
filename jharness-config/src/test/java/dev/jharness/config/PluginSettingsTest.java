@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -52,11 +51,19 @@ class PluginSettingsTest {
 
     @Test
     void noLimitCanBeRemovedOrWidenedPastItsBound() {
-        for (String bad : List.of("{\"plugins\": {\"apiCallsPerRun\": -1}}", "{\"plugins\": {\"apiCallsPerRun\": 101}}",
-                "{\"plugins\": {\"apiCallsPerMinute\": 601}}", "{\"plugins\": {\"eventsPerMinute\": null}}", "{\"plugins\": {\"failuresToDisable\": 0}}",
-                "{\"plugins\": {\"minInterval\": \"10ms\"}}", "{\"plugins\": {\"minInterval\": \"2m\"}}", "{\"plugins\": {\"unlimited\": true}}",
-                "{\"plugins\": {\"disabled\": [\"Bad Name\"]}}", "{\"ui\": {\"pluginRows\": 4}}",
-                "{\"sandbox\": {\"plugin\": {\"sandbox.MaxThreads\": \"2\"}}}", "{\"sandbox\": {\"plugin\": {\"sandboxPolicy\": \"TRUSTED\"}}}",
+        for (String bad : List.of(
+                "{\"plugins\": {\"apiCallsPerRun\": -1}}",
+                "{\"plugins\": {\"apiCallsPerRun\": 101}}",
+                "{\"plugins\": {\"apiCallsPerMinute\": 601}}",
+                "{\"plugins\": {\"eventsPerMinute\": null}}",
+                "{\"plugins\": {\"failuresToDisable\": 0}}",
+                "{\"plugins\": {\"minInterval\": \"10ms\"}}",
+                "{\"plugins\": {\"minInterval\": \"2m\"}}",
+                "{\"plugins\": {\"unlimited\": true}}",
+                "{\"plugins\": {\"disabled\": [\"Bad Name\"]}}",
+                "{\"ui\": {\"pluginRows\": 4}}",
+                "{\"sandbox\": {\"plugin\": {\"sandbox.MaxThreads\": \"2\"}}}",
+                "{\"sandbox\": {\"plugin\": {\"sandboxPolicy\": \"TRUSTED\"}}}",
                 "{\"sandbox\": {\"plugin\": {\"sandbox.MaxCPUTime\": \"0s\"}}}")) {
             assertThrows(ConfigException.class, () -> Settings.parse(bad, "t"), bad);
         }

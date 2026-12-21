@@ -1,5 +1,12 @@
 package dev.jharness.sandbox;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.events.SessionLog;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -18,15 +25,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.events.SessionLog;
 
 /**
  * Per-turn file checkpoints (D-044): the content of each file before the agent first changes it in
@@ -48,7 +46,13 @@ public final class Checkpoints {
     public record Blocked(String file, Kind kind, String at) {
 
         /** What is in the way. */
-        public enum Kind { SETID, FOLDER, LINK, FILE, OTHER }
+        public enum Kind {
+            SETID,
+            FOLDER,
+            LINK,
+            FILE,
+            OTHER
+        }
 
         /** What the user must do first, {@code name} formatting each path. */
         public String todo(java.util.function.UnaryOperator<String> name) {
@@ -70,8 +74,16 @@ public final class Checkpoints {
      * The outcome of {@link #restore}. {@code notes} say, one sentence each, why a file wasn't restored or what to know
      * about one that was (spec 180 re-review A4).
      */
-    public record Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable,
-            List<String> gitOps, List<Integer> turns, List<String> notes, List<String> again, List<Blocked> blocked) {
+    public record Restore(
+            boolean done,
+            List<String> restored,
+            List<String> conflicts,
+            List<String> notRestorable,
+            List<String> gitOps,
+            List<Integer> turns,
+            List<String> notes,
+            List<String> again,
+            List<Blocked> blocked) {
 
         /**
          * @param again re-review D1: files not restored this time because an open didn't finish or wasn't tried; the
@@ -85,12 +97,23 @@ public final class Checkpoints {
             blocked = List.copyOf(blocked);
         }
 
-        public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
-                List<Integer> turns, List<String> notes) {
+        public Restore(
+                boolean done,
+                List<String> restored,
+                List<String> conflicts,
+                List<String> notRestorable,
+                List<String> gitOps,
+                List<Integer> turns,
+                List<String> notes) {
             this(done, restored, conflicts, notRestorable, gitOps, turns, notes, List.of(), List.of());
         }
 
-        public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
+        public Restore(
+                boolean done,
+                List<String> restored,
+                List<String> conflicts,
+                List<String> notRestorable,
+                List<String> gitOps,
                 List<Integer> turns) {
             this(done, restored, conflicts, notRestorable, gitOps, turns, List.of(), List.of(), List.of());
         }
@@ -111,49 +134,80 @@ public final class Checkpoints {
             }
             StringBuilder sb = new StringBuilder();
             if (!done && again.isEmpty()) {
-                sb.append("Not undone: these files changed since the agent wrote them: ").append(String.join(", ", conflicts)).append('.');
+                sb.append("Not undone: these files changed since the agent wrote them: ")
+                        .append(String.join(", ", conflicts))
+                        .append('.');
                 if (blocked.size() == conflicts.size() && !blocked.isEmpty()) {
-                    return sb.append(" Even --force can't restore them until you act: ").append(shownBlocked()).append('.').toString();
+                    return sb.append(" Even --force can't restore them until you act: ")
+                            .append(shownBlocked())
+                            .append('.')
+                            .toString();
                 }
-                sb.append(browser ? " Resolve them, or run the same command with --force in the terminal to restore them anyway"
-                        : " Use --force to restore them anyway");
+                sb.append(
+                        browser
+                                ? " Resolve them, or run the same command with --force in the terminal to restore them anyway"
+                                : " Use --force to restore them anyway");
                 if (!blocked.isEmpty()) {
                     sb.append("; even --force can't restore ").append(shownBlocked());
                 }
                 return sb.append('.').toString();
             }
-            Set<String> stuck = new java.util.HashSet<>(blocked.stream().map(Blocked::file).toList());
+            Set<String> stuck =
+                    new java.util.HashSet<>(blocked.stream().map(Blocked::file).toList());
             List<String> rerun = again.stream().filter(f -> !stuck.contains(f)).toList();
-            String finish = blocked.isEmpty() ? "run the same command again to finish." : "once you have done that, run the same command again to finish.";
+            String finish = blocked.isEmpty()
+                    ? "run the same command again to finish."
+                    : "once you have done that, run the same command again to finish.";
             if (!done && restored.isEmpty()) {
-                sb.append("Not undone: nothing was restored").append(rerun.isEmpty() ? "" : " (" + String.join(", ", rerun) + ")")
+                sb.append("Not undone: nothing was restored")
+                        .append(rerun.isEmpty() ? "" : " (" + String.join(", ", rerun) + ")")
                         .append(", and the turns are kept as they were.");
                 notes.forEach(n -> sb.append(' ').append(n));
                 if (!blocked.isEmpty()) {
-                    sb.append(" Not restored until you act: ").append(shownBlocked()).append('.');
+                    sb.append(" Not restored until you act: ")
+                            .append(shownBlocked())
+                            .append('.');
                 }
-                return sb.append(' ').append(Character.toUpperCase(finish.charAt(0))).append(finish.substring(1)).toString();
+                return sb.append(' ')
+                        .append(Character.toUpperCase(finish.charAt(0)))
+                        .append(finish.substring(1))
+                        .toString();
             }
             if (done) {
-                sb.append(turns.size() == 1 ? "Undid turn " + turns.getFirst() + ". "
-                        : "Undid turns " + String.join(", ", turns.stream().map(String::valueOf).toList()) + ". ");
+                sb.append(
+                        turns.size() == 1
+                                ? "Undid turn " + turns.getFirst() + ". "
+                                : "Undid turns "
+                                        + String.join(
+                                                ", ",
+                                                turns.stream()
+                                                        .map(String::valueOf)
+                                                        .toList()) + ". ");
             }
             sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
             if (!rerun.isEmpty()) {
-                sb.append(" Not restored this time: ").append(String.join(", ", rerun)).append('.');
+                sb.append(" Not restored this time: ")
+                        .append(String.join(", ", rerun))
+                        .append('.');
             }
             if (!blocked.isEmpty()) {
-                sb.append(" Not restored until you act: ").append(shownBlocked()).append('.');
+                sb.append(" Not restored until you act: ")
+                        .append(shownBlocked())
+                        .append('.');
             }
             if (!again.isEmpty()) {
                 sb.append(" The undone turns are kept as they were; ").append(finish);
             }
             if (!notRestorable.isEmpty()) {
-                sb.append(" Not restorable: ").append(String.join(", ", notRestorable)).append('.');
+                sb.append(" Not restorable: ")
+                        .append(String.join(", ", notRestorable))
+                        .append('.');
             }
             notes.forEach(n -> sb.append(' ').append(n));
             if (!gitOps.isEmpty()) {
-                sb.append(" Git state was not undone (the undone turns ran git ").append(String.join(", ", gitOps)).append(").");
+                sb.append(" Git state was not undone (the undone turns ran git ")
+                        .append(String.join(", ", gitOps))
+                        .append(").");
             }
             return sb.toString();
         }
@@ -166,10 +220,12 @@ public final class Checkpoints {
     private final Path root;
     /** The workspace the files are in: every read and write of them goes through {@link PlainFiles} from here (S1). */
     private final Path workspace;
+
     private final EventBus bus;
     private final Supplier<Origin> origin;
     /** turn -> path -> entry, in the order files were first changed. */
     private final TreeMap<Integer, Map<Path, Entry>> turns = new TreeMap<>();
+
     private final TreeMap<Integer, Set<String>> git = new TreeMap<>();
     private int blobs;
 
@@ -181,7 +237,10 @@ public final class Checkpoints {
     }
 
     public static Path rootFor(Path home, Path workspace, String session) {
-        return home.resolve(".jharness").resolve("checkpoints").resolve(SessionLog.projectFolder(workspace)).resolve(session);
+        return home.resolve(".jharness")
+                .resolve("checkpoints")
+                .resolve(SessionLog.projectFolder(workspace))
+                .resolve(session);
     }
 
     /** What {@link #prune} removed. */
@@ -205,8 +264,10 @@ public final class Checkpoints {
         List<Path> old = new ArrayList<>();
         try (var list = Files.list(project)) {
             for (Path d : (Iterable<Path>) list::iterator) {
-                if (!d.getFileName().toString().equals(current) && Files.isDirectory(d, LinkOption.NOFOLLOW_LINKS)
-                        && !Files.isSymbolicLink(d) && newest(d).isBefore(cutoff)) {
+                if (!d.getFileName().toString().equals(current)
+                        && Files.isDirectory(d, LinkOption.NOFOLLOW_LINKS)
+                        && !Files.isSymbolicLink(d)
+                        && newest(d).isBefore(cutoff)) {
                     old.add(d);
                 }
             }
@@ -241,12 +302,15 @@ public final class Checkpoints {
     private static java.time.Instant newest(Path dir) {
         try (var walk = Files.walk(dir)) {
             return walk.map(x -> {
-                try {
-                    return Files.getLastModifiedTime(x, LinkOption.NOFOLLOW_LINKS).toInstant();
-                } catch (IOException e) {
-                    return java.time.Instant.MAX;
-                }
-            }).max(java.util.Comparator.naturalOrder()).orElse(java.time.Instant.MAX);
+                        try {
+                            return Files.getLastModifiedTime(x, LinkOption.NOFOLLOW_LINKS)
+                                    .toInstant();
+                        } catch (IOException e) {
+                            return java.time.Instant.MAX;
+                        }
+                    })
+                    .max(java.util.Comparator.naturalOrder())
+                    .orElse(java.time.Instant.MAX);
         } catch (IOException | UncheckedIOException e) {
             return java.time.Instant.MAX;
         }
@@ -313,8 +377,14 @@ public final class Checkpoints {
             }
             t.put(file, new Entry(display, file, existed, blob, null, large));
             writeManifest(turn);
-            bus.publish(origin.get(), "checkpoint.saved", Json.object().put("path", display).put("checkpointTurn", turn)
-                    .put("existed", existed).put("tooLarge", large));
+            bus.publish(
+                    origin.get(),
+                    "checkpoint.saved",
+                    Json.object()
+                            .put("path", display)
+                            .put("checkpointTurn", turn)
+                            .put("existed", existed)
+                            .put("tooLarge", large));
             return true;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot save checkpoint for " + display, e);
@@ -372,7 +442,10 @@ public final class Checkpoints {
         ObjectNode m = Json.object();
         ArrayNode files = m.putArray("files");
         for (Entry e : turns.get(turn).values()) {
-            ObjectNode f = files.addObject().put("path", e.display()).put("existed", e.existed()).put("tooLarge", e.tooLarge());
+            ObjectNode f = files.addObject()
+                    .put("path", e.display())
+                    .put("existed", e.existed())
+                    .put("tooLarge", e.tooLarge());
             if (e.blob() != null) {
                 f.put("blob", e.blob());
             }
@@ -444,7 +517,8 @@ public final class Checkpoints {
                 }
             }
             if (!conflicts.isEmpty() && !force) {
-                return new Restore(false, List.of(), conflicts, List.of(), gitOps, undone, List.of(), List.of(), blocked);
+                return new Restore(
+                        false, List.of(), conflicts, List.of(), gitOps, undone, List.of(), List.of(), blocked);
             }
             blocked.clear();
             List<String> restored = new ArrayList<>();
@@ -540,7 +614,8 @@ public final class Checkpoints {
             String shown = last ? e.display() : workspace.relativize(at).toString();
             java.nio.file.attribute.BasicFileAttributes a;
             try {
-                a = Files.readAttributes(at, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                a = Files.readAttributes(
+                        at, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             } catch (IOException x) {
                 return null;
             }
@@ -572,7 +647,8 @@ public final class Checkpoints {
 
     /** The saved text of the file as it was before this entry's turn. */
     private byte[] blob(Entry e) throws IOException {
-        return Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
+        return Files.readAllBytes(
+                root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
     }
 
     /** The hash of the file as it was before this entry's turn ({@code absent} when it didn't exist). */
@@ -607,8 +683,13 @@ public final class Checkpoints {
         StringBuilder sb = new StringBuilder();
         try {
             for (Entry e : t.values()) {
-                String before = e.blob() == null ? null
-                        : Files.readString(root.resolve(Integer.toString(turn)).resolve("blobs").resolve(e.blob()), StandardCharsets.UTF_8);
+                String before = e.blob() == null
+                        ? null
+                        : Files.readString(
+                                root.resolve(Integer.toString(turn))
+                                        .resolve("blobs")
+                                        .resolve(e.blob()),
+                                StandardCharsets.UTF_8);
                 if (e.tooLarge()) {
                     sb.append(e.display()).append(": over 10 MB, no diff\n");
                     continue;
@@ -627,12 +708,6 @@ public final class Checkpoints {
             throw new UncheckedIOException(ex);
         }
         return sb.toString();
-    }
-
-    /** For tests: the last turn with a checkpoint, or 0. */
-    synchronized int lastTurn() {
-        List<Integer> t = turns();
-        return t.isEmpty() ? 0 : t.getLast();
     }
 
     static JsonNode manifest(Path root, int turn) throws IOException {

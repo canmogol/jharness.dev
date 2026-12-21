@@ -2,19 +2,17 @@ package dev.jharness.security;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 132 (D-166): a rule the user saved for this project ("always for this project") answers before the reviewer's
@@ -24,6 +22,7 @@ class SavedRuleOverReviewerTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     final EventBus bus = new EventBus("s-saved");
@@ -51,7 +50,8 @@ class SavedRuleOverReviewerTest {
         public Verdict checks(Operation op, String agent) {
             checked.add(op.summary());
             String path = op.detail() == null ? "" : op.detail().path("path").asText("");
-            return path.startsWith(".github/") ? new Verdict(Outcome.ASK, -1, "rule check ci: this changes CI configuration")
+            return path.startsWith(".github/")
+                    ? new Verdict(Outcome.ASK, -1, "rule check ci: this changes CI configuration")
                     : new Verdict(Outcome.KEEP, -1, "no rule check matched");
         }
 
@@ -67,10 +67,15 @@ class SavedRuleOverReviewerTest {
     }
 
     private PermissionEngine engine(String mode, Prompter.Answer answer, ActionReviewer.Outcome model) {
-        PermissionEngine e = new PermissionEngine(PermissionMode.of(mode), ProjectRules.load(home, ws), op -> {
-            asked.add(op);
-            return answer;
-        }, bus, () -> Origin.main(1));
+        PermissionEngine e = new PermissionEngine(
+                PermissionMode.of(mode),
+                ProjectRules.load(home, ws),
+                op -> {
+                    asked.add(op);
+                    return answer;
+                },
+                bus,
+                () -> Origin.main(1));
         if (model != null) {
             e.useReviewer(new Fake(model));
         }
@@ -82,7 +87,8 @@ class SavedRuleOverReviewerTest {
     }
 
     static Operation edit(String path) {
-        return new Operation("editFile", Operation.Kind.WRITE, "edit " + path, Json.object().put("path", path));
+        return new Operation(
+                "editFile", Operation.Kind.WRITE, "edit " + path, Json.object().put("path", path));
     }
 
     /** AC-01: a saved write rule skips the model in ask, accept-edits and auto, with an asking or a refusing model. */
@@ -107,7 +113,10 @@ class SavedRuleOverReviewerTest {
     void theSkipIsLogged() {
         save(Operation.Kind.WRITE, "docs/DESIGN.md");
         engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK).decide(edit("docs/DESIGN.md"));
-        Event e = events.stream().filter(x -> x.type().equals("review.skipped")).findFirst().orElseThrow();
+        Event e = events.stream()
+                .filter(x -> x.type().equals("review.skipped"))
+                .findFirst()
+                .orElseThrow();
         assertEquals("editFile", e.body().get("api").asText());
         assertEquals("write", e.body().get("kind").asText());
         assertEquals("saved project rule", e.body().get("reason").asText());
@@ -118,12 +127,14 @@ class SavedRuleOverReviewerTest {
     @Test
     void anotherPathStillGoesToTheModel() {
         save(Operation.Kind.WRITE, "docs/DESIGN.md");
-        Decision d = engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK).decide(edit("docs/OTHER.md"));
+        Decision d =
+                engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK).decide(edit("docs/OTHER.md"));
         assertFalse(d.allowed());
         assertEquals(1, asked.size());
         assertEquals(List.of("edit docs/OTHER.md"), modelAsked);
         asked.clear();
-        Decision refused = engine("ask", Prompter.Answer.ONCE, ActionReviewer.Outcome.DENY).decide(edit("docs/OTHER.md"));
+        Decision refused =
+                engine("ask", Prompter.Answer.ONCE, ActionReviewer.Outcome.DENY).decide(edit("docs/OTHER.md"));
         assertFalse(refused.allowed());
         assertTrue(asked.isEmpty(), "a refusal doesn't ask");
         assertTrue(events.stream().noneMatch(x -> x.type().equals("review.skipped")));
@@ -135,25 +146,38 @@ class SavedRuleOverReviewerTest {
         save(Operation.Kind.WRITE, ".github/workflows/ci.yml");
         for (String mode : List.of("ask", "accept-edits", "auto")) {
             asked.clear();
-            assertFalse(engine(mode, Prompter.Answer.DENY, ActionReviewer.Outcome.ASK).decide(edit(".github/workflows/ci.yml")).allowed(), mode);
+            assertFalse(
+                    engine(mode, Prompter.Answer.DENY, ActionReviewer.Outcome.ASK)
+                            .decide(edit(".github/workflows/ci.yml"))
+                            .allowed(),
+                    mode);
             assertEquals(1, asked.size(), mode + " asks");
-            assertEquals("rule check ci: this changes CI configuration", asked.getFirst().detail().path("review").path("reason").asText());
+            assertEquals(
+                    "rule check ci: this changes CI configuration",
+                    asked.getFirst().detail().path("review").path("reason").asText());
         }
         assertTrue(modelAsked.isEmpty(), "the model is still skipped");
-        assertTrue(events.stream().noneMatch(x -> x.type().equals("review.skipped")), "nothing was skipped: the user was asked");
+        assertTrue(
+                events.stream().noneMatch(x -> x.type().equals("review.skipped")),
+                "nothing was skipped: the user was asked");
     }
 
     /** AC-05: CONFIG asks in every mode, saved rules or not; plan mode refuses before anything. */
     @Test
     void configAndPlanAreUnchanged() {
-        Operation config = new Operation("saveCommand", Operation.Kind.CONFIG, "save /c-x", Json.object().put("path", "docs/DESIGN.md"));
+        Operation config = new Operation(
+                "saveCommand", Operation.Kind.CONFIG, "save /c-x", Json.object().put("path", "docs/DESIGN.md"));
         save(Operation.Kind.WRITE, "docs/DESIGN.md");
-        assertFalse(engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK).decide(config).allowed());
+        assertFalse(engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK)
+                .decide(config)
+                .allowed());
         assertEquals(1, asked.size(), "a config change still asks");
         asked.clear();
         modelAsked.clear();
         checked.clear();
-        assertFalse(engine("plan", Prompter.Answer.ONCE, ActionReviewer.Outcome.ASK).decide(edit("docs/DESIGN.md")).allowed());
+        assertFalse(engine("plan", Prompter.Answer.ONCE, ActionReviewer.Outcome.ASK)
+                .decide(edit("docs/DESIGN.md"))
+                .allowed());
         assertTrue(asked.isEmpty());
         assertTrue(modelAsked.isEmpty());
         assertTrue(checked.isEmpty(), "plan mode refuses before the reviewer");
@@ -179,10 +203,19 @@ class SavedRuleOverReviewerTest {
     @Test
     void withoutAReviewerNothingChanges() {
         save(Operation.Kind.GIT_WRITE, "commit");
-        Operation commit = new Operation("git", Operation.Kind.GIT_WRITE, "git commit", Json.object().put("op", "commit"));
-        assertEquals("auto mode", engine("auto", Prompter.Answer.DENY, null).decide(commit).reason());
-        assertEquals("saved project rule", engine("ask", Prompter.Answer.DENY, null).decide(commit).reason());
-        assertEquals("saved project rule", engine("accept-edits", Prompter.Answer.DENY, null).decide(commit).reason());
+        Operation commit = new Operation(
+                "git", Operation.Kind.GIT_WRITE, "git commit", Json.object().put("op", "commit"));
+        assertEquals(
+                "auto mode",
+                engine("auto", Prompter.Answer.DENY, null).decide(commit).reason());
+        assertEquals(
+                "saved project rule",
+                engine("ask", Prompter.Answer.DENY, null).decide(commit).reason());
+        assertEquals(
+                "saved project rule",
+                engine("accept-edits", Prompter.Answer.DENY, null)
+                        .decide(commit)
+                        .reason());
         assertTrue(asked.isEmpty());
         assertTrue(events.stream().noneMatch(x -> x.type().equals("review.skipped")), "no reviewer, nothing skipped");
     }
@@ -191,11 +224,19 @@ class SavedRuleOverReviewerTest {
     @Test
     void aMoveNeedsBothPaths() {
         save(Operation.Kind.WRITE, "b.md");
-        Operation move = new Operation("moveFile", Operation.Kind.WRITE, "move a.md → b.md", Json.object().put("from", "a.md").put("path", "b.md"));
-        assertFalse(engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK).decide(move).allowed());
+        Operation move = new Operation(
+                "moveFile",
+                Operation.Kind.WRITE,
+                "move a.md → b.md",
+                Json.object().put("from", "a.md").put("path", "b.md"));
+        assertFalse(engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK)
+                .decide(move)
+                .allowed());
         assertEquals(1, modelAsked.size());
         save(Operation.Kind.WRITE, "a.md");
-        assertTrue(engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK).decide(move).allowed());
+        assertTrue(engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK)
+                .decide(move)
+                .allowed());
         assertEquals(1, modelAsked.size());
     }
 }

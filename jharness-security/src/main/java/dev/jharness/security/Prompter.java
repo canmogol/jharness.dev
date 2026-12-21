@@ -8,7 +8,12 @@ package dev.jharness.security;
 public interface Prompter {
 
     /** {@code UNATTENDED}: no one can answer now, such as for a background subagent (spec 027); treated as no. */
-    enum Answer { ONCE, ALWAYS, DENY, UNATTENDED }
+    enum Answer {
+        ONCE,
+        ALWAYS,
+        DENY,
+        UNATTENDED
+    }
 
     Answer ask(Operation op);
 

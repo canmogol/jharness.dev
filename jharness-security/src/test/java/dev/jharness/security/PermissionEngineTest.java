@@ -2,25 +2,24 @@ package dev.jharness.security;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
 
 class PermissionEngineTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     final EventBus bus = new EventBus("s-perm");
@@ -35,28 +34,45 @@ class PermissionEngineTest {
     }
 
     static Operation write(String path) {
-        return new Operation("writeFile", Operation.Kind.WRITE, "write " + path, Json.object().put("path", path));
+        return new Operation(
+                "writeFile",
+                Operation.Kind.WRITE,
+                "write " + path,
+                Json.object().put("path", path));
     }
 
     static Operation git(String op) {
-        return new Operation("git", op.equals("diff") ? Operation.Kind.GIT_READ : Operation.Kind.GIT_WRITE, "git " + op, Json.object().put("op", op));
+        return new Operation(
+                "git",
+                op.equals("diff") ? Operation.Kind.GIT_READ : Operation.Kind.GIT_WRITE,
+                "git " + op,
+                Json.object().put("op", op));
     }
 
-    static final Operation READ = new Operation("readFile", Operation.Kind.READ, "read a", Json.object().put("path", "a"));
+    static final Operation READ = new Operation(
+            "readFile", Operation.Kind.READ, "read a", Json.object().put("path", "a"));
     static final Operation EMIT = new Operation("emit", Operation.Kind.EMIT, "emit", Json.object());
 
     private PermissionEngine engine(String mode, Prompter.Answer answer) {
-        return new PermissionEngine(PermissionMode.of(mode), ProjectRules.load(home, ws), op -> {
-            asked.add(op.summary());
-            return answer;
-        }, bus, () -> Origin.main(1));
+        return new PermissionEngine(
+                PermissionMode.of(mode),
+                ProjectRules.load(home, ws),
+                op -> {
+                    asked.add(op.summary());
+                    return answer;
+                },
+                bus,
+                () -> Origin.main(1));
     }
 
     @Test
     void modesFollowTheD041Table() {
         // mode -> [write, git commit] with a prompter that denies: true = allowed without asking
         record Row(String mode, boolean write, boolean commit, int asks) {}
-        for (Row r : List.of(new Row("ask", false, false, 2), new Row("accept-edits", true, false, 1), new Row("plan", false, false, 0),
+        for (Row r : List.of(
+                new Row("ask", false, false, 2),
+                new Row("accept-edits", true, false, 1),
+                new Row("plan", false, false, 0),
                 new Row("auto", true, true, 0))) {
             asked.clear();
             PermissionEngine e = engine(r.mode(), Prompter.Answer.DENY);
@@ -67,7 +83,8 @@ class PermissionEngineTest {
             assertEquals(r.commit(), e.decide(git("commit")).allowed(), r.mode() + " commit");
             assertEquals(r.asks(), asked.size(), r.mode() + " asks");
         }
-        assertTrue(engine("plan", Prompter.Answer.ONCE).decide(write("a")).reason().contains("plan mode"));
+        assertTrue(
+                engine("plan", Prompter.Answer.ONCE).decide(write("a")).reason().contains("plan mode"));
     }
 
     /**
@@ -77,7 +94,11 @@ class PermissionEngineTest {
     @Test
     void pullRequestsAskExceptInPlanAndAuto() {
         record Row(String mode, boolean allowed, int asks) {}
-        for (Row r : List.of(new Row("ask", false, 1), new Row("accept-edits", false, 1), new Row("plan", false, 0), new Row("auto", true, 0))) {
+        for (Row r : List.of(
+                new Row("ask", false, 1),
+                new Row("accept-edits", false, 1),
+                new Row("plan", false, 0),
+                new Row("auto", true, 0))) {
             asked.clear();
             Decision d = engine(r.mode(), Prompter.Answer.DENY).decide(git("pr"));
             assertEquals(r.allowed(), d.allowed(), r.mode());
@@ -86,13 +107,17 @@ class PermissionEngineTest {
                 assertTrue(d.reason().contains("plan mode"), d.reason());
             }
         }
-        assertTrue(engine("accept-edits", Prompter.Answer.ALWAYS).decide(git("pr")).allowed());
+        assertTrue(
+                engine("accept-edits", Prompter.Answer.ALWAYS).decide(git("pr")).allowed());
         for (String mode : List.of("ask", "accept-edits")) {
             asked.clear();
-            assertTrue(engine(mode, Prompter.Answer.DENY).decide(git("pr")).allowed(), mode + ": the saved rule allows it");
+            assertTrue(
+                    engine(mode, Prompter.Answer.DENY).decide(git("pr")).allowed(),
+                    mode + ": the saved rule allows it");
             assertEquals(0, asked.size(), mode + " asks");
         }
-        assertFalse(engine("plan", Prompter.Answer.DENY).decide(git("pr")).allowed(), "plan mode denies even with a rule");
+        assertFalse(
+                engine("plan", Prompter.Answer.DENY).decide(git("pr")).allowed(), "plan mode denies even with a rule");
     }
 
     @Test
@@ -105,7 +130,8 @@ class PermissionEngineTest {
         assertFalse(d.allowed());
         assertTrue(d.reason().contains("denied by the user"));
         assertTrue(events.stream().anyMatch(e -> e.type().equals("permission.asked")));
-        Decision headless = new PermissionEngine(PermissionMode.ASK, ProjectRules.load(home, ws), Prompter.none(), bus, () -> Origin.main(1))
+        Decision headless = new PermissionEngine(
+                        PermissionMode.ASK, ProjectRules.load(home, ws), Prompter.none(), bus, () -> Origin.main(1))
                 .decide(write("x"));
         assertFalse(headless.allowed());
     }
@@ -119,7 +145,11 @@ class PermissionEngineTest {
         assertTrue(e.decide(write("src/App.java")).allowed());
         assertTrue(e.decide(git("commit")).allowed());
         assertEquals(2, asked.size(), "saved rules don't ask again");
-        assertEquals(2, events.stream().filter(x -> x.type().equals("permission.rule_added")).count());
+        assertEquals(
+                2,
+                events.stream()
+                        .filter(x -> x.type().equals("permission.rule_added"))
+                        .count());
 
         Path f = ProjectRules.fileFor(home, ws);
         assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(f)));
@@ -134,7 +164,10 @@ class PermissionEngineTest {
 
     static Operation http(String method, String host) {
         boolean read = method.equals("GET") || method.equals("HEAD");
-        return new Operation("http", read ? Operation.Kind.HTTP : Operation.Kind.HTTP_WRITE, method + " https://" + host + "/x",
+        return new Operation(
+                "http",
+                read ? Operation.Kind.HTTP : Operation.Kind.HTTP_WRITE,
+                method + " https://" + host + "/x",
                 Json.object().put("method", method).put("host", host).put("op", method + " " + host));
     }
 
@@ -145,16 +178,25 @@ class PermissionEngineTest {
             PermissionEngine e = engine(mode, Prompter.Answer.DENY);
             assertTrue(e.decide(http("GET", "docs.example.com")).allowed(), mode);
             assertTrue(e.decide(http("HEAD", "docs.example.com")).allowed(), mode);
-            assertEquals(mode.equals("auto"), e.decide(http("POST", "api.example.com")).allowed(), mode);
+            assertEquals(
+                    mode.equals("auto"),
+                    e.decide(http("POST", "api.example.com")).allowed(),
+                    mode);
             assertEquals(mode.equals("ask") || mode.equals("accept-edits") ? 1 : 0, asked.size(), mode + " asks");
         }
-        assertTrue(engine("plan", Prompter.Answer.ONCE).decide(http("DELETE", "api.example.com")).reason().contains("plan mode"));
+        assertTrue(engine("plan", Prompter.Answer.ONCE)
+                .decide(http("DELETE", "api.example.com"))
+                .reason()
+                .contains("plan mode"));
     }
 
     @Test
     void alwaysSavesAnHttpRulePerMethodAndHost() throws Exception {
-        assertTrue(engine("ask", Prompter.Answer.ALWAYS).decide(http("POST", "api.example.com")).allowed());
-        assertTrue(Files.readString(ProjectRules.fileFor(home, ws)).contains("{\"kind\":\"http-write\",\"op\":\"POST api.example.com\"}"));
+        assertTrue(engine("ask", Prompter.Answer.ALWAYS)
+                .decide(http("POST", "api.example.com"))
+                .allowed());
+        assertTrue(Files.readString(ProjectRules.fileFor(home, ws))
+                .contains("{\"kind\":\"http-write\",\"op\":\"POST api.example.com\"}"));
         PermissionEngine later = engine("ask", Prompter.Answer.DENY);
         assertTrue(later.decide(http("POST", "api.example.com")).allowed(), "saved rule");
         assertFalse(later.decide(http("PUT", "api.example.com")).allowed(), "other methods still ask");
@@ -164,7 +206,8 @@ class PermissionEngineTest {
     @Test
     void repositoryFilesCantAddRules() throws Exception {
         Files.createDirectories(ws.resolve(".jharness"));
-        Files.writeString(ws.resolve(".jharness/permissions.json"), "{\"allow\":[{\"kind\":\"write\",\"path\":\"a.txt\"}]}");
+        Files.writeString(
+                ws.resolve(".jharness/permissions.json"), "{\"allow\":[{\"kind\":\"write\",\"path\":\"a.txt\"}]}");
         assertFalse(engine("ask", Prompter.Answer.DENY).decide(write("a.txt")).allowed());
     }
 
@@ -202,7 +245,11 @@ class PermissionEngineTest {
     /** Spec 069 AC-06: a CONFIG change asks in every mode but plan, which refuses it; "always" saves no rule. */
     @Test
     void configChangesAlwaysAsk() {
-        Operation save = new Operation("saveCommand", Operation.Kind.CONFIG, "save /c-x", Json.object().put("path", "~/.jharness/commands/x.md"));
+        Operation save = new Operation(
+                "saveCommand",
+                Operation.Kind.CONFIG,
+                "save /c-x",
+                Json.object().put("path", "~/.jharness/commands/x.md"));
         for (String mode : List.of("ask", "accept-edits", "auto")) {
             asked.clear();
             assertTrue(engine(mode, Prompter.Answer.ALWAYS).decide(save).allowed(), mode);

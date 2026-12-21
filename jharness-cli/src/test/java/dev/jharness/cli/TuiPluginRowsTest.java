@@ -2,16 +2,14 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
 
 /** Spec 128 AC-10: the plugins' rows under the input. */
 class TuiPluginRowsTest {
@@ -20,7 +18,15 @@ class TuiPluginRowsTest {
     Path tmp;
 
     static Event display(String plugin, String line) {
-        return new Event("e", Instant.now(), "s", "plugin-" + plugin, 1, "host", "plugins.display", Json.object().put("plugin", plugin).put("line", line));
+        return new Event(
+                "e",
+                Instant.now(),
+                "s",
+                "plugin-" + plugin,
+                1,
+                "host",
+                "plugins.display",
+                Json.object().put("plugin", plugin).put("line", line));
     }
 
     @Test
@@ -31,7 +37,9 @@ class TuiPluginRowsTest {
             assertTrue(r.onEvent(display(n, n + " line")));
         }
         assertFalse(r.onEvent(display("alpha", "alpha line")), "the same line changes nothing");
-        assertEquals(List.of("alpha", "bravo", ""), r.render(40, 80).stream().map(PluginRows.Row::name).toList());
+        assertEquals(
+                List.of("alpha", "bravo", ""),
+                r.render(40, 80).stream().map(PluginRows.Row::name).toList());
         assertEquals("+2 more · /plugins", r.render(40, 80).get(2).text());
         assertEquals(1, r.render(12, 80).size(), "under 16 rows: one");
         assertEquals("+4 more · /plugins", r.render(12, 80).getFirst().text());
@@ -57,13 +65,40 @@ class TuiPluginRowsTest {
     @Test
     void failuresAndTurnOffsShow() {
         PluginRows r = new PluginRows(3);
-        r.onEvent(new Event("e", Instant.now(), "s", "plugin-p", 1, "host", "plugins.failed", Json.object().put("plugin", "p").put("error", "boom")));
+        r.onEvent(new Event(
+                "e",
+                Instant.now(),
+                "s",
+                "plugin-p",
+                1,
+                "host",
+                "plugins.failed",
+                Json.object().put("plugin", "p").put("error", "boom")));
         assertEquals("failed: boom", r.render(40, 80).getFirst().text());
         assertEquals("error", r.render(40, 80).getFirst().tone());
-        r.onEvent(new Event("e", Instant.now(), "s", "plugin-p", 1, "host", "plugins.toggled",
-                Json.object().put("plugin", "p").put("on", false).put("by", "host").put("reason", "3 runs failed")));
+        r.onEvent(new Event(
+                "e",
+                Instant.now(),
+                "s",
+                "plugin-p",
+                1,
+                "host",
+                "plugins.toggled",
+                Json.object()
+                        .put("plugin", "p")
+                        .put("on", false)
+                        .put("by", "host")
+                        .put("reason", "3 runs failed")));
         assertEquals("off: 3 runs failed", r.render(40, 80).getFirst().text());
-        r.onEvent(new Event("e", Instant.now(), "s", "plugin-p", 1, "host", "plugins.toggled", Json.object().put("plugin", "p").put("on", true).put("by", "terminal")));
+        r.onEvent(new Event(
+                "e",
+                Instant.now(),
+                "s",
+                "plugin-p",
+                1,
+                "host",
+                "plugins.toggled",
+                Json.object().put("plugin", "p").put("on", true).put("by", "terminal")));
         assertTrue(r.render(40, 80).isEmpty());
     }
 
@@ -72,10 +107,25 @@ class TuiPluginRowsTest {
     void anUnloadedPluginLosesItsRow() {
         PluginRows r = new PluginRows(3);
         r.onEvent(display("p", "here"));
-        assertTrue(r.onEvent(new Event("e", Instant.now(), "s", "plugin-p", 1, "host", "plugins.unloaded",
+        assertTrue(r.onEvent(new Event(
+                "e",
+                Instant.now(),
+                "s",
+                "plugin-p",
+                1,
+                "host",
+                "plugins.unloaded",
                 Json.object().put("plugin", "p").put("reason", "removed").put("by", "terminal"))));
         assertTrue(r.render(40, 80).isEmpty());
-        assertFalse(r.onEvent(new Event("e", Instant.now(), "s", "plugin-q", 1, "host", "plugins.unloaded", Json.object().put("plugin", "q"))));
+        assertFalse(r.onEvent(new Event(
+                "e",
+                Instant.now(),
+                "s",
+                "plugin-q",
+                1,
+                "host",
+                "plugins.unloaded",
+                Json.object().put("plugin", "q"))));
     }
 
     @Test
@@ -106,7 +156,8 @@ class TuiPluginRowsTest {
             }
             return Vt.play(cols, rows, b);
         };
-        java.util.function.Function<String, java.util.function.BooleanSupplier> shows = text -> () -> screen.get().stream().anyMatch(l -> l.contains(text));
+        java.util.function.Function<String, java.util.function.BooleanSupplier> shows =
+                text -> () -> screen.get().stream().anyMatch(l -> l.contains(text));
         java.util.function.BooleanSupplier ready = () -> tui[0] != null && tui[0].reading();
         java.util.function.BooleanSupplier alpha = () -> {
             tui[0].screen.plugins = new PluginRows(3);
@@ -121,8 +172,16 @@ class TuiPluginRowsTest {
             seen.set(screen.get());
             return true;
         };
-        Keys keys = new Keys(Keys.pause(300), ready, alpha, shows.apply("alpha · alpha ready"), bravo, shows.apply("bravo · bravo ready"),
-                Keys.pause(300), look, "/exit\r");
+        Keys keys = new Keys(
+                Keys.pause(300),
+                ready,
+                alpha,
+                shows.apply("alpha · alpha ready"),
+                bravo,
+                shows.apply("bravo · bravo ready"),
+                Keys.pause(300),
+                look,
+                "/exit\r");
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
         java.io.OutputStream screenOut = new java.io.OutputStream() {
@@ -140,11 +199,25 @@ class TuiPluginRowsTest {
                 }
             }
         };
-        tui[0] = new Tui(new org.jline.terminal.impl.ExternalTerminal(null, "test", "xterm-256color", keys, screenOut,
-                java.nio.charset.StandardCharsets.UTF_8, org.jline.terminal.Terminal.SignalHandler.SIG_DFL, false, raw,
-                org.jline.terminal.Size.of(cols, rows)), null, java.util.Map.of());
+        tui[0] = new Tui(
+                new org.jline.terminal.impl.ExternalTerminal(
+                        null,
+                        "test",
+                        "xterm-256color",
+                        keys,
+                        screenOut,
+                        java.nio.charset.StandardCharsets.UTF_8,
+                        org.jline.terminal.Terminal.SignalHandler.SIG_DFL,
+                        false,
+                        raw,
+                        org.jline.terminal.Size.of(cols, rows)),
+                null,
+                java.util.Map.of());
         Path ws = Files.createDirectories(tmp.resolve("ws-grow"));
-        try (dev.jharness.agent.Session s = dev.jharness.agent.Session.open(tmp.resolve("home-grow"), ws, dev.jharness.config.Settings.defaults(),
+        try (dev.jharness.agent.Session s = dev.jharness.agent.Session.open(
+                tmp.resolve("home-grow"),
+                ws,
+                dev.jharness.config.Settings.defaults(),
                 dev.jharness.agent.Session.Access.prompter(tui[0].prompter()),
                 (bus, turns) -> dev.jharness.llm.ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui[0].run(s);
@@ -152,7 +225,10 @@ class TuiPluginRowsTest {
         keys.check();
         int b = seen.get().indexOf("bravo · bravo ready");
         assertTrue(b > 0, "bravo's row is drawn: " + seen.get());
-        assertEquals("alpha · alpha ready", seen.get().get(b - 1), "alpha's row stays drawn right above bravo's: " + seen.get());
+        assertEquals(
+                "alpha · alpha ready",
+                seen.get().get(b - 1),
+                "alpha's row stays drawn right above bravo's: " + seen.get());
         assertTrue(b >= rows - 3, "the rows are at the bottom, above the status line: " + seen.get());
     }
 
@@ -162,6 +238,8 @@ class TuiPluginRowsTest {
         PluginRows r = new PluginRows(3);
         r.onEvent(display("bravo", "bravo now"));
         r.seed(java.util.Map.of("alpha", "alpha ready", "bravo", "bravo old", "charlie", ""));
-        assertEquals(List.of("alpha ready", "bravo now"), r.render(40, 80).stream().map(PluginRows.Row::text).toList());
+        assertEquals(
+                List.of("alpha ready", "bravo now"),
+                r.render(40, 80).stream().map(PluginRows.Row::text).toList());
     }
 }

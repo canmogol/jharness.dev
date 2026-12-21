@@ -1,13 +1,12 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The {@code sandbox} section: limit values per profile ({@code main}, {@code subagent}, {@code plugin}: spec 128), D-003.
@@ -16,7 +15,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public final class SandboxSettings {
 
-    enum Kind { SIZE, DURATION, COUNT, PROTECTION }
+    enum Kind {
+        SIZE,
+        DURATION,
+        COUNT,
+        PROTECTION
+    }
 
     static final Map<String, Kind> KEYS = new LinkedHashMap<>();
     static final Map<String, String> FIXED = new LinkedHashMap<>();
@@ -45,7 +49,8 @@ public final class SandboxSettings {
         boolean main = profile.equals("main");
         Map<String, String> m = new LinkedHashMap<>();
         if (profile.equals("plugin")) {
-            // Spec 128 (D-167): plugins run often and briefly; smaller limits, which the user can change but not remove.
+            // Spec 128 (D-167): plugins run often and briefly; smaller limits, which the user can change but not
+            // remove.
             m.put("engine.MaxIsolateMemory", "128MB");
             m.put("engine.MemoryProtection", "off");
             m.put("sandbox.MaxHeapMemory", "64MB");
@@ -72,7 +77,11 @@ public final class SandboxSettings {
     }
 
     /** Memory protection setting (D-036). */
-    public enum MemoryProtection { OFF, AUTO, ON }
+    public enum MemoryProtection {
+        OFF,
+        AUTO,
+        ON
+    }
 
     /** One profile's values, keyed as in {@link #KEYS}. */
     public record Profile(String name, Map<String, String> values) {
@@ -100,7 +109,8 @@ public final class SandboxSettings {
         }
 
         public MemoryProtection memoryProtection() {
-            return MemoryProtection.valueOf(values.get("engine.MemoryProtection").toUpperCase(Locale.ROOT));
+            return MemoryProtection.valueOf(
+                    values.get("engine.MemoryProtection").toUpperCase(Locale.ROOT));
         }
 
         public Duration wallClock() {
@@ -152,7 +162,8 @@ public final class SandboxSettings {
             for (Map.Entry<String, JsonNode> p : section.properties()) {
                 String profile = p.getKey();
                 if (!PROFILES.contains(profile)) {
-                    throw new ConfigException(source + ": unknown sandbox profile \"" + profile + "\" (expected main, subagent or plugin)");
+                    throw new ConfigException(source + ": unknown sandbox profile \"" + profile
+                            + "\" (expected main, subagent or plugin)");
                 }
                 if (!p.getValue().isObject()) {
                     throw new ConfigException(source + ": sandbox." + profile + " must be an object");
@@ -160,7 +171,8 @@ public final class SandboxSettings {
                 for (Map.Entry<String, JsonNode> kv : p.getValue().properties()) {
                     JsonNode v = kv.getValue();
                     if (!v.isTextual() && !v.isNumber()) {
-                        throw new ConfigException(source + ": sandbox." + profile + "." + kv.getKey() + " must be a string or number");
+                        throw new ConfigException(
+                                source + ": sandbox." + profile + "." + kv.getKey() + " must be a string or number");
                     }
                     put(raw.get(profile), profile, kv.getKey(), v.asText(), source);
                 }
@@ -190,13 +202,16 @@ public final class SandboxSettings {
         }
         Kind kind = KEYS.get(key);
         if (kind == null) {
-            throw new ConfigException(where + " is not a known setting (known: " + String.join(", ", KEYS.keySet()) + ")");
+            throw new ConfigException(
+                    where + " is not a known setting (known: " + String.join(", ", KEYS.keySet()) + ")");
         }
         String canonical = switch (kind) {
             case SIZE -> Units.size(value);
             case DURATION -> Units.duration(value);
-            case COUNT -> value.trim().matches("[0-9]{1,9}") && Long.parseLong(value.trim()) > 0
-                    ? Long.toString(Long.parseLong(value.trim())) : null;
+            case COUNT ->
+                value.trim().matches("[0-9]{1,9}") && Long.parseLong(value.trim()) > 0
+                        ? Long.toString(Long.parseLong(value.trim()))
+                        : null;
             case PROTECTION -> Set.of("off", "auto", "on").contains(value.trim()) ? value.trim() : null;
         };
         if (canonical == null) {
@@ -213,8 +228,9 @@ public final class SandboxSettings {
 
     private static void check(String profile, Map<String, String> v) throws ConfigException {
         if (Units.bytes(v.get("sandbox.MaxHeapMemory")) >= Units.bytes(v.get("engine.MaxIsolateMemory"))) {
-            throw new ConfigException("sandbox." + profile + ": sandbox.MaxHeapMemory (" + v.get("sandbox.MaxHeapMemory")
-                    + ") must be below engine.MaxIsolateMemory (" + v.get("engine.MaxIsolateMemory") + ")");
+            throw new ConfigException(
+                    "sandbox." + profile + ": sandbox.MaxHeapMemory (" + v.get("sandbox.MaxHeapMemory")
+                            + ") must be below engine.MaxIsolateMemory (" + v.get("engine.MaxIsolateMemory") + ")");
         }
     }
 }

@@ -1,5 +1,6 @@
 package dev.jharness.process;
 
+import dev.jharness.security.Workspace;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -7,8 +8,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
-
-import dev.jharness.security.Workspace;
 
 /**
  * Checks of project files that a tool reads as instructions (spec 118). A requirements file and a
@@ -26,21 +25,25 @@ final class ProjectChecks {
     private static final String SPECS = SPEC + "(?:\\s*,\\s*" + SPEC + ")*";
     /** Environment markers: names, quoted values, comparisons and parentheses; never {@code @ / \ : $}. */
     private static final String MARKER = ";[A-Za-z0-9_.\\s'\"<>=!~(),*+-]*";
+
     private static final String HASH = "--hash=(?:sha256|sha384|sha512):[0-9a-fA-F]{64,128}";
     /**
      * One requirement by name: no option line, path, URL, direct reference or include. Its {@code --hash} options are taken
      * off first ({@link #HASH_OPTION}), and its whitespace runs made one space, so the pattern sees a short line with no
      * runs to split between its {@code \\s*} (spec 160: a run of spaces took minutes, a long line overflowed the stack).
      */
-    static final Pattern REQUIREMENT = Pattern.compile(" ?" + NAME + " ?(?:" + EXTRAS + ")? ?(?:" + SPECS + "|\\( ?" + SPECS + " ?\\))? ?(?:"
-            + MARKER + ")?");
+    static final Pattern REQUIREMENT = Pattern.compile(
+            " ?" + NAME + " ?(?:" + EXTRAS + ")? ?(?:" + SPECS + "|\\( ?" + SPECS + " ?\\))? ?(?:" + MARKER + ")?");
     /** One {@code --hash} option, a word of its own after the requirement. */
     static final Pattern HASH_OPTION = Pattern.compile(HASH);
     /** The longest requirement checked, without its hashes and with its whitespace runs made one space (spec 160). */
     static final int MAX_LINE = 1024;
+
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     /** Where pip's lines end: Python's {@code str.splitlines}, which pip reads a requirements file with (spec 160). */
-    private static final Pattern LINE_END = Pattern.compile("\\r\\n|[\\n\\r\\x0b\\f\\x1c\\x1d\\x1e\\x{85}\\x{2028}\\x{2029}]");
+    private static final Pattern LINE_END =
+            Pattern.compile("\\r\\n|[\\n\\r\\x0b\\f\\x1c\\x1d\\x1e\\x{85}\\x{2028}\\x{2029}]");
+
     private static final Pattern COMMENT = Pattern.compile("(^| )#.*$");
     private static final Pattern YARN_PLUGINS = Pattern.compile("(?m)^\\s*[\"']?plugins[\"']?\\s*:");
 
@@ -72,8 +75,9 @@ final class ProjectChecks {
         }
         String err = requirementsError(text);
         if (err != null) {
-            throw new OperationException(file + " " + err + ". pip installs only packages named in it, with versions, extras, markers and"
-                    + " --hash: options (such as --no-binary, -e, --find-links, -r), paths and URLs would make it build code");
+            throw new OperationException(
+                    file + " " + err + ". pip installs only packages named in it, with versions, extras, markers and"
+                            + " --hash: options (such as --no-binary, -e, --find-links, -r), paths and URLs would make it build code");
         }
     }
 
@@ -104,7 +108,8 @@ final class ProjectChecks {
         }
         for (int i = 0; i < lines.size(); i++) {
             // Whitespace runs first: the comment pattern then sees single spaces (spec 160).
-            String l = COMMENT.matcher(WHITESPACE.matcher(lines.get(i)).replaceAll(" ")).replaceFirst("");
+            String l = COMMENT.matcher(WHITESPACE.matcher(lines.get(i)).replaceAll(" "))
+                    .replaceFirst("");
             if (l.isBlank()) {
                 continue;
             }
@@ -114,7 +119,8 @@ final class ProjectChecks {
             }
             if (!REQUIREMENT.matcher(req).matches()) {
                 String shown = l.strip();
-                return "line " + numbers.get(i) + " is not a requirement by name (\"" + (shown.length() > 80 ? shown.substring(0, 80) + "…" : shown) + "\")";
+                return "line " + numbers.get(i) + " is not a requirement by name (\""
+                        + (shown.length() > 80 ? shown.substring(0, 80) + "…" : shown) + "\")";
             }
         }
         return null;
@@ -131,11 +137,6 @@ final class ProjectChecks {
             }
             end = sp;
         }
-    }
-
-    /** Refuses a project whose {@code .yarnrc.yml} loads Yarn plugins: Yarn runs them as soon as it starts, before any flag applies. */
-    static void yarnPlugins(Workspace workspace) {
-        yarnPlugins(workspace, workspace.root());
     }
 
     /** As above, for the {@code .yarnrc.yml} in folder {@code dir} of the workspace (spec 150). */
@@ -155,7 +156,8 @@ final class ProjectChecks {
             throw new OperationException("cannot read " + name + ": " + e.getMessage());
         }
         if (YARN_PLUGINS.matcher(text).find()) {
-            throw new OperationException("the project's " + name + " loads Yarn plugins, which run as soon as yarn starts; JHarness doesn't run them."
+            throw new OperationException("the project's " + name
+                    + " loads Yarn plugins, which run as soon as yarn starts; JHarness doesn't run them."
                     + " Run yarn yourself, or remove the plugins");
         }
     }

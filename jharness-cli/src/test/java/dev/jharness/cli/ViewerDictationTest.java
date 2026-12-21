@@ -9,7 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -36,10 +35,18 @@ class ViewerDictationTest {
         css = resource("app.css");
         html = resource("index.html");
         worklet = resource("dictation-worklet.js");
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
         js = Context.newBuilder("js").engine(engine).build();
-        for (String f : List.of("jharnessKeyCombo", "jharnessKeyCheck", "jharnessDefaultDictationKey", "jharnessInsertDictated", "jharnessClock")) {
+        for (String f : List.of(
+                "jharnessKeyCombo",
+                "jharnessKeyCheck",
+                "jharnessDefaultDictationKey",
+                "jharnessInsertDictated",
+                "jharnessClock")) {
             Matcher m = Pattern.compile("(?s)\nfunction " + f + "\\(.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + f + " at the top level");
             js.eval(Source.create("js", m.group()));
@@ -64,8 +71,9 @@ class ViewerDictationTest {
     }
 
     private static String combo(String code, String mods) {
-        return eval("String(jharnessKeyCombo({code: '" + code + "', ctrlKey: " + mods.contains("c") + ", altKey: " + mods.contains("a")
-                + ", shiftKey: " + mods.contains("s") + ", metaKey: " + mods.contains("m") + "}))");
+        return eval("String(jharnessKeyCombo({code: '" + code + "', ctrlKey: " + mods.contains("c") + ", altKey: "
+                + mods.contains("a") + ", shiftKey: " + mods.contains("s") + ", metaKey: " + mods.contains("m")
+                + "}))");
     }
 
     private static String check(String combo) {
@@ -97,7 +105,8 @@ class ViewerDictationTest {
         assertEquals("Ctrl+Shift+Space", eval("jharnessDefaultDictationKey('Linux armv8l Android')"));
         assertEquals("", check("Ctrl+Shift+Space"));
         assertEquals("", check("Alt+Space"));
-        for (String ok : List.of("Ctrl+Alt+D", "Alt+M", "Cmd+Shift+Space", "Ctrl+Shift+F8", "Alt+Shift+K", "Ctrl+Backquote")) {
+        for (String ok :
+                List.of("Ctrl+Alt+D", "Alt+M", "Cmd+Shift+Space", "Ctrl+Shift+F8", "Alt+Shift+K", "Ctrl+Backquote")) {
             assertEquals("", check(ok), ok);
         }
     }
@@ -108,14 +117,61 @@ class ViewerDictationTest {
         for (String bare : List.of("D", "Space", "Shift+D", "Shift+Space", "F8", "Enter", "")) {
             assertTrue(check(bare).contains("Ctrl, Alt or Cmd"), bare + ": " + check(bare));
         }
-        for (String browser : List.of("Ctrl+W", "Cmd+W", "Ctrl+T", "Cmd+T", "Ctrl+N", "Ctrl+Shift+N", "Ctrl+L", "Cmd+L", "Ctrl+R", "Cmd+R",
-                "Cmd+Q", "Ctrl+Q", "Ctrl+Tab", "Ctrl+Shift+Tab", "Alt+Tab", "Ctrl+1", "Cmd+9", "Ctrl+F", "Cmd+P", "Ctrl+S", "Ctrl+Equal",
-                "Ctrl+Minus", "Alt+F4", "Ctrl+F5", "Cmd+Space", "Ctrl+Space", "Ctrl+Shift+T", "Ctrl+Shift+I")) {
+        for (String browser : List.of(
+                "Ctrl+W",
+                "Cmd+W",
+                "Ctrl+T",
+                "Cmd+T",
+                "Ctrl+N",
+                "Ctrl+Shift+N",
+                "Ctrl+L",
+                "Cmd+L",
+                "Ctrl+R",
+                "Cmd+R",
+                "Cmd+Q",
+                "Ctrl+Q",
+                "Ctrl+Tab",
+                "Ctrl+Shift+Tab",
+                "Alt+Tab",
+                "Ctrl+1",
+                "Cmd+9",
+                "Ctrl+F",
+                "Cmd+P",
+                "Ctrl+S",
+                "Ctrl+Equal",
+                "Ctrl+Minus",
+                "Alt+F4",
+                "Ctrl+F5",
+                "Cmd+Space",
+                "Ctrl+Space",
+                "Ctrl+Shift+T",
+                "Ctrl+Shift+I")) {
             assertFalse(check(browser).isEmpty(), browser);
         }
-        for (String editing : List.of("Ctrl+Enter", "Cmd+Enter", "Alt+Enter", "Ctrl+Up", "Alt+Left", "Cmd+Right", "Ctrl+Shift+Down", "Ctrl+A",
-                "Cmd+A", "Ctrl+C", "Cmd+C", "Ctrl+V", "Cmd+V", "Ctrl+X", "Cmd+X", "Ctrl+Z", "Cmd+Z", "Cmd+Shift+Z", "Ctrl+Y", "Ctrl+Backspace",
-                "Alt+Delete", "Ctrl+Home", "Cmd+End")) {
+        for (String editing : List.of(
+                "Ctrl+Enter",
+                "Cmd+Enter",
+                "Alt+Enter",
+                "Ctrl+Up",
+                "Alt+Left",
+                "Cmd+Right",
+                "Ctrl+Shift+Down",
+                "Ctrl+A",
+                "Cmd+A",
+                "Ctrl+C",
+                "Cmd+C",
+                "Ctrl+V",
+                "Cmd+V",
+                "Ctrl+X",
+                "Cmd+X",
+                "Ctrl+Z",
+                "Cmd+Z",
+                "Cmd+Shift+Z",
+                "Ctrl+Y",
+                "Ctrl+Backspace",
+                "Alt+Delete",
+                "Ctrl+Home",
+                "Cmd+End")) {
             assertFalse(check(editing).isEmpty(), editing);
         }
         // The same on every platform: on macOS Ctrl+letters are the text fields' Emacs keys.
@@ -140,7 +196,8 @@ class ViewerDictationTest {
     }
 
     private static String insert(String value, int start, int end, String text) {
-        return eval("(r => r.value + '|' + r.caret)(jharnessInsertDictated(" + q(value) + ", " + start + ", " + end + ", " + q(text) + "))");
+        return eval("(r => r.value + '|' + r.caret)(jharnessInsertDictated(" + q(value) + ", " + start + ", " + end
+                + ", " + q(text) + "))");
     }
 
     private static String q(String s) {
@@ -160,12 +217,18 @@ class ViewerDictationTest {
     @Test
     void theButtonAndTheStrip() {
         int mic = html.indexOf("id=\"micBtn\"");
-        assertTrue(mic > 0 && mic < html.indexOf("id=\"sendBtn\"") && mic > html.indexOf("class=\"composer-buttons\""), "inside the message box, before Send");
+        assertTrue(
+                mic > 0 && mic < html.indexOf("id=\"sendBtn\"") && mic > html.indexOf("class=\"composer-buttons\""),
+                "inside the message box, before Send");
         assertTrue(html.substring(mic, html.indexOf(">", mic)).contains("aria-label=\"Dictate\""));
         assertTrue(html.substring(mic, html.indexOf(">", mic)).contains("aria-pressed=\"false\""));
-        assertTrue(html.indexOf("id=\"micBtn\"") > html.indexOf("<footer id=\"control\" class=\"control hidden\">"), "in the control footer, hidden on a watch link");
+        assertTrue(
+                html.indexOf("id=\"micBtn\"") > html.indexOf("<footer id=\"control\" class=\"control hidden\">"),
+                "in the control footer, hidden on a watch link");
         int strip = html.indexOf("id=\"dictation\"");
-        assertTrue(strip > 0 && strip < html.indexOf("<div class=\"composer\">"), "the strip is just above the message box");
+        assertTrue(
+                strip > 0 && strip < html.indexOf("<div class=\"composer\">"),
+                "the strip is just above the message box");
         assertTrue(html.substring(strip, html.indexOf(">", strip)).contains("aria-live=\"polite\""));
         assertTrue(app.contains("micBtn.ariaLabel = what + \" (\" + k + \")\""), "the name says the key");
     }
@@ -175,7 +238,8 @@ class ViewerDictationTest {
     void stripStyles() {
         assertTrue(css.contains(".dictation .dict-final { color: var(--fg); }"));
         assertTrue(css.contains(".dictation .dict-draft { color: var(--dim);"));
-        assertTrue(css.contains(".control .composer-buttons button.mic.recording { color: var(--del); border-color: var(--del); }"));
+        assertTrue(css.contains(
+                ".control .composer-buttons button.mic.recording { color: var(--del); border-color: var(--del); }"));
         assertTrue(css.contains("padding: 10px 128px 10px 12px;"), "room for three buttons in the message box");
     }
 
@@ -184,12 +248,15 @@ class ViewerDictationTest {
     void recordingAndKeyWiring() {
         assertTrue(app.contains("audioWorklet.addModule(\"dictation-worklet.js?t=\" + encodeURIComponent(token))"));
         assertTrue(app.contains("store(\"jharness.dictationKey\", combo)"));
-        // Safari and WebKit on macOS don't focus a clicked button: the field takes keys at the window while it captures.
+        // Safari and WebKit on macOS don't focus a clicked button: the field takes keys at the window while it
+        // captures.
         assertTrue(app.contains("if (dict.capturing) { if (dict.capture) dict.capture(e); return; }"));
         assertFalse(app.contains("keycap.addEventListener(\"keydown\""));
         assertTrue(app.contains("window.isSecureContext"));
         assertTrue(app.contains("\"Content-Type\": \"application/octet-stream\""));
-        assertTrue(app.contains("dictationKeyField(setDictation);"), "spec 174: in the Settings panel's Dictation section");
+        assertTrue(
+                app.contains("dictationKeyField(setDictation);"),
+                "spec 174: in the Settings panel's Dictation section");
         assertTrue(worklet.contains("sampleRate / 16000"), "resampled to 16 kHz");
         assertTrue(worklet.contains("new Int16Array"), "16-bit");
         // Nothing sends the dictated text: stop only fills the message box.
@@ -204,8 +271,14 @@ class ViewerDictationTest {
     void whisperRunsAreDetails() {
         var empty = dev.jharness.events.Json.object();
         assertEquals("all", dev.jharness.events.EventLevel.of("dictation", "process.started", empty));
-        assertEquals("all", dev.jharness.events.EventLevel.of("dictation", "process.completed", empty.deepCopy().put("exitCode", 1)));
-        assertEquals("all", dev.jharness.events.EventLevel.of("main", "process.started", empty), "a foreground run's start is in its step");
+        assertEquals(
+                "all",
+                dev.jharness.events.EventLevel.of(
+                        "dictation", "process.completed", empty.deepCopy().put("exitCode", 1)));
+        assertEquals(
+                "all",
+                dev.jharness.events.EventLevel.of("main", "process.started", empty),
+                "a foreground run's start is in its step");
         assertFalse(app.contains("jharnessDetail"), "the page doesn't classify events (spec 176)");
     }
 }

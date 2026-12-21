@@ -9,8 +9,7 @@ public final class AnsweredBy {
 
     private static final ThreadLocal<String> BY = new ThreadLocal<>();
 
-    private AnsweredBy() {
-    }
+    private AnsweredBy() {}
 
     /** Called by a prompter on the asking thread. */
     public static void set(String by) {

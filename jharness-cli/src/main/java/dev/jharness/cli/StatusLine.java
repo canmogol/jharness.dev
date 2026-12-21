@@ -1,15 +1,14 @@
 package dev.jharness.cli;
 
+import dev.jharness.agent.Session;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-
-import dev.jharness.agent.Session;
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
 
 /**
  * The status line under the input (spec 042, D-080): refreshed after the events that change it, at most every
@@ -30,6 +29,7 @@ final class StatusLine implements AutoCloseable {
             Thread.ofPlatform().name("jharness-status").daemon(true).factory());
     /** Spec 078: one paint at a time, each from a render made under it, so an older line never paints over a newer one. */
     private final Object paintLock = new Object();
+
     private boolean scheduled;
     private long lastDraw;
     private String lastFailure;
@@ -39,7 +39,12 @@ final class StatusLine implements AutoCloseable {
      * @param painter draws one line of text (already escaped)
      * @param notice prints a one-off line above the prompt, for a script failure
      */
-    StatusLine(Session session, List<String> items, StatusScript script, Consumer<String> painter, Consumer<String> notice) {
+    StatusLine(
+            Session session,
+            List<String> items,
+            StatusScript script,
+            Consumer<String> painter,
+            Consumer<String> notice) {
         this.session = session;
         this.items = List.copyOf(items);
         this.script = script;
@@ -74,11 +79,15 @@ final class StatusLine implements AutoCloseable {
         items.forEach(a::add);
         session.bus().publish(Origin.main(0), "statusline.ready", ready);
         // Spec 078: while a main turn runs, the seconds it has taken are redrawn each second.
-        var _ = timer.scheduleAtFixedRate(() -> {
-            if (state.busy()) {
-                request();
-            }
-        }, 1, 1, TimeUnit.SECONDS);
+        var _ = timer.scheduleAtFixedRate(
+                () -> {
+                    if (state.busy()) {
+                        request();
+                    }
+                },
+                1,
+                1,
+                TimeUnit.SECONDS);
     }
 
     /** From the TUI's event handler: updates the values and asks for a refresh when they changed. */
@@ -171,8 +180,13 @@ final class StatusLine implements AutoCloseable {
         String key = o.reason() + ": " + o.error();
         if (!key.equals(lastFailure)) {
             lastFailure = key;
-            session.bus().publish(Origin.main(state.turn), "statusline.failed", Json.object().put("reason", o.reason()).put("error", o.error()));
-            notice.accept("Status line script failed (" + o.reason() + "): " + o.error() + "; showing the default line");
+            session.bus()
+                    .publish(
+                            Origin.main(state.turn),
+                            "statusline.failed",
+                            Json.object().put("reason", o.reason()).put("error", o.error()));
+            notice.accept(
+                    "Status line script failed (" + o.reason() + "): " + o.error() + "; showing the default line");
         }
         return line;
     }

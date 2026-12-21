@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -36,10 +35,14 @@ class ViewerTextStyleTest {
         app = resource("app.js");
         css = resource("app.css");
         html = resource("index.html");
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
         js = Context.newBuilder("js").engine(engine).build();
-        Matcher m = Pattern.compile("(?s)\nfunction jharnessTextStyle\\(.*?\n}\n").matcher(app);
+        Matcher m =
+                Pattern.compile("(?s)\nfunction jharnessTextStyle\\(.*?\n}\n").matcher(app);
         assertTrue(m.find(), "app.js defines jharnessTextStyle at the top level");
         js.eval(Source.create("js", m.group()));
     }
@@ -62,7 +65,8 @@ class ViewerTextStyleTest {
     }
 
     private static String vars(String args) {
-        return eval("(v => [v['--font'], v['--size'], v['--lh'], v['--lh-code']].join('|'))(jharnessTextStyle(" + args + ").vars)");
+        return eval("(v => [v['--font'], v['--size'], v['--lh'], v['--lh-code']].join('|'))(jharnessTextStyle(" + args
+                + ").vars)");
     }
 
     private static List<String> options(String id) {
@@ -83,9 +87,12 @@ class ViewerTextStyleTest {
         String today = "system-ui, -apple-system, \"Segoe UI\", sans-serif|15px|1.5|1.45";
         assertEquals(today, vars("'system', 'medium', 'normal'"));
         assertEquals(today, vars(""));
-        assertEquals("system medium normal", eval("(d => d.font + ' ' + d.size + ' ' + d.spacing)(jharnessTextStyle())"));
+        assertEquals(
+                "system medium normal", eval("(d => d.font + ' ' + d.size + ' ' + d.spacing)(jharnessTextStyle())"));
         assertTrue(css.contains("html { font-size: var(--size, 15px); }"), "the root size, 15px by default");
-        assertTrue(css.contains("font-family: var(--font, system-ui, -apple-system, \"Segoe UI\", sans-serif);"), "body's font");
+        assertTrue(
+                css.contains("font-family: var(--font, system-ui, -apple-system, \"Segoe UI\", sans-serif);"),
+                "body's font");
         assertTrue(css.contains("line-height: var(--lh, 1.5);"), "body's line spacing");
         assertTrue(css.contains("line-height: var(--lh-code, 1.45);"), "code's line spacing");
     }
@@ -94,12 +101,15 @@ class ViewerTextStyleTest {
     @Test
     void optionsMapToValues() {
         assertEquals("Georgia, \"Times New Roman\", serif|21px|1.75|1.6", vars("'georgia', 'largest', 'relaxed'"));
-        assertEquals("\"Helvetica Neue\", Helvetica, Arial, sans-serif|13px|1.3|1.3", vars("'helvetica', 'small', 'compact'"));
+        assertEquals(
+                "\"Helvetica Neue\", Helvetica, Arial, sans-serif|13px|1.3|1.3",
+                vars("'helvetica', 'small', 'compact'"));
         assertTrue(vars("'mono'").endsWith("monospace|15px|1.5|1.45"));
         assertTrue(vars("'verdana'").startsWith("Verdana, "));
         int last = 0;
         for (String size : List.of("small", "medium", "large", "larger", "largest")) {
-            int px = Integer.parseInt(eval("jharnessTextStyle('', '" + size + "').vars['--size']").replace("px", ""));
+            int px = Integer.parseInt(
+                    eval("jharnessTextStyle('', '" + size + "').vars['--size']").replace("px", ""));
             assertTrue(px > last, size);
             last = px;
         }
@@ -114,7 +124,8 @@ class ViewerTextStyleTest {
     @Test
     void invalidValuesFallBack() {
         String today = vars("");
-        for (String bad : List.of("'comic'", "null", "42", "'constructor'", "'__proto__'", "'toString'", "'Large'", "'<b>'")) {
+        for (String bad :
+                List.of("'comic'", "null", "42", "'constructor'", "'__proto__'", "'toString'", "'Large'", "'<b>'")) {
             assertEquals(today, vars(bad + ", " + bad + ", " + bad), bad);
         }
         assertEquals("medium", eval("jharnessTextStyle('mono', 'hasOwnProperty').size"));
@@ -128,11 +139,13 @@ class ViewerTextStyleTest {
         assertEquals(List.of("compact", "normal", "relaxed"), options("spacing"));
         for (String id : List.of("font", "size", "spacing")) {
             for (String v : options(id)) {
-                String probe = "jharnessTextStyle(" + switch (id) {
-                    case "font" -> "'" + v + "'";
-                    case "size" -> "'', '" + v + "'";
-                    default -> "'', '', '" + v + "'";
-                } + ")." + id;
+                String probe = "jharnessTextStyle("
+                        + switch (id) {
+                            case "font" -> "'" + v + "'";
+                            case "size" -> "'', '" + v + "'";
+                            default -> "'', '', '" + v + "'";
+                        }
+                        + ")." + id;
                 assertEquals(v, eval(probe), id + " " + v);
             }
         }
@@ -148,14 +161,21 @@ class ViewerTextStyleTest {
         assertTrue(css.contains("pre { background: var(--card);"), css);
         String pre = css.substring(css.indexOf("pre { background: var(--card);"));
         pre = pre.substring(0, pre.indexOf('}'));
-        assertTrue(pre.contains("font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(12.5rem / 15);"), pre);
-        assertTrue(css.contains(".md code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(13rem / 15);"));
+        assertTrue(
+                pre.contains(
+                        "font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(12.5rem / 15);"),
+                pre);
+        assertTrue(
+                css.contains(
+                        ".md code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(13rem / 15);"));
     }
 
     /** AC-04, AC-05: remembered per browser, set as properties on the root; no markup, attributes or style text. */
     @Test
     void storedAndSetSafely() {
-        assertTrue(app.contains("jharnessTextStyle(stored(\"jharness.font\"), stored(\"jharness.size\"), stored(\"jharness.spacing\"), stored(\"jharness.width\"))"));
+        assertTrue(
+                app.contains(
+                        "jharnessTextStyle(stored(\"jharness.font\"), stored(\"jharness.size\"), stored(\"jharness.spacing\"), stored(\"jharness.width\"))"));
         assertTrue(app.contains("store(\"jharness.\" + k, applyText()[k])"), "stores the validated name");
         assertTrue(app.contains("document.documentElement.style.setProperty(k, v)"));
         assertFalse(app.contains("innerHTML"));
@@ -167,12 +187,21 @@ class ViewerTextStyleTest {
     @Test
     void textWidth() {
         assertEquals("normal|980px", eval("(t => t.width + '|' + t.vars['--text-width'])(jharnessTextStyle())"));
-        for (String[] w : new String[][] {{"narrow", "760px"}, {"normal", "980px"}, {"wide", "1280px"}, {"full", "none"}}) {
-            assertEquals(w[0] + "|" + w[1], eval("(t => t.width + '|' + t.vars['--text-width'])(jharnessTextStyle('', '', '', '" + w[0] + "'))"));
+        for (String[] w :
+                new String[][] {{"narrow", "760px"}, {"normal", "980px"}, {"wide", "1280px"}, {"full", "none"}}) {
+            assertEquals(
+                    w[0] + "|" + w[1],
+                    eval("(t => t.width + '|' + t.vars['--text-width'])(jharnessTextStyle('', '', '', '" + w[0]
+                            + "'))"));
         }
         for (String bad : List.of("'huge'", "'Full'", "'toString'", "'__proto__'", "1", "null", "{}")) {
-            assertEquals("normal|980px", eval("(t => t.width + '|' + t.vars['--text-width'])(jharnessTextStyle('', '', '', " + bad + "))"), bad);
+            assertEquals(
+                    "normal|980px",
+                    eval("(t => t.width + '|' + t.vars['--text-width'])(jharnessTextStyle('', '', '', " + bad + "))"),
+                    bad);
         }
-        assertTrue(css.contains("main, .control { width: 100%; max-width: var(--text-width, 980px);"), "the conversation and the message box share it");
+        assertTrue(
+                css.contains("main, .control { width: 100%; max-width: var(--text-width, 980px);"),
+                "the conversation and the message box share it");
     }
 }

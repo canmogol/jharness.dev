@@ -2,7 +2,6 @@ package dev.jharness.net.forge;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.events.Json;
 import dev.jharness.testing.Contracts;
 import dev.jharness.testing.JsonSchema;
@@ -18,7 +17,8 @@ final class ForgeContracts {
     /** {@code body}, checked against the operation's response schema for {@code status} when it is JSON and there is one. */
     static String answer(String forge, String operation, int status, String body) {
         JsonNode c = Contracts.json(Contracts.path("forges", forge, "contract.json"));
-        JsonNode pointer = c.path("operations").path(operation).path("responses").path(String.valueOf(status));
+        JsonNode pointer =
+                c.path("operations").path(operation).path("responses").path(String.valueOf(status));
         JsonNode parsed;
         try {
             parsed = Json.parse(body);

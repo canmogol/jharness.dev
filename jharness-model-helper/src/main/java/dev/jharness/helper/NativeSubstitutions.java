@@ -1,10 +1,9 @@
 package dev.jharness.helper;
 
-import java.lang.foreign.Arena;
-import java.lang.foreign.MemorySegment;
-
 import com.oracle.svm.core.annotate.Substitute;
 import com.oracle.svm.core.annotate.TargetClass;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 
 /**
  * Native image only (spec 074, kept by spec 075). The Rust kernel opens its memory with {@code Arena.ofShared()}. Native Image can't

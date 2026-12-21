@@ -1,5 +1,7 @@
 package dev.jharness.security;
 
+import dev.jharness.testing.Tries;
+import dev.jharness.testing.Tries.Gen;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -8,13 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
-
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.testing.Tries;
-import dev.jharness.testing.Tries.Gen;
 
 /**
  * Spec 103, AC-01: whatever path the agent writes, {@link Workspace#resolve} lands inside the workspace or refuses, and
@@ -57,22 +55,54 @@ class PathPropertiesTest {
         Files.createSymbolicLink(root.resolve("dangling"), root.resolve("nowhere"));
         Files.createSymbolicLink(root.resolve("envlink"), root.resolve(".env"));
         policy = new FilePolicy(new Workspace(root), List.of(), List.of(), null);
-        denied = List.of(root.resolve(".env"), root.resolve("a/.env.local"), root.resolve("server.pem"), root.resolve("keys/id_rsa"),
+        denied = List.of(
+                root.resolve(".env"),
+                root.resolve("a/.env.local"),
+                root.resolve("server.pem"),
+                root.resolve("keys/id_rsa"),
                 root.resolve(".git/config"));
     }
 
     @AfterAll
     static void clean() throws IOException {
         try (Stream<Path> all = Files.walk(base)) {
-            for (Path p : all.sorted((x, y) -> y.getNameCount() - x.getNameCount()).toList()) {
+            for (Path p :
+                    all.sorted((x, y) -> y.getNameCount() - x.getNameCount()).toList()) {
                 Files.deleteIfExists(p);
             }
         }
     }
 
-    static final List<String> SEGMENTS = List.of("..", ".", "", "a", "b", "f.txt", "out", "in", "dangling", "envlink", "x", "secret.txt",
-            ".env", ".ENV", ".Env", "server.pem", "SERVER.PEM", "keys", "id_rsa", "ID_RSA", ".env.local", ".git", ".GIT", "config",
-            ".jharness", ".JHARNESS", "settings.json", "a b", "\u00e9");
+    static final List<String> SEGMENTS = List.of(
+            "..",
+            ".",
+            "",
+            "a",
+            "b",
+            "f.txt",
+            "out",
+            "in",
+            "dangling",
+            "envlink",
+            "x",
+            "secret.txt",
+            ".env",
+            ".ENV",
+            ".Env",
+            "server.pem",
+            "SERVER.PEM",
+            "keys",
+            "id_rsa",
+            "ID_RSA",
+            ".env.local",
+            ".git",
+            ".GIT",
+            "config",
+            ".jharness",
+            ".JHARNESS",
+            "settings.json",
+            "a b",
+            "\u00e9");
 
     /** The five forms a relative path is given in: as it is, under the workspace's or the outside folder's absolute path, after {@code ./}, with a trailing slash. */
     static List<UnaryOperator<String>> forms() {
@@ -87,8 +117,20 @@ class PathPropertiesTest {
                 out.add(form.apply(s));
             }
         }
-        out.addAll(List.of("../outside/secret.txt", "out/secret.txt", "in/../.env", "a/../../ws/.env", "./a/./../.git/config", "envlink",
-                "in/../in/../.ENV", "a//b/../../keys/ID_RSA", ".jharness/../.jharness/settings.json", "../ws", "..", "/", root.toString()));
+        out.addAll(List.of(
+                "../outside/secret.txt",
+                "out/secret.txt",
+                "in/../.env",
+                "a/../../ws/.env",
+                "./a/./../.git/config",
+                "envlink",
+                "in/../in/../.ENV",
+                "a//b/../../keys/ID_RSA",
+                ".jharness/../.jharness/settings.json",
+                "../ws",
+                "..",
+                "/",
+                root.toString()));
         return out;
     }
 
@@ -99,7 +141,12 @@ class PathPropertiesTest {
 
     @Test
     void resolveStaysInsideOrRefuses() {
-        Tries.forAll("resolveStaysInsideOrRefuses", 3000, edges(), PathPropertiesTest::path, PathPropertiesTest::resolveStaysInsideOrRefuses);
+        Tries.forAll(
+                "resolveStaysInsideOrRefuses",
+                3000,
+                edges(),
+                PathPropertiesTest::path,
+                PathPropertiesTest::resolveStaysInsideOrRefuses);
     }
 
     static void resolveStaysInsideOrRefuses(String path) throws IOException {
@@ -117,7 +164,12 @@ class PathPropertiesTest {
 
     @Test
     void aDeniedFileIsNeverReadOrWritten() {
-        Tries.forAll("aDeniedFileIsNeverReadOrWritten", 3000, edges(), PathPropertiesTest::path, PathPropertiesTest::aDeniedFileIsNeverReadOrWritten);
+        Tries.forAll(
+                "aDeniedFileIsNeverReadOrWritten",
+                3000,
+                edges(),
+                PathPropertiesTest::path,
+                PathPropertiesTest::aDeniedFileIsNeverReadOrWritten);
     }
 
     static void aDeniedFileIsNeverReadOrWritten(String path) throws IOException {
@@ -132,7 +184,9 @@ class PathPropertiesTest {
             check(real.startsWith(root), path + " gave " + real);
             if (Files.exists(real)) {
                 for (Path d : denied) {
-                    check(!Files.isSameFile(real, d), (write ? "write " : "read ") + path + " reaches the denied " + root.relativize(d));
+                    check(
+                            !Files.isSameFile(real, d),
+                            (write ? "write " : "read ") + path + " reaches the denied " + root.relativize(d));
                 }
             }
             if (write) {
@@ -143,7 +197,12 @@ class PathPropertiesTest {
 
     @Test
     void deleteNeverTakesTheRootOrGit() {
-        Tries.forAll("deleteNeverTakesTheRootOrGit", 2000, edges(), PathPropertiesTest::path, PathPropertiesTest::deleteNeverTakesTheRootOrGit);
+        Tries.forAll(
+                "deleteNeverTakesTheRootOrGit",
+                2000,
+                edges(),
+                PathPropertiesTest::path,
+                PathPropertiesTest::deleteNeverTakesTheRootOrGit);
     }
 
     static void deleteNeverTakesTheRootOrGit(String path) throws IOException {

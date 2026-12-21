@@ -1,14 +1,12 @@
 package dev.jharness.cli;
 
+import dev.jharness.config.Theme;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.jline.terminal.Terminal;
 import org.jline.utils.AttributedStyle;
-
-import dev.jharness.config.Theme;
 
 /**
  * Styles TUI output with ANSI colors (spec 009 AC-02): Markdown lines of a streamed reply, step
@@ -36,6 +34,7 @@ final class Styler {
     private final boolean color;
     /** Spec 121: whether the terminal takes 24-bit colors; else themes use the nearest of xterm's 256. */
     private final boolean truecolor;
+
     private volatile Theme theme = Theme.DEFAULT;
     private volatile Codes codes = Codes.DEFAULT;
 
@@ -43,19 +42,45 @@ final class Styler {
      * Spec 121: the escape sequences for each role. {@code text} is empty for the default theme, so reply text keeps the
      * terminal's color; {@code after} ends a span inside a reply line and goes back to the reply text's color.
      */
-    record Codes(String text, String dim, String step, String heading, String code, String added, String removed, String error,
-            String warn, String keyword, String string, String number, String comment, String function) {
+    record Codes(
+            String text,
+            String dim,
+            String step,
+            String heading,
+            String code,
+            String added,
+            String removed,
+            String error,
+            String warn,
+            String keyword,
+            String string,
+            String number,
+            String comment,
+            String function) {
         /** Spec 127: the default theme highlights code in the terminal's own sixteen colors too. */
-        static final Codes DEFAULT = new Codes("", DIM, CYAN, BOLD + BLUE, YELLOW, GREEN, RED, RED, YELLOW, MAGENTA, GREEN, CYAN, DIM, BLUE);
+        static final Codes DEFAULT =
+                new Codes("", DIM, CYAN, BOLD + BLUE, YELLOW, GREEN, RED, RED, YELLOW, MAGENTA, GREEN, CYAN, DIM, BLUE);
 
         static Codes of(Theme t, boolean truecolor) {
             if (!t.palette()) {
                 return DEFAULT;
             }
             java.util.function.Function<String, String> fg = role -> TermColors.fg(t.color(role), truecolor);
-            return new Codes(fg.apply("text"), fg.apply("dim"), fg.apply("step"), BOLD + fg.apply("heading"), fg.apply("code"),
-                    fg.apply("added"), fg.apply("removed"), fg.apply("error"), fg.apply("warning"), fg.apply("keyword"), fg.apply("string"),
-                    fg.apply("number"), fg.apply("comment"), fg.apply("function"));
+            return new Codes(
+                    fg.apply("text"),
+                    fg.apply("dim"),
+                    fg.apply("step"),
+                    BOLD + fg.apply("heading"),
+                    fg.apply("code"),
+                    fg.apply("added"),
+                    fg.apply("removed"),
+                    fg.apply("error"),
+                    fg.apply("warning"),
+                    fg.apply("keyword"),
+                    fg.apply("string"),
+                    fg.apply("number"),
+                    fg.apply("comment"),
+                    fg.apply("function"));
         }
 
         /** Spec 127: the code for a {@link Highlighter} token; diff lines take the diff colors, hunks the step color. */
@@ -90,12 +115,15 @@ final class Styler {
     /** A code block of a reply (spec 068): its number for the session, its language and its text as the model wrote it. */
     record Block(int number, String lang, String text) {
         int lines() {
-            return text.isEmpty() ? 0 : (int) text.chars().filter(c -> c == '\n').count() + (text.endsWith("\n") ? 0 : 1);
+            return text.isEmpty()
+                    ? 0
+                    : (int) text.chars().filter(c -> c == '\n').count() + (text.endsWith("\n") ? 0 : 1);
         }
     }
 
     /** At most this many blocks, and this many characters in all, are kept for {@code /copy}; the oldest go first. */
     static final int KEPT_BLOCKS = 200;
+
     static final int KEPT_CHARS = 1_000_000;
 
     private final java.util.ArrayDeque<Block> kept = new java.util.ArrayDeque<>();
@@ -104,6 +132,7 @@ final class Styler {
     private String blockLang;
     /** Spec 127: the open block's highlighted language (null for none, or past the cap), its scanner state and next offset. */
     private String hlLang;
+
     private int hlMode;
     private int hlAt;
     private StringBuilder block;
@@ -243,7 +272,9 @@ final class Styler {
 
     /** The line that replaces an opening fence: {@code ── code 3 · java ───…}, one column short of the width. */
     private String openLine(int n, String lang) {
-        String head = numbered ? "── code " + n + (lang.isEmpty() ? "" : " · " + lang) + " " : "── " + (lang.isEmpty() ? "" : lang + " ");
+        String head = numbered
+                ? "── code " + n + (lang.isEmpty() ? "" : " · " + lang) + " "
+                : "── " + (lang.isEmpty() ? "" : lang + " ");
         return head + "─".repeat(Math.max(3, width.getAsInt() - 1 - head.length()));
     }
 
@@ -287,7 +318,12 @@ final class Styler {
         }
         Matcher b = BULLET.matcher(line);
         if (b.matches()) {
-            return b.group(1) + c.step() + b.group(2) + c.after() + inline(b.group(3), c) + (c.text().isEmpty() ? "" : RESET);
+            return b.group(1)
+                    + c.step()
+                    + b.group(2)
+                    + c.after()
+                    + inline(b.group(3), c)
+                    + (c.text().isEmpty() ? "" : RESET);
         }
         if (line.isEmpty() || c.text().isEmpty()) {
             return inline(line, c);
@@ -318,7 +354,11 @@ final class Styler {
         StringBuilder b = new StringBuilder(line.length() + 16 * tokens.size() + 16).append(c.text());
         int at = 0;
         for (Highlighter.Token t : tokens) {
-            b.append(line, at, t.start()).append(c.token(t.type())).append(line, t.start(), t.end()).append(RESET).append(c.text());
+            b.append(line, at, t.start())
+                    .append(c.token(t.type()))
+                    .append(line, t.start(), t.end())
+                    .append(RESET)
+                    .append(c.text());
             at = t.end();
         }
         return b.append(line, at, line.length()).append(RESET).toString();

@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -56,9 +55,13 @@ class SecretsTest {
         Files.setPosixFilePermissions(real, PosixFilePermissions.fromString("rw-------"));
         Files.createDirectories(home.resolve(".jharness"));
         Files.createSymbolicLink(Secrets.fileFor(home), real);
-        assertTrue(assertThrows(ConfigException.class, () -> Secrets.load(home, k -> null)).getMessage().contains("regular file"));
+        assertTrue(assertThrows(ConfigException.class, () -> Secrets.load(home, k -> null))
+                .getMessage()
+                .contains("regular file"));
         Files.delete(Secrets.fileFor(home));
         write("no equals sign\n", "rw-------");
-        assertTrue(assertThrows(ConfigException.class, () -> Secrets.load(home, k -> null)).getMessage().contains("line 1"));
+        assertTrue(assertThrows(ConfigException.class, () -> Secrets.load(home, k -> null))
+                .getMessage()
+                .contains("line 1"));
     }
 }

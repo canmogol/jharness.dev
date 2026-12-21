@@ -1,11 +1,10 @@
 package dev.jharness.agent;
 
-import java.util.Set;
-import java.util.TreeSet;
-
 import dev.jharness.security.Decision;
 import dev.jharness.security.Operation;
 import dev.jharness.security.PermissionGate;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Refuses the {@code api} methods a custom agent doesn't list in {@code tools} (spec 025), before the usual
@@ -31,9 +30,12 @@ final class ToolsGate implements PermissionGate {
 
     private Decision refusal(Operation op) {
         boolean allowed = tools.contains(op.api())
-                || op.api().equals("tool") && tools.contains("tool:" + op.detail().path("tool").asText());
-        return allowed ? null : Decision.deny("agent " + agent + " can't use api." + op.api() + " (its tools: "
-                + String.join(", ", new TreeSet<>(tools)) + ")");
+                || op.api().equals("tool")
+                        && tools.contains("tool:" + op.detail().path("tool").asText());
+        return allowed
+                ? null
+                : Decision.deny("agent " + agent + " can't use api." + op.api() + " (its tools: "
+                        + String.join(", ", new TreeSet<>(tools)) + ")");
     }
 
     @Override

@@ -4,9 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.nio.file.attribute.PosixFilePermissions;
-
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -17,7 +16,8 @@ class ExecutablesTest {
 
     @Test
     void shellsCommandRunnersAndPathsNeverResolve() {
-        for (String name : List.of("sh", "bash", "env", "sudo", "xargs", "busybox", "../git", "bin/git", "/bin/sh", "-x", "")) {
+        for (String name :
+                List.of("sh", "bash", "env", "sudo", "xargs", "busybox", "../git", "bin/git", "/bin/sh", "-x", "")) {
             assertThrows(IllegalArgumentException.class, () -> Executables.resolve(name, "/bin:/usr/bin", tmp), name);
         }
     }
@@ -89,7 +89,9 @@ class ExecutablesTest {
         Path links = Files.createDirectories(tmp.resolve("usr/local/bin"));
         Path link = Files.createSymbolicLink(links.resolve("jharness"), jharness);
         Files.writeString(links.resolve(Executables.MODEL_HELPER), "planted");
-        assertEquals(helper.toRealPath(), Executables.modelHelper(link, ws).orElseThrow().path());
+        assertEquals(
+                helper.toRealPath(),
+                Executables.modelHelper(link, ws).orElseThrow().path());
         // Others may not write to it or its folder.
         Files.setPosixFilePermissions(helper, PosixFilePermissions.fromString("rwxr-xrwx"));
         assertTrue(Executables.modelHelper(jharness, ws).isEmpty(), "writable by others");

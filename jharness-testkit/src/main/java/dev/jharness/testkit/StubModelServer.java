@@ -1,5 +1,7 @@
 package dev.jharness.testkit;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -11,9 +13,6 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
-
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 
 /**
  * A local HTTP server on 127.0.0.1 that plays back queued responses, for testing the model
@@ -86,11 +85,13 @@ public final class StubModelServer implements AutoCloseable {
         return List.copyOf(requests);
     }
 
-    static final java.util.Set<String> PROBES = java.util.Set.of("/v1/models", "/props", "/api/v0/models", "/api/v1/models", "/api/ps", "/api/show");
+    static final java.util.Set<String> PROBES =
+            java.util.Set.of("/v1/models", "/props", "/api/v0/models", "/api/v1/models", "/api/ps", "/api/show");
 
     private void handle(HttpExchange x) throws IOException {
         String body = new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-        // Spec 066: the context window probe asks these; like a server that has none of them, answer 404, and keep the queue.
+        // Spec 066: the context window probe asks these; like a server that has none of them, answer 404, and keep the
+        // queue.
         if (PROBES.contains(x.getRequestURI().getPath())) {
             x.sendResponseHeaders(404, -1);
             x.close();
@@ -98,7 +99,8 @@ public final class StubModelServer implements AutoCloseable {
         }
         Reply r;
         synchronized (this) {
-            requests.add(new Request(x.getRequestMethod(), x.getRequestURI().getPath(), Map.copyOf(x.getRequestHeaders()), body));
+            requests.add(new Request(
+                    x.getRequestMethod(), x.getRequestURI().getPath(), Map.copyOf(x.getRequestHeaders()), body));
             r = replies.poll();
         }
         if (r == null) {

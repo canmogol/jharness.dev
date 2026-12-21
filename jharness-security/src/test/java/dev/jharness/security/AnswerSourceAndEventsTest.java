@@ -2,20 +2,18 @@ package dev.jharness.security;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 155: the gate's newer behaviour, asserted: who answered a question (spec 120), the agent its events carry (spec
@@ -25,6 +23,7 @@ class AnswerSourceAndEventsTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     final EventBus bus = new EventBus("s-answer");
@@ -45,18 +44,28 @@ class AnswerSourceAndEventsTest {
     }
 
     static Operation write(String path) {
-        return new Operation("writeFile", Operation.Kind.WRITE, "write " + path, Json.object().put("path", path));
+        return new Operation(
+                "writeFile",
+                Operation.Kind.WRITE,
+                "write " + path,
+                Json.object().put("path", path));
     }
 
     static Operation commit() {
-        return new Operation("git", Operation.Kind.GIT_WRITE, "git commit", Json.object().put("op", "commit"));
+        return new Operation(
+                "git", Operation.Kind.GIT_WRITE, "git commit", Json.object().put("op", "commit"));
     }
 
     private PermissionEngine engine(Prompter prompter) {
-        return new PermissionEngine(PermissionMode.ASK, ProjectRules.load(home, ws), op -> {
-            asked.add(op.summary());
-            return prompter.ask(op);
-        }, bus, () -> Origin.main(4));
+        return new PermissionEngine(
+                PermissionMode.ASK,
+                ProjectRules.load(home, ws),
+                op -> {
+                    asked.add(op.summary());
+                    return prompter.ask(op);
+                },
+                bus,
+                () -> Origin.main(4));
     }
 
     private List<Event> ofType(String type) {
@@ -77,9 +86,10 @@ class AnswerSourceAndEventsTest {
     @Test
     void theDecisionSaysWhoAnswered() {
         Decision d = engine(op -> {
-            AnsweredBy.set("browser");
-            return Prompter.Answer.ONCE;
-        }).decide(write("a.txt"));
+                    AnsweredBy.set("browser");
+                    return Prompter.Answer.ONCE;
+                })
+                .decide(write("a.txt"));
         assertTrue(d.allowed());
         assertEquals("browser", d.by());
         assertNull(AnsweredBy.take(), "the engine took it");
@@ -92,8 +102,16 @@ class AnswerSourceAndEventsTest {
         Decision d = engine(op -> Prompter.Answer.DENY).decide(write("a.txt"));
         assertFalse(d.allowed());
         assertNull(d.by(), "the prompter set no one this time");
-        assertNull(new PermissionEngine(PermissionMode.AUTO, ProjectRules.load(home, ws), Prompter.none(), bus, () -> Origin.main(1))
-                .decide(write("a.txt")).by(), "a mode answered, not a person");
+        assertNull(
+                new PermissionEngine(
+                                PermissionMode.AUTO,
+                                ProjectRules.load(home, ws),
+                                Prompter.none(),
+                                bus,
+                                () -> Origin.main(1))
+                        .decide(write("a.txt"))
+                        .by(),
+                "a mode answered, not a person");
     }
 
     @Test
@@ -117,7 +135,11 @@ class AnswerSourceAndEventsTest {
 
     @Test
     void aDeleteRuleNamesItsPath() {
-        Operation del = new Operation("deleteFile", Operation.Kind.DELETE, "delete old.txt", Json.object().put("path", "old.txt"));
+        Operation del = new Operation(
+                "deleteFile",
+                Operation.Kind.DELETE,
+                "delete old.txt",
+                Json.object().put("path", "old.txt"));
         engine(op -> Prompter.Answer.ALWAYS).decide(del);
         Event added = ofType("permission.rule_added").get(0);
         assertEquals("old.txt", added.body().path("path").asText());
@@ -127,16 +149,30 @@ class AnswerSourceAndEventsTest {
     @Test
     void whichQuestionsTakeOnlyYesOrNo() {
         assertTrue(new Operation("saveCommand", Operation.Kind.CONFIG, "save", Json.object()).yesNoOnly(), "config");
-        assertTrue(new Operation("proposePlan", Operation.Kind.SESSION, "plan", null).yesNoOnly(), "a plan, even without detail");
-        assertTrue(new Operation("writeFile", Operation.Kind.WRITE, "w", Json.object().put("yesNoOnly", true)).yesNoOnly(), "a plugin's call");
-        assertFalse(new Operation("writeFile", Operation.Kind.WRITE, "w", Json.object().put("yesNoOnly", false)).yesNoOnly());
+        assertTrue(
+                new Operation("proposePlan", Operation.Kind.SESSION, "plan", null).yesNoOnly(),
+                "a plan, even without detail");
+        assertTrue(
+                new Operation(
+                                "writeFile",
+                                Operation.Kind.WRITE,
+                                "w",
+                                Json.object().put("yesNoOnly", true))
+                        .yesNoOnly(),
+                "a plugin's call");
+        assertFalse(new Operation(
+                        "writeFile", Operation.Kind.WRITE, "w", Json.object().put("yesNoOnly", false))
+                .yesNoOnly());
         assertFalse(write("a").yesNoOnly());
         assertFalse(new Operation("writeFile", Operation.Kind.WRITE, "w", null).yesNoOnly(), "no detail");
     }
 
     @Test
     void alwaysToAYesNoQuestionSavesNoRule() {
-        Operation plugin = new Operation("writeFile", Operation.Kind.WRITE, "write p.txt",
+        Operation plugin = new Operation(
+                "writeFile",
+                Operation.Kind.WRITE,
+                "write p.txt",
                 Json.object().put("path", "p.txt").put("yesNoOnly", true));
         PermissionEngine e = engine(op -> Prompter.Answer.ALWAYS);
         Decision d = e.decide(plugin);

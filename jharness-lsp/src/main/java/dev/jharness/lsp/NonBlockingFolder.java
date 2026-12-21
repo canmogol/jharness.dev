@@ -70,7 +70,10 @@ public final class NonBlockingFolder implements Closeable {
         private static final long serialVersionUID = 1L;
 
         NotTheFileChecked(Path name) {
-            super(name.toString(), null, "not the file checked (swapped meanwhile, or a name that isn't valid text here); refused");
+            super(
+                    name.toString(),
+                    null,
+                    "not the file checked (swapped meanwhile, or a name that isn't valid text here); refused");
         }
     }
 
@@ -204,7 +207,8 @@ public final class NonBlockingFolder implements Closeable {
     public BasicFileAttributes attributes(Path name) throws IOException {
         ensureOpen();
         oneName(name);
-        return stream.getFileAttributeView(name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes();
+        return stream.getFileAttributeView(name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+                .readAttributes();
     }
 
     /** This folder's own attributes. */
@@ -217,11 +221,13 @@ public final class NonBlockingFolder implements Closeable {
     public PosixFileAttributes posixAttributes(Path name) throws IOException {
         ensureOpen();
         oneName(name);
-        PosixFileAttributeView v = stream.getFileAttributeView(name, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        PosixFileAttributeView v =
+                stream.getFileAttributeView(name, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
         return v == null ? null : v.readAttributes();
     }
 
-    private static final Set<OpenOption> NEW_FILE = Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW, LinkOption.NOFOLLOW_LINKS);
+    private static final Set<OpenOption> NEW_FILE =
+            Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW, LinkOption.NOFOLLOW_LINKS);
 
     /**
      * A new file {@code name}, for writing; refused when anything has the name ({@code CREATE_NEW}, so never a link, a FIFO
@@ -232,7 +238,8 @@ public final class NonBlockingFolder implements Closeable {
     public SeekableByteChannel createNew(Path name, Set<PosixFilePermission> perms) throws IOException {
         ensureOpen();
         oneName(name);
-        return perms == null ? stream.newByteChannel(name, NEW_FILE)
+        return perms == null
+                ? stream.newByteChannel(name, NEW_FILE)
                 : stream.newByteChannel(name, NEW_FILE, PosixFilePermissions.asFileAttribute(perms));
     }
 
@@ -300,7 +307,8 @@ public final class NonBlockingFolder implements Closeable {
     private static Posix.Platform platform() throws IOException {
         Posix.Platform p = Posix.PLATFORM;
         if (p == null) {
-            throw new IOException("this system can't open a file without blocking (non-blocking opens are for Linux and macOS on AArch64)");
+            throw new IOException(
+                    "this system can't open a file without blocking (non-blocking opens are for Linux and macOS on AArch64)");
         }
         return p;
     }
@@ -314,17 +322,20 @@ public final class NonBlockingFolder implements Closeable {
             if (st.type() != Posix.S_IFDIR) {
                 throw new NotDirectoryException(name + " (" + Posix.kind(st.type()) + ")");
             }
-            Path self = Path.of(Posix.MACOS_AARCH64.equals(Posix.PLATFORM) ? "/dev/fd" : "/proc/self/fd", Integer.toString(dfd));
+            Path self = Path.of(
+                    Posix.MACOS_AARCH64.equals(Posix.PLATFORM) ? "/dev/fd" : "/proc/self/fd", Integer.toString(dfd));
             DirectoryStream<Path> ds = Files.newDirectoryStream(self);
             if (!(ds instanceof SecureDirectoryStream<Path> sds)) {
                 ds.close();
                 throw new IOException("this system has no SecureDirectoryStream, so " + name + " isn't opened");
             }
             try {
-                Object key = sds.getFileAttributeView(BasicFileAttributeView.class).readAttributes().fileKey();
+                Object key = sds.getFileAttributeView(BasicFileAttributeView.class)
+                        .readAttributes()
+                        .fileKey();
                 if (key == null || !key.toString().equals(st.javaFileKey())) {
-                    throw new IOException(name + " couldn't be held open: " + self + " isn't the folder opened (" + key + ", not "
-                            + st.javaFileKey() + ")");
+                    throw new IOException(name + " couldn't be held open: " + self + " isn't the folder opened (" + key
+                            + ", not " + st.javaFileKey() + ")");
                 }
             } catch (IOException | RuntimeException e) {
                 sds.close();
@@ -343,7 +354,12 @@ public final class NonBlockingFolder implements Closeable {
      */
     private static byte[] oneName(Path name) throws IOException {
         String s = name.toString();
-        if (name.isAbsolute() || name.getNameCount() != 1 || s.isEmpty() || s.equals(".") || s.equals("..") || s.indexOf('/') >= 0
+        if (name.isAbsolute()
+                || name.getNameCount() != 1
+                || s.isEmpty()
+                || s.equals(".")
+                || s.equals("..")
+                || s.indexOf('/') >= 0
                 || s.indexOf('\0') >= 0) {
             throw new FileSystemException(s, null, "not one name in the folder");
         }

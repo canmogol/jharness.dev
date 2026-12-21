@@ -1,15 +1,13 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.agent.TurnResult;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.agent.TurnResult;
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
 
 /**
  * The result object of {@code jharness -p --output json|stream-json} (spec 047, D-082), gathered from the session's
@@ -36,7 +34,10 @@ final class HeadlessResult {
             case "folder.deleted" -> files.add(b.path("path").asText() + "/");
             case "permission.decided" -> {
                 if (!b.path("allowed").asBoolean(true)) {
-                    denied.add(Json.object().put("agent", e.agent()).put("api", b.path("api").asText()).put("summary", b.path("summary").asText())
+                    denied.add(Json.object()
+                            .put("agent", e.agent())
+                            .put("api", b.path("api").asText())
+                            .put("summary", b.path("summary").asText())
                             .put("reason", b.path("reason").asText()));
                 }
             }
@@ -48,8 +49,12 @@ final class HeadlessResult {
     }
 
     synchronized ObjectNode result(TurnResult r, String reply, int exitCode) {
-        ObjectNode o = Json.object().put("type", "result").put("session", session).put("stopReason", r.stopReason())
-                .put("reply", reply == null ? "" : reply).put("steps", r.steps());
+        ObjectNode o = Json.object()
+                .put("type", "result")
+                .put("session", session)
+                .put("stopReason", r.stopReason())
+                .put("reply", reply == null ? "" : reply)
+                .put("steps", r.steps());
         if (r.error() != null) {
             o.put("error", r.error());
         }

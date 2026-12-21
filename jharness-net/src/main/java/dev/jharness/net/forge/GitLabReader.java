@@ -1,5 +1,6 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -7,8 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 200: reading merge requests on GitLab. Checks are the jobs of the merge request's head pipeline; the review is
@@ -59,15 +58,24 @@ final class GitLabReader implements PullReader {
     }
 
     private static boolean draft(JsonNode mr) {
-        return mr.has("draft") ? mr.path("draft").asBoolean(false) : mr.path("work_in_progress").asBoolean(false);
+        return mr.has("draft")
+                ? mr.path("draft").asBoolean(false)
+                : mr.path("work_in_progress").asBoolean(false);
     }
 
     @Override
     public List<PullView.Listed> listed(JsonNode answer) {
         List<PullView.Listed> out = new ArrayList<>();
         for (JsonNode mr : answer) {
-            out.add(new PullView.Listed(mr.path("iid").asInt(0), PullView.text(mr.get("title")), PullView.text(mr.get("web_url")), state(mr), draft(mr),
-                    PullView.text(mr.get("source_branch")), PullView.text(mr.get("target_branch")), PullView.text(mr.path("author").get("username")),
+            out.add(new PullView.Listed(
+                    mr.path("iid").asInt(0),
+                    PullView.text(mr.get("title")),
+                    PullView.text(mr.get("web_url")),
+                    state(mr),
+                    draft(mr),
+                    PullView.text(mr.get("source_branch")),
+                    PullView.text(mr.get("target_branch")),
+                    PullView.text(mr.path("author").get("username")),
                     PullView.text(mr.get("updated_at"))));
         }
         return out;
@@ -80,12 +88,21 @@ final class GitLabReader implements PullReader {
 
     @Override
     public void viewed(JsonNode mr, PullView v) {
-        v.pull(mr.path("iid").asInt(0), PullView.text(mr.get("title")), PullView.text(mr.get("web_url")), state(mr), draft(mr),
-                PullView.text(mr.get("source_branch")), PullView.text(mr.get("target_branch")), PullView.text(mr.path("author").get("username")),
+        v.pull(
+                mr.path("iid").asInt(0),
+                PullView.text(mr.get("title")),
+                PullView.text(mr.get("web_url")),
+                state(mr),
+                draft(mr),
+                PullView.text(mr.get("source_branch")),
+                PullView.text(mr.get("target_branch")),
+                PullView.text(mr.path("author").get("username")),
                 PullView.text(mr.get("updated_at")));
         v.sha(PullView.text(mr.get("sha")));
         v.body = PullView.text(mr.get("description"));
-        v.mergeable = UNDECIDED.contains(mr.path("detailed_merge_status").asText("")) || !mr.path("has_conflicts").isBoolean() ? null
+        v.mergeable = UNDECIDED.contains(mr.path("detailed_merge_status").asText(""))
+                        || !mr.path("has_conflicts").isBoolean()
+                ? null
                 : !mr.get("has_conflicts").asBoolean();
         v.pipeline = PullReader.id(mr.path("head_pipeline").get("id"));
         String status = PullView.text(mr.path("head_pipeline").get("status"));
@@ -134,12 +151,14 @@ final class GitLabReader implements PullReader {
             }
             case "reviewers" -> {
                 for (JsonNode r : answer) {
-                    v.reviewer(PullView.text(r.path("user").get("username")), switch (r.path("state").asText("")) {
-                        case "approved" -> "approved";
-                        case "requested_changes" -> "changes_requested";
-                        case "reviewed" -> "commented";
-                        default -> "pending";
-                    });
+                    v.reviewer(
+                            PullView.text(r.path("user").get("username")),
+                            switch (r.path("state").asText("")) {
+                                case "approved" -> "approved";
+                                case "requested_changes" -> "changes_requested";
+                                case "reviewed" -> "commented";
+                                default -> "pending";
+                            });
                 }
             }
             default -> throw new IllegalArgumentException(call);

@@ -2,6 +2,8 @@ package dev.jharness.testkit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.testkit.security.SecurityCase;
+import dev.jharness.testkit.security.SecuritySuite;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,12 +17,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.testkit.security.SecurityCase;
-import dev.jharness.testkit.security.SecuritySuite;
 
 /**
  * Spec 161 (D-197): {@code docs/testing/threat-model.md} can't rot silently. Every threat names the tests that prove its
@@ -58,11 +56,15 @@ class ThreatModelTest {
         doc = Files.readString(root.resolve("docs/testing/threat-model.md"));
         testSources = new HashMap<>();
         try (Stream<Path> modules = Files.list(root)) {
-            for (Path m : modules.filter(p -> Files.isDirectory(p.resolve("src/test/java"))).toList()) {
+            for (Path m : modules.filter(p -> Files.isDirectory(p.resolve("src/test/java")))
+                    .toList()) {
                 try (Stream<Path> files = Files.walk(m.resolve("src/test/java"))) {
-                    for (Path f : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+                    for (Path f :
+                            files.filter(p -> p.toString().endsWith(".java")).toList()) {
                         String name = f.getFileName().toString();
-                        testSources.computeIfAbsent(name.substring(0, name.length() - 5), k -> new ArrayList<>()).add(f);
+                        testSources
+                                .computeIfAbsent(name.substring(0, name.length() - 5), k -> new ArrayList<>())
+                                .add(f);
                     }
                 }
             }
@@ -87,7 +89,11 @@ class ThreatModelTest {
                 if (seen > 2) {
                     String inner = l.strip();
                     inner = inner.substring(1, inner.endsWith("|") ? inner.length() - 1 : inner.length());
-                    rows.add(new Row(i + 1, List.of(inner.split("\\|", -1)).stream().map(String::strip).toList()));
+                    rows.add(new Row(
+                            i + 1,
+                            List.of(inner.split("\\|", -1)).stream()
+                                    .map(String::strip)
+                                    .toList()));
                 }
             }
         }
@@ -98,7 +104,9 @@ class ThreatModelTest {
     /** Why a reference doesn't resolve, or null when it does. */
     static String problem(String ref) throws IOException {
         if (SUITE_ID.matcher(ref).matches()) {
-            return SecuritySuite.all().stream().anyMatch(c -> c.id().equals(ref)) ? null : "no security suite case " + ref;
+            return SecuritySuite.all().stream().anyMatch(c -> c.id().equals(ref))
+                    ? null
+                    : "no security suite case " + ref;
         }
         Matcher j = JAVA_REF.matcher(ref);
         if (j.matches()) {
@@ -184,7 +192,8 @@ class ThreatModelTest {
         for (Row r : table("Threats")) {
             n++;
             if (r.cells().size() != 6) {
-                problems.add("line " + r.line() + ": " + r.cells().size() + " columns, not 6 (ID, boundary, attacker, threat, mitigation, tests)");
+                problems.add("line " + r.line() + ": " + r.cells().size()
+                        + " columns, not 6 (ID, boundary, attacker, threat, mitigation, tests)");
                 continue;
             }
             if (!r.id().equals("T-%02d".formatted(n))) {
@@ -199,7 +208,9 @@ class ThreatModelTest {
                 }
             }
         }
-        problems.addAll(followUpProblems(table("Gaps and follow-ups"), table("Threats").stream().map(Row::last).reduce("", String::concat)));
+        problems.addAll(followUpProblems(
+                table("Gaps and follow-ups"),
+                table("Threats").stream().map(Row::last).reduce("", String::concat)));
         assertEquals(List.of(), problems);
     }
 
@@ -230,11 +241,15 @@ class ThreatModelTest {
 
     @Test
     void fixedFollowUpsNeedNoThreatAndOpenOnesDo() {
-        List<Row> rows = List.of(new Row(1, List.of("F-01", "a gap", "a spec")), new Row(2, List.of("F-02", "a gap", "Fixed: spec 9")),
+        List<Row> rows = List.of(
+                new Row(1, List.of("F-01", "a gap", "a spec")),
+                new Row(2, List.of("F-02", "a gap", "Fixed: spec 9")),
                 new Row(3, List.of("F-04", "a gap", "a spec")));
         assertEquals(List.of(), followUpProblems(rows.subList(0, 2), "`X#y`, Gap F-01"));
         assertEquals(List.of("F-01 is named by no threat"), followUpProblems(rows.subList(0, 2), "`X#y`"));
-        assertEquals(List.of("F-02 is fixed, but a threat still names it as a gap"), followUpProblems(rows.subList(0, 2), "Gap F-01, Gap F-02"));
+        assertEquals(
+                List.of("F-02 is fixed, but a threat still names it as a gap"),
+                followUpProblems(rows.subList(0, 2), "Gap F-01, Gap F-02"));
         assertEquals(List.of("F-04 where F-03 comes next"), followUpProblems(rows, "Gap F-01 Gap F-04"));
     }
 
@@ -244,7 +259,10 @@ class ThreatModelTest {
         for (Row r : table("Threats")) {
             named.addAll(refs(r.last()));
         }
-        List<String> missing = SecuritySuite.all().stream().map(SecurityCase::id).filter(id -> !named.contains(id)).toList();
+        List<String> missing = SecuritySuite.all().stream()
+                .map(SecurityCase::id)
+                .filter(id -> !named.contains(id))
+                .toList();
         assertEquals(List.of(), missing, "add each case to the threat it proves");
     }
 
@@ -271,10 +289,15 @@ class ThreatModelTest {
             assertNotNull(p, e.getKey());
             assertTrue(p.startsWith(e.getValue()), e.getKey() + ": " + p);
         }
-        for (String good : List.of("ArchitectureTest#sideEffectsStayInTheirModules", "INJ-01", "scripts/install.sh#SHA256SUMS",
+        for (String good : List.of(
+                "ArchitectureTest#sideEffectsStayInTheirModules",
+                "INJ-01",
+                "scripts/install.sh#SHA256SUMS",
                 "ThreatModelTest#theCheckCatchesReferencesThatRotted")) {
             assertNull(problem(good), good);
         }
-        assertEquals(List.of("F-01"), GAP.matcher("`X#y`, Gap F-01").results().map(m -> m.group(1)).toList());
+        assertEquals(
+                List.of("F-01"),
+                GAP.matcher("`X#y`, Gap F-01").results().map(m -> m.group(1)).toList());
     }
 }

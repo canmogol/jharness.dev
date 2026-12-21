@@ -39,7 +39,8 @@ public interface Planning {
     }
 
     /** Makes a change {@link #commandChange} checked, after the user's yes; returns the result as JSON. */
-    default String applyCommandChange(String json, boolean delete, dev.jharness.security.PermissionGate gate) throws Exception {
+    default String applyCommandChange(String json, boolean delete, dev.jharness.security.PermissionGate gate)
+            throws Exception {
         throw new IllegalArgumentException("commands can't be changed in this session");
     }
 
@@ -94,7 +95,8 @@ public interface Planning {
     }
 
     /** Spec 079: makes a change {@link #functionChange} checked, after the gate's yes; returns the result as JSON. */
-    default String applyFunctionChange(String json, boolean delete, dev.jharness.security.PermissionGate gate) throws Exception {
+    default String applyFunctionChange(String json, boolean delete, dev.jharness.security.PermissionGate gate)
+            throws Exception {
         throw new IllegalArgumentException("functions can't be changed in this session");
     }
 

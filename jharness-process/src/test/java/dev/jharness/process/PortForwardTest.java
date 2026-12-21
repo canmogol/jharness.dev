@@ -3,6 +3,7 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.jharness.testing.Await;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -15,9 +16,6 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-
-import dev.jharness.testing.Await;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -76,7 +74,8 @@ class PortForwardTest {
     void connectionsReachTheSocketBothWays() throws Exception {
         Path socket = tmp.resolve("serve.sock");
         int port = freePort();
-        try (ServerSocketChannel l = listen(socket); PortForward f = PortForward.open(port, socket)) {
+        try (ServerSocketChannel l = listen(socket);
+                PortForward f = PortForward.open(port, socket)) {
             echo(l);
             assertEquals(port, f.port());
             assertEquals("echo: hello\n", ask(port, "hello"));
@@ -91,7 +90,10 @@ class PortForwardTest {
             var field = PortForward.class.getDeclaredField("server");
             field.setAccessible(true);
             ServerSocket s = (ServerSocket) field.get(f);
-            assertEquals(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), s.getInetAddress(), "never the wildcard or another address");
+            assertEquals(
+                    InetAddress.getByAddress(new byte[] {127, 0, 0, 1}),
+                    s.getInetAddress(),
+                    "never the wildcard or another address");
         }
     }
 
@@ -127,7 +129,8 @@ class PortForwardTest {
     void aTakenPortIsSaidPlainly() throws Exception {
         try (ServerSocket taken = new ServerSocket(0, 1, InetAddress.getByAddress(new byte[] {127, 0, 0, 1}))) {
             int port = taken.getLocalPort();
-            OperationException e = assertThrows(OperationException.class, () -> PortForward.open(port, tmp.resolve("x.sock")));
+            OperationException e =
+                    assertThrows(OperationException.class, () -> PortForward.open(port, tmp.resolve("x.sock")));
             assertTrue(e.getMessage().startsWith("port " + port + " on this computer is in use"), e.getMessage());
             assertThrows(OperationException.class, () -> PortForward.checkFree(port));
         }
@@ -194,7 +197,8 @@ class PortForwardTest {
                 assertTrue(busy.await(5, java.util.concurrent.TimeUnit.SECONDS), "every carrier is busy");
                 closing.set(true);
                 f.close();
-                assertDoesNotThrow(() -> new ServerSocket(port, 1, InetAddress.getByAddress(new byte[] {127, 0, 0, 1})).close(),
+                assertDoesNotThrow(
+                        () -> new ServerSocket(port, 1, InetAddress.getByAddress(new byte[] {127, 0, 0, 1})).close(),
                         "the port is free when close returns");
             } finally {
                 spin.set(false);
@@ -209,7 +213,8 @@ class PortForwardTest {
         PortForward f = PortForward.open(port, tmp.resolve("c.sock"));
         f.close();
         f.close();
-        assertDoesNotThrow(() -> new ServerSocket(port, 1, InetAddress.getByAddress(new byte[] {127, 0, 0, 1})).close(),
+        assertDoesNotThrow(
+                () -> new ServerSocket(port, 1, InetAddress.getByAddress(new byte[] {127, 0, 0, 1})).close(),
                 "the port is free again");
     }
 }

@@ -2,26 +2,24 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
-import java.util.List;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 167 (D-203): {@code /hook-from-rule}: rules from instruction files, the drafted hook's test, saving after a yes. */
 class HookFromRuleTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     ReplayProvider replay;
@@ -35,7 +33,11 @@ class HookFromRuleTest {
         home = Files.createDirectories(tmp.resolve("home"));
         ws = Files.createDirectories(tmp.resolve("ws"));
         Path log;
-        try (Session s = Session.open(home, ws, Settings.parse(settings, "t"), Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(trusted),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.parse(settings, "t"),
+                Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(trusted),
                 (bus, tc) -> replay = ReplayProvider.ofReplies(replies, bus, tc))) {
             during.run(s);
             log = s.logPath();
@@ -68,7 +70,8 @@ class HookFromRuleTest {
             """;
 
     static String reply(String hook, String cases) {
-        return "Here is a hook for the rule.\n\n```hook\n" + hook + "```\n\n```json\n" + cases + (cases.endsWith("\n") ? "" : "\n") + "```\n";
+        return "Here is a hook for the rule.\n\n```hook\n" + hook + "```\n\n```json\n" + cases
+                + (cases.endsWith("\n") ? "" : "\n") + "```\n";
     }
 
     // ---- Rules from instruction files (AC-01)
@@ -97,13 +100,25 @@ class HookFromRuleTest {
                 <!-- never in a comment -->
                 You must keep CHANGELOG.md in order.
                 """;
-        List<HookFromRule.Rule> rules = HookFromRule.rules(List.of(new InstructionFiles.File("AGENTS.md", agents),
-                new InstructionFiles.File("~/.jharness/JHARNESS.md", "- Never commit on `master`; open a pull request.\n- Do not push to main.\n")));
-        assertEquals(List.of("Never commit on `master`; open a pull request.", "Always run the tests before you finish.",
-                "Don't edit files under generated/, they are rewritten by the build.", "No production code without a spec.",
-                "You must keep CHANGELOG.md in order.", "Do not push to main."), rules.stream().map(HookFromRule.Rule::text).toList());
+        List<HookFromRule.Rule> rules = HookFromRule.rules(List.of(
+                new InstructionFiles.File("AGENTS.md", agents),
+                new InstructionFiles.File(
+                        "~/.jharness/JHARNESS.md",
+                        "- Never commit on `master`; open a pull request.\n- Do not push to main.\n")));
+        assertEquals(
+                List.of(
+                        "Never commit on `master`; open a pull request.",
+                        "Always run the tests before you finish.",
+                        "Don't edit files under generated/, they are rewritten by the build.",
+                        "No production code without a spec.",
+                        "You must keep CHANGELOG.md in order.",
+                        "Do not push to main."),
+                rules.stream().map(HookFromRule.Rule::text).toList());
         assertEquals("AGENTS.md", rules.getFirst().file());
-        assertEquals("~/.jharness/JHARNESS.md", rules.getLast().file(), "a rule found twice is listed once, at its first file");
+        assertEquals(
+                "~/.jharness/JHARNESS.md",
+                rules.getLast().file(),
+                "a rule found twice is listed once, at its first file");
     }
 
     @Test
@@ -115,7 +130,11 @@ class HookFromRuleTest {
         Files.writeString(tmp.resolve("home/.jharness/JHARNESS.md"), "- Don't use npx.\n");
         session("{}", false, List.of("done"), s -> {
             List<HookFromRule.Rule> rules = s.instructionRules();
-            assertEquals(List.of("Never push to main. (AGENTS.md)", "Always write tests. (JHARNESS.md)", "Don't use npx. (~/.jharness/JHARNESS.md)"),
+            assertEquals(
+                    List.of(
+                            "Never push to main. (AGENTS.md)",
+                            "Always write tests. (JHARNESS.md)",
+                            "Don't use npx. (~/.jharness/JHARNESS.md)"),
                     rules.stream().map(r -> r.text() + " (" + r.file() + ")").toList());
         });
     }
@@ -127,8 +146,13 @@ class HookFromRuleTest {
             b.append("- Never do thing ").append(i).append(".\n");
         }
         b.append("- Never ").append("x".repeat(400)).append('\n');
-        assertEquals(HookFromRule.MAX_RULES, HookFromRule.rules(List.of(new InstructionFiles.File("AGENTS.md", b.toString()))).size());
-        String longOne = HookFromRule.rules(List.of(new InstructionFiles.File("A", "- Never " + "x".repeat(400)))).getFirst().text();
+        assertEquals(
+                HookFromRule.MAX_RULES,
+                HookFromRule.rules(List.of(new InstructionFiles.File("AGENTS.md", b.toString())))
+                        .size());
+        String longOne = HookFromRule.rules(List.of(new InstructionFiles.File("A", "- Never " + "x".repeat(400))))
+                .getFirst()
+                .text();
         assertEquals(HookFromRule.RULE_CHARS, longOne.length());
         assertTrue(longOne.endsWith("…"));
     }
@@ -143,14 +167,25 @@ class HookFromRuleTest {
         assertEquals(4, ok.cases().size());
         assertEquals("git-write", ok.cases().get(1).kind(), "a case without a kind gets the api's");
         assertEquals("read", ok.cases().get(3).kind());
-        assertEquals("not checkable: style is taste", HookFromRule.parse("```json\n{\"cannot\": \"not checkable: style is taste\"}\n```").cannot());
-        assertTrue(HookFromRule.parse("```js\n" + HOOK + "```\n```json\n" + CASES + "```").problem().contains("no block marked hook"));
+        assertEquals(
+                "not checkable: style is taste",
+                HookFromRule.parse("```json\n{\"cannot\": \"not checkable: style is taste\"}\n```")
+                        .cannot());
+        assertTrue(HookFromRule.parse("```js\n" + HOOK + "```\n```json\n" + CASES + "```")
+                .problem()
+                .contains("no block marked hook"));
         assertTrue(HookFromRule.parse("```hook\n" + HOOK + "```").problem().contains("no json block"));
-        assertTrue(HookFromRule.parse(reply(HOOK, CASES.replace("no-push-main", "No Push"))).problem().contains("isn't a hook name"));
-        assertTrue(HookFromRule.parse(reply(HOOK, "{\"name\": \"x\", \"cases\": [{\"expect\": \"block\", \"call\": {\"api\": \"git\"}}]}"))
-                .problem().contains("at least one call to block and one to allow"));
-        assertTrue(HookFromRule.parse(reply(HOOK, "{\"name\": \"x\", \"cases\": [{\"expect\": \"maybe\", \"call\": {\"api\": \"git\"}}]}"))
-                .problem().contains("expect (block or allow)"));
+        assertTrue(HookFromRule.parse(reply(HOOK, CASES.replace("no-push-main", "No Push")))
+                .problem()
+                .contains("isn't a hook name"));
+        assertTrue(HookFromRule.parse(reply(
+                        HOOK, "{\"name\": \"x\", \"cases\": [{\"expect\": \"block\", \"call\": {\"api\": \"git\"}}]}"))
+                .problem()
+                .contains("at least one call to block and one to allow"));
+        assertTrue(HookFromRule.parse(reply(
+                        HOOK, "{\"name\": \"x\", \"cases\": [{\"expect\": \"maybe\", \"call\": {\"api\": \"git\"}}]}"))
+                .problem()
+                .contains("expect (block or allow)"));
         assertTrue(HookFromRule.parse(reply(HOOK, "{not json")).problem().contains("isn't JSON"));
         assertTrue(HookFromRule.parse("").problem().contains("no reply"));
     }
@@ -169,7 +204,9 @@ class HookFromRuleTest {
     @Test
     void aHookThatPassesItsCasesIsReadyAndNothingIsWrittenYet() throws Exception {
         session("{}", false, List.of(reply(HOOK, CASES)), s -> {
-            String r = s.loop().turn(HookFromRule.prompt(RULE, "AGENTS.md"), d -> {}).reply();
+            String r = s.loop()
+                    .turn(HookFromRule.prompt(RULE, "AGENTS.md"), d -> {})
+                    .reply();
             HookFromRule.Draft d = s.draftHook(RULE, "AGENTS.md", r, false);
             assertTrue(d.ready(), String.valueOf(d.problem()));
             assertEquals(4, d.passed());
@@ -177,7 +214,9 @@ class HookFromRuleTest {
             assertTrue(d.results().getFirst().reason().contains("pushing to main is not allowed"));
             assertFalse(Files.exists(home.resolve(".jharness/hooks")), "nothing is written before the user's yes");
         });
-        assertEquals("[/hook-from-rule] Turn this rule", replay.requests().getFirst().messages().getLast().content().substring(0, 32),
+        assertEquals(
+                "[/hook-from-rule] Turn this rule",
+                replay.requests().getFirst().messages().getLast().content().substring(0, 32),
                 "one normal turn with the dedicated prompt");
         JsonNode p = of("hook.proposed").getFirst();
         assertTrue(p.get("hookable").asBoolean());
@@ -200,7 +239,10 @@ class HookFromRuleTest {
             HookFromRule.CaseResult bad = d.results().get(1);
             assertFalse(bad.passed());
             assertEquals("allow", bad.outcome());
-            assertTrue(HookFromRule.line(bad).startsWith("✗ should block: git {\"op\":\"push\",\"ref\":\"master\"} — allowed"), HookFromRule.line(bad));
+            assertTrue(
+                    HookFromRule.line(bad)
+                            .startsWith("✗ should block: git {\"op\":\"push\",\"ref\":\"master\"} — allowed"),
+                    HookFromRule.line(bad));
             assertEquals("Nothing to save.", s.saveHook(d, true));
         });
         assertEquals(1, of("hook.tested").getFirst().get("failed").asInt());
@@ -230,8 +272,14 @@ class HookFromRuleTest {
             HookFromRule.Draft d = s.draftHook(RULE, null, reply(spin, CASES), false);
             assertFalse(d.ready());
             assertEquals("limit", d.results().getFirst().outcome());
-            assertTrue(d.results().getFirst().reason().contains("sandbox limit"), d.results().getFirst().reason());
-            assertEquals(List.of("skipped", "skipped", "skipped"), d.results().subList(1, 4).stream().map(HookFromRule.CaseResult::outcome).toList());
+            assertTrue(
+                    d.results().getFirst().reason().contains("sandbox limit"),
+                    d.results().getFirst().reason());
+            assertEquals(
+                    List.of("skipped", "skipped", "skipped"),
+                    d.results().subList(1, 4).stream()
+                            .map(HookFromRule.CaseResult::outcome)
+                            .toList());
         });
         assertTrue(java.time.Duration.ofNanos(System.nanoTime() - t0).toSeconds() < 30, "one limit, not one per case");
     }
@@ -241,7 +289,8 @@ class HookFromRuleTest {
         session("{}", false, List.of("done"), s -> {
             HookFromRule.Draft broken = s.draftHook(RULE, null, reply("function preTool( {\n", CASES), false);
             assertTrue(broken.problem().startsWith("the hook doesn't load: doesn't run"), broken.problem());
-            HookFromRule.Draft stopOnly = s.draftHook(RULE, null, reply("function stop(turn) { return null; }\n", CASES), false);
+            HookFromRule.Draft stopOnly =
+                    s.draftHook(RULE, null, reply("function stop(turn) { return null; }\n", CASES), false);
             assertTrue(stopOnly.problem().contains("defines no preTool"), stopOnly.problem());
         });
         assertEquals(2, of("hook.declined").size());
@@ -249,23 +298,32 @@ class HookFromRuleTest {
 
     @Test
     void theHooksApiCallsAreRefusedWhileItIsTested() throws Exception {
-        String writer = "function preTool(call) { try { api.writeFile('planted.txt', 'x'); } catch (e) { return {block: e.message}; } return null; }\n";
+        String writer =
+                "function preTool(call) { try { api.writeFile('planted.txt', 'x'); } catch (e) { return {block: e.message}; } return null; }\n";
         session("{}", false, List.of("done"), s -> {
             HookFromRule.Draft d = s.draftHook(RULE, null, reply(writer, CASES), false);
-            assertTrue(d.results().getFirst().reason().contains("can't call the api"), d.results().getFirst().reason());
+            assertTrue(
+                    d.results().getFirst().reason().contains("can't call the api"),
+                    d.results().getFirst().reason());
         });
         assertFalse(Files.exists(ws.resolve("planted.txt")));
     }
 
     @Test
     void aRuleThatCantBeCheckedGetsAPlainAnswerAndNothingIsWritten() throws Exception {
-        session("{}", false, List.of("```json\n{\"cannot\": \"Clear names are a matter of taste; no call shows them.\"}\n```"), s -> {
-            String r = s.loop().turn(HookFromRule.prompt("Use clear names.", null), d -> {}).reply();
-            HookFromRule.Draft d = s.draftHook("Use clear names.", null, r, false);
-            assertFalse(d.ready());
-            assertEquals("Clear names are a matter of taste; no call shows them.", d.cannot());
-            assertEquals("Nothing to save.", s.saveHook(d, true));
-        });
+        session(
+                "{}",
+                false,
+                List.of("```json\n{\"cannot\": \"Clear names are a matter of taste; no call shows them.\"}\n```"),
+                s -> {
+                    String r = s.loop()
+                            .turn(HookFromRule.prompt("Use clear names.", null), d -> {})
+                            .reply();
+                    HookFromRule.Draft d = s.draftHook("Use clear names.", null, r, false);
+                    assertFalse(d.ready());
+                    assertEquals("Clear names are a matter of taste; no call shows them.", d.cannot());
+                    assertEquals("Nothing to save.", s.saveHook(d, true));
+                });
         assertFalse(of("hook.proposed").getFirst().get("hookable").asBoolean());
         assertEquals("model", of("hook.declined").getFirst().get("by").asText());
         assertTrue(of("hook.tested").isEmpty());
@@ -306,10 +364,17 @@ class HookFromRuleTest {
     @Test
     void aYesSavesTheUsersHookWhichLoadsAndBlocksAtTheNextStart() throws Exception {
         session("{}", false, List.of("done"), s -> {
-            HookFromRule.Draft d = s.draftHook("Never edit package-lock.json by hand.", null, reply(LOCK_HOOK, LOCK_CASES), false);
-            assertEquals("Saved ~/.jharness/hooks/no-lock-edits.js. Hooks load only at start, so restart jharness to use it.", s.saveHook(d, true));
-            assertEquals(List.of("hooks", "no-lock-edits", "user", "start-only"),
-                    s.extensionChanges("hooks").stream().map(c -> List.of(c.kind(), c.name(), c.scope(), c.what())).findFirst().orElseThrow(),
+            HookFromRule.Draft d =
+                    s.draftHook("Never edit package-lock.json by hand.", null, reply(LOCK_HOOK, LOCK_CASES), false);
+            assertEquals(
+                    "Saved ~/.jharness/hooks/no-lock-edits.js. Hooks load only at start, so restart jharness to use it.",
+                    s.saveHook(d, true));
+            assertEquals(
+                    List.of("hooks", "no-lock-edits", "user", "start-only"),
+                    s.extensionChanges("hooks").stream()
+                            .map(c -> List.of(c.kind(), c.name(), c.scope(), c.what()))
+                            .findFirst()
+                            .orElseThrow(),
                     "/extensions hooks names it for a restart");
         });
         Path f = home.resolve(".jharness/hooks/no-lock-edits.js");
@@ -318,10 +383,22 @@ class HookFromRuleTest {
         JsonNode saved = of("hook.saved").getFirst();
         assertEquals("~/.jharness/hooks/no-lock-edits.js", saved.get("path").asText());
         // The next start loads it like any hook, and it blocks the write.
-        session("{}", false, List.of("```js\ntry { api.writeFile('package-lock.json', '{}'); 'written' } catch (e) { e.message }\n```", "done"), s -> {
-            s.loop().turn("write", d -> {});
-        });
-        assertTrue(replay.requests().get(1).messages().getLast().content().contains("blocked by hook no-lock-edits: package-lock.json is written by npm"),
+        session(
+                "{}",
+                false,
+                List.of(
+                        "```js\ntry { api.writeFile('package-lock.json', '{}'); 'written' } catch (e) { e.message }\n```",
+                        "done"),
+                s -> {
+                    s.loop().turn("write", d -> {});
+                });
+        assertTrue(
+                replay.requests()
+                        .get(1)
+                        .messages()
+                        .getLast()
+                        .content()
+                        .contains("blocked by hook no-lock-edits: package-lock.json is written by npm"),
                 replay.requests().get(1).messages().getLast().content());
         assertFalse(Files.exists(ws.resolve("package-lock.json")));
     }

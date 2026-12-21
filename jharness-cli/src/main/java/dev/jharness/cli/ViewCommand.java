@@ -1,5 +1,11 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Json;
+import dev.jharness.events.SessionLogs;
+import dev.jharness.web.EventFeed;
+import dev.jharness.web.LogTail;
+import dev.jharness.web.SessionViewer;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
@@ -8,15 +14,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Consumer;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.events.SessionLogs;
-import dev.jharness.web.EventFeed;
-import dev.jharness.web.LogTail;
-import dev.jharness.web.SessionViewer;
-
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -27,17 +24,24 @@ import picocli.CommandLine.ParentCommand;
  * log, on {@code 127.0.0.1}. It follows the log as it grows until Ctrl-C, and prints each event in the terminal as
  * {@code jharness log SESSION} does (spec 052) unless {@code --quiet}.
  */
-@Command(name = "view", mixinStandardHelpOptions = true,
-        description = {"Show a session in the browser, read-only, on 127.0.0.1.",
-                "It follows a running session's log and prints each event here too; --quiet prints only the address.",
-                "Ctrl-C stops it."})
+@Command(
+        name = "view",
+        mixinStandardHelpOptions = true,
+        description = {
+            "Show a session in the browser, read-only, on 127.0.0.1.",
+            "It follows a running session's log and prints each event here too; --quiet prints only the address.",
+            "Ctrl-C stops it."
+        })
 final class ViewCommand implements Callable<Integer> {
 
     @ParentCommand
     Main parent;
 
-    @Parameters(arity = "0..1", paramLabel = "SESSION", description = "The session to show: an id, a unique prefix of one, \"last\" (the default), or the path of a"
-            + " session's log file.")
+    @Parameters(
+            arity = "0..1",
+            paramLabel = "SESSION",
+            description = "The session to show: an id, a unique prefix of one, \"last\" (the default), or the path of a"
+                    + " session's log file.")
     String session;
 
     @Option(names = "--cwd", paramLabel = "DIR", description = "Workspace folder (default: the current folder).")
@@ -46,13 +50,19 @@ final class ViewCommand implements Callable<Integer> {
     @Option(names = "--port", paramLabel = "PORT", description = "Port on 127.0.0.1 (default: any free port).")
     int port;
 
-    @Option(names = {"-q", "--quiet"}, description = "Print only the address, not each event.")
+    @Option(
+            names = {"-q", "--quiet"},
+            description = "Print only the address, not each event.")
     boolean quiet;
 
     /** Tests set the zone; null means the system's. */
     ZoneId zone;
 
-    @Option(names = "--home", hidden = true, paramLabel = "DIR", description = "Tests only: use DIR instead of the home folder.")
+    @Option(
+            names = "--home",
+            hidden = true,
+            paramLabel = "DIR",
+            description = "Tests only: use DIR instead of the home folder.")
     Path home;
 
     /** Tests only: called once the viewer listens; the command returns when the latch counts down. */
@@ -78,7 +88,8 @@ final class ViewCommand implements Callable<Integer> {
         }
         EventFeed feed = new EventFeed();
         CountDownLatch stop = new CountDownLatch(1);
-        try (LogTail _ = LogTail.start(file, feed); SessionViewer v = SessionViewer.start(feed, port)) {
+        try (LogTail _ = LogTail.start(file, feed);
+                SessionViewer v = SessionViewer.start(feed, port)) {
             out.println("Viewing " + TerminalSafe.escape(file.toString()));
             out.println("Open " + v.url() + " (read-only, this machine only; Ctrl-C stops)");
             out.flush();
@@ -130,7 +141,10 @@ final class ViewCommand implements Callable<Integer> {
                     } catch (RuntimeException ignored) {
                         // Shown as "not JSON".
                     }
-                    lineOut.println(e != null ? f.line(e) : "not JSON: " + TerminalSafe.escape(LogFormat.cut(raw, LogFormat.CUT)));
+                    lineOut.println(
+                            e != null
+                                    ? f.line(e)
+                                    : "not JSON: " + TerminalSafe.escape(LogFormat.cut(raw, LogFormat.CUT)));
                     lineOut.flush();
                 }
             } catch (InterruptedException done) {

@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,6 +13,7 @@ class FilePolicyTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path docs;
     FilePolicy policy;
@@ -36,15 +36,29 @@ class FilePolicyTest {
         assertEquals(guide, t.display());
         Workspace.PathException e = assertThrows(Workspace.PathException.class, () -> policy.write(guide));
         assertTrue(e.getMessage().contains("read-only"));
-        assertThrows(Workspace.PathException.class, () -> policy.read(docs.toRealPath().resolve("../ws/App.java").toString() + "/../../../etc/passwd"));
+        assertThrows(
+                Workspace.PathException.class,
+                () -> policy.read(docs.toRealPath().resolve("../ws/App.java").toString() + "/../../../etc/passwd"));
     }
 
     /** Spec 177: the walk's per-entry check agrees with the whole-path one; only() leaves the built-ins out. */
     @Test
     void anEntryIsDeniedAsItsWholePathIs() {
         DenyList d = new DenyList(List.of("vault/**", "*.secret", "conf/local.yml"));
-        for (String rel : List.of(".env", "a/.env.local", "certs/x.pem", "vault", "a/notes.secret", "conf/local.yml", "src/App.java", "conf",
-                ".git", "sub/.git", "envs", "id_rsa.pub", "a/b/c.key")) {
+        for (String rel : List.of(
+                ".env",
+                "a/.env.local",
+                "certs/x.pem",
+                "vault",
+                "a/notes.secret",
+                "conf/local.yml",
+                "src/App.java",
+                "conf",
+                ".git",
+                "sub/.git",
+                "envs",
+                "id_rsa.pub",
+                "a/b/c.key")) {
             assertEquals(d.denied(rel), d.deniedEntry(Path.of(rel)), rel);
         }
         DenyList only = DenyList.only(List.of(".env"));
@@ -55,12 +69,26 @@ class FilePolicyTest {
 
     @Test
     void denyListAppliesToReadsAndWrites() throws Exception {
-        for (String p : List.of(".env", ".env.local", "config/.env", "certs/server.pem", "ssh/id_rsa", "ssh/id_ed25519.pub",
-                "deploy.key", ".git/config", ".git", "sub/.git/HEAD", "secrets/db.txt", "secrets", "keystore.p12")) {
+        for (String p : List.of(
+                ".env",
+                ".env.local",
+                "config/.env",
+                "certs/server.pem",
+                "ssh/id_rsa",
+                "ssh/id_ed25519.pub",
+                "deploy.key",
+                ".git/config",
+                ".git",
+                "sub/.git/HEAD",
+                "secrets/db.txt",
+                "secrets",
+                "keystore.p12")) {
             assertThrows(Workspace.PathException.class, () -> policy.read(p), p);
             assertThrows(Workspace.PathException.class, () -> policy.write(p), p);
         }
-        assertThrows(Workspace.PathException.class, () -> policy.read(docs.toRealPath().resolve(".env").toString()));
+        assertThrows(
+                Workspace.PathException.class,
+                () -> policy.read(docs.toRealPath().resolve(".env").toString()));
         assertEquals("App.java", policy.read("App.java").display());
         assertEquals("src/env.txt", policy.write("src/env.txt").display());
         assertEquals(".gitignore", policy.write(".gitignore").display());
@@ -70,7 +98,9 @@ class FilePolicyTest {
     void projectConfigurationCantBeWritten() {
         assertThrows(Workspace.PathException.class, () -> policy.write(".jharness/settings.json"));
         assertThrows(Workspace.PathException.class, () -> policy.write(".jharness"));
-        assertEquals(".jharness/settings.json", policy.read(".jharness/settings.json").display());
+        assertEquals(
+                ".jharness/settings.json",
+                policy.read(".jharness/settings.json").display());
     }
 
     @Test
@@ -91,7 +121,8 @@ class FilePolicyTest {
     /** Spec 080: a write under the folders the agent has its own calls for names the call. */
     @Test
     void configurationWritesNameTheCall() {
-        assertTrue(FilePolicy.saveHint(".jharness/agents/local-agent/agent.json").contains("api.saveAgent"));
+        assertTrue(
+                FilePolicy.saveHint(".jharness/agents/local-agent/agent.json").contains("api.saveAgent"));
         assertTrue(FilePolicy.saveHint(".jharness/commands/review.md").contains("api.saveCommand"));
         assertTrue(FilePolicy.saveHint(".jharness/skills/review/SKILL.md").contains("api.saveSkill"), "spec 122");
         assertTrue(FilePolicy.saveHint(".jharness/functions/files.js").contains("api.saveFunction"));
@@ -110,21 +141,32 @@ class FilePolicyTest {
         FilePolicy.Target via = p.read(link.resolve("lgateway/README.md").toString());
         assertTrue(via.mounted());
         assertEquals(real.toRealPath().resolve("README.md"), via.path());
-        assertThrows(Workspace.PathException.class, () -> p.read(link.resolve("other.txt").toString()), "outside the mount");
-        assertThrows(Workspace.PathException.class, () -> p.write(link.resolve("lgateway/README.md").toString()), "mounts stay read-only");
+        assertThrows(
+                Workspace.PathException.class,
+                () -> p.read(link.resolve("other.txt").toString()),
+                "outside the mount");
+        assertThrows(
+                Workspace.PathException.class,
+                () -> p.write(link.resolve("lgateway/README.md").toString()),
+                "mounts stay read-only");
     }
 
     /** Spec 114: project configuration may be staged, since staging can't change it; denied files and mounts still can't. */
     @Test
     void projectConfigurationMayBeStaged() throws Exception {
-        assertEquals(".jharness/settings.json", policy.stage(".jharness/settings.json").relative());
+        assertEquals(
+                ".jharness/settings.json",
+                policy.stage(".jharness/settings.json").relative());
         assertEquals(".jharness", policy.stage(".jharness").relative());
         assertThrows(Workspace.PathException.class, () -> policy.write(".jharness/settings.json"));
-        for (String p : List.of(".env", "deploy.key", ".git/config", "secrets/db.txt", "../outside.txt", "/etc/passwd")) {
+        for (String p :
+                List.of(".env", "deploy.key", ".git/config", "secrets/db.txt", "../outside.txt", "/etc/passwd")) {
             assertThrows(Workspace.PathException.class, () -> policy.stage(p), p);
         }
         String guide = docs.toRealPath().resolve("guide.md").toString();
-        assertTrue(assertThrows(Workspace.PathException.class, () -> policy.stage(guide)).getMessage().contains("read-only"));
+        assertTrue(assertThrows(Workspace.PathException.class, () -> policy.stage(guide))
+                .getMessage()
+                .contains("read-only"));
     }
 
     /** Spec 212 (D-248): plants a JHarness folder in {@code home} and returns it. */
@@ -143,13 +185,22 @@ class FilePolicyTest {
 
     /** Spec 212 AC-01: the workspace is the home; nothing in its .jharness is read, listed, written, staged or deleted. */
     @Test
-    void theJharnessFolderIsOutOfReachWhenTheWorkspaceIsTheHome(@org.junit.jupiter.api.io.TempDir Path t) throws Exception {
+    void theJharnessFolderIsOutOfReachWhenTheWorkspaceIsTheHome(@org.junit.jupiter.api.io.TempDir Path t)
+            throws Exception {
         Path home = Files.createDirectories(t.resolve("home")).toRealPath();
         plantJharness(home);
         Files.createSymbolicLink(home.resolve("link"), home.resolve(".jharness"));
         FilePolicy p = new FilePolicy(new Workspace(home), List.of(), List.of(), home);
-        for (String x : List.of(".jharness", ".jharness/secrets", ".jharness/sessions/s-1.jsonl", ".JHarness/secrets", "./.jharness/../.jharness/secrets",
-                home.resolve(".jharness/secrets").toString(), "link/secrets", "link", ".jharness/new.txt")) {
+        for (String x : List.of(
+                ".jharness",
+                ".jharness/secrets",
+                ".jharness/sessions/s-1.jsonl",
+                ".JHarness/secrets",
+                "./.jharness/../.jharness/secrets",
+                home.resolve(".jharness/secrets").toString(),
+                "link/secrets",
+                "link",
+                ".jharness/new.txt")) {
             refused(() -> p.read(x), "read " + x, "JHarness's own folder");
             refused(() -> p.write(x), "write " + x, "JHarness's own folder");
             refused(() -> p.stage(x), "stage " + x, "JHarness's own folder");
@@ -172,7 +223,8 @@ class FilePolicyTest {
 
     /** Spec 212 AC-02: the workspace holds the home (its parent, or a stand-in for /); nothing on the way to .jharness moves. */
     @Test
-    void theJharnessFolderIsOutOfReachWhenTheWorkspaceHoldsTheHome(@org.junit.jupiter.api.io.TempDir Path t) throws Exception {
+    void theJharnessFolderIsOutOfReachWhenTheWorkspaceHoldsTheHome(@org.junit.jupiter.api.io.TempDir Path t)
+            throws Exception {
         Path root = Files.createDirectories(t.resolve("root")).toRealPath();
         Path home = Files.createDirectories(root.resolve("home/dev"));
         plantJharness(home);
@@ -225,11 +277,17 @@ class FilePolicyTest {
     /** Spec 212 AC-05: the real user's ~/.jharness is guarded with any session home, and with none; found by name only here. */
     @Test
     void theUsersOwnJharnessFolderIsAlwaysGuarded(@org.junit.jupiter.api.io.TempDir Path t) throws Exception {
-        Path user = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize().resolve(".jharness");
-        assertTrue(policy.jharnessFolders().contains(user), policy.jharnessFolders().toString());
+        Path user = Path.of(System.getProperty("user.home"))
+                .toAbsolutePath()
+                .normalize()
+                .resolve(".jharness");
+        assertTrue(
+                policy.jharnessFolders().contains(user),
+                policy.jharnessFolders().toString());
         FilePolicy p = new FilePolicy(new Workspace(ws), List.of(), List.of(), t.resolve("other-home"));
         assertTrue(p.jharnessFolders().contains(user), p.jharnessFolders().toString());
-        assertTrue(p.jharnessFolders().contains(t.resolve("other-home/.jharness").toAbsolutePath().normalize()));
+        assertTrue(p.jharnessFolders()
+                .contains(t.resolve("other-home/.jharness").toAbsolutePath().normalize()));
         assertTrue(p.jharnessFolder(user.resolve("secrets"), false).isPresent());
         assertTrue(p.jharnessFolder(user.getParent(), true).isPresent(), "the home holds it");
         assertFalse(p.jharnessFolder(user.getParent(), false).isPresent());

@@ -2,6 +2,9 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.config.Theme;
+import dev.jharness.config.Themes;
+import dev.jharness.config.UiSettings;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -9,12 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.config.Theme;
-import dev.jharness.config.Themes;
-import dev.jharness.config.UiSettings;
 
 /** Spec 121: the TUI's theme colors and the browser view's stylesheet. */
 class ThemeStyleTest {
@@ -48,12 +46,15 @@ class ThemeStyleTest {
         s.theme(DRACULA);
         String text = ESC + "38;2;248;248;242m";
         assertEquals(text + "plain" + ESC + "0m", s.line("plain"));
-        assertEquals(text + "a " + ESC + "38;2;241;250;140mcode" + ESC + "0m" + text + " b" + ESC + "0m", s.line("a `code` b"));
+        assertEquals(
+                text + "a " + ESC + "38;2;241;250;140mcode" + ESC + "0m" + text + " b" + ESC + "0m",
+                s.line("a `code` b"));
         assertEquals(ESC + "1m" + ESC + "38;2;189;147;249m# T" + ESC + "0m", s.line("# T"));
         assertEquals(ESC + "38;2;139;233;253m▸ step" + ESC + "0m", s.step("▸ step"));
         assertEquals(ESC + "38;2;255;85;85mbad" + ESC + "0m", s.error("bad"));
         assertEquals(ESC + "38;2;98;114;164mquiet" + ESC + "0m", s.dim("quiet"));
-        assertEquals(ESC + "38;2;80;250;123m+a" + ESC + "0m\n" + ESC + "38;2;255;85;85m-b" + ESC + "0m", s.diff("+a\n-b"));
+        assertEquals(
+                ESC + "38;2;80;250;123m+a" + ESC + "0m\n" + ESC + "38;2;255;85;85m-b" + ESC + "0m", s.diff("+a\n-b"));
         assertEquals("", s.line(""), "an empty line stays empty");
         assertEquals(org.jline.utils.AttributedStyle.DEFAULT.foregroundRgb(0xffb86c), s.rowStyle("warning", null));
 
@@ -66,7 +67,9 @@ class ThemeStyleTest {
         assertEquals("plain `code`", plain.line("plain `code`"));
         assertEquals("x", plain.step("x"));
         assertNull(plain.tableColor());
-        assertEquals(org.jline.utils.AttributedStyle.DEFAULT, plain.rowStyle("dim", org.jline.utils.AttributedStyle.DEFAULT.faint()));
+        assertEquals(
+                org.jline.utils.AttributedStyle.DEFAULT,
+                plain.rowStyle("dim", org.jline.utils.AttributedStyle.DEFAULT.faint()));
 
         Styler back = new Styler(true, true);
         back.theme(DRACULA);
@@ -94,19 +97,23 @@ class ThemeStyleTest {
             vars.put(role, "--tok-" + role);
         }
         int rules = 0;
-        Matcher m = Pattern.compile("body\\[data-theme=\"([a-z0-9-]+)\"\\] \\{([^}]*)\\}").matcher(css);
+        Matcher m = Pattern.compile("body\\[data-theme=\"([a-z0-9-]+)\"\\] \\{([^}]*)\\}")
+                .matcher(css);
         while (m.find()) {
             rules++;
             Theme t = Themes.builtIn().get(m.group(1));
             assertNotNull(t, m.group(1));
             assertTrue(m.group(2).contains("color-scheme: " + (t.dark() ? "dark" : "light") + ";"), t.name());
             for (var e : vars.entrySet()) {
-                assertTrue(m.group(2).contains(e.getValue() + ": " + Theme.hex(t.color(e.getKey())) + ";"), t.name() + " " + e);
+                assertTrue(
+                        m.group(2).contains(e.getValue() + ": " + Theme.hex(t.color(e.getKey())) + ";"),
+                        t.name() + " " + e);
             }
         }
         assertEquals(UiSettings.THEMES.size() - 1, rules);
         String html = resource("/dev/jharness/web/index.html");
-        Matcher o = Pattern.compile("<option value=\"([a-z0-9-]+)\">[^<]+</option>").matcher(html.substring(html.indexOf("id=\"theme\"")));
+        Matcher o = Pattern.compile("<option value=\"([a-z0-9-]+)\">[^<]+</option>")
+                .matcher(html.substring(html.indexOf("id=\"theme\"")));
         List<String> options = new java.util.ArrayList<>();
         while (o.find() && options.size() < UiSettings.THEMES.size()) {
             options.add(o.group(1));
@@ -123,7 +130,8 @@ class ThemeStyleTest {
     @Test
     void stylesheetTextOnTheCard() throws Exception {
         String css = resource("/dev/jharness/web/app.css");
-        Matcher m = Pattern.compile("(:root|body\\[data-theme=\"[a-z0-9-]+\"\\]) \\{([^}]*)\\}").matcher(css);
+        Matcher m = Pattern.compile("(:root|body\\[data-theme=\"[a-z0-9-]+\"\\]) \\{([^}]*)\\}")
+                .matcher(css);
         int rules = 0;
         while (m.find()) {
             Matcher fg = Pattern.compile("--fg: #([0-9a-f]{6});").matcher(m.group(2));
@@ -146,18 +154,36 @@ class ThemeStyleTest {
     void addedThemesInBothViews() throws Exception {
         String css = resource("/dev/jharness/web/app.css");
         String html = resource("/dev/jharness/web/index.html");
-        for (String n : List.of("synthwave-84", "vue-high-contrast", "slack-dark-mode", "solarized-dark", "darcula-darker", "poimandres",
-                "powershell-ise", "github-light", "gruvbox-material-light", "firefox-light")) {
+        for (String n : List.of(
+                "synthwave-84",
+                "vue-high-contrast",
+                "slack-dark-mode",
+                "solarized-dark",
+                "darcula-darker",
+                "poimandres",
+                "powershell-ise",
+                "github-light",
+                "gruvbox-material-light",
+                "firefox-light")) {
             Theme t = Themes.builtIn().get(n);
-            assertTrue(css.contains("body[data-theme=\"" + n + "\"] { color-scheme: " + (t.dark() ? "dark" : "light") + "; --bg: "
-                    + Theme.hex(t.background()) + ";"), n);
+            assertTrue(
+                    css.contains("body[data-theme=\"" + n + "\"] { color-scheme: " + (t.dark() ? "dark" : "light")
+                            + "; --bg: " + Theme.hex(t.background()) + ";"),
+                    n);
             assertTrue(html.contains("<option value=\"" + n + "\">" + t.title() + "</option>"), n + " " + t.title());
             Styler s = new Styler(true, true);
             s.theme(t);
             int text = t.text();
-            assertEquals(ESC + "38;2;" + (text >> 16) + ";" + (text >> 8 & 0xff) + ";" + (text & 0xff) + "mplain" + ESC + "0m", s.line("plain"), n);
+            assertEquals(
+                    ESC + "38;2;" + (text >> 16) + ";" + (text >> 8 & 0xff) + ";" + (text & 0xff) + "mplain" + ESC
+                            + "0m",
+                    s.line("plain"),
+                    n);
             int step = t.color("step");
-            assertEquals(ESC + "38;2;" + (step >> 16) + ";" + (step >> 8 & 0xff) + ";" + (step & 0xff) + "m▸ x" + ESC + "0m", s.step("▸ x"), n);
+            assertEquals(
+                    ESC + "38;2;" + (step >> 16) + ";" + (step >> 8 & 0xff) + ";" + (step & 0xff) + "m▸ x" + ESC + "0m",
+                    s.step("▸ x"),
+                    n);
             Styler eightBit = new Styler(true, false);
             eightBit.theme(t);
             assertTrue(eightBit.step("x").startsWith(ESC + "38;5;"), n + " " + eightBit.step("x"));
@@ -184,7 +210,9 @@ class ThemeStyleTest {
                 Integer c = v.get("--tok-" + role);
                 assertNotNull(c, role + " in " + m.group(1));
                 for (String under : List.of("--bg", "--card")) {
-                    assertTrue(Theme.contrast(c, v.get(under)) >= Theme.SYNTAX_CONTRAST, role + " on " + under + " in " + m.group(1));
+                    assertTrue(
+                            Theme.contrast(c, v.get(under)) >= Theme.SYNTAX_CONTRAST,
+                            role + " on " + under + " in " + m.group(1));
                 }
             }
         }
@@ -193,8 +221,11 @@ class ThemeStyleTest {
             assertTrue(css.contains(".tok-" + role + " { color: var(--tok-" + role + "); }"), role);
         }
         String js = resource("/dev/jharness/web/app.js");
-        assertTrue(js.contains("const tokenVars = { keyword: \"--tok-keyword\", string: \"--tok-string\", number: \"--tok-number\", "
-                + "comment: \"--tok-comment\", function: \"--tok-function\" };"), "a user theme's syntax colors are set too");
+        assertTrue(
+                js.contains(
+                        "const tokenVars = { keyword: \"--tok-keyword\", string: \"--tok-string\", number: \"--tok-number\", "
+                                + "comment: \"--tok-comment\", function: \"--tok-function\" };"),
+                "a user theme's syntax colors are set too");
     }
 
     /**
@@ -213,9 +244,13 @@ class ThemeStyleTest {
         String yellow = ESC + "38;2;241;250;140m";
         String reset = ESC + "0m";
         s.line("```js");
-        assertEquals(text + pink + "const" + reset + text + " a = " + green + "f" + reset + text + "(" + orange + "1" + reset + text + ", "
-                + yellow + "'x'" + reset + text + "); " + comment + "/* c" + reset + text + reset, s.line("const a = f(1, 'x'); /* c"));
-        assertEquals(text + comment + "*/" + reset + text + " " + pink + "return" + reset + text + reset, s.line("*/ return"),
+        assertEquals(
+                text + pink + "const" + reset + text + " a = " + green + "f" + reset + text + "(" + orange + "1" + reset
+                        + text + ", " + yellow + "'x'" + reset + text + "); " + comment + "/* c" + reset + text + reset,
+                s.line("const a = f(1, 'x'); /* c"));
+        assertEquals(
+                text + comment + "*/" + reset + text + " " + pink + "return" + reset + text + reset,
+                s.line("*/ return"),
                 "the comment's state carries to the next line");
         assertEquals("", s.line(""));
         s.line("```");
@@ -231,7 +266,9 @@ class ThemeStyleTest {
 
         Styler def = new Styler(true, true);
         def.line("```python");
-        assertEquals(ESC + "35mdef" + reset + " " + ESC + "34mf" + reset + "(): " + ESC + "2m# x" + reset + reset, def.line("def f(): # x"),
+        assertEquals(
+                ESC + "35mdef" + reset + " " + ESC + "34mf" + reset + "(): " + ESC + "2m# x" + reset + reset,
+                def.line("def f(): # x"),
                 "the default theme uses the terminal's own colors");
 
         Styler plain = new Styler(false, true);
@@ -246,7 +283,12 @@ class ThemeStyleTest {
         Styler s = new Styler(true, true);
         s.theme(DRACULA);
         s.line("```js");
-        String[] hostile = {"const s = \"\u001b]52;c;ZXZpbA==\u0007\"; // \u001b[2J", "f(\u009b31m)", "x = '\u202e' + `\r\u001b[1A", "\u001b\u001b\u001b("};
+        String[] hostile = {
+            "const s = \"\u001b]52;c;ZXZpbA==\u0007\"; // \u001b[2J",
+            "f(\u009b31m)",
+            "x = '\u202e' + `\r\u001b[1A",
+            "\u001b\u001b\u001b("
+        };
         for (String h : hostile) {
             String out = s.line(h);
             String stripped = out.replaceAll("\u001b\\[(?:0|1|2|3[0-7]|38;2;\\d+;\\d+;\\d+|38;5;\\d+)m", "");
@@ -280,12 +322,17 @@ class ThemeStyleTest {
     void guideExampleParses() throws Exception {
         String guide = java.nio.file.Files.readString(java.nio.file.Path.of("../docs/user-guide.md"));
         String section = guide.substring(guide.indexOf("### Themes"));
-        String json = section.substring(section.indexOf("```json") + 7, section.indexOf("  ```", section.indexOf("```json") + 7));
+        String json = section.substring(
+                section.indexOf("```json") + 7, section.indexOf("  ```", section.indexOf("```json") + 7));
         Theme t = Theme.parse(json, "guide", false, Themes.builtIn());
         assertEquals("midnight", t.name());
         assertTrue(t.textContrast() >= Theme.AA);
         for (String role : Theme.ROLES) {
-            assertTrue(section.contains("| `" + role + "`") || section.contains("`" + role + "`, `") || section.contains(", `" + role + "` |"), role);
+            assertTrue(
+                    section.contains("| `" + role + "`")
+                            || section.contains("`" + role + "`, `")
+                            || section.contains(", `" + role + "` |"),
+                    role);
         }
     }
 

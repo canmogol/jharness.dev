@@ -1,5 +1,7 @@
 package dev.jharness.lsp;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.config.LanguageServerSettings;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -15,10 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.config.LanguageServerSettings;
 
 /**
  * Spec 180 (D-229): turns a server's {@code WorkspaceEdit} into a plan, every file's text before and after, without
@@ -105,7 +103,12 @@ public final class WorkspaceEdits {
      * @param sent what the server has of a file from the host ({@link LspServer#sent}), null when it isn't open there
      * @param deadlineNanos when planning gives up ({@link System#nanoTime}); an interrupt stops it too
      */
-    static Plan plan(JsonNode edit, Path workspace, Function<Path, LspServer.Sent> sent, LanguageServerSettings.Edits limits, long deadlineNanos)
+    static Plan plan(
+            JsonNode edit,
+            Path workspace,
+            Function<Path, LspServer.Sent> sent,
+            LanguageServerSettings.Edits limits,
+            long deadlineNanos)
             throws Refused {
         if (edit == null || edit.isNull() || edit.isMissingNode()) {
             return Plan.NONE;
@@ -160,10 +163,12 @@ public final class WorkspaceEdits {
             }
         }
         if (out.size() > limits.maxFiles()) {
-            throw new Refused("the edit touches " + out.size() + " files; at most " + limits.maxFiles() + " (languageServers.NAME.editFiles)");
+            throw new Refused("the edit touches " + out.size() + " files; at most " + limits.maxFiles()
+                    + " (languageServers.NAME.editFiles)");
         }
         if (bytes > limits.maxBytes()) {
-            throw new Refused("the edit writes " + bytes + " bytes; at most " + limits.maxBytes() + " (languageServers.NAME.editBytes)");
+            throw new Refused("the edit writes " + bytes + " bytes; at most " + limits.maxBytes()
+                    + " (languageServers.NAME.editBytes)");
         }
         return new Plan(out, edits);
     }
@@ -186,14 +191,16 @@ public final class WorkspaceEdits {
         void count(int n) throws Refused {
             count += n;
             if (count > limits.maxEdits()) {
-                throw new Refused("the edit has more than " + limits.maxEdits() + " changes (languageServers.NAME.editCount)");
+                throw new Refused(
+                        "the edit has more than " + limits.maxEdits() + " changes (languageServers.NAME.editCount)");
             }
         }
 
         void scan(int chars) throws Refused {
             scanned += chars;
             if (scanned > SCAN_FACTOR * limits.maxBytes()) {
-                throw new Refused("the edit rewrites its files too often: over " + SCAN_FACTOR + " times languageServers.NAME.editBytes of text to go through");
+                throw new Refused("the edit rewrites its files too often: over " + SCAN_FACTOR
+                        + " times languageServers.NAME.editBytes of text to go through");
             }
         }
 
@@ -226,7 +233,8 @@ public final class WorkspaceEdits {
                 return e;
             }
             if (files.size() >= limits.maxFiles() * 2 + 2) {
-                throw new Refused("the edit names more than " + limits.maxFiles() + " files (languageServers.NAME.editFiles)");
+                throw new Refused(
+                        "the edit names more than " + limits.maxFiles() + " files (languageServers.NAME.editFiles)");
             }
             e = new Entry(p, read(workspace, p, limits.maxBytes()));
             files.put(p, e);
@@ -266,8 +274,12 @@ public final class WorkspaceEdits {
                 throw new Refused(p + " changed while it was read");
             }
             buf.flip();
-            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(buf).toString();
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(buf)
+                    .toString();
         } catch (CharacterCodingException e) {
             throw new Refused(p + " isn't UTF-8 text; api.code edits only UTF-8 files");
         } catch (IOException e) {
@@ -280,13 +292,15 @@ public final class WorkspaceEdits {
      * null when it or a folder on the way doesn't exist. Spec 203: every open is non-blocking ({@link NonBlockingFolder}),
      * so a FIFO, a device or a socket swapped in at any moment is refused at once, never read.
      */
-    static java.nio.channels.SeekableByteChannel openPlain(Path workspace, Path p, Runnable beforeOpen) throws IOException, Refused {
+    static java.nio.channels.SeekableByteChannel openPlain(Path workspace, Path p, Runnable beforeOpen)
+            throws IOException, Refused {
         Path rel = workspace.relativize(p);
         if (!p.startsWith(workspace) || p.equals(workspace) || !p.normalize().equals(p)) {
             throw new Refused(p + " is outside the workspace");
         }
         if (!NonBlockingFolder.supported()) {
-            throw new Refused("this system can't read a file without following links or blocking (no non-blocking open), so api.code doesn't edit here");
+            throw new Refused(
+                    "this system can't read a file without following links or blocking (no non-blocking open), so api.code doesn't edit here");
         }
         List<NonBlockingFolder> open = new ArrayList<>();
         try {
@@ -298,7 +312,8 @@ public final class WorkspaceEdits {
                 } catch (java.nio.file.NoSuchFileException e) {
                     return null;
                 } catch (IOException e) {
-                    throw new Refused(workspace.resolve(rel.subpath(0, i + 1)) + " isn't a plain folder (a link?); api.code edits only plain files");
+                    throw new Refused(workspace.resolve(rel.subpath(0, i + 1))
+                            + " isn't a plain folder (a link?); api.code edits only plain files");
                 }
                 open.add(dir);
             }
@@ -316,7 +331,8 @@ public final class WorkspaceEdits {
                 throw new Refused(p + " is a link; api.code edits only plain files");
             }
             if (!a.isRegularFile()) {
-                throw new Refused(p + " is " + (a.isDirectory() ? "a folder" : "not a plain file") + "; api.code edits only files");
+                throw new Refused(p + " is " + (a.isDirectory() ? "a folder" : "not a plain file")
+                        + "; api.code edits only files");
             }
             beforeOpen.run();
             try {
@@ -345,17 +361,20 @@ public final class WorkspaceEdits {
         if (!p.startsWith(workspace) || p.equals(workspace)) {
             throw new Refused("the server's edit names " + cut(p.toString()) + ", which is outside the workspace");
         }
-        // Through links neither: the nearest folder that exists must be where the path says, so nothing is read or written elsewhere.
+        // Through links neither: the nearest folder that exists must be where the path says, so nothing is read or
+        // written elsewhere.
         Path existing = p.getParent();
         while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
             existing = existing.getParent();
         }
         try {
             if (existing == null || !existing.toRealPath().equals(existing)) {
-                throw new Refused("the server's edit names " + cut(p.toString()) + ", which goes through a link; api.code edits only plain paths");
+                throw new Refused("the server's edit names " + cut(p.toString())
+                        + ", which goes through a link; api.code edits only plain paths");
             }
         } catch (IOException e) {
-            throw new Refused("the server's edit names " + cut(p.toString()) + ", which can't be checked: " + e.getMessage());
+            throw new Refused(
+                    "the server's edit names " + cut(p.toString()) + ", which can't be checked: " + e.getMessage());
         }
         return p;
     }
@@ -375,7 +394,8 @@ public final class WorkspaceEdits {
                 Entry e = load.get(path(c.get("uri"), workspace));
                 if (e.current != null) {
                     if (overwrite) {
-                        throw new Refused("the server's edit would overwrite " + e.path + "; api.code never overwrites a file");
+                        throw new Refused(
+                                "the server's edit would overwrite " + e.path + "; api.code never overwrites a file");
                     }
                     if (ignore) {
                         return;
@@ -395,12 +415,14 @@ public final class WorkspaceEdits {
                 }
                 if (to.current != null) {
                     if (overwrite) {
-                        throw new Refused("the server's edit would overwrite " + to.path + "; api.code never overwrites a file");
+                        throw new Refused(
+                                "the server's edit would overwrite " + to.path + "; api.code never overwrites a file");
                     }
                     if (ignore) {
                         return;
                     }
-                    throw new Refused("the server's edit renames " + from.path + " to " + to.path + ", which already exists");
+                    throw new Refused(
+                            "the server's edit renames " + from.path + " to " + to.path + ", which already exists");
                 }
                 to.current = from.current;
                 to.movedFrom = from.movedFrom != null ? from.movedFrom : from.path;
@@ -409,26 +431,33 @@ public final class WorkspaceEdits {
                 from.edits = 0;
                 from.movedFrom = null;
             }
-            case "delete" -> throw new Refused("the server's edit deletes " + cut(c.path("uri").asText()) + "; api.code doesn't let a server delete files");
-            default -> throw new Refused("the server's edit has a change of kind \"" + cut(kind) + "\", which api.code doesn't apply");
+            case "delete" ->
+                throw new Refused("the server's edit deletes "
+                        + cut(c.path("uri").asText()) + "; api.code doesn't let a server delete files");
+            default ->
+                throw new Refused(
+                        "the server's edit has a change of kind \"" + cut(kind) + "\", which api.code doesn't apply");
         }
     }
 
     /** One file's text edits, all against its text before them, as LSP says. */
-    private static void text(Entry e, JsonNode edits, Integer version, LspServer.Sent sent, Budget budget) throws Refused {
+    private static void text(Entry e, JsonNode edits, Integer version, LspServer.Sent sent, Budget budget)
+            throws Refused {
         if (version != null && version < 0) {
             throw new Refused("the server's edit of " + e.path + " has a bad version");
         }
         if (sent != null && !Objects.equals(sent.text(), e.original)) {
-            throw new Refused("the server's edit of " + e.path + " is stale: the file changed since the server got it; ask again");
+            throw new Refused("the server's edit of " + e.path
+                    + " is stale: the file changed since the server got it; ask again");
         }
         if (version != null) {
             if (sent == null) {
-                throw new Refused("the server's edit is for version " + version + " of " + e.path + ", which the server doesn't have open; ask again");
+                throw new Refused("the server's edit is for version " + version + " of " + e.path
+                        + ", which the server doesn't have open; ask again");
             }
             if (sent.version() != version) {
-                throw new Refused("the server's edit is for version " + version + " of " + e.path + ", but it has version " + sent.version()
-                        + " from JHarness; ask again");
+                throw new Refused("the server's edit is for version " + version + " of " + e.path
+                        + ", but it has version " + sent.version() + " from JHarness; ask again");
             }
         }
         if (e.current == null) {
@@ -498,7 +527,10 @@ public final class WorkspaceEdits {
 
     /** The offset of an LSP position (line from 0, UTF-16 character): a character past its line's end means the line's end. */
     static int offset(String text, int[] starts, JsonNode pos, Path file) throws Refused {
-        if (!pos.path("line").isInt() || !pos.path("character").isInt() || pos.get("line").asInt() < 0 || pos.get("character").asInt() < 0) {
+        if (!pos.path("line").isInt()
+                || !pos.path("character").isInt()
+                || pos.get("line").asInt() < 0
+                || pos.get("character").asInt() < 0) {
             throw new Refused("the server's edit of " + file + " has a bad position");
         }
         int line = pos.get("line").asInt();
@@ -508,7 +540,8 @@ public final class WorkspaceEdits {
             if (line == starts.length && ch == 0 && text.endsWith("\n")) {
                 return text.length();
             }
-            throw new Refused("the server's edit of " + file + " names line " + (line + 1) + ", past the file's " + starts.length + " lines");
+            throw new Refused("the server's edit of " + file + " names line " + (line + 1) + ", past the file's "
+                    + starts.length + " lines");
         }
         int start = starts[line];
         int end = line + 1 < starts.length ? starts[line + 1] : text.length();
@@ -518,10 +551,5 @@ public final class WorkspaceEdits {
             contentEnd--;
         }
         return Math.min(start + ch, contentEnd);
-    }
-
-    /** A unified-diff-free count line for a plan: {@code 3 files, 7 edits}. */
-    static String counts(Plan p) {
-        return p.changes().size() + (p.changes().size() == 1 ? " file, " : " files, ") + p.edits() + (p.edits() == 1 ? " edit" : " edits");
     }
 }

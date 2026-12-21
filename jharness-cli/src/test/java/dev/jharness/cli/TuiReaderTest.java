@@ -7,7 +7,6 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.ExternalTerminal;
 import org.jline.utils.AttributedString;
@@ -20,8 +19,17 @@ class TuiReaderTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
-        Terminal t = new ExternalTerminal(null, "test", "xterm-256color", new ByteArrayInputStream("a\rb\r".getBytes(StandardCharsets.UTF_8)),
-                out, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(80, 24));
+        Terminal t = new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                new ByteArrayInputStream("a\rb\r".getBytes(StandardCharsets.UTF_8)),
+                out,
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                raw,
+                org.jline.terminal.Size.of(80, 24));
         TuiReader r = new TuiReader(t, "test", Map.of());
         Status status = Status.getStatus(t, true);
         r.whenNotReading(() -> status.update(List.of(new AttributedString("status"))));
@@ -50,10 +58,14 @@ class TuiReaderTest {
     void rowsDrawnBetweenReadsAreThePromptsStartingPoint() throws Exception {
         String fixed = run(true);
         String stale = run(false);
-        assertTrue(stale.substring(0, stale.indexOf("SECOND")).contains("\r"),
-                "without it JLine starts over with a carriage return: " + stale.replace("\u001b", "ESC").replace("\r", "CR"));
-        assertFalse(fixed.substring(0, fixed.indexOf("SECOND")).contains("\r"),
-                "the prompt is drawn once, from where the cursor is: " + fixed.replace("\u001b", "ESC").replace("\r", "CR"));
+        assertTrue(
+                stale.substring(0, stale.indexOf("SECOND")).contains("\r"),
+                "without it JLine starts over with a carriage return: "
+                        + stale.replace("\u001b", "ESC").replace("\r", "CR"));
+        assertFalse(
+                fixed.substring(0, fixed.indexOf("SECOND")).contains("\r"),
+                "the prompt is drawn once, from where the cursor is: "
+                        + fixed.replace("\u001b", "ESC").replace("\r", "CR"));
     }
 
     /** While the prompt reads, {@link TuiReader#whenNotReading} draws nothing and says so, so the caller uses the widget. */
@@ -63,8 +75,17 @@ class TuiReaderTest {
         var pin = new java.io.PipedInputStream(in);
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
-        Terminal t = new ExternalTerminal(null, "test", "xterm-256color", pin, new ByteArrayOutputStream(), StandardCharsets.UTF_8,
-                Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(80, 24));
+        Terminal t = new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                pin,
+                new ByteArrayOutputStream(),
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                raw,
+                org.jline.terminal.Size.of(80, 24));
         TuiReader r = new TuiReader(t, "test", Map.of());
         String[] got = new String[1];
         Thread reader = Thread.ofPlatform().start(() -> got[0] = r.readLine("> "));

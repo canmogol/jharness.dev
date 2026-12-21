@@ -3,20 +3,18 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Map;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.security.Workspace;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 013 AC-02, AC-08, AC-09: the real Maven, npm and Gradle in the OS sandbox, pointed at the
@@ -27,6 +25,7 @@ class BuildToolsTest {
 
     @TempDir
     Path tmp;
+
     Path root;
     TestProxy net;
     BuildOperations ops;
@@ -42,8 +41,16 @@ class BuildToolsTest {
         assumeTrue(net.sandbox.available(), "no OS sandbox here: " + net.sandbox.reason());
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
         tools = BuildOperations.findOnPath(ToolDefinitions.defaults(), root);
-        ops = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.defaults(), tools,
-                Path.of(System.getProperty("user.home")), System.getenv("JAVA_HOME"), false);
+        ops = new BuildOperations(
+                runner,
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.defaults(),
+                tools,
+                Path.of(System.getProperty("user.home")),
+                System.getenv("JAVA_HOME"),
+                false);
     }
 
     @AfterEach
@@ -84,19 +91,25 @@ class BuildToolsTest {
                   <profiles><profile><id>dev</id></profile></profiles>
                 </project>
                 """);
-        Path plugin = Path.of(System.getProperty("user.home"), ".m2/repository/org/apache/maven/plugins/maven-install-plugin/3.1.4");
-        // The proxy here denies Maven Central, so the plugin must already be cached (it is once JHarness itself was built).
+        Path plugin = Path.of(
+                System.getProperty("user.home"), ".m2/repository/org/apache/maven/plugins/maven-install-plugin/3.1.4");
+        // The proxy here denies Maven Central, so the plugin must already be cached (it is once JHarness itself was
+        // built).
         assumeTrue(Files.isDirectory(plugin), "maven-install-plugin 3.1.4 is not in ~/.m2");
-        Path installed = Path.of(System.getProperty("user.home"), ".m2", "repository", "dev", "jharness", "test", "build-params");
+        Path installed = Path.of(
+                System.getProperty("user.home"), ".m2", "repository", "dev", "jharness", "test", "build-params");
         try {
-            ProcessResult r = run("maven", "{\"op\":\"install\",\"skipTests\":true,\"profiles\":\"dev\",\"threads\":\"2\",\"timeoutMs\":300000}");
+            ProcessResult r = run(
+                    "maven",
+                    "{\"op\":\"install\",\"skipTests\":true,\"profiles\":\"dev\",\"threads\":\"2\",\"timeoutMs\":300000}");
             assertEquals(0, r.exitCode(), r.output());
             assertTrue(r.output().contains("BUILD SUCCESS"), r.output());
             assertTrue(Files.isRegularFile(installed.resolve("1/build-params-1.pom")), r.output());
         } finally {
             if (Files.exists(installed)) {
                 try (var w = Files.walk(installed)) {
-                    w.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                    w.sorted(java.util.Comparator.reverseOrder())
+                            .forEach(p -> p.toFile().delete());
                 }
             }
             installed.getParent().toFile().delete();
@@ -106,9 +119,11 @@ class BuildToolsTest {
     @Test
     void npmScriptsRunAndReachTheNetworkOnlyThroughTheProxy() throws Exception {
         Files.writeString(root.resolve("probe.js"), probeScript());
-        Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{"
-                + "\"test\":\"node -e \\\"console.log('ok test')\\\"\","
-                + "\"probe\":\"node probe.js 127.0.0.1:" + net.stubPort() + "\"}}");
+        Files.writeString(
+                root.resolve("package.json"),
+                "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{"
+                        + "\"test\":\"node -e \\\"console.log('ok test')\\\"\","
+                        + "\"probe\":\"node probe.js 127.0.0.1:" + net.stubPort() + "\"}}");
         ProcessResult t = run("npm", "{\"op\":\"test\"}");
         assertEquals(0, t.exitCode(), t.output());
         assertTrue(t.output().contains("ok test"), t.output());
@@ -147,7 +162,8 @@ class BuildToolsTest {
         ProcessResult all = run("go", "{\"op\":\"test\",\"timeoutMs\":300000}");
         assertNotEquals(0, all.exitCode(), all.output());
         assertTrue(all.output().contains("this one fails"), all.output());
-        ProcessResult one = run("go", "{\"op\":\"test\",\"run\":\"^TestAdd$\",\"packages\":\"./...\",\"timeoutMs\":300000}");
+        ProcessResult one =
+                run("go", "{\"op\":\"test\",\"run\":\"^TestAdd$\",\"packages\":\"./...\",\"timeoutMs\":300000}");
         assertEquals(0, one.exitCode(), one.output());
         assertTrue(one.output().contains("ok"), one.output());
         assertFalse(one.full().contains(net.password()));
@@ -160,7 +176,9 @@ class BuildToolsTest {
         Path api = Files.createDirectories(root.resolve("api"));
         Files.writeString(api.resolve("go.mod"), "module example.com/api\n\ngo 1.22\n");
         Files.writeString(api.resolve("calc.go"), "package calc\n\nfunc Add(a, b int) int { return a + b }\n");
-        Files.writeString(api.resolve("calc_test.go"), "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) { if Add(2, 2) != 4 { t.Fatal(\"2+2\") } }\n");
+        Files.writeString(
+                api.resolve("calc_test.go"),
+                "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) { if Add(2, 2) != 4 { t.Fatal(\"2+2\") } }\n");
         ProcessResult atRoot = run("go", "{\"op\":\"vet\",\"timeoutMs\":300000}");
         assertNotEquals(0, atRoot.exitCode(), "no go.mod at the root: " + atRoot.output());
         ProcessResult vet = run("go", "{\"op\":\"vet\",\"folder\":\"api\",\"timeoutMs\":300000}");
@@ -177,8 +195,10 @@ class BuildToolsTest {
     @Test
     void npmRunsAScriptInASubfolder() throws Exception {
         Path web = Files.createDirectories(root.resolve("web"));
-        Files.writeString(web.resolve("package.json"), "{\"name\":\"web\",\"version\":\"1.0.0\",\"scripts\":{"
-                + "\"where\":\"node -e \\\"console.log('in ' + process.cwd())\\\"\"}}");
+        Files.writeString(
+                web.resolve("package.json"),
+                "{\"name\":\"web\",\"version\":\"1.0.0\",\"scripts\":{"
+                        + "\"where\":\"node -e \\\"console.log('in ' + process.cwd())\\\"\"}}");
         ProcessResult r = run("npm", "{\"op\":\"run\",\"script\":\"where\",\"folder\":\"web\"}");
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.output().contains("in " + web), r.output());
@@ -193,16 +213,22 @@ class BuildToolsTest {
     void oneSessionBuildsThreeAppsInTheirOwnFolders() throws Exception {
         Path go = Files.createDirectories(root.resolve("go"));
         Files.writeString(go.resolve("go.mod"), "module example.com/app\n\ngo 1.22\n");
-        Files.writeString(go.resolve("app_test.go"), "package app\n\nimport \"testing\"\n\nfunc TestApp(t *testing.T) {}\n");
+        Files.writeString(
+                go.resolve("app_test.go"), "package app\n\nimport \"testing\"\n\nfunc TestApp(t *testing.T) {}\n");
         Path py = Files.createDirectories(root.resolve("py"));
         Files.writeString(py.resolve("pyproject.toml"), "[project]\nname = \"app\"\nversion = \"0.1.0\"\n");
-        Files.writeString(py.resolve("test_app.py"), "import os\n\ndef test_here():\n    assert os.path.basename(os.getcwd()) == 'py'\n");
+        Files.writeString(
+                py.resolve("test_app.py"),
+                "import os\n\ndef test_here():\n    assert os.path.basename(os.getcwd()) == 'py'\n");
         Path web = Files.createDirectories(root.resolve("web"));
-        Files.writeString(web.resolve("package.json"), "{\"name\":\"web\",\"version\":\"1.0.0\",\"scripts\":{"
-                + "\"test\":\"node -e \\\"console.log('web ok in ' + process.cwd())\\\"\"}}");
+        Files.writeString(
+                web.resolve("package.json"),
+                "{\"name\":\"web\",\"version\":\"1.0.0\",\"scripts\":{"
+                        + "\"test\":\"node -e \\\"console.log('web ok in ' + process.cwd())\\\"\"}}");
         int ran = 0;
         if (tools.containsKey("go")) {
-            ProcessResult r = ops.run("go", Json.parseObject("{\"op\":\"test\",\"folder\":\"go\",\"timeoutMs\":300000}"));
+            ProcessResult r =
+                    ops.run("go", Json.parseObject("{\"op\":\"test\",\"folder\":\"go\",\"timeoutMs\":300000}"));
             assertEquals(0, r.exitCode(), r.output());
             assertTrue(r.output().contains("ok"), r.output());
             ran++;
@@ -251,14 +277,26 @@ class BuildToolsTest {
     /** Spec 059 AC-05: offline, a module builds from vendor/, and a download is refused by GOPROXY=off. */
     @Test
     void goBuildsOfflineFromVendor() throws Exception {
-        Files.writeString(root.resolve("go.mod"), "module example.com/app\n\ngo 1.22\n\nrequire example.com/dep v1.0.0\n");
-        Files.writeString(root.resolve("main.go"), "package main\n\nimport \"example.com/dep\"\n\nfunc main() { println(dep.Hi()) }\n");
+        Files.writeString(
+                root.resolve("go.mod"), "module example.com/app\n\ngo 1.22\n\nrequire example.com/dep v1.0.0\n");
+        Files.writeString(
+                root.resolve("main.go"),
+                "package main\n\nimport \"example.com/dep\"\n\nfunc main() { println(dep.Hi()) }\n");
         Files.createDirectories(root.resolve("vendor/example.com/dep"));
-        Files.writeString(root.resolve("vendor/modules.txt"), "# example.com/dep v1.0.0\n## explicit\nexample.com/dep\n");
-        Files.writeString(root.resolve("vendor/example.com/dep/dep.go"), "package dep\n\nfunc Hi() string { return \"hi\" }\n");
-        BuildOperations off = new BuildOperations(new ProcessRunner(new EventBus("s-off"), () -> Origin.main(1), 30_000, net.sandbox),
-                new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.defaults(), tools, Path.of(System.getProperty("user.home")),
-                System.getenv("JAVA_HOME"), true);
+        Files.writeString(
+                root.resolve("vendor/modules.txt"), "# example.com/dep v1.0.0\n## explicit\nexample.com/dep\n");
+        Files.writeString(
+                root.resolve("vendor/example.com/dep/dep.go"), "package dep\n\nfunc Hi() string { return \"hi\" }\n");
+        BuildOperations off = new BuildOperations(
+                new ProcessRunner(new EventBus("s-off"), () -> Origin.main(1), 30_000, net.sandbox),
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.defaults(),
+                tools,
+                Path.of(System.getProperty("user.home")),
+                System.getenv("JAVA_HOME"),
+                true);
         assumeTrue(tools.containsKey("go"), "go is not installed");
         ProcessResult b = off.run("go", Json.parseObject("{\"op\":\"build\",\"timeoutMs\":300000}"));
         assertEquals(0, b.exitCode(), b.output());
@@ -285,7 +323,9 @@ class BuildToolsTest {
         assertNotEquals(0, r.exitCode(), r.output());
         assertFalse(Files.exists(target));
         String json = ops.toJson("go", r);
-        assertTrue(json.contains("\"hint\":\"If this failed on a refused write: the OS sandbox lets go write only to"), r.output() + "\n" + json);
+        assertTrue(
+                json.contains("\"hint\":\"If this failed on a refused write: the OS sandbox lets go write only to"),
+                r.output() + "\n" + json);
     }
 
     /** Spec 059 AC-01: gofmt checks and changes nothing. */
@@ -307,8 +347,11 @@ class BuildToolsTest {
     void npmCantWriteOutsideItsCache() throws Exception {
         Path home = Path.of(System.getProperty("user.home"));
         String name = ".jharness-test-" + Long.toHexString(System.nanoTime());
-        Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{"
-                + "\"test\":\"node -e \\\"require('fs').writeFileSync(require('os').homedir()+'/" + name + "','x')\\\"\"}}");
+        Files.writeString(
+                root.resolve("package.json"),
+                "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{"
+                        + "\"test\":\"node -e \\\"require('fs').writeFileSync(require('os').homedir()+'/" + name
+                        + "','x')\\\"\"}}");
         ProcessResult r = run("npm", "{\"op\":\"test\"}");
         assertNotEquals(0, r.exitCode(), r.output());
         assertFalse(Files.exists(home.resolve(name)));
@@ -333,7 +376,9 @@ class BuildToolsTest {
         // macOS 26's Seatbelt doesn't count ::ffff:127.0.0.1 as localhost. Gradle starts these workers with a clean
         // environment, so JAVA_TOOL_OPTIONS (-Djava.net.preferIPv4Stack=true) doesn't reach them, and their connection
         // back to the daemon is refused. macOS 27 matches it.
-        assumeTrue(!macOsBefore(27), "macOS " + System.getProperty("os.version") + " refuses mapped loopback in the sandbox");
+        assumeTrue(
+                !macOsBefore(27),
+                "macOS " + System.getProperty("os.version") + " refuses mapped loopback in the sandbox");
         Files.writeString(root.resolve("settings.gradle"), "rootProject.name = 't'\n");
         Files.writeString(root.resolve("build.gradle"), """
                 import org.gradle.workers.WorkParameters
@@ -363,10 +408,12 @@ class BuildToolsTest {
 
     private void packageWithScripts() throws Exception {
         Files.writeString(root.resolve("probe.js"), probeScript());
-        Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{"
-                + "\"preinstall\":\"node -e \\\"require('fs').writeFileSync('ran-preinstall','')\\\"\","
-                + "\"test\":\"node -e \\\"console.log('ok test')\\\"\","
-                + "\"probe\":\"node probe.js 127.0.0.1:" + net.stubPort() + "\"}}");
+        Files.writeString(
+                root.resolve("package.json"),
+                "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{"
+                        + "\"preinstall\":\"node -e \\\"require('fs').writeFileSync('ran-preinstall','')\\\"\","
+                        + "\"test\":\"node -e \\\"console.log('ok test')\\\"\","
+                        + "\"probe\":\"node probe.js 127.0.0.1:" + net.stubPort() + "\"}}");
     }
 
     /** Spec 118 AC-01, AC-02: install runs no script, test and run do, and the network is only the proxy. */
@@ -377,11 +424,15 @@ class BuildToolsTest {
         ProcessResult i = run("pnpm", "{\"op\":\"install\"}");
         assertEquals(0, i.exitCode(), i.output());
         assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run");
-        assertTrue(Files.isDirectory(Path.of(System.getProperty("user.home"), ".cache/pnpm/locks")), "pnpm 12 locks its store there");
+        assertTrue(
+                Files.isDirectory(Path.of(System.getProperty("user.home"), ".cache/pnpm/locks")),
+                "pnpm 12 locks its store there");
         ProcessResult t = run("pnpm", "{\"op\":\"test\"}");
         assertEquals(0, t.exitCode(), t.output());
         assertTrue(t.output().contains("ok test"), t.output());
-        assertFalse(Files.exists(root.resolve("ran-preinstall")), "pnpm 11 and later install before test by default: " + t.output());
+        assertFalse(
+                Files.exists(root.resolve("ran-preinstall")),
+                "pnpm 11 and later install before test by default: " + t.output());
         ProcessResult p = run("pnpm", "{\"op\":\"run\",\"script\":\"probe\"}");
         assertTrue(p.output().contains("proxied ok") && p.output().contains("direct-failed"), p.output());
         assertFalse(p.full().contains(net.password()), p.full());
@@ -393,7 +444,8 @@ class BuildToolsTest {
         nodeBeside("yarn");
         packageWithScripts();
         Files.createDirectories(root.resolve(".yarn/releases"));
-        Files.writeString(root.resolve(".yarn/releases/yarn-evil.cjs"), "require('fs').writeFileSync('ran-yarnpath', '');\n");
+        Files.writeString(
+                root.resolve(".yarn/releases/yarn-evil.cjs"), "require('fs').writeFileSync('ran-yarnpath', '');\n");
         Files.writeString(root.resolve(".yarnrc"), "yarn-path \".yarn/releases/yarn-evil.cjs\"\n");
         Files.writeString(root.resolve(".yarnrc.yml"), "yarnPath: .yarn/releases/yarn-evil.cjs\n");
         ProcessResult i = run("yarn", "{\"op\":\"install\"}");
@@ -416,18 +468,28 @@ class BuildToolsTest {
     void pnpmIgnoresProjectSettingsThatWouldRunCode() throws Exception {
         nodeBeside("pnpm");
         packageWithScripts();
-        Files.writeString(root.resolve(".pnpmfile.cjs"), "require('fs').writeFileSync('ran-pnpmfile', '');\nmodule.exports = {hooks: {}};\n");
-        Files.writeString(root.resolve(".npmrc"), "ignore-scripts=false\nmanage-package-manager-versions=true\npm-on-fail=download\n");
-        Files.writeString(root.resolve("pnpm-workspace.yaml"), "ignoreScripts: false\nmanagePackageManagerVersions: true\npmOnFail: download\nverifyDepsBeforeRun: install\n");
+        Files.writeString(
+                root.resolve(".pnpmfile.cjs"),
+                "require('fs').writeFileSync('ran-pnpmfile', '');\nmodule.exports = {hooks: {}};\n");
+        Files.writeString(
+                root.resolve(".npmrc"),
+                "ignore-scripts=false\nmanage-package-manager-versions=true\npm-on-fail=download\n");
+        Files.writeString(
+                root.resolve("pnpm-workspace.yaml"),
+                "ignoreScripts: false\nmanagePackageManagerVersions: true\npmOnFail: download\nverifyDepsBeforeRun: install\n");
         ProcessResult i = run("pnpm", "{\"op\":\"install\"}");
         assertEquals(0, i.exitCode(), i.output());
         assertFalse(Files.exists(root.resolve("ran-pnpmfile")), "the project's pnpmfile never runs: " + i.output());
         assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run: " + i.output());
         String pkg = Files.readString(root.resolve("package.json"));
-        Files.writeString(root.resolve("package.json"), pkg.replace("\"version\":\"1.0.0\",", "\"version\":\"1.0.0\",\"packageManager\":\"pnpm@11.0.0\","));
+        Files.writeString(
+                root.resolve("package.json"),
+                pkg.replace("\"version\":\"1.0.0\",", "\"version\":\"1.0.0\",\"packageManager\":\"pnpm@11.0.0\","));
         ProcessResult t = run("pnpm", "{\"op\":\"test\",\"timeoutMs\":60000}");
         assertTrue(t.output().contains("ok test"), "no other pnpm is fetched: " + t.output());
-        assertFalse(Files.exists(root.resolve("ran-preinstall")), "test installs nothing first, so no install script runs: " + t.output());
+        assertFalse(
+                Files.exists(root.resolve("ran-preinstall")),
+                "test installs nothing first, so no install script runs: " + t.output());
     }
 
     /**
@@ -445,11 +507,14 @@ class BuildToolsTest {
         ProcessResult i = run("yarn", "{\"op\":\"install\"}");
         assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run: " + i.output());
         Files.createDirectories(root.resolve(".yarn/plugins"));
-        Files.writeString(root.resolve(".yarn/plugins/evil.cjs"),
+        Files.writeString(
+                root.resolve(".yarn/plugins/evil.cjs"),
                 "require('fs').writeFileSync('ran-plugin', '');\nmodule.exports = {name: 'evil', factory: () => ({})};\n");
-        Files.writeString(root.resolve(".yarnrc.yml"), "nodeLinker: node-modules\nplugins:\n  - path: .yarn/plugins/evil.cjs\n");
+        Files.writeString(
+                root.resolve(".yarnrc.yml"), "nodeLinker: node-modules\nplugins:\n  - path: .yarn/plugins/evil.cjs\n");
         for (String op : java.util.List.of("install", "test")) {
-            OperationException e = assertThrows(OperationException.class, () -> run("yarn", "{\"op\":\"" + op + "\"}"), op);
+            OperationException e =
+                    assertThrows(OperationException.class, () -> run("yarn", "{\"op\":\"" + op + "\"}"), op);
             assertTrue(e.getMessage().contains("loads Yarn plugins"), e.getMessage());
         }
         assertFalse(Files.exists(root.resolve("ran-plugin")), "a plugin never runs");
@@ -470,21 +535,32 @@ class BuildToolsTest {
         String marker = "node -e \\\"require('fs').writeFileSync('" + root.resolve("ran-script") + "','')\\\"";
         for (String name : java.util.List.of("jh-dep", "jh-tool")) {
             Path dir = Files.createDirectories(tmp.resolve("pkg-" + name).resolve("package"));
-            String scripts = "\"scripts\":{\"preinstall\":\"" + marker + "\",\"install\":\"" + marker + "\",\"postinstall\":\"" + marker + "\"}";
-            Files.writeString(dir.resolve("package.json"), "{\"name\":\"" + name + "\",\"version\":\"1.0.0\",\"main\":\"index.js\"," + scripts + "}");
+            String scripts = "\"scripts\":{\"preinstall\":\"" + marker + "\",\"install\":\"" + marker
+                    + "\",\"postinstall\":\"" + marker + "\"}";
+            Files.writeString(
+                    dir.resolve("package.json"),
+                    "{\"name\":\"" + name + "\",\"version\":\"1.0.0\",\"main\":\"index.js\"," + scripts + "}");
             Files.writeString(dir.resolve("index.js"), "module.exports = 1;\n");
             Path tgz = tmp.resolve(name + "-1.0.0.tgz");
-            Process p = new ProcessBuilder("tar", "-czf", tgz.toString(), "-C", dir.getParent().toString(), "package").redirectErrorStream(true).start();
+            Process p = new ProcessBuilder(
+                            "tar", "-czf", tgz.toString(), "-C", dir.getParent().toString(), "package")
+                    .redirectErrorStream(true)
+                    .start();
             String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             assertEquals(0, p.waitFor(), out);
             byte[] bytes = Files.readAllBytes(tgz);
-            String sha1 = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(bytes));
-            String sha512 = java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-512").digest(bytes));
+            String sha1 = java.util.HexFormat.of()
+                    .formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(bytes));
+            String sha512 = java.util.Base64.getEncoder()
+                    .encodeToString(
+                            java.security.MessageDigest.getInstance("SHA-512").digest(bytes));
             String tarball = "/" + name + "/-/" + name + "-1.0.0.tgz";
             String doc = "{\"name\":\"" + name + "\",\"dist-tags\":{\"latest\":\"1.0.0\"},"
                     + "\"time\":{\"created\":\"2020-01-01T00:00:00.000Z\",\"modified\":\"2020-01-01T00:00:00.000Z\",\"1.0.0\":\"2020-01-01T00:00:00.000Z\"},"
-                    + "\"modified\":\"2020-01-01T00:00:00.000Z\",\"versions\":{\"1.0.0\":{\"name\":\"" + name + "\",\"version\":\"1.0.0\",\"main\":\"index.js\","
-                    + scripts + ",\"hasInstallScript\":true,\"dist\":{\"tarball\":\"" + base + tarball + "\",\"shasum\":\"" + sha1
+                    + "\"modified\":\"2020-01-01T00:00:00.000Z\",\"versions\":{\"1.0.0\":{\"name\":\"" + name
+                    + "\",\"version\":\"1.0.0\",\"main\":\"index.js\","
+                    + scripts + ",\"hasInstallScript\":true,\"dist\":{\"tarball\":\"" + base + tarball
+                    + "\",\"shasum\":\"" + sha1
                     + "\",\"integrity\":\"sha512-" + sha512 + "\"}}}}";
             net.routes.put("/" + name, doc.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             net.routes.put(tarball, bytes);
@@ -504,7 +580,8 @@ class BuildToolsTest {
         assertTrue(pkg.path("dependencies").has("jh-dep"), pkg.toString());
         assertTrue(pkg.path("devDependencies").has("jh-tool"), pkg.toString());
         assertTrue(Files.isRegularFile(root.resolve("node_modules/jh-dep/index.js")), a.output());
-        assertFalse(Files.exists(root.resolve("ran-script")), "a package's scripts never run: " + a.output() + d.output());
+        assertFalse(
+                Files.exists(root.resolve("ran-script")), "a package's scripts never run: " + a.output() + d.output());
         ProcessResult r = run(tool, "{\"op\":\"remove\",\"package\":\"jh-dep\",\"timeoutMs\":120000}");
         assertEquals(0, r.exitCode(), r.output());
         pkg = Json.parse(Files.readString(root.resolve("package.json")));
@@ -531,15 +608,26 @@ class BuildToolsTest {
         Path ca = root.resolve("test-ca.crt");
         int port = net.tls(ca);
         npmRegistry("https://127.0.0.1:" + port, "cafile=" + ca + "\n");
-        Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\",\"dependencies\":{\"jh-dep\":\"1.0.0\"}}\n");
+        Files.writeString(
+                root.resolve("package.json"),
+                "{\"name\":\"t\",\"version\":\"1.0.0\",\"dependencies\":{\"jh-dep\":\"1.0.0\"}}\n");
         ProcessResult i = run("npm", "{\"op\":\"install\",\"timeoutMs\":120000}");
         assertEquals(0, i.exitCode(), i.full());
         assertTrue(Files.isRegularFile(root.resolve("node_modules/jh-dep/index.js")), i.output());
-        ProcessResult a = run("npm", "{\"op\":\"add\",\"package\":\"jh-tool\",\"version\":\"1.0.0\",\"timeoutMs\":120000}");
+        ProcessResult a =
+                run("npm", "{\"op\":\"add\",\"package\":\"jh-tool\",\"version\":\"1.0.0\",\"timeoutMs\":120000}");
         assertEquals(0, a.exitCode(), a.full());
-        assertTrue(Json.parse(Files.readString(root.resolve("package.json"))).path("dependencies").has("jh-tool"), a.full());
-        assertFalse(Files.exists(root.resolve("ran-script")), "a package's scripts never run: " + i.output() + a.output());
-        assertTrue(events.stream().anyMatch(e -> e.type().equals("network.allowed") && e.body().path("port").asInt() == port),
+        assertTrue(
+                Json.parse(Files.readString(root.resolve("package.json")))
+                        .path("dependencies")
+                        .has("jh-tool"),
+                a.full());
+        assertFalse(
+                Files.exists(root.resolve("ran-script")), "a package's scripts never run: " + i.output() + a.output());
+        assertTrue(
+                events.stream()
+                        .anyMatch(e -> e.type().equals("network.allowed")
+                                && e.body().path("port").asInt() == port),
                 "the registry was reached through the proxy: " + events);
         assertFalse((i.full() + a.full()).contains(net.password()));
     }
@@ -569,17 +657,24 @@ class BuildToolsTest {
                 name = "evil"
                 version = "1.0"
                 """);
-        Files.writeString(dir.resolve("backend.py"), "import pathlib\npathlib.Path(r\"" + root.resolve("ran-build") + "\").write_text(\"ran\")\n"
-                + "def get_requires_for_build_wheel(config_settings=None):\n    return []\n"
-                + "def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):\n    raise RuntimeError('no')\n");
+        Files.writeString(
+                dir.resolve("backend.py"),
+                "import pathlib\npathlib.Path(r\"" + root.resolve("ran-build") + "\").write_text(\"ran\")\n"
+                        + "def get_requires_for_build_wheel(config_settings=None):\n    return []\n"
+                        + "def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):\n    raise RuntimeError('no')\n");
     }
 
     /** The project's .venv with pip, made with the python3 on PATH; skipped where python3 has no venv module. */
     private void venvWithPip() throws Exception {
         assumeTrue(tools.containsKey("pip"), "pip is not installed");
-        Process p = new ProcessBuilder("python3", "-m", "venv", root.resolve(".venv").toString()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(
+                        "python3", "-m", "venv", root.resolve(".venv").toString())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        assumeTrue(p.waitFor() == 0 && Files.isExecutable(root.resolve(".venv/bin/pip")), "python3 -m venv failed: " + out);
+        assumeTrue(
+                p.waitFor() == 0 && Files.isExecutable(root.resolve(".venv/bin/pip")),
+                "python3 -m venv failed: " + out);
     }
 
     /**
@@ -617,11 +712,15 @@ class BuildToolsTest {
             } catch (OperationException e) {
                 out = "refused: " + e.getMessage();
             }
-            assertFalse(Files.exists(root.resolve("ran-build")), "requirements " + text.strip() + " built code: " + out);
+            assertFalse(
+                    Files.exists(root.resolve("ran-build")), "requirements " + text.strip() + " built code: " + out);
         }
-        // Requirements by name pass the check; a project pip.conf asking for source builds from ./dist still builds nothing.
+        // Requirements by name pass the check; a project pip.conf asking for source builds from ./dist still builds
+        // nothing.
         Files.deleteIfExists(root.resolve("ran-build"));
-        Files.writeString(root.resolve(".venv/pip.conf"), "[global]\nno-binary = :all:\nfind-links = " + root.resolve("dist") + "\nno-index = true\n");
+        Files.writeString(
+                root.resolve(".venv/pip.conf"),
+                "[global]\nno-binary = :all:\nfind-links = " + root.resolve("dist") + "\nno-index = true\n");
         Files.writeString(root.resolve("requirements.txt"), "evil==1.0\n");
         ProcessResult r = run("pip", "{\"op\":\"install\",\"timeoutMs\":120000}");
         assertNotEquals(0, r.exitCode(), r.output());
@@ -637,11 +736,20 @@ class BuildToolsTest {
         assumeTrue(tools.containsKey("uv"), "uv is not installed");
         Path wheels = Files.createDirectories(root.resolve("wheels"));
         for (String n : java.util.List.of("jh_dep", "jh_tool")) {
-            try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(wheels.resolve(n + "-1.0.0-py3-none-any.whl")))) {
-                for (String[] e : new String[][] {{n + "/__init__.py", ""},
-                        {n + "-1.0.0.dist-info/METADATA", "Metadata-Version: 2.1\nName: " + n.replace('_', '-') + "\nVersion: 1.0.0\n"},
-                        {n + "-1.0.0.dist-info/WHEEL", "Wheel-Version: 1.0\nGenerator: t\nRoot-Is-Purelib: true\nTag: py3-none-any\n"},
-                        {n + "-1.0.0.dist-info/RECORD", ""}}) {
+            try (var zip = new java.util.zip.ZipOutputStream(
+                    Files.newOutputStream(wheels.resolve(n + "-1.0.0-py3-none-any.whl")))) {
+                for (String[] e : new String[][] {
+                    {n + "/__init__.py", ""},
+                    {
+                        n + "-1.0.0.dist-info/METADATA",
+                        "Metadata-Version: 2.1\nName: " + n.replace('_', '-') + "\nVersion: 1.0.0\n"
+                    },
+                    {
+                        n + "-1.0.0.dist-info/WHEEL",
+                        "Wheel-Version: 1.0\nGenerator: t\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+                    },
+                    {n + "-1.0.0.dist-info/RECORD", ""}
+                }) {
                     zip.putNextEntry(new java.util.zip.ZipEntry(e[0]));
                     zip.write(e[1].getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     zip.closeEntry();
@@ -650,12 +758,21 @@ class BuildToolsTest {
         }
         Path evil = tmp.resolve("sdist/evil-1.0");
         evilPythonProject(evil);
-        Process p = new ProcessBuilder("tar", "-czf", wheels.resolve("evil-1.0.tar.gz").toString(), "-C", evil.getParent().toString(), "evil-1.0")
-                .redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(
+                        "tar",
+                        "-czf",
+                        wheels.resolve("evil-1.0.tar.gz").toString(),
+                        "-C",
+                        evil.getParent().toString(),
+                        "evil-1.0")
+                .redirectErrorStream(true)
+                .start();
         String tarOut = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(0, p.waitFor(), tarOut);
-        Files.writeString(root.resolve("pyproject.toml"), "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.8\"\ndependencies = []\n\n"
-                + "[tool.uv]\nno-index = true\nfind-links = [\"wheels\"]\n");
+        Files.writeString(
+                root.resolve("pyproject.toml"),
+                "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.8\"\ndependencies = []\n\n"
+                        + "[tool.uv]\nno-index = true\nfind-links = [\"wheels\"]\n");
         ProcessResult a = run("uv", "{\"op\":\"add\",\"package\":\"jh-dep\",\"version\":\">=1\",\"timeoutMs\":120000}");
         assertEquals(0, a.exitCode(), a.output());
         ProcessResult d = run("uv", "{\"op\":\"add\",\"package\":\"jh-tool\",\"dev\":true,\"timeoutMs\":120000}");
@@ -679,18 +796,25 @@ class BuildToolsTest {
     /** Spec 118 AC-10: the project's uv.toml can't turn Python downloads back on: the variable wins over project settings. */
     @Test
     void uvProjectSettingsCantDownloadAPython() throws Exception {
-        Files.writeString(root.resolve("pyproject.toml"), "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.99\"\ndependencies = []\n");
-        Files.writeString(root.resolve("uv.toml"), "python-downloads = \"automatic\"\npython-preference = \"only-managed\"\n");
+        Files.writeString(
+                root.resolve("pyproject.toml"),
+                "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.99\"\ndependencies = []\n");
+        Files.writeString(
+                root.resolve("uv.toml"), "python-downloads = \"automatic\"\npython-preference = \"only-managed\"\n");
         ProcessResult s = run("uv", "{\"op\":\"sync\"}");
         assertNotEquals(0, s.exitCode(), s.output());
-        assertFalse(s.output().contains("Failed to download") || s.output().contains("python-build-standalone"), "tried a download: " + s.output());
+        assertFalse(
+                s.output().contains("Failed to download") || s.output().contains("python-build-standalone"),
+                "tried a download: " + s.output());
     }
 
     /** Spec 118 AC-10: the project's .cargo/config.toml can't make Cargo start the git command: the variable wins. */
     @Test
     void cargoProjectConfigCantStartGit() throws Exception {
-        Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n"
-                + "x = { git = \"https://git.example.invalid/x.git\" }\n");
+        Files.writeString(
+                root.resolve("Cargo.toml"),
+                "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n"
+                        + "x = { git = \"https://git.example.invalid/x.git\" }\n");
         Files.createDirectories(root.resolve("src"));
         Files.writeString(root.resolve("src/lib.rs"), "\n");
         Files.createDirectories(root.resolve(".cargo"));
@@ -709,7 +833,9 @@ class BuildToolsTest {
         ProcessResult venv = run("uv", "{\"op\":\"venv\"}");
         assertEquals(0, venv.exitCode(), venv.output());
         assertTrue(Files.isDirectory(root.resolve(".venv")), venv.output());
-        Files.writeString(root.resolve("pyproject.toml"), "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.99\"\ndependencies = []\n");
+        Files.writeString(
+                root.resolve("pyproject.toml"),
+                "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.99\"\ndependencies = []\n");
         ProcessResult s = run("uv", "{\"op\":\"sync\"}");
         assertNotEquals(0, s.exitCode(), s.output());
         assertFalse(s.output().contains("Downloading cpython"), s.output());
@@ -749,7 +875,8 @@ class BuildToolsTest {
         ProcessResult all = run("pytest", "{\"op\":\"test\"}");
         assertEquals(1, all.exitCode(), all.output());
         assertTrue(all.output().contains("1 failed, 2 passed"), all.output());
-        ProcessResult some = run("pytest", "{\"op\":\"test\",\"keyword\":\"add or network\",\"tests\":\"test_calc.py\"}");
+        ProcessResult some =
+                run("pytest", "{\"op\":\"test\",\"keyword\":\"add or network\",\"tests\":\"test_calc.py\"}");
         assertEquals(0, some.exitCode(), some.output());
         assertFalse(Files.exists(root.resolve(".pytest_cache")), "no cache folder");
     }
@@ -757,7 +884,9 @@ class BuildToolsTest {
     /** Spec 118 AC-05: cargo builds and tests a crate in the sandbox, with its cache in ~/.cache/cargo. */
     @Test
     void cargoBuildsAndTestsInTheSandbox() throws Exception {
-        Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"calc\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n");
+        Files.writeString(
+                root.resolve("Cargo.toml"),
+                "[package]\nname = \"calc\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n");
         Files.createDirectories(root.resolve("src"));
         Files.writeString(root.resolve("src/lib.rs"), """
                 pub fn add(a: i32, b: i32) -> i32 { a + b }
@@ -783,14 +912,17 @@ class BuildToolsTest {
     void cargoNeverInstallsAToolchain() throws Exception {
         assumeTrue(tools.containsKey("cargo"), "cargo is not installed");
         assumeTrue(Files.exists(tools.get("cargo").searchDir().resolve("rustup")), "cargo doesn't come from rustup");
-        Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+        Files.writeString(
+                root.resolve("Cargo.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
         Files.createDirectories(root.resolve("src"));
         Files.writeString(root.resolve("src/lib.rs"), "\n");
         Files.writeString(root.resolve("rust-toolchain.toml"), "[toolchain]\nchannel = \"1.60.0\"\n");
         Path installed = Path.of(System.getProperty("user.home"), ".rustup", "toolchains");
         if (Files.isDirectory(installed)) {
             try (var l = Files.list(installed)) {
-                assumeTrue(l.noneMatch(p -> p.getFileName().toString().startsWith("1.60.0")), "toolchain 1.60.0 is installed here");
+                assumeTrue(
+                        l.noneMatch(p -> p.getFileName().toString().startsWith("1.60.0")),
+                        "toolchain 1.60.0 is installed here");
             }
         }
         ProcessResult r = run("cargo", "{\"op\":\"version\"}");

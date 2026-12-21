@@ -1,5 +1,14 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.config.Settings;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.sandbox.ApiServices;
+import dev.jharness.sandbox.IsolateManager;
+import dev.jharness.sandbox.RunResult;
+import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,17 +20,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.config.Settings;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.sandbox.AgentIsolate;
-import dev.jharness.sandbox.ApiServices;
-import dev.jharness.sandbox.IsolateManager;
-import dev.jharness.sandbox.RunResult;
-import dev.jharness.security.UserFiles;
 
 /**
  * Slash commands (spec 035, D-074): {@code NAME.md} prompt templates and {@code NAME.js} commands in
@@ -42,7 +40,8 @@ public final class CommandRunner {
      *
      * @param args the choices Tab offers for its argument (spec 041), from {@code args:} or a JS {@code args} array
      */
-    public record Command(String name, String source, String kind, Path file, String description, String body, List<String> args) {
+    public record Command(
+            String name, String source, String kind, Path file, String description, String body, List<String> args) {
 
         public Command {
             args = List.copyOf(args);
@@ -77,8 +76,14 @@ public final class CommandRunner {
     }
 
     /** Spec 069: commands are {@code /c-NAME}, so a file may take any name, a built-in's too. */
-    static CommandRunner load(Path home, Path workspace, boolean trusted, Settings settings, EventBus bus,
-            TurnCounter turns, ApiServices services) {
+    static CommandRunner load(
+            Path home,
+            Path workspace,
+            boolean trusted,
+            Settings settings,
+            EventBus bus,
+            TurnCounter turns,
+            ApiServices services) {
         CommandRunner r = new CommandRunner(settings, bus, turns);
         r.services = services;
         r.read(userFolder(home), "user");
@@ -87,7 +92,12 @@ public final class CommandRunner {
         }
         var e = Json.object();
         var names = e.putArray("commands");
-        r.commands.values().forEach(c -> names.addObject().put("name", c.name()).put("source", c.source()).put("kind", c.kind()));
+        r.commands
+                .values()
+                .forEach(c -> names.addObject()
+                        .put("name", c.name())
+                        .put("source", c.source())
+                        .put("kind", c.kind()));
         if (!r.errors.isEmpty()) {
             var errs = e.putObject("errors");
             r.errors.forEach(errs::put);
@@ -102,7 +112,9 @@ public final class CommandRunner {
         }
         List<Path> files;
         try (var s = Files.list(dir)) {
-            files = s.filter(p -> p.getFileName().toString().matches(".+\\.(md|js)")).sorted().toList();
+            files = s.filter(p -> p.getFileName().toString().matches(".+\\.(md|js)"))
+                    .sorted()
+                    .toList();
         } catch (IOException e) {
             return;
         }
@@ -113,7 +125,8 @@ public final class CommandRunner {
             String shown = (source.equals("user") ? "~/.jharness/commands/" : ".jharness/commands/") + fn;
             try {
                 if (!NAME.matcher(name).matches()) {
-                    throw new IOException("command names use lower-case letters, digits and '-', starting with a letter");
+                    throw new IOException(
+                            "command names use lower-case letters, digits and '-', starting with a letter");
                 }
                 if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
                     throw new IOException("must be a regular file, not a link");
@@ -122,14 +135,16 @@ public final class CommandRunner {
                     throw new IOException("is larger than 64 KB");
                 }
                 if (source.equals("user")) {
-                    // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor its folder writable by others.
+                    // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor its folder
+                    // writable by others.
                     UserFiles.check(dir, f);
                 }
                 String text = Files.readString(f, StandardCharsets.UTF_8);
                 Command c = kind.equals("md") ? template(name, source, f, text) : script(name, source, f, text);
                 Command before = commands.get(name);
                 if (before != null && before.source().equals(source)) {
-                    throw new IOException("/" + name + " is defined twice (" + before.file().getFileName() + " and " + fn + ")");
+                    throw new IOException(
+                            "/" + name + " is defined twice (" + before.file().getFileName() + " and " + fn + ")");
                 }
                 commands.put(name, c);
                 errors.remove(name);
@@ -155,7 +170,8 @@ public final class CommandRunner {
                     }
                     for (String a : v.split(",")) {
                         String x = a.strip();
-                        if (x.length() >= 2 && (x.startsWith("\"") && x.endsWith("\"") || x.startsWith("'") && x.endsWith("'"))) {
+                        if (x.length() >= 2
+                                && (x.startsWith("\"") && x.endsWith("\"") || x.startsWith("'") && x.endsWith("'"))) {
                             x = x.substring(1, x.length() - 1);
                         }
                         if (!x.isEmpty()) {
@@ -175,8 +191,10 @@ public final class CommandRunner {
     /** A JS command: checked once in an isolate; its {@code description} variable, if any, describes it. */
     private Command script(String name, String source, Path f, String text) throws IOException {
         try (AgentIsolate iso = isolate(name)) {
-            RunResult probe = iso.run(text + "\n;JSON.stringify([typeof run, typeof description === 'string' ? description : '', "
-                    + "typeof args !== 'undefined' && Array.isArray(args) ? args.map(String) : []])", services);
+            RunResult probe = iso.run(
+                    text + "\n;JSON.stringify([typeof run, typeof description === 'string' ? description : '', "
+                            + "typeof args !== 'undefined' && Array.isArray(args) ? args.map(String) : []])",
+                    services);
             if (!probe.ok()) {
                 throw new IOException("doesn't run: " + (probe.error() != null ? probe.error() : probe.status()));
             }
@@ -188,7 +206,8 @@ public final class CommandRunner {
             v.get(2).forEach(a -> args.add(a.asText()));
             String description = v.get(1).asText();
             if (description.isEmpty()) {
-                // Spec 079: as for functions, a first-line // comment describes the command when no const description does.
+                // Spec 079: as for functions, a first-line // comment describes the command when no const description
+                // does.
                 description = commentDescription(text);
             }
             return new Command(name, source, "js", f, description, text, checkArgs(args));
@@ -206,7 +225,8 @@ public final class CommandRunner {
     }
 
     private AgentIsolate isolate(String name) {
-        return new IsolateManager(settings.sandbox(), bus, TurnCounter.following("command-" + name, turns)).create("command-" + name, "subagent");
+        return new IsolateManager(settings.sandbox(), bus, TurnCounter.following("command-" + name, turns))
+                .create("command-" + name, "subagent");
     }
 
     private static JsonNode parse(String value) {
@@ -221,17 +241,32 @@ public final class CommandRunner {
      * Spec 069: checks a command's text before it is saved, as loading it would; throws with the reason. A JS command runs
      * once in an isolate, as at load.
      */
-    void check(String name, String kind, Path file, String text, dev.jharness.security.PermissionGate gate) throws IOException {
+    void check(String name, String kind, Path file, String text, dev.jharness.security.PermissionGate gate)
+            throws IOException {
         if (kind.equals("md")) {
             template(name, "check", file, text);
             return;
         }
-        // The user hasn't seen this text yet: while it loads, every change is refused and no hook runs; its other calls go
+        // The user hasn't seen this text yet: while it loads, every change is refused and no hook runs; its other calls
+        // go
         // through the gate of the caller that asked to save it (a plugin's, a narrowed agent's), never the session's.
         ApiServices full = services;
-        ApiServices quiet = new ApiServices(full.files(), op -> op.kind().changesState()
-                ? dev.jharness.security.Decision.deny("a command only loads to be checked; it changes nothing")
-                : gate.decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
+        ApiServices quiet = new ApiServices(
+                full.files(),
+                op -> op.kind().changesState()
+                        ? dev.jharness.security.Decision.deny("a command only loads to be checked; it changes nothing")
+                        : gate.decide(op),
+                full.bus(),
+                full.origin(),
+                full.search(),
+                full.git(),
+                null,
+                null,
+                full.http(),
+                null,
+                null,
+                null,
+                null);
         CommandRunner probe = new CommandRunner(settings, bus, turns);
         probe.services = quiet;
         probe.script(name, "check", file, text);
@@ -266,27 +301,44 @@ public final class CommandRunner {
         long t0 = System.nanoTime();
         Expansion x;
         try {
-            x = c.kind().equals("md") ? new Expansion(c.body().replace("$ARGUMENTS", args).strip(), null) : runScript(c, args);
+            x = c.kind().equals("md")
+                    ? new Expansion(c.body().replace("$ARGUMENTS", args).strip(), null)
+                    : runScript(c, args);
         } catch (RuntimeException e) {
-            bus.publish(turns.get(), "command.ran", Json.object().put("name", name).put("from", c.source()).put("kind", c.kind())
-                    .put("outcome", "error").put("error", String.valueOf(e.getMessage())));
+            bus.publish(
+                    turns.get(),
+                    "command.ran",
+                    Json.object()
+                            .put("name", name)
+                            .put("from", c.source())
+                            .put("kind", c.kind())
+                            .put("outcome", "error")
+                            .put("error", String.valueOf(e.getMessage())));
             throw e;
         }
-        bus.publish(turns.get(), "command.ran", Json.object().put("name", name).put("from", c.source()).put("kind", c.kind())
-                .put("outcome", x.prompt() != null ? "prompt" : x.print() != null ? "print" : "none")
-                .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
+        bus.publish(
+                turns.get(),
+                "command.ran",
+                Json.object()
+                        .put("name", name)
+                        .put("from", c.source())
+                        .put("kind", c.kind())
+                        .put("outcome", x.prompt() != null ? "prompt" : x.print() != null ? "print" : "none")
+                        .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
         return x;
     }
 
     private Expansion runScript(Command c, String args) {
-        String js = c.body() + "\n;(function () { const r = run(" + Json.write(Json.MAPPER.getNodeFactory().textNode(args))
+        String js = c.body() + "\n;(function () { const r = run("
+                + Json.write(Json.MAPPER.getNodeFactory().textNode(args))
                 + "); return r === undefined || r === null ? 'null' : JSON.stringify(r); })()";
         RunResult r;
         try (AgentIsolate iso = isolate(c.name())) {
             r = iso.run(js, services);
         }
         if (!r.ok()) {
-            throw new IllegalStateException("/" + c.name() + " failed: " + (r.error() != null ? r.error() : r.status()));
+            throw new IllegalStateException(
+                    "/" + c.name() + " failed: " + (r.error() != null ? r.error() : r.status()));
         }
         JsonNode v = parse(r.value());
         if (v.isTextual()) {
@@ -305,7 +357,10 @@ public final class CommandRunner {
     public List<String> describe() {
         List<String> out = new ArrayList<>();
         for (Command c : commands.values()) {
-            out.add(String.format("  %-15s %s%s", "/c-" + c.name(), c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
+            out.add(String.format(
+                    "  %-15s %s%s",
+                    "/c-" + c.name(),
+                    c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
                     c.source().equals("project") ? " [project]" : ""));
         }
         return out;

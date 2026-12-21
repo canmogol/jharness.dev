@@ -1,5 +1,9 @@
 package dev.jharness.process;
 
+import dev.jharness.events.Json;
+import dev.jharness.process.ToolDefinition.DefinitionException;
+import dev.jharness.process.ToolDefinition.Source;
+import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -19,11 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import dev.jharness.events.Json;
-import dev.jharness.process.ToolDefinition.DefinitionException;
-import dev.jharness.process.ToolDefinition.Source;
-import dev.jharness.security.UserFiles;
-
 /**
  * The tools of a session (spec 028, D-066): {@code ~/.jharness/tools/*.json}, then, when the project is
  * trusted and its tools are confirmed, {@code .jharness/tools/*.json} in the workspace. A project file
@@ -32,11 +31,19 @@ import dev.jharness.security.UserFiles;
 public final class ToolDefinitions {
 
     /** The shipped defaults, built from {@code examples/.jharness/tools/}. */
-    public static final List<String> DEFAULTS = List.of("cargo", "go", "gofmt", "gradle", "maven", "npm", "pip", "pnpm", "pytest", "uv", "yarn");
+    public static final List<String> DEFAULTS =
+            List.of("cargo", "go", "gofmt", "gradle", "maven", "npm", "pip", "pnpm", "pytest", "uv", "yarn");
+
     static final long MAX_FILE_BYTES = 64 * 1024;
 
     /** A project tool for the trust question: name, executable, operations, and the user's tool it replaces. */
-    public record ProjectTool(String name, String executable, List<String> operations, boolean replaces, boolean disabled, String error,
+    public record ProjectTool(
+            String name,
+            String executable,
+            List<String> operations,
+            boolean replaces,
+            boolean disabled,
+            String error,
             String hash) {
 
         public String line() {
@@ -46,7 +53,8 @@ public final class ToolDefinitions {
             if (disabled) {
                 return name + ": turns off your " + name + " tool";
             }
-            return name + ": runs " + executable + " (" + String.join(", ", operations) + ")" + (replaces ? ", replaces yours" : "");
+            return name + ": runs " + executable + " (" + String.join(", ", operations) + ")"
+                    + (replaces ? ", replaces yours" : "");
         }
     }
 
@@ -72,7 +80,8 @@ public final class ToolDefinitions {
     public static String defaultText(String name) {
         try (InputStream in = ToolDefinitions.class.getResourceAsStream("tools/" + name + ".json")) {
             if (in == null) {
-                throw new IllegalArgumentException("no shipped tool " + name + " (shipped: " + String.join(", ", DEFAULTS) + ")");
+                throw new IllegalArgumentException(
+                        "no shipped tool " + name + " (shipped: " + String.join(", ", DEFAULTS) + ")");
             }
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
@@ -86,7 +95,14 @@ public final class ToolDefinitions {
         for (String n : DEFAULTS) {
             String text = defaultText(n);
             try {
-                m.put(n, ToolDefinition.parse(n, text, Source.USER, "~/.jharness/tools/" + n + ".json", sha256(text.getBytes(StandardCharsets.UTF_8))));
+                m.put(
+                        n,
+                        ToolDefinition.parse(
+                                n,
+                                text,
+                                Source.USER,
+                                "~/.jharness/tools/" + n + ".json",
+                                sha256(text.getBytes(StandardCharsets.UTF_8))));
             } catch (DefinitionException e) {
                 throw new IllegalStateException("shipped tool " + n + " is invalid: " + e.getMessage(), e);
             }
@@ -107,7 +123,8 @@ public final class ToolDefinitions {
         }
         try {
             Files.createDirectories(dir.getParent());
-            Files.createDirectory(dir, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            Files.createDirectory(
+                    dir, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
             List<Path> out = new ArrayList<>();
             for (String n : DEFAULTS) {
                 out.add(write(dir, n, defaultText(n)));
@@ -127,7 +144,8 @@ public final class ToolDefinitions {
         try {
             if (!Files.isDirectory(dir)) {
                 Files.createDirectories(dir.getParent());
-                Files.createDirectory(dir, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+                Files.createDirectory(
+                        dir, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
             }
             return write(dir, name, text);
         } catch (IOException e) {
@@ -136,7 +154,8 @@ public final class ToolDefinitions {
     }
 
     private static Path write(Path dir, String name, String text) throws IOException {
-        Path tmp = Files.createTempFile(dir, name, ".tmp", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        Path tmp = Files.createTempFile(
+                dir, name, ".tmp", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         Files.writeString(tmp, text, StandardCharsets.UTF_8);
         Path f = dir.resolve(name + ".json");
         Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -182,7 +201,8 @@ public final class ToolDefinitions {
             for (ProjectTool p : describeProject(home, workspace)) {
                 project.add(p);
             }
-            for (var e : read(projectFolder(workspace), Source.PROJECT, ".jharness/tools/").entrySet()) {
+            for (var e : read(projectFolder(workspace), Source.PROJECT, ".jharness/tools/")
+                    .entrySet()) {
                 errors.remove(e.getKey());
                 if (e.getValue() instanceof ToolDefinition d) {
                     if (d.disabled()) {
@@ -203,13 +223,18 @@ public final class ToolDefinitions {
      * Review S2 of PR #308: the folders the MCP and language servers in these settings may write, for {@link #load} in the
      * session and in {@code jharness tools}.
      */
-    public static List<Writes> serverWrites(dev.jharness.config.McpSettings mcp, dev.jharness.config.LanguageServerSettings lsp) {
+    public static List<Writes> serverWrites(
+            dev.jharness.config.McpSettings mcp, dev.jharness.config.LanguageServerSettings lsp) {
         List<Writes> out = new ArrayList<>();
         if (mcp != null) {
-            mcp.servers().values().forEach(m -> m.writable().forEach(w -> out.add(new Writes("the MCP server " + m.name(), w))));
+            mcp.servers()
+                    .values()
+                    .forEach(m -> m.writable().forEach(w -> out.add(new Writes("the MCP server " + m.name(), w))));
         }
         if (lsp != null) {
-            lsp.servers().values().forEach(l -> l.writable().forEach(w -> out.add(new Writes("the language server " + l.name(), w))));
+            lsp.servers()
+                    .values()
+                    .forEach(l -> l.writable().forEach(w -> out.add(new Writes("the language server " + l.name(), w))));
         }
         return List.copyOf(out);
     }
@@ -226,7 +251,11 @@ public final class ToolDefinitions {
     }
 
     /** The folders any child may write, and every tool whose {@code reads} lies in or around one moved to {@code errors}. */
-    private static void refuseReadsInWritable(Map<String, ToolDefinition> tools, Map<String, String> errors, Path home, Path workspace,
+    private static void refuseReadsInWritable(
+            Map<String, ToolDefinition> tools,
+            Map<String, String> errors,
+            Path home,
+            Path workspace,
             List<Writes> others) {
         List<Writes> writes = new ArrayList<>(others);
         writes.add(new Writes("the workspace", workspace.toString()));
@@ -255,35 +284,47 @@ public final class ToolDefinitions {
             }
             Path entry = home.resolve(r.substring(2));
             if (throughLink(entry, home)) {
-                return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " doesn't exist yet and passes through a link in your home, so where it"
+                return "~/.jharness/tools/" + d.name() + ".json: reads " + r
+                        + " doesn't exist yet and passes through a link in your home, so where it"
                         + " will lead can't be checked; name where the link leads";
             }
             List<Path> read = forms(entry);
             if (read == null) {
-                return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " passes through a link that loops or can't be read, so where it"
+                return "~/.jharness/tools/" + d.name() + ".json: reads " + r
+                        + " passes through a link that loops or can't be read, so where it"
                         + " leads can't be checked; name where it should lead";
             }
             List<Path> via = new ArrayList<>();
             place(entry.toAbsolutePath().normalize(), via);
             for (Writes w : writes) {
-                Path folder = w.folder().startsWith("~/") ? home.resolve(w.folder().substring(2)) : Path.of(w.folder());
+                Path folder =
+                        w.folder().startsWith("~/") ? home.resolve(w.folder().substring(2)) : Path.of(w.folder());
                 List<Path> fs = forms(folder);
                 if (fs == null) {
-                    // Review N1 of PR #308: a writable folder whose place can't be found could be anywhere: refuse, not pass.
-                    return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " can't be checked against " + w.folder() + ", which " + w.who()
+                    // Review N1 of PR #308: a writable folder whose place can't be found could be anywhere: refuse, not
+                    // pass.
+                    return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " can't be checked against "
+                            + w.folder() + ", which " + w.who()
                             + " may write: a link on its path loops or can't be read. Fix that link, or remove the entry";
                 }
                 for (Path f : fs) {
-                    // Review P1 of PR #308: a link the path passes through on its way, inside a writable folder, could be
+                    // Review P1 of PR #308: a link the path passes through on its way, inside a writable folder, could
+                    // be
                     // swapped later, wherever it leads now.
-                    Path link = via.stream().filter(x -> x.startsWith(f)).findFirst().orElse(null);
+                    Path link = via.stream()
+                            .filter(x -> x.startsWith(f))
+                            .findFirst()
+                            .orElse(null);
                     if (link != null) {
-                        return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " passes through the link " + link + " in " + w.folder() + ", which "
-                                + w.who() + " may write; a process there could point it elsewhere while this tool reads it back. Name the file where it is";
+                        return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " passes through the link "
+                                + link + " in " + w.folder() + ", which " + w.who()
+                                + " may write; a process there could point it elsewhere while this tool reads it back. Name the file where it is";
                     }
                     if (read.stream().anyMatch(x -> x.startsWith(f) || f.startsWith(x))) {
-                        return "~/.jharness/tools/" + d.name() + ".json: reads " + r + (read.stream().anyMatch(x -> x.startsWith(f)) ? " lies in " : " holds ")
-                                + w.folder() + ", which " + w.who() + " may write; a process there could put a link in its place while this tool"
+                        return "~/.jharness/tools/" + d.name() + ".json: reads " + r
+                                + (read.stream().anyMatch(x -> x.startsWith(f)) ? " lies in " : " holds ")
+                                + w.folder() + ", which " + w.who()
+                                + " may write; a process there could put a link in its place while this tool"
                                 + " reads it back. Remove the entry, or keep the file outside every writable folder";
                     }
                 }
@@ -327,7 +368,8 @@ public final class ToolDefinitions {
      */
     static List<Path> forms(Path p) {
         Path a = p.toAbsolutePath().normalize();
-        // Reviews L1 and N1 of PR #308: a path is placed by following each link on it as the kernel would, dangling ones
+        // Reviews L1 and N1 of PR #308: a path is placed by following each link on it as the kernel would, dangling
+        // ones
         // included, so a writable folder (or a reads entry) that doesn't exist yet is compared by where it will be.
         Path real = place(a, new ArrayList<>());
         if (real == null) {
@@ -411,8 +453,14 @@ public final class ToolDefinitions {
             String hash = hashOf(dir.resolve(e.getKey() + ".json"));
             boolean replaces = user.get(e.getKey()) instanceof ToolDefinition u && !u.disabled();
             if (e.getValue() instanceof ToolDefinition d) {
-                out.add(new ProjectTool(e.getKey(), d.executable(), d.disabled() ? List.of() : List.copyOf(d.operations().keySet()), replaces,
-                        d.disabled(), null, hash));
+                out.add(new ProjectTool(
+                        e.getKey(),
+                        d.executable(),
+                        d.disabled() ? List.of() : List.copyOf(d.operations().keySet()),
+                        replaces,
+                        d.disabled(),
+                        null,
+                        hash));
             } else {
                 out.add(new ProjectTool(e.getKey(), null, List.of(), replaces, false, (String) e.getValue(), hash));
             }
@@ -456,7 +504,8 @@ public final class ToolDefinitions {
                     throw new DefinitionException(display + ": is larger than 64 KB");
                 }
                 if (source == Source.USER) {
-                    // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor its folder writable by others.
+                    // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor its folder
+                    // writable by others.
                     try {
                         UserFiles.check(dir, f);
                     } catch (IOException e) {
@@ -464,7 +513,10 @@ public final class ToolDefinitions {
                     }
                 }
                 byte[] bytes = Files.readAllBytes(f);
-                out.put(name, ToolDefinition.parse(name, new String(bytes, StandardCharsets.UTF_8), source, display, sha256(bytes)));
+                out.put(
+                        name,
+                        ToolDefinition.parse(
+                                name, new String(bytes, StandardCharsets.UTF_8), source, display, sha256(bytes)));
             } catch (DefinitionException e) {
                 out.put(name, e.getMessage());
             } catch (IOException e) {
@@ -479,7 +531,10 @@ public final class ToolDefinitions {
             return List.of();
         }
         try (var s = Files.list(dir)) {
-            return s.filter(p -> p.getFileName().toString().endsWith(".json") && p.getFileName().toString().length() > 5).sorted().toList();
+            return s.filter(p -> p.getFileName().toString().endsWith(".json")
+                            && p.getFileName().toString().length() > 5)
+                    .sorted()
+                    .toList();
         } catch (IOException e) {
             return List.of();
         }
@@ -505,7 +560,8 @@ public final class ToolDefinitions {
      * The shipped tools this version has that the user lacks, those whose file differs (spec 060), those whose file was
      * an unedited earlier shipped one and was replaced (spec 149), and per tool the shipped operations its file lacks.
      */
-    public record Updates(List<String> missing, List<String> differ, List<String> updated, Map<String, List<String>> newOps) {
+    public record Updates(
+            List<String> missing, List<String> differ, List<String> updated, Map<String, List<String>> newOps) {
 
         public Updates(List<String> missing, List<String> differ) {
             this(missing, differ, List.of(), Map.of());
@@ -520,25 +576,33 @@ public final class ToolDefinitions {
             List<String> out = new ArrayList<>();
             for (String n : updated) {
                 List<String> ops = newOps.getOrDefault(n, List.of());
-                out.add("Updated ~/.jharness/tools/" + n + ".json to the one this JHarness ships" + (ops.isEmpty() ? "" : " (new: "
-                        + String.join(", ", ops) + ")") + "; you hadn't changed it");
+                out.add("Updated ~/.jharness/tools/" + n + ".json to the one this JHarness ships"
+                        + (ops.isEmpty() ? "" : " (new: " + String.join(", ", ops) + ")") + "; you hadn't changed it");
             }
             if (!missing.isEmpty()) {
-                out.add("This JHarness ships " + (missing.size() == 1 ? "a tool" : "tools") + " you don't have in ~/.jharness/tools/: "
-                        + String.join(", ", missing) + ". Add " + (missing.size() == 1 ? "it" : "one") + " with: jharness tools reset "
+                out.add("This JHarness ships " + (missing.size() == 1 ? "a tool" : "tools")
+                        + " you don't have in ~/.jharness/tools/: "
+                        + String.join(", ", missing) + ". Add " + (missing.size() == 1 ? "it" : "one")
+                        + " with: jharness tools reset "
                         + (missing.size() == 1 ? missing.getFirst() : "NAME"));
             }
             for (String n : differ) {
                 List<String> ops = newOps.getOrDefault(n, List.of());
                 if (!ops.isEmpty()) {
-                    out.add("Your ~/.jharness/tools/" + n + ".json has your changes, so it was kept; it lacks the shipped operation"
-                            + (ops.size() == 1 ? " " : "s ") + String.join(", ", ops) + ": jharness tools update " + n + " adds "
-                            + (ops.size() == 1 ? "it" : "them") + " (jharness tools reset " + n + " writes the shipped file instead)");
+                    out.add("Your ~/.jharness/tools/" + n
+                            + ".json has your changes, so it was kept; it lacks the shipped operation"
+                            + (ops.size() == 1 ? " " : "s ") + String.join(", ", ops) + ": jharness tools update " + n
+                            + " adds "
+                            + (ops.size() == 1 ? "it" : "them") + " (jharness tools reset " + n
+                            + " writes the shipped file instead)");
                     continue;
                 }
-                // Spec 186 (release test round 3 F-06): such a file is often the user's own reads line; reset would drop it.
-                out.add("Your ~/.jharness/tools/" + n + ".json has your changes, so it was kept; it has every shipped operation, so"
-                        + " there is nothing to update (jharness tools reset " + n + " writes the shipped file instead, without your changes)");
+                // Spec 186 (release test round 3 F-06): such a file is often the user's own reads line; reset would
+                // drop it.
+                out.add("Your ~/.jharness/tools/" + n
+                        + ".json has your changes, so it was kept; it has every shipped operation, so"
+                        + " there is nothing to update (jharness tools reset " + n
+                        + " writes the shipped file instead, without your changes)");
             }
             return out;
         }
@@ -558,7 +622,8 @@ public final class ToolDefinitions {
                 for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
                     String[] p = line.strip().split(" ");
                     if (p.length == 2 && !line.startsWith("#")) {
-                        out.computeIfAbsent(p[0], k -> new java.util.HashSet<>()).add(p[1]);
+                        out.computeIfAbsent(p[0], k -> new java.util.HashSet<>())
+                                .add(p[1]);
                     }
                 }
             }
@@ -610,7 +675,9 @@ public final class ToolDefinitions {
         Path state = home.resolve(".jharness").resolve("tools-notified.json");
         com.fasterxml.jackson.databind.node.ObjectNode seen;
         try {
-            seen = Files.isRegularFile(state) ? Json.parseObject(Files.readString(state, StandardCharsets.UTF_8)) : Json.object();
+            seen = Files.isRegularFile(state)
+                    ? Json.parseObject(Files.readString(state, StandardCharsets.UTF_8))
+                    : Json.object();
         } catch (IOException | IllegalArgumentException e) {
             seen = Json.object();
         }
@@ -661,12 +728,17 @@ public final class ToolDefinitions {
                 Path tmp = state.resolveSibling("tools-notified.json.tmp");
                 Files.writeString(tmp, Json.write(seen), StandardCharsets.UTF_8);
                 Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------"));
-                Files.move(tmp, state, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                Files.move(
+                        tmp,
+                        state,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException e) {
                 // Reported again next time.
             }
         }
-        return new Updates(List.copyOf(missing), List.copyOf(differ), List.copyOf(updated), Collections.unmodifiableMap(newOps));
+        return new Updates(
+                List.copyOf(missing), List.copyOf(differ), List.copyOf(updated), Collections.unmodifiableMap(newOps));
     }
 
     /** What {@code jharness tools update NAME} did: the file, the operations it added, or why it changed nothing. */
@@ -681,7 +753,8 @@ public final class ToolDefinitions {
         String text = defaultText(name);
         Path dir = userFolder(home);
         Path f = dir.resolve(name + ".json");
-        if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && hashOf(f).equals(sha256(text.getBytes(StandardCharsets.UTF_8)))) {
+        if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)
+                && hashOf(f).equals(sha256(text.getBytes(StandardCharsets.UTF_8)))) {
             return new Update(f, List.of(), false, null);
         }
         if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) || unedited(name, hashOf(f))) {
@@ -705,17 +778,30 @@ public final class ToolDefinitions {
         try {
             user = Json.parseObject(userText);
         } catch (IllegalArgumentException e) {
-            return new Update(f, List.of(), false, "it is not a JSON object; fix it or run jharness tools reset " + name);
+            return new Update(
+                    f, List.of(), false, "it is not a JSON object; fix it or run jharness tools reset " + name);
         }
         if (user.path("disabled").asBoolean(false)) {
-            return new Update(f, List.of(), false, "it turns the tool off (\"disabled\": true); jharness tools reset " + name + " writes the shipped one");
+            return new Update(
+                    f,
+                    List.of(),
+                    false,
+                    "it turns the tool off (\"disabled\": true); jharness tools reset " + name
+                            + " writes the shipped one");
         }
-        if (!user.path("operations").isObject() || user.has("fields") && !user.get("fields").isObject()) {
-            return new Update(f, List.of(), false, "its operations or fields are not objects; fix it or run jharness tools reset " + name);
+        if (!user.path("operations").isObject()
+                || user.has("fields") && !user.get("fields").isObject()) {
+            return new Update(
+                    f,
+                    List.of(),
+                    false,
+                    "its operations or fields are not objects; fix it or run jharness tools reset " + name);
         }
         com.fasterxml.jackson.databind.JsonNode ship = Json.parse(text);
         var ops = (com.fasterxml.jackson.databind.node.ObjectNode) user.get("operations");
-        var fields = user.has("fields") ? (com.fasterxml.jackson.databind.node.ObjectNode) user.get("fields") : user.putObject("fields");
+        var fields = user.has("fields")
+                ? (com.fasterxml.jackson.databind.node.ObjectNode) user.get("fields")
+                : user.putObject("fields");
         List<String> added = new ArrayList<>();
         for (var it = ship.path("operations").properties().iterator(); it.hasNext(); ) {
             var e = it.next();
@@ -731,8 +817,12 @@ public final class ToolDefinitions {
                     if (mine == null) {
                         fields.set(fn, theirs.deepCopy());
                     } else if (!mine.path("type").equals(theirs.path("type"))) {
-                        return new Update(f, List.of(), false, "your field \"" + fn + "\" has another type than the shipped one, which "
-                                + e.getKey() + " uses; jharness tools reset " + name + " writes the shipped file");
+                        return new Update(
+                                f,
+                                List.of(),
+                                false,
+                                "your field \"" + fn + "\" has another type than the shipped one, which " + e.getKey()
+                                        + " uses; jharness tools reset " + name + " writes the shipped file");
                     }
                 }
             }
@@ -749,10 +839,19 @@ public final class ToolDefinitions {
             throw new IllegalStateException(e);
         }
         try {
-            ToolDefinition.parse(name, out, Source.USER, "~/.jharness/tools/" + name + ".json", sha256(out.getBytes(StandardCharsets.UTF_8)));
+            ToolDefinition.parse(
+                    name,
+                    out,
+                    Source.USER,
+                    "~/.jharness/tools/" + name + ".json",
+                    sha256(out.getBytes(StandardCharsets.UTF_8)));
         } catch (DefinitionException e) {
-            return new Update(f, List.of(), false, "with the shipped operations it would not load: " + e.getMessage()
-                    + "; jharness tools reset " + name + " writes the shipped file");
+            return new Update(
+                    f,
+                    List.of(),
+                    false,
+                    "with the shipped operations it would not load: " + e.getMessage() + "; jharness tools reset "
+                            + name + " writes the shipped file");
         }
         try {
             return new Update(write(dir, name, out), List.copyOf(added), false, null);
@@ -767,7 +866,8 @@ public final class ToolDefinitions {
             return false;
         }
         Path f = userFolder(home).resolve(name + ".json");
-        return Files.isRegularFile(f) && !hashOf(f).equals(sha256(defaultText(name).getBytes(StandardCharsets.UTF_8)));
+        return Files.isRegularFile(f)
+                && !hashOf(f).equals(sha256(defaultText(name).getBytes(StandardCharsets.UTF_8)));
     }
 
     public Map<String, ToolDefinition> tools() {

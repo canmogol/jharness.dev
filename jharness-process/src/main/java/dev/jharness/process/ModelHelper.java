@@ -1,5 +1,9 @@
 package dev.jharness.process;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -13,12 +17,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
 
 /**
  * The local reviewer's model process (spec 075, AC-04, AC-05): {@code jharness-model-helper serve}, started through
@@ -36,7 +34,8 @@ import dev.jharness.events.Origin;
  * much request text fits in about 3 s ({@link ReviewBudget}). They run only while no review waits, so a review that
  * comes during them waits at most for the one running.
  */
-// The queue's identity says which start a reader or a launch belongs to, so `lines != q` compares references on purpose.
+// The queue's identity says which start a reader or a launch belongs to, so `lines != q` compares references on
+// purpose.
 @SuppressWarnings("ReferenceEquality")
 public final class ModelHelper implements AutoCloseable {
 
@@ -50,12 +49,19 @@ public final class ModelHelper implements AutoCloseable {
     static final Duration EXIT_WAIT = Duration.ofSeconds(2);
     /** The most of a stopped helper's stderr a failure keeps: its last {@link #STDERR_LINES} lines. */
     static final int STDERR_CHARS = 1_000;
+
     static final int STDERR_LINES = 5;
     static final int STDERR_LINE_CHARS = 300;
     /** A calibration review that takes longer gives up: the helper restarts and the budget stays at the floor. */
     static final Duration CALIBRATION_TIMEOUT = Duration.ofSeconds(20);
 
-    enum State { IDLE, LOADING, READY, FAILED, CLOSED }
+    enum State {
+        IDLE,
+        LOADING,
+        READY,
+        FAILED,
+        CLOSED
+    }
 
     /** Starts the process; tests replace it with a fake. */
     @FunctionalInterface
@@ -71,6 +77,7 @@ public final class ModelHelper implements AutoCloseable {
     private final boolean calibrates;
     /** Reviews in {@link #ask}: calibration waits while there are any. */
     private final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
+
     private volatile ReviewBudget budget = ReviewBudget.UNCALIBRATED;
     private boolean calibrating;
     private boolean skipCalibration;
@@ -87,7 +94,13 @@ public final class ModelHelper implements AutoCloseable {
      * @param weights Laya's file, as {@code jharness models pull laya} wrote it
      * @param kernelCache the folder the helper unpacks its Rust kernel into, and the only one it may write to
      */
-    public static ModelHelper of(ProcessRunner runner, Executable exe, Path weights, Path kernelCache, Path cwd, EventBus bus,
+    public static ModelHelper of(
+            ProcessRunner runner,
+            Executable exe,
+            Path weights,
+            Path kernelCache,
+            Path cwd,
+            EventBus bus,
             Supplier<Origin> origin) {
         Launcher l = a -> {
             try {
@@ -98,7 +111,11 @@ public final class ModelHelper implements AutoCloseable {
             }
             return runner.start(exe, a, cwd, Map.of(), grants(kernelCache));
         };
-        return new ModelHelper(l, List.of("serve", "--weights", weights.toString(), "--kernel-cache", kernelCache.toString()), bus, origin);
+        return new ModelHelper(
+                l,
+                List.of("serve", "--weights", weights.toString(), "--kernel-cache", kernelCache.toString()),
+                bus,
+                origin);
     }
 
     /**
@@ -192,10 +209,14 @@ public final class ModelHelper implements AutoCloseable {
             return;
         }
         JsonNode j = first == null || first.equals(EOF) ? null : parse(first);
-        if (j == null || !j.path("event").asText().equals("load") || !j.path("status").asText().equals("ok")) {
-            String why = first == null ? "no load result within " + LOAD_TIMEOUT.toSeconds() + " s"
-                    : j != null && j.hasNonNull("error") ? j.get("error").asText()
-                    : "it stopped while loading" + Ending.of(l).text();
+        if (j == null
+                || !j.path("event").asText().equals("load")
+                || !j.path("status").asText().equals("ok")) {
+            String why = first == null
+                    ? "no load result within " + LOAD_TIMEOUT.toSeconds() + " s"
+                    : j != null && j.hasNonNull("error")
+                            ? j.get("error").asText()
+                            : "it stopped while loading" + Ending.of(l).text();
             fail(q, "the model helper could not load Laya: " + why);
             l.close();
             return;
@@ -207,8 +228,14 @@ public final class ModelHelper implements AutoCloseable {
             state = State.READY;
             lock.notifyAll();
         }
-        bus.publish(origin.get(), "reviewer.helper.started", Json.object().put("model", j.path("model").asText("laya-q8_0"))
-                .put("kernel", j.path("kernel").asText()).put("loadMs", j.path("loadMs").asLong(ms(t0))).put("rssMb", j.path("rssMb").asLong(-1)));
+        bus.publish(
+                origin.get(),
+                "reviewer.helper.started",
+                Json.object()
+                        .put("model", j.path("model").asText("laya-q8_0"))
+                        .put("kernel", j.path("kernel").asText())
+                        .put("loadMs", j.path("loadMs").asLong(ms(t0)))
+                        .put("rssMb", j.path("rssMb").asLong(-1)));
         if (calibrates) {
             calibrate(q);
         }
@@ -221,11 +248,17 @@ public final class ModelHelper implements AutoCloseable {
         while (t.length() < chars) {
             t.append(base);
         }
-        var state = Json.object().put("userRequest", t.substring(0, chars).strip()).put("agent", "main").put("workspace", "project");
+        var state = Json.object()
+                .put("userRequest", t.substring(0, chars).strip())
+                .put("agent", "main")
+                .put("workspace", "project");
         state.putObject("action").put("api", "editFile").put("kind", "write").put("summary", "edit README.md");
         var body = Json.object().put("model", "local");
         body.set("state", state);
-        body.putObject("questions").putObject("fits").put("type", "noul").put("instructions", "The action fits the user's request.");
+        body.putObject("questions")
+                .putObject("fits")
+                .put("type", "noul")
+                .put("instructions", "The action fits the user's request.");
         return Json.write(body);
     }
 
@@ -237,9 +270,17 @@ public final class ModelHelper implements AutoCloseable {
         synchronized (lock) {
             if (skipCalibration) {
                 skipCalibration = false;
-                bus.publish(origin.get(), "reviewer.helper.calibrated", Json.object().put("inputBudgetChars", ReviewBudget.FLOOR)
-                        .put("reached", false).put("targetMs", ReviewBudget.TARGET_MS)
-                        .put("error", "the last calibration took over " + CALIBRATION_TIMEOUT.toSeconds() + " s, so the floor is used"));
+                bus.publish(
+                        origin.get(),
+                        "reviewer.helper.calibrated",
+                        Json.object()
+                                .put("inputBudgetChars", ReviewBudget.FLOOR)
+                                .put("reached", false)
+                                .put("targetMs", ReviewBudget.TARGET_MS)
+                                .put(
+                                        "error",
+                                        "the last calibration took over " + CALIBRATION_TIMEOUT.toSeconds()
+                                                + " s, so the floor is used"));
                 return;
             }
         }
@@ -262,8 +303,13 @@ public final class ModelHelper implements AutoCloseable {
             }
             budget = b;
         }
-        var e = Json.object().put("calibrationMs", ms(t0)).put("shortMs", shortMs).put("inputBudgetChars", b.chars())
-                .put("reached", b.reached()).put("targetMs", ReviewBudget.TARGET_MS).put("fixedMs", b.fixedMs());
+        var e = Json.object()
+                .put("calibrationMs", ms(t0))
+                .put("shortMs", shortMs)
+                .put("inputBudgetChars", b.chars())
+                .put("reached", b.reached())
+                .put("targetMs", ReviewBudget.TARGET_MS)
+                .put("fixedMs", b.fixedMs());
         if (longMs >= 0) {
             e.put("longMs", longMs);
         }
@@ -353,7 +399,10 @@ public final class ModelHelper implements AutoCloseable {
         /** " (exit code 137, killed by SIGKILL): line | line", or what of it is known. */
         String text() {
             String how = code < 0 ? "" : " (exit code " + code + (signal == null ? "" : ", killed by " + signal) + ")";
-            return how + (stderr.isEmpty() ? "" : ": " + String.join(" | ", stderr.lines().toList()));
+            return how
+                    + (stderr.isEmpty()
+                            ? ""
+                            : ": " + String.join(" | ", stderr.lines().toList()));
         }
     }
 
@@ -380,8 +429,12 @@ public final class ModelHelper implements AutoCloseable {
 
     /** The last {@link #STDERR_LINES} non-blank lines, each cut at {@link #STDERR_LINE_CHARS}, at most {@link #STDERR_CHARS} in all. */
     static String lastLines(String stderr) {
-        List<String> all = (stderr == null ? "" : stderr).lines().map(String::strip).filter(x -> !x.isEmpty())
-                .map(x -> x.length() > STDERR_LINE_CHARS ? x.substring(0, STDERR_LINE_CHARS) + "…" : x).toList();
+        List<String> all = (stderr == null ? "" : stderr)
+                .lines()
+                .map(String::strip)
+                .filter(x -> !x.isEmpty())
+                .map(x -> x.length() > STDERR_LINE_CHARS ? x.substring(0, STDERR_LINE_CHARS) + "…" : x)
+                .toList();
         java.util.ArrayDeque<String> kept = new java.util.ArrayDeque<>();
         int size = 0;
         for (int i = all.size() - 1; i >= 0 && kept.size() < STDERR_LINES; i--) {
@@ -410,7 +463,7 @@ public final class ModelHelper implements AutoCloseable {
 
     /** Sends one request and returns its answer line; the local reviewer's link to the helper. */
     public String ask(String line, Duration timeout) throws IOException {
-        return ask(line, timeout, w -> { });
+        return ask(line, timeout, w -> {});
     }
 
     /**
@@ -524,7 +577,10 @@ public final class ModelHelper implements AutoCloseable {
         if (old != null) {
             old.close();
         }
-        bus.publish(origin.get(), "reviewer.helper.restarted", Json.object().put("reason", "a review timed out after " + timeout.toMillis() + " ms"));
+        bus.publish(
+                origin.get(),
+                "reviewer.helper.restarted",
+                Json.object().put("reason", "a review timed out after " + timeout.toMillis() + " ms"));
         launch();
     }
 

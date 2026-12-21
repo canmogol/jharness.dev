@@ -1,8 +1,5 @@
 package dev.jharness.sandbox;
 
-import java.util.Arrays;
-import java.util.List;
-
 import com.github.difflib.DiffUtils;
 import com.github.difflib.UnifiedDiffUtils;
 import com.github.difflib.patch.ChangeDelta;
@@ -10,6 +7,8 @@ import com.github.difflib.patch.Chunk;
 import com.github.difflib.patch.DeleteDelta;
 import com.github.difflib.patch.InsertDelta;
 import com.github.difflib.patch.Patch;
+import java.util.Arrays;
+import java.util.List;
 
 /** Unified diffs for review (US-2.3), cut at {@link #MAX_LINES}. Lines are counted as git counts them (spec 124). */
 public final class Diffs {
@@ -94,7 +93,10 @@ public final class Diffs {
         Chunk<String> from = new Chunk<>(head, a.subList(head, head + removed));
         Chunk<String> to = new Chunk<>(head, b.subList(head, head + added));
         Patch<String> p = new Patch<>();
-        p.addDelta(removed == 0 ? new InsertDelta<>(from, to) : added == 0 ? new DeleteDelta<>(from, to) : new ChangeDelta<>(from, to));
+        p.addDelta(
+                removed == 0
+                        ? new InsertDelta<>(from, to)
+                        : added == 0 ? new DeleteDelta<>(from, to) : new ChangeDelta<>(from, to));
         return p;
     }
 
@@ -104,7 +106,8 @@ public final class Diffs {
             return List.of();
         }
         boolean ended = text.endsWith("\n");
-        List<String> l = new java.util.ArrayList<>(Arrays.asList((ended ? text.substring(0, text.length() - 1) : text).split("\n", -1)));
+        List<String> l = new java.util.ArrayList<>(
+                Arrays.asList((ended ? text.substring(0, text.length() - 1) : text).split("\n", -1)));
         if (!ended) {
             l.set(l.size() - 1, l.getLast() + UNTERMINATED);
         }

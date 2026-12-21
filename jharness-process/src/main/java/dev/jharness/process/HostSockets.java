@@ -34,7 +34,8 @@ record HostSockets(List<Path> folders, List<Path> bound) {
     static final Path RESOLV_CONF = Path.of("/etc/resolv.conf");
 
     /** NixOS keeps its system profile, setuid wrappers and GPU drivers under /run: links and folders, no sockets. */
-    static final List<String> RUN_KEPT = List.of("current-system", "booted-system", "wrappers", "opengl-driver", "opengl-driver-32");
+    static final List<String> RUN_KEPT =
+            List.of("current-system", "booted-system", "wrappers", "opengl-driver", "opengl-driver-32");
 
     /** A run that would need more binds over sockets than this is refused rather than run with some of them reachable. */
     static final int MAX_COVERED = 2000;
@@ -57,7 +58,8 @@ record HostSockets(List<Path> folders, List<Path> bound) {
         try {
             list = Files.readString(PROC_NET_UNIX);
         } catch (IOException | RuntimeException e) {
-            throw new OperationException("cannot read " + PROC_NET_UNIX + " to keep services' sockets out of the sandbox: " + e.getMessage());
+            throw new OperationException("cannot read " + PROC_NET_UNIX
+                    + " to keep services' sockets out of the sandbox: " + e.getMessage());
         }
         return new HostSockets(runtimeFolders(), parse(list));
     }
@@ -67,7 +69,11 @@ record HostSockets(List<Path> folders, List<Path> bound) {
      * listing still fails closed.
      */
     static HostSockets ofThisHost() {
-        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux") ? read() : NONE;
+        return System.getProperty("os.name", "")
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .contains("linux")
+                ? read()
+                : NONE;
     }
 
     /**
@@ -144,10 +150,13 @@ record HostSockets(List<Path> folders, List<Path> bound) {
                 out.add(k);
             }
         }
-        // The stub resolver's file on systemd-resolved machines. Children have no network of their own, so DNS isn't used,
+        // The stub resolver's file on systemd-resolved machines. Children have no network of their own, so DNS isn't
+        // used,
         // but tools that read the file to set up keep working; the varlink sockets next to it stay gone.
         Path resolv = real(RESOLV_CONF);
-        if (!resolv.equals(RESOLV_CONF) && underAny(resolv, folders) && Files.isRegularFile(resolv, LinkOption.NOFOLLOW_LINKS)) {
+        if (!resolv.equals(RESOLV_CONF)
+                && underAny(resolv, folders)
+                && Files.isRegularFile(resolv, LinkOption.NOFOLLOW_LINKS)) {
             out.add(resolv);
         }
         return out;
@@ -180,18 +189,23 @@ record HostSockets(List<Path> folders, List<Path> bound) {
         return covered(emptied, boundBack, allowed, EVERYWHERE, socket);
     }
 
-    List<Path> covered(List<Path> emptied, List<Path> boundBack, List<Path> allowed, List<Path> shown, Predicate<Path> socket) {
+    List<Path> covered(
+            List<Path> emptied, List<Path> boundBack, List<Path> allowed, List<Path> shown, Predicate<Path> socket) {
         List<Path> allow = allowed.stream().map(HostSockets::real).toList();
         TreeSet<Path> out = new TreeSet<>();
-        for (Path r : candidates(socket, d -> visible(d, emptied, boundBack, shown) || HostSockets.underAny(d, boundBack)
-                || boundBack.stream().anyMatch(b -> b.startsWith(d)))) {
+        for (Path r : candidates(
+                socket,
+                d -> visible(d, emptied, boundBack, shown)
+                        || HostSockets.underAny(d, boundBack)
+                        || boundBack.stream().anyMatch(b -> b.startsWith(d)))) {
             if (!allow.contains(r) && socket.test(r) && visible(r, emptied, boundBack, shown)) {
                 out.add(r);
             }
         }
         if (out.size() > MAX_COVERED) {
-            throw new OperationException("more than " + MAX_COVERED + " Unix sockets of other programs are in reach of the sandbox ("
-                    + out.size() + "); JHarness runs nothing rather than leave some connectable");
+            throw new OperationException(
+                    "more than " + MAX_COVERED + " Unix sockets of other programs are in reach of the sandbox ("
+                            + out.size() + "); JHarness runs nothing rather than leave some connectable");
         }
         return List.copyOf(out);
     }
@@ -214,7 +228,8 @@ record HostSockets(List<Path> folders, List<Path> bound) {
             }
         }
         for (Path given : folders) {
-            // Where it really is: a socket renamed away is gone from the path it was bound through, which may be a link.
+            // Where it really is: a socket renamed away is gone from the path it was bound through, which may be a
+            // link.
             Path dir = real(given);
             if (!seen.test(dir)) {
                 // Spec 197: a folder the child's root doesn't hold; nothing in it can be in reach.
@@ -273,7 +288,8 @@ record HostSockets(List<Path> folders, List<Path> bound) {
 
     static boolean isSocket(Path p) {
         try {
-            return Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther();
+            return Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+                    .isOther();
         } catch (IOException e) {
             return false;
         }

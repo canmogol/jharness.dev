@@ -61,8 +61,7 @@ public interface ModelProvider {
     }
 
     /** Stops a running {@link #stream} from another thread; it then throws {@link ModelException}. */
-    default void cancel() {
-    }
+    default void cancel() {}
 
     /** Spec 171: whether {@link #stream} waits between attempts of a failed request now. */
     default boolean retrying() {

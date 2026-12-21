@@ -1,5 +1,8 @@
 package dev.jharness.sandbox;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -12,15 +15,10 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Set;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * Parts of files for {@code api.readFile(path, options)} and {@code api.readBytes} (spec 061): by lines or bytes, as
@@ -36,8 +34,7 @@ final class Reads {
     private static final Set<String> TEXT_KEYS = Set.of("fromLine", "lines", "offset", "length");
     private static final Set<String> BYTE_KEYS = Set.of("offset", "length", "encoding");
 
-    private Reads() {
-    }
+    private Reads() {}
 
     static void checkTextOptions(ObjectNode o) {
         keys(o, TEXT_KEYS, "readFile");
@@ -59,7 +56,8 @@ final class Reads {
         if (o.has("encoding")) {
             JsonNode e = o.get("encoding");
             if (!e.isTextual() || e.asText().isBlank()) {
-                throw new IllegalArgumentException("\"encoding\" must be base64, hex or a charset name such as ISO-8859-1");
+                throw new IllegalArgumentException(
+                        "\"encoding\" must be base64, hex or a charset name such as ISO-8859-1");
             }
             String n = e.asText();
             if (!n.equalsIgnoreCase("base64") && !n.equalsIgnoreCase("hex")) {
@@ -72,7 +70,9 @@ final class Reads {
     static String describe(ObjectNode o) {
         if (o.has("fromLine") || o.has("lines")) {
             long from = o.path("fromLine").asLong(1);
-            return o.has("lines") ? " (lines " + from + " to " + (from + o.get("lines").asLong() - 1) + ")" : " (from line " + from + ")";
+            return o.has("lines")
+                    ? " (lines " + from + " to " + (from + o.get("lines").asLong() - 1) + ")"
+                    : " (from line " + from + ")";
         }
         if (o.has("offset") || o.has("length")) {
             long off = o.path("offset").asLong(0);
@@ -90,12 +90,15 @@ final class Reads {
         }
         long from = o.path("fromLine").asLong(1);
         long want = o.has("lines") ? o.get("lines").asLong() : Long.MAX_VALUE;
-        CharsetDecoder dec = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+        CharsetDecoder dec = StandardCharsets.UTF_8
+                .newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT);
         StringBuilder out = new StringBuilder();
         long bytes = 0;
         long n = 0;
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(java.nio.channels.Channels.newInputStream(p), dec))) {
+        try (BufferedReader r =
+                new BufferedReader(new InputStreamReader(java.nio.channels.Channels.newInputStream(p), dec))) {
             String line;
             long no = 0;
             while (n < want && (line = r.readLine()) != null) {
@@ -116,7 +119,8 @@ final class Reads {
                 n++;
             }
         } catch (CharacterCodingException e) {
-            throw new IllegalArgumentException(rel + " is not UTF-8 text; api.readBytes reads it as base64 or hex, or in another charset");
+            throw new IllegalArgumentException(
+                    rel + " is not UTF-8 text; api.readBytes reads it as base64 or hex, or in another charset");
         }
         return out.toString();
     }
@@ -130,15 +134,24 @@ final class Reads {
         ObjectNode r = Json.object().put("path", rel).put("size", size).put("offset", offset);
         if (enc.equalsIgnoreCase("base64") || enc.equalsIgnoreCase("hex")) {
             byte[] b = read(p, offset, length, size);
-            r.put("length", b.length).put("nextOffset", offset + b.length).put("eof", offset + b.length >= size)
+            r.put("length", b.length)
+                    .put("nextOffset", offset + b.length)
+                    .put("eof", offset + b.length >= size)
                     .put("encoding", enc.toLowerCase(Locale.ROOT))
-                    .put("content", enc.equalsIgnoreCase("base64") ? Base64.getEncoder().encodeToString(b) : HexFormat.of().formatHex(b));
+                    .put(
+                            "content",
+                            enc.equalsIgnoreCase("base64")
+                                    ? Base64.getEncoder().encodeToString(b)
+                                    : HexFormat.of().formatHex(b));
             return r;
         }
         Charset cs = charset(enc);
         Chunk c = decode(p, rel, offset, length, cs, false);
-        return r.put("length", c.bytes()).put("nextOffset", offset + c.bytes()).put("eof", offset + c.bytes() >= size)
-                .put("encoding", cs.name()).put("content", c.text());
+        return r.put("length", c.bytes())
+                .put("nextOffset", offset + c.bytes())
+                .put("eof", offset + c.bytes() >= size)
+                .put("encoding", cs.name())
+                .put("content", c.text());
     }
 
     private record Chunk(String text, int bytes) {}
@@ -147,7 +160,9 @@ final class Reads {
      * Decodes a byte range strictly. A character cut at the end is left for the next call; with {@code skipLead}, UTF-8
      * continuation bytes at the start (a cut at the front) are skipped.
      */
-    private static Chunk decode(SeekableByteChannel p, String rel, long offset, int length, Charset cs, boolean skipLead) throws IOException {
+    private static Chunk decode(
+            SeekableByteChannel p, String rel, long offset, int length, Charset cs, boolean skipLead)
+            throws IOException {
         long size = p.size();
         byte[] b = read(p, offset, length, size);
         int start = 0;
@@ -157,15 +172,19 @@ final class Reads {
             }
         }
         boolean end = offset + b.length >= size;
-        CharsetDecoder dec = cs.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
+        CharsetDecoder dec = cs.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
         ByteBuffer in = ByteBuffer.wrap(b, start, b.length - start);
         CharBuffer out = CharBuffer.allocate((int) Math.ceil((b.length - start) * (double) dec.maxCharsPerByte()) + 4);
-        // Before the end of the file, a character cut at the end of the range stays in the buffer (underflow), not an error;
+        // Before the end of the file, a character cut at the end of the range stays in the buffer (underflow), not an
+        // error;
         // the next call starts at it.
         CoderResult res = dec.decode(in, out, end);
         if (res.isError()) {
-            throw new IllegalArgumentException(rel + " has bytes that aren't valid " + cs.name() + " near byte " + (offset + in.position())
-                    + "; read it with api.readBytes as base64 or hex, or in another charset");
+            throw new IllegalArgumentException(
+                    rel + " has bytes that aren't valid " + cs.name() + " near byte " + (offset + in.position())
+                            + "; read it with api.readBytes as base64 or hex, or in another charset");
         }
         if (end) {
             res = dec.flush(out);
@@ -202,15 +221,17 @@ final class Reads {
         try {
             return Charset.forName(name);
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("unknown charset \"" + name + "\"; use a name such as UTF-8, ISO-8859-1, windows-1252 or UTF-16LE,"
-                    + " or base64 or hex for binary files");
+            throw new IllegalArgumentException(
+                    "unknown charset \"" + name + "\"; use a name such as UTF-8, ISO-8859-1, windows-1252 or UTF-16LE,"
+                            + " or base64 or hex for binary files");
         }
     }
 
     private static void keys(ObjectNode o, Set<String> allowed, String api) {
         o.fieldNames().forEachRemaining(k -> {
             if (!allowed.contains(k)) {
-                throw new IllegalArgumentException(api + " doesn't take \"" + k + "\" (it takes " + String.join(", ", new java.util.TreeSet<>(allowed)) + ")");
+                throw new IllegalArgumentException(api + " doesn't take \"" + k + "\" (it takes "
+                        + String.join(", ", new java.util.TreeSet<>(allowed)) + ")");
             }
         });
     }
@@ -221,7 +242,8 @@ final class Reads {
         }
         JsonNode v = o.get(k);
         if (!v.isIntegralNumber() || v.asLong() < min || v.asLong() > max) {
-            throw new IllegalArgumentException("\"" + k + "\" must be a whole number from " + min + (max == Long.MAX_VALUE ? " up" : " to " + max));
+            throw new IllegalArgumentException("\"" + k + "\" must be a whole number from " + min
+                    + (max == Long.MAX_VALUE ? " up" : " to " + max));
         }
     }
 }

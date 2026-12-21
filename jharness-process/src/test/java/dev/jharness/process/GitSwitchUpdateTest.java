@@ -2,25 +2,22 @@ package dev.jharness.process;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Workspace;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 136: {@code switch} with {@code update: true} fast-forwards the branch to its upstream, then switches; the
@@ -31,6 +28,7 @@ class GitSwitchUpdateTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path up;
     String exe;
@@ -41,7 +39,10 @@ class GitSwitchUpdateTest {
     private String sh(Path dir, String... args) throws Exception {
         List<String> cmd = new ArrayList<>(List.of(exe));
         cmd.addAll(List.of(args));
-        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(cmd)
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertEquals(0, p.waitFor(), String.join(" ", args) + ": " + out);
         return out.strip();
@@ -87,8 +88,11 @@ class GitSwitchUpdateTest {
         sh("remote", "add", "origin", up.toString());
         EventBus bus = new EventBus("s-switch");
         bus.subscribe(events::add);
-        git = new GitOperations(new ProcessRunner(bus, () -> Origin.main(1), 30_000, TestSandboxes.in(ws)),
-                Executables.resolve("git", ws).orElseThrow(), new Workspace(ws), Duration.ofSeconds(30));
+        git = new GitOperations(
+                new ProcessRunner(bus, () -> Origin.main(1), 30_000, TestSandboxes.in(ws)),
+                Executables.resolve("git", ws).orElseThrow(),
+                new Workspace(ws),
+                Duration.ofSeconds(30));
     }
 
     /**
@@ -111,26 +115,43 @@ class GitSwitchUpdateTest {
     @Test
     void updateFastForwardsThenSwitches() throws Exception {
         String old = mergedPullRequest();
-        assertEquals("git switch main (fast-forward to origin/main: 2 commits)", git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
-        assertEquals(Operation.Kind.GIT_WRITE, GitOperations.kind(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+        assertEquals(
+                "git switch main (fast-forward to origin/main: 2 commits)",
+                git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+        assertEquals(
+                Operation.Kind.GIT_WRITE,
+                GitOperations.kind(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
         ProcessResult r = git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"));
         assertEquals(0, r.exitCode(), r.output());
         assertEquals(rev("origin/main"), rev("main"));
         assertEquals("main", sh("rev-parse", "--abbrev-ref", "HEAD"));
         assertTrue(Files.exists(ws.resolve(".jharness/agents/tester/agent.json")));
-        assertTrue(r.output().contains("Fast-forwarded main from " + old.substring(0, 12) + " to " + rev("main").substring(0, 12)
-                + " (2 commits, origin/main)"), r.output());
-        assertEquals("git switch main (already at origin/main)", git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
-        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")).exitCode(), "nothing to move");
+        assertTrue(
+                r.output()
+                        .contains("Fast-forwarded main from " + old.substring(0, 12) + " to "
+                                + rev("main").substring(0, 12) + " (2 commits, origin/main)"),
+                r.output());
+        assertEquals(
+                "git switch main (already at origin/main)",
+                git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+        assertEquals(
+                0,
+                git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"))
+                        .exitCode(),
+                "nothing to move");
     }
 
     /** AC-04: a plain switch is still refused, and the error points at update when the upstream has this .jharness/. */
     @Test
     void plainSwitchSuggestsUpdateWhenTheUpstreamMatches() throws Exception {
         String old = mergedPullRequest();
-        OperationException e = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
+        OperationException e =
+                assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         assertTrue(e.getMessage().contains("ask the user to switch"), e.getMessage());
-        assertTrue(e.getMessage().contains("main is 2 commits behind origin/main") && e.getMessage().contains("update: true"), e.getMessage());
+        assertTrue(
+                e.getMessage().contains("main is 2 commits behind origin/main")
+                        && e.getMessage().contains("update: true"),
+                e.getMessage());
         assertEquals(old, rev("main"));
         assertEquals("feature", sh("rev-parse", "--abbrev-ref", "HEAD"));
     }
@@ -140,20 +161,29 @@ class GitSwitchUpdateTest {
     void updateNeverChangesProjectConfigurationAndMovesNoRef() throws Exception {
         mergedPullRequest();
         Path other = cloneUp();
-        Files.writeString(other.resolve(".jharness/agents/tester/agent.json"), "{\"name\":\"tester\",\"mode\":\"auto\"}\n");
+        Files.writeString(
+                other.resolve(".jharness/agents/tester/agent.json"), "{\"name\":\"tester\",\"mode\":\"auto\"}\n");
         sh(other, "commit", "-q", "-am", "loosen the tester");
         sh(other, "push", "-q", "origin", "main");
         sh("fetch", "-q", "origin");
         String main = rev("main");
         String head = rev("HEAD");
-        OperationException e = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
-        assertTrue(e.getMessage().contains(".jharness/agents/tester/agent.json") && e.getMessage().contains("ask the user"), e.getMessage());
+        OperationException e = assertThrows(
+                OperationException.class,
+                () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+        assertTrue(
+                e.getMessage().contains(".jharness/agents/tester/agent.json")
+                        && e.getMessage().contains("ask the user"),
+                e.getMessage());
         assertEquals(main, rev("main"), "main didn't move");
         assertEquals(head, rev("HEAD"));
         assertEquals("feature", sh("rev-parse", "--abbrev-ref", "HEAD"));
         assertEquals("{\"name\":\"tester\"}\n", Files.readString(ws.resolve(".jharness/agents/tester/agent.json")));
-        OperationException plain = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
-        assertFalse(plain.getMessage().contains("update"), "no hint when the upstream changes .jharness/ too: " + plain.getMessage());
+        OperationException plain =
+                assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
+        assertFalse(
+                plain.getMessage().contains("update"),
+                "no hint when the upstream changes .jharness/ too: " + plain.getMessage());
         assertTrue(events.stream().noneMatch(ev -> args(ev).contains("update-ref")), "no ref command ran");
     }
 
@@ -165,8 +195,13 @@ class GitSwitchUpdateTest {
         commitFile("L.java", "class L {}\n", "local only");
         String ahead = rev("main");
         sh("switch", "-q", "-c", "side");
-        OperationException a = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
-        assertTrue(a.getMessage().contains("1 commit that origin/main doesn't have") && a.getMessage().contains("only fast-forwards"), a.getMessage());
+        OperationException a = assertThrows(
+                OperationException.class,
+                () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+        assertTrue(
+                a.getMessage().contains("1 commit that origin/main doesn't have")
+                        && a.getMessage().contains("only fast-forwards"),
+                a.getMessage());
         assertEquals(ahead, rev("main"));
         Path other = cloneUp();
         Files.writeString(other.resolve("R.java"), "class R {}\n");
@@ -174,8 +209,13 @@ class GitSwitchUpdateTest {
         sh(other, "commit", "-q", "-m", "remote only");
         sh(other, "push", "-q", "origin", "main");
         sh("fetch", "-q", "origin");
-        assertThrows(OperationException.class, () -> git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")), "refused before asking");
-        OperationException d = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+        assertThrows(
+                OperationException.class,
+                () -> git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")),
+                "refused before asking");
+        OperationException d = assertThrows(
+                OperationException.class,
+                () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
         assertTrue(d.getMessage().contains("only fast-forwards"), d.getMessage());
         assertEquals(ahead, rev("main"), "a diverged branch never moves");
         assertEquals("side", sh("rev-parse", "--abbrev-ref", "HEAD"));
@@ -187,20 +227,33 @@ class GitSwitchUpdateTest {
         commitFile("A.java", "class A {}\n", "first");
         sh("switch", "-q", "-c", "lone");
         sh("switch", "-q", "main");
-        OperationException none = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"lone\",\"update\":true}")));
+        OperationException none = assertThrows(
+                OperationException.class,
+                () -> git.run(req("{\"op\":\"switch\",\"branch\":\"lone\",\"update\":true}")));
         assertTrue(none.getMessage().contains("lone has no upstream"), none.getMessage());
         assertEquals("main", sh("rev-parse", "--abbrev-ref", "HEAD"));
         sh("config", "branch.lone.remote", "origin");
         sh("config", "branch.lone.merge", "refs/heads/lone");
-        OperationException unfetched = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"lone\",\"update\":true}")));
-        assertTrue(unfetched.getMessage().contains("origin/lone") && unfetched.getMessage().contains("fetch"), unfetched.getMessage());
+        OperationException unfetched = assertThrows(
+                OperationException.class,
+                () -> git.run(req("{\"op\":\"switch\",\"branch\":\"lone\",\"update\":true}")));
+        assertTrue(
+                unfetched.getMessage().contains("origin/lone")
+                        && unfetched.getMessage().contains("fetch"),
+                unfetched.getMessage());
         sh("config", "branch.lone.remote", ".");
         sh("config", "branch.lone.merge", "refs/heads/main");
-        OperationException local = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"lone\",\"update\":true}")));
+        OperationException local = assertThrows(
+                OperationException.class,
+                () -> git.run(req("{\"op\":\"switch\",\"branch\":\"lone\",\"update\":true}")));
         assertTrue(local.getMessage().contains("not a remote branch"), local.getMessage());
-        OperationException create = assertThrows(OperationException.class, () -> git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true,\"update\":true}")));
+        OperationException create = assertThrows(
+                OperationException.class,
+                () -> git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true,\"update\":true}")));
         assertTrue(create.getMessage().contains("create"), create.getMessage());
-        assertThrows(OperationException.class, () -> git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"update\":\"yes\"}")));
+        assertThrows(
+                OperationException.class,
+                () -> git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"update\":\"yes\"}")));
         assertEquals("main", sh("rev-parse", "--abbrev-ref", "HEAD"));
     }
 
@@ -208,17 +261,29 @@ class GitSwitchUpdateTest {
     @Test
     void forceIsNeverReachable() throws Exception {
         for (String bad : List.of("-f", "--force", "-B", "+main", "main:main", "origin/main..main", "main@{u}", "-")) {
-            assertThrows(OperationException.class, () -> git.args(Json.object().put("op", "switch").put("branch", bad).put("update", true)), bad);
+            assertThrows(
+                    OperationException.class,
+                    () -> git.args(
+                            Json.object().put("op", "switch").put("branch", bad).put("update", true)),
+                    bad);
         }
         for (String extra : List.of("force", "remote", "upstream", "start")) {
-            assertThrows(OperationException.class, () -> git.args(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true,\"" + extra + "\":true}")), extra);
+            assertThrows(
+                    OperationException.class,
+                    () -> git.args(
+                            req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true,\"" + extra + "\":true}")),
+                    extra);
         }
         String old = mergedPullRequest();
-        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")).exitCode());
+        assertEquals(
+                0,
+                git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"))
+                        .exitCode());
         assertNotEquals(old, rev("main"));
         for (Event e : events) {
             List<String> a = args(e);
-            for (String flag : List.of("-f", "--force", "-B", "-C", "--ignore-other-worktrees", "--discard-changes", "-d", "--no-deref")) {
+            for (String flag : List.of(
+                    "-f", "--force", "-B", "-C", "--ignore-other-worktrees", "--discard-changes", "-d", "--no-deref")) {
                 assertFalse(a.contains(flag), flag + " in " + a);
             }
             assertTrue(a.stream().noneMatch(x -> x.startsWith("+")), "no forced refspec: " + a);
@@ -226,7 +291,9 @@ class GitSwitchUpdateTest {
                 List<String> u = a.subList(a.indexOf("update-ref") + 1, a.size());
                 u = u.getFirst().equals("-m") ? u.subList(2, u.size()) : u;
                 assertEquals(3, u.size(), "ref, new value, old value: " + a);
-                assertTrue(u.get(0).startsWith("refs/heads/") && u.get(2).matches("[0-9a-f]{40,64}"), "update-ref checks the old value: " + a);
+                assertTrue(
+                        u.get(0).startsWith("refs/heads/") && u.get(2).matches("[0-9a-f]{40,64}"),
+                        "update-ref checks the old value: " + a);
             }
         }
     }
@@ -235,11 +302,16 @@ class GitSwitchUpdateTest {
     @Test
     void withoutUpdateNothingChanges() throws Exception {
         assertEquals(List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
-        assertEquals(List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":false}")));
-        assertEquals(List.of("switch", "-c", "x"), git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
+        assertEquals(
+                List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":false}")));
+        assertEquals(
+                List.of("switch", "-c", "x"), git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
         assertEquals("git switch main", git.summary(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         mergedPullRequest();
-        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")).exitCode());
+        assertEquals(
+                0,
+                git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"))
+                        .exitCode());
         assertTrue(events.stream().anyMatch(e -> args(e).contains("update-ref")));
         events.clear();
         sh("switch", "-q", "-c", "same");
@@ -274,7 +346,9 @@ class GitSwitchUpdateTest {
         sh(other, "commit", "-q", "-m", "remote only");
         sh(other, "push", "-q", "origin", "main");
         sh("fetch", "-q", "origin");
-        assertEquals("git switch main (fast-forward to origin/main: 1 commit)", git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+        assertEquals(
+                "git switch main (fast-forward to origin/main: 1 commit)",
+                git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
         ProcessResult r = git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"));
         assertEquals(0, r.exitCode(), r.output());
         assertNotEquals(old, rev("main"));
@@ -288,7 +362,9 @@ class GitSwitchUpdateTest {
     void aBranchInAnotherWorktreeIsNotMoved() throws Exception {
         String old = mergedPullRequest();
         sh("worktree", "add", "-q", tmp.resolve("wt").toString(), "main");
-        OperationException e = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+        OperationException e = assertThrows(
+                OperationException.class,
+                () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
         assertTrue(e.getMessage().contains("another worktree"), e.getMessage());
         assertEquals(old, rev("main"));
     }
@@ -309,16 +385,24 @@ class GitSwitchUpdateTest {
         sh("switch", "-q", "main");
         sh("branch", "-q", "-D", "open");
         sh("fetch", "-q", "origin");
-        OperationException e = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"open\"}")));
+        OperationException e =
+                assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"open\"}")));
         assertTrue(e.getMessage().contains(".jharness/network.rules"), e.getMessage());
         assertEquals("default ask\n", Files.readString(ws.resolve(".jharness/network.rules")));
         assertEquals("main", sh("rev-parse", "--abbrev-ref", "HEAD"));
-        OperationException u = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"open\",\"update\":true}")));
-        assertTrue(u.getMessage().contains(".jharness/network.rules"), "no local branch: update checks it as a plain switch does: " + u.getMessage());
+        OperationException u = assertThrows(
+                OperationException.class,
+                () -> git.run(req("{\"op\":\"switch\",\"branch\":\"open\",\"update\":true}")));
+        assertTrue(
+                u.getMessage().contains(".jharness/network.rules"),
+                "no local branch: update checks it as a plain switch does: " + u.getMessage());
         assertFalse(sh("branch", "--list", "open").contains("open"), "no branch was made");
         sh("push", "-q", "origin", "main:same");
         sh("fetch", "-q", "origin");
-        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"same\"}")).exitCode(), "a remote branch with the same .jharness/ still works");
+        assertEquals(
+                0,
+                git.run(req("{\"op\":\"switch\",\"branch\":\"same\"}")).exitCode(),
+                "a remote branch with the same .jharness/ still works");
         assertEquals("same", sh("rev-parse", "--abbrev-ref", "HEAD"));
     }
 

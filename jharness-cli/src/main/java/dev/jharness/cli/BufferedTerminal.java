@@ -8,7 +8,6 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
-
 import org.jline.terminal.Attributes;
 import org.jline.terminal.Size;
 import org.jline.terminal.Sized;
@@ -45,7 +44,12 @@ final class BufferedTerminal {
         // JLine's builder probes the terminal for grapheme clusters (and with it the terminal's modes) and turns the
         // mode on; that state lives in the terminal object, so it is done here for the one the TUI uses, before any
         // reader runs, and not for the real one.
-        Terminal real = TerminalBuilder.builder().system(true).provider("ffm").nativeSignals(false).graphemeCluster(false).build();
+        Terminal real = TerminalBuilder.builder()
+                .system(true)
+                .provider("ffm")
+                .nativeSignals(false)
+                .graphemeCluster(false)
+                .build();
         Terminal t = around(real);
         if (buffered(t) && t.supportsGraphemeClusterMode()) {
             t.setGraphemeClusterMode(true, false);
@@ -66,7 +70,8 @@ final class BufferedTerminal {
         if (sys instanceof DumbTerminal) {
             return sys;
         }
-        String problem = "jharness: can't buffer a " + sys.getClass().getName() + "; a terminal that stops reading will stall the agent";
+        String problem = "jharness: can't buffer a " + sys.getClass().getName()
+                + "; a terminal that stops reading will stall the agent";
         if (BufferedTerminal.class.desiredAssertionStatus()) {
             throw new IllegalStateException(problem);
         }
@@ -91,8 +96,17 @@ final class BufferedTerminal {
         private final PrintWriter writer;
 
         Sys(AbstractUnixSysTerminal real, int limit) throws IOException {
-            super(real.getProvider(), real.getSystemStream(), real.getName(), real.getType(), real.encoding(), real.inputEncoding(),
-                    real.outputEncoding(), true, SignalHandler.SIG_DFL, real.getAttributes());
+            super(
+                    real.getProvider(),
+                    real.getSystemStream(),
+                    real.getName(),
+                    real.getType(),
+                    real.encoding(),
+                    real.inputEncoding(),
+                    real.outputEncoding(),
+                    true,
+                    SignalHandler.SIG_DFL,
+                    real.getAttributes());
             this.real = real;
             // The real terminal's own stream, under the buffer: from now on only the drain thread writes to it.
             this.out = new Output(real.output(), limit);
@@ -209,7 +223,8 @@ final class BufferedTerminal {
         Output(OutputStream real, int limit) {
             this.real = real;
             this.limit = limit;
-            this.drainer = Thread.ofPlatform().name("jharness-terminal").daemon(true).start(this::drain);
+            this.drainer =
+                    Thread.ofPlatform().name("jharness-terminal").daemon(true).start(this::drain);
         }
 
         @Override
@@ -323,7 +338,8 @@ final class BufferedTerminal {
 
         static byte[] notice(long skipped) {
             return ("\u001b[0m\r\n▸ the terminal stopped reading; " + skipped
-                    + " bytes of output were not shown (jharness log shows every event)\r\n").getBytes(StandardCharsets.UTF_8);
+                            + " bytes of output were not shown (jharness log shows every event)\r\n")
+                    .getBytes(StandardCharsets.UTF_8);
         }
     }
 }

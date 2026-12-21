@@ -1,5 +1,10 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -9,13 +14,6 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Set;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
 
 /**
  * Spec 079: {@code api.functions}, {@code api.saveFunction} and {@code api.deleteFunction}. A request is checked first, as
@@ -49,7 +47,11 @@ final class FunctionStore {
 
         /** The question's detail: the path and the whole file, and for a project change the diff, as a write shows it. */
         ObjectNode detail() {
-            var d = Json.object().put("path", shown()).put("name", name).put("scope", scope).put("text", delete() ? before : text);
+            var d = Json.object()
+                    .put("path", shown())
+                    .put("name", name)
+                    .put("scope", scope)
+                    .put("text", delete() ? before : text);
             if (!user()) {
                 d.put("diff", dev.jharness.sandbox.Diffs.unified(shown(), before, delete() ? "" : text));
                 if (delete()) {
@@ -68,7 +70,14 @@ final class FunctionStore {
     private final EventBus bus;
     private final Supplier<Origin> origin;
 
-    FunctionStore(Path home, Path workspace, boolean trusted, FunctionLibrary library, Checker checker, EventBus bus, Supplier<Origin> origin) {
+    FunctionStore(
+            Path home,
+            Path workspace,
+            boolean trusted,
+            FunctionLibrary library,
+            Checker checker,
+            EventBus bus,
+            Supplier<Origin> origin) {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
@@ -82,8 +91,14 @@ final class FunctionStore {
     String list() {
         var o = Json.object();
         var a = o.putArray("functions");
-        library.functions().values().forEach(f -> a.addObject().put("name", f.name()).put("scope", f.scope()).put("description", f.description())
-                .put("signature", f.signature()).put("path", f.shown()));
+        library.functions()
+                .values()
+                .forEach(f -> a.addObject()
+                        .put("name", f.name())
+                        .put("scope", f.scope())
+                        .put("description", f.description())
+                        .put("signature", f.signature())
+                        .put("path", f.shown()));
         var e = o.putArray("errors");
         library.errors().forEach((f, why) -> e.addObject().put("path", f).put("error", why));
         return Json.write(o);
@@ -91,7 +106,9 @@ final class FunctionStore {
 
     /** Checks a save or delete request; throws {@link IllegalArgumentException} for a bad one. */
     Change check(String json, boolean delete, dev.jharness.security.PermissionGate gate) {
-        String example = delete ? "{name: \"files\"}" : "{name: \"files\", description: \"…\", code: \"function files(glob) {…}\"}";
+        String example = delete
+                ? "{name: \"files\"}"
+                : "{name: \"files\", description: \"…\", code: \"function files(glob) {…}\"}";
         JsonNode q;
         try {
             q = Json.parse(json);
@@ -101,7 +118,7 @@ final class FunctionStore {
         if (!q.isObject()) {
             throw new IllegalArgumentException("expected an object such as " + example);
         }
-        for (var it = q.fieldNames(); it.hasNext();) {
+        for (var it = q.fieldNames(); it.hasNext(); ) {
             String k = it.next();
             if (!(delete ? Set.of("name", "scope") : Set.of("name", "description", "code", "scope")).contains(k)) {
                 throw new IllegalArgumentException("unknown field \"" + k + "\"");
@@ -112,14 +129,16 @@ final class FunctionStore {
             name = name.substring(3);
         }
         if (!FunctionLibrary.NAME.matcher(name).matches()) {
-            throw new IllegalArgumentException("\"name\" is a lower-case letter, then letters and digits, at most 40 (it becomes fn.NAME)");
+            throw new IllegalArgumentException(
+                    "\"name\" is a lower-case letter, then letters and digits, at most 40 (it becomes fn.NAME)");
         }
         String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
         if (scope.equals("project") && !trusted) {
-            throw new IllegalArgumentException("this project isn't trusted, so its functions don't load; use scope \"user\"");
+            throw new IllegalArgumentException(
+                    "this project isn't trusted, so its functions don't load; use scope \"user\"");
         }
         Path dir = scope.equals("user") ? FunctionLibrary.userFolder(home) : FunctionLibrary.projectFolder(workspace);
         checkFolder(dir);
@@ -131,13 +150,15 @@ final class FunctionStore {
         String shown = (scope.equals("user") ? "~/.jharness/functions/" : ".jharness/functions/") + name + ".js";
         if (delete) {
             if (before == null) {
-                throw new IllegalArgumentException("there is no " + (q.has("scope") ? scope + " " : "") + "function " + name);
+                throw new IllegalArgumentException(
+                        "there is no " + (q.has("scope") ? scope + " " : "") + "function " + name);
             }
             return new Change(f, name, scope, null, before, "delete fn." + name + " (" + shown + ")");
         }
         String description = q.path("description").asText("").strip();
         if (description.isEmpty() || description.contains("\n")) {
-            throw new IllegalArgumentException("\"description\" is one line that says what the function does and returns");
+            throw new IllegalArgumentException(
+                    "\"description\" is one line that says what the function does and returns");
         }
         if (!q.path("code").isTextual() || q.path("code").asText().isBlank()) {
             throw new IllegalArgumentException("\"code\" declares function " + name + "(…)");
@@ -146,8 +167,11 @@ final class FunctionStore {
         if (text.getBytes(StandardCharsets.UTF_8).length > FunctionLibrary.MAX_FILE_BYTES) {
             throw new IllegalArgumentException("the function is larger than 16 KB");
         }
-        if (before == null && library.functions().size() >= FunctionLibrary.MAX_FUNCTIONS && !library.functions().containsKey(name)) {
-            throw new IllegalArgumentException("there are already " + FunctionLibrary.MAX_FUNCTIONS + " functions; delete one first");
+        if (before == null
+                && library.functions().size() >= FunctionLibrary.MAX_FUNCTIONS
+                && !library.functions().containsKey(name)) {
+            throw new IllegalArgumentException(
+                    "there are already " + FunctionLibrary.MAX_FUNCTIONS + " functions; delete one first");
         }
         try {
             FunctionLibrary.parse(name, scope, f, text);
@@ -163,7 +187,13 @@ final class FunctionStore {
         if (!"function".equals(type)) {
             throw new IllegalArgumentException("the code doesn't declare function " + name + "(…)");
         }
-        return new Change(f, name, scope, text, before, (before == null ? "save" : "replace") + " fn." + name + " (" + shown + ")");
+        return new Change(
+                f,
+                name,
+                scope,
+                text,
+                before,
+                (before == null ? "save" : "replace") + " fn." + name + " (" + shown + ")");
     }
 
     /** After the gate's yes: makes the change and says what happened, as JSON. */
@@ -190,8 +220,14 @@ final class FunctionStore {
                 Files.deleteIfExists(tmp);
             }
         }
-        bus.publish(origin.get(), "function.changed", Json.object().put("name", c.name()).put("scope", c.scope()).put("change", change));
-        var r = Json.object().put("function", "fn." + c.name()).put("change", change).put("path", c.shown());
+        bus.publish(
+                origin.get(),
+                "function.changed",
+                Json.object().put("name", c.name()).put("scope", c.scope()).put("change", change));
+        var r = Json.object()
+                .put("function", "fn." + c.name())
+                .put("change", change)
+                .put("path", c.shown());
         String err = library.errors().get(c.shown());
         if (err != null) {
             r.put("error", err);
@@ -201,7 +237,9 @@ final class FunctionStore {
 
     /** A delete without a scope finds the function: the project's first, as it hides the user's. */
     private String deleteScope(String name) {
-        if (trusted && Files.isRegularFile(FunctionLibrary.projectFolder(workspace).resolve(name + ".js"), LinkOption.NOFOLLOW_LINKS)) {
+        if (trusted
+                && Files.isRegularFile(
+                        FunctionLibrary.projectFolder(workspace).resolve(name + ".js"), LinkOption.NOFOLLOW_LINKS)) {
             return "project";
         }
         if (Files.isRegularFile(FunctionLibrary.userFolder(home).resolve(name + ".js"), LinkOption.NOFOLLOW_LINKS)) {

@@ -1,10 +1,9 @@
 package dev.jharness.security;
 
-import java.util.function.Supplier;
-
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import java.util.function.Supplier;
 
 /**
  * The permission gate (D-010, D-041). Reads and events are allowed. For a state-changing operation:
@@ -26,7 +25,8 @@ public final class PermissionEngine implements PermissionGate {
     /** Spec 069: agents that run stricter than the session, by name ({@link Caller}). */
     private final java.util.Map<String, PermissionMode> limits = new java.util.concurrent.ConcurrentHashMap<>();
 
-    public PermissionEngine(PermissionMode mode, ProjectRules rules, Prompter prompter, EventBus bus, Supplier<Origin> origin) {
+    public PermissionEngine(
+            PermissionMode mode, ProjectRules rules, Prompter prompter, EventBus bus, Supplier<Origin> origin) {
         this.mode = mode;
         this.rules = rules;
         this.prompter = prompter;
@@ -62,10 +62,6 @@ public final class PermissionEngine implements PermissionGate {
         reviewer = r;
     }
 
-    public ActionReviewer reviewer() {
-        return reviewer;
-    }
-
     @Override
     public Decision decide(Operation op) {
         if (!op.kind().changesState()) {
@@ -90,8 +86,13 @@ public final class PermissionEngine implements PermissionGate {
                 return ask(new Operation(op.api(), op.kind(), op.summary(), d));
             }
             if (saved) {
-                bus.publish(callerOrigin(), "review.skipped", Json.object().put("api", op.api())
-                        .put("kind", op.kind().wire()).put("reason", "saved project rule"));
+                bus.publish(
+                        callerOrigin(),
+                        "review.skipped",
+                        Json.object()
+                                .put("api", op.api())
+                                .put("kind", op.kind().wire())
+                                .put("reason", "saved project rule"));
                 return Decision.allow("saved project rule");
             }
         }
@@ -125,8 +126,10 @@ public final class PermissionEngine implements PermissionGate {
     }
 
     private Decision ask(Operation op) {
-        bus.publish(callerOrigin(), "permission.asked", Json.object().put("api", op.api()).put("kind", op.kind().wire())
-                .put("summary", op.summary()));
+        bus.publish(
+                callerOrigin(),
+                "permission.asked",
+                Json.object().put("api", op.api()).put("kind", op.kind().wire()).put("summary", op.summary()));
         AnsweredBy.clear();
         Prompter.Answer a = prompter.ask(op);
         if (a == Prompter.Answer.ALWAYS && op.yesNoOnly()) {
@@ -149,7 +152,9 @@ public final class PermissionEngine implements PermissionGate {
                 if (r != null) {
                     rules.add(r);
                     var e = Json.object().put("kind", r.kind().wire());
-                    e.put(r.kind() == Operation.Kind.WRITE || r.kind() == Operation.Kind.DELETE ? "path" : "op", r.key());
+                    e.put(
+                            r.kind() == Operation.Kind.WRITE || r.kind() == Operation.Kind.DELETE ? "path" : "op",
+                            r.key());
                     bus.publish(callerOrigin(), "permission.rule_added", e);
                 }
                 yield Decision.allow("approved by the user for this project");

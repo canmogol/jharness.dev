@@ -1,5 +1,10 @@
 package dev.jharness.process;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
+import dev.jharness.security.DenyList;
+import dev.jharness.security.Workspace;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,13 +22,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
-
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.security.DenyList;
-import dev.jharness.security.Workspace;
 
 /**
  * Search without {@code rg} (D-027): Java NIO walk plus {@code java.util.regex}. Like {@code rg} it
@@ -78,12 +76,17 @@ public final class JavaSearch implements Search {
             Files.walkFileTree(dir, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
-                    return !d.equals(dir) && (hidden(d) || deny.denied(rel(base, d))) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                    return !d.equals(dir) && (hidden(d) || deny.denied(rel(base, d)))
+                            ? FileVisitResult.SKIP_SUBTREE
+                            : FileVisitResult.CONTINUE;
                 }
 
                 @Override
                 public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
-                    if (a.isRegularFile() && !hidden(f) && !deny.denied(rel(base, f)) && matcher.matches(base.relativize(f))) {
+                    if (a.isRegularFile()
+                            && !hidden(f)
+                            && !deny.denied(rel(base, f))
+                            && matcher.matches(base.relativize(f))) {
                         out.add(f);
                     }
                     return FileVisitResult.CONTINUE;
@@ -139,7 +142,8 @@ public final class JavaSearch implements Search {
                     continue;
                 }
                 var dec = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT);
-                try (BufferedReader r = new BufferedReader(new java.io.InputStreamReader(Files.newInputStream(f), dec))) {
+                try (BufferedReader r =
+                        new BufferedReader(new java.io.InputStreamReader(Files.newInputStream(f), dec))) {
                     String line;
                     int n = 0;
                     while ((line = r.readLine()) != null) {
@@ -149,7 +153,10 @@ public final class JavaSearch implements Search {
                                 out.put("truncated", true);
                                 return out;
                             }
-                            matches.addObject().put("path", Search.display(ws, f)).put("line", n).put("text", Search.clip(line));
+                            matches.addObject()
+                                    .put("path", Search.display(ws, f))
+                                    .put("line", n)
+                                    .put("text", Search.clip(line));
                         }
                     }
                 }

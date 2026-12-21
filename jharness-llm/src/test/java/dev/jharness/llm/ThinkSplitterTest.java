@@ -3,7 +3,6 @@ package dev.jharness.llm;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 
 class ThinkSplitterTest {
@@ -24,7 +23,10 @@ class ThinkSplitterTest {
         assertArrayEquals(new String[] {"Hi there", ""}, split("Hi", " there"));
         assertArrayEquals(new String[] {"Hi", ""}, split("\n\n", "Hi"), "leading blank lines are dropped");
         assertArrayEquals(new String[] {"<b>bold</b>", ""}, split("<b>", "bold</b>"));
-        assertArrayEquals(new String[] {"a <think>x</think>", ""}, split("a <think>x</think>"), "only a leading block is thinking");
+        assertArrayEquals(
+                new String[] {"a <think>x</think>", ""},
+                split("a <think>x</think>"),
+                "only a leading block is thinking");
     }
 
     @Test

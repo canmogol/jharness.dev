@@ -2,31 +2,28 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
-import java.util.List;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ChatMessage;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
-
 import dev.jharness.testing.Await;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 043: a session's conversation is saved after each turn; --resume continues it and --fork copies it. */
 class ResumeTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     ReplayProvider replay;
@@ -43,7 +40,11 @@ class ResumeTest {
     }
 
     private String session(SessionState.Resume from, List<String> replies, Script script) throws Exception {
-        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).resume(from),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(op -> Prompter.Answer.ONCE).resume(from),
                 (bus, turns) -> replay = ReplayProvider.ofReplies(replies, bus, turns))) {
             script.run(s);
             return s.bus().session();
@@ -65,7 +66,9 @@ class ResumeTest {
         SessionState st = SessionState.find(home, ws, "last");
         assertEquals(id, st.session());
         assertEquals(2, st.turn());
-        assertEquals(List.of("first", "Hello.", "second", "Again."), st.conversation().stream().map(ChatMessage::content).toList());
+        assertEquals(
+                List.of("first", "Hello.", "second", "Again."),
+                st.conversation().stream().map(ChatMessage::content).toList());
         assertEquals("first", st.firstPrompt());
         assertEquals(ws.toString(), st.workspace());
         assertNull(st.forkedFrom());
@@ -73,27 +76,40 @@ class ResumeTest {
 
     @Test
     void resumeContinuesTheSameSession() throws Exception {
-        String id = session(null, List.of(js("api.writeFile('a.txt', 'two')"), "Wrote two."), s -> s.turn("write two", d -> {}));
+        String id = session(
+                null, List.of(js("api.writeFile('a.txt', 'two')"), "Wrote two."), s -> s.turn("write two", d -> {}));
         SessionState saved = SessionState.find(home, ws, null);
-        String again = session(new SessionState.Resume(saved, false), List.of(js("api.writeFile('a.txt', 'three')"), "Wrote three."), s -> {
-            assertEquals(4, s.loop().conversation().size(), "the saved conversation is back");
-            TurnResult r = s.turn("now three", d -> {});
-            assertEquals("done", r.stopReason());
-            var first = replay.requests().getFirst().messages();
-            assertEquals("write two", first.getFirst().content(), "the model sees the earlier turns");
-            assertEquals("now three", first.get(first.size() - 1).content());
-            assertEquals(List.of(2), s.loop().turns(), "turns go on from the saved one");
-            var e = assertThrows(IllegalArgumentException.class, () -> s.loop().rewind(0, false));
-            assertTrue(e.getMessage().contains("before the session was resumed"), e.getMessage());
-            assertTrue(s.loop().undo(false).done());
-            assertEquals("two", Files.readString(ws.resolve("a.txt")), "the new turn's file change is undone");
-            assertEquals(4, s.loop().conversation().size());
-            assertEquals("Nothing to undo.", s.loop().undo(false).message(), "older turns stay");
-        });
+        String again = session(
+                new SessionState.Resume(saved, false),
+                List.of(js("api.writeFile('a.txt', 'three')"), "Wrote three."),
+                s -> {
+                    assertEquals(4, s.loop().conversation().size(), "the saved conversation is back");
+                    TurnResult r = s.turn("now three", d -> {});
+                    assertEquals("done", r.stopReason());
+                    var first = replay.requests().getFirst().messages();
+                    assertEquals("write two", first.getFirst().content(), "the model sees the earlier turns");
+                    assertEquals("now three", first.get(first.size() - 1).content());
+                    assertEquals(List.of(2), s.loop().turns(), "turns go on from the saved one");
+                    var e = assertThrows(
+                            IllegalArgumentException.class, () -> s.loop().rewind(0, false));
+                    assertTrue(e.getMessage().contains("before the session was resumed"), e.getMessage());
+                    assertTrue(s.loop().undo(false).done());
+                    assertEquals("two", Files.readString(ws.resolve("a.txt")), "the new turn's file change is undone");
+                    assertEquals(4, s.loop().conversation().size());
+                    assertEquals("Nothing to undo.", s.loop().undo(false).message(), "older turns stay");
+                });
         assertEquals(id, again, "same id");
         List<JsonNode> log = SessionLog.read(SessionLog.pathFor(home, ws, id));
-        assertEquals(2, log.stream().filter(e -> e.get("type").asText().equals("session.started")).count(), "one log, appended");
-        JsonNode resumed = log.stream().filter(e -> e.get("type").asText().equals("session.resumed")).findFirst().orElseThrow();
+        assertEquals(
+                2,
+                log.stream()
+                        .filter(e -> e.get("type").asText().equals("session.started"))
+                        .count(),
+                "one log, appended");
+        JsonNode resumed = log.stream()
+                .filter(e -> e.get("type").asText().equals("session.resumed"))
+                .findFirst()
+                .orElseThrow();
         assertFalse(resumed.get("fork").asBoolean());
         assertEquals(1, resumed.get("turns").asInt());
         assertEquals(4, resumed.get("messages").asInt());
@@ -105,7 +121,8 @@ class ResumeTest {
         String id = session(null, List.of("Base."), s -> s.turn("base", d -> {}));
         SessionState saved = SessionState.find(home, ws, id);
         String forked = session(new SessionState.Resume(saved, true), List.of("Branch."), s -> {
-            assertEquals(SessionState.find(home, ws, s.bus().session()).forkedFrom(), id, "saved at once, with its origin");
+            assertEquals(
+                    SessionState.find(home, ws, s.bus().session()).forkedFrom(), id, "saved at once, with its origin");
             s.turn("branch", d -> {});
         });
         assertNotEquals(id, forked);
@@ -152,6 +169,8 @@ class ResumeTest {
         });
         SessionState saved = SessionState.find(home, ws, null);
         assertEquals(1, saved.compactedThrough());
-        assertTrue(saved.conversation().getFirst().content().contains("Summary of the talk."), saved.conversation().toString());
+        assertTrue(
+                saved.conversation().getFirst().content().contains("Summary of the talk."),
+                saved.conversation().toString());
     }
 }

@@ -2,28 +2,26 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Prompter;
 import dev.jharness.security.Workspace;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 040: {@code @path} mentions attach files and folders under the file policy. */
 class MentionsTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path mount;
     FilePolicy files;
@@ -45,33 +43,48 @@ class MentionsTest {
 
     @Test
     void findsMentionsAtWordStarts() {
-        assertEquals(List.of("src/App.java", "my notes.txt", "README.md,"),
-                Mentions.find("@src/App.java and @\"my notes.txt\" but not a@b.com, then @README.md, again @src/App.java"));
+        assertEquals(
+                List.of("src/App.java", "my notes.txt", "README.md,"),
+                Mentions.find(
+                        "@src/App.java and @\"my notes.txt\" but not a@b.com, then @README.md, again @src/App.java"));
         assertEquals(List.of(), Mentions.find("no mentions here"));
     }
 
     @Test
     void attachesFilesAndFoldersWithFences() {
-        Mentions.Result r = Mentions.attach("Fix @src/main/App.java, see @README.md. List @src/main and @\"my notes.txt\"", files, 100_000);
-        assertEquals(List.of("src/main/App.java", "README.md", "src/main", "my notes.txt"), r.attached().stream().map(Mentions.Attached::path).toList());
+        Mentions.Result r = Mentions.attach(
+                "Fix @src/main/App.java, see @README.md. List @src/main and @\"my notes.txt\"", files, 100_000);
+        assertEquals(
+                List.of("src/main/App.java", "README.md", "src/main", "my notes.txt"),
+                r.attached().stream().map(Mentions.Attached::path).toList());
         assertTrue(r.skipped().isEmpty(), r.skipped().toString());
         assertTrue(r.text().startsWith("\n\n# Attached files\n\n"), r.text());
-        assertTrue(r.text().contains("## src/main/App.java\n\n````\nclass App {\n  // ```js inside\n}\n````"), "a fence longer than the text's: " + r.text());
+        assertTrue(
+                r.text().contains("## src/main/App.java\n\n````\nclass App {\n  // ```js inside\n}\n````"),
+                "a fence longer than the text's: " + r.text());
         assertTrue(r.text().contains("## src/main/ (folder)\n\n```\nApp.java\n```"), r.text());
         assertEquals(3, r.attached().getFirst().lines());
         assertTrue(r.attached().get(2).folder());
         JsonNode e = r.event();
         assertEquals("README.md", e.get("files").get(1).get("path").asText());
-        assertEquals(r.attached().stream().mapToInt(Mentions.Attached::chars).sum(), e.get("chars").asInt());
+        assertEquals(
+                r.attached().stream().mapToInt(Mentions.Attached::chars).sum(),
+                e.get("chars").asInt());
     }
 
     @Test
     void theFilePolicyDecides() {
-        Mentions.Result r = Mentions.attach("@.env @../outside.txt @" + tmp.resolve("outside.txt") + " @" + mount.resolve("guide.md")
-                + " @logo.png @missing/File.java @Override @team", files, 100_000);
-        assertEquals(List.of(mount.resolve("guide.md").toString()), r.attached().stream().map(Mentions.Attached::path).toList(),
+        Mentions.Result r = Mentions.attach(
+                "@.env @../outside.txt @" + tmp.resolve("outside.txt") + " @" + mount.resolve("guide.md")
+                        + " @logo.png @missing/File.java @Override @team",
+                files,
+                100_000);
+        assertEquals(
+                List.of(mount.resolve("guide.md").toString()),
+                r.attached().stream().map(Mentions.Attached::path).toList(),
                 "a read-only mount can be attached");
-        List<String> why = r.skipped().stream().map(s -> s.mention() + ": " + s.reason()).toList();
+        List<String> why =
+                r.skipped().stream().map(s -> s.mention() + ": " + s.reason()).toList();
         assertEquals(5, why.size(), why.toString());
         assertTrue(why.get(0).startsWith(".env: .env is on the deny list"), why.toString());
         assertTrue(why.get(1).contains("outside the workspace"), why.toString());
@@ -99,11 +112,17 @@ class MentionsTest {
         Mentions.Attached big = r.attached().getFirst();
         assertTrue(big.truncated());
         assertEquals(Mentions.FILE_CHARS, big.chars(), "cut at a line break");
-        assertTrue(r.text().contains("(cut after 50,000 characters of a 100,000-byte file; read the rest with api.readFile)"), r.text());
+        assertTrue(
+                r.text()
+                        .contains(
+                                "(cut after 50,000 characters of a 100,000-byte file; read the rest with api.readFile)"),
+                r.text());
         Mentions.Attached b = r.attached().get(1);
         assertTrue(b.truncated());
         assertEquals(1000, b.chars(), "what was left of the budget");
-        assertEquals("README.md: the attachments reached 51,000 characters", r.skipped().getFirst().mention() + ": " + r.skipped().getFirst().reason());
+        assertEquals(
+                "README.md: the attachments reached 51,000 characters",
+                r.skipped().getFirst().mention() + ": " + r.skipped().getFirst().reason());
         assertEquals(28_672, Mentions.budget(32_768), "a quarter of a small window");
         assertEquals(Mentions.TOTAL_CHARS, Mentions.budget(1_000_000));
     }
@@ -122,7 +141,11 @@ class MentionsTest {
         Path home = Files.createDirectories(tmp.resolve("home"));
         ReplayProvider[] replay = new ReplayProvider[1];
         Path log;
-        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(op -> Prompter.Answer.ONCE),
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("done", "done"), bus, turns))) {
             s.turn("Explain @README.md and @nope.txt", d -> {});
             s.turn("no mentions", d -> {});
@@ -131,14 +154,23 @@ class MentionsTest {
         String sent = replay[0].requests().getFirst().messages().getLast().content();
         assertTrue(sent.startsWith("Explain @README.md and @nope.txt\n\n# Attached files"), sent);
         assertTrue(sent.contains("## README.md\n\n```\n# Shop\n```"), sent);
-        assertEquals("no mentions", replay[0].requests().get(1).messages().getLast().content());
+        assertEquals(
+                "no mentions", replay[0].requests().get(1).messages().getLast().content());
         List<JsonNode> events = SessionLog.read(log);
-        JsonNode started = events.stream().filter(e -> e.get("type").asText().equals("turn.started")).findFirst().orElseThrow();
+        JsonNode started = events.stream()
+                .filter(e -> e.get("type").asText().equals("turn.started"))
+                .findFirst()
+                .orElseThrow();
         assertEquals("Explain @README.md and @nope.txt", started.get("prompt").asText());
-        List<JsonNode> attached = events.stream().filter(e -> e.get("type").asText().equals("prompt.attached")).toList();
+        List<JsonNode> attached = events.stream()
+                .filter(e -> e.get("type").asText().equals("prompt.attached"))
+                .toList();
         assertEquals(1, attached.size(), "only a turn with mentions");
-        assertEquals("README.md", attached.getFirst().get("files").get(0).get("path").asText());
-        assertEquals("nope.txt", attached.getFirst().get("skipped").get(0).get("mention").asText());
+        assertEquals(
+                "README.md", attached.getFirst().get("files").get(0).get("path").asText());
+        assertEquals(
+                "nope.txt",
+                attached.getFirst().get("skipped").get(0).get("mention").asText());
         assertEquals(1, attached.getFirst().get("turn").asInt());
     }
 }

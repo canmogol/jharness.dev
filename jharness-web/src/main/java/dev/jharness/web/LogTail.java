@@ -21,7 +21,8 @@ public final class LogTail implements AutoCloseable {
     private LogTail(Path file, EventFeed feed) {
         this.file = file;
         this.feed = feed;
-        this.thread = Thread.ofPlatform().name("jharness-view-tail").daemon(true).unstarted(this::run);
+        this.thread =
+                Thread.ofPlatform().name("jharness-view-tail").daemon(true).unstarted(this::run);
     }
 
     public static LogTail start(Path file, EventFeed feed) throws IOException {

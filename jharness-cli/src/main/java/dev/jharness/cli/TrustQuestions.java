@@ -42,28 +42,42 @@ final class TrustQuestions {
     }
 
     /** The trust question, listing the project's tools, hooks and skills (specs 028, 034, 122). */
-    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills) {
+    boolean askTrust(
+            Path workspace,
+            List<dev.jharness.process.ToolDefinitions.ProjectTool> tools,
+            List<String> hooks,
+            List<String> skills) {
         return askTrust(workspace, tools, hooks, skills, List.of());
     }
 
     /** The trust question, listing the project's tools, hooks, skills and plugins with the api each asks for (spec 128). */
-    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills,
+    boolean askTrust(
+            Path workspace,
+            List<dev.jharness.process.ToolDefinitions.ProjectTool> tools,
+            List<String> hooks,
+            List<String> skills,
             List<String> plugins) {
         tui.out.println(tui.wrap("Do you trust " + workspace + "?"));
-        tui.out.println(tui.wrap("Trusting it lets its .jharness/settings.json loosen JHarness rules (permission mode, sandbox limits, mounts, models)."));
+        tui.out.println(
+                tui.wrap(
+                        "Trusting it lets its .jharness/settings.json loosen JHarness rules (permission mode, sandbox limits, mounts, models)."));
         if (!tools.isEmpty()) {
             tui.out.println(tui.wrap("It also lets JHarness run the tools the project defines in .jharness/tools/:"));
             tools.forEach(t -> tui.out.println(tui.wrap("  " + t.line())));
         }
         if (!hooks.isEmpty()) {
-            tui.out.println(tui.wrap("It also runs the project's hooks on every api call (.jharness/hooks/): " + String.join(", ", hooks)));
+            tui.out.println(tui.wrap("It also runs the project's hooks on every api call (.jharness/hooks/): "
+                    + String.join(", ", hooks)));
         }
         if (!skills.isEmpty()) {
-            tui.out.println(tui.wrap("It also gives the agent the project's skills, instructions it may follow (.jharness/skills/): " + String.join(", ", skills)));
+            tui.out.println(tui.wrap(
+                    "It also gives the agent the project's skills, instructions it may follow (.jharness/skills/): "
+                            + String.join(", ", skills)));
         }
         if (!plugins.isEmpty()) {
-            tui.out.println(tui.wrap("It also runs the project's plugins on the session's events (.jharness/plugins/); their api calls follow your mode: "
-                    + String.join("; ", plugins)));
+            tui.out.println(tui.wrap(
+                    "It also runs the project's plugins on the session's events (.jharness/plugins/); their api calls follow your mode: "
+                            + String.join("; ", plugins)));
         }
         tui.out.println(tui.wrap("Untrusted projects can only make JHarness stricter."));
         tui.out.flush();
@@ -95,7 +109,8 @@ final class TrustQuestions {
      * @return true to use the project's tools this session
      */
     boolean askProjectTools(List<dev.jharness.process.ToolDefinitions.ProjectTool> changed) {
-        tui.out.println(tui.wrap("This project's tools are new or changed since you last confirmed them (.jharness/tools/):"));
+        tui.out.println(
+                tui.wrap("This project's tools are new or changed since you last confirmed them (.jharness/tools/):"));
         changed.forEach(t -> tui.out.println(tui.wrap("  " + t.line())));
         tui.out.flush();
         while (true) {

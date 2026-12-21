@@ -2,15 +2,13 @@ package dev.jharness.net.http;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.security.Caller;
 import java.net.Authenticator;
 import java.net.InetSocketAddress;
 import java.net.PasswordAuthentication;
 import java.net.http.HttpClient;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.security.Caller;
 
 /** Spec 155: a client built on another caller's thread answers the proxy with that caller's credentials (spec 128 review). */
 class HttpClientsCallerTest {
@@ -25,7 +23,8 @@ class HttpClientsCallerTest {
 
     private static PasswordAuthentication answer(HttpClient c, int port, Authenticator.RequestorType type) {
         Authenticator a = c.authenticator().orElseThrow();
-        return a.requestPasswordAuthenticationInstance("127.0.0.1", null, port, "http", "jharness", "basic", null, type);
+        return a.requestPasswordAuthenticationInstance(
+                "127.0.0.1", null, port, "http", "jharness", "basic", null, type);
     }
 
     private static String password(PasswordAuthentication a) {
@@ -34,7 +33,8 @@ class HttpClientsCallerTest {
 
     @Test
     void eachCallersClientAnswersWithItsOwnCredentials() {
-        HttpClients.useProxy(at, main, caller -> new PasswordAuthentication("jharness", (caller + "-token").toCharArray()));
+        HttpClients.useProxy(
+                at, main, caller -> new PasswordAuthentication("jharness", (caller + "-token").toCharArray()));
         HttpClient mine = HttpClients.create();
         HttpClient plugin = Caller.as("plugin-x", HttpClients::create);
         assertEquals("main-token", password(answer(mine, at.getPort(), Authenticator.RequestorType.PROXY)));

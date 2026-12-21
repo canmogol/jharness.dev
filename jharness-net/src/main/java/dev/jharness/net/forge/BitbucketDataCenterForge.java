@@ -1,5 +1,8 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Duration;
@@ -7,11 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * Spec 173 (D-228): Bitbucket Data Center on a host the user names {@code bitbucket-datacenter} in {@code git.hosts}.
@@ -49,11 +47,15 @@ public final class BitbucketDataCenterForge implements Forge {
     public ForgeRepo repository(GitRemote remote) {
         List<String> p = remote.path();
         // git over https is under /scm/; ssh (port 7999 by default) is the project and repository only.
-        List<String> repo = remote.scheme().equals("https") ? p.size() == 3 && p.getFirst().equals("scm") ? p.subList(1, 3) : List.of()
+        List<String> repo = remote.scheme().equals("https")
+                ? p.size() == 3 && p.getFirst().equals("scm") ? p.subList(1, 3) : List.of()
                 : p.size() == 2 ? p : List.of();
-        if (repo.size() != 2 || !PROJECT.matcher(repo.get(0)).matches() || !SLUG.matcher(repo.get(1)).matches()) {
+        if (repo.size() != 2
+                || !PROJECT.matcher(repo.get(0)).matches()
+                || !SLUG.matcher(repo.get(1)).matches()) {
             throw new IllegalArgumentException("Bitbucket Data Center pull requests need a https://" + remote.webHost()
-                    + "/scm/PROJECT/REPO.git or ssh://git@" + remote.host() + ":7999/PROJECT/REPO.git remote (one under a path such as"
+                    + "/scm/PROJECT/REPO.git or ssh://git@" + remote.host()
+                    + ":7999/PROJECT/REPO.git remote (one under a path such as"
                     + " https://HOST/bitbucket/scm/… isn't supported)");
         }
         return new ForgeRepo(remote.webHost(), repo);
@@ -91,7 +93,10 @@ public final class BitbucketDataCenterForge implements Forge {
 
     private static ObjectNode ref(ObjectNode into, String field, String branch, ForgeRepo repo) {
         ObjectNode r = into.putObject(field).put("id", "refs/heads/" + branch);
-        r.putObject("repository").put("slug", repo.path().get(1)).putObject("project").put("key", repo.path().get(0));
+        r.putObject("repository")
+                .put("slug", repo.path().get(1))
+                .putObject("project")
+                .put("key", repo.path().get(0));
         return r;
     }
 
@@ -106,7 +111,10 @@ public final class BitbucketDataCenterForge implements Forge {
         if (p.draft()) {
             body.put("draft", true);
         }
-        return HttpRequest.newBuilder(ForgeClient.under(api, "/projects/" + repo.path().get(0) + "/repos/" + repo.path().get(1) + "/pull-requests"))
+        return HttpRequest.newBuilder(ForgeClient.under(
+                        api,
+                        "/projects/" + repo.path().get(0) + "/repos/"
+                                + repo.path().get(1) + "/pull-requests"))
                 .timeout(timeout)
                 .header("Accept", "application/json")
                 .header("Authorization", "Bearer " + token)
@@ -120,7 +128,9 @@ public final class BitbucketDataCenterForge implements Forge {
         if (status != 201) {
             return null;
         }
-        return new Opened(answer.path("id").asInt(0), answer.path("links").path("self").path(0).path("href").asText(""),
+        return new Opened(
+                answer.path("id").asInt(0),
+                answer.path("links").path("self").path(0).path("href").asText(""),
                 answer.path("draft").asBoolean(false));
     }
 
@@ -138,7 +148,8 @@ public final class BitbucketDataCenterForge implements Forge {
     /** The exception names in the answer, in lower case, to tell its 409s apart. */
     private static String exceptions(JsonNode answer) {
         StringBuilder b = new StringBuilder();
-        answer.path("errors").forEach(e -> b.append(e.path("exceptionName").asText("")).append(' '));
+        answer.path("errors")
+                .forEach(e -> b.append(e.path("exceptionName").asText("")).append(' '));
         return b.toString().toLowerCase(Locale.ROOT);
     }
 
@@ -148,21 +159,32 @@ public final class BitbucketDataCenterForge implements Forge {
         String lower = text.toLowerCase(Locale.ROOT);
         String ex = exceptions(answer);
         String r = repo.fullName();
-        String push = " (push " + p.head() + " first: api.git({op: \"push\", ref: \"" + p.head() + "\", setUpstream: true}))";
+        String push =
+                " (push " + p.head() + " first: api.git({op: \"push\", ref: \"" + p.head() + "\", setUpstream: true}))";
         String hint = switch (status) {
             // Data Center answers 401 both for a token it doesn't take and for one without the permission.
-            case 401, 403 -> " (" + source + " was refused, or can't open pull requests on " + r + ": it may have expired or been revoked,"
-                    + " and it needs Repository write permission. The user (not the agent) puts a new token in ~/.jharness/secrets (mode 0600)"
-                    + " or the environment, or maps another token to " + repo.host() + "/" + repo.path().getFirst() + " in git.credentials in"
-                    + " ~/.jharness/settings.json, then restarts JHarness, which reads settings and secrets only at start)";
-            case 404 -> lower.contains("branch") || lower.contains("ref") ? push
-                    : " (no repository " + r + " the token can see on " + repo.host() + ", or no branch " + p.head() + " there: push it first)";
-            case 409 -> ex.contains("duplicatepullrequest") || lower.contains("already exists")
-                    ? " (a pull request from " + p.head() + " to " + p.base() + " is already open)"
-                    : ex.contains("emptypullrequest") || lower.contains("up-to-date") ? " (" + p.base() + " already has every commit of " + p.head() + ")"
-                    : lower.contains("archived") ? " (" + r + " is archived)" : "";
-            default -> p.draft() && lower.contains("draft")
-                    ? " (draft pull requests need Bitbucket Data Center 8.18 or later; open it without draft)" : "";
+            case 401, 403 ->
+                " (" + source + " was refused, or can't open pull requests on " + r
+                        + ": it may have expired or been revoked,"
+                        + " and it needs Repository write permission. The user (not the agent) puts a new token in ~/.jharness/secrets (mode 0600)"
+                        + " or the environment, or maps another token to " + repo.host() + "/"
+                        + repo.path().getFirst() + " in git.credentials in"
+                        + " ~/.jharness/settings.json, then restarts JHarness, which reads settings and secrets only at start)";
+            case 404 ->
+                lower.contains("branch") || lower.contains("ref")
+                        ? push
+                        : " (no repository " + r + " the token can see on " + repo.host() + ", or no branch " + p.head()
+                                + " there: push it first)";
+            case 409 ->
+                ex.contains("duplicatepullrequest") || lower.contains("already exists")
+                        ? " (a pull request from " + p.head() + " to " + p.base() + " is already open)"
+                        : ex.contains("emptypullrequest") || lower.contains("up-to-date")
+                                ? " (" + p.base() + " already has every commit of " + p.head() + ")"
+                                : lower.contains("archived") ? " (" + r + " is archived)" : "";
+            default ->
+                p.draft() && lower.contains("draft")
+                        ? " (draft pull requests need Bitbucket Data Center 8.18 or later; open it without draft)"
+                        : "";
         };
         return "Bitbucket Data Center refused the pull request (HTTP " + status + "): " + text + hint;
     }

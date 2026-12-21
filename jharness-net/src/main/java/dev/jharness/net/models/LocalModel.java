@@ -12,7 +12,15 @@ package dev.jharness.net.models;
  * @param source where the model is published
  * @param description one line on what it is and what JHarness uses it for
  */
-public record LocalModel(String name, String file, String url, String sha256, long bytes, String license, String source, String description) {
+public record LocalModel(
+        String name,
+        String file,
+        String url,
+        String sha256,
+        long bytes,
+        String license,
+        String source,
+        String description) {
 
     /** The size in megabytes, as the CLI shows it. */
     public String size() {

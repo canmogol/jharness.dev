@@ -1,9 +1,8 @@
 package dev.jharness.events;
 
-import java.util.List;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.List;
 
 /**
  * Spec 176 (D-212): an event's level, the lowest {@code /events} choice that shows it. The host stamps it on every event's
@@ -34,19 +33,44 @@ public final class EventLevel {
             return "all";
         }
         if (a.startsWith("plugin-") || t.startsWith("plugins.")) {
-            // Spec 128: a plugin's steps stay in its pane; its failures, limits, a turn-off by the host and its questions show.
+            // Spec 128: a plugin's steps stay in its pane; its failures, limits, a turn-off by the host and its
+            // questions show.
             return switch (t) {
                 case "plugins.failed", "plugins.limited", "subagent.waiting" -> "none";
-                case "plugins.toggled" -> !b.path("on").asBoolean(false) && b.path("by").asText().equals("host") ? "none" : "all";
+                case "plugins.toggled" ->
+                    !b.path("on").asBoolean(false) && b.path("by").asText().equals("host") ? "none" : "all";
                 case "subagent.wait_ended" -> b.path("outcome").asText().equals("timeout") ? "none" : "all";
                 default -> "all";
             };
         }
         return switch (t) {
-            case "model.delta", "model.thinking_delta", "model.completed", "model.error", "model.retry", "turn.started", "question.waiting",
-                    "permission.asked", "subagent.waiting", "file.changed", "folder.deleted", "todo.updated", "plan.proposed", "plan.mode",
-                    "permission.mode", "instructions.changed", "prompt.attached", "git.credentials_needed", "review.failed", "review.check",
-                    "context.compact_failed", "session.log_notice", "session.state_failed", "session.crashed", "secrets.short", "process.unlisted", "result" -> "none";
+            case "model.delta",
+                    "model.thinking_delta",
+                    "model.completed",
+                    "model.error",
+                    "model.retry",
+                    "turn.started",
+                    "question.waiting",
+                    "permission.asked",
+                    "subagent.waiting",
+                    "file.changed",
+                    "folder.deleted",
+                    "todo.updated",
+                    "plan.proposed",
+                    "plan.mode",
+                    "permission.mode",
+                    "instructions.changed",
+                    "prompt.attached",
+                    "git.credentials_needed",
+                    "review.failed",
+                    "review.check",
+                    "context.compact_failed",
+                    "session.log_notice",
+                    "session.state_failed",
+                    "session.crashed",
+                    "secrets.short",
+                    "process.unlisted",
+                    "result" -> "none";
             case "subagent.wait_ended" -> b.path("outcome").asText().equals("timeout") ? "none" : "all";
             case "question.wait_ended" -> b.path("outcome").asText().equals("stopped") ? "none" : "all";
             case "hook.ran" -> b.path("outcome").asText().equals("ok") ? "all" : "none";
@@ -54,9 +78,20 @@ public final class EventLevel {
             case "context.compacted" -> b.path("by").asText().equals("auto") ? "none" : "steps";
             case "process.completed" -> b.hasNonNull("process") ? "none" : "details";
             case "process.started" -> b.path("background").asBoolean(false) ? "steps" : "all";
-            case "turn.completed" -> b.path("stopReason").asText().equals("done") && !b.hasNonNull("notice") ? "steps" : "none";
-            case "subagent.started", "subagent.continued", "subagent.completed", "subagent.closed", "loop.code", "loop.result", "loop.nudged",
-                    "review.skipped", "session.model_changed", "session.resumed", "ui.theme", "git.branch" -> "steps";
+            case "turn.completed" ->
+                b.path("stopReason").asText().equals("done") && !b.hasNonNull("notice") ? "steps" : "none";
+            case "subagent.started",
+                    "subagent.continued",
+                    "subagent.completed",
+                    "subagent.closed",
+                    "loop.code",
+                    "loop.result",
+                    "loop.nudged",
+                    "review.skipped",
+                    "session.model_changed",
+                    "session.resumed",
+                    "ui.theme",
+                    "git.branch" -> "steps";
             case "api.call", "permission.decided" -> "details";
             case "instructions.loaded" -> b.hasNonNull("folder") ? "steps" : "all";
             case "lsp.diagnostics", "lsp.started" -> "steps";
@@ -67,11 +102,12 @@ public final class EventLevel {
             // Spec 164: the checks' lines are steps; checks still failing when the turn ends need you.
             case "check.started", "check.finished", "checks.toggled" -> "steps";
             case "checks.still_failing" -> "none";
-            case "lsp.stopped" -> switch (b.path("reason").asText()) {
-                case "crashed", "limit", "start_failed" -> "none";
-                case "idle" -> "steps";
-                default -> "all";
-            };
+            case "lsp.stopped" ->
+                switch (b.path("reason").asText()) {
+                    case "crashed", "limit", "start_failed" -> "none";
+                    case "idle" -> "steps";
+                    default -> "all";
+                };
             default -> "all";
         };
     }

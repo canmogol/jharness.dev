@@ -31,7 +31,8 @@ public final class Tries {
     }
 
     /** {@link #forAll(String, int, List, Function, Function, Check)} showing values with {@link #show}. */
-    public static <T> void forAll(String property, int tries, List<T> edges, Function<Gen, T> generate, Check<T> check) {
+    public static <T> void forAll(
+            String property, int tries, List<T> edges, Function<Gen, T> generate, Check<T> check) {
         forAll(property, tries, edges, generate, Tries::show, check);
     }
 
@@ -39,7 +40,13 @@ public final class Tries {
      * Checks {@code property} on every edge case and then on {@code tries} values made by {@code generate}. The first
      * failure (an assertion or any exception from {@code check}) fails the test with the try, the seed and the input.
      */
-    public static <T> void forAll(String property, int tries, List<T> edges, Function<Gen, T> generate, Function<T, String> show, Check<T> check) {
+    public static <T> void forAll(
+            String property,
+            int tries,
+            List<T> edges,
+            Function<Gen, T> generate,
+            Function<T, String> show,
+            Check<T> check) {
         long base = seed();
         Gen gen = new Gen(new SplittableRandom(base ^ property.hashCode()));
         int total = edges.size() + tries;
@@ -49,8 +56,11 @@ public final class Tries {
             try {
                 check.accept(value);
             } catch (Exception | AssertionError e) {
-                throw new AssertionError(property + " failed on try " + (i + 1) + " of " + total + (edge ? " (an edge case)" : "") + ", seed " + base
-                        + " (rerun with -Djharness.seed=" + base + "), input " + show.apply(value) + ": " + e, e);
+                throw new AssertionError(
+                        property + " failed on try " + (i + 1) + " of " + total + (edge ? " (an edge case)" : "")
+                                + ", seed " + base + " (rerun with -Djharness.seed=" + base + "), input "
+                                + show.apply(value) + ": " + e,
+                        e);
             }
         }
     }
@@ -88,9 +98,10 @@ public final class Tries {
     public static final class Gen {
 
         /** Characters that often break text handling: controls, bidi marks, lone and paired surrogates, the ends of the range. */
-        private static final String SPECIAL = chars(0x0000, 0x0007, 0x0008, 0x0009, 0x000a, 0x000b, 0x000c, 0x000d, 0x001b, 0x001f, 0x007f, 0x0080, 0x0085,
-                0x009b, 0x009f, 0x00a0, 0x00e9, 0x061c, 0x200b, 0x200e, 0x200f, 0x202a, 0x202e, 0x2066, 0x2069, 0x2028, 0x2029, 0xd800, 0xdbff, 0xdc00,
-                0xdfff, 0xd83d, 0xde00, 0xfeff, 0xfffd, 0xfffe, 0xffff);
+        private static final String SPECIAL = chars(
+                0x0000, 0x0007, 0x0008, 0x0009, 0x000a, 0x000b, 0x000c, 0x000d, 0x001b, 0x001f, 0x007f, 0x0080, 0x0085,
+                0x009b, 0x009f, 0x00a0, 0x00e9, 0x061c, 0x200b, 0x200e, 0x200f, 0x202a, 0x202e, 0x2066, 0x2069, 0x2028,
+                0x2029, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0xd83d, 0xde00, 0xfeff, 0xfffd, 0xfffe, 0xffff);
 
         private final SplittableRandom random;
 

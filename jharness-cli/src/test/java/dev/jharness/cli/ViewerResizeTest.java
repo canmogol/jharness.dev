@@ -8,7 +8,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -33,10 +32,14 @@ class ViewerResizeTest {
     static void load() throws IOException {
         app = resource("app.js");
         css = resource("app.css");
-        Matcher m = Pattern.compile("(?s)\nfunction jharnessPaneWidth\\(wanted, fallback, min, max\\) \\{.*?\n}\n").matcher(app);
+        Matcher m = Pattern.compile("(?s)\nfunction jharnessPaneWidth\\(wanted, fallback, min, max\\) \\{.*?\n}\n")
+                .matcher(app);
         assertTrue(m.find(), "app.js defines jharnessPaneWidth at the top level");
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
         js = Context.newBuilder("js").engine(engine).build();
         js.eval(Source.create("js", m.group()));
         width = js.eval("js", "(w, f, min, max) => jharnessPaneWidth(w === 'null' ? null : w, f, min, max)");
@@ -83,7 +86,10 @@ class ViewerResizeTest {
     /** AC-01, AC-03, AC-04, AC-05: the menu's edge, its storage key, the keyboard and the reset. */
     @Test
     void theMenuEdgeIsWired() {
-        assertTrue(app.contains("resizable(document.getElementById(\"menu\"), \"right\", \"jharness.menuWidth\", { width: 280, min: 160, label: \"Menu width\" });"), "the menu uses the helper");
+        assertTrue(
+                app.contains(
+                        "resizable(document.getElementById(\"menu\"), \"right\", \"jharness.menuWidth\", { width: 280, min: 160, label: \"Menu width\" });"),
+                "the menu uses the helper");
         assertTrue(app.contains("handle.role = \"separator\";"));
         assertTrue(app.contains("handle.ariaOrientation = \"vertical\";"));
         assertTrue(app.contains("handle.ariaValueNow = String(shown);"));
@@ -106,7 +112,9 @@ class ViewerResizeTest {
         assertFalse(app.contains(".style.cssText"), "no style text");
         assertTrue(css.contains("flex: 0 0 var(--pane-width, 280px); width: var(--pane-width, 280px);"));
         assertTrue(css.contains("body.menu-closed #menu + .resizer { display: none; }"));
-        assertTrue(css.contains("body.resizing { cursor: col-resize; user-select: none;"), "no text selection while dragging");
+        assertTrue(
+                css.contains("body.resizing { cursor: col-resize; user-select: none;"),
+                "no text selection while dragging");
         int narrow = css.indexOf("@media (max-width: 860px)");
         assertTrue(narrow > 0);
         String block = css.substring(narrow, css.indexOf("\n}", narrow));

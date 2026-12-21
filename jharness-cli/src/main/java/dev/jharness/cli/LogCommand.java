@@ -1,5 +1,8 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Json;
+import dev.jharness.events.SessionLogs;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -10,33 +13,36 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.events.SessionLogs;
-
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 
 /** {@code jharness log [SESSION]} (spec 021): lists sessions, or prints one as a timeline. Exit codes: 0, 2 bad argument. */
-@Command(name = "log", mixinStandardHelpOptions = true,
+@Command(
+        name = "log",
+        mixinStandardHelpOptions = true,
         description = {"List this folder's sessions, or show one session's events."})
 final class LogCommand implements Callable<Integer> {
 
     @ParentCommand
     Main parent;
 
-    @Parameters(arity = "0..1", paramLabel = "SESSION", description = "The session to show: an id, a unique prefix of one, \"last\", or the path of a session's log"
-            + " file. Without it, the sessions are listed.")
+    @Parameters(
+            arity = "0..1",
+            paramLabel = "SESSION",
+            description = "The session to show: an id, a unique prefix of one, \"last\", or the path of a session's log"
+                    + " file. Without it, the sessions are listed.")
     String session;
 
     @Option(names = "--cwd", paramLabel = "DIR", description = "Workspace folder (default: the current folder).")
     Path cwd;
 
-    @Option(names = "--home", hidden = true, paramLabel = "DIR", description = "Tests only: use DIR instead of the home folder.")
+    @Option(
+            names = "--home",
+            hidden = true,
+            paramLabel = "DIR",
+            description = "Tests only: use DIR instead of the home folder.")
     Path home;
 
     @Option(names = "--all", description = "List the sessions of every project.")
@@ -45,13 +51,22 @@ final class LogCommand implements Callable<Integer> {
     @Option(names = "--limit", paramLabel = "N", defaultValue = "20", description = "Sessions to list (default: 20).")
     int limit;
 
-    @Option(names = "--type", paramLabel = "PREFIX", description = "Show only event types starting with PREFIX (repeatable), e.g. network. or model.error.")
+    @Option(
+            names = "--type",
+            paramLabel = "PREFIX",
+            description = "Show only event types starting with PREFIX (repeatable), e.g. network. or model.error.")
     List<String> types = new ArrayList<>();
 
-    @Option(names = "--agent", paramLabel = "NAME", description = "Show only this agent's events (repeatable): main, or a subagent such as sub-1.")
+    @Option(
+            names = "--agent",
+            paramLabel = "NAME",
+            description = "Show only this agent's events (repeatable): main, or a subagent such as sub-1.")
     List<String> agents = new ArrayList<>();
 
-    @Option(names = "--source", paramLabel = "SOURCE", description = "Show only events JHarness wrote (host) or the agent's code sent with api.emit (guest).")
+    @Option(
+            names = "--source",
+            paramLabel = "SOURCE",
+            description = "Show only events JHarness wrote (host) or the agent's code sent with api.emit (guest).")
     String source;
 
     @Option(names = "--full", description = "Show whole event bodies instead of the main fields.")
@@ -60,8 +75,10 @@ final class LogCommand implements Callable<Integer> {
     @Option(names = "--json", description = "Print the log lines as JSON, control characters escaped.")
     boolean json;
 
-    @Option(names = "--bodies", description = "Show each logged model request and response under its event, from the session's body log"
-            + " (written with --log-model-bodies or a profile's \"logBodies\").")
+    @Option(
+            names = "--bodies",
+            description = "Show each logged model request and response under its event, from the session's body log"
+                    + " (written with --log-model-bodies or a profile's \"logBodies\").")
     boolean bodies;
 
     /** Tests set the zone; null means the system's. */
@@ -137,7 +154,8 @@ final class LogCommand implements Callable<Integer> {
             out.println(all ? "No sessions yet." : "No sessions for " + TerminalSafe.escape(ws.toString()) + ".");
             return;
         }
-        out.println((all ? "Sessions of every project" : "Sessions in " + TerminalSafe.escape(ws.toString())) + ", newest first:");
+        out.println((all ? "Sessions of every project" : "Sessions in " + TerminalSafe.escape(ws.toString()))
+                + ", newest first:");
         String fmt = "%-26s  %-16s  %-32s  %5s  %6s  %6s%s%n";
         out.printf(fmt, "ID", "STARTED", "MODEL", "TURNS", "EVENTS", "ERRORS", all ? "  WORKSPACE" : "");
         for (var e : entries.subList(0, Math.min(limit, entries.size()))) {
@@ -157,7 +175,8 @@ final class LogCommand implements Callable<Integer> {
                 }
                 String t = l.event().path("type").asText();
                 if (t.equals("session.started") || t.equals("session.model_changed")) {
-                    model = l.event().path("provider").asText() + "/" + l.event().path("model").asText();
+                    model = l.event().path("provider").asText() + "/"
+                            + l.event().path("model").asText();
                 }
                 if (t.equals("session.started")) {
                     workspace = l.event().path("workspace").asText();
@@ -165,9 +184,18 @@ final class LogCommand implements Callable<Integer> {
             }
             Path b = dev.jharness.events.BodyLog.beside(e.file());
             // Spec 206: a session with a body log says so, with its size.
-            String bodyNote = Files.isRegularFile(b, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? "  bodies " + size(Files.size(b)) : "";
-            out.printf(fmt, TerminalSafe.escape(e.id()), STARTED.format(e.started().atZone(z)), TerminalSafe.escape(LogFormat.cut(model, 32)),
-                    turns, events, errors, (all ? "  " + TerminalSafe.escape(workspace) : "") + bodyNote);
+            String bodyNote = Files.isRegularFile(b, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    ? "  bodies " + size(Files.size(b))
+                    : "";
+            out.printf(
+                    fmt,
+                    TerminalSafe.escape(e.id()),
+                    STARTED.format(e.started().atZone(z)),
+                    TerminalSafe.escape(LogFormat.cut(model, 32)),
+                    turns,
+                    events,
+                    errors,
+                    (all ? "  " + TerminalSafe.escape(workspace) : "") + bodyNote);
         }
         if (entries.size() > limit) {
             out.println((entries.size() - limit) + " older; --limit N shows more.");
@@ -186,8 +214,8 @@ final class LogCommand implements Callable<Integer> {
         if (!json) {
             out.println("Session log " + TerminalSafe.escape(file.toString()));
             if (haveBodies) {
-                out.println("Body log " + TerminalSafe.escape(bodyFile.toString()) + " (" + size(Files.size(bodyFile)) + ")"
-                        + (bodies ? "" : "; --bodies shows it"));
+                out.println("Body log " + TerminalSafe.escape(bodyFile.toString()) + " (" + size(Files.size(bodyFile))
+                        + ")" + (bodies ? "" : "; --bodies shows it"));
             } else if (bodies) {
                 out.println("No model bodies were logged in this session.");
             }
@@ -269,7 +297,9 @@ final class LogCommand implements Callable<Integer> {
                 }
             }
             for (Line l : events) {
-                if (l.event() != null && l.event().path("type").asText().equals("model.response") && l.event().has("bodyId")) {
+                if (l.event() != null
+                        && l.event().path("type").asText().equals("model.response")
+                        && l.event().has("bodyId")) {
                     b.answered.add(l.event().path("bodyId").asText());
                 }
             }
@@ -294,7 +324,9 @@ final class LogCommand implements Callable<Integer> {
         void rest(PrintStream out, boolean json, List<String> agents) {
             boolean first = true;
             for (var e : requests.entrySet()) {
-                if (shown.contains("request " + e.getKey()) || !agents.isEmpty() && !agents.contains(e.getValue().path("agent").asText("main"))) {
+                if (shown.contains("request " + e.getKey())
+                        || !agents.isEmpty()
+                                && !agents.contains(e.getValue().path("agent").asText("main"))) {
                     continue;
                 }
                 if (first && !json) {
@@ -305,7 +337,11 @@ final class LogCommand implements Callable<Integer> {
                 show(out, json, e.getKey(), "response");
             }
             for (JsonNode n : notices) {
-                out.println(json ? TerminalSafe.escapeJson(Json.write(n)) : "    ▸ " + TerminalSafe.escape(n.path("notice").asText()));
+                out.println(
+                        json
+                                ? TerminalSafe.escapeJson(Json.write(n))
+                                : "    ▸ "
+                                        + TerminalSafe.escape(n.path("notice").asText()));
             }
         }
 
@@ -313,18 +349,29 @@ final class LogCommand implements Callable<Integer> {
         static List<String> lines(JsonNode n) {
             List<String> out = new ArrayList<>();
             boolean req = n.path("kind").asText().equals("request");
-            String cut = n.path("truncated").asBoolean() ? "  (cut at 8 MiB of " + size(n.path("size").asLong()) + ")" : "";
+            String cut = n.path("truncated").asBoolean()
+                    ? "  (cut at 8 MiB of " + size(n.path("size").asLong()) + ")"
+                    : "";
             if (req) {
-                out.add("    ▸ request " + esc(n.path("id").asText()) + "  " + esc(n.path("method").asText()) + " " + esc(n.path("url").asText())
-                        + "  (" + esc(n.path("agent").asText()) + ", profile " + esc(n.path("profile").asText()) + ", attempt "
+                out.add("    ▸ request " + esc(n.path("id").asText()) + "  "
+                        + esc(n.path("method").asText()) + " "
+                        + esc(n.path("url").asText())
+                        + "  (" + esc(n.path("agent").asText()) + ", profile "
+                        + esc(n.path("profile").asText()) + ", attempt "
                         + n.path("attempt").asInt() + ")" + cut);
             } else {
-                String status = n.path("status").isNull() ? "no response" : "HTTP " + n.path("status").asInt();
-                String end = n.path("end").asText() + (n.hasNonNull("reason") ? ": " + n.path("reason").asText() : "");
-                out.add("    ▸ response " + esc(n.path("id").asText()) + "  " + status + "  " + n.path("durationMs").asLong() + " ms  "
-                        + esc(end) + cut);
+                String status = n.path("status").isNull()
+                        ? "no response"
+                        : "HTTP " + n.path("status").asInt();
+                String end = n.path("end").asText()
+                        + (n.hasNonNull("reason") ? ": " + n.path("reason").asText() : "");
+                out.add("    ▸ response " + esc(n.path("id").asText()) + "  " + status + "  "
+                        + n.path("durationMs").asLong() + " ms  " + esc(end) + cut);
             }
-            n.path("headers").properties().forEach(h -> out.add("      " + esc(h.getKey()) + ": " + esc(h.getValue().asText())));
+            n.path("headers")
+                    .properties()
+                    .forEach(h -> out.add(
+                            "      " + esc(h.getKey()) + ": " + esc(h.getValue().asText())));
             String text;
             JsonNode body = req ? n.get("body") : n.get("stream");
             if (body == null || body.isNull()) {

@@ -15,14 +15,23 @@ class DictationKeySettingTest {
 
     @Test
     void anyNameParsesAndTheTuiDecides() throws Exception {
-        assertEquals("Ctrl+T", Settings.parse("{\"ui\": {\"dictationKey\": \"Ctrl+T\"}}", "t").ui().dictationKey());
-        assertEquals("F5", Settings.parse("{\"ui\": {\"dictationKey\": \"F5\"}}", "t").ui().dictationKey(), "the TUI warns and uses Ctrl+G");
+        assertEquals(
+                "Ctrl+T",
+                Settings.parse("{\"ui\": {\"dictationKey\": \"Ctrl+T\"}}", "t")
+                        .ui()
+                        .dictationKey());
+        assertEquals(
+                "F5",
+                Settings.parse("{\"ui\": {\"dictationKey\": \"F5\"}}", "t").ui().dictationKey(),
+                "the TUI warns and uses Ctrl+G");
     }
 
     @Test
     void notTextIsRefused() {
         var e = assertThrows(ConfigException.class, () -> Settings.parse("{\"ui\": {\"dictationKey\": 7}}", "t"));
         assertTrue(e.getMessage().contains("ui.dictationKey"), e.getMessage());
-        assertThrows(ConfigException.class, () -> Settings.parse("{\"ui\": {\"dictationKey\": \"" + "x".repeat(65) + "\"}}", "t"));
+        assertThrows(
+                ConfigException.class,
+                () -> Settings.parse("{\"ui\": {\"dictationKey\": \"" + "x".repeat(65) + "\"}}", "t"));
     }
 }

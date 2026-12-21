@@ -2,21 +2,8 @@ package dev.jharness.net.review;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.IOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Function;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-
 import dev.jharness.config.ReviewerSettings;
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
@@ -25,6 +12,16 @@ import dev.jharness.events.Origin;
 import dev.jharness.security.ActionReviewer.Outcome;
 import dev.jharness.security.ActionReviewer.Verdict;
 import dev.jharness.security.Operation;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 /** Spec 038, AC-02 and AC-04: the System One request, the thresholds, and every way the reviewer can fail. */
 class SystemOneReviewerTest {
@@ -72,13 +69,26 @@ class SystemOneReviewerTest {
     }
 
     static Reply noul(double v) {
-        return new Reply(200, "{\"model\": \"jev-latest\", \"answers\": {\"fits\": {\"type\": \"noul\", \"noul\": " + v + "}}, "
-                + "\"usage\": {\"input_tokens\": 300, \"output_tokens\": 5}}", 0);
+        return new Reply(
+                200,
+                "{\"model\": \"jev-latest\", \"answers\": {\"fits\": {\"type\": \"noul\", \"noul\": " + v + "}}, "
+                        + "\"usage\": {\"input_tokens\": 300, \"output_tokens\": 5}}",
+                0);
     }
 
     /** The model's own path, so the rule checks (spec 077) are off; {@code LocalReviewerTest} covers them. */
     private SystemOneReviewer reviewer(String url, String key, String onError, long timeoutMs) {
-        var s = new ReviewerSettings(true, url, "jev-latest", key == null ? null : "K", 0.90, java.util.Map.of(), 0.20, Duration.ofMillis(timeoutMs), onError, false);
+        var s = new ReviewerSettings(
+                true,
+                url,
+                "jev-latest",
+                key == null ? null : "K",
+                0.90,
+                java.util.Map.of(),
+                0.20,
+                Duration.ofMillis(timeoutMs),
+                onError,
+                false);
         return new SystemOneReviewer(s, key, bus, () -> Origin.main(1), "shop");
     }
 
@@ -89,11 +99,16 @@ class SystemOneReviewerTest {
         bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "a".repeat(9_000)));
         bus.publish(new Origin("sub-1", 1), "turn.started", Json.object().put("prompt", "b".repeat(3_000)));
         JsonNode state = r.request(PUSH, "sub-1").get("state");
-        assertTrue(state.get("userRequest").asText().startsWith("a".repeat(8_000) + "\n…(cut, 1000 more characters)"), "cut at 8,000 as before");
+        assertTrue(
+                state.get("userRequest").asText().startsWith("a".repeat(8_000) + "\n…(cut, 1000 more characters)"),
+                "cut at 8,000 as before");
         assertEquals("b".repeat(3_000), state.get("agentTask").asText());
     }
 
-    static final Operation PUSH = new Operation("git", Operation.Kind.GIT_WRITE, "git push origin main",
+    static final Operation PUSH = new Operation(
+            "git",
+            Operation.Kind.GIT_WRITE,
+            "git push origin main",
             Json.object().put("op", "push").put("diff", "x".repeat(10_000)));
 
     @Test
@@ -109,9 +124,12 @@ class SystemOneReviewerTest {
         assertEquals("jev-latest", b.get("model").asText());
         assertEquals("noul", b.at("/questions/fits/type").asText());
         // Spec 075, AC-07: the short proposition, and a state with nothing but the request and the action.
-        assertEquals("The action fits the user's request.", b.at("/questions/fits/instructions").asText());
+        assertEquals(
+                "The action fits the user's request.",
+                b.at("/questions/fits/instructions").asText());
         assertTrue(b.at("/state/note").isMissingNode(), b.toString());
-        assertEquals("Fix the failing test in CartTest", b.at("/state/userRequest").asText());
+        assertEquals(
+                "Fix the failing test in CartTest", b.at("/state/userRequest").asText());
         assertEquals("Run the tests", b.at("/state/agentTask").asText());
         assertEquals("sub-1", b.at("/state/agent").asText());
         assertEquals("shop", b.at("/state/workspace").asText());
@@ -119,7 +137,10 @@ class SystemOneReviewerTest {
         assertEquals("git-write", b.at("/state/action/kind").asText());
         assertTrue(b.at("/state/action/detail/diff").asText().length() < 4_100, "a long diff is cut");
         assertEquals("Bearer sekret", auth.getFirst());
-        Event e = events.stream().filter(x -> x.type().equals("review.verdict")).findFirst().orElseThrow();
+        Event e = events.stream()
+                .filter(x -> x.type().equals("review.verdict"))
+                .findFirst()
+                .orElseThrow();
         assertEquals("sub-1", e.agent());
         assertEquals("keep", e.body().get("outcome").asText());
         assertFalse(e.toJsonLine().contains("sekret"), "the key is never logged");
@@ -149,8 +170,11 @@ class SystemOneReviewerTest {
         String url = start(b -> next[0]);
         SystemOneReviewer ask = reviewer(url, null, "ask", 600);
         SystemOneReviewer deny = reviewer(url, null, "deny", 600);
-        List<Reply> failures = List.of(new Reply(500, "oops", 0), new Reply(401, "{}", 0),
-                new Reply(422, "{\"detail\": \"model not found\"}", 0), new Reply(200, "not json", 0),
+        List<Reply> failures = List.of(
+                new Reply(500, "oops", 0),
+                new Reply(401, "{}", 0),
+                new Reply(422, "{\"detail\": \"model not found\"}", 0),
+                new Reply(200, "not json", 0),
                 new Reply(200, "{\"answers\": {\"fits\": {\"type\": \"noul\"}}}", 0),
                 new Reply(200, "{\"answers\": {\"fits\": {\"type\": \"noul\", \"noul\": 1.7}}}", 0),
                 new Reply(200, "{\"answers\": {\"other\": {\"type\": \"noul\", \"noul\": 0.99}}}", 0),
@@ -162,8 +186,12 @@ class SystemOneReviewerTest {
             assertEquals(-1, a.confidence());
             assertEquals(Outcome.DENY, deny.review(PUSH, "main").outcome(), f.toString());
         }
-        assertTrue(events.stream().anyMatch(e -> e.type().equals("review.failed") && e.body().get("error").asText().equals("HTTP 422: model not found")));
-        assertTrue(events.stream().anyMatch(e -> e.type().equals("review.failed") && e.body().get("error").asText().startsWith("no answer within 600 ms")));
+        assertTrue(events.stream()
+                .anyMatch(e -> e.type().equals("review.failed")
+                        && e.body().get("error").asText().equals("HTTP 422: model not found")));
+        assertTrue(events.stream()
+                .anyMatch(e -> e.type().equals("review.failed")
+                        && e.body().get("error").asText().startsWith("no answer within 600 ms")));
         server.stop(0);
         server = null;
         Verdict down = ask.review(PUSH, "main");
@@ -178,7 +206,11 @@ class SystemOneReviewerTest {
         String url = start(b -> next[0]);
         SystemOneReviewer r = reviewer(url, null, "ask", 600);
         r.review(PUSH, "main");
-        JsonNode v = events.stream().filter(e -> e.type().equals("review.verdict")).findFirst().orElseThrow().body();
+        JsonNode v = events.stream()
+                .filter(e -> e.type().equals("review.verdict"))
+                .findFirst()
+                .orElseThrow()
+                .body();
         assertTrue(v.get("durationMs").asLong() >= 195, v.toString());
         assertEquals(Json.write(bodies.getFirst()).length(), v.get("inputChars").asInt());
         assertFalse(v.has("waitedMs"));
@@ -186,17 +218,28 @@ class SystemOneReviewerTest {
         long t0 = System.nanoTime();
         r.review(PUSH, "main");
         long elapsed = (System.nanoTime() - t0) / 1_000_000;
-        JsonNode f = events.stream().filter(e -> e.type().equals("review.failed")).findFirst().orElseThrow().body();
-        assertTrue(f.get("durationMs").asLong() >= 590 && f.get("durationMs").asLong() <= elapsed, f + " in " + elapsed);
+        JsonNode f = events.stream()
+                .filter(e -> e.type().equals("review.failed"))
+                .findFirst()
+                .orElseThrow()
+                .body();
+        assertTrue(
+                f.get("durationMs").asLong() >= 590 && f.get("durationMs").asLong() <= elapsed, f + " in " + elapsed);
         assertTrue(f.get("inputChars").asInt() > 100);
     }
 
     /** Spec 156: a timeout is known by its type, so a connect timeout (a subclass) is a timeout too. */
     @Test
     void timeoutsAreKnownByType() {
-        assertEquals("no answer within 500 ms", SystemOneReviewer.failure(new java.net.http.HttpTimeoutException("request timed out"), 500));
-        assertEquals("no answer within 500 ms", SystemOneReviewer.failure(new java.net.http.HttpConnectTimeoutException("HTTP connect timed out"), 500));
-        assertEquals("cannot reach it: refused", SystemOneReviewer.failure(new java.net.ConnectException("refused"), 500));
+        assertEquals(
+                "no answer within 500 ms",
+                SystemOneReviewer.failure(new java.net.http.HttpTimeoutException("request timed out"), 500));
+        assertEquals(
+                "no answer within 500 ms",
+                SystemOneReviewer.failure(
+                        new java.net.http.HttpConnectTimeoutException("HTTP connect timed out"), 500));
+        assertEquals(
+                "cannot reach it: refused", SystemOneReviewer.failure(new java.net.ConnectException("refused"), 500));
         assertEquals("cannot reach it: IOException", SystemOneReviewer.failure(new IOException(), 500));
     }
 }

@@ -1,16 +1,18 @@
 package dev.jharness.sandbox;
 
-import java.util.Locale;
-
+import dev.jharness.config.SandboxSettings;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.HostAccess;
@@ -18,11 +20,6 @@ import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.SandboxPolicy;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
-
-import dev.jharness.config.SandboxSettings;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
 
 /**
  * One agent's isolate (D-004): one {@link Engine}, a fresh {@link Context} per run, all runs on the
@@ -206,7 +203,12 @@ public final class AgentIsolate implements AutoCloseable {
     /** Spec 122: the helpers of the skills this agent loaded, by skill name; read at the start of every block. */
     private volatile Supplier<java.util.List<FunctionSource>> skillHelpers = java.util.List::of;
 
-    AgentIsolate(String agent, SandboxSettings.Profile profile, EventBus bus, Supplier<Origin> origin, Engine engine,
+    AgentIsolate(
+            String agent,
+            SandboxSettings.Profile profile,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Engine engine,
             boolean memoryProtection) {
         this.agent = agent;
         this.profile = profile;
@@ -214,7 +216,8 @@ public final class AgentIsolate implements AutoCloseable {
         this.origin = origin;
         this.engine = engine;
         this.memoryProtection = memoryProtection;
-        this.thread = Executors.newSingleThreadExecutor(r -> Thread.ofPlatform().name("agent-" + agent).daemon().unstarted(r));
+        this.thread = Executors.newSingleThreadExecutor(
+                r -> Thread.ofPlatform().name("agent-" + agent).daemon().unstarted(r));
     }
 
     public String agent() {
@@ -263,15 +266,27 @@ public final class AgentIsolate implements AutoCloseable {
             return new RunResult("failed", null, "this agent's isolate was stopped; start a new one", 0, null, "", 0);
         }
         long t0 = System.nanoTime();
-        bus.publish(origin.get(), "sandbox.run_started", Json.object().put("profile", profile.name()).put("agent", agent));
+        bus.publish(
+                origin.get(),
+                "sandbox.run_started",
+                Json.object().put("profile", profile.name()).put("agent", agent));
         RunClock clock = new RunClock();
         Capture out = new Capture();
         Future<RunResult> f = thread.submit(() -> execute(js, services, clock, out, t0));
         Watchdog.Outcome w;
         try {
-            w = new Watchdog(profile.wallClock(), profile.engineCloseAfter(), profile.failAfter(),
-                    step -> bus.publish(origin.get(), "sandbox.watchdog", Json.object().put("step", step)
-                            .put("wallClockMs", profile.wallClock().toMillis())))
+            w = new Watchdog(
+                            profile.wallClock(),
+                            profile.engineCloseAfter(),
+                            profile.failAfter(),
+                            step -> bus.publish(
+                                    origin.get(),
+                                    "sandbox.watchdog",
+                                    Json.object()
+                                            .put("step", step)
+                                            .put(
+                                                    "wallClockMs",
+                                                    profile.wallClock().toMillis())))
                     .await(f, clock, new Watchdog.Target() {
                         @Override
                         public void closeContext() {
@@ -303,8 +318,15 @@ public final class AgentIsolate implements AutoCloseable {
         if (w == Watchdog.Outcome.FAILED) {
             dead = true;
             thread.shutdownNow();
-            r = new RunResult("failed", null, "the run did not stop after its wall clock (" + profile.wallClock().toSeconds()
-                    + " s); the agent's isolate was stopped", 0, null, out.text(), ms(t0));
+            r = new RunResult(
+                    "failed",
+                    null,
+                    "the run did not stop after its wall clock ("
+                            + profile.wallClock().toSeconds() + " s); the agent's isolate was stopped",
+                    0,
+                    null,
+                    out.text(),
+                    ms(t0));
         } else {
             try {
                 r = f.get();
@@ -315,8 +337,15 @@ public final class AgentIsolate implements AutoCloseable {
                 r = new RunResult("error", null, "host error: " + e.getCause(), 0, null, out.text(), ms(t0));
             }
             if (w != Watchdog.Outcome.FINISHED && !r.status().equals("failed")) {
-                r = new RunResult("cancelled", null, "stopped by the wall-clock watchdog after " + profile.wallClock().toSeconds() + " s",
-                        r.line(), "wallClock", r.output(), r.durationMs());
+                r = new RunResult(
+                        "cancelled",
+                        null,
+                        "stopped by the wall-clock watchdog after "
+                                + profile.wallClock().toSeconds() + " s",
+                        r.line(),
+                        "wallClock",
+                        r.output(),
+                        r.durationMs());
             }
         }
         return finish(r);
@@ -324,7 +353,10 @@ public final class AgentIsolate implements AutoCloseable {
 
     private RunResult finish(RunResult r) {
         if (r.status().equals("limit")) {
-            bus.publish(origin.get(), "sandbox.limit_exceeded", Json.object().put("limit", r.limit()).put("message", r.error()));
+            bus.publish(
+                    origin.get(),
+                    "sandbox.limit_exceeded",
+                    Json.object().put("limit", r.limit()).put("message", r.error()));
         }
         var done = Json.object().put("status", r.status()).put("durationMs", r.durationMs());
         if (r.error() != null) {
@@ -352,7 +384,9 @@ public final class AgentIsolate implements AutoCloseable {
         }
         current = ctx;
         try {
-            Value pair = ctx.eval(Source.newBuilder("js", SHIM, "jharness-api.js").buildLiteral()).execute(new HostApi(services, clock));
+            Value pair = ctx.eval(
+                            Source.newBuilder("js", SHIM, "jharness-api.js").buildLiteral())
+                    .execute(new HostApi(services, clock));
             ctx.getBindings("js").putMember("api", pair.getArrayElement(0));
             Value text = pair.getArrayElement(1);
             ctx.getBindings("js").putMember("fn", functions(ctx));
@@ -362,7 +396,14 @@ public final class AgentIsolate implements AutoCloseable {
                     ctx.eval(Source.newBuilder("js", h, HELPERS_NAME).buildLiteral());
                 } catch (PolyglotException e) {
                     RunResult r = fromPolyglot(e, out, t0, profile.values().get("sandbox.MaxCPUTime"));
-                    return new RunResult(r.status(), null, "in the agent's helpers.js: " + r.error(), 0, r.limit(), r.output(), r.durationMs());
+                    return new RunResult(
+                            r.status(),
+                            null,
+                            "in the agent's helpers.js: " + r.error(),
+                            0,
+                            r.limit(),
+                            r.output(),
+                            r.durationMs());
                 }
             }
             skillHelpers(ctx, out);
@@ -394,12 +435,14 @@ public final class AgentIsolate implements AutoCloseable {
         }
         for (FunctionSource h : list) {
             try {
-                ctx.eval(Source.newBuilder("js", h.code(), "skills/" + h.name() + "/helpers.js").buildLiteral());
+                ctx.eval(Source.newBuilder("js", h.code(), "skills/" + h.name() + "/helpers.js")
+                        .buildLiteral());
             } catch (PolyglotException e) {
                 if (e.isResourceExhausted() || e.isCancelled() || e.isInternalError() || e.isExit()) {
                     throw e;
                 }
-                byte[] note = ("[the skill " + h.name() + "'s helpers.js failed: " + e.getMessage() + "]\n").getBytes(StandardCharsets.UTF_8);
+                byte[] note = ("[the skill " + h.name() + "'s helpers.js failed: " + e.getMessage() + "]\n")
+                        .getBytes(StandardCharsets.UTF_8);
                 out.write(note, 0, note.length);
             }
         }
@@ -407,7 +450,9 @@ public final class AgentIsolate implements AutoCloseable {
 
     /** Spec 079: {@code fn}, with a maker per function; a file that doesn't parse becomes its error. */
     private Value functions(Context ctx) {
-        Value reg = ctx.eval(Source.newBuilder("js", FN_REGISTRY, "jharness-fn.js").buildLiteral()).execute();
+        Value reg = ctx.eval(
+                        Source.newBuilder("js", FN_REGISTRY, "jharness-fn.js").buildLiteral())
+                .execute();
         java.util.List<FunctionSource> list;
         try {
             list = functions.get();
@@ -415,9 +460,14 @@ public final class AgentIsolate implements AutoCloseable {
             list = java.util.List.of();
         }
         for (FunctionSource f : list) {
-            String js = "(() => {\n" + f.code() + "\n;return typeof " + f.name() + " === 'function' ? " + f.name() + " : undefined;\n})";
+            String js = "(() => {\n" + f.code() + "\n;return typeof " + f.name() + " === 'function' ? " + f.name()
+                    + " : undefined;\n})";
             try {
-                reg.getMember("define").execute(f.name(), ctx.eval(Source.newBuilder("js", js, "fn/" + f.name() + ".js").buildLiteral()));
+                reg.getMember("define")
+                        .execute(
+                                f.name(),
+                                ctx.eval(Source.newBuilder("js", js, "fn/" + f.name() + ".js")
+                                        .buildLiteral()));
             } catch (PolyglotException e) {
                 if (e.isResourceExhausted() || e.isCancelled() || e.isInternalError()) {
                     throw e;
@@ -436,7 +486,10 @@ public final class AgentIsolate implements AutoCloseable {
             if (limit == null || limit.equals("unknown")) {
                 // The CPU limit can trip inside the regex engine's backtracking with no message (spec 018, RUN-02).
                 // Wall time is at least CPU time, so a run shorter than the limit can't have hit it.
-                if (cpuLimit != null && ms(t0) >= dev.jharness.config.Units.parseDuration(cpuLimit).toMillis()) {
+                if (cpuLimit != null
+                        && ms(t0)
+                                >= dev.jharness.config.Units.parseDuration(cpuLimit)
+                                        .toMillis()) {
                     limit = "sandbox.MaxCPUTime";
                     msg = "Maximum CPU time limit of " + cpuLimit + " exceeded.";
                 } else {
@@ -454,7 +507,8 @@ public final class AgentIsolate implements AutoCloseable {
         return new RunResult("error", null, msg, line, null, out.text(), ms(t0));
     }
 
-    private static final java.util.regex.Pattern AGENT_LINE = java.util.regex.Pattern.compile(SOURCE_NAME.replace(".", "\\.") + ":(\\d+)");
+    private static final java.util.regex.Pattern AGENT_LINE =
+            java.util.regex.Pattern.compile(SOURCE_NAME.replace(".", "\\.") + ":(\\d+)");
 
     /**
      * The line in the agent's own code where the error happened. Under the UNTRUSTED policy the host
@@ -463,7 +517,8 @@ public final class AgentIsolate implements AutoCloseable {
      */
     static int agentLine(PolyglotException e) {
         for (PolyglotException.StackFrame f : e.getPolyglotStackTrace()) {
-            if (f.getSourceLocation() != null && SOURCE_NAME.equals(f.getSourceLocation().getSource().getName())) {
+            if (f.getSourceLocation() != null
+                    && SOURCE_NAME.equals(f.getSourceLocation().getSource().getName())) {
                 return f.getSourceLocation().getStartLine();
             }
         }

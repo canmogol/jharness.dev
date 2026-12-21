@@ -1,5 +1,14 @@
 package dev.jharness.net.http;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.HttpSettings;
+import dev.jharness.config.Timeouts;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.net.EgressProxy;
+import dev.jharness.security.Operation;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -29,17 +38,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.HttpSettings;
-import dev.jharness.config.Timeouts;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.net.EgressProxy;
-import dev.jharness.security.Operation;
-
 /**
  * {@code api.http} and {@code api.fetch} (spec 016, D-054). Requests are checked here, sent with the one
  * client from {@link HttpClients} (so through the egress proxy and its rules), redirects are followed by
@@ -59,14 +57,24 @@ public final class HttpOperations {
     static final Set<String> METHODS = Set.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE");
     static final Set<String> READS = Set.of("GET", "HEAD");
     /** Headers the agent may not set: hop-by-hop, framing and proxy ones (AC-02); the JDK also refuses some. */
-    static final Set<String> FORBIDDEN = Set.of("host", "content-length", "connection", "transfer-encoding", "upgrade",
-            "keep-alive", "te", "trailer", "expect");
+    static final Set<String> FORBIDDEN = Set.of(
+            "host",
+            "content-length",
+            "connection",
+            "transfer-encoding",
+            "upgrade",
+            "keep-alive",
+            "te",
+            "trailer",
+            "expect");
+
     private static final Pattern TOKEN = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}");
     private static final Set<String> HTTP_FIELDS = Set.of("method", "url", "headers", "body", "timeoutMs");
     private static final Set<String> FETCH_FIELDS = Set.of("url", "timeoutMs");
     static final String FETCH_ACCEPT = "text/html, text/plain;q=0.9, */*;q=0.1";
     static final String REDACTED = "[redacted]";
-    private static final Set<String> SECRET_HEADERS = Set.of("authorization", "proxy-authorization", "cookie", "set-cookie");
+    private static final Set<String> SECRET_HEADERS =
+            Set.of("authorization", "proxy-authorization", "cookie", "set-cookie");
     private static final List<String> SECRET_WORDS = List.of("token", "key", "secret", "auth", "password", "session");
 
     /** A checked request. */
@@ -84,14 +92,25 @@ public final class HttpOperations {
 
         /** Detail for the permission engine; {@code op} is the "always" rule key {@code <METHOD> <host>}. */
         public ObjectNode detail() {
-            return Json.object().put("method", method).put("url", uri.toString()).put("host", uri.getHost())
+            return Json.object()
+                    .put("method", method)
+                    .put("url", uri.toString())
+                    .put("host", uri.getHost())
                     .put("op", method + " " + uri.getHost().toLowerCase(Locale.ROOT));
         }
     }
 
     /** A response read up to the cap, before it's shaped for the model. */
-    record Response(int status, URI url, HttpHeaders headers, String contentType, String text, long bytes,
-            boolean truncated, boolean binary, int redirects) {}
+    record Response(
+            int status,
+            URI url,
+            HttpHeaders headers,
+            String contentType,
+            String text,
+            long bytes,
+            boolean truncated,
+            boolean binary,
+            int redirects) {}
 
     private final EventBus bus;
     private final Supplier<Origin> origin;
@@ -102,19 +121,26 @@ public final class HttpOperations {
     private final boolean ownsClients;
 
     public HttpOperations(EventBus bus, Supplier<Origin> origin, HttpSettings settings, Timeouts timeouts) {
-        this(bus, origin, settings, timeouts, () -> {
-            if (!HttpClients.proxied()) {
-                throw new HttpException("no egress proxy in this session, so no request can be sent");
-            }
-            return HttpClients.create();
-        }, true);
+        this(
+                bus,
+                origin,
+                settings,
+                timeouts,
+                () -> {
+                    if (!HttpClients.proxied()) {
+                        throw new HttpException("no egress proxy in this session, so no request can be sent");
+                    }
+                    return HttpClients.create();
+                },
+                true);
     }
 
-    HttpOperations(EventBus bus, Supplier<Origin> origin, HttpSettings settings, Timeouts timeouts, Supplier<HttpClient> client) {
-        this(bus, origin, settings, timeouts, client, false);
-    }
-
-    private HttpOperations(EventBus bus, Supplier<Origin> origin, HttpSettings settings, Timeouts timeouts, Supplier<HttpClient> client,
+    private HttpOperations(
+            EventBus bus,
+            Supplier<Origin> origin,
+            HttpSettings settings,
+            Timeouts timeouts,
+            Supplier<HttpClient> client,
             boolean ownsClients) {
         this.bus = bus;
         this.origin = origin;
@@ -122,11 +148,6 @@ public final class HttpOperations {
         this.timeouts = timeouts;
         this.client = client;
         this.ownsClients = ownsClients;
-    }
-
-    /** Spec 114: GitHub's pull request API, through this session's client (the egress proxy and its rules). */
-    public GitHubPulls github() {
-        return new GitHubPulls(client, GitHubPulls.API);
     }
 
     /**
@@ -181,7 +202,8 @@ public final class HttpOperations {
         for (Iterator<String> it = req.fieldNames(); it.hasNext(); ) {
             String f = it.next();
             if (!allowed.contains(f)) {
-                throw new IllegalArgumentException(api + " does not take \"" + f + "\" (takes: " + String.join(", ", new java.util.TreeSet<>(allowed)) + ")");
+                throw new IllegalArgumentException(api + " does not take \"" + f + "\" (takes: "
+                        + String.join(", ", new java.util.TreeSet<>(allowed)) + ")");
             }
         }
     }
@@ -218,7 +240,8 @@ public final class HttpOperations {
         }
         try {
             String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
-            return new URI(scheme + "://" + uri.getRawAuthority() + path + (uri.getRawQuery() != null ? "?" + uri.getRawQuery() : ""));
+            return new URI(scheme + "://" + uri.getRawAuthority() + path
+                    + (uri.getRawQuery() != null ? "?" + uri.getRawQuery() : ""));
         } catch (URISyntaxException e) {
             throw new IllegalArgumentException("\"url\" is not a valid URL: " + e.getReason());
         }
@@ -243,7 +266,8 @@ public final class HttpOperations {
                 throw new IllegalArgumentException("header name \"" + name + "\" is not a valid HTTP token");
             }
             if (FORBIDDEN.contains(lower) || lower.startsWith("proxy-")) {
-                throw new IllegalArgumentException("header \"" + name + "\" is set by JHarness and the proxy, not by agent code");
+                throw new IllegalArgumentException(
+                        "header \"" + name + "\" is set by JHarness and the proxy, not by agent code");
             }
             if (!seen.add(lower)) {
                 throw new IllegalArgumentException("header \"" + name + "\" is given twice");
@@ -283,10 +307,14 @@ public final class HttpOperations {
             body = body.substring(0, settings.maxChars());
             cut = true;
         }
-        ObjectNode o = Json.object().put("status", resp.status()).put("url", resp.url().toString());
+        ObjectNode o =
+                Json.object().put("status", resp.status()).put("url", resp.url().toString());
         ObjectNode h = o.putObject("headers");
         headerMap(resp.headers()).forEach(h::put);
-        return o.put("contentType", resp.contentType()).put("body", body).put("bytes", resp.bytes()).put("truncated", cut)
+        return o.put("contentType", resp.contentType())
+                .put("body", body)
+                .put("bytes", resp.bytes())
+                .put("truncated", cut)
                 .put("binary", resp.binary());
     }
 
@@ -309,14 +337,19 @@ public final class HttpOperations {
             text = text.substring(0, settings.maxChars());
             cut = true;
         }
-        return Json.object().put("status", resp.status()).put("url", resp.url().toString()).put("title", title)
-                .put("text", text).put("truncated", cut);
+        return Json.object()
+                .put("status", resp.status())
+                .put("url", resp.url().toString())
+                .put("title", title)
+                .put("text", text)
+                .put("truncated", cut);
     }
 
     Response send(Request r) {
         long t0 = System.nanoTime();
         long deadline = t0 + r.timeout().toNanos();
-        ObjectNode ev = Json.object().put("method", r.method()).put("url", r.uri().toString());
+        ObjectNode ev =
+                Json.object().put("method", r.method()).put("url", r.uri().toString());
         if (settings.logHeaders()) {
             Map<String, String> sent = new TreeMap<>();
             r.headers().forEach((k, v) -> sent.put(k.toLowerCase(Locale.ROOT), v));
@@ -367,8 +400,11 @@ public final class HttpOperations {
         if (!ua) {
             b.header("User-Agent", USER_AGENT);
         }
-        b.method(r.method(), r.body() == null ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofString(r.body(), StandardCharsets.UTF_8));
+        b.method(
+                r.method(),
+                r.body() == null
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(r.body(), StandardCharsets.UTF_8));
         Capped capped = new Capped(r.method().equals("HEAD") ? 0 : settings.maxResponseBytes());
         CompletableFuture<HttpResponse<Capped>> f;
         HttpClient c = client.get();
@@ -397,13 +433,23 @@ public final class HttpOperations {
         } finally {
             shutDown(c);
         }
-        if (resp.statusCode() == 403 && resp.headers().firstValue(EgressProxy.DENIED).isPresent()) {
+        if (resp.statusCode() == 403
+                && resp.headers().firstValue(EgressProxy.DENIED).isPresent()) {
             throw blocked(uri);
         }
         String type = resp.headers().firstValue("content-type").orElse("").strip();
         boolean binary = !isText(type);
         String text = binary ? "" : decode(capped.bytes(), charset(type));
-        return new Response(resp.statusCode(), uri, resp.headers(), type, text, capped.size(), capped.truncated(), binary, redirects);
+        return new Response(
+                resp.statusCode(),
+                uri,
+                resp.headers(),
+                type,
+                text,
+                capped.size(),
+                capped.truncated(),
+                binary,
+                redirects);
     }
 
     /**
@@ -430,14 +476,19 @@ public final class HttpOperations {
             return new HttpException("timed out connecting to " + uri.getHost());
         }
         if (c instanceof java.net.ConnectException) {
-            return new HttpException("cannot connect to " + uri.getHost() + (msg.isEmpty() || msg.equals("null") ? "" : ": " + msg));
+            return new HttpException(
+                    "cannot connect to " + uri.getHost() + (msg.isEmpty() || msg.equals("null") ? "" : ": " + msg));
         }
-        return new HttpException("request to " + uri.getHost() + " failed: " + (c == null ? "unknown error" : c.getClass().getSimpleName()
-                + (msg.equals("null") ? "" : ": " + msg)));
+        return new HttpException("request to " + uri.getHost() + " failed: "
+                + (c == null
+                        ? "unknown error"
+                        : c.getClass().getSimpleName() + (msg.equals("null") ? "" : ": " + msg)));
     }
 
     private void completed(Request r, Response resp, long t0, String error) {
-        ObjectNode o = Json.object().put("method", r.method()).put("url", resp != null ? resp.url().toString() : r.uri().toString())
+        ObjectNode o = Json.object()
+                .put("method", r.method())
+                .put("url", resp != null ? resp.url().toString() : r.uri().toString())
                 .put("status", resp != null ? resp.status() : 0)
                 .put("contentType", resp != null ? resp.contentType() : "")
                 .put("bytes", resp != null ? resp.bytes() : 0)
@@ -464,7 +515,8 @@ public final class HttpOperations {
     /** A header whose value is likely a credential: logged as {@value #REDACTED} unless redaction is off. */
     static boolean secret(String name) {
         String n = name.toLowerCase(Locale.ROOT);
-        return SECRET_HEADERS.contains(n) || !n.equals("www-authenticate") && SECRET_WORDS.stream().anyMatch(n::contains);
+        return SECRET_HEADERS.contains(n)
+                || !n.equals("www-authenticate") && SECRET_WORDS.stream().anyMatch(n::contains);
     }
 
     // --- Bodies ---------------------------------------------------------------------------------
@@ -477,8 +529,13 @@ public final class HttpOperations {
             t = t.substring(0, semi);
         }
         t = t.strip();
-        return t.isEmpty() || t.startsWith("text/") || t.equals("application/json") || t.equals("application/xml")
-                || t.equals("application/javascript") || t.endsWith("+json") || t.endsWith("+xml");
+        return t.isEmpty()
+                || t.startsWith("text/")
+                || t.equals("application/json")
+                || t.equals("application/xml")
+                || t.equals("application/javascript")
+                || t.endsWith("+json")
+                || t.endsWith("+xml");
     }
 
     static Charset charset(String contentType) {
@@ -498,8 +555,11 @@ public final class HttpOperations {
 
     static String decode(byte[] bytes, Charset cs) {
         try {
-            return cs.newDecoder().onMalformedInput(CodingErrorAction.REPLACE).onUnmappableCharacter(CodingErrorAction.REPLACE)
-                    .decode(ByteBuffer.wrap(bytes)).toString();
+            return cs.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPLACE)
+                    .onUnmappableCharacter(CodingErrorAction.REPLACE)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString();
         } catch (java.nio.charset.CharacterCodingException e) {
             return new String(bytes, StandardCharsets.UTF_8);
         }

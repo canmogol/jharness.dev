@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,8 +14,10 @@ class BodyLogSettingsTest {
     Path tmp;
 
     private static Settings parse(String profile) throws ConfigException {
-        return Settings.parse("{\"model\":\"p\",\"models\":{\"p\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://localhost:1/v1\","
-                + "\"model\":\"m\"" + profile + "}}}", "test");
+        return Settings.parse(
+                "{\"model\":\"p\",\"models\":{\"p\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://localhost:1/v1\","
+                        + "\"model\":\"m\"" + profile + "}}}",
+                "test");
     }
 
     @Test
@@ -42,8 +43,10 @@ class BodyLogSettingsTest {
 
     @Test
     void theFlagTurnsItOnForEveryProfile() throws Exception {
-        Settings s = Settings.parse("{\"models\":{\"a\":{\"provider\":\"anthropic\",\"model\":\"c\"},"
-                + "\"b\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://localhost:1/v1\",\"model\":\"m\"}}}", "t");
+        Settings s = Settings.parse(
+                "{\"models\":{\"a\":{\"provider\":\"anthropic\",\"model\":\"c\"},"
+                        + "\"b\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://localhost:1/v1\",\"model\":\"m\"}}}",
+                "t");
         ModelProfiles all = s.models().logAllBodies();
         assertTrue(all.allBodiesLogged());
         assertTrue(all.resolve("a").logBodies());
@@ -75,8 +78,11 @@ class BodyLogSettingsTest {
             assertTrue(l.settings().models().resolve("mine").logBodies(), "a project can't turn the user's off either");
             if (trusted) {
                 assertFalse(l.settings().models().resolve("theirs").logBodies());
-                assertTrue(l.ignored().containsAll(java.util.List.of("models.local.logBodies", "models.theirs.logBodies",
-                        "models.mine.logBodies")), l.ignored().toString());
+                assertTrue(
+                        l.ignored()
+                                .containsAll(java.util.List.of(
+                                        "models.local.logBodies", "models.theirs.logBodies", "models.mine.logBodies")),
+                        l.ignored().toString());
             }
         }
     }

@@ -15,8 +15,11 @@ public final class Streams {
      * {@code created}, {@code model}); {@code content} null for an empty delta, {@code finishReason} null while it goes on.
      */
     public static String chunk(String content, String finishReason) {
-        var o = dev.jharness.events.Json.object().put("id", "chatcmpl-stub").put("object", "chat.completion.chunk")
-                .put("created", 1700000000).put("model", "m-1");
+        var o = dev.jharness.events.Json.object()
+                .put("id", "chatcmpl-stub")
+                .put("object", "chat.completion.chunk")
+                .put("created", 1700000000)
+                .put("model", "m-1");
         var c = o.putArray("choices").addObject().put("index", 0);
         var d = c.putObject("delta");
         if (content != null) {
@@ -56,7 +59,8 @@ public final class Streams {
 
             """;
 
-    public static final String OPENAI_ERROR = "{\"error\":{\"message\":\"model 'nope' not found\",\"type\":\"not_found\",\"param\":null,\"code\":\"model_not_found\"}}";
+    public static final String OPENAI_ERROR =
+            "{\"error\":{\"message\":\"model 'nope' not found\",\"type\":\"not_found\",\"param\":null,\"code\":\"model_not_found\"}}";
 
     public static final String ANTHROPIC_OK = """
             event: message_start

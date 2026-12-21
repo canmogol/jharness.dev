@@ -21,6 +21,7 @@ public final class FilePolicy {
     private final Workspace workspace;
     /** Spec 082: replaced whole when the user adds or removes a mount during the session. */
     private volatile List<Workspace> mounts;
+
     private final DenyList deny;
     /** Spec 212 (D-248): the homes whose {@code .jharness} no path call reaches: the session's and the real user's. */
     private final List<Path> homes;
@@ -107,7 +108,8 @@ public final class FilePolicy {
     public Target read(String path) {
         Optional<Workspace> mount = mountFor(path);
         if (mount.isEmpty()) {
-            // Spec 082: mounts are kept as real paths; a path through a link (macOS's /var is /private/var) still finds its mount.
+            // Spec 082: mounts are kept as real paths; a path through a link (macOS's /var is /private/var) still finds
+            // its mount.
             String r = realForm(path);
             if (r != null) {
                 mount = mountFor(r);
@@ -237,7 +239,8 @@ public final class FilePolicy {
         check(rel, path);
         guard(real, path, true);
         if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
-            throw new Workspace.PathException(path + " is JHarness project configuration, which the agent can't change" + saveHint(rel));
+            throw new Workspace.PathException(
+                    path + " is JHarness project configuration, which the agent can't change" + saveHint(rel));
         }
         return new Target(real, rel, rel, false);
     }
@@ -303,7 +306,8 @@ public final class FilePolicy {
     public boolean hidden(String resultPath) {
         try {
             Path p = Path.of(resultPath);
-            if (jharnessFolder(p.isAbsolute() ? p : workspace.root().resolve(p), false).isPresent()) {
+            if (jharnessFolder(p.isAbsolute() ? p : workspace.root().resolve(p), false)
+                    .isPresent()) {
                 return true;
             }
         } catch (RuntimeException e) {
@@ -312,14 +316,19 @@ public final class FilePolicy {
         }
         Optional<Workspace> mount = mountFor(resultPath);
         if (mount.isPresent()) {
-            return deny.denied(mount.get().root().relativize(Path.of(resultPath).normalize()).toString().replace('\\', '/'));
+            return deny.denied(mount.get()
+                    .root()
+                    .relativize(Path.of(resultPath).normalize())
+                    .toString()
+                    .replace('\\', '/'));
         }
         return deny.denied(resultPath);
     }
 
     private void check(String rel, String asGiven) {
         if (deny.denied(rel)) {
-            throw new Workspace.PathException(asGiven + " is on the deny list (secrets, keys and .git internals are off limits)");
+            throw new Workspace.PathException(
+                    asGiven + " is on the deny list (secrets, keys and .git internals are off limits)");
         }
     }
 }

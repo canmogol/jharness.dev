@@ -1,11 +1,10 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The {@code plugins} section (spec 128, D-167). Only the user's settings set it. Every limit is bounded, and 0 means
@@ -19,8 +18,14 @@ import com.fasterxml.jackson.databind.JsonNode;
  * @param eventsPerMinute events one plugin may emit in a minute (0 to 600)
  * @param failuresToDisable failed runs in a row that turn a plugin off for the session (1 to 10)
  */
-public record PluginSettings(boolean enabled, List<String> disabled, Duration minInterval, int apiCallsPerRun, int apiCallsPerMinute,
-        int eventsPerMinute, int failuresToDisable) {
+public record PluginSettings(
+        boolean enabled,
+        List<String> disabled,
+        Duration minInterval,
+        int apiCallsPerRun,
+        int apiCallsPerMinute,
+        int eventsPerMinute,
+        int failuresToDisable) {
 
     public PluginSettings {
         disabled = List.copyOf(disabled);
@@ -76,7 +81,10 @@ public record PluginSettings(boolean enabled, List<String> disabled, Duration mi
                     } catch (RuntimeException ex) {
                         t = null;
                     }
-                    if (!v.isTextual() || t == null || t.compareTo(Duration.ofMillis(100)) < 0 || t.compareTo(Duration.ofSeconds(60)) > 0) {
+                    if (!v.isTextual()
+                            || t == null
+                            || t.compareTo(Duration.ofMillis(100)) < 0
+                            || t.compareTo(Duration.ofSeconds(60)) > 0) {
                         throw new ConfigException(where + "=" + v + ": expected a duration from 100ms to 60s");
                     }
                     interval = t;
@@ -85,8 +93,10 @@ public record PluginSettings(boolean enabled, List<String> disabled, Duration mi
                 case "apiCallsPerMinute" -> perMinute = whole(where, v, 0, 600);
                 case "eventsPerMinute" -> events = whole(where, v, 0, 600);
                 case "failuresToDisable" -> failures = whole(where, v, 1, 10);
-                default -> throw new ConfigException(where + " is not a known setting (known: enabled, disabled, minInterval, apiCallsPerRun,"
-                        + " apiCallsPerMinute, eventsPerMinute, failuresToDisable)");
+                default ->
+                    throw new ConfigException(
+                            where + " is not a known setting (known: enabled, disabled, minInterval, apiCallsPerRun,"
+                                    + " apiCallsPerMinute, eventsPerMinute, failuresToDisable)");
             }
         }
         return new PluginSettings(enabled, disabled, interval, perRun, perMinute, events, failures);
@@ -94,7 +104,8 @@ public record PluginSettings(boolean enabled, List<String> disabled, Duration mi
 
     private static int whole(String where, JsonNode v, int min, int max) throws ConfigException {
         if (!v.isIntegralNumber() || v.asLong() < min || v.asLong() > max) {
-            throw new ConfigException(where + "=" + v.asText() + ": expected a whole number from " + min + " to " + max);
+            throw new ConfigException(
+                    where + "=" + v.asText() + ": expected a whole number from " + min + " to " + max);
         }
         return v.asInt();
     }

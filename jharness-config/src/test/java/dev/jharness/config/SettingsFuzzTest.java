@@ -1,8 +1,7 @@
 package dev.jharness.config;
 
-import java.nio.charset.StandardCharsets;
-
 import com.code_intelligence.jazzer.junit.FuzzTest;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Spec 103, AC-02: any text as {@code settings.json} gives settings or a {@link ConfigException}, never another exception. In {@code mvn test} it replays the seeds in {@code SettingsFuzzTestInputs/}; the nightly

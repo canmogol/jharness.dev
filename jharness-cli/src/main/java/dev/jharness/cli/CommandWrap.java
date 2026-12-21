@@ -3,7 +3,6 @@ package dev.jharness.cli;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.function.IntSupplier;
-
 import org.jline.terminal.Terminal;
 import org.jline.utils.AttributedString;
 
@@ -140,7 +139,8 @@ final class CommandWrap extends Writer {
         return out.toString();
     }
 
-    private static void emit(StringBuilder out, AttributedString as, String plain, int indent, int start, int end, Terminal terminal) {
+    private static void emit(
+            StringBuilder out, AttributedString as, String plain, int indent, int start, int end, Terminal terminal) {
         if (!out.isEmpty()) {
             out.append('\n');
         }

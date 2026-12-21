@@ -1,5 +1,9 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.config.ConfigException;
+import dev.jharness.events.Json;
+import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,12 +18,6 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.config.ConfigException;
-import dev.jharness.events.Json;
-import dev.jharness.security.UserFiles;
-
 /**
  * A custom agent (spec 025, D-017, D-063): a folder {@code .jharness/agents/NAME/} in the project or
  * {@code ~/.jharness/agents/NAME/} with {@code agent.json}, an optional {@code prompt.md} added to the
@@ -30,8 +28,17 @@ import dev.jharness.security.UserFiles;
  * @param maxSteps its step limit, or null for the session's
  * @param mode its permission mode (spec 069), or null for the session's; it only makes the session stricter
  */
-public record AgentDefinition(String name, String source, Path dir, String description, String model, Set<String> tools,
-        Integer maxSteps, String mode, String prompt, String helpers) {
+public record AgentDefinition(
+        String name,
+        String source,
+        Path dir,
+        String description,
+        String model,
+        Set<String> tools,
+        Integer maxSteps,
+        String mode,
+        String prompt,
+        String helpers) {
 
     /** Whether it runs in plan mode ({@code "plan": true} or {@code "mode": "plan"}). */
     public boolean plan() {
@@ -42,11 +49,51 @@ public record AgentDefinition(String name, String source, Path dir, String descr
     public static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9-]{0,39}");
 
     /** The {@code api} methods an agent may list in {@code tools}; {@code readContext} and {@code help} are always allowed. */
-    public static final Set<String> API = Set.of("readContext", "help", "readFile", "readBytes", "writeFile", "editFile", "deleteFile", "deleteFolder", "listFiles", "grep", "git",
-            "tool", "tools", "processes", "processOutput", "stopProcess", "mcp", "code", "todos", "proposePlan", "http", "fetch", "emit",
-            "spawnAgent", "models", "agents", "stopAgent", "mode", "commands", "saveCommand", "deleteCommand",
-            "functions", "saveFunction", "deleteFunction", "stat", "moveFile",
-            "customAgents", "saveAgent", "deleteAgent", "messageAgent", "requestMount", "skills", "skill", "saveSkill");
+    public static final Set<String> API = Set.of(
+            "readContext",
+            "help",
+            "readFile",
+            "readBytes",
+            "writeFile",
+            "editFile",
+            "deleteFile",
+            "deleteFolder",
+            "listFiles",
+            "grep",
+            "git",
+            "tool",
+            "tools",
+            "processes",
+            "processOutput",
+            "stopProcess",
+            "mcp",
+            "code",
+            "todos",
+            "proposePlan",
+            "http",
+            "fetch",
+            "emit",
+            "spawnAgent",
+            "models",
+            "agents",
+            "stopAgent",
+            "mode",
+            "commands",
+            "saveCommand",
+            "deleteCommand",
+            "functions",
+            "saveFunction",
+            "deleteFunction",
+            "stat",
+            "moveFile",
+            "customAgents",
+            "saveAgent",
+            "deleteAgent",
+            "messageAgent",
+            "requestMount",
+            "skills",
+            "skill",
+            "saveSkill");
 
     static final Set<String> KEYS = Set.of("description", "model", "tools", "maxSteps", "plan", "mode");
 
@@ -94,30 +141,42 @@ public record AgentDefinition(String name, String source, Path dir, String descr
     }
 
     /** The agent named {@code name}, read and checked; unknown, ignored or invalid agents stop start-up. */
-    public static AgentDefinition resolve(Path home, Path workspace, boolean trusted, String name) throws ConfigException {
+    public static AgentDefinition resolve(Path home, Path workspace, boolean trusted, String name)
+            throws ConfigException {
         List<Found> all = find(home, workspace, trusted);
         for (Found f : all) {
             if (f.name().equals(name)) {
                 if (f.ignored()) {
-                    throw new ConfigException("agent \"" + name + "\" is in .jharness/agents of a project you haven't trusted;"
-                            + " trust the project to use it");
+                    throw new ConfigException(
+                            "agent \"" + name + "\" is in .jharness/agents of a project you haven't trusted;"
+                                    + " trust the project to use it");
                 }
                 return read(f);
             }
         }
-        List<String> known = all.stream().filter(f -> !f.ignored()).map(Found::name).toList();
-        throw new ConfigException("unknown agent \"" + name + "\"" + (known.isEmpty()
-                ? " (no agents in ~/.jharness/agents or .jharness/agents)" : " (agents: " + String.join(", ", known) + ")"));
+        List<String> known =
+                all.stream().filter(f -> !f.ignored()).map(Found::name).toList();
+        throw new ConfigException("unknown agent \"" + name + "\""
+                + (known.isEmpty()
+                        ? " (no agents in ~/.jharness/agents or .jharness/agents)"
+                        : " (agents: " + String.join(", ", known) + ")"));
     }
 
     /** Reads and checks one agent folder. */
     public static AgentDefinition read(Found f) throws ConfigException {
         Path file = f.dir().resolve("agent.json");
-        String where = f.source().equals("user") ? "~/.jharness/agents/" + f.name() + "/agent.json" : ".jharness/agents/" + f.name() + "/agent.json";
+        String where = f.source().equals("user")
+                ? "~/.jharness/agents/" + f.name() + "/agent.json"
+                : ".jharness/agents/" + f.name() + "/agent.json";
         if (f.source().equals("user")) {
             // Spec 177, F-03: another user's change to an agent would set its prompt, helpers and model.
             try {
-                UserFiles.check(f.dir().getParent(), f.dir(), file, f.dir().resolve("prompt.md"), f.dir().resolve("helpers.js"));
+                UserFiles.check(
+                        f.dir().getParent(),
+                        f.dir(),
+                        file,
+                        f.dir().resolve("prompt.md"),
+                        f.dir().resolve("helpers.js"));
             } catch (IOException e) {
                 throw new ConfigException(where + ": " + e.getMessage());
             }
@@ -133,7 +192,8 @@ public record AgentDefinition(String name, String source, Path dir, String descr
         }
         for (var e : root.properties()) {
             if (!KEYS.contains(e.getKey())) {
-                throw new ConfigException(where + ": unknown key \"" + e.getKey() + "\" (known: " + String.join(", ", new TreeSet<>(KEYS)) + ")");
+                throw new ConfigException(where + ": unknown key \"" + e.getKey() + "\" (known: "
+                        + String.join(", ", new TreeSet<>(KEYS)) + ")");
             }
         }
         String description = text(root, "description", where);
@@ -152,8 +212,8 @@ public record AgentDefinition(String name, String source, Path dir, String descr
             tools.add("help");
             for (JsonNode x : t) {
                 if (!x.isTextual() || !API.contains(x.asText()) && !x.asText().matches("tool:[a-z][a-z0-9-]{0,31}")) {
-                    throw new ConfigException(where + ": \"tools\" entry " + x + " is not an api method (" + String.join(", ", new TreeSet<>(API))
-                            + ") or tool:NAME, such as tool:maven");
+                    throw new ConfigException(where + ": \"tools\" entry " + x + " is not an api method ("
+                            + String.join(", ", new TreeSet<>(API)) + ") or tool:NAME, such as tool:maven");
                 }
                 tools.add(x.asText());
             }
@@ -181,8 +241,17 @@ public record AgentDefinition(String name, String source, Path dir, String descr
             }
             mode = "plan";
         }
-        return new AgentDefinition(f.name(), f.source(), f.dir(), description.strip(), model, tools, maxSteps, mode,
-                optional(f.dir().resolve("prompt.md"), where), optional(f.dir().resolve("helpers.js"), where));
+        return new AgentDefinition(
+                f.name(),
+                f.source(),
+                f.dir(),
+                description.strip(),
+                model,
+                tools,
+                maxSteps,
+                mode,
+                optional(f.dir().resolve("prompt.md"), where),
+                optional(f.dir().resolve("helpers.js"), where));
     }
 
     private static String text(JsonNode root, String key, String where) throws ConfigException {
@@ -204,10 +273,12 @@ public record AgentDefinition(String name, String source, Path dir, String descr
         String name = f.getFileName().toString();
         try {
             if (!Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                throw new ConfigException(where.replace("agent.json", name) + ": must be a regular file, not a link or folder");
+                throw new ConfigException(
+                        where.replace("agent.json", name) + ": must be a regular file, not a link or folder");
             }
             if (Files.size(f) > MAX_FILE_BYTES) {
-                throw new ConfigException(where.replace("agent.json", name) + ": larger than " + MAX_FILE_BYTES / 1024 + " KB");
+                throw new ConfigException(
+                        where.replace("agent.json", name) + ": larger than " + MAX_FILE_BYTES / 1024 + " KB");
             }
             String s = Files.readString(f, StandardCharsets.UTF_8);
             return s.isBlank() ? null : s;

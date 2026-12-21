@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
-
 import org.junit.jupiter.api.Test;
 
 /**
@@ -61,7 +60,8 @@ class LiveTranscriberTest {
     void feed(LiveTranscriber t, byte[] audio) {
         for (int at = 0; at < audio.length; at += LiveTranscriber.BYTES_PER_SECOND) {
             now = Math.max(now, now + 1000);
-            byte[] chunk = java.util.Arrays.copyOfRange(audio, at, Math.min(audio.length, at + LiveTranscriber.BYTES_PER_SECOND));
+            byte[] chunk = java.util.Arrays.copyOfRange(
+                    audio, at, Math.min(audio.length, at + LiveTranscriber.BYTES_PER_SECOND));
             t.append(chunk);
         }
     }
@@ -167,28 +167,38 @@ class LiveTranscriberTest {
         var entered = new java.util.concurrent.CountDownLatch(1);
         var go = new java.util.concurrent.CountDownLatch(1);
         var work = new java.util.concurrent.LinkedBlockingQueue<Runnable>();
-        LiveTranscriber t = new LiveTranscriber(pcm -> {
-            entered.countDown();
-            try {
-                go.await();
-            } catch (InterruptedException e) {
-                throw new DictationException("cancelled", "interrupted");
-            }
-            return "s" + pcm.length / LiveTranscriber.BYTES_PER_SECOND;
-        }, LiveTranscriber.Tuning.DEFAULT, () -> now, work::add, updates::add);
+        LiveTranscriber t = new LiveTranscriber(
+                pcm -> {
+                    entered.countDown();
+                    try {
+                        go.await();
+                    } catch (InterruptedException e) {
+                        throw new DictationException("cancelled", "interrupted");
+                    }
+                    return "s" + pcm.length / LiveTranscriber.BYTES_PER_SECOND;
+                },
+                LiveTranscriber.Tuning.DEFAULT,
+                () -> now,
+                work::add,
+                updates::add);
         feed(t, speech(2));
         Thread pass = Thread.ofVirtual().start(work.poll());
         assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
         var result = new java.util.concurrent.CompletableFuture<LiveTranscriber.Update>();
         Thread stopper = Thread.ofVirtual().start(() -> result.complete(t.finish(Duration.ofSeconds(10))));
-        dev.jharness.testing.Await.until("the stop waits", () -> stopper.getState() == Thread.State.WAITING || stopper.getState() == Thread.State.TIMED_WAITING);
+        dev.jharness.testing.Await.until(
+                "the stop waits",
+                () -> stopper.getState() == Thread.State.WAITING || stopper.getState() == Thread.State.TIMED_WAITING);
         assertTrue(work.isEmpty(), "no second pass while one runs");
         go.countDown();
         pass.join(5_000);
         Runnable last = work.poll(5, java.util.concurrent.TimeUnit.SECONDS);
         assertNotNull(last, "the running pass queues the last one");
         last.run();
-        assertEquals("s2", result.get(5, java.util.concurrent.TimeUnit.SECONDS).finalText(), "the last pass keeps the unchanged draft");
+        assertEquals(
+                "s2",
+                result.get(5, java.util.concurrent.TimeUnit.SECONDS).finalText(),
+                "the last pass keeps the unchanged draft");
     }
 
     /** AC-04: cancel drops the audio and the text; a queued pass doesn't run whisper; nothing more is said. */
@@ -205,10 +215,15 @@ class LiveTranscriberTest {
 
         // A cancel while whisper runs: its text is dropped.
         LiveTranscriber[] box = new LiveTranscriber[1];
-        LiveTranscriber u = new LiveTranscriber(pcm -> {
-            box[0].cancel();
-            return "late";
-        }, LiveTranscriber.Tuning.DEFAULT, () -> now, Runnable::run, updates::add);
+        LiveTranscriber u = new LiveTranscriber(
+                pcm -> {
+                    box[0].cancel();
+                    return "late";
+                },
+                LiveTranscriber.Tuning.DEFAULT,
+                () -> now,
+                Runnable::run,
+                updates::add);
         box[0] = u;
         feed(u, speech(2));
         assertTrue(updates.isEmpty(), updates.toString());
@@ -224,16 +239,22 @@ class LiveTranscriberTest {
         LiveTranscriber.Update end = t.finish(Duration.ofSeconds(5));
         assertEquals("silence", end.reason());
 
-        LiveTranscriber f = new LiveTranscriber(pcm -> {
-            throw new DictationException("whisper-failed", "whisper-cli failed (exit 1): bad model");
-        }, LiveTranscriber.Tuning.DEFAULT, () -> now, Runnable::run, updates::add);
+        LiveTranscriber f = new LiveTranscriber(
+                pcm -> {
+                    throw new DictationException("whisper-failed", "whisper-cli failed (exit 1): bad model");
+                },
+                LiveTranscriber.Tuning.DEFAULT,
+                () -> now,
+                Runnable::run,
+                updates::add);
         feed(f, speech(2));
         assertEquals("whisper-failed", updates.getLast().reason());
         assertTrue(f.closed());
         assertThrows(IllegalStateException.class, () -> f.append(speech(1)));
         assertEquals("whisper-failed", f.finish(Duration.ofSeconds(1)).reason());
 
-        LiveTranscriber e = new LiveTranscriber(pcm -> "", LiveTranscriber.Tuning.DEFAULT, () -> now, Runnable::run, updates::add);
+        LiveTranscriber e =
+                new LiveTranscriber(pcm -> "", LiveTranscriber.Tuning.DEFAULT, () -> now, Runnable::run, updates::add);
         e.append(speech(1));
         assertEquals("no-speech", e.finish(Duration.ofSeconds(1)).reason());
         LiveTranscriber s = live();
@@ -247,8 +268,10 @@ class LiveTranscriberTest {
         var tuning = LiveTranscriber.Tuning.DEFAULT;
         assertEquals(-1, LiveTranscriber.cut(speech(3), tuning));
         assertEquals(-1, LiveTranscriber.cut(concat(quiet(1), speech(2)), tuning), "leading silence isn't a pause");
-        assertEquals(-1, LiveTranscriber.cut(concat(speech(0.5), quiet(1), speech(1)), tuning), "too early: half a second");
-        assertEquals(-1, LiveTranscriber.cut(concat(speech(2), quiet(0.4), speech(1)), tuning), "too short to be a pause");
+        assertEquals(
+                -1, LiveTranscriber.cut(concat(speech(0.5), quiet(1), speech(1)), tuning), "too early: half a second");
+        assertEquals(
+                -1, LiveTranscriber.cut(concat(speech(2), quiet(0.4), speech(1)), tuning), "too short to be a pause");
         int cut = LiveTranscriber.cut(concat(speech(2), quiet(0.8), speech(1)), tuning);
         assertEquals(2.3, cut / (double) LiveTranscriber.BYTES_PER_SECOND, 0.001);
         int last = LiveTranscriber.cut(concat(speech(2), quiet(0.8), speech(2), quiet(0.8), speech(1)), tuning);

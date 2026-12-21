@@ -3,17 +3,7 @@ package dev.jharness.sandbox;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
 import dev.jharness.config.LanguageServerSettings;
 import dev.jharness.config.Settings;
 import dev.jharness.events.Event;
@@ -25,6 +15,13 @@ import dev.jharness.security.Decision;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Operation;
 import dev.jharness.security.PermissionGate;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 180 (D-229): {@code api.code} through the host against the fake language server: an applied edit asks one write
@@ -39,6 +36,7 @@ class HostApiCodeTest {
 
     @TempDir
     Path tmp;
+
     Fixture fx;
     LanguageServers lsp;
     Checkpoints checkpoints;
@@ -73,11 +71,17 @@ class HostApiCodeTest {
         for (String x : args) {
             a.append(", \"").append(x).append('"');
         }
-        LanguageServerSettings s = Settings.parse("{\"languageServers\": {\"fake\": {\"command\": \"python3\", \"args\": [" + a
-                + "], \"files\": [\"*.fake\"], \"settle\": \"200ms\", \"wait\": \"10s\"" + entry + "}}}", "test").languageServers();
+        LanguageServerSettings s = Settings.parse(
+                        "{\"languageServers\": {\"fake\": {\"command\": \"python3\", \"args\": [" + a
+                                + "], \"files\": [\"*.fake\"], \"settle\": \"200ms\", \"wait\": \"10s\"" + entry
+                                + "}}}",
+                        "test")
+                .languageServers();
         assumeTrue(fx.runner.sandbox().available(), "needs the OS sandbox");
-        lsp = new LanguageServers(s, fx.runner, root, Files.createDirectories(tmp.resolve("home")), true, fx.bus, () -> Origin.main(1));
-        checkpoints = new Checkpoints(tmp.resolve("home/checkpoints/s-test"), fx.ws.root(), fx.bus, () -> Origin.main(1));
+        lsp = new LanguageServers(
+                s, fx.runner, root, Files.createDirectories(tmp.resolve("home")), true, fx.bus, () -> Origin.main(1));
+        checkpoints =
+                new Checkpoints(tmp.resolve("home/checkpoints/s-test"), fx.ws.root(), fx.bus, () -> Origin.main(1));
         PermissionGate gate = new PermissionGate() {
             @Override
             public Decision decide(Operation op) {
@@ -90,7 +94,9 @@ class HostApiCodeTest {
                         throw new IllegalStateException(e);
                     }
                 }
-                return !deny.isEmpty() && op.kind().wire().equals(deny) ? Decision.deny("test denies " + deny) : Decision.allow("test");
+                return !deny.isEmpty() && op.kind().wire().equals(deny)
+                        ? Decision.deny("test denies " + deny)
+                        : Decision.allow("test");
             }
 
             @Override
@@ -99,7 +105,9 @@ class HostApiCodeTest {
             }
         };
         FilePolicy files = new FilePolicy(fx.ws, List.of(), List.of(), null);
-        ApiServices services = new ApiServices(files, gate, fx.bus, () -> Origin.main(1), fx.search, fx.git, checkpoints).withCode(lsp.code());
+        ApiServices services = new ApiServices(
+                        files, gate, fx.bus, () -> Origin.main(1), fx.search, fx.git, checkpoints)
+                .withCode(lsp.code());
         return new HostApi(services, new RunClock());
     }
 
@@ -132,7 +140,8 @@ class HostApiCodeTest {
         HostApi api = api();
         Path a = write("src/a.fake", "def foo\nfoo()\n");
         Path b = write("src/b.fake", "foo()\n");
-        JsonNode r = value(api.code("{\"op\": \"rename\", \"path\": \"src/a.fake\", \"line\": 1, \"column\": 5, \"newName\": \"bar\"}"));
+        JsonNode r = value(api.code(
+                "{\"op\": \"rename\", \"path\": \"src/a.fake\", \"line\": 1, \"column\": 5, \"newName\": \"bar\"}"));
         assertEquals("rename", r.get("op").asText());
         assertEquals("fake", r.get("server").asText());
         assertEquals("rename foo to bar", r.get("title").asText());
@@ -141,20 +150,30 @@ class HostApiCodeTest {
         assertEquals("def bar\nbar()\n", Files.readString(a));
         assertEquals("bar()\n", Files.readString(b));
 
-        List<Operation> writes = asked.stream().filter(o -> o.kind() == Operation.Kind.WRITE).toList();
+        List<Operation> writes =
+                asked.stream().filter(o -> o.kind() == Operation.Kind.WRITE).toList();
         assertEquals(1, writes.size(), "one question for the whole edit");
         Operation q = writes.getFirst();
         assertEquals("code", q.api());
-        assertTrue(q.summary().startsWith("rename foo to bar by fake: 2 files, 3 edits (src/a.fake, src/b.fake)"), q.summary());
+        assertTrue(
+                q.summary().startsWith("rename foo to bar by fake: 2 files, 3 edits (src/a.fake, src/b.fake)"),
+                q.summary());
         assertEquals("[\"src/a.fake\",\"src/b.fake\"]", Json.write(q.detail().get("paths")));
         assertFalse(q.detail().has("path"), "a multi-file edit saves no single-path rule");
-        assertTrue(q.detail().get("diff").asText().contains("+def bar"), q.detail().toString());
+        assertTrue(
+                q.detail().get("diff").asText().contains("+def bar"), q.detail().toString());
 
-        assertEquals(List.of("src/a.fake", "src/b.fake"), of("file.changed").stream().map(e -> e.body().get("path").asText()).toList());
+        assertEquals(
+                List.of("src/a.fake", "src/b.fake"),
+                of("file.changed").stream()
+                        .map(e -> e.body().get("path").asText())
+                        .toList());
         Event applied = of("code.applied").getFirst();
         assertEquals(2, applied.body().get("files").asInt());
         assertEquals(3, applied.body().get("edits").asInt());
-        assertTrue(of("api.call").stream().anyMatch(e -> e.body().get("api").asText().equals("code") && e.body().get("status").asText().equals("ok")));
+        assertTrue(of("api.call").stream()
+                .anyMatch(e -> e.body().get("api").asText().equals("code")
+                        && e.body().get("status").asText().equals("ok")));
 
         // The server got the new text: a second rename of the new name works and isn't stale.
         value(api.code("{\"op\": \"rename\", \"path\": \"src/a.fake\", \"symbol\": \"bar\", \"newName\": \"baz\"}"));
@@ -172,19 +191,24 @@ class HostApiCodeTest {
         HostApi api = api();
         Path a = write("a.fake", "foo\n");
         write(".env", "SECRET=1\n");
-        String edit = "{\"textDocument\": {\"uri\": \"{root}/%s\", \"version\": null}, \"edits\": [{\"range\": {\"start\": {\"line\": 0, \"character\": 0},"
-                + " \"end\": {\"line\": 0, \"character\": 0}}, \"newText\": \"x\"}]}";
+        String edit =
+                "{\"textDocument\": {\"uri\": \"{root}/%s\", \"version\": null}, \"edits\": [{\"range\": {\"start\": {\"line\": 0, \"character\": 0},"
+                        + " \"end\": {\"line\": 0, \"character\": 0}}, \"newText\": \"x\"}]}";
         for (String target : List.of(".env", ".git/config", ".jharness/settings.json")) {
             if (!target.equals(".env")) {
                 write(target, "{}\n");
             }
             Files.writeString(extra, "[" + edit.replace("%s", target).replace("{root}/", "{root}") + "]");
-            String err = error(api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
+            String err = error(api.code(
+                    "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
             assertTrue(err.startsWith("refused the language server's edit: "), err);
-            assertTrue(err.contains("deny list") || err.contains("JHarness project configuration"), target + ": " + err);
+            assertTrue(
+                    err.contains("deny list") || err.contains("JHarness project configuration"), target + ": " + err);
         }
         Files.writeString(extra, "[{\"kind\": \"create\", \"uri\": \"file://" + tmp.resolve("evil.fake") + "\"}]");
-        assertTrue(error(api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}")).contains("outside the workspace"));
+        assertTrue(error(api.code(
+                        "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"))
+                .contains("outside the workspace"));
         assertEquals("foo\n", Files.readString(a));
         assertEquals("SECRET=1\n", Files.readString(fx.ws.root().resolve(".env")));
         assertFalse(Files.exists(tmp.resolve("evil.fake")));
@@ -200,14 +224,16 @@ class HostApiCodeTest {
         HostApi api = api();
         Path a = write("a.fake", "foo\n");
         deny = "write";
-        assertTrue(error(api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"))
+        assertTrue(error(api.code(
+                        "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"))
                 .startsWith("permission denied: test denies write"));
         assertEquals("foo\n", Files.readString(a));
         deny = "";
         // The user edits the file while the question is open.
         Path b = write("b.fake", "foo\n");
         HostApi racing = racing(b);
-        String err = error(racing.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
+        String err = error(racing.code(
+                "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
         assertTrue(err.contains("changed while the edit waited"), err);
         assertEquals("foo\n", Files.readString(a));
         assertEquals("foo changed\n", Files.readString(b));
@@ -232,8 +258,17 @@ class HostApiCodeTest {
                 return null;
             }
         };
-        return new HostApi(new ApiServices(new FilePolicy(fx.ws, List.of(), List.of(), null), gate, fx.bus, () -> Origin.main(1), fx.search, fx.git,
-                checkpoints).withCode(lsp.code()), new RunClock());
+        return new HostApi(
+                new ApiServices(
+                                new FilePolicy(fx.ws, List.of(), List.of(), null),
+                                gate,
+                                fx.bus,
+                                () -> Origin.main(1),
+                                fx.search,
+                                fx.git,
+                                checkpoints)
+                        .withCode(lsp.code()),
+                new RunClock());
     }
 
     /** AC-01, AC-05: actions list with ids; a command asks as a build, its applyEdit asks as a write and is applied. */
@@ -243,7 +278,10 @@ class HostApiCodeTest {
         write("q.fake", "an ERROR here\n");
         // The server opens the file and publishes its diagnostics, as after the agent's own edit.
         lsp.beginStep("main");
-        fx.bus.publish(Origin.main(1), "file.changed", Json.object().put("path", "q.fake").put("diff", ""));
+        fx.bus.publish(
+                Origin.main(1),
+                "file.changed",
+                Json.object().put("path", "q.fake").put("diff", ""));
         lsp.afterStep(Origin.main(1), 1, () -> false);
         fx.events.clear();
         JsonNode list = value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}"));
@@ -253,11 +291,15 @@ class HostApiCodeTest {
         JsonNode r = value(api.code("{\"op\": \"apply\", \"id\": \"" + fix + "\"}"));
         assertEquals("an FIXED here\n", Files.readString(fx.ws.root().resolve("q.fake")));
         assertEquals("q.fake", r.get("files").get(0).get("path").asText());
-        Operation one = asked.stream().filter(o -> o.kind() == Operation.Kind.WRITE).findFirst().orElseThrow();
+        Operation one = asked.stream()
+                .filter(o -> o.kind() == Operation.Kind.WRITE)
+                .findFirst()
+                .orElseThrow();
         assertEquals("q.fake", one.detail().get("path").asText(), "a one-file edit is decided like editFile");
 
         // The command's id was listed before the fix: its file changed since, so it is stale.
-        assertTrue(error(api.code("{\"op\": \"apply\", \"id\": \"" + byCommand + "\"}")).contains("stale"));
+        assertTrue(error(api.code("{\"op\": \"apply\", \"id\": \"" + byCommand + "\"}"))
+                .contains("stale"));
         Files.writeString(fx.ws.root().resolve("q.fake"), "an ERROR here\n");
         list = value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}"));
         asked.clear();
@@ -266,9 +308,16 @@ class HostApiCodeTest {
         assertEquals("fake.fix", c.get("command").get("name").asText());
         assertEquals(1, c.get("command").get("edits").asInt());
         assertEquals("an FIXED here\n", Files.readString(fx.ws.root().resolve("q.fake")));
-        assertEquals(List.of(Operation.Kind.BUILD, Operation.Kind.WRITE), asked.stream().map(Operation::kind).toList());
-        assertEquals("lsp fake fake.fix", asked.getFirst().detail().get("op").asText(), "a saved build rule can allow one command");
-        assertTrue(asked.get(1).summary().startsWith("apply fake's edit from its command fake.fix: 1 file"), asked.get(1).summary());
+        assertEquals(
+                List.of(Operation.Kind.BUILD, Operation.Kind.WRITE),
+                asked.stream().map(Operation::kind).toList());
+        assertEquals(
+                "lsp fake fake.fix",
+                asked.getFirst().detail().get("op").asText(),
+                "a saved build rule can allow one command");
+        assertTrue(
+                asked.get(1).summary().startsWith("apply fake's edit from its command fake.fix: 1 file"),
+                asked.get(1).summary());
         Event cmd = of("code.command").getFirst();
         assertEquals("ok", cmd.body().get("outcome").asText());
         assertEquals(1, cmd.body().get("applyEdits").asInt());
@@ -281,7 +330,8 @@ class HostApiCodeTest {
         HostApi api = api();
         write("q.fake", "fine\n");
         Files.writeString(extra, "[{\"kind\": \"create\", \"uri\": \"file://" + tmp.resolve("evil.fake") + "\"}]");
-        String hostile = id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Hostile command");
+        String hostile =
+                id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Hostile command");
         JsonNode r = value(api.code("{\"op\": \"apply\", \"id\": \"" + hostile + "\"}"));
         assertEquals(0, r.get("command").get("edits").asInt());
         assertFalse(Files.exists(tmp.resolve("evil.fake")));
@@ -290,9 +340,11 @@ class HostApiCodeTest {
         assertTrue(refused.body().get("reason").asText().contains("outside the workspace"));
 
         deny = "build";
-        String again = id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Hostile command");
+        String again =
+                id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Hostile command");
         int before = of("code.command").size();
-        assertTrue(error(api.code("{\"op\": \"apply\", \"id\": \"" + again + "\"}")).startsWith("permission denied: test denies build"));
+        assertTrue(error(api.code("{\"op\": \"apply\", \"id\": \"" + again + "\"}"))
+                .startsWith("permission denied: test denies build"));
         assertEquals(before, of("code.command").size(), "a denied command doesn't run");
     }
 
@@ -354,7 +406,8 @@ class HostApiCodeTest {
         extraCreate("sub/x.fake");
         // The plan writes a.fake first; once it is saved for undo, the folder of the next file becomes a link.
         fx.bus.subscribe(ev -> {
-            if (ev.type().equals("checkpoint.saved") && ev.body().path("path").asText().equals("a.fake")) {
+            if (ev.type().equals("checkpoint.saved")
+                    && ev.body().path("path").asText().equals("a.fake")) {
                 try {
                     swapForLink("sub", outside);
                 } catch (Exception e) {
@@ -362,7 +415,8 @@ class HostApiCodeTest {
                 }
             }
         });
-        String err = error(api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
+        String err = error(api.code(
+                "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
         assertTrue(err.contains("couldn't write the edit") && err.contains("put back"), err);
         assertFalse(Files.exists(outside.resolve("x.fake")), "nothing written through the link");
         assertEquals("foo\n", Files.readString(a), "the file written first is back");
@@ -379,12 +433,15 @@ class HostApiCodeTest {
         write("sub/keep.txt", "k\n");
         Path outside = Files.createDirectories(tmp.resolve("outside"));
         extraCreate("sub/y.fake");
-        String hostile = id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Hostile command");
+        String hostile =
+                id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Hostile command");
         onWrite = () -> swapForLink("sub", outside);
         JsonNode r = value(api.code("{\"op\": \"apply\", \"id\": \"" + hostile + "\"}"));
         assertEquals(0, r.get("command").get("edits").asInt(), r.toString());
         assertFalse(Files.exists(outside.resolve("y.fake")));
-        assertTrue(asked.stream().anyMatch(o -> o.kind() == Operation.Kind.WRITE), "the edit was asked, then refused on writing");
+        assertTrue(
+                asked.stream().anyMatch(o -> o.kind() == Operation.Kind.WRITE),
+                "the edit was asked, then refused on writing");
     }
 
     /**
@@ -397,10 +454,12 @@ class HostApiCodeTest {
         Path a = write("src/a.fake", "def foo\nfoo()\n");
         Path b = write("src/b.fake", "foo()\n");
         fx.bus.subscribe(ev -> {
-            if (ev.type().equals("checkpoint.saved") && ev.body().path("path").asText().equals("src/b.fake")) {
+            if (ev.type().equals("checkpoint.saved")
+                    && ev.body().path("path").asText().equals("src/b.fake")) {
                 // The record of what b.fake holds after its write can't be saved: its manifest is now a folder.
                 try (var w = Files.walk(tmp.resolve("home/checkpoints"))) {
-                    for (Path m : w.filter(x -> x.getFileName().toString().equals("manifest.json")).toList()) {
+                    for (Path m : w.filter(x -> x.getFileName().toString().equals("manifest.json"))
+                            .toList()) {
                         Files.delete(m);
                         Files.createDirectory(m);
                     }
@@ -409,7 +468,8 @@ class HostApiCodeTest {
                 }
             }
         });
-        String err = error(api.code("{\"op\": \"rename\", \"path\": \"src/a.fake\", \"line\": 1, \"column\": 5, \"newName\": \"bar\"}"));
+        String err = error(api.code(
+                "{\"op\": \"rename\", \"path\": \"src/a.fake\", \"line\": 1, \"column\": 5, \"newName\": \"bar\"}"));
         assertTrue(err.contains("couldn't write the edit"), err);
         assertEquals("def foo\nfoo()\n", Files.readString(a));
         assertEquals("foo()\n", Files.readString(b), "the file whose write failed part-way is back too");
@@ -423,9 +483,13 @@ class HostApiCodeTest {
         HostApi api = api();
         write("q.fake", "an ERROR here\n");
         lsp.beginStep("main");
-        fx.bus.publish(Origin.main(1), "file.changed", Json.object().put("path", "q.fake").put("diff", ""));
+        fx.bus.publish(
+                Origin.main(1),
+                "file.changed",
+                Json.object().put("path", "q.fake").put("diff", ""));
         lsp.afterStep(Origin.main(1), 1, () -> false);
-        String byCommand = id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Fix by command");
+        String byCommand =
+                id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Fix by command");
         onWrite = () -> Thread.sleep(1500); // real time: the answer must take longer than the 1 s request limit
         JsonNode c = value(api.code("{\"op\": \"apply\", \"id\": \"" + byCommand + "\"}"));
         assertEquals(1, c.get("command").get("edits").asInt(), c.toString());
@@ -442,17 +506,28 @@ class HostApiCodeTest {
         HostApi api = api("--rename-files");
         Path w = write("Widget.fake", "def Widget\n");
         extraCreate("made.fake");
-        JsonNode r = value(api.code("{\"op\": \"rename\", \"path\": \"Widget.fake\", \"symbol\": \"Widget\", \"newName\": \"Gadget\"}"));
+        JsonNode r = value(api.code(
+                "{\"op\": \"rename\", \"path\": \"Widget.fake\", \"symbol\": \"Widget\", \"newName\": \"Gadget\"}"));
         Path g = fx.ws.root().resolve("Gadget.fake");
         assertFalse(Files.exists(w));
         assertEquals("def Gadget\n", Files.readString(g));
         assertEquals("", Files.readString(fx.ws.root().resolve("made.fake")));
         String files = r.get("files").toString();
         assertTrue(files.contains("\"movedFrom\":\"Widget.fake\"") && files.contains("\"created\":true"), files);
-        Operation q = asked.stream().filter(o -> o.kind() == Operation.Kind.WRITE).findFirst().orElseThrow();
-        assertEquals("[{\"from\":\"Widget.fake\",\"to\":\"Gadget.fake\"}]", Json.write(q.detail().get("moves")));
-        assertTrue(q.detail().get("diff").asText().contains("renamed Widget.fake to Gadget.fake"), q.detail().toString());
-        Event gone = of("file.changed").stream().filter(e -> e.body().path("deleted").asBoolean(false)).findFirst().orElseThrow();
+        Operation q = asked.stream()
+                .filter(o -> o.kind() == Operation.Kind.WRITE)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(
+                "[{\"from\":\"Widget.fake\",\"to\":\"Gadget.fake\"}]",
+                Json.write(q.detail().get("moves")));
+        assertTrue(
+                q.detail().get("diff").asText().contains("renamed Widget.fake to Gadget.fake"),
+                q.detail().toString());
+        Event gone = of("file.changed").stream()
+                .filter(e -> e.body().path("deleted").asBoolean(false))
+                .findFirst()
+                .orElseThrow();
         assertEquals("Widget.fake", gone.body().get("path").asText());
         assertEquals("Gadget.fake", gone.body().get("movedTo").asText());
         Checkpoints.Restore undo = checkpoints.restore(0, false);
@@ -470,11 +545,14 @@ class HostApiCodeTest {
         JsonNode r = value(api.code("{\"op\": \"organizeImports\", \"path\": \"s.fake\"}"));
         assertEquals("nothing to change", r.get("message").asText());
         assertTrue(asked.stream().noneMatch(o -> o.kind() == Operation.Kind.WRITE));
-        assertTrue(error(api.code("{\"op\": \"rename\", \"path\": \"s.fake\", \"symbol\": \"a\", \"line\": 1, \"newName\": \"b\"}"))
+        assertTrue(error(
+                        api.code(
+                                "{\"op\": \"rename\", \"path\": \"s.fake\", \"symbol\": \"a\", \"line\": 1, \"newName\": \"b\"}"))
                 .contains("not both"));
         assertTrue(error(api.code("{\"op\": \"apply\"}")).contains("needs the id"));
         assertTrue(error(api.code("{\"op\": \"organizeImports\"}")).contains("needs a path"));
-        assertTrue(error(api.code("{\"op\": \"actions\", \"path\": \"s.fake\"}")).contains("needs line"));
+        assertTrue(
+                error(api.code("{\"op\": \"actions\", \"path\": \"s.fake\"}")).contains("needs line"));
     }
 
     /**
@@ -488,7 +566,8 @@ class HostApiCodeTest {
         Path made = fx.ws.root().resolve("made.fake");
         extraCreate("made.fake");
         fx.bus.subscribe(ev -> {
-            if (ev.type().equals("checkpoint.saved") && ev.body().path("path").asText().equals("made.fake")) {
+            if (ev.type().equals("checkpoint.saved")
+                    && ev.body().path("path").asText().equals("made.fake")) {
                 try {
                     Files.writeString(made, "theirs\n");
                 } catch (java.io.IOException e) {
@@ -496,7 +575,8 @@ class HostApiCodeTest {
                 }
             }
         });
-        String err = error(api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
+        String err = error(api.code(
+                "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
         assertTrue(err.contains("appeared while the edit waited"), err);
         assertEquals("theirs\n", Files.readString(made), "not deleted by the rollback");
         assertEquals("foo\n", Files.readString(a));
@@ -512,18 +592,35 @@ class HostApiCodeTest {
         HostApi api = api();
         write("a.txt", "x\n");
         assertTrue(error(api.code("{\"op\": \"format\"}")).contains("needs op"));
-        assertTrue(error(api.code("{\"op\": \"rename\", \"path\": \"a.txt\", \"line\": 1, \"column\": 1, \"newName\": \"y\", \"x\": 1}"))
+        assertTrue(error(
+                        api.code(
+                                "{\"op\": \"rename\", \"path\": \"a.txt\", \"line\": 1, \"column\": 1, \"newName\": \"y\", \"x\": 1}"))
                 .contains("does not take \"x\""));
-        assertTrue(error(api.code("{\"op\": \"rename\", \"path\": \"a.txt\", \"line\": 0, \"column\": 1, \"newName\": \"y\"}")).contains("from 1"));
-        assertTrue(error(api.code("{\"op\": \"rename\", \"path\": \"a.txt\", \"line\": 1, \"column\": 1, \"newName\": \"y\"}"))
+        assertTrue(error(api.code(
+                        "{\"op\": \"rename\", \"path\": \"a.txt\", \"line\": 0, \"column\": 1, \"newName\": \"y\"}"))
+                .contains("from 1"));
+        assertTrue(error(api.code(
+                        "{\"op\": \"rename\", \"path\": \"a.txt\", \"line\": 1, \"column\": 1, \"newName\": \"y\"}"))
                 .contains("no language server checks a.txt"));
-        assertTrue(error(api.code("{\"op\": \"rename\", \"path\": \"../x.fake\", \"line\": 1, \"column\": 1, \"newName\": \"y\"}")).contains("outside"));
-        assertTrue(error(api.code("{\"op\": \"organizeImports\", \"path\": \".env\"}")).contains("deny list"));
+        assertTrue(error(
+                        api.code(
+                                "{\"op\": \"rename\", \"path\": \"../x.fake\", \"line\": 1, \"column\": 1, \"newName\": \"y\"}"))
+                .contains("outside"));
+        assertTrue(error(api.code("{\"op\": \"organizeImports\", \"path\": \".env\"}"))
+                .contains("deny list"));
         assertTrue(error(api.code("{\"op\": \"apply\", \"id\": \"a99\"}")).contains("no code action a99"));
         assertTrue(asked.isEmpty(), "nothing reached the gate");
-        HostApi none = new HostApi(new ApiServices(FilePolicy.workspaceOnly(fx.ws), op -> Decision.allow("t"), fx.bus, () -> Origin.main(1), fx.search,
-                fx.git), new RunClock());
-        assertTrue(error(none.code("{\"op\": \"organizeImports\", \"path\": \"a.txt\"}")).contains("isn't available here"));
+        HostApi none = new HostApi(
+                new ApiServices(
+                        FilePolicy.workspaceOnly(fx.ws),
+                        op -> Decision.allow("t"),
+                        fx.bus,
+                        () -> Origin.main(1),
+                        fx.search,
+                        fx.git),
+                new RunClock());
+        assertTrue(error(none.code("{\"op\": \"organizeImports\", \"path\": \"a.txt\"}"))
+                .contains("isn't available here"));
     }
 
     private static String id(JsonNode list, String title) {

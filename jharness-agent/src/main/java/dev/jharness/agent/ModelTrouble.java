@@ -1,9 +1,8 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 171 (D-207): a failed model request in plain words, for the terminal, the browser and {@code -p}. It names the
@@ -12,12 +11,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public final class ModelTrouble {
 
-    private ModelTrouble() {
-    }
+    private ModelTrouble() {}
 
     private static final Pattern HTTP = Pattern.compile("HTTP ([0-9]{3})");
     /** The server's own words after the status, in a provider's message ({@code … returned HTTP 404: no such model}). */
-    private static final Pattern SAID = Pattern.compile("returned HTTP [0-9]{3}: (.*?)(?: \\(gave up after [0-9]+ attempts\\))?$", Pattern.DOTALL);
+    private static final Pattern SAID =
+            Pattern.compile("returned HTTP [0-9]{3}: (.*?)(?: \\(gave up after [0-9]+ attempts\\))?$", Pattern.DOTALL);
 
     /** {@code PROFILE at SERVER}, or the one that is known; {@code the model} when neither is. */
     public static String who(String profile, String server) {
@@ -59,7 +58,8 @@ public final class ModelTrouble {
         if (r.startsWith("unreachable: ")) {
             // Spec 163: the egress proxy couldn't connect to the server.
             String x = r.substring("unreachable: ".length());
-            return x.equalsIgnoreCase("connection refused") ? "can't be reached; is the server running? (connection refused)"
+            return x.equalsIgnoreCase("connection refused")
+                    ? "can't be reached; is the server running? (connection refused)"
                     : "can't be reached (" + x + ")";
         }
         if (r.equals("stalled")) {
@@ -117,8 +117,9 @@ public final class ModelTrouble {
      */
     public static String retryLine(JsonNode body) {
         long ms = body.path("waitMs").asLong();
-        return cause(body) + "; trying again in " + seconds(ms) + (body.path("fromServer").asBoolean(false) ? ", as it asks" : "")
-                + " (attempt " + body.path("attempt").asInt() + " of " + body.path("attempts").asInt() + ")";
+        return cause(body) + "; trying again in " + seconds(ms)
+                + (body.path("fromServer").asBoolean(false) ? ", as it asks" : "") + " (attempt "
+                + body.path("attempt").asInt() + " of " + body.path("attempts").asInt() + ")";
     }
 
     /**
@@ -128,7 +129,9 @@ public final class ModelTrouble {
     public static String failed(JsonNode body) {
         if (!body.has("reason")) {
             String m = body.path("message").asText("the model failed").strip();
-            return m.isEmpty() ? "The model failed." : Character.toUpperCase(m.charAt(0)) + m.substring(1) + (m.endsWith(".") ? "" : ".");
+            return m.isEmpty()
+                    ? "The model failed."
+                    : Character.toUpperCase(m.charAt(0)) + m.substring(1) + (m.endsWith(".") ? "" : ".");
         }
         int n = body.path("attempts").asInt(1);
         return cause(body) + (n > 1 ? ", after " + n + " attempts." : ".");

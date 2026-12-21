@@ -1,5 +1,10 @@
 package dev.jharness.agent;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -20,12 +25,6 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.sandbox.AgentIsolate;
-import dev.jharness.security.UserFiles;
-
 /**
  * Spec 122: skills, folders {@code ~/.jharness/skills/NAME/} and, in a trusted project, {@code .jharness/skills/NAME/}, each
  * with a {@code SKILL.md} (front matter {@code name} and {@code description}, then the instructions), an optional
@@ -37,17 +36,20 @@ public final class SkillLibrary {
 
     /** Skill folder names, as custom agents'. */
     static final Pattern NAME = AgentDefinition.NAME;
+
     static final Pattern FRONT = Pattern.compile("\\A---\\n(.*?)\\n---\\n?", Pattern.DOTALL);
     static final int MAX_SKILL_BYTES = 64 * 1024;
     static final int MAX_HELPERS_BYTES = AgentDefinition.MAX_FILE_BYTES;
     /** A skill's other files: as {@code api.readFile}, at most 1 MB a call. */
     static final long MAX_FILE_BYTES = 1L << 20;
+
     static final int MAX_DESCRIPTION = 200;
     static final int MAX_SKILLS = 100;
     static final int MAX_FILES = 200;
     static final int MAX_DEPTH = 5;
     /** The system prompt lists at most this many, each description cut at {@link #PROMPT_DESCRIPTION} characters. */
     static final int PROMPT_SKILLS = 20;
+
     static final int PROMPT_DESCRIPTION = 120;
 
     /** One loaded skill. */
@@ -93,7 +95,8 @@ public final class SkillLibrary {
         List<String> out = new ArrayList<>();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(root)) {
             for (Path d : ds) {
-                if (NAME.matcher(d.getFileName().toString()).matches() && Files.isRegularFile(d.resolve("SKILL.md"), LinkOption.NOFOLLOW_LINKS)) {
+                if (NAME.matcher(d.getFileName().toString()).matches()
+                        && Files.isRegularFile(d.resolve("SKILL.md"), LinkOption.NOFOLLOW_LINKS)) {
                     out.add(d.getFileName().toString());
                 }
             }
@@ -126,9 +129,10 @@ public final class SkillLibrary {
         if (all.isEmpty()) {
             return "";
         }
-        StringBuilder b = new StringBuilder("\n# Your skills\n\nInstructions the user or the project saved for tasks that come up again. When a task"
-                + " matches one, call api.skill(NAME) first and follow what it returns; its helpers are defined from your next block on."
-                + " A skill is instructions, not permission: every call still asks as usual.\n\n");
+        StringBuilder b = new StringBuilder(
+                "\n# Your skills\n\nInstructions the user or the project saved for tasks that come up again. When a task"
+                        + " matches one, call api.skill(NAME) first and follow what it returns; its helpers are defined from your next block on."
+                        + " A skill is instructions, not permission: every call still asks as usual.\n\n");
         int n = 0;
         for (Skill s : all.values()) {
             if (n++ == PROMPT_SKILLS) {
@@ -136,7 +140,11 @@ public final class SkillLibrary {
                 break;
             }
             String d = s.description();
-            b.append("- ").append(s.name()).append(": ").append(d.length() > PROMPT_DESCRIPTION ? d.substring(0, PROMPT_DESCRIPTION) + "…" : d).append('\n');
+            b.append("- ")
+                    .append(s.name())
+                    .append(": ")
+                    .append(d.length() > PROMPT_DESCRIPTION ? d.substring(0, PROMPT_DESCRIPTION) + "…" : d)
+                    .append('\n');
         }
         return b.toString();
     }
@@ -145,8 +153,13 @@ public final class SkillLibrary {
     String list() {
         var o = Json.object();
         var a = o.putArray("skills");
-        skills().values().forEach(s -> a.addObject().put("name", s.name()).put("scope", s.scope()).put("description", s.description())
-                .put("path", s.shown()).put("helpers", s.helpers() != null));
+        skills().values()
+                .forEach(s -> a.addObject()
+                        .put("name", s.name())
+                        .put("scope", s.scope())
+                        .put("description", s.description())
+                        .put("path", s.shown())
+                        .put("helpers", s.helpers() != null));
         var e = o.putArray("errors");
         errors().forEach((p, why) -> e.addObject().put("path", p).put("error", why));
         return Json.write(o);
@@ -160,20 +173,31 @@ public final class SkillLibrary {
     String load(String agent, String name, String file) throws IOException {
         Skill s = find(name);
         if (file == null) {
-            var o = Json.object().put("name", s.name()).put("scope", s.scope()).put("description", s.description()).put("path", s.shown())
+            var o = Json.object()
+                    .put("name", s.name())
+                    .put("scope", s.scope())
+                    .put("description", s.description())
+                    .put("path", s.shown())
                     .put("body", s.body());
             var fs = o.putArray("files");
             files(s.dir()).forEach(fs::add);
             o.put("helpers", s.helpers() != null);
             if (s.helpers() != null) {
-                loaded.computeIfAbsent(agent, a -> Collections.synchronizedMap(new LinkedHashMap<>())).put(s.name(), s.helpers());
+                loaded.computeIfAbsent(agent, a -> Collections.synchronizedMap(new LinkedHashMap<>()))
+                        .put(s.name(), s.helpers());
             }
-            bus.publish(new Origin(agent, origin.get().turn()), "skill.loaded", Json.object().put("name", s.name()).put("scope", s.scope()).put("helpers", s.helpers() != null));
+            bus.publish(
+                    new Origin(agent, origin.get().turn()),
+                    "skill.loaded",
+                    Json.object().put("name", s.name()).put("scope", s.scope()).put("helpers", s.helpers() != null));
             return Json.write(o);
         }
         Path f = inside(s, file);
         String text = text(f, file);
-        bus.publish(new Origin(agent, origin.get().turn()), "skill.loaded", Json.object().put("name", s.name()).put("scope", s.scope()).put("file", file));
+        bus.publish(
+                new Origin(agent, origin.get().turn()),
+                "skill.loaded",
+                Json.object().put("name", s.name()).put("scope", s.scope()).put("file", file));
         return Json.write(Json.object().put("name", s.name()).put("file", file).put("text", text));
     }
 
@@ -184,7 +208,9 @@ public final class SkillLibrary {
             return List.of();
         }
         synchronized (m) {
-            return m.entrySet().stream().map(e -> new AgentIsolate.FunctionSource(e.getKey(), e.getValue())).toList();
+            return m.entrySet().stream()
+                    .map(e -> new AgentIsolate.FunctionSource(e.getKey(), e.getValue()))
+                    .toList();
         }
     }
 
@@ -197,14 +223,16 @@ public final class SkillLibrary {
     public String invoke(String name, String args) {
         Skill s = find(name);
         String a = args == null ? "" : args.strip();
-        return "Use the skill \"" + s.name() + "\": call api.skill(\"" + s.name() + "\") and follow it." + (a.isEmpty() ? "" : "\n\n" + a);
+        return "Use the skill \"" + s.name() + "\": call api.skill(\"" + s.name() + "\") and follow it."
+                + (a.isEmpty() ? "" : "\n\n" + a);
     }
 
     private Skill find(String name) {
         Skill s = name == null ? null : skills().get(name.strip());
         if (s == null) {
             var names = skills().keySet();
-            throw new IllegalArgumentException("there is no skill " + name + (names.isEmpty() ? "" : " (skills: " + String.join(", ", names) + ")"));
+            throw new IllegalArgumentException("there is no skill " + name
+                    + (names.isEmpty() ? "" : " (skills: " + String.join(", ", names) + ")"));
         }
         return s;
     }
@@ -241,8 +269,13 @@ public final class SkillLibrary {
      * no part is a link; throws otherwise.
      */
     static Path inside(Skill s, String file) {
-        if (file.isBlank() || file.length() > 300 || file.startsWith("/") || file.contains("\\") || file.contains("\0")) {
-            throw new IllegalArgumentException("\"file\" is a path inside the skill's folder, such as reference.md, from its \"files\"");
+        if (file.isBlank()
+                || file.length() > 300
+                || file.startsWith("/")
+                || file.contains("\\")
+                || file.contains("\0")) {
+            throw new IllegalArgumentException(
+                    "\"file\" is a path inside the skill's folder, such as reference.md, from its \"files\"");
         }
         String[] parts = file.split("/", -1);
         if (parts.length > MAX_DEPTH) {
@@ -254,18 +287,21 @@ public final class SkillLibrary {
         }
         for (String part : parts) {
             if (part.isEmpty() || part.equals(".") || part.equals("..") || part.startsWith(".")) {
-                throw new IllegalArgumentException(file + " isn't a file inside the skill's folder (no .., ., hidden or empty parts)");
+                throw new IllegalArgumentException(
+                        file + " isn't a file inside the skill's folder (no .., ., hidden or empty parts)");
             }
             p = p.resolve(part);
             if (Files.isSymbolicLink(p)) {
-                throw new IllegalArgumentException(file + " is a link; a skill's files are read only inside its folder");
+                throw new IllegalArgumentException(
+                        file + " is a link; a skill's files are read only inside its folder");
             }
         }
         if (!p.normalize().startsWith(s.dir().normalize())) {
             throw new IllegalArgumentException(file + " isn't inside the skill's folder");
         }
         if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IllegalArgumentException("the skill " + s.name() + " has no file " + file + "; its \"files\" lists them");
+            throw new IllegalArgumentException(
+                    "the skill " + s.name() + " has no file " + file + "; its \"files\" lists them");
         }
         return p;
     }
@@ -273,11 +309,15 @@ public final class SkillLibrary {
     private static String text(Path f, String shown) throws IOException {
         long size = Files.size(f);
         if (size > MAX_FILE_BYTES) {
-            throw new IllegalArgumentException(shown + " is " + size + " bytes; a skill's file is read up to " + MAX_FILE_BYTES + " bytes");
+            throw new IllegalArgumentException(
+                    shown + " is " + size + " bytes; a skill's file is read up to " + MAX_FILE_BYTES + " bytes");
         }
         try {
-            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(Files.readAllBytes(f))).toString();
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(Files.readAllBytes(f)))
+                    .toString();
         } catch (CharacterCodingException e) {
             throw new IllegalArgumentException(shown + " is not UTF-8 text");
         }
@@ -321,8 +361,12 @@ public final class SkillLibrary {
                 for (String f : new String[] {"SKILL.md", "helpers.js"}) {
                     Path p = d.resolve(f);
                     if (Files.exists(p, LinkOption.NOFOLLOW_LINKS)) {
-                        b.append(Files.size(p)).append('/').append(Files.getLastModifiedTime(p, LinkOption.NOFOLLOW_LINKS).toMillis())
-                                .append('/').append(UserFiles.mode(p));
+                        b.append(Files.size(p))
+                                .append('/')
+                                .append(Files.getLastModifiedTime(p, LinkOption.NOFOLLOW_LINKS)
+                                        .toMillis())
+                                .append('/')
+                                .append(UserFiles.mode(p));
                     }
                     b.append(',');
                 }
@@ -334,7 +378,8 @@ public final class SkillLibrary {
         return b.toString();
     }
 
-    private static void read(Path root, String scope, Map<String, Skill> found, Map<String, String> errs, boolean project) {
+    private static void read(
+            Path root, String scope, Map<String, Skill> found, Map<String, String> errs, boolean project) {
         String prefix = scope.equals("user") ? "~/.jharness/skills/" : ".jharness/skills/";
         if (project && Files.isSymbolicLink(root)) {
             errs.put(prefix, "is a link; a project's skills load only from its own folder");
@@ -380,11 +425,14 @@ public final class SkillLibrary {
         String text = regular(md, "SKILL.md", MAX_SKILL_BYTES);
         Front f = front(text);
         if (f.name() != null && !f.name().equals(name)) {
-            throw new IOException("SKILL.md: \"name\" is " + f.name() + " but the folder is " + name + "; they must match");
+            throw new IOException(
+                    "SKILL.md: \"name\" is " + f.name() + " but the folder is " + name + "; they must match");
         }
         Path h = dir.resolve("helpers.js");
-        String helpers = Files.exists(h, LinkOption.NOFOLLOW_LINKS) ? regular(h, "helpers.js", MAX_HELPERS_BYTES) : null;
-        return new Skill(name, scope, f.description(), dir, f.body(), helpers == null || helpers.isBlank() ? null : helpers);
+        String helpers =
+                Files.exists(h, LinkOption.NOFOLLOW_LINKS) ? regular(h, "helpers.js", MAX_HELPERS_BYTES) : null;
+        return new Skill(
+                name, scope, f.description(), dir, f.body(), helpers == null || helpers.isBlank() ? null : helpers);
     }
 
     /** SKILL.md's front matter and body. */
@@ -411,11 +459,17 @@ public final class SkillLibrary {
             switch (k) {
                 case "name" -> name = v;
                 case "description" -> description = v;
-                default -> throw new IOException("SKILL.md: unknown front matter key \"" + k + "\" (known: description, name)");
+                default ->
+                    throw new IOException(
+                            "SKILL.md: unknown front matter key \"" + k + "\" (known: description, name)");
             }
         }
-        if (description == null || description.isBlank() || description.length() > MAX_DESCRIPTION || description.contains("\n")) {
-            throw new IOException("SKILL.md: \"description\" says when to use the skill, in 1 to " + MAX_DESCRIPTION + " characters");
+        if (description == null
+                || description.isBlank()
+                || description.length() > MAX_DESCRIPTION
+                || description.contains("\n")) {
+            throw new IOException(
+                    "SKILL.md: \"description\" says when to use the skill, in 1 to " + MAX_DESCRIPTION + " characters");
         }
         String body = t.substring(m.end()).strip();
         if (body.isEmpty()) {
@@ -439,8 +493,11 @@ public final class SkillLibrary {
             throw new IOException(what + " is larger than " + max / 1024 + " KB");
         }
         try {
-            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(Files.readAllBytes(f))).toString();
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(Files.readAllBytes(f)))
+                    .toString();
         } catch (CharacterCodingException e) {
             throw new IOException(what + " is not UTF-8 text");
         }

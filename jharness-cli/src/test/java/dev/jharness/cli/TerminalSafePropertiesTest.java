@@ -1,15 +1,12 @@
 package dev.jharness.cli;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-
 import com.fasterxml.jackson.databind.node.TextNode;
-
 import dev.jharness.events.Json;
 import dev.jharness.testing.Tries;
 import dev.jharness.testing.Tries.Gen;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 
 /**
  * Spec 103, AC-01: what JHarness prints from the model, files and tools can't steer the terminal. For any text,
@@ -19,13 +16,26 @@ import dev.jharness.testing.Tries.Gen;
  */
 class TerminalSafePropertiesTest {
 
-    static final String NASTY = Tries.chars(0x1b, '\r', '\n', '\t', 0, 7, 0x7f, 0x9b, 0x85, 0x202e, 0x2066, 0x200f, 0x061c, '[', ']', '\\', '"', 'a', 'u',
-            0xd83d, 0xde00);
+    static final String NASTY = Tries.chars(
+            0x1b, '\r', '\n', '\t', 0, 7, 0x7f, 0x9b, 0x85, 0x202e, 0x2066, 0x200f, 0x061c, '[', ']', '\\', '"', 'a',
+            'u', 0xd83d, 0xde00);
 
     /** The empty string, each nasty character alone, and texts that mix them the way terminal attacks do. */
     static List<String> edges() {
-        List<String> out = new ArrayList<>(List.of("", "\u001b[31mred\u001b[0m", "\u001b]0;title\u0007", "\u009b2J", "a\r\nb", Tries.chars(0xd83d, 0xde00),
-                "\\u001b", "\"\\\"", Tries.chars(0x202e) + "evil" + Tries.chars(0x202c), "\u0000\u0000", Tries.chars(0xffff), Tries.chars(0xd800), Tries.chars(0xdfff)));
+        List<String> out = new ArrayList<>(List.of(
+                "",
+                "\u001b[31mred\u001b[0m",
+                "\u001b]0;title\u0007",
+                "\u009b2J",
+                "a\r\nb",
+                Tries.chars(0xd83d, 0xde00),
+                "\\u001b",
+                "\"\\\"",
+                Tries.chars(0x202e) + "evil" + Tries.chars(0x202c),
+                "\u0000\u0000",
+                Tries.chars(0xffff),
+                Tries.chars(0xd800),
+                Tries.chars(0xdfff)));
         for (int i = 0; i < NASTY.length(); i++) {
             out.add(String.valueOf(NASTY.charAt(i)));
         }
@@ -39,14 +49,26 @@ class TerminalSafePropertiesTest {
 
     @Test
     void escapeLeavesNoControlOrBidi() {
-        Tries.forAll("escapeLeavesNoControlOrBidi", 3000, edges(), TerminalSafePropertiesTest::text,
-                s -> check(clean(TerminalSafe.escape(s), false), "escape left a control or bidi character: " + Tries.show(TerminalSafe.escape(s))));
+        Tries.forAll(
+                "escapeLeavesNoControlOrBidi",
+                3000,
+                edges(),
+                TerminalSafePropertiesTest::text,
+                s -> check(
+                        clean(TerminalSafe.escape(s), false),
+                        "escape left a control or bidi character: " + Tries.show(TerminalSafe.escape(s))));
     }
 
     @Test
     void textLeavesOnlyNewlinesAndTabs() {
-        Tries.forAll("textLeavesOnlyNewlinesAndTabs", 3000, edges(), TerminalSafePropertiesTest::text,
-                s -> check(clean(TerminalSafe.text(s), true), "text left a control or bidi character: " + Tries.show(TerminalSafe.text(s))));
+        Tries.forAll(
+                "textLeavesOnlyNewlinesAndTabs",
+                3000,
+                edges(),
+                TerminalSafePropertiesTest::text,
+                s -> check(
+                        clean(TerminalSafe.text(s), true),
+                        "text left a control or bidi character: " + Tries.show(TerminalSafe.text(s))));
     }
 
     @Test

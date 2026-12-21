@@ -1,0 +1,5 @@
+# Commits git blame skips: git config blame.ignoreRevsFile .git-blame-ignore-revs (GitHub reads this file itself).
+# Spec 182, D-218: the whole codebase formatted with palantir-java-format.
+e59ef7c3803675dbe17633df57d5d60d657a02cc
+1bab92cac19223acc15d214907963b8a01d02d17
+30d177597b4c59615dc850574391b36224021a08

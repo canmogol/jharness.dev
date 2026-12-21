@@ -2,15 +2,12 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
 import dev.jharness.events.Json;
 import dev.jharness.web.Control.Refused;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 
 /**
  * Spec 145: the control link's dictation: one recording at a time, chunks in order, the size and rate limits, expiry,
@@ -23,13 +20,20 @@ class BrowserDictationTest {
     DictationException missing;
     final List<Double> windows = new ArrayList<>();
 
-    final BrowserDictation dictation = new BrowserDictation(() -> missing,
-            listener -> new LiveTranscriber(pcm -> {
-                double s = Math.round(pcm.length * 10.0 / LiveTranscriber.BYTES_PER_SECOND) / 10.0;
-                windows.add(s);
-                return "said " + s;
-            }, LiveTranscriber.Tuning.DEFAULT, () -> now, Runnable::run, listener),
-            (type, body) -> events.add(type + " " + Json.write(body)), () -> now);
+    final BrowserDictation dictation = new BrowserDictation(
+            () -> missing,
+            listener -> new LiveTranscriber(
+                    pcm -> {
+                        double s = Math.round(pcm.length * 10.0 / LiveTranscriber.BYTES_PER_SECOND) / 10.0;
+                        windows.add(s);
+                        return "said " + s;
+                    },
+                    LiveTranscriber.Tuning.DEFAULT,
+                    () -> now,
+                    Runnable::run,
+                    listener),
+            (type, body) -> events.add(type + " " + Json.write(body)),
+            () -> now);
 
     static JsonNode json(String s) {
         return Json.parseObject(s);
@@ -66,10 +70,16 @@ class BrowserDictationTest {
         JsonNode end = json(dictation.stop(id));
         assertEquals("said 2.0", end.path("final").asText());
         assertTrue(end.path("done").asBoolean());
-        assertTrue(events.getLast().startsWith("dictation.completed {\"source\":\"browser\",\"audioSeconds\":2.0,\"chars\":8,"), events.toString());
+        assertTrue(
+                events.getLast()
+                        .startsWith("dictation.completed {\"source\":\"browser\",\"audioSeconds\":2.0,\"chars\":8,"),
+                events.toString());
         assertTrue(events.stream().noneMatch(e -> e.contains("said")), "no text in the events: " + events);
         assertFalse(dictation.recording());
-        assertEquals(404, status(() -> dictation.chunk(id, 2, LiveTranscriberTest.speech(1))), "an ended recording is refused");
+        assertEquals(
+                404,
+                status(() -> dictation.chunk(id, 2, LiveTranscriberTest.speech(1))),
+                "an ended recording is refused");
     }
 
     /** AC-06: one recording at a time per session. */
@@ -94,7 +104,8 @@ class BrowserDictationTest {
         assertEquals(200, status(() -> dictation.chunk(id, 0, new byte[2])), "the refused chunks didn't count");
         assertEquals(409, status(() -> dictation.chunk(id, 0, new byte[2])), "a repeat");
         // 1 s since the start, 5 s of slack: 6.1 s of audio is faster than anyone speaks.
-        assertEquals(429, status(() -> dictation.chunk(id, 1, new byte[(int) (6.1 * LiveTranscriber.BYTES_PER_SECOND)])));
+        assertEquals(
+                429, status(() -> dictation.chunk(id, 1, new byte[(int) (6.1 * LiveTranscriber.BYTES_PER_SECOND)])));
         assertEquals(200, status(() -> dictation.chunk(id, 1, new byte[5 * LiveTranscriber.BYTES_PER_SECOND])));
         // Five minutes at most, sent as fast as it is spoken.
         long left = BrowserDictation.MAX_BYTES - 5 * LiveTranscriber.BYTES_PER_SECOND - 2;
@@ -123,7 +134,8 @@ class BrowserDictationTest {
     /** AC-05: missing whisper-cli or model is said at the start, with the fix, and nothing records. */
     @Test
     void missingPiecesAreSaidAtTheStart() {
-        missing = new DictationException("no-model", "dictation needs the Whisper model: jharness models pull whisper-base-en (148 MB)");
+        missing = new DictationException(
+                "no-model", "dictation needs the Whisper model: jharness models pull whisper-base-en (148 MB)");
         Refused r = assertThrows(Refused.class, dictation::start);
         assertTrue(r.getMessage().contains("jharness models pull whisper-base-en"));
         assertEquals("dictation.failed {\"source\":\"browser\",\"reason\":\"no-model\"}", events.getLast());

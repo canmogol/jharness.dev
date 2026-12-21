@@ -1,11 +1,5 @@
 package dev.jharness.cli;
 
-import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.concurrent.Callable;
-
 import dev.jharness.agent.Session;
 import dev.jharness.config.ConfigException;
 import dev.jharness.events.EventBus;
@@ -22,7 +16,11 @@ import dev.jharness.net.models.LocalModel;
 import dev.jharness.net.models.LocalModels;
 import dev.jharness.net.models.ModelStore;
 import dev.jharness.security.Prompter;
-
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -35,7 +33,9 @@ import picocli.CommandLine.ParentCommand;
  * egress proxy. Its events go to a log in the models folder ({@code jharness log --cwd ~/.cache/jharness/models}).
  * Exit codes: 0; 1 when a download fails; 2 for a bad argument or a refused question.
  */
-@Command(name = "models", mixinStandardHelpOptions = true,
+@Command(
+        name = "models",
+        mixinStandardHelpOptions = true,
         description = {"List, download or remove the local models.", "They are kept in ~/.cache/jharness/models/."})
 final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
 
@@ -57,10 +57,18 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
     @Option(names = "--yes", description = "Download without asking.")
     boolean yes;
 
-    @Option(names = "--home", hidden = true, paramLabel = "DIR", description = "Tests only: use DIR instead of the home folder.")
+    @Option(
+            names = "--home",
+            hidden = true,
+            paramLabel = "DIR",
+            description = "Tests only: use DIR instead of the home folder.")
     Path home;
 
-    @Option(names = "--url", hidden = true, paramLabel = "URL", description = "Tests only: download from URL instead of the pinned address.")
+    @Option(
+            names = "--url",
+            hidden = true,
+            paramLabel = "URL",
+            description = "Tests only: download from URL instead of the pinned address.")
     String url;
 
     @Override
@@ -81,7 +89,12 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
                 }
                 TextTable t = new TextTable("NAME", "SIZE", "LICENSE", "STATUS", "DESCRIPTION");
                 for (LocalModel m : LocalModels.all()) {
-                    t.row(m.name(), m.size(), m.license(), store.present(m) ? "downloaded" : "not downloaded", m.description());
+                    t.row(
+                            m.name(),
+                            m.size(),
+                            m.license(),
+                            store.present(m) ? "downloaded" : "not downloaded",
+                            m.description());
                 }
                 t.lines().forEach(out::println);
                 out.println("Folder: " + store.folder() + ". Download one with jharness models pull NAME.");
@@ -94,10 +107,16 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
                 LocalModel m = LocalModels.find(name).orElse(null);
                 if (m == null) {
                     err.println("jharness models: no model " + name + " (known: "
-                            + String.join(", ", LocalModels.all().stream().map(LocalModel::name).toList()) + ")");
+                            + String.join(
+                                    ", ",
+                                    LocalModels.all().stream()
+                                            .map(LocalModel::name)
+                                            .toList()) + ")");
                     return 2;
                 }
-                return verb.equals("pull") ? pull(h, store, url == null ? m : withUrl(m, url), out, err) : remove(h, store, m, out, err);
+                return verb.equals("pull")
+                        ? pull(h, store, url == null ? m : withUrl(m, url), out, err)
+                        : remove(h, store, m, out, err);
             }
             default -> {
                 return usage(err);
@@ -127,7 +146,8 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
         out.println("  " + m.size() + ", license " + m.license() + ", from " + m.source());
         out.println("  to " + store.path(m) + ", through the egress proxy; the SHA-256 is checked.");
         if (!missing.isEmpty()) {
-            out.println("  This adds to " + rulesPath + ": " + String.join(", ", missing.stream().map(x -> "allow " + x).toList()));
+            out.println("  This adds to " + rulesPath + ": "
+                    + String.join(", ", missing.stream().map(x -> "allow " + x).toList()));
         }
         if (!yes) {
             Boolean answer = ask(out, "Download? [y/N] ");
@@ -146,22 +166,35 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
         Progress progress = new Progress(parent.rawErr, onTerminal(), m.bytes());
         try (SessionLog log = SessionLog.open(h, java.nio.file.Files.createDirectories(store.folder()), id)) {
             bus.subscribe(log);
-            bus.publish(o, "session.started", Json.object().put("workspace", store.folder().toString()));
+            bus.publish(
+                    o,
+                    "session.started",
+                    Json.object().put("workspace", store.folder().toString()));
             for (String x : missing) {
                 String line = RulesEditor.add(rulesPath, Rule.Action.ALLOW, x);
-                bus.publish(o, "network.rule_added", Json.object().put("file", rulesPath.toString()).put("line", line)
-                        .put("reason", "jharness models pull " + m.name()));
+                bus.publish(
+                        o,
+                        "network.rule_added",
+                        Json.object()
+                                .put("file", rulesPath.toString())
+                                .put("line", line)
+                                .put("reason", "jharness models pull " + m.name()));
             }
-            EgressProxy proxy = EgressProxy.start(() -> new NetworkRules(RulesFile.load(rulesPath), RulesFile.empty(rulesPath), false, List.of()),
-                    Prompter.none(), bus, () -> o, rulesPath);
+            EgressProxy proxy = EgressProxy.start(
+                    () -> new NetworkRules(RulesFile.load(rulesPath), RulesFile.empty(rulesPath), false, List.of()),
+                    Prompter.none(),
+                    bus,
+                    () -> o,
+                    rulesPath);
             try {
                 HttpClients.useProxy(proxy.address(), proxy.credentials());
                 Path p = store.pull(m, HttpClients.create(), bus, o, progress::update);
                 progress.done();
                 out.println("Downloaded " + m.name() + " to " + p + ".");
-                out.println(m.equals(LocalModels.WHISPER_BASE_EN)
-                        ? "Press Ctrl+G (or the key in ui.dictationKey) on the prompt to dictate; it needs whisper.cpp's whisper-cli on PATH (brew install whisper-cpp on macOS)."
-                        : "Turn on the local reviewer in ~/.jharness/settings.json: \"reviewer\": {\"enabled\": true, \"model\": \"local\"}");
+                out.println(
+                        m.equals(LocalModels.WHISPER_BASE_EN)
+                                ? "Press Ctrl+G (or the key in ui.dictationKey) on the prompt to dictate; it needs whisper.cpp's whisper-cli on PATH (brew install whisper-cpp on macOS)."
+                                : "Turn on the local reviewer in ~/.jharness/settings.json: \"reviewer\": {\"enabled\": true, \"model\": \"local\"}");
                 return 0;
             } finally {
                 HttpClients.stopProxy(proxy.address());
@@ -184,7 +217,10 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
             }
             try (SessionLog log = SessionLog.open(h, store.folder(), id)) {
                 bus.subscribe(log);
-                bus.publish(Origin.main(0), "session.started", Json.object().put("workspace", store.folder().toString()));
+                bus.publish(
+                        Origin.main(0),
+                        "session.started",
+                        Json.object().put("workspace", store.folder().toString()));
                 store.remove(m, bus, Origin.main(0));
             }
             out.println("Removed " + m.name() + ".");

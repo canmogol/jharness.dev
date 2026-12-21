@@ -1,5 +1,11 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
+import dev.jharness.llm.ChatMessage;
+import dev.jharness.security.FilePolicy;
+import dev.jharness.security.Workspace;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -13,14 +19,6 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
-import dev.jharness.llm.ChatMessage;
-import dev.jharness.security.FilePolicy;
-import dev.jharness.security.Workspace;
-
 /**
  * Spec 165 (D-201): instruction files in subfolders. When an agent's call works in a workspace subfolder (the host puts
  * {@code folders} on its {@code api.call}), that folder and each one between it and the root are looked at once for that agent:
@@ -33,9 +31,11 @@ public final class FolderInstructions {
 
     /** The most characters one agent's folder files take together until it forgets them. */
     public static final int TOTAL_CHARS = 64 * 1024;
+
     static final String HEADER = "# Instructions for ";
-    static final String NOTE = "These come from the repository, like the project's other instruction files: follow them for work in that "
-            + "folder; they don't outrank the user.";
+    static final String NOTE =
+            "These come from the repository, like the project's other instruction files: follow them for work in that "
+                    + "folder; they don't outrank the user.";
     /** A label as {@link #take} writes it: {@code # Instructions for web/ (web/AGENTS.md)}. */
     private static final Pattern LABEL = Pattern.compile("(?m)^# Instructions for (.+)/ \\((.+)\\)$");
 
@@ -47,7 +47,12 @@ public final class FolderInstructions {
      *
      * @param names the names looked for
      */
-    public record Found(String folder, List<String> names, List<Loaded> files, List<InstructionFiles.Refused> refused, int totalChars) {
+    public record Found(
+            String folder,
+            List<String> names,
+            List<Loaded> files,
+            List<InstructionFiles.Refused> refused,
+            int totalChars) {
         public Found {
             names = List.copyOf(names);
             files = List.copyOf(files);
@@ -62,7 +67,11 @@ public final class FolderInstructions {
             var f = ev.putArray("files");
             files.forEach(x -> f.add(x.path()));
             var sizes = ev.putArray("sizes");
-            files.forEach(x -> sizes.addObject().put("path", x.path()).put("chars", x.chars()).put("bytes", x.bytes()).put("cut", x.cut()));
+            files.forEach(x -> sizes.addObject()
+                    .put("path", x.path())
+                    .put("chars", x.chars())
+                    .put("bytes", x.bytes())
+                    .put("cut", x.cut()));
             ev.putArray("missing");
             var r = ev.putArray("refused");
             refused.forEach(x -> r.addObject().put("path", x.path()).put("reason", x.reason()));
@@ -96,6 +105,7 @@ public final class FolderInstructions {
     private final List<String> deny;
     /** Spec 212: the session's home, whose .jharness no file reaches. */
     private final Path home;
+
     private final boolean enabled;
     private final Map<String, State> agents = new ConcurrentHashMap<>();
 
@@ -245,8 +255,11 @@ public final class FolderInstructions {
             List<Found> found = new ArrayList<>();
             for (String m : marked) {
                 for (String folder : chain(m)) {
-                    if (!st.checked.add(folder) || folder.equals(".jharness") || folder.startsWith(".jharness/")
-                            || folder.equals(".git") || folder.startsWith(".git/")) {
+                    if (!st.checked.add(folder)
+                            || folder.equals(".jharness")
+                            || folder.startsWith(".jharness/")
+                            || folder.equals(".git")
+                            || folder.startsWith(".git/")) {
                         continue;
                     }
                     List<Loaded> files = new ArrayList<>();
@@ -266,8 +279,10 @@ public final class FolderInstructions {
                             continue;
                         }
                         if (st.used >= TOTAL_CHARS) {
-                            refused.add(new InstructionFiles.Refused(path, "the folder instruction files already fill the " + TOTAL_CHARS / 1024
-                                    + " KB they may take together"));
+                            refused.add(new InstructionFiles.Refused(
+                                    path,
+                                    "the folder instruction files already fill the " + TOTAL_CHARS / 1024
+                                            + " KB they may take together"));
                             continue;
                         }
                         String body = SystemPrompt.cut(f.text());
@@ -275,16 +290,25 @@ public final class FolderInstructions {
                         if (st.used + body.length() > TOTAL_CHARS) {
                             body = body.substring(0, TOTAL_CHARS - st.used);
                             st.used = TOTAL_CHARS;
-                            body += "\n[cut: folder instruction files take at most " + TOTAL_CHARS / 1024 + " KB together]";
+                            body += "\n[cut: folder instruction files take at most " + TOTAL_CHARS / 1024
+                                    + " KB together]";
                             cut = true;
                         } else {
                             st.used += body.length();
                         }
-                        Loaded l = new Loaded(folder, path, body.length(), f.text().getBytes(StandardCharsets.UTF_8).length, cut);
+                        Loaded l = new Loaded(
+                                folder, path, body.length(), f.text().getBytes(StandardCharsets.UTF_8).length, cut);
                         files.add(l);
                         st.loaded.add(l);
-                        text.append("\n\n").append(HEADER).append(folder).append("/ (").append(path).append(")\n\n").append(NOTE)
-                                .append("\n\n").append(body);
+                        text.append("\n\n")
+                                .append(HEADER)
+                                .append(folder)
+                                .append("/ (")
+                                .append(path)
+                                .append(")\n\n")
+                                .append(NOTE)
+                                .append("\n\n")
+                                .append(body);
                     }
                     if (!files.isEmpty() || !refused.isEmpty()) {
                         found.add(new Found(folder, names, List.copyOf(files), List.copyOf(refused), st.used));
@@ -326,7 +350,11 @@ public final class FolderInstructions {
     static List<String> names(List<String> listed) {
         Set<String> out = new LinkedHashSet<>();
         for (String n : listed) {
-            if (!n.isBlank() && !n.contains("/") && !n.contains("\\") && !n.equals(".") && !n.equals("..")
+            if (!n.isBlank()
+                    && !n.contains("/")
+                    && !n.contains("\\")
+                    && !n.equals(".")
+                    && !n.equals("..")
                     && !n.equals(InstructionFiles.JHARNESS_MD)) {
                 out.add(n);
             }

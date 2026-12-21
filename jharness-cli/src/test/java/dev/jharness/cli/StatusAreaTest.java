@@ -2,13 +2,12 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.ByteArrayOutputStream;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.ExternalTerminal;
 import org.jline.utils.AttributedString;
@@ -36,8 +35,17 @@ class StatusAreaTest {
     }
 
     private Status status() throws Exception {
-        terminal = new ExternalTerminal(null, "test", "xterm-256color", new ByteArrayInputStream(new byte[0]), out, StandardCharsets.UTF_8,
-                Terminal.SignalHandler.SIG_DFL, false, new org.jline.terminal.Attributes(), org.jline.terminal.Size.of(COLS, ROWS));
+        terminal = new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                new ByteArrayInputStream(new byte[0]),
+                out,
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                new org.jline.terminal.Attributes(),
+                org.jline.terminal.Size.of(COLS, ROWS));
         for (int i = 0; i < ROWS + 3; i++) {
             terminal.writer().println("output " + i);
         }
@@ -66,7 +74,9 @@ class StatusAreaTest {
         Status s = status();
         s.update(rows("alpha · alpha ready", "status"));
         s.update(rows("alpha · alpha ready", "bravo · bravo ready", "status"));
-        assertEquals(List.of("", "bravo · bravo ready", "status"), bottom(3),
+        assertEquals(
+                List.of("", "bravo · bravo ready", "status"),
+                bottom(3),
                 "if JLine draws this row now, StatusArea's first update may no longer be needed");
     }
 
@@ -105,7 +115,13 @@ class StatusAreaTest {
     void anyMixOfUpdatesShowsTheLastRows() throws Exception {
         StatusArea a = new StatusArea(status());
         Random r = new Random(151);
-        List<String> pool = List.of("alpha · alpha ready", "alpha · runs 1", "bravo · bravo ready", "+2 more · /plugins", "⠋ waiting", "⠙ waiting",
+        List<String> pool = List.of(
+                "alpha · alpha ready",
+                "alpha · runs 1",
+                "bravo · bravo ready",
+                "+2 more · /plugins",
+                "⠋ waiting",
+                "⠙ waiting",
                 "1 question waiting");
         for (int step = 0; step < 400; step++) {
             List<String> want = new ArrayList<>();

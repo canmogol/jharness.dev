@@ -20,7 +20,9 @@ public final class Executables {
 
     public static Optional<Executable> resolve(String name, String pathEnv, Path workspace) {
         if (!ToolDefinition.EXECUTABLE.matcher(name).matches() || ToolDefinition.REFUSED.contains(name)) {
-            throw new IllegalArgumentException(name + " is not a program JHarness runs (shells and command runners never are; constitution Article IV)");
+            throw new IllegalArgumentException(
+                    name
+                            + " is not a program JHarness runs (shells and command runners never are; constitution Article IV)");
         }
         if (pathEnv == null) {
             return Optional.empty();

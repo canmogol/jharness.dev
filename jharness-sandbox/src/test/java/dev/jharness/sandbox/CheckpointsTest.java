@@ -2,24 +2,23 @@ package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 class CheckpointsTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path root;
     Checkpoints cp;
@@ -91,7 +90,8 @@ class CheckpointsTest {
         agentWrites(1, "a.txt", "x");
         cp.touchedGit(1, "commit");
         Checkpoints.Restore r = cp.restore(0, false);
-        assertTrue(r.message().contains("Git state was not undone") && r.message().contains("commit"), r.message());
+        assertTrue(
+                r.message().contains("Git state was not undone") && r.message().contains("commit"), r.message());
     }
 
     @Test
@@ -111,9 +111,14 @@ class CheckpointsTest {
         Files.writeString(ws.resolve("a.txt"), "one\ntwo\n");
         agentWrites(1, "a.txt", "one\nTWO\n");
         assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(root.resolve("1"))));
-        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(root.resolve("1/blobs/1"))));
-        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(root.resolve("1/manifest.json"))));
-        assertEquals("a.txt", Checkpoints.manifest(root, 1).get("files").get(0).get("path").asText());
+        assertEquals(
+                "rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(root.resolve("1/blobs/1"))));
+        assertEquals(
+                "rw-------",
+                PosixFilePermissions.toString(Files.getPosixFilePermissions(root.resolve("1/manifest.json"))));
+        assertEquals(
+                "a.txt",
+                Checkpoints.manifest(root, 1).get("files").get(0).get("path").asText());
         String d = cp.diff(1);
         assertTrue(d.contains("-two") && d.contains("+TWO") && d.contains("a/a.txt"), d);
     }
@@ -140,7 +145,10 @@ class CheckpointsTest {
         assertTrue(r.again().contains("a.txt"), "H2: not restored, so the turn is kept: " + r.message());
         assertEquals(List.of(1), cp.turns());
         // I1: the link is the user's to move; a rerun alone gives the same result.
-        assertTrue(r.message().contains("a.txt: move away the link now at a.txt") && !r.message().contains("over 10 MB"), r.message());
+        assertTrue(
+                r.message().contains("a.txt: move away the link now at a.txt")
+                        && !r.message().contains("over 10 MB"),
+                r.message());
     }
 
     /**
@@ -159,7 +167,10 @@ class CheckpointsTest {
         assertTrue(Files.isSymbolicLink(ws.resolve("new.txt")), "the link is left: " + r.message());
         assertFalse(r.restored().contains("new.txt"), r.message());
         assertEquals(List.of("new.txt"), r.again(), "H2: kept: " + r.message());
-        assertTrue(r.message().contains("new.txt: move away the link now at new.txt") && !r.message().contains("over 10 MB"), r.message());
+        assertTrue(
+                r.message().contains("new.txt: move away the link now at new.txt")
+                        && !r.message().contains("over 10 MB"),
+                r.message());
     }
 
     /**
@@ -224,10 +235,16 @@ class CheckpointsTest {
         boolean[] done = {false};
         dev.jharness.lsp.NonBlockingFolder.watchOpens(() -> {
             try {
-                if (Thread.currentThread() == me && !done[0] && Files.readString(ws.resolve("src/" + after)).equals("v0")) {
+                if (Thread.currentThread() == me
+                        && !done[0]
+                        && Files.readString(ws.resolve("src/" + after)).equals("v0")) {
                     done[0] = true;
                     Files.move(ws.resolve("src"), ws.resolve("src.held"));
-                    assertEquals(0, new ProcessBuilder("mkfifo", ws.resolve("src").toString()).start().waitFor());
+                    assertEquals(
+                            0,
+                            new ProcessBuilder("mkfifo", ws.resolve("src").toString())
+                                    .start()
+                                    .waitFor());
                 }
             } catch (Exception e) {
                 throw new IllegalStateException(e);
@@ -267,9 +284,13 @@ class CheckpointsTest {
         assertFalse(r.done(), "the turn is kept: " + r.message());
         assertEquals(List.of("src/a.txt", "src/b.txt"), r.restored(), r.message());
         assertEquals(List.of("src/c.txt", "src/d.txt", "src/e.txt"), r.again(), r.message());
-        assertTrue(r.message().contains("run the same command again") && r.message().contains("kept as they were"), r.message());
+        assertTrue(
+                r.message().contains("run the same command again")
+                        && r.message().contains("kept as they were"),
+                r.message());
         assertFalse(r.message().contains("--force"), r.message());
-        assertTrue(r.message().contains("src/d.txt: move away what is now at src (it isn't a plain file)"), r.message());
+        assertTrue(
+                r.message().contains("src/d.txt: move away what is now at src (it isn't a plain file)"), r.message());
         assertEquals(List.of(1), cp.turns());
         release();
 
@@ -349,7 +370,8 @@ class CheckpointsTest {
      */
     @Test
     void aFileLeftAloneThatTheUserThenEditsIsNeverOverwritten() throws Exception {
-        Path outside = Files.writeString(Files.createDirectories(tmp.resolve("outside")).resolve("o"), "elsewhere");
+        Path outside = Files.writeString(
+                Files.createDirectories(tmp.resolve("outside")).resolve("o"), "elsewhere");
         Files.createDirectories(ws.resolve("src"));
         for (String n : List.of("l.txt", "a.txt", "z.txt")) {
             Files.writeString(ws.resolve("src/" + n), "v0");
@@ -393,7 +415,9 @@ class CheckpointsTest {
         assertEquals("v1", Files.readString(ws.resolve("src/b.txt")), "nothing written");
         r = cp.restore(0, true);
         assertTrue(r.done(), r.message());
-        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: src/a.txt, src/c.txt"), r.message());
+        assertTrue(
+                r.message().contains("Overwrote changes made since the agent's edit: src/a.txt, src/c.txt"),
+                r.message());
         assertEquals("v0", Files.readString(ws.resolve("src/b.txt")));
     }
 
@@ -403,7 +427,8 @@ class CheckpointsTest {
      */
     @Test
     void aFileSwappedBetweenCheckAndWriteKeepsTheTurn() throws Exception {
-        Path outside = Files.writeString(Files.createDirectories(tmp.resolve("outside")).resolve("o"), "elsewhere");
+        Path outside = Files.writeString(
+                Files.createDirectories(tmp.resolve("outside")).resolve("o"), "elsewhere");
         for (String n : List.of("a.txt", "b.txt")) {
             Files.writeString(ws.resolve(n), "v0");
             agentWrites(1, n, "v1");
@@ -473,7 +498,10 @@ class CheckpointsTest {
         Checkpoints.Restore r = cp.restore(0, false);
         assertFalse(r.done(), r.message());
         assertEquals(List.of("src/new.txt"), r.conflicts(), r.message());
-        assertTrue(r.message().contains("Even --force can't restore them until you act: src/new.txt: move away the folder now at src/new.txt."),
+        assertTrue(
+                r.message()
+                        .contains(
+                                "Even --force can't restore them until you act: src/new.txt: move away the folder now at src/new.txt."),
                 r.message());
         assertFalse(r.message().contains("Use --force"), r.message());
 
@@ -481,12 +509,19 @@ class CheckpointsTest {
             r = cp.restore(0, true);
             assertFalse(r.done(), r.message());
             assertEquals(List.of("src/s.txt", "src/new.txt"), r.again(), r.message());
-            assertEquals(List.of("src/s.txt", "src/new.txt"), r.blocked().stream().map(Checkpoints.Blocked::file).toList(), r.message());
-            assertTrue(r.message().contains("src/s.txt: clear its setuid or setgid bit (chmod u-s,g-s src/s.txt)"), r.message());
+            assertEquals(
+                    List.of("src/s.txt", "src/new.txt"),
+                    r.blocked().stream().map(Checkpoints.Blocked::file).toList(),
+                    r.message());
+            assertTrue(
+                    r.message().contains("src/s.txt: clear its setuid or setgid bit (chmod u-s,g-s src/s.txt)"),
+                    r.message());
             assertTrue(r.message().contains("src/new.txt: move away the folder now at src/new.txt"), r.message());
-            assertTrue(r.message().contains("nce you have done that, run the same command again to finish"), r.message());
+            assertTrue(
+                    r.message().contains("nce you have done that, run the same command again to finish"), r.message());
             assertFalse(r.message().contains("kept as they were; run the same command again"), r.message());
-            assertFalse(r.message().contains("Not restored this time"), "a rerun alone can't finish it: " + r.message());
+            assertFalse(
+                    r.message().contains("Not restored this time"), "a rerun alone can't finish it: " + r.message());
         }
         assertEquals(List.of(1), cp.turns());
 
@@ -574,12 +609,18 @@ class CheckpointsTest {
                 Files.delete(b);
             }
         }
-        long before = events.stream().filter(e -> e.type().equals("checkpoint.restored")).count();
+        long before = events.stream()
+                .filter(e -> e.type().equals("checkpoint.restored"))
+                .count();
         Checkpoints.Restore r = cp.restore(1, true);
         assertTrue(r.done(), r.message());
         assertEquals("v1", Files.readString(ws.resolve("src/a.txt")));
         assertEquals("z0", Files.readString(ws.resolve("src/z.txt")));
-        assertEquals(before + 1, events.stream().filter(e -> e.type().equals("checkpoint.restored")).count());
+        assertEquals(
+                before + 1,
+                events.stream()
+                        .filter(e -> e.type().equals("checkpoint.restored"))
+                        .count());
     }
 
     /** I3: the browser can't force, so its conflict message says to resolve the files or use --force in the terminal. */
@@ -590,7 +631,9 @@ class CheckpointsTest {
         Files.writeString(ws.resolve("a.txt"), "user edit");
         Checkpoints.Restore r = cp.restore(0, false);
         assertTrue(r.message().contains("Use --force to restore them anyway."), r.message());
-        assertEquals("Not undone: these files changed since the agent wrote them: a.txt. Resolve them, or run the same command "
-                + "with --force in the terminal to restore them anyway.", r.browserMessage());
+        assertEquals(
+                "Not undone: these files changed since the agent wrote them: a.txt. Resolve them, or run the same command "
+                        + "with --force in the terminal to restore them anyway.",
+                r.browserMessage());
     }
 }

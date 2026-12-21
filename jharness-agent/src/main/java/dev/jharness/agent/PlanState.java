@@ -1,11 +1,7 @@
 package dev.jharness.agent;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
@@ -15,6 +11,8 @@ import dev.jharness.security.PermissionEngine;
 import dev.jharness.security.PermissionGate;
 import dev.jharness.security.PermissionMode;
 import dev.jharness.security.Prompter;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Todo lists and plan mode (spec 036, D-075). Each agent has its own todo list. Plan mode is the
@@ -28,8 +26,9 @@ final class PlanState implements Planning {
     static final int MAX_PLAN = 20_000;
 
     /** Put before each message while plan mode is on, so the model knows. */
-    static final String NOTE = "[Plan mode is on: you can read and investigate, but every change is refused. When you have a plan, "
-            + "call api.proposePlan(plan) with it as Markdown; the user decides whether to carry it out.]";
+    static final String NOTE =
+            "[Plan mode is on: you can read and investigate, but every change is refused. When you have a plan, "
+                    + "call api.proposePlan(plan) with it as Markdown; the user decides whether to carry it out.]";
 
     private final EventBus bus;
     private final PermissionEngine engine;
@@ -65,7 +64,8 @@ final class PlanState implements Planning {
             throw new IllegalStateException("plan mode needs the permission engine");
         }
         if (locked) {
-            throw new IllegalStateException("this agent's mode is " + engine.mode().wire() + " and can't change");
+            throw new IllegalStateException(
+                    "this agent's mode is " + engine.mode().wire() + " and can't change");
         }
         if (planMode()) {
             set(before, "user");
@@ -86,7 +86,8 @@ final class PlanState implements Planning {
             throw new IllegalStateException("the mode needs the permission engine");
         }
         if (locked) {
-            throw new IllegalStateException("this agent's mode is " + engine.mode().wire() + " and can't change");
+            throw new IllegalStateException(
+                    "this agent's mode is " + engine.mode().wire() + " and can't change");
         }
         if (engine.mode() == m) {
             return false;
@@ -102,26 +103,39 @@ final class PlanState implements Planning {
         PermissionMode was = engine.mode();
         engine.mode(m);
         if (was == PermissionMode.PLAN || m == PermissionMode.PLAN) {
-            bus.publish(Origin.main(0), "plan.mode", Json.object().put("plan", m == PermissionMode.PLAN).put("mode", m.wire()).put("by", by));
+            bus.publish(
+                    Origin.main(0),
+                    "plan.mode",
+                    Json.object()
+                            .put("plan", m == PermissionMode.PLAN)
+                            .put("mode", m.wire())
+                            .put("by", by));
         }
-        bus.publish(Origin.main(0), "permission.mode", Json.object().put("mode", m.wire()).put("before", was.wire()).put("by", by));
+        bus.publish(
+                Origin.main(0),
+                "permission.mode",
+                Json.object().put("mode", m.wire()).put("before", was.wire()).put("by", by));
         changed = m == PermissionMode.PLAN ? "" : changeNote(m);
     }
 
     /** Spec 069: what the model is told after a change to {@code m}. */
     static String changeNote(PermissionMode m) {
         return switch (m) {
-            case ASK -> "[The user switched the permission mode to ask: every change (edits, deletes, git writes, builds, HTTP writes, "
-                    + "MCP calls) asks the user first.]";
-            case ACCEPT_EDITS -> "[The user switched the permission mode to accept-edits: file edits and file deletes run without asking; "
-                    + "folder deletes, git writes, builds, HTTP writes and MCP calls still ask.]";
-            case AUTO -> "[The user switched the permission mode to auto: changes run without asking, unless the action reviewer has doubts.]";
+            case ASK ->
+                "[The user switched the permission mode to ask: every change (edits, deletes, git writes, builds, HTTP writes, "
+                        + "MCP calls) asks the user first.]";
+            case ACCEPT_EDITS ->
+                "[The user switched the permission mode to accept-edits: file edits and file deletes run without asking; "
+                        + "folder deletes, git writes, builds, HTTP writes and MCP calls still ask.]";
+            case AUTO ->
+                "[The user switched the permission mode to auto: changes run without asking, unless the action reviewer has doubts.]";
             case PLAN -> NOTE;
         };
     }
 
     /** Spec 082: other notes for the main agent's next message, such as a mount the user added; each is sent once. */
-    private final java.util.concurrent.ConcurrentLinkedQueue<String> extra = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.ConcurrentLinkedQueue<String> extra =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     void addNote(String text) {
         extra.add(text);
@@ -146,10 +160,13 @@ final class PlanState implements Planning {
     }
 
     /** Spec 091: notes for one agent, such as a change the user made to its todo list; each is sent once. */
-    private final Map<String, java.util.concurrent.ConcurrentLinkedQueue<String>> agentNotes = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, java.util.concurrent.ConcurrentLinkedQueue<String>> agentNotes =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     void addAgentNote(String agent, String text) {
-        agentNotes.computeIfAbsent(agent, a -> new java.util.concurrent.ConcurrentLinkedQueue<>()).add(text);
+        agentNotes
+                .computeIfAbsent(agent, a -> new java.util.concurrent.ConcurrentLinkedQueue<>())
+                .add(text);
     }
 
     /** The agent's notes, joined, and forgotten; empty when there are none. */
@@ -193,7 +210,10 @@ final class PlanState implements Planning {
                     throw new IllegalArgumentException(action + " needs the item's number, 1 to " + now.size());
                 }
                 if (n < 1 || n > now.size()) {
-                    throw new IllegalArgumentException(now.isEmpty() ? agent + " has no todo list" : "no item " + n + "; the list has 1 to " + now.size());
+                    throw new IllegalArgumentException(
+                            now.isEmpty()
+                                    ? agent + " has no todo list"
+                                    : "no item " + n + "; the list has 1 to " + now.size());
                 }
                 String text = now.get(n - 1).path("text").asText();
                 if (action.equals("done")) {
@@ -207,10 +227,16 @@ final class PlanState implements Planning {
             default -> throw new IllegalArgumentException("the actions are add TEXT, done N and remove N");
         }
         set(agent, now, "user");
-        StringBuilder note = new StringBuilder("[The user changed your todo list: " + what + ". Keep this change when you update the list. It is now:");
+        StringBuilder note = new StringBuilder("[The user changed your todo list: " + what
+                + ". Keep this change when you update the list. It is now:");
         int i = 1;
         for (JsonNode item : now) {
-            note.append("\n").append(i++).append(". [").append(item.path("status").asText()).append("] ").append(item.path("text").asText());
+            note.append("\n")
+                    .append(i++)
+                    .append(". [")
+                    .append(item.path("status").asText())
+                    .append("] ")
+                    .append(item.path("text").asText());
         }
         addAgentNote(agent, note.append("]").toString());
         return what;
@@ -238,7 +264,7 @@ final class PlanState implements Planning {
         if (!q.isObject()) {
             throw new IllegalArgumentException("expected an object such as {path: \"/abs/folder\", reason: \"…\"}");
         }
-        for (var it = q.fieldNames(); it.hasNext();) {
+        for (var it = q.fieldNames(); it.hasNext(); ) {
             String k = it.next();
             if (!k.equals("path") && !k.equals("reason")) {
                 throw new IllegalArgumentException("unknown field \"" + k + "\" (takes: path, reason)");
@@ -254,7 +280,10 @@ final class PlanState implements Planning {
         }
         MountStore.Scope scope = m.defaultScope();
         String where = scope == MountStore.Scope.PROJECT ? "saved in .jharness/settings.json" : "for this session";
-        return Json.object().put("path", real.toString()).put("scope", scope.wire()).put("text", "Reason: " + reason)
+        return Json.object()
+                .put("path", real.toString())
+                .put("scope", scope.wire())
+                .put("text", "Reason: " + reason)
                 .put("summary", "mount " + real + " read-only (" + where + ")");
     }
 
@@ -262,7 +291,9 @@ final class PlanState implements Planning {
     public String applyMount(String json) throws Exception {
         MountStore m = mountStore;
         var d = mountRequest(json);
-        return Json.write(Json.object().put("path", d.get("path").asText()).put("scope", d.get("scope").asText())
+        return Json.write(Json.object()
+                .put("path", d.get("path").asText())
+                .put("scope", d.get("scope").asText())
                 .put("result", m.add(java.nio.file.Path.of(d.get("path").asText()), m.defaultScope(), "agent")));
     }
 
@@ -287,7 +318,8 @@ final class PlanState implements Planning {
     }
 
     @Override
-    public com.fasterxml.jackson.databind.node.ObjectNode commandChange(String json, boolean delete, PermissionGate gate) {
+    public com.fasterxml.jackson.databind.node.ObjectNode commandChange(
+            String json, boolean delete, PermissionGate gate) {
         CommandStore.Change c = store().check(json, delete, gate);
         return c.detail().put("summary", c.summary());
     }
@@ -351,7 +383,8 @@ final class PlanState implements Planning {
     }
 
     @Override
-    public com.fasterxml.jackson.databind.node.ObjectNode functionChange(String json, boolean delete, PermissionGate gate) {
+    public com.fasterxml.jackson.databind.node.ObjectNode functionChange(
+            String json, boolean delete, PermissionGate gate) {
         FunctionStore.Change c = functionStore().check(json, delete, gate);
         return c.detail().put("summary", c.summary()).put("user", c.user());
     }
@@ -364,6 +397,7 @@ final class PlanState implements Planning {
 
     /** Spec 122: the session's skills; null until the session sets them. */
     private volatile SkillLibrary skillLibrary;
+
     private volatile SkillStore skillStore;
 
     void useSkills(SkillLibrary l, SkillStore s) {
@@ -418,7 +452,8 @@ final class PlanState implements Planning {
     /** {@code api.mode()} (spec 069): the mode the agent's calls are decided in, as JSON. */
     @Override
     public String mode(String agent) {
-        String m = engine == null ? PermissionMode.ASK.wire() : engine.mode(agent).wire();
+        String m =
+                engine == null ? PermissionMode.ASK.wire() : engine.mode(agent).wire();
         return Json.write(Json.object().put("mode", m));
     }
 
@@ -435,10 +470,12 @@ final class PlanState implements Planning {
         try {
             in = Json.parse(json);
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("todos takes a list such as [{text: \"read the code\", status: \"done\"}]");
+            throw new IllegalArgumentException(
+                    "todos takes a list such as [{text: \"read the code\", status: \"done\"}]");
         }
         if (!in.isArray()) {
-            throw new IllegalArgumentException("todos takes a list such as [{text: \"read the code\", status: \"done\"}]");
+            throw new IllegalArgumentException(
+                    "todos takes a list such as [{text: \"read the code\", status: \"done\"}]");
         }
         if (in.size() > MAX_ITEMS) {
             throw new IllegalArgumentException("at most " + MAX_ITEMS + " todo items");
@@ -484,7 +521,8 @@ final class PlanState implements Planning {
             throw new IllegalArgumentException("only the main agent can propose a plan");
         }
         if (locked) {
-            throw new IllegalArgumentException("this agent always runs in plan mode; report the plan in your reply instead");
+            throw new IllegalArgumentException(
+                    "this agent always runs in plan mode; report the plan in your reply instead");
         }
         if (!planMode()) {
             throw new IllegalArgumentException("plan mode is off; carry out the work instead of proposing it");
@@ -492,8 +530,12 @@ final class PlanState implements Planning {
         String text = plan.length() > MAX_PLAN ? plan.substring(0, MAX_PLAN) + "\n[cut]" : plan;
         bus.publish(Origin.main(0), "plan.proposed", Json.object().put("plan", text));
         dev.jharness.security.AnsweredBy.clear();
-        Prompter.Answer a = prompter == null ? Prompter.Answer.DENY
-                : prompter.ask(new Operation("proposePlan", Operation.Kind.SESSION, "leave plan mode and carry out this plan",
+        Prompter.Answer a = prompter == null
+                ? Prompter.Answer.DENY
+                : prompter.ask(new Operation(
+                        "proposePlan",
+                        Operation.Kind.SESSION,
+                        "leave plan mode and carry out this plan",
                         Json.object().put("plan", text)));
         String by = dev.jharness.security.AnsweredBy.take();
         boolean yes = a == Prompter.Answer.ONCE || a == Prompter.Answer.ALWAYS;

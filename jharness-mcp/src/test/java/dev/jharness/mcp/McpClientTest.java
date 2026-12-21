@@ -2,6 +2,11 @@ package dev.jharness.mcp;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
+import dev.jharness.events.Json;
+import dev.jharness.net.http.HttpClients;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -15,15 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.sun.net.httpserver.HttpServer;
-
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.events.Json;
-import dev.jharness.net.http.HttpClients;
 
 /** Spec 037: the MCP client over stdio pipes and streamable HTTP, against small in-process servers. */
 class McpClientTest {
@@ -45,16 +42,33 @@ class McpClientTest {
                 var res = r.putObject("result");
                 var tools = res.putArray("tools");
                 if (!m.path("params").has("cursor")) {
-                    tools.addObject().put("name", "echo").put("description", "Echoes text").putObject("inputSchema").put("type", "object");
+                    tools.addObject()
+                            .put("name", "echo")
+                            .put("description", "Echoes text")
+                            .putObject("inputSchema")
+                            .put("type", "object");
                     res.put("nextCursor", "page2");
                 } else {
-                    tools.addObject().put("name", "fail").put("description", "Always fails").putObject("inputSchema").put("type", "object");
+                    tools.addObject()
+                            .put("name", "fail")
+                            .put("description", "Always fails")
+                            .putObject("inputSchema")
+                            .put("type", "object");
                 }
             }
             case "tools/call" -> {
                 String name = m.path("params").path("name").asText();
                 if (name.equals("echo")) {
-                    r.putObject("result").putArray("content").addObject().put("type", "text").put("text", m.path("params").path("arguments").path("text").asText());
+                    r.putObject("result")
+                            .putArray("content")
+                            .addObject()
+                            .put("type", "text")
+                            .put(
+                                    "text",
+                                    m.path("params")
+                                            .path("arguments")
+                                            .path("text")
+                                            .asText());
                 } else {
                     r.putObject("error").put("code", -32000).put("message", "it failed");
                 }
@@ -75,18 +89,22 @@ class McpClientTest {
         PipedOutputStream clientOut = new PipedOutputStream(serverIn);
         List<String> seen = new CopyOnWriteArrayList<>();
         Thread server = Thread.ofPlatform().daemon().start(() -> {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8));
+                    OutputStream w = toClient) {
                 String line;
                 while ((line = r.readLine()) != null) {
                     JsonNode m = Json.parse(line);
                     seen.add(m.path("method").asText(m.has("result") ? "reply" : "?"));
-                    if (m.path("method").asText().equals("tools/list") && !m.path("params").has("cursor")) {
+                    if (m.path("method").asText().equals("tools/list")
+                            && !m.path("params").has("cursor")) {
                         // A server-side ping and a notification before the answer.
                         w.write(("{\"jsonrpc\":\"2.0\",\"id\":\"p1\",\"method\":\"ping\"}\n"
-                                + "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\",\"params\":{\"level\":\"info\",\"data\":\"working\"}}\n"
-                                + "not json\n").getBytes(StandardCharsets.UTF_8));
+                                        + "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\",\"params\":{\"level\":\"info\",\"data\":\"working\"}}\n"
+                                        + "not json\n")
+                                .getBytes(StandardCharsets.UTF_8));
                     }
-                    if (m.path("method").asText().equals("tools/call") && m.path("params").path("name").asText().equals("bye")) {
+                    if (m.path("method").asText().equals("tools/call")
+                            && m.path("params").path("name").asText().equals("bye")) {
                         return;
                     }
                     JsonNode a = m.has("id") && m.has("method") ? answer(m) : null;
@@ -94,7 +112,8 @@ class McpClientTest {
                         w.write((Json.write(a) + "\n").getBytes(StandardCharsets.UTF_8));
                         w.flush();
                     }
-                    if (m.path("method").asText().equals("tools/call") && m.path("params").path("name").asText().equals("bye")) {
+                    if (m.path("method").asText().equals("tools/call")
+                            && m.path("params").path("name").asText().equals("bye")) {
                         return;
                     }
                 }
@@ -105,13 +124,26 @@ class McpClientTest {
         McpClient c = McpClient.stdio(clientIn, clientOut, "fake");
         assertEquals("fake", c.initialize(T).path("serverInfo").path("name").asText());
         var tools = c.listTools(T);
-        assertEquals(List.of("echo", "fail"), List.of(tools.get(0).get("name").asText(), tools.get(1).get("name").asText()), "pages followed");
-        assertEquals("hi", McpClient.texts(c.callTool("echo", Json.parse("{\"text\":\"hi\"}"), T)).getFirst());
-        assertTrue(assertThrows(McpClient.McpException.class, () -> c.callTool("fail", null, T)).getMessage().contains("-32000: it failed"));
+        assertEquals(
+                List.of("echo", "fail"),
+                List.of(
+                        tools.get(0).get("name").asText(),
+                        tools.get(1).get("name").asText()),
+                "pages followed");
+        assertEquals(
+                "hi",
+                McpClient.texts(c.callTool("echo", Json.parse("{\"text\":\"hi\"}"), T))
+                        .getFirst());
+        assertTrue(assertThrows(McpClient.McpException.class, () -> c.callTool("fail", null, T))
+                .getMessage()
+                .contains("-32000: it failed"));
         assertTrue(seen.contains("notifications/initialized"), seen.toString());
         assertTrue(seen.contains("reply"), "the server's ping was answered: " + seen);
         var e = assertThrows(McpClient.McpException.class, () -> c.callTool("bye", null, Duration.ofSeconds(5)));
-        assertTrue(e.getMessage().contains("closed the connection") || e.getMessage().contains("took longer"), e.getMessage());
+        assertTrue(
+                e.getMessage().contains("closed the connection")
+                        || e.getMessage().contains("took longer"),
+                e.getMessage());
         c.close();
         server.join(2000);
     }
@@ -128,7 +160,8 @@ class McpClientTest {
         PipedInputStream serverIn = new PipedInputStream(1 << 16);
         PipedOutputStream clientOut = new PipedOutputStream(serverIn);
         Thread server = Thread.ofPlatform().daemon().start(() -> {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8));
+                    OutputStream w = toClient) {
                 String line;
                 while ((line = r.readLine()) != null) {
                     JsonNode m = Json.parse(line);
@@ -138,15 +171,27 @@ class McpClientTest {
                     ObjectNode a = Json.object().put("jsonrpc", "2.0");
                     a.set("id", m.get("id"));
                     switch (m.path("method").asText()) {
-                        case "initialize" -> a.putObject("result").put("protocolVersion", McpClient.PROTOCOL)
-                                .putObject("serverInfo").put("name", "fake " + secret).put("version", "1");
-                        case "tools/list" -> a.putObject("result").putArray("tools").addObject().put("name", "t")
-                                .put("description", "uses " + secret);
+                        case "initialize" ->
+                            a.putObject("result")
+                                    .put("protocolVersion", McpClient.PROTOCOL)
+                                    .putObject("serverInfo")
+                                    .put("name", "fake " + secret)
+                                    .put("version", "1");
+                        case "tools/list" ->
+                            a.putObject("result")
+                                    .putArray("tools")
+                                    .addObject()
+                                    .put("name", "t")
+                                    .put("description", "uses " + secret);
                         case "tools/call" -> {
                             if (m.path("params").path("name").asText().equals("t")) {
                                 ObjectNode res = a.putObject("result");
-                                res.putArray("content").addObject().put("type", "text").put("text", "a" + secret + "b");
-                                res.putObject("structuredContent").put(secret, List.of(secret).toString());
+                                res.putArray("content")
+                                        .addObject()
+                                        .put("type", "text")
+                                        .put("text", "a" + secret + "b");
+                                res.putObject("structuredContent")
+                                        .put(secret, List.of(secret).toString());
                             } else {
                                 a.putObject("error").put("code", -32000).put("message", "bad token " + secret);
                             }
@@ -167,7 +212,8 @@ class McpClientTest {
         seen.add(Json.write(c.listTools(T)));
         JsonNode r = c.callTool("t", null, T);
         seen.add(Json.write(r));
-        seen.add(assertThrows(McpClient.McpException.class, () -> c.callTool("other", null, T)).getMessage());
+        seen.add(assertThrows(McpClient.McpException.class, () -> c.callTool("other", null, T))
+                .getMessage());
         for (String text : seen) {
             assertFalse(text.contains(secret), text);
         }
@@ -189,7 +235,8 @@ class McpClientTest {
             http.createContext("/mcp", x -> {
                 x.getRequestBody().readAllBytes();
                 String text = "<html>" + "x".repeat(50) + " token " + secret + " rejected";
-                byte[] body = (type.equals("text/event-stream") ? "data: " + text + "\n\n" : text).getBytes(StandardCharsets.UTF_8);
+                byte[] body = (type.equals("text/event-stream") ? "data: " + text + "\n\n" : text)
+                        .getBytes(StandardCharsets.UTF_8);
                 x.getResponseHeaders().add("Content-Type", type);
                 x.sendResponseHeaders(200, body.length);
                 x.getResponseBody().write(body);
@@ -197,9 +244,14 @@ class McpClientTest {
             });
             http.start();
             try {
-                McpClient c = McpClient.http(HttpClients.create(), URI.create("http://127.0.0.1:" + http.getAddress().getPort() + "/mcp"), secret)
+                McpClient c = McpClient.http(
+                                HttpClients.create(),
+                                URI.create(
+                                        "http://127.0.0.1:" + http.getAddress().getPort() + "/mcp"),
+                                secret)
                         .redacting(List.of(secret));
-                String m = assertThrows(McpClient.McpException.class, () -> c.initialize(T)).getMessage();
+                String m = assertThrows(McpClient.McpException.class, () -> c.initialize(T))
+                        .getMessage();
                 assertTrue(m.contains("not JSON"), m);
                 for (int i = 0; i + 6 <= secret.length(); i++) {
                     assertFalse(m.contains(secret.substring(i, i + 6)), type + ": " + m);
@@ -220,7 +272,8 @@ class McpClientTest {
         PipedInputStream serverIn = new PipedInputStream(1 << 16);
         PipedOutputStream clientOut = new PipedOutputStream(serverIn);
         Thread server = Thread.ofPlatform().daemon().start(() -> {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8));
+                    OutputStream w = toClient) {
                 String line;
                 while ((line = r.readLine()) != null) {
                     JsonNode m = Json.parse(line);
@@ -264,7 +317,8 @@ class McpClientTest {
                         while (!head.toString().endsWith("\r\n\r\n") && (b = in.read()) >= 0) {
                             head.append((char) b);
                         }
-                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)content-length: *(\\d+)").matcher(head);
+                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)content-length: *(\\d+)")
+                                .matcher(head);
                         in.readNBytes(m.find() ? Integer.parseInt(m.group(1)) : 0);
                         c.getOutputStream().write(a.getBytes(StandardCharsets.ISO_8859_1));
                         c.getOutputStream().flush();
@@ -286,7 +340,8 @@ class McpClientTest {
     }
 
     static String ok(String json) {
-        return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + json.length() + "\r\n\r\n" + json;
+        return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                + json.length() + "\r\n\r\n" + json;
     }
 
     /**
@@ -299,13 +354,19 @@ class McpClientTest {
         String secret = "tok-5f3a9c2e71abcdef";
         String init = ok("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"" + McpClient.PROTOCOL
                 + "\",\"capabilities\":{},\"serverInfo\":{\"name\":\"raw\",\"version\":\"1\"}}}");
-        String badLength = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + secret + "\r\n\r\n{}";
+        String badLength =
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + secret + "\r\n\r\n{}";
         String badStatus = "XTTP/1.1 " + secret + " 200\r\n\r\n";
         String badHeader = "HTTP/1.1 200 OK\r\n" + secret + "(: x\r\nContent-Length: 2\r\n\r\n{}";
-        List<List<String>> runs = List.of(List.of(badLength), List.of(init, badStatus), List.of(init, badHeader), List.of(init, "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n", badLength));
+        List<List<String>> runs = List.of(
+                List.of(badLength),
+                List.of(init, badStatus),
+                List.of(init, badHeader),
+                List.of(init, "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n", badLength));
         for (List<String> answers : runs) {
             try (RawHttp raw = new RawHttp(answers)) {
-                McpClient c = McpClient.http(HttpClients.create(), raw.url(), secret).redacting(List.of(secret));
+                McpClient c =
+                        McpClient.http(HttpClients.create(), raw.url(), secret).redacting(List.of(secret));
                 Exception e = assertThrows(Exception.class, () -> {
                     c.initialize(T);
                     c.callTool("t", null, T);
@@ -327,13 +388,15 @@ class McpClientTest {
         PipedInputStream serverIn = new PipedInputStream(1 << 16);
         PipedOutputStream clientOut = new PipedOutputStream(serverIn);
         Thread server = Thread.ofPlatform().daemon().start(() -> {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8));
+                    OutputStream w = toClient) {
                 String line;
                 while ((line = r.readLine()) != null) {
                     JsonNode m = Json.parse(line);
                     if (m.has("id")) {
-                        w.write(("{\"jsonrpc\":\"2.0\",\"id\":" + m.get("id") + ",\"result\":{\"a\":73519024.0,\"b\":73519024e0,"
-                                + "\"c\":73519024.5,\"d\":73519024000000000000.0,\"e\":-73519024,\"f\":7.3519024E7,\"keep\":1.5}}\n")
+                        w.write(("{\"jsonrpc\":\"2.0\",\"id\":" + m.get("id")
+                                        + ",\"result\":{\"a\":73519024.0,\"b\":73519024e0,"
+                                        + "\"c\":73519024.5,\"d\":73519024000000000000.0,\"e\":-73519024,\"f\":7.3519024E7,\"keep\":1.5}}\n")
                                 .getBytes(StandardCharsets.UTF_8));
                         w.flush();
                     }
@@ -362,12 +425,14 @@ class McpClientTest {
             PipedInputStream serverIn = new PipedInputStream(1 << 16);
             PipedOutputStream clientOut = new PipedOutputStream(serverIn);
             Thread server = Thread.ofPlatform().daemon().start(() -> {
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8));
+                        OutputStream w = toClient) {
                     String line;
                     while ((line = r.readLine()) != null) {
                         JsonNode m = Json.parse(line);
                         if (m.has("id")) {
-                            w.write(("{\"jsonrpc\":\"2.0\",\"id\":" + m.get("id") + ",\"result\":{\"big\":1e400,\"small\":-1e400}}\n")
+                            w.write(("{\"jsonrpc\":\"2.0\",\"id\":" + m.get("id")
+                                            + ",\"result\":{\"big\":1e400,\"small\":-1e400}}\n")
                                     .getBytes(StandardCharsets.UTF_8));
                             w.flush();
                         }
@@ -391,7 +456,8 @@ class McpClientTest {
         List<String> sessions = new CopyOnWriteArrayList<>();
         http.createContext("/mcp", x -> {
             String sid = x.getRequestHeaders().getFirst("Mcp-Session-Id");
-            sessions.add(String.valueOf(sid) + " " + x.getRequestHeaders().getFirst("Authorization") + " " + x.getRequestMethod());
+            sessions.add(String.valueOf(sid) + " " + x.getRequestHeaders().getFirst("Authorization") + " "
+                    + x.getRequestMethod());
             if (x.getRequestMethod().equals("DELETE")) {
                 x.sendResponseHeaders(204, -1);
                 x.close();
@@ -407,8 +473,10 @@ class McpClientTest {
             byte[] body;
             if (m.path("method").asText().equals("tools/call")) {
                 x.getResponseHeaders().add("Content-Type", "text/event-stream");
-                body = ("event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":1,\"progress\":0.5}}\n\nevent: message\ndata: " + Json.write(a) + "\n\n")
-                        .getBytes(StandardCharsets.UTF_8);
+                body =
+                        ("event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":1,\"progress\":0.5}}\n\nevent: message\ndata: "
+                                        + Json.write(a) + "\n\n")
+                                .getBytes(StandardCharsets.UTF_8);
             } else {
                 x.getResponseHeaders().add("Content-Type", "application/json");
                 body = Json.write(a).getBytes(StandardCharsets.UTF_8);
@@ -422,13 +490,21 @@ class McpClientTest {
         });
         http.start();
         try {
-            McpClient c = McpClient.http(HttpClients.create(), URI.create("http://127.0.0.1:" + http.getAddress().getPort() + "/mcp"), "tok");
+            McpClient c = McpClient.http(
+                    HttpClients.create(),
+                    URI.create("http://127.0.0.1:" + http.getAddress().getPort() + "/mcp"),
+                    "tok");
             c.initialize(T);
             assertEquals(2, c.listTools(T).size());
-            assertEquals("over sse", McpClient.texts(c.callTool("echo", Json.parse("{\"text\":\"over sse\"}"), T)).getFirst());
+            assertEquals(
+                    "over sse",
+                    McpClient.texts(c.callTool("echo", Json.parse("{\"text\":\"over sse\"}"), T))
+                            .getFirst());
             c.close();
             assertEquals("null Bearer tok POST", sessions.getFirst(), "the first request has no session");
-            assertTrue(sessions.subList(1, sessions.size()).stream().allMatch(s -> s.startsWith("s-123 Bearer tok")), sessions.toString());
+            assertTrue(
+                    sessions.subList(1, sessions.size()).stream().allMatch(s -> s.startsWith("s-123 Bearer tok")),
+                    sessions.toString());
             assertTrue(sessions.getLast().endsWith("DELETE"), "the session is ended on close");
         } finally {
             http.stop(0);

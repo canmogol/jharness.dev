@@ -40,8 +40,7 @@ public interface Control {
      * Spec 100: a browser tried a pairing code from {@code host}; {@code ok} if it was right, {@code voided} when wrong tries
      * used it up. The terminal says so.
      */
-    default void paired(String host, boolean ok, boolean voided) {
-    }
+    default void paired(String host, boolean ok, boolean voided) {}
 
     /**
      * Spec 145 (D-180): browser dictation. {@code op} is {@code start} (returns {@code {"ok", "id"}}), {@code stop} (the last

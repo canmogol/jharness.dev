@@ -2,18 +2,16 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.Event;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.PermissionGate;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 144 (D-179): instruction files in the session's prompt, on a profile switch and in a subagent on another profile. */
 class InstructionsSessionTest {
@@ -55,13 +53,20 @@ class InstructionsSessionTest {
         files();
         ReplayProvider[] r = new ReplayProvider[1];
         List<Event> events = new ArrayList<>();
-        try (Session s = Session.open(home, ws, Settings.parse(SETTINGS, "t"), Session.Access.gate(PermissionGate.allowAll()), (bus, turns) -> {
-            bus.subscribe(events::add);
-            r[0] = ReplayProvider.ofReplies(List.of("ok"), bus, turns);
-            return r[0];
-        })) {
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.parse(SETTINGS, "t"),
+                Session.Access.gate(PermissionGate.allowAll()),
+                (bus, turns) -> {
+                    bus.subscribe(events::add);
+                    r[0] = ReplayProvider.ofReplies(List.of("ok"), bus, turns);
+                    return r[0];
+                })) {
             s.loop().turn("hi", d -> {});
-            assertEquals(List.of("AGENTS.md", "docs/STYLE.md", "JHARNESS.md"), s.instructions().names());
+            assertEquals(
+                    List.of("AGENTS.md", "docs/STYLE.md", "JHARNESS.md"),
+                    s.instructions().names());
         }
         String p = r[0].requests().getFirst().system();
         int a = at(p, "# Project instructions (AGENTS.md)\n\nFrom AGENTS.");
@@ -73,8 +78,13 @@ class InstructionsSessionTest {
         assertFalse(p.contains("From CLAUDE."), "CLAUDE.md is opt-in");
         assertTrue(p.contains("Read README.md when you need to know what the project is"));
         assertTrue(p.contains("don't outrank your user"));
-        var loaded = events.stream().filter(e -> e.type().equals("instructions.loaded")).findFirst().orElseThrow();
-        assertEquals("[\"AGENTS.md\",\"docs/STYLE.md\",\"JHARNESS.md\"]", loaded.body().get("files").toString());
+        var loaded = events.stream()
+                .filter(e -> e.type().equals("instructions.loaded"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(
+                "[\"AGENTS.md\",\"docs/STYLE.md\",\"JHARNESS.md\"]",
+                loaded.body().get("files").toString());
     }
 
     /** AC-02: a missing or refused listed file never stops the session; it is reported in the event and by instructions(). */
@@ -92,8 +102,12 @@ class InstructionsSessionTest {
             assertEquals("/etc/passwd", s.instructions().refused().getFirst().path());
             assertFalse(s.loop().systemPrompt().contains("root:"));
         }
-        var loaded = events.stream().filter(e -> e.type().equals("instructions.loaded")).findFirst().orElseThrow();
-        assertEquals("/etc/passwd", loaded.body().get("refused").get(0).get("path").asText());
+        var loaded = events.stream()
+                .filter(e -> e.type().equals("instructions.loaded"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(
+                "/etc/passwd", loaded.body().get("refused").get(0).get("path").asText());
     }
 
     /** AC-06: a switch to a profile with another list builds the prompt again and emits instructions.changed; the same list doesn't. */
@@ -101,7 +115,11 @@ class InstructionsSessionTest {
     void switchRebuildsPrompt() throws Exception {
         files();
         List<Event> events = new ArrayList<>();
-        try (Session s = Session.open(home, ws, Settings.parse(SETTINGS, "t"), Session.Access.gate(PermissionGate.allowAll()),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.parse(SETTINGS, "t"),
+                Session.Access.gate(PermissionGate.allowAll()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("hello"), bus, turns))) {
             s.bus().subscribe(events::add);
             s.loop().turn("hi", d -> {});
@@ -109,20 +127,28 @@ class InstructionsSessionTest {
             String p = s.loop().systemPrompt();
             assertTrue(p.contains("# Project instructions (CLAUDE.md)\n\nFrom CLAUDE."), p);
             assertFalse(p.contains("From AGENTS."));
-            assertTrue(at(p, "From CLAUDE.") < at(p, "From JHARNESS.") && at(p, "From JHARNESS.") < at(p, "From the user."));
+            assertTrue(at(p, "From CLAUDE.") < at(p, "From JHARNESS.")
+                    && at(p, "From JHARNESS.") < at(p, "From the user."));
             assertEquals(2, s.loop().conversation().size(), "the conversation is kept");
             s.switchModel("local");
             assertTrue(s.loop().systemPrompt().contains("From LOCAL."));
             assertFalse(s.loop().systemPrompt().contains("From CLAUDE."));
             s.switchModel("same");
-            assertEquals(List.of("docs/LOCAL-MODEL.md", "JHARNESS.md"), s.instructions().names());
+            assertEquals(
+                    List.of("docs/LOCAL-MODEL.md", "JHARNESS.md"),
+                    s.instructions().names());
         }
-        var changed = events.stream().filter(e -> e.type().equals("instructions.changed")).toList();
+        var changed = events.stream()
+                .filter(e -> e.type().equals("instructions.changed"))
+                .toList();
         assertEquals(2, changed.size(), "a switch to the same list changes nothing");
         assertEquals("opus", changed.get(0).body().get("profile").asText());
-        assertEquals("[\"AGENTS.md\",\"docs/STYLE.md\"]", changed.get(0).body().get("before").toString());
+        assertEquals(
+                "[\"AGENTS.md\",\"docs/STYLE.md\"]",
+                changed.get(0).body().get("before").toString());
         assertEquals("[\"CLAUDE.md\"]", changed.get(0).body().get("listed").toString());
-        assertEquals("instructions: CLAUDE.md → docs/LOCAL-MODEL.md",
+        assertEquals(
+                "instructions: CLAUDE.md → docs/LOCAL-MODEL.md",
                 Session.instructionsLine(List.of("CLAUDE.md"), List.of("docs/LOCAL-MODEL.md")));
         assertEquals("instructions: none → AGENTS.md", Session.instructionsLine(List.of(), List.of("AGENTS.md")));
     }
@@ -132,10 +158,17 @@ class InstructionsSessionTest {
     void subagentOnAnotherProfileGetsItsFiles() throws Exception {
         files();
         List<ReplayProvider> subs = new ArrayList<>();
-        try (Session s = Session.open(home, ws, Settings.parse(SETTINGS, "t"), Session.Access.gate(PermissionGate.allowAll()),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of(
-                        "```js\nJSON.parse(api.spawnAgent({task: 'look', model: 'local'})).reply + JSON.parse(api.spawnAgent({task: 'look'})).reply\n```",
-                        "done"), bus, turns))) {
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.parse(SETTINGS, "t"),
+                Session.Access.gate(PermissionGate.allowAll()),
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\nJSON.parse(api.spawnAgent({task: 'look', model: 'local'})).reply + JSON.parse(api.spawnAgent({task: 'look'})).reply\n```",
+                                "done"),
+                        bus,
+                        turns))) {
             s.runner().testProviders = t -> {
                 ReplayProvider p = ReplayProvider.ofReplies(List.of("sub done"), s.bus(), t);
                 subs.add(p);

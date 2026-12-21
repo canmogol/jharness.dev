@@ -1,5 +1,8 @@
 package dev.jharness.testing;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -8,11 +11,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
 
 /**
  * Spec 163: what a session log must still be after any fault: every line one JSON object with the whole envelope, ids
@@ -49,13 +47,15 @@ public final class LogCheck {
                 throw new AssertionError(log + " line " + (i + 1) + ": id " + id + " is not after " + lastId);
             }
             lastId = id;
-            // A subagent's turns follow the main agent's number, so a background one may end in a later turn: per agent.
+            // A subagent's turns follow the main agent's number, so a background one may end in a later turn: per
+            // agent.
             String key = e.get("agent").asText();
             switch (e.get("type").asText()) {
                 case "turn.started" -> open.merge(key, 1, Integer::sum);
                 case "turn.completed" -> {
                     if (open.merge(key, -1, Integer::sum) < 0) {
-                        throw new AssertionError(log + " line " + (i + 1) + ": " + key + " completed a turn it never started");
+                        throw new AssertionError(
+                                log + " line " + (i + 1) + ": " + key + " completed a turn it never started");
                     }
                 }
                 default -> {

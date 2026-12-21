@@ -11,7 +11,8 @@ package dev.jharness.sandbox;
  * @param limit the limit that tripped, e.g. {@code sandbox.MaxCPUTime}, or null
  * @param output what the code wrote to the console (stdout and stderr), capped by the stream limits
  */
-public record RunResult(String status, String value, String error, int line, String limit, String output, long durationMs) {
+public record RunResult(
+        String status, String value, String error, int line, String limit, String output, long durationMs) {
 
     public boolean ok() {
         return status.equals("ok");
@@ -29,7 +30,10 @@ public record RunResult(String status, String value, String error, int line, Str
         if (ok()) {
             sb.append("Result: ").append(value == null ? "undefined" : value);
         } else {
-            sb.append("Error").append(line > 0 ? " at line " + line : "").append(": ").append(error);
+            sb.append("Error")
+                    .append(line > 0 ? " at line " + line : "")
+                    .append(": ")
+                    .append(error);
         }
         return sb.toString();
     }

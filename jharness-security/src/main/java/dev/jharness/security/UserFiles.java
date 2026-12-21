@@ -31,7 +31,8 @@ public final class UserFiles {
             if (given == null || !Files.exists(given, LinkOption.NOFOLLOW_LINKS)) {
                 continue;
             }
-            // A link's own mode means nothing: what it leads to is checked (the loaders that refuse links say so themselves).
+            // A link's own mode means nothing: what it leads to is checked (the loaders that refuse links say so
+            // themselves).
             Path p = given;
             if (Files.isSymbolicLink(given)) {
                 if (!Files.exists(given)) {
@@ -40,12 +41,14 @@ public final class UserFiles {
                 p = given.toRealPath();
             }
             try {
-                if (Files.getPosixFilePermissions(p, LinkOption.NOFOLLOW_LINKS).contains(PosixFilePermission.OTHERS_WRITE)) {
+                if (Files.getPosixFilePermissions(p, LinkOption.NOFOLLOW_LINKS)
+                        .contains(PosixFilePermission.OTHERS_WRITE)) {
                     throw new IOException(OTHERS_CAN_WRITE);
                 }
                 String owner = Files.getOwner(p, LinkOption.NOFOLLOW_LINKS).getName();
                 if (!me.isBlank() && !me.equals("?") && !owner.equals(me) && !owner.equals("root")) {
-                    throw new IOException(p.getFileName() + " belongs to " + owner + ", not you; only files you or root own load: run chown on it");
+                    throw new IOException(p.getFileName() + " belongs to " + owner
+                            + ", not you; only files you or root own load: run chown on it");
                 }
             } catch (UnsupportedOperationException e) {
                 // No POSIX permissions here (not Linux or macOS): nothing more to check.

@@ -1,5 +1,8 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -7,11 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * Token use and cost added up from {@code model.completed} events (spec 049, D-084): in total and for each agent.
@@ -67,8 +65,12 @@ final class Usage {
         }
 
         ObjectNode json() {
-            ObjectNode o = Json.object().put("requests", requests).put("inputTokens", input).put("outputTokens", output)
-                    .put("cacheReadTokens", cacheRead).put("cacheWriteTokens", cacheWrite);
+            ObjectNode o = Json.object()
+                    .put("requests", requests)
+                    .put("inputTokens", input)
+                    .put("outputTokens", output)
+                    .put("cacheReadTokens", cacheRead)
+                    .put("cacheWriteTokens", cacheWrite);
             if (priced()) {
                 o.put("costUsd", Math.round(cost * 1e6) / 1e6);
             }
@@ -87,7 +89,8 @@ final class Usage {
             return;
         }
         total.add(body);
-        agents.computeIfAbsent(agent == null || agent.isEmpty() ? "main" : agent, a -> new Tally()).add(body);
+        agents.computeIfAbsent(agent == null || agent.isEmpty() ? "main" : agent, a -> new Tally())
+                .add(body);
     }
 
     /** One logged event (a parsed log line). */
@@ -118,9 +121,15 @@ final class Usage {
 
     /** The number columns of a row, after its leading ones. */
     static String[] row(String name, Tally v) {
-        return new String[] {name, String.format(Locale.ROOT, "%,d", v.requests), String.format(Locale.ROOT, "%,d", v.input),
-                String.format(Locale.ROOT, "%,d", v.output), String.format(Locale.ROOT, "%,d", v.cacheRead),
-                String.format(Locale.ROOT, "%,d", v.cacheWrite), v.costText()};
+        return new String[] {
+            name,
+            String.format(Locale.ROOT, "%,d", v.requests),
+            String.format(Locale.ROOT, "%,d", v.input),
+            String.format(Locale.ROOT, "%,d", v.output),
+            String.format(Locale.ROOT, "%,d", v.cacheRead),
+            String.format(Locale.ROOT, "%,d", v.cacheWrite),
+            v.costText()
+        };
     }
 
     /** The notes printed under a table: what INPUT counts, and how to price unpriced requests. */
@@ -128,8 +137,11 @@ final class Usage {
         List<String> out = new ArrayList<>();
         out.add("INPUT is the whole prompt, cached tokens included.");
         if (total.unpriced > 0) {
-            out.add(total.unpriced == 1 ? "1 request has no price: set \"price\" in its model profile, in US dollars per million tokens."
-                    : total.unpriced + " requests have no price: set \"price\" in their model profiles, in US dollars per million tokens.");
+            out.add(
+                    total.unpriced == 1
+                            ? "1 request has no price: set \"price\" in its model profile, in US dollars per million tokens."
+                            : total.unpriced
+                                    + " requests have no price: set \"price\" in their model profiles, in US dollars per million tokens.");
         }
         return out;
     }

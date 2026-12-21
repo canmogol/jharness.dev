@@ -1,5 +1,7 @@
 package dev.jharness.net.forge;
 
+import com.sun.net.httpserver.HttpServer;
+import dev.jharness.net.http.HttpClients;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -9,10 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-
-import com.sun.net.httpserver.HttpServer;
-
-import dev.jharness.net.http.HttpClients;
 
 /** Spec 172: a local stand-in for a git host's API that records each request and gives a set answer. */
 final class FakeForge implements AutoCloseable {
@@ -27,6 +25,7 @@ final class FakeForge implements AutoCloseable {
     final List<Seen> seen = new CopyOnWriteArrayList<>();
     /** The API addresses the client was routed from, in order. */
     final List<URI> routed = new CopyOnWriteArrayList<>();
+
     volatile int status = 201;
     volatile String answer = "{}";
     /** Spec 200: answers by raw path (status and body); a path not here gets {@link #status} and {@link #answer}. */
@@ -39,6 +38,7 @@ final class FakeForge implements AutoCloseable {
     volatile int trickleMs;
     /** With either set, only paths that start with {@link #slowPrefix} or equal {@link #slowAlso} trickle. */
     volatile String slowPrefix;
+
     volatile String slowAlso;
     private final HttpServer server;
 
@@ -49,23 +49,34 @@ final class FakeForge implements AutoCloseable {
         server.createContext("/", ex -> {
             Map<String, String> h = new TreeMap<>();
             ex.getRequestHeaders().forEach((k, v) -> h.put(k.toLowerCase(java.util.Locale.ROOT), String.join(",", v)));
-            seen.add(new Seen(ex.getRequestMethod(), ex.getRequestURI().getRawPath(), ex.getRequestURI().getRawQuery(), h,
+            seen.add(new Seen(
+                    ex.getRequestMethod(),
+                    ex.getRequestURI().getRawPath(),
+                    ex.getRequestURI().getRawQuery(),
+                    h,
                     new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
-            Object[] set = byQuery.getOrDefault(ex.getRequestURI().getRawPath() + "?" + ex.getRequestURI().getRawQuery(),
+            Object[] set = byQuery.getOrDefault(
+                    ex.getRequestURI().getRawPath() + "?" + ex.getRequestURI().getRawQuery(),
                     byPath.get(ex.getRequestURI().getRawPath()));
-            headersByPath.getOrDefault(ex.getRequestURI().getRawPath(), Map.of()).forEach((k, v) -> ex.getResponseHeaders().add(k, v));
+            headersByPath
+                    .getOrDefault(ex.getRequestURI().getRawPath(), Map.of())
+                    .forEach((k, v) -> ex.getResponseHeaders().add(k, v));
             int code = set == null ? status : (int) set[0];
             byte[] out = (set == null ? answer : (String) set[1]).getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(code, out.length == 0 ? -1 : out.length);
             try {
                 String raw = ex.getRequestURI().getRawPath();
-                boolean slow = trickleMs > 0 && (slowPrefix == null && slowAlso == null || slowPrefix != null && raw.startsWith(slowPrefix)
-                        || raw.equals(slowAlso));
+                boolean slow = trickleMs > 0
+                        && (slowPrefix == null && slowAlso == null
+                                || slowPrefix != null && raw.startsWith(slowPrefix)
+                                || raw.equals(slowAlso));
                 if (out.length > 0 && slow) {
                     for (byte b : out) {
                         ex.getResponseBody().write(b);
                         ex.getResponseBody().flush();
-                        Thread.sleep(trickleMs); // real time: a host that trickles its answer, which the client's deadline must cut off
+                        Thread.sleep(
+                                trickleMs); // real time: a host that trickles its answer, which the client's deadline
+                        // must cut off
                     }
                 } else if (out.length > 0) {
                     ex.getResponseBody().write(out);

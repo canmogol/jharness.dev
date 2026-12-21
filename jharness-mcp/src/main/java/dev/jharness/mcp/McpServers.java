@@ -1,5 +1,17 @@
 package dev.jharness.mcp;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.McpSettings;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.net.http.HttpClients;
+import dev.jharness.process.ChildSandbox;
+import dev.jharness.process.Executable;
+import dev.jharness.process.Executables;
+import dev.jharness.process.ProcessRunner;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,20 +24,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.McpSettings;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.net.http.HttpClients;
-import dev.jharness.process.ChildSandbox;
-import dev.jharness.process.Executable;
-import dev.jharness.process.Executables;
-import dev.jharness.process.ProcessRunner;
-
 /**
  * The session's MCP servers (spec 037, D-076), from the user's {@code mcp} settings only. A stdio server
  * starts through {@link ProcessRunner} in the OS sandbox, with the workspace as its folder, the folders it
@@ -37,15 +35,21 @@ public final class McpServers implements AutoCloseable {
     /** Spec 175: one reload at a time; a private lock, so nothing outside can hold it. */
     private final Object reloadLock = new Object();
 
-
     static final Duration START = Duration.ofSeconds(30);
 
     /** One server: its client and tools, or why it isn't available. */
-    public record Server(String name, String kind, McpClient client, ArrayNode tools, String error, Duration timeout,
+    public record Server(
+            String name,
+            String kind,
+            McpClient client,
+            ArrayNode tools,
+            String error,
+            Duration timeout,
             ProcessRunner.Live process) {}
 
     /** Replaced whole on a reload, so a reader never sees it change under it. */
     private volatile Map<String, Server> servers = Map.of();
+
     private final EventBus bus;
     private final Supplier<Origin> origin;
     private ProcessRunner runner;
@@ -70,14 +74,21 @@ public final class McpServers implements AutoCloseable {
      *
      * @param secrets resolves a secret name to its value, or null
      */
-    public static McpServers start(McpSettings settings, ProcessRunner runner, Path workspace, Path home, Function<String, String> secrets,
-            EventBus bus, Supplier<Origin> origin) {
+    public static McpServers start(
+            McpSettings settings,
+            ProcessRunner runner,
+            Path workspace,
+            Path home,
+            Function<String, String> secrets,
+            EventBus bus,
+            Supplier<Origin> origin) {
         McpServers s = new McpServers(bus, origin);
         s.runner = runner;
         s.workspace = workspace;
         s.home = home;
         s.secrets = secrets;
-        s.servers = java.util.Collections.unmodifiableMap(s.connect(settings.servers().values()));
+        s.servers = java.util.Collections.unmodifiableMap(
+                s.connect(settings.servers().values()));
         return s;
     }
 
@@ -106,7 +117,10 @@ public final class McpServers implements AutoCloseable {
                 if (running != null) {
                     stop(running);
                 }
-                bus.publish(origin.get(), "mcp.stopped", Json.object().put("server", old.name()).put("reason", cfg == null ? "removed" : "changed"));
+                bus.publish(
+                        origin.get(),
+                        "mcp.stopped",
+                        Json.object().put("server", old.name()).put("reason", cfg == null ? "removed" : "changed"));
                 if (cfg == null) {
                     out.put(old.name(), new String[] {"removed", null});
                 }
@@ -167,7 +181,10 @@ public final class McpServers implements AutoCloseable {
                 continue;
             }
             Opened op = (Opened) o;
-            threads.add(Thread.ofPlatform().daemon().name("mcp-start-" + cfg.name()).start(() -> started.put(cfg.name(), handshake(cfg, op, mechanism))));
+            threads.add(Thread.ofPlatform()
+                    .daemon()
+                    .name("mcp-start-" + cfg.name())
+                    .start(() -> started.put(cfg.name(), handshake(cfg, op, mechanism))));
         }
         for (Thread t : threads) {
             try {
@@ -177,11 +194,21 @@ public final class McpServers implements AutoCloseable {
             }
         }
         for (McpSettings.Server cfg : configs) {
-            Server x = started.getOrDefault(cfg.name(),
-                    new Server(cfg.name(), cfg.stdio() ? "stdio" : "http", null, Json.array(), "it didn't answer within " + START.toSeconds() + " s",
-                            cfg.timeout(), null));
+            Server x = started.getOrDefault(
+                    cfg.name(),
+                    new Server(
+                            cfg.name(),
+                            cfg.stdio() ? "stdio" : "http",
+                            null,
+                            Json.array(),
+                            "it didn't answer within " + START.toSeconds() + " s",
+                            cfg.timeout(),
+                            null));
             result.put(cfg.name(), x);
-            var e = Json.object().put("server", x.name()).put("transport", x.kind()).put("tools", x.tools().size());
+            var e = Json.object()
+                    .put("server", x.name())
+                    .put("transport", x.kind())
+                    .put("tools", x.tools().size());
             if (x.error() != null) {
                 e.put("error", x.error());
             }
@@ -193,14 +220,16 @@ public final class McpServers implements AutoCloseable {
     /** A started server before its handshake. */
     private record Opened(McpClient client, ProcessRunner.Live live) {}
 
-    private static Opened open(McpSettings.Server cfg, ProcessRunner runner, Path workspace, Path home, Function<String, String> secrets)
+    private static Opened open(
+            McpSettings.Server cfg, ProcessRunner runner, Path workspace, Path home, Function<String, String> secrets)
             throws Exception {
         ProcessRunner.Live live = null;
         McpClient client;
         {
             if (cfg.stdio()) {
                 Executable exe = Executables.resolve(cfg.command(), workspace)
-                        .orElseThrow(() -> new IllegalStateException(cfg.command() + " was not found on PATH outside the workspace"));
+                        .orElseThrow(() -> new IllegalStateException(
+                                cfg.command() + " was not found on PATH outside the workspace"));
                 ChildSandbox.ProxyRoute route = runner.sandbox().route();
                 if (route == null) {
                     throw new IllegalStateException("stdio servers need the egress proxy, and this session has none");
@@ -219,7 +248,8 @@ public final class McpServers implements AutoCloseable {
                 for (var e : cfg.secretEnv().entrySet()) {
                     String v = secrets.apply(e.getValue());
                     if (v == null || v.isBlank()) {
-                        throw new IllegalStateException("secret " + e.getValue() + " for " + e.getKey() + " is not set (environment or ~/.jharness/secrets)");
+                        throw new IllegalStateException("secret " + e.getValue() + " for " + e.getKey()
+                                + " is not set (environment or ~/.jharness/secrets)");
                     }
                     env.put(e.getKey(), v.strip());
                     hidden.add(v.strip());
@@ -230,18 +260,22 @@ public final class McpServers implements AutoCloseable {
                     Files.createDirectories(p);
                     writable.add(p);
                 }
-                live = runner.start(exe, cfg.args(), workspace, env, new ChildSandbox.Grants(writable, true, false), hidden);
-                client = McpClient.stdio(live.stdout(), live.stdin(), cfg.name()).redacting(hidden);
+                live = runner.start(
+                        exe, cfg.args(), workspace, env, new ChildSandbox.Grants(writable, true, false), hidden);
+                client =
+                        McpClient.stdio(live.stdout(), live.stdin(), cfg.name()).redacting(hidden);
             } else {
                 String token = null;
                 if (cfg.tokenSecret() != null) {
                     token = secrets.apply(cfg.tokenSecret());
                     if (token == null || token.isBlank()) {
-                        throw new IllegalStateException("secret " + cfg.tokenSecret() + " is not set (environment or ~/.jharness/secrets)");
+                        throw new IllegalStateException(
+                                "secret " + cfg.tokenSecret() + " is not set (environment or ~/.jharness/secrets)");
                     }
                     token = token.strip();
                 }
-                client = McpClient.http(HttpClients.create(), URI.create(cfg.url()), token).redacting(token == null ? List.of() : List.of(token));
+                client = McpClient.http(HttpClients.create(), URI.create(cfg.url()), token)
+                        .redacting(token == null ? List.of() : List.of(token));
             }
         }
         return new Opened(client, live);
@@ -267,13 +301,16 @@ public final class McpServers implements AutoCloseable {
             if (client != null) {
                 client.close();
             }
-            return new Server(cfg.name(), kind, null, Json.array(), handshakeError(cfg, why, mechanism), cfg.timeout(), null);
+            return new Server(
+                    cfg.name(), kind, null, Json.array(), handshakeError(cfg, why, mechanism), cfg.timeout(), null);
         }
     }
 
     /** The OS sandbox the servers' processes run in. */
     static ChildSandbox.Mechanism mechanism(ProcessRunner runner) {
-        return runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism();
+        return runner.sandbox() == null
+                ? ChildSandbox.Mechanism.NONE
+                : runner.sandbox().mechanism();
     }
 
     /** Spec 184: a failed handshake's error; a stdio server's gets the keychain note on macOS. */
@@ -310,7 +347,10 @@ public final class McpServers implements AutoCloseable {
             if (server != null && !server.equals(s.name())) {
                 continue;
             }
-            ObjectNode o = out.addObject().put("server", s.name()).put("transport", s.kind()).put("available", s.error() == null);
+            ObjectNode o = out.addObject()
+                    .put("server", s.name())
+                    .put("transport", s.kind())
+                    .put("available", s.error() == null);
             if (s.error() != null) {
                 o.put("error", s.error());
             }
@@ -323,8 +363,10 @@ public final class McpServers implements AutoCloseable {
     }
 
     private String unknown(String server) {
-        return "no MCP server \"" + server + "\"" + (servers.isEmpty() ? " (none are set up in ~/.jharness/settings.json \"mcp\")"
-                : " (servers: " + String.join(", ", servers.keySet()) + ")");
+        return "no MCP server \"" + server + "\""
+                + (servers.isEmpty()
+                        ? " (none are set up in ~/.jharness/settings.json \"mcp\")"
+                        : " (servers: " + String.join(", ", servers.keySet()) + ")");
     }
 
     /** Checks a call before it is approved: the server is up and has the tool. */
@@ -343,7 +385,8 @@ public final class McpServers implements AutoCloseable {
         if (!known) {
             List<String> names = new ArrayList<>();
             s.tools().forEach(t -> names.add(t.path("name").asText()));
-            throw new IllegalArgumentException(server + " has no tool \"" + tool + "\" (tools: " + String.join(", ", names) + ")");
+            throw new IllegalArgumentException(
+                    server + " has no tool \"" + tool + "\" (tools: " + String.join(", ", names) + ")");
         }
         return s;
     }
@@ -355,12 +398,25 @@ public final class McpServers implements AutoCloseable {
         long t0 = System.nanoTime();
         try {
             JsonNode r = s.client().callTool(tool, input, t);
-            bus.publish(origin.get(), "mcp.called", Json.object().put("server", server).put("tool", tool)
-                    .put("isError", r.path("isError").asBoolean(false)).put("durationMs", (System.nanoTime() - t0) / 1_000_000));
+            bus.publish(
+                    origin.get(),
+                    "mcp.called",
+                    Json.object()
+                            .put("server", server)
+                            .put("tool", tool)
+                            .put("isError", r.path("isError").asBoolean(false))
+                            .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
             return r;
         } catch (McpClient.McpException e) {
-            bus.publish(origin.get(), "mcp.called", Json.object().put("server", server).put("tool", tool).put("isError", true)
-                    .put("error", e.getMessage()).put("durationMs", (System.nanoTime() - t0) / 1_000_000));
+            bus.publish(
+                    origin.get(),
+                    "mcp.called",
+                    Json.object()
+                            .put("server", server)
+                            .put("tool", tool)
+                            .put("isError", true)
+                            .put("error", e.getMessage())
+                            .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
             throw e;
         }
     }

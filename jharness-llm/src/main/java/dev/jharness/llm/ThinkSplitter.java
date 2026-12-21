@@ -12,7 +12,12 @@ final class ThinkSplitter {
     private static final String OPEN = "<think>";
     private static final String CLOSE = "</think>";
 
-    private enum State { START, THINK, AFTER, TEXT }
+    private enum State {
+        START,
+        THINK,
+        AFTER,
+        TEXT
+    }
 
     private final Consumer<String> text;
     private final Consumer<String> thinking;

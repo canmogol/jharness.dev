@@ -2,22 +2,21 @@ package dev.jharness.llm;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 class ReplayProviderTest {
 
     @TempDir
     Path tmp;
+
     final EventBus bus = new EventBus("s-replay");
     final List<Event> events = new ArrayList<>();
     static final ChatRequest REQ = new ChatRequest("sys", List.of(ChatMessage.user("hi")), 0);
@@ -34,8 +33,12 @@ class ReplayProviderTest {
         List<String> deltas = new ArrayList<>();
         assertEquals("line one\nline two", p.stream(REQ, deltas::add).text());
         assertEquals(List.of("line one\n", "line two"), deltas);
-        assertEquals(List.of("model.request", "model.delta", "model.delta", "model.completed"), events.stream().map(Event::type).toList());
-        assertEquals("rate limited", assertThrows(ModelException.class, () -> p.stream(REQ, d -> {})).getMessage());
+        assertEquals(
+                List.of("model.request", "model.delta", "model.delta", "model.completed"),
+                events.stream().map(Event::type).toList());
+        assertEquals(
+                "rate limited",
+                assertThrows(ModelException.class, () -> p.stream(REQ, d -> {})).getMessage());
         ModelException out = assertThrows(ModelException.class, () -> p.stream(REQ, d -> {}));
         assertTrue(out.getMessage().contains("no more replies"), out.getMessage());
         assertEquals("model.error", events.getLast().type());
@@ -50,7 +53,10 @@ class ReplayProviderTest {
         ReplayProvider p = ReplayProvider.load(f, bus, () -> Origin.main(1));
         List<Long> at = new ArrayList<>();
         long start = System.nanoTime();
-        assertEquals("a\nb\nc", p.stream(REQ, d -> at.add((System.nanoTime() - start) / 1_000_000)).text());
+        assertEquals(
+                "a\nb\nc",
+                p.stream(REQ, d -> at.add((System.nanoTime() - start) / 1_000_000))
+                        .text());
         assertEquals(3, at.size());
         assertTrue(at.get(0) < 50, "the first line at once: " + at);
         assertTrue(at.get(1) - at.get(0) >= 55 && at.get(2) - at.get(1) >= 55, "then one every 60 ms: " + at);
@@ -91,6 +97,8 @@ class ReplayProviderTest {
         ReplayProvider again = ReplayProvider.load(f, bus, () -> Origin.main(1));
         assertEquals("```js\n1\n```", again.stream(REQ, d -> {}).text());
         assertEquals("done", again.stream(REQ, d -> {}).text());
-        assertTrue(assertThrows(ModelException.class, () -> again.stream(REQ, d -> {})).getMessage().contains("no more replies"));
+        assertTrue(assertThrows(ModelException.class, () -> again.stream(REQ, d -> {}))
+                .getMessage()
+                .contains("no more replies"));
     }
 }

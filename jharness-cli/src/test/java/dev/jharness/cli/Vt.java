@@ -10,7 +10,8 @@ import java.util.List;
  * and gives the rows' text, so a test can see what is on screen rather than which bytes went out. It knows what JLine's
  * line reader and status area send: printable text with autowrap, CR, LF, BS, cursor moves, save and restore, the scroll
  * region, erasing, inserting and deleting lines and characters. Colors and modes are skipped; every character is one
- * column wide.
+ * column wide. Spec 182: the DEC line-drawing set (JLine's status border) shows as box characters, and
+ * {@link #logicalLines()} joins the rows autowrap split, so a frame doesn't depend on where a long path wrapped.
  */
 final class Vt {
 
@@ -24,6 +25,13 @@ final class Vt {
     private int bottom;
     private int savedRow;
     private int savedCol;
+    /** Spec 182: rows that autowrap continued on the next row. */
+    private boolean[] wrapped;
+    /** Spec 182: G0 is the DEC special graphics set ({@code ESC ( 0}). */
+    private boolean graphics;
+
+    static final String DEC_FROM = "jklmnqtuvwx";
+    static final String DEC_TO = "┘┐┌└┼─├┤┴┬│";
 
     Vt(int cols, int rows) {
         this.cols = cols;
@@ -33,6 +41,7 @@ final class Vt {
             Arrays.fill(r, ' ');
         }
         bottom = rows - 1;
+        wrapped = new boolean[rows];
     }
 
     /** The screen after {@code bytes} (UTF-8), written from the start onto an empty screen. */
@@ -40,6 +49,27 @@ final class Vt {
         Vt vt = new Vt(cols, rows);
         vt.write(new String(bytes, StandardCharsets.UTF_8));
         return vt.lines();
+    }
+
+    /** Spec 182: the screen after {@code bytes} as logical lines: rows autowrap split are joined, trailing spaces removed. */
+    static List<String> playLogical(int cols, int rows, byte[] bytes) {
+        Vt vt = new Vt(cols, rows);
+        vt.write(new String(bytes, StandardCharsets.UTF_8));
+        return vt.logicalLines();
+    }
+
+    /** Spec 182: the rows' text with each row autowrap continued joined to the next one. */
+    List<String> logicalLines() {
+        List<String> out = new ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (int r = 0; r < rows; r++) {
+            line.append(grid[r]);
+            if (!wrapped[r] || r == rows - 1) {
+                out.add(line.toString().stripTrailing());
+                line.setLength(0);
+            }
+        }
+        return out;
     }
 
     /** The rows' text, trailing spaces removed. */
@@ -85,8 +115,12 @@ final class Vt {
         }
         if (wrapNext) {
             col = 0;
+            wrapped[row] = true;
             lineFeed();
             wrapNext = false;
+        }
+        if (graphics && DEC_FROM.indexOf(c) >= 0) {
+            c = DEC_TO.charAt(DEC_FROM.indexOf(c));
         }
         grid[row][col] = c;
         if (col == cols - 1) {
@@ -109,8 +143,10 @@ final class Vt {
         for (int k = 0; k < n; k++) {
             for (int r = from; r < to; r++) {
                 grid[r] = grid[r + 1];
+                wrapped[r] = wrapped[r + 1];
             }
             grid[to] = blank();
+            wrapped[to] = false;
         }
     }
 
@@ -118,8 +154,10 @@ final class Vt {
         for (int k = 0; k < n; k++) {
             for (int r = to; r > from; r--) {
                 grid[r] = grid[r - 1];
+                wrapped[r] = wrapped[r - 1];
             }
             grid[from] = blank();
+            wrapped[from] = false;
         }
     }
 
@@ -139,7 +177,9 @@ final class Vt {
             case ']' -> {
                 // OSC: up to BEL or ESC \.
                 int j = i + 1;
-                while (j < s.length() && s.charAt(j) != 0x07 && !(s.charAt(j) == 0x1b && j + 1 < s.length() && s.charAt(j + 1) == '\\')) {
+                while (j < s.length()
+                        && s.charAt(j) != 0x07
+                        && !(s.charAt(j) == 0x1b && j + 1 < s.length() && s.charAt(j + 1) == '\\')) {
                     j++;
                 }
                 return j < s.length() && s.charAt(j) == 0x07 ? j + 1 : j + 2;
@@ -165,7 +205,13 @@ final class Vt {
                 col = 0;
                 lineFeed();
             }
-            case '(', ')', '*', '+', '#', '%' -> {
+            case '(' -> {
+                if (i + 1 < s.length()) {
+                    graphics = s.charAt(i + 1) == '0';
+                }
+                return i + 2;
+            }
+            case ')', '*', '+', '#', '%' -> {
                 return i + 2;
             }
             default -> {
@@ -187,7 +233,8 @@ final class Vt {
         char cmd = s.charAt(j);
         boolean priv = !body.isEmpty() && "?<=>".indexOf(body.charAt(0)) >= 0;
         if (priv || body.contains(" ") || body.contains("$") || "mnhlt".indexOf(cmd) >= 0) {
-            // Colors, reports, private modes (cursor, bracketed paste, synchronized updates) and the like change nothing
+            // Colors, reports, private modes (cursor, bracketed paste, synchronized updates) and the like change
+            // nothing
             // here, and keep a pending wrap at the right margin.
             return j + 1;
         }
@@ -224,19 +271,24 @@ final class Vt {
                     Arrays.fill(grid[row], col, cols, ' ');
                     for (int r = row + 1; r < rows; r++) {
                         grid[r] = blank();
+                        wrapped[r] = false;
                     }
                 } else if (m == 1) {
                     Arrays.fill(grid[row], 0, Math.min(cols, col + 1), ' ');
                     for (int r = 0; r < row; r++) {
                         grid[r] = blank();
+                        wrapped[r] = false;
                     }
                 } else {
                     for (int r = 0; r < rows; r++) {
                         grid[r] = blank();
+                        wrapped[r] = false;
                     }
                 }
+                wrapped[row] = false;
             }
             case 'K' -> {
+                wrapped[row] = false;
                 int m = arg(p, 0, 0);
                 if (m == 0) {
                     Arrays.fill(grid[row], col, cols, ' ');

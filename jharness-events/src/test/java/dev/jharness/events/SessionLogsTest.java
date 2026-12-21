@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,7 +23,11 @@ class SessionLogsTest {
         String newer = EventBus.newSessionId(Instant.parse("2026-11-24T10:52:26Z"));
         for (String id : List.of(older, newer)) {
             try (SessionLog log = SessionLog.open(home, ws, id)) {
-                assertEquals(home.resolve(".jharness/sessions").resolve(SessionLog.projectFolder(ws)).resolve(id + ".jsonl"), log.path());
+                assertEquals(
+                        home.resolve(".jharness/sessions")
+                                .resolve(SessionLog.projectFolder(ws))
+                                .resolve(id + ".jsonl"),
+                        log.path());
             }
         }
         assertTrue(SessionLog.projectFolder(ws).contains("-my-project-"), SessionLog.projectFolder(ws));
@@ -33,7 +36,8 @@ class SessionLogsTest {
         Path old = Files.createDirectories(SessionLogs.root(home).resolve("c8167f02dd776b79"));
         Files.writeString(old.resolve("s-mwuebe36-7a5e1613eab1.jsonl"), "{}\n");
         List<SessionLogs.Entry> here = SessionLogs.project(home, ws);
-        assertEquals(List.of(newer, older), here.stream().map(SessionLogs.Entry::id).toList(), "old ids are ignored");
+        assertEquals(
+                List.of(newer, older), here.stream().map(SessionLogs.Entry::id).toList(), "old ids are ignored");
         assertEquals(Instant.parse("2026-11-24T10:52:26Z"), here.getFirst().started());
         assertEquals(2, SessionLogs.all(home).size(), "old folders are ignored");
         assertTrue(Files.exists(old), "and not removed");

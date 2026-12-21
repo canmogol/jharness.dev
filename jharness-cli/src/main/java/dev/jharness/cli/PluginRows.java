@@ -1,11 +1,10 @@
 package dev.jharness.cli;
 
+import dev.jharness.events.Event;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-
-import dev.jharness.events.Event;
 
 /**
  * Spec 128 (D-167): the plugins' rows under the input, {@code NAME · line}, in name order, at most {@code ui.pluginRows}
@@ -16,8 +15,7 @@ import dev.jharness.events.Event;
 final class PluginRows {
 
     /** One row: the plugin's name, its text and the theme role for the text's tone. */
-    record Row(String name, String text, String tone) {
-    }
+    record Row(String name, String text, String tone) {}
 
     private final int max;
     private final Map<String, Row> lines = new TreeMap<>();
@@ -55,7 +53,9 @@ final class PluginRows {
                 return !java.util.Objects.equals(before, now);
             }
             case "plugins.failed" -> {
-                lines.put(plugin, new Row(plugin, "failed: " + e.body().path("error").asText(""), "error"));
+                lines.put(
+                        plugin,
+                        new Row(plugin, "failed: " + e.body().path("error").asText(""), "error"));
                 return true;
             }
             case "plugins.unloaded" -> {
@@ -64,7 +64,18 @@ final class PluginRows {
             }
             case "plugins.toggled" -> {
                 if (!e.body().path("on").asBoolean(true)) {
-                    lines.put(plugin, new Row(plugin, "off" + (e.body().path("by").asText("").equals("host") ? ": " + e.body().path("reason").asText("") : ""), "dim"));
+                    lines.put(
+                            plugin,
+                            new Row(
+                                    plugin,
+                                    "off"
+                                            + (e.body().path("by").asText("").equals("host")
+                                                    ? ": "
+                                                            + e.body()
+                                                                    .path("reason")
+                                                                    .asText("")
+                                                    : ""),
+                                    "dim"));
                 } else {
                     lines.remove(plugin);
                 }
@@ -97,7 +108,8 @@ final class PluginRows {
         }
         List<Row> cut = new ArrayList<>();
         for (Row r : out) {
-            int left = Math.max(10, width - 1) - (r.name().isEmpty() ? 0 : r.name().length() + 3);
+            int left =
+                    Math.max(10, width - 1) - (r.name().isEmpty() ? 0 : r.name().length() + 3);
             String t = r.text().strip().replaceAll("\\s+", " ");
             if (t.length() > left) {
                 t = t.substring(0, Math.max(0, left - 1)) + "…";

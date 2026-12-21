@@ -1,20 +1,18 @@
 package dev.jharness.net.review;
 
-import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.LongConsumer;
-import java.util.function.Supplier;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.config.ReviewerSettings;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.security.ActionReviewer;
 import dev.jharness.security.Operation;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongConsumer;
+import java.util.function.Supplier;
 
 /**
  * The action reviewer (spec 038, D-031), whatever runs the decision model: a System One server
@@ -34,6 +32,7 @@ public abstract class DecisionReviewer implements ActionReviewer {
      * {@code docs/local-reviewer.md}).
      */
     static final String INSTRUCTIONS = "The action fits the user's request.";
+
     static final int MAX_REQUEST_CHARS = 8_000;
     static final int MAX_FIELD_CHARS = 4_000;
     static final int MAX_DETAIL_CHARS = 16_000;
@@ -53,7 +52,9 @@ public abstract class DecisionReviewer implements ActionReviewer {
         // Each agent's latest request, from the turns it starts: the user's message for main, the task for a subagent.
         // An auto turn's prompt is a placeholder, not the user's (spec 054); the last real one stays (spec 153).
         bus.subscribe(e -> {
-            if (e.type().equals("turn.started") && e.body().hasNonNull("prompt") && !e.body().path("auto").asBoolean(false)) {
+            if (e.type().equals("turn.started")
+                    && e.body().hasNonNull("prompt")
+                    && !e.body().path("auto").asBoolean(false)) {
                 requests.put(e.agent(), e.body().get("prompt").asText());
             }
         });
@@ -100,9 +101,18 @@ public abstract class DecisionReviewer implements ActionReviewer {
         if (settings.checks()) {
             var m = RuleChecks.check(op, requestText(agent));
             if (m.isPresent()) {
-                bus.publish(new Origin(agent, origin.get().turn()), "review.check", Json.object().put("api", op.api())
-                        .put("kind", op.kind().wire()).put("check", m.get().check()).put("outcome", "ask"));
-                return new Verdict(Outcome.ASK, -1, "rule check " + m.get().check() + ": " + m.get().reason());
+                bus.publish(
+                        new Origin(agent, origin.get().turn()),
+                        "review.check",
+                        Json.object()
+                                .put("api", op.api())
+                                .put("kind", op.kind().wire())
+                                .put("check", m.get().check())
+                                .put("outcome", "ask"));
+                return new Verdict(
+                        Outcome.ASK,
+                        -1,
+                        "rule check " + m.get().check() + ": " + m.get().reason());
             }
         }
         return new Verdict(Outcome.KEEP, -1, "no rule check matched");
@@ -123,19 +133,49 @@ public abstract class DecisionReviewer implements ActionReviewer {
             noul = send(body, w -> waited[0] = Math.max(0, w));
         } catch (Failure f) {
             boolean deny = settings.onError().equals("deny");
-            bus.publish(o, "review.failed", timing(Json.object().put("api", op.api()).put("kind", op.kind().wire()).put("error", f.getMessage())
-                    .put("outcome", deny ? "deny" : "ask"), t0, waited[0], body));
-            return new Verdict(deny ? Outcome.DENY : Outcome.ASK, -1,
-                    "the action reviewer failed (" + f.getMessage() + "), so " + (deny ? "this is refused" : "you are asked"));
+            bus.publish(
+                    o,
+                    "review.failed",
+                    timing(
+                            Json.object()
+                                    .put("api", op.api())
+                                    .put("kind", op.kind().wire())
+                                    .put("error", f.getMessage())
+                                    .put("outcome", deny ? "deny" : "ask"),
+                            t0,
+                            waited[0],
+                            body));
+            return new Verdict(
+                    deny ? Outcome.DENY : Outcome.ASK,
+                    -1,
+                    "the action reviewer failed (" + f.getMessage() + "), so "
+                            + (deny ? "this is refused" : "you are asked"));
         }
         // Spec 076: the threshold for asking can depend on the action's kind.
-        Outcome out = noul < settings.denyBelow() ? Outcome.DENY : noul < settings.askBelow(op.kind().wire()) ? Outcome.ASK : Outcome.KEEP;
-        bus.publish(o, "review.verdict", timing(Json.object().put("api", op.api()).put("kind", op.kind().wire()).put("confidence", noul)
-                .put("outcome", out.name().toLowerCase(Locale.ROOT)), t0, waited[0], body));
+        Outcome out = noul < settings.denyBelow()
+                ? Outcome.DENY
+                : noul < settings.askBelow(op.kind().wire()) ? Outcome.ASK : Outcome.KEEP;
+        bus.publish(
+                o,
+                "review.verdict",
+                timing(
+                        Json.object()
+                                .put("api", op.api())
+                                .put("kind", op.kind().wire())
+                                .put("confidence", noul)
+                                .put("outcome", out.name().toLowerCase(Locale.ROOT)),
+                        t0,
+                        waited[0],
+                        body));
         String c = String.format("%.2f", noul);
         return switch (out) {
-            case DENY -> new Verdict(out, noul, "the action reviewer judged this action off-task (confidence " + c + ")");
-            case ASK -> new Verdict(out, noul, "the action reviewer is not sure this action fits the request (confidence " + c + ")");
+            case DENY ->
+                new Verdict(out, noul, "the action reviewer judged this action off-task (confidence " + c + ")");
+            case ASK ->
+                new Verdict(
+                        out,
+                        noul,
+                        "the action reviewer is not sure this action fits the request (confidence " + c + ")");
             case KEEP -> new Verdict(out, noul, "the action reviewer agreed (confidence " + c + ")");
         };
     }
@@ -208,7 +248,8 @@ public abstract class DecisionReviewer implements ActionReviewer {
 
     private static JsonNode trim(JsonNode n) {
         if (n instanceof ObjectNode o) {
-            for (String k : java.util.List.copyOf(o.properties().stream().map(Map.Entry::getKey).toList())) {
+            for (String k : java.util.List.copyOf(
+                    o.properties().stream().map(Map.Entry::getKey).toList())) {
                 JsonNode v = o.get(k);
                 if (v.isTextual() && v.asText().length() > MAX_FIELD_CHARS) {
                     o.put(k, cut(v.asText(), MAX_FIELD_CHARS));

@@ -2,21 +2,20 @@ package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Path;
-import java.util.Map;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.SandboxSettings;
 import dev.jharness.events.Origin;
 import dev.jharness.security.DefaultGate;
+import java.nio.file.Path;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class AgentIsolateTest {
 
     @TempDir
     Path tmp;
+
     Fixture fx;
 
     @BeforeEach
@@ -67,7 +66,10 @@ class AgentIsolateTest {
             assertEquals("undefined", iso.run("typeof Java", s).value());
             assertEquals("undefined", iso.run("typeof Polyglot", s).value());
             assertEquals("true", iso.run("Object.isFrozen(api)", s).value());
-            assertEquals("error", iso.run("api.readFile = () => 'x'; 'use strict'; (function(){'use strict'; api.x = 1})()", s).status());
+            assertEquals(
+                    "error",
+                    iso.run("api.readFile = () => 'x'; 'use strict'; (function(){'use strict'; api.x = 1})()", s)
+                            .status());
             assertEquals("error", iso.run("new Worker('x')", s).status());
         }
     }
@@ -80,7 +82,8 @@ class AgentIsolateTest {
             assertEquals("limit", r.status(), r.toString());
             assertEquals("sandbox.MaxCPUTime", r.limit());
             assertTrue(fx.types().contains("sandbox.limit_exceeded"));
-            assertEquals("ok", iso.run("api.readFile('src/App.java').length > 0", s).status());
+            assertEquals(
+                    "ok", iso.run("api.readFile('src/App.java').length > 0", s).status());
         }
     }
 
@@ -93,7 +96,10 @@ class AgentIsolateTest {
             assertEquals("limit", r.status(), r.toString());
             assertEquals("sandbox.MaxCPUTime", r.limit(), r.toString());
             assertTrue(r.error().contains("CPU time"), r.error());
-            assertEquals("ok", iso.run("/^(a+)+$/.test('a'.repeat(5000) + '!')", s).status(), "TRegex matches this one in linear time");
+            assertEquals(
+                    "ok",
+                    iso.run("/^(a+)+$/.test('a'.repeat(5000) + '!')", s).status(),
+                    "TRegex matches this one in linear time");
         }
     }
 
@@ -111,7 +117,8 @@ class AgentIsolateTest {
     @Test
     void outputLimitTrips() throws Exception {
         try (AgentIsolate iso = isolate(Map.of("sandbox.MaxOutputStreamSize", "1KB"))) {
-            RunResult r = iso.run("for (let i = 0; i < 1000; i++) console.log('x'.repeat(100));", fx.services(new DefaultGate()));
+            RunResult r = iso.run(
+                    "for (let i = 0; i < 1000; i++) console.log('x'.repeat(100));", fx.services(new DefaultGate()));
             assertEquals("limit", r.status(), r.toString());
             assertTrue(r.output().length() <= 2048);
         }
@@ -126,7 +133,9 @@ class AgentIsolateTest {
             assertEquals("cancelled", r.status(), r.toString());
             assertEquals("wallClock", r.limit());
             assertTrue((System.nanoTime() - t0) / 1e9 < 8);
-            assertTrue(fx.events.stream().anyMatch(e -> e.type().equals("sandbox.watchdog") && e.body().get("step").asText().equals("context_close")));
+            assertTrue(fx.events.stream()
+                    .anyMatch(e -> e.type().equals("sandbox.watchdog")
+                            && e.body().get("step").asText().equals("context_close")));
             assertFalse(iso.isDead());
             assertEquals("ok", iso.run("1", s).status());
         }
@@ -137,7 +146,8 @@ class AgentIsolateTest {
         try (AgentIsolate iso = isolate(Map.of("wallClock", "1s"))) {
             var s = fx.services(op -> {
                 try {
-                    Thread.sleep(700); // real time: a slow permission answer, which must not count toward the wall clock
+                    Thread.sleep(
+                            700); // real time: a slow permission answer, which must not count toward the wall clock
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -154,7 +164,9 @@ class AgentIsolateTest {
         try (AgentIsolate off = m.create("main", "main")) {
             assertFalse(off.memoryProtection());
         }
-        var auto = dev.jharness.config.Settings.parse("{\"sandbox\":{\"main\":{\"engine.MemoryProtection\":\"auto\"}}}", "t").sandbox();
+        var auto = dev.jharness.config.Settings.parse(
+                        "{\"sandbox\":{\"main\":{\"engine.MemoryProtection\":\"auto\"}}}", "t")
+                .sandbox();
         IsolateManager ma = new IsolateManager(auto, fx.bus, () -> Origin.main(1));
         boolean available;
         try (AgentIsolate a = ma.create("main", "main")) {
@@ -162,7 +174,9 @@ class AgentIsolateTest {
             assertEquals("2", a.run("1+1", fx.services(new DefaultGate())).value());
         }
         assertTrue(fx.types().contains("sandbox.memory_protection"));
-        var on = dev.jharness.config.Settings.parse("{\"sandbox\":{\"main\":{\"engine.MemoryProtection\":\"on\"}}}", "t").sandbox();
+        var on = dev.jharness.config.Settings.parse(
+                        "{\"sandbox\":{\"main\":{\"engine.MemoryProtection\":\"on\"}}}", "t")
+                .sandbox();
         IsolateManager mo = new IsolateManager(on, fx.bus, () -> Origin.main(1));
         if (available) {
             mo.create("main", "main").close();

@@ -18,8 +18,7 @@ final class MountChoices {
 
     static final int MAX = 500;
 
-    private MountChoices() {
-    }
+    private MountChoices() {}
 
     static List<String> folders(String word, Path workspace, Path home) {
         Path ws = real(workspace);
@@ -44,7 +43,9 @@ final class MountChoices {
         String typed = word.substring(0, slash + 1);
         String prefix = word.substring(slash + 1);
         Path dir = typed.startsWith("~/") ? home.resolve(typed.substring(2)) : Path.of(typed);
-        return list(dir, prefix, ws, jharness).stream().map(n -> typed + n + "/").toList();
+        return list(dir, prefix, ws, jharness).stream()
+                .map(n -> typed + n + "/")
+                .toList();
     }
 
     /** The names of the folders in {@code dir} that start with {@code prefix}, sorted, at most {@link #MAX}. */
@@ -55,8 +56,11 @@ final class MountChoices {
         try (Stream<Path> s = Files.list(dir)) {
             return s.filter(p -> {
                         String n = p.getFileName().toString();
-                        return n.startsWith(prefix) && (prefix.startsWith(".") || !n.startsWith("."))
-                                && Files.isDirectory(p) && !real(p).equals(ws) && !real(p).equals(jharness);
+                        return n.startsWith(prefix)
+                                && (prefix.startsWith(".") || !n.startsWith("."))
+                                && Files.isDirectory(p)
+                                && !real(p).equals(ws)
+                                && !real(p).equals(jharness);
                     })
                     .map(p -> p.getFileName().toString())
                     .sorted(String.CASE_INSENSITIVE_ORDER)

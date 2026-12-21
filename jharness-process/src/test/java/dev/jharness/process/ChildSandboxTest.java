@@ -3,6 +3,8 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -16,19 +18,16 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 /** Spec 012: the generated policy, fail-closed behaviour, and the sandbox on this OS. */
 class ChildSandboxTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path childTmp;
     Path home;
@@ -41,7 +40,11 @@ class ChildSandboxTest {
     void setUp() throws Exception {
         ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
         childTmp = Files.createDirectories(tmp.resolve("child-tmp")).toRealPath();
-        base = Files.createTempDirectory(Files.createDirectories(Path.of("target", "sandbox-test")).toAbsolutePath(), "t-").toRealPath();
+        base = Files.createTempDirectory(
+                        Files.createDirectories(Path.of("target", "sandbox-test"))
+                                .toAbsolutePath(),
+                        "t-")
+                .toRealPath();
         home = Files.createDirectories(base.resolve("home")).toRealPath();
         outside = Files.createDirectories(base.resolve("outside")).toRealPath();
         Files.createDirectories(home.resolve(".ssh"));
@@ -84,8 +87,8 @@ class ChildSandboxTest {
     }
 
     private ProcessResult run(ChildSandbox s, String body) throws Exception {
-        return new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s).run(script(body), List.of(), ws,
-                Duration.ofSeconds(20), Map.of());
+        return new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s)
+                .run(script(body), List.of(), ws, Duration.ofSeconds(20), Map.of());
     }
 
     @Test
@@ -94,7 +97,10 @@ class ChildSandboxTest {
         assertTrue(p.startsWith("(version 1)\n(deny default)\n"), p);
         assertTrue(p.contains("(allow file-write* (subpath \"" + ws + "\") (subpath \"" + childTmp + "\")"), p);
         assertTrue(p.contains("(deny file-write* (subpath \"" + ws.resolve(".jharness") + "\"))"), p);
-        assertTrue(p.contains("(subpath \"" + home.resolve(".ssh") + "\")") && p.contains("(subpath \"" + home.resolve(".jharness") + "\")"), p);
+        assertTrue(
+                p.contains("(subpath \"" + home.resolve(".ssh") + "\")")
+                        && p.contains("(subpath \"" + home.resolve(".jharness") + "\")"),
+                p);
         assertFalse(p.contains("network"), "no network rule means no network: " + p);
         assertEquals("\"/a \\\"b\\\" \\\\c\"", ChildSandbox.quote(Path.of("/a \"b\" \\c")));
     }
@@ -105,26 +111,52 @@ class ChildSandboxTest {
      */
     @Test
     void seatbeltProfileDeniesTheKeychain() {
-        Path keychains = Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
+        Path keychains = Path.of(System.getProperty("user.home"), "Library", "Keychains")
+                .toAbsolutePath()
+                .normalize();
         var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
         var all = new ChildSandbox.Grants(List.of(keychains), true, true, true).withUserTemp();
-        // The keychain's services on macOS 27 (the MachServices of securityd, secd, the security agents, KeychainStasher,
+        // The keychain's services on macOS 27 (the MachServices of securityd, secd, the security agents,
+        // KeychainStasher,
         // the cloud keychain proxy, keychain sharing and CryptoTokenKit's clients); trustd isn't one of them.
-        List<String> services = List.of("com.apple.SecurityServer", "com.apple.securityd", "com.apple.securityd.systemkeychain",
-                "com.apple.securityd.xpc", "com.apple.securityd.general", "com.apple.securityd.ckks", "com.apple.securityd.sos",
-                "com.apple.securityd.aps", "com.apple.security.octagon", "com.apple.security.kcsharing", "com.apple.security.escrow-update",
-                "com.apple.security.KeychainStasher", "com.apple.security.cloudkeychainproxy3", "com.apple.keychainsharingmessagingd",
-                "com.apple.security.agent", "com.apple.security.agent.login", "com.apple.ctkd.token-client", "com.apple.ctkd.slot-client");
+        List<String> services = List.of(
+                "com.apple.SecurityServer",
+                "com.apple.securityd",
+                "com.apple.securityd.systemkeychain",
+                "com.apple.securityd.xpc",
+                "com.apple.securityd.general",
+                "com.apple.securityd.ckks",
+                "com.apple.securityd.sos",
+                "com.apple.securityd.aps",
+                "com.apple.security.octagon",
+                "com.apple.security.kcsharing",
+                "com.apple.security.escrow-update",
+                "com.apple.security.KeychainStasher",
+                "com.apple.security.cloudkeychainproxy3",
+                "com.apple.keychainsharingmessagingd",
+                "com.apple.security.agent",
+                "com.apple.security.agent.login",
+                "com.apple.ctkd.token-client",
+                "com.apple.ctkd.slot-client");
         // Spec 194: the deny follows the allowed list (MachServices), so it holds even if the list ever grows.
-        String denied = "(deny mach-lookup" + String.join("", services.stream().map(n -> " (global-name \"" + n + "\")").toList()) + ")\n";
+        String denied = "(deny mach-lookup"
+                + String.join(
+                        "",
+                        services.stream()
+                                .map(n -> " (global-name \"" + n + "\")")
+                                .toList()) + ")\n";
         String mach = MachServices.rule() + denied;
         String files = "(deny file-read* file-write* (subpath " + ChildSandbox.quote(keychains) + ")";
-        for (String p : List.of(ChildSandbox.seatbeltProfile(policy()), ChildSandbox.seatbeltProfile(policy(), all, route))) {
+        for (String p :
+                List.of(ChildSandbox.seatbeltProfile(policy()), ChildSandbox.seatbeltProfile(policy(), all, route))) {
             assertTrue(p.contains(mach), p);
             int deny = p.lastIndexOf(files);
             assertTrue(deny > 0, p);
-            assertTrue(deny > p.lastIndexOf("(allow file-read*") && deny > p.lastIndexOf("(allow file-write*"), "the deny comes last: " + p);
-            assertFalse(denied.contains("trustd") || p.contains("\"/Library/Keychains"), "TLS trust stays reachable: " + p);
+            assertTrue(
+                    deny > p.lastIndexOf("(allow file-read*") && deny > p.lastIndexOf("(allow file-write*"),
+                    "the deny comes last: " + p);
+            assertFalse(
+                    denied.contains("trustd") || p.contains("\"/Library/Keychains"), "TLS trust stays reachable: " + p);
             assertTrue(p.contains("(global-name \"com.apple.trustd\")"), "trustd is on the allowed list: " + p);
         }
     }
@@ -133,7 +165,8 @@ class ChildSandboxTest {
     @Test
     void semaphoresOnlyForTheModelHelper() {
         Path kernels = home.resolve(".cache/jharness/models/kernels");
-        String helper = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(kernels), false, false, true), null);
+        String helper = ChildSandbox.seatbeltProfile(
+                policy(), new ChildSandbox.Grants(List.of(kernels), false, false, true), null);
         assertTrue(helper.contains("(allow ipc-posix-sem)"), helper);
         assertFalse(helper.contains("network-outbound"), helper);
         String build = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(kernels), false), null);
@@ -150,34 +183,51 @@ class ChildSandboxTest {
         assertTrue(p.contains("(allow network-outbound (remote ip \"localhost:4321\"))"), p);
         assertEquals(1, p.split("network-outbound", -1).length - 1, p);
         assertFalse(p.contains("network-bind") || p.contains("network-inbound"), "no listening: " + p);
-        List<String> b = ChildSandbox.bubblewrapArgs(policy(), ws, new ChildSandbox.Grants(List.of(cache), true), route);
+        List<String> b =
+                ChildSandbox.bubblewrapArgs(policy(), ws, new ChildSandbox.Grants(List.of(cache), true), route);
         assertTrue(b.contains("--unshare-all"), b.toString());
         assertFalse(b.contains("--share-net"), b.toString());
         assertTrue(String.join(" ", b).contains("--bind " + cache + " " + cache), b.toString());
-        assertTrue(String.join(" ", b).contains("--ro-bind " + tmp + " " + tmp + " --bind " + route.socket() + " " + route.socket()),
+        assertTrue(
+                String.join(" ", b)
+                        .contains("--ro-bind " + tmp + " " + tmp + " --bind " + route.socket() + " " + route.socket()),
                 "the socket's folder, with Maven's settings, read-only under the private /tmp (spec 101): " + b);
-        assertFalse(String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, new ChildSandbox.Grants(List.of(cache), false), route))
-                .contains("--ro-bind " + tmp + " "), "no network, no socket folder");
+        assertFalse(
+                String.join(
+                                " ",
+                                ChildSandbox.bubblewrapArgs(
+                                        policy(), ws, new ChildSandbox.Grants(List.of(cache), false), route))
+                        .contains("--ro-bind " + tmp + " "),
+                "no network, no socket folder");
     }
 
     /** Spec 101 AC-02, AC-03: only a userTemp grant opens the user's temp folder in the Seatbelt profile. */
     @Test
     void onlyAUserTempGrantWritesTheUserTempFolder() throws Exception {
-        Path userTemp = Files.createDirectories(tmp.resolve("var/folders/ab/xyz/T")).toRealPath();
+        Path userTemp =
+                Files.createDirectories(tmp.resolve("var/folders/ab/xyz/T")).toRealPath();
         var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
         var g = new ChildSandbox.Grants(List.of(), true);
         assertFalse(g.userTemp());
-        assertTrue(g.withUserTemp().userTemp() && g.withUserTemp().serving(8080, tmp.resolve("s/s")).userTemp());
+        assertTrue(g.withUserTemp().userTemp()
+                && g.withUserTemp().serving(8080, tmp.resolve("s/s")).userTemp());
         String with = ChildSandbox.seatbeltProfile(policy(), g.withUserTemp(), route, java.util.Optional.of(userTemp));
-        assertTrue(with.contains("(allow file-write* (subpath \"" + ws + "\") (subpath \"" + childTmp + "\") (subpath \"" + userTemp + "\")"),
+        assertTrue(
+                with.contains("(allow file-write* (subpath \"" + ws + "\") (subpath \"" + childTmp + "\") (subpath \""
+                        + userTemp + "\")"),
                 with);
         assertFalse(ChildSandbox.seatbeltProfile(policy(), g, route).contains(userTemp.toString()));
-        assertEquals(ChildSandbox.bubblewrapArgs(policy(), ws, g, route), ChildSandbox.bubblewrapArgs(policy(), ws, g.withUserTemp(), route),
+        assertEquals(
+                ChildSandbox.bubblewrapArgs(policy(), ws, g, route),
+                ChildSandbox.bubblewrapArgs(policy(), ws, g.withUserTemp(), route),
                 "Linux has its private /tmp instead");
         var tool = ToolDefinitions.defaults();
-        assertTrue(BuildOperations.grants(tool.get("maven"), "native", List.of()).userTemp());
-        assertTrue(BuildOperations.grants(tool.get("gradle"), "nativeCompile", List.of()).userTemp());
-        for (String op : List.of("compile", "test", "verify", "package", "install", "clean", "spring-boot:run", "quarkus:dev")) {
+        assertTrue(
+                BuildOperations.grants(tool.get("maven"), "native", List.of()).userTemp());
+        assertTrue(BuildOperations.grants(tool.get("gradle"), "nativeCompile", List.of())
+                .userTemp());
+        for (String op :
+                List.of("compile", "test", "verify", "package", "install", "clean", "spring-boot:run", "quarkus:dev")) {
             assertFalse(BuildOperations.grants(tool.get("maven"), op, List.of()).userTemp(), op);
         }
         assertFalse(BuildOperations.grants(tool.get("npm"), "test", List.of()).userTemp());
@@ -205,11 +255,14 @@ class ChildSandboxTest {
         Path hostFile = tmp.resolve("host-secret.txt");
         Files.writeString(hostFile, "HOST-TMP\n");
         String name = "jh-101-" + System.nanoTime();
-        ProcessResult r = run(s, String.join("\n",
-                "cat " + hostFile + " 2>/dev/null || echo host-tmp-unseen",
-                "mkdir /tmp/" + name + " && echo ok > /tmp/" + name + "/f && echo tmp-written",
-                "[ -d /tmp/" + name + " ] && echo tmp-kept",
-                "echo ok > in-workspace.txt && echo ws-ok"));
+        ProcessResult r = run(
+                s,
+                String.join(
+                        "\n",
+                        "cat " + hostFile + " 2>/dev/null || echo host-tmp-unseen",
+                        "mkdir /tmp/" + name + " && echo ok > /tmp/" + name + "/f && echo tmp-written",
+                        "[ -d /tmp/" + name + " ] && echo tmp-kept",
+                        "echo ok > in-workspace.txt && echo ws-ok"));
         String o = r.output();
         for (String want : List.of("host-tmp-unseen", "tmp-written", "tmp-kept", "ws-ok")) {
             assertTrue(o.contains(want), want + " in: " + o);
@@ -218,9 +271,13 @@ class ChildSandboxTest {
         assertFalse(Files.exists(Path.of("/tmp", name)), "the child's /tmp is not the host's");
         assertTrue(Files.exists(ws.resolve("in-workspace.txt")), "the workspace, under /tmp here, is still bound");
         // A path the host names in the arguments, such as a folder rg searches, stays readable and read-only.
-        ProcessResult named = new ProcessRunner(new EventBus("s-named"), () -> Origin.main(1), 30_000, s).run(
-                script("cat \"$1\"; echo bad > \"$1\" 2>/dev/null || echo named-read-only"), List.of(hostFile.toString()), ws,
-                Duration.ofSeconds(20), Map.of());
+        ProcessResult named = new ProcessRunner(new EventBus("s-named"), () -> Origin.main(1), 30_000, s)
+                .run(
+                        script("cat \"$1\"; echo bad > \"$1\" 2>/dev/null || echo named-read-only"),
+                        List.of(hostFile.toString()),
+                        ws,
+                        Duration.ofSeconds(20),
+                        Map.of());
         assertTrue(named.output().contains("HOST-TMP") && named.output().contains("named-read-only"), named.output());
         assertEquals("HOST-TMP\n", Files.readString(hostFile));
     }
@@ -238,10 +295,14 @@ class ChildSandboxTest {
         Path kernels = Files.createDirectories(base.resolve("kernels"));
         Path link = Files.createSymbolicLink(tmp.resolve("models-link"), models);
         Path kLink = Files.createSymbolicLink(tmp.resolve("kernels-link"), kernels);
-        ProcessResult r = new ProcessRunner(new EventBus("s-link"), () -> Origin.main(1), 30_000, s).run(
-                script("cat \"$1\" && echo k > \"$2/k.txt\" && echo kernel-written"),
-                List.of(link.resolve("weights.bin").toString(), kLink.toString()), ws, Duration.ofSeconds(20), Map.of(),
-                new ChildSandbox.Grants(List.of(kLink), false));
+        ProcessResult r = new ProcessRunner(new EventBus("s-link"), () -> Origin.main(1), 30_000, s)
+                .run(
+                        script("cat \"$1\" && echo k > \"$2/k.txt\" && echo kernel-written"),
+                        List.of(link.resolve("weights.bin").toString(), kLink.toString()),
+                        ws,
+                        Duration.ofSeconds(20),
+                        Map.of(),
+                        new ChildSandbox.Grants(List.of(kLink), false));
         assertTrue(r.output().contains("WEIGHTS") && r.output().contains("kernel-written"), r.output());
         assertEquals("k\n", Files.readString(kernels.resolve("k.txt")));
     }
@@ -254,12 +315,30 @@ class ChildSandboxTest {
             // Linux: the test's folder is under /tmp (macOS keeps it in /var/folders, and bubblewrap is Linux only).
             Path prog = Files.writeString(tmp.resolve("tool"), "");
             Path file = Files.writeString(tmp.resolve("data.txt"), "x");
-            assertEquals(List.of(tmp.toRealPath(), file.toRealPath()), ChildSandbox.namedUnderTmp(
-                    List.of(prog.toString(), "-x", file.toString(), "/tmp", tmp.resolve("missing").toString(), "/usr/bin")));
+            assertEquals(
+                    List.of(tmp.toRealPath(), file.toRealPath()),
+                    ChildSandbox.namedUnderTmp(List.of(
+                            prog.toString(),
+                            "-x",
+                            file.toString(),
+                            "/tmp",
+                            tmp.resolve("missing").toString(),
+                            "/usr/bin")));
         }
-        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(ws.resolve("sub")), false,
-                HostSockets.NONE));
-        assertTrue(b.contains("--tmpfs /tmp --ro-bind " + ws.resolve("sub") + " " + ws.resolve("sub") + " --bind " + ws + " " + ws), b);
+        String b = String.join(
+                " ",
+                ChildSandbox.bubblewrapArgs(
+                        policy(),
+                        ws,
+                        ChildSandbox.Grants.NONE,
+                        null,
+                        List.of(ws.resolve("sub")),
+                        false,
+                        HostSockets.NONE));
+        assertTrue(
+                b.contains("--tmpfs /tmp --ro-bind " + ws.resolve("sub") + " " + ws.resolve("sub") + " --bind " + ws
+                        + " " + ws),
+                b);
     }
 
     /** Spec 093 AC-03, AC-04: a served port adds only that port on macOS, and on Linux a private folder and the bridge. */
@@ -273,8 +352,11 @@ class ChildSandboxTest {
         assertTrue(p.contains("(allow network-inbound (local ip \"localhost:8080\"))"), p);
         assertEquals(1, p.split("network-outbound", -1).length - 1, "outbound still only to the proxy: " + p);
         assertFalse(p.contains("localhost:*"), p);
-        String none = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(), false).serving(9000, sock), route);
-        assertTrue(none.contains("localhost:9000") && !none.contains("network-outbound"), "a server with no network: " + none);
+        String none = ChildSandbox.seatbeltProfile(
+                policy(), new ChildSandbox.Grants(List.of(), false).serving(9000, sock), route);
+        assertTrue(
+                none.contains("localhost:9000") && !none.contains("network-outbound"),
+                "a server with no network: " + none);
         List<String> b = ChildSandbox.bubblewrapArgs(policy(), ws, g, route);
         assertTrue(b.contains("--unshare-all") && !b.contains("--share-net"), b.toString());
         assertTrue(String.join(" ", b).contains("--bind " + sock.getParent() + " " + sock.getParent()), b.toString());
@@ -283,52 +365,101 @@ class ChildSandboxTest {
         if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
             ChildSandbox withBridge = s.withProxy(route, List.of("bridge"));
             String w = String.join(" ", withBridge.wrap(List.of("server"), ws, g));
-            assertTrue(w.endsWith("-- bridge " + route.socket() + " 4321 --auth " + route.authFile() + " --serve " + sock + " 8080 -- server"), w);
-            String n = String.join(" ", withBridge.wrap(List.of("server"), ws, new ChildSandbox.Grants(List.of(), false).serving(8080, sock)));
-            assertTrue(n.endsWith("-- bridge - 0 --serve " + sock + " 8080 -- server"), "no proxy, still the bridge: " + n);
+            assertTrue(
+                    w.endsWith("-- bridge " + route.socket() + " 4321 --auth " + route.authFile() + " --serve " + sock
+                            + " 8080 -- server"),
+                    w);
+            String n = String.join(
+                    " ",
+                    withBridge.wrap(
+                            List.of("server"), ws, new ChildSandbox.Grants(List.of(), false).serving(8080, sock)));
+            assertTrue(
+                    n.endsWith("-- bridge - 0 --serve " + sock + " 8080 -- server"),
+                    "no proxy, still the bridge: " + n);
         }
     }
 
     @Test
     void gradleAloneGetsLoopback() {
         var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
-        String p = ChildSandbox.seatbeltProfile(policy(), BuildOperations.grants(ToolDefinitions.defaults().get("gradle"), List.of()), route);
+        String p = ChildSandbox.seatbeltProfile(
+                policy(), BuildOperations.grants(ToolDefinitions.defaults().get("gradle"), List.of()), route);
         assertTrue(p.contains("(allow network-outbound (remote ip \"localhost:4321\"))"), p);
         assertTrue(p.contains("(allow network-bind (local ip \"localhost:*\"))"), p);
         assertTrue(p.contains("(allow network-inbound (local ip \"localhost:*\"))"), p);
         assertTrue(p.contains("(allow network-outbound (remote ip \"localhost:*\"))"), p);
-        assertFalse(p.contains("remote ip \"*:") || p.contains("(remote tcp") || p.contains("(allow network*"), "only loopback: " + p);
-        for (var tool : List.of(ToolDefinitions.defaults().get("maven"), ToolDefinitions.defaults().get("npm"))) {
+        assertFalse(
+                p.contains("remote ip \"*:") || p.contains("(remote tcp") || p.contains("(allow network*"),
+                "only loopback: " + p);
+        for (var tool : List.of(
+                ToolDefinitions.defaults().get("maven"),
+                ToolDefinitions.defaults().get("npm"))) {
             String q = ChildSandbox.seatbeltProfile(policy(), BuildOperations.grants(tool, List.of()), route);
             assertFalse(q.contains("localhost:*"), tool.name() + ": " + q);
         }
         assertThrows(IllegalArgumentException.class, () -> new ChildSandbox.Grants(List.of(), false, true));
-        List<String> b = ChildSandbox.bubblewrapArgs(policy(), ws, BuildOperations.grants(ToolDefinitions.defaults().get("gradle"), List.of()), route);
+        List<String> b = ChildSandbox.bubblewrapArgs(
+                policy(), ws, BuildOperations.grants(ToolDefinitions.defaults().get("gradle"), List.of()), route);
         assertTrue(b.contains("--unshare-all") && !b.contains("--share-net"), b.toString());
     }
 
     @Test
     void bubblewrapArguments() {
-        List<String> a = ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false, HostSockets.NONE);
+        List<String> a = ChildSandbox.bubblewrapArgs(
+                policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false, HostSockets.NONE);
         String s = String.join(" ", a);
         // Spec 197: an empty root with the allowlist bound in, never all of /.
-        assertTrue(s.startsWith("/usr/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind ") && s.contains(" --ro-bind /usr /usr "), s);
+        assertTrue(
+                s.startsWith("/usr/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind ")
+                        && s.contains(" --ro-bind /usr /usr "),
+                s);
         assertFalse(s.contains("--ro-bind / /"), s);
         // /etc a folder (Linux) or a link kept as a link (macOS, where these arguments are only built).
-        assertTrue(s.contains(" --ro-bind /sys /sys ") && (s.contains(" --ro-bind /etc /etc ") || s.contains(" --symlink private/etc /etc ")), s);
-        assertTrue(s.contains(" --dev /dev --proc /proc --tmpfs /tmp --bind " + ws + " "), "a private /tmp before every bind (spec 101): " + s);
+        assertTrue(
+                s.contains(" --ro-bind /sys /sys ")
+                        && (s.contains(" --ro-bind /etc /etc ") || s.contains(" --symlink private/etc /etc ")),
+                s);
+        assertTrue(
+                s.contains(" --dev /dev --proc /proc --tmpfs /tmp --bind " + ws + " "),
+                "a private /tmp before every bind (spec 101): " + s);
         // Spec 194: the runtime folders are emptied right after /tmp, before the binds that may lie inside them.
-        String run = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false,
-                new HostSockets(List.of(Path.of("/run")), List.of())));
-        assertTrue(run.contains(" --tmpfs /tmp --tmpfs /run ") && run.indexOf("--tmpfs /run") < run.indexOf("--bind " + ws), run);
-        assertTrue(s.contains("--bind " + ws + " " + ws + " --ro-bind " + ws.resolve(".jharness") + " " + ws.resolve(".jharness")), s);
+        String run = String.join(
+                " ",
+                ChildSandbox.bubblewrapArgs(
+                        policy(),
+                        ws,
+                        ChildSandbox.Grants.NONE,
+                        null,
+                        List.of(),
+                        false,
+                        new HostSockets(List.of(Path.of("/run")), List.of())));
+        assertTrue(
+                run.contains(" --tmpfs /tmp --tmpfs /run ")
+                        && run.indexOf("--tmpfs /run") < run.indexOf("--bind " + ws),
+                run);
+        assertTrue(
+                s.contains("--bind " + ws + " " + ws + " --ro-bind " + ws.resolve(".jharness") + " "
+                        + ws.resolve(".jharness")),
+                s);
         assertTrue(s.contains("--bind " + childTmp + " " + childTmp), s);
         assertFalse(s.contains(home.toString()), "spec 197: a home outside the root needs no hidden paths: " + s);
-        String h = String.join(" ", ChildSandbox.bubblewrapArgs(policy().withReadable(List.of(home)), ws, ChildSandbox.Grants.NONE, null,
-                List.of(), false, HostSockets.NONE));
+        String h = String.join(
+                " ",
+                ChildSandbox.bubblewrapArgs(
+                        policy().withReadable(List.of(home)),
+                        ws,
+                        ChildSandbox.Grants.NONE,
+                        null,
+                        List.of(),
+                        false,
+                        HostSockets.NONE));
         assertTrue(h.contains("--tmpfs " + home.resolve(".ssh")), "hidden folders become empty: " + h);
-        assertTrue(h.contains("--ro-bind " + ChildSandbox.emptyFile(policy()) + " " + home.resolve(".netrc")), "hidden files become empty: " + h);
-        assertTrue(h.indexOf("--ro-bind " + home + " ") < h.indexOf("--tmpfs " + home.resolve(".ssh")), "after the allowlist: " + h);
+        assertTrue(
+                h.contains("--ro-bind " + ChildSandbox.emptyFile(policy()) + " " + home.resolve(".netrc")),
+                "hidden files become empty: " + h);
+        assertTrue(
+                h.indexOf("--ro-bind " + home + " ") < h.indexOf("--tmpfs " + home.resolve(".ssh")),
+                "after the allowlist: " + h);
         assertFalse(h.contains(home.resolve(".aws").toString()), "missing paths are skipped: " + h);
         assertTrue(s.endsWith("--remount-ro / --chdir " + ws), "the root read-only, last: " + s);
         assertTrue(a.contains("--unshare-all"), "includes the network namespace");
@@ -341,26 +472,38 @@ class ChildSandboxTest {
         Path weights = base.resolve("models/laya-q8_0.gguf");
         Path exe = base.resolve("bin/jharness-model-helper");
         ChildSandbox.Grants g = ModelHelper.grants(kernels);
-        List<String> argv = List.of(exe.toString(), "serve", "--weights", weights.toString(), "--kernel-cache", kernels.toString());
+        List<String> argv =
+                List.of(exe.toString(), "serve", "--weights", weights.toString(), "--kernel-cache", kernels.toString());
         assertTrue(ChildSandbox.hidesWorkspace(policy(), g, argv, base.resolve("models")));
-        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), base.resolve("models"), g, null, List.of(), true));
+        String b = String.join(
+                " ", ChildSandbox.bubblewrapArgs(policy(), base.resolve("models"), g, null, List.of(), true));
         assertFalse(b.contains("--bind " + ws + " "), "no writable workspace: " + b);
-        assertTrue(b.contains("--tmpfs " + ws + " --remount-ro " + ws), "an empty, read-only folder in its place: " + b);
-        assertTrue(b.contains("--bind " + kernels + " " + kernels) && b.contains("--bind " + childTmp + " " + childTmp), b);
+        assertTrue(
+                b.contains("--tmpfs " + ws + " --remount-ro " + ws), "an empty, read-only folder in its place: " + b);
+        assertTrue(
+                b.contains("--bind " + kernels + " " + kernels) && b.contains("--bind " + childTmp + " " + childTmp),
+                b);
         String sb = ChildSandbox.seatbeltProfile(policy(), g, null, java.util.Optional.empty(), true);
-        String writes = sb.lines().filter(l -> l.startsWith("(allow file-write*")).findFirst().orElseThrow();
+        String writes = sb.lines()
+                .filter(l -> l.startsWith("(allow file-write*"))
+                .findFirst()
+                .orElseThrow();
         assertFalse(writes.contains("\"" + ws + "\""), "no write rule for the workspace: " + writes);
         assertTrue(writes.contains("\"" + kernels + "\"") && writes.contains("\"" + childTmp + "\""), writes);
-        assertTrue(sb.contains("(deny file-read*") && sb.lines().anyMatch(l -> l.startsWith("(deny file-read*") && l.contains("\"" + ws + "\"")),
+        assertTrue(
+                sb.contains("(deny file-read*")
+                        && sb.lines().anyMatch(l -> l.startsWith("(deny file-read*") && l.contains("\"" + ws + "\"")),
                 "the workspace can't be read: " + sb);
         // Something it needs inside the workspace (a build from source run there): readable, still not writable.
         List<String> inside = List.of(ws.resolve("target/jharness-model-helper").toString(), "serve");
         assertFalse(ChildSandbox.hidesWorkspace(policy(), g, inside, base));
         String kept = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), base, g, null, List.of(), false));
-        assertTrue(kept.contains("--ro-bind " + ws + " " + ws) && !kept.contains("--bind " + ws + " "),
+        assertTrue(
+                kept.contains("--ro-bind " + ws + " " + ws) && !kept.contains("--bind " + ws + " "),
                 "read-only, bound again so a workspace under /tmp is still there: " + kept);
         // Every other child still gets the workspace.
-        assertFalse(ChildSandbox.hidesWorkspace(policy(), new ChildSandbox.Grants(List.of(kernels), false), argv, base));
+        assertFalse(
+                ChildSandbox.hidesWorkspace(policy(), new ChildSandbox.Grants(List.of(kernels), false), argv, base));
         assertTrue(String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws)).contains("--bind " + ws + " " + ws));
     }
 
@@ -371,15 +514,21 @@ class ChildSandboxTest {
         Files.writeString(ws.resolve("secret.txt"), "PROJECT-SECRET\n");
         Path kernels = Files.createDirectories(base.resolve("kernels"));
         Path f = outside.resolve("probe.sh");
-        Files.writeString(f, "#!/bin/bash\n" + String.join("\n",
-                "echo bad > " + ws.resolve("planted.txt") + " 2>/dev/null || echo ws-write-denied",
-                "cat " + ws.resolve("secret.txt") + " 2>/dev/null || echo ws-read-denied",
-                "echo ok > " + kernels.resolve("k.bin") + " && echo kernels-ok",
-                "echo ok > \"$TMPDIR/t\" && echo tmp-ok") + "\n");
+        Files.writeString(
+                f,
+                "#!/bin/bash\n"
+                        + String.join(
+                                "\n",
+                                "echo bad > " + ws.resolve("planted.txt") + " 2>/dev/null || echo ws-write-denied",
+                                "cat " + ws.resolve("secret.txt") + " 2>/dev/null || echo ws-read-denied",
+                                "echo ok > " + kernels.resolve("k.bin") + " && echo kernels-ok",
+                                "echo ok > \"$TMPDIR/t\" && echo tmp-ok")
+                        + "\n");
         Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rwx------"));
         var runner = new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s);
         StringBuilder out = new StringBuilder();
-        try (ProcessRunner.Live l = runner.start(new Executable("probe", f), List.of(), kernels, Map.of(), ModelHelper.grants(kernels))) {
+        try (ProcessRunner.Live l =
+                runner.start(new Executable("probe", f), List.of(), kernels, Map.of(), ModelHelper.grants(kernels))) {
             l.stdin().close();
             out.append(new String(l.stdout().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
             l.awaitExit(Duration.ofSeconds(10));
@@ -409,15 +558,19 @@ class ChildSandboxTest {
     void writesOnlyToTheWorkspaceAndPrivateTemp() throws Exception {
         ChildSandbox s = sandbox();
         Files.createDirectories(ws.resolve(".jharness"));
-        ProcessResult r = run(s, String.join("\n",
-                "echo ok > in-workspace.txt && echo ws-ok",
-                "echo ok > \"$TMPDIR/in-tmp.txt\" && echo tmp-ok",
-                "echo bad > " + outside.resolve("x.txt") + " 2>/dev/null || echo outside-denied",
-                "echo bad > .jharness/settings.json 2>/dev/null || echo jharness-denied",
-                "echo bad > " + home.resolve("planted.txt") + " 2>/dev/null || echo home-denied",
-                "[ \"$TMPDIR\" = \"" + childTmp + "\" ] && echo tmpdir-set"));
+        ProcessResult r = run(
+                s,
+                String.join(
+                        "\n",
+                        "echo ok > in-workspace.txt && echo ws-ok",
+                        "echo ok > \"$TMPDIR/in-tmp.txt\" && echo tmp-ok",
+                        "echo bad > " + outside.resolve("x.txt") + " 2>/dev/null || echo outside-denied",
+                        "echo bad > .jharness/settings.json 2>/dev/null || echo jharness-denied",
+                        "echo bad > " + home.resolve("planted.txt") + " 2>/dev/null || echo home-denied",
+                        "[ \"$TMPDIR\" = \"" + childTmp + "\" ] && echo tmpdir-set"));
         String o = r.output();
-        for (String want : List.of("ws-ok", "tmp-ok", "outside-denied", "jharness-denied", "home-denied", "tmpdir-set")) {
+        for (String want :
+                List.of("ws-ok", "tmp-ok", "outside-denied", "jharness-denied", "home-denied", "tmpdir-set")) {
             assertTrue(o.contains(want), want + " in: " + o);
         }
         assertFalse(Files.exists(outside.resolve("x.txt")));
@@ -435,20 +588,34 @@ class ChildSandboxTest {
         assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "Linux only");
         Files.writeString(outside.resolve("unlisted.txt"), "UNLISTED\n");
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        ProcessResult r = new ProcessRunner(new EventBus("s-root"), () -> Origin.main(1), 30_000, s).run(script(String.join("\n",
-                "cat " + outside.resolve("unlisted.txt") + " 2>/dev/null || echo outside-unseen",
-                "[ -e " + base + " ] || echo base-unseen",
-                "[ -e /var/lib ] || echo var-lib-unseen",
-                "[ -e /srv ] || echo srv-unseen",
-                "[ -e /root ] || echo root-home-unseen",
-                "touch /planted 2>/dev/null || echo root-read-only",
-                "/usr/bin/python3 -I -c 'print(\"python-\" + \"ok\")'",
-                "git --version >/dev/null && echo git-ok",
-                "\"$JAVA_HOME/bin/java\" -version 2>&1 | grep -q version && echo java-ok")),
-                List.of(), ws, Duration.ofSeconds(30), Map.of("JAVA_HOME", System.getProperty("java.home")));
+        ProcessResult r = new ProcessRunner(new EventBus("s-root"), () -> Origin.main(1), 30_000, s)
+                .run(
+                        script(String.join(
+                                "\n",
+                                "cat " + outside.resolve("unlisted.txt") + " 2>/dev/null || echo outside-unseen",
+                                "[ -e " + base + " ] || echo base-unseen",
+                                "[ -e /var/lib ] || echo var-lib-unseen",
+                                "[ -e /srv ] || echo srv-unseen",
+                                "[ -e /root ] || echo root-home-unseen",
+                                "touch /planted 2>/dev/null || echo root-read-only",
+                                "/usr/bin/python3 -I -c 'print(\"python-\" + \"ok\")'",
+                                "git --version >/dev/null && echo git-ok",
+                                "\"$JAVA_HOME/bin/java\" -version 2>&1 | grep -q version && echo java-ok")),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(30),
+                        Map.of("JAVA_HOME", System.getProperty("java.home")));
         String o = r.output();
-        for (String want : List.of("outside-unseen", "base-unseen", "var-lib-unseen", "srv-unseen", "root-home-unseen", "root-read-only",
-                "python-ok", "git-ok", "java-ok")) {
+        for (String want : List.of(
+                "outside-unseen",
+                "base-unseen",
+                "var-lib-unseen",
+                "srv-unseen",
+                "root-home-unseen",
+                "root-read-only",
+                "python-ok",
+                "git-ok",
+                "java-ok")) {
             assertTrue(o.contains(want), want + " in: " + o + " (" + java + ")");
         }
         assertFalse(o.contains("UNLISTED"), o);
@@ -456,34 +623,75 @@ class ChildSandboxTest {
 
     @Test
     void credentialFoldersAreHidden() throws Exception {
-        // Spec 197: the home and the outside folder are on the allowlist here, as processes.readable puts them, so a read
+        // Spec 197: the home and the outside folder are on the allowlist here, as processes.readable puts them, so a
+        // read
         // there works and the hidden folders inside them are what keeps the keys out.
         ChildSandbox s = seeing(home, outside);
         Files.writeString(outside.resolve("readable.txt"), "PUBLIC\n");
-        ProcessResult r = run(s, String.join("\n",
-                "cat " + home.resolve(".ssh/id_ed25519") + " 2>/dev/null || echo ssh-hidden",
-                "cat " + home.resolve(".netrc") + " 2>/dev/null || true",
-                "cat " + outside.resolve("readable.txt")));
+        ProcessResult r = run(
+                s,
+                String.join(
+                        "\n",
+                        "cat " + home.resolve(".ssh/id_ed25519") + " 2>/dev/null || echo ssh-hidden",
+                        "cat " + home.resolve(".netrc") + " 2>/dev/null || true",
+                        "cat " + outside.resolve("readable.txt")));
         assertFalse(r.output().contains("SECRET"), r.output());
         assertTrue(r.output().contains("PUBLIC"), "other reads work: " + r.output());
     }
 
     /** Spec 177, F-06: the credential files of other tools, besides D-048's folders. */
-    static final List<String> MORE_CREDENTIALS = List.of(".git-credentials", ".config/gh/hosts.yml", ".config/hub", ".config/glab-cli/config.yml",
-            ".docker/config.json", ".kube/config", ".npmrc", ".yarnrc.yml", ".m2/settings.xml", ".m2/settings-security.xml",
-            ".gradle/gradle.properties", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc", ".gem/credentials",
-            ".terraform.d/credentials.tfrc.json", ".azure/msal_token_cache.json", ".config/op/config", ".vault-token", ".pgpass", ".my.cnf",
-            ".s3cfg", ".boto", ".oci/config", ".composer/auth.json", ".config/composer/auth.json", ".huggingface/token",
+    static final List<String> MORE_CREDENTIALS = List.of(
+            ".git-credentials",
+            ".config/gh/hosts.yml",
+            ".config/hub",
+            ".config/glab-cli/config.yml",
+            ".docker/config.json",
+            ".kube/config",
+            ".npmrc",
+            ".yarnrc.yml",
+            ".m2/settings.xml",
+            ".m2/settings-security.xml",
+            ".gradle/gradle.properties",
+            ".cargo/credentials",
+            ".cargo/credentials.toml",
+            ".pypirc",
+            ".gem/credentials",
+            ".terraform.d/credentials.tfrc.json",
+            ".azure/msal_token_cache.json",
+            ".config/op/config",
+            ".vault-token",
+            ".pgpass",
+            ".my.cnf",
+            ".s3cfg",
+            ".boto",
+            ".oci/config",
+            ".composer/auth.json",
+            ".config/composer/auth.json",
+            ".huggingface/token",
             ".cache/huggingface/token",
-            // Spec 186 (review R5 of PR #303): the XDG places of the same files: git's credential store, RubyGems' credentials,
+            // Spec 186 (review R5 of PR #303): the XDG places of the same files: git's credential store, RubyGems'
+            // credentials,
             // Podman's registry logins (Docker's config.json), pnpm's npmrc; and MySQL's login paths beside .my.cnf.
-            ".config/git/credentials", ".local/share/gem/credentials", ".config/containers/auth.json", ".config/pnpm/rc", ".mylogin.cnf",
-            // Spec 186 (review B4 of PR #303): pip (shipped), Poetry, Bundler, Terraform's CLI config, NuGet and Helm's registry logins.
-            ".config/pip/pip.conf", ".pip/pip.conf", ".config/pypoetry/auth.toml", ".bundle/config", ".terraformrc",
-            ".nuget/NuGet/NuGet.Config", ".config/helm/registry/config.json",
+            ".config/git/credentials",
+            ".local/share/gem/credentials",
+            ".config/containers/auth.json",
+            ".config/pnpm/rc",
+            ".mylogin.cnf",
+            // Spec 186 (review B4 of PR #303): pip (shipped), Poetry, Bundler, Terraform's CLI config, NuGet and Helm's
+            // registry logins.
+            ".config/pip/pip.conf",
+            ".pip/pip.conf",
+            ".config/pypoetry/auth.toml",
+            ".bundle/config",
+            ".terraformrc",
+            ".nuget/NuGet/NuGet.Config",
+            ".config/helm/registry/config.json",
             // Spec 186 (review C1 of PR #303): where pip, Poetry, Helm, pnpm and glab keep the same files on macOS.
-            "Library/Application Support/pip/pip.conf", "Library/Application Support/pypoetry/auth.toml",
-            "Library/Preferences/helm/registry/config.json", "Library/Preferences/pnpm/rc", "Library/Application Support/glab-cli/config.yml");
+            "Library/Application Support/pip/pip.conf",
+            "Library/Application Support/pypoetry/auth.toml",
+            "Library/Preferences/helm/registry/config.json",
+            "Library/Preferences/pnpm/rc",
+            "Library/Application Support/glab-cli/config.yml");
 
     private void plantCredentials() throws IOException {
         for (String c : MORE_CREDENTIALS) {
@@ -499,12 +707,17 @@ class ChildSandboxTest {
     @Test
     void everyCredentialFileOnTheListIsHidden() throws Exception {
         plantCredentials();
-        // Spec 197: with the home on the allowlist, as processes.readable puts it; the hidden paths stay hidden inside it.
+        // Spec 197: with the home on the allowlist, as processes.readable puts it; the hidden paths stay hidden inside
+        // it.
         ChildSandbox s = seeing(home);
         StringBuilder b = new StringBuilder();
         for (String c : MORE_CREDENTIALS) {
             b.append("cat '").append(home.resolve(c)).append("' 2>/dev/null\n");
-            b.append("echo x > '").append(home.resolve(c)).append("' 2>/dev/null && echo wrote-").append(c.replace(' ', '_')).append('\n');
+            b.append("echo x > '")
+                    .append(home.resolve(c))
+                    .append("' 2>/dev/null && echo wrote-")
+                    .append(c.replace(' ', '_'))
+                    .append('\n');
         }
         b.append("cat ").append(home.resolve(".m2/repository/cached.pom")).append('\n');
         ProcessResult r = run(s, b.toString());
@@ -525,11 +738,17 @@ class ChildSandboxTest {
         Files.writeString(ws.resolve(".env"), "SECRET-ENV\n");
         // Spec 197: the home in the root, so the hidden file is there to read.
         ChildSandbox s = seeing(home);
-        String o = run(s, String.join("\n",
-                "if cat " + home.resolve(".npmrc") + " >/dev/null 2>&1; then echo npmrc-read-$(wc -c < " + home.resolve(".npmrc") + "); else echo npmrc-refused; fi",
-                "if cat .env >/dev/null 2>&1; then echo env-read-$(wc -c < .env); else echo env-refused; fi",
-                "echo x > " + home.resolve(".npmrc") + " 2>/dev/null && echo wrote-npmrc",
-                "echo x > .env 2>/dev/null && echo wrote-env")).output().replace(" ", "");
+        String o = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "if cat " + home.resolve(".npmrc") + " >/dev/null 2>&1; then echo npmrc-read-$(wc -c < "
+                                        + home.resolve(".npmrc") + "); else echo npmrc-refused; fi",
+                                "if cat .env >/dev/null 2>&1; then echo env-read-$(wc -c < .env); else echo env-refused; fi",
+                                "echo x > " + home.resolve(".npmrc") + " 2>/dev/null && echo wrote-npmrc",
+                                "echo x > .env 2>/dev/null && echo wrote-env"))
+                .output()
+                .replace(" ", "");
         if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
             assertTrue(o.contains("npmrc-read-0") && o.contains("env-read-0"), "empty on Linux: " + o);
         } else {
@@ -549,26 +768,44 @@ class ChildSandboxTest {
     void aRunThatCanWriteTheTempFolderCantFillTheStandIn() throws Exception {
         plantCredentials();
         // A policy of its own (not a session's), whose stand-in stays under the host's temp folder.
-        ChildSandbox s = ChildSandbox.detect(new ChildSandbox.Policy(ws, childTmp, List.of(home.resolve(".npmrc"), home.resolve(".ssh"))));
+        ChildSandbox s = ChildSandbox.detect(
+                new ChildSandbox.Policy(ws, childTmp, List.of(home.resolve(".npmrc"), home.resolve(".ssh"))));
         assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
         assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "the stand-in is Linux's");
         Path standIn = ChildSandbox.emptyFile();
         Path folder = standIn.getParent().getParent();
-        String o = run(s, String.join("\n",
-                "chmod u+w " + standIn + " 2>/dev/null && echo chmod-done",
-                "echo FILLED > " + standIn + " 2>/dev/null && echo filled",
-                "cat " + home.resolve(".npmrc") + " 2>/dev/null"), new ChildSandbox.Grants(List.of(folder), false, false)).output();
+        String o = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "chmod u+w " + standIn + " 2>/dev/null && echo chmod-done",
+                                "echo FILLED > " + standIn + " 2>/dev/null && echo filled",
+                                "cat " + home.resolve(".npmrc") + " 2>/dev/null"),
+                        new ChildSandbox.Grants(List.of(folder), false, false))
+                .output();
         assertFalse(o.contains("FILLED"), o);
         assertEquals(0, Files.size(standIn), "the stand-in stays empty: " + o);
         assertFalse(Files.isWritable(standIn), "and read-only");
-        // The workspace at the stand-in's temp folder, the host's /tmp, gets the same (git's grant, which doesn't walk the
+        // The workspace at the stand-in's temp folder, the host's /tmp, gets the same (git's grant, which doesn't walk
+        // the
         // workspace for deny-listed files: a shared /tmp holds too many).
-        ChildSandbox.Grants git = new ChildSandbox.Grants(List.of(), false, false, false, 0, null, false, false,
+        ChildSandbox.Grants git = new ChildSandbox.Grants(
+                List.of(),
+                false,
+                false,
+                false,
+                0,
+                null,
+                false,
+                false,
                 new ChildSandbox.Reads(List.of(), List.of(), true));
-        List<String> args = ChildSandbox.bubblewrapArgs(new ChildSandbox.Policy(folder, childTmp, List.of(home.resolve(".npmrc"))), folder, git, null);
+        List<String> args = ChildSandbox.bubblewrapArgs(
+                new ChildSandbox.Policy(folder, childTmp, List.of(home.resolve(".npmrc"))), folder, git, null);
         int bind = args.indexOf("--bind");
         int mask = args.indexOf(standIn.getParent().toString());
-        assertTrue(bind >= 0 && mask > bind && args.get(mask - 1).equals("--tmpfs"), "the stand-in's folder is hidden after the binds: " + args);
+        assertTrue(
+                bind >= 0 && mask > bind && args.get(mask - 1).equals("--tmpfs"),
+                "the stand-in's folder is hidden after the binds: " + args);
     }
 
     /**
@@ -579,9 +816,15 @@ class ChildSandboxTest {
     void aVariableLinkingToTheWorkspacesParentHidesNothing() throws Exception {
         Path toWsParent = Files.createSymbolicLink(outside.resolve("ws-parent"), ws.getParent());
         Path toHome = Files.createSymbolicLink(outside.resolve("home-link"), home);
-        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(),
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(
+                ws,
+                childTmp,
+                home,
+                List.of(),
                 Map.of("GH_CONFIG_DIR", toWsParent.toString(), "GNUPGHOME", toHome.toString()));
-        assertFalse(p.hidden().contains(toWsParent) || p.hidden().contains(toHome), p.hidden().toString());
+        assertFalse(
+                p.hidden().contains(toWsParent) || p.hidden().contains(toHome),
+                p.hidden().toString());
         ChildSandbox s = ChildSandbox.detect(p);
         assertAvailableWhereThePlainPolicyIs(s);
     }
@@ -594,22 +837,38 @@ class ChildSandboxTest {
     void aVariableNamingDevFdOrAPipeLeavesTheSandboxWorking() throws Exception {
         Path fifo = outside.resolve("fifo");
         assumeTrue(new ProcessBuilder("mkfifo", fifo.toString()).start().waitFor() == 0, "mkfifo");
-        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(),
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(
+                ws,
+                childTmp,
+                home,
+                List.of(),
                 Map.of("KUBECONFIG", "/dev/fd/0:/proc/self/fd/0:" + fifo, "NETRC", "/dev/fd/1"));
-        assertFalse(p.hidden().stream().anyMatch(h -> h.startsWith("/dev") || h.startsWith("/proc")), p.hidden().toString());
+        assertFalse(
+                p.hidden().stream().anyMatch(h -> h.startsWith("/dev") || h.startsWith("/proc")),
+                p.hidden().toString());
         assertTrue(p.hidden().contains(fifo), "a pipe outside /dev stays hidden: " + p.hidden());
         ChildSandbox s = ChildSandbox.detect(p);
         assertAvailableWhereThePlainPolicyIs(s);
         // And a policy listing them anyway binds nothing under /dev, and the stand-in over the pipe.
-        ChildSandbox.Policy raw = new ChildSandbox.Policy(ws, childTmp, List.of(Path.of("/dev/fd/0"), Path.of("/proc/self/fd/0"), fifo));
-        String j = String.join(" ", ChildSandbox.bubblewrapArgs(raw.withReadable(List.of(outside)), ws, ChildSandbox.Grants.NONE, null, List.of(), false,
-                HostSockets.NONE));
+        ChildSandbox.Policy raw =
+                new ChildSandbox.Policy(ws, childTmp, List.of(Path.of("/dev/fd/0"), Path.of("/proc/self/fd/0"), fifo));
+        String j = String.join(
+                " ",
+                ChildSandbox.bubblewrapArgs(
+                        raw.withReadable(List.of(outside)),
+                        ws,
+                        ChildSandbox.Grants.NONE,
+                        null,
+                        List.of(),
+                        false,
+                        HostSockets.NONE));
         assertFalse(j.contains(" /dev/fd/0") || j.contains(" /proc/self/fd/0"), j);
         assertTrue(j.contains("--ro-bind " + ChildSandbox.emptyFile(raw) + " " + fifo), j);
     }
 
     private void assertAvailableWhereThePlainPolicyIs(ChildSandbox s) throws Exception {
-        ChildSandbox plain = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), Map.of()));
+        ChildSandbox plain =
+                ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), Map.of()));
         assumeTrue(plain.available(), "no OS sandbox here: " + plain.reason());
         assertTrue(s.available(), s.reason());
         assertTrue(run(s, "echo ran").output().contains("ran"));
@@ -625,9 +884,18 @@ class ChildSandboxTest {
         ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), Map.of());
         Path standIn = ChildSandbox.emptyFile(p);
         assertTrue(standIn.startsWith(home.resolve(".jharness")), standIn.toString());
-        assertFalse(standIn.startsWith(Path.of(System.getProperty("java.io.tmpdir")).toRealPath()), standIn.toString());
-        String j = String.join(" ", ChildSandbox.bubblewrapArgs(p.withReadable(List.of(home)), ws, ChildSandbox.Grants.NONE, null, List.of(), false,
-                HostSockets.NONE));
+        assertFalse(
+                standIn.startsWith(Path.of(System.getProperty("java.io.tmpdir")).toRealPath()), standIn.toString());
+        String j = String.join(
+                " ",
+                ChildSandbox.bubblewrapArgs(
+                        p.withReadable(List.of(home)),
+                        ws,
+                        ChildSandbox.Grants.NONE,
+                        null,
+                        List.of(),
+                        false,
+                        HostSockets.NONE));
         assertTrue(j.contains("--ro-bind " + standIn + " " + home.resolve(".npmrc")), j);
         Files.delete(standIn);
         Path again = ChildSandbox.emptyFile(p);
@@ -652,10 +920,14 @@ class ChildSandboxTest {
         assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
         assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "the stand-in is Linux's");
         Path standIn = ChildSandbox.emptyFile();
-        String o = run(s, String.join("\n",
-                "chmod u+w " + standIn + " 2>/dev/null && echo chmod-done",
-                "echo FILLED > " + standIn + " 2>/dev/null && echo filled"),
-                new ChildSandbox.Grants(List.of(standIn.getParent().getParent()), false, false)).output();
+        String o = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "chmod u+w " + standIn + " 2>/dev/null && echo chmod-done",
+                                "echo FILLED > " + standIn + " 2>/dev/null && echo filled"),
+                        new ChildSandbox.Grants(List.of(standIn.getParent().getParent()), false, false))
+                .output();
         assertEquals(0, Files.size(standIn), "the stand-in stays empty: " + o);
         assertFalse(Files.isWritable(standIn), "and read-only: " + o);
     }
@@ -673,38 +945,109 @@ class ChildSandboxTest {
         Path cargo = outside.resolve("cargo-home");
         Path kube1 = outside.resolve("kube/one");
         Path kube2 = outside.resolve("kube/two");
-        Map<String, String> env = Map.of("XDG_CONFIG_HOME", cfg.toString(), "XDG_DATA_HOME", data.toString(), "GH_CONFIG_DIR", gh.toString(),
-                "DOCKER_CONFIG", docker.toString(), "CARGO_HOME", cargo.toString(), "KUBECONFIG", kube1 + ":relative/k::" + kube2);
+        Map<String, String> env = Map.of(
+                "XDG_CONFIG_HOME",
+                cfg.toString(),
+                "XDG_DATA_HOME",
+                data.toString(),
+                "GH_CONFIG_DIR",
+                gh.toString(),
+                "DOCKER_CONFIG",
+                docker.toString(),
+                "CARGO_HOME",
+                cargo.toString(),
+                "KUBECONFIG",
+                kube1 + ":relative/k::" + kube2);
         List<Path> extra = ChildSandbox.envHidden(env);
-        for (Path p : List.of(cfg.resolve("git/credentials"), cfg.resolve("gh"), cfg.resolve("pip/pip.conf"), cfg.resolve("containers/auth.json"),
-                data.resolve("gem/credentials"), gh, docker.resolve("config.json"), cargo.resolve("credentials"), cargo.resolve("credentials.toml"),
-                kube1, kube2)) {
+        for (Path p : List.of(
+                cfg.resolve("git/credentials"),
+                cfg.resolve("gh"),
+                cfg.resolve("pip/pip.conf"),
+                cfg.resolve("containers/auth.json"),
+                data.resolve("gem/credentials"),
+                gh,
+                docker.resolve("config.json"),
+                cargo.resolve("credentials"),
+                cargo.resolve("credentials.toml"),
+                kube1,
+                kube2)) {
             assertTrue(extra.contains(p), p + " in " + extra);
         }
         assertTrue(extra.stream().allMatch(Path::isAbsolute), extra.toString());
-        assertEquals(List.of(), ChildSandbox.envHidden(Map.of("XDG_CONFIG_HOME", "relative/cfg", "GH_CONFIG_DIR", "", "KUBECONFIG", "a:b")));
+        assertEquals(
+                List.of(),
+                ChildSandbox.envHidden(
+                        Map.of("XDG_CONFIG_HOME", "relative/cfg", "GH_CONFIG_DIR", "", "KUBECONFIG", "a:b")));
         // Spec 186 (review C2 of PR #303): the tools' own variables for files and folders already on the list.
         Map<String, String> more = new java.util.HashMap<>();
-        for (String v : List.of("GNUPGHOME", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "GRADLE_USER_HOME", "NETRC", "NPM_CONFIG_USERCONFIG",
-                "npm_config_userconfig", "PGPASSFILE", "CLOUDSDK_CONFIG", "AZURE_CONFIG_DIR", "HF_HOME", "HF_TOKEN_PATH", "PIP_CONFIG_FILE",
-                "TF_CLI_CONFIG_FILE", "HELM_REGISTRY_CONFIG")) {
+        for (String v : List.of(
+                "GNUPGHOME",
+                "AWS_SHARED_CREDENTIALS_FILE",
+                "AWS_CONFIG_FILE",
+                "GRADLE_USER_HOME",
+                "NETRC",
+                "NPM_CONFIG_USERCONFIG",
+                "npm_config_userconfig",
+                "PGPASSFILE",
+                "CLOUDSDK_CONFIG",
+                "AZURE_CONFIG_DIR",
+                "HF_HOME",
+                "HF_TOKEN_PATH",
+                "PIP_CONFIG_FILE",
+                "TF_CLI_CONFIG_FILE",
+                "HELM_REGISTRY_CONFIG")) {
             more.put(v, outside.resolve("v-" + v).toString());
         }
         List<Path> moved = ChildSandbox.envHidden(more);
-        for (String v : List.of("GNUPGHOME", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "NETRC", "NPM_CONFIG_USERCONFIG", "npm_config_userconfig",
-                "PGPASSFILE", "CLOUDSDK_CONFIG", "AZURE_CONFIG_DIR", "HF_TOKEN_PATH", "PIP_CONFIG_FILE", "TF_CLI_CONFIG_FILE", "HELM_REGISTRY_CONFIG")) {
+        for (String v : List.of(
+                "GNUPGHOME",
+                "AWS_SHARED_CREDENTIALS_FILE",
+                "AWS_CONFIG_FILE",
+                "NETRC",
+                "NPM_CONFIG_USERCONFIG",
+                "npm_config_userconfig",
+                "PGPASSFILE",
+                "CLOUDSDK_CONFIG",
+                "AZURE_CONFIG_DIR",
+                "HF_TOKEN_PATH",
+                "PIP_CONFIG_FILE",
+                "TF_CLI_CONFIG_FILE",
+                "HELM_REGISTRY_CONFIG")) {
             assertTrue(moved.contains(outside.resolve("v-" + v)), v + " in " + moved);
         }
-        assertTrue(moved.contains(outside.resolve("v-GRADLE_USER_HOME/gradle.properties")) && moved.contains(outside.resolve("v-HF_HOME/token")), moved.toString());
-        assertEquals(new java.util.TreeSet<>(more.keySet()).stream().filter(v -> !v.equals("npm_config_userconfig")).toList().size() + 1, moved.size(),
+        assertTrue(
+                moved.contains(outside.resolve("v-GRADLE_USER_HOME/gradle.properties"))
+                        && moved.contains(outside.resolve("v-HF_HOME/token")),
+                moved.toString());
+        assertEquals(
+                new java.util.TreeSet<>(more.keySet())
+                                .stream()
+                                        .filter(v -> !v.equals("npm_config_userconfig"))
+                                        .toList()
+                                        .size()
+                        + 1,
+                moved.size(),
                 "one path per variable: " + moved);
-        var root = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), Map.of("GH_CONFIG_DIR", "/", "DOCKER_CONFIG", home.toString(),
-                "XDG_CONFIG_HOME", "/"));
-        assertFalse(root.hidden().stream().anyMatch(h -> home.startsWith(h) || ws.startsWith(h)), "nothing that holds the home or the workspace: " + root.hidden());
+        var root = ChildSandbox.Policy.forSession(
+                ws,
+                childTmp,
+                home,
+                List.of(),
+                Map.of("GH_CONFIG_DIR", "/", "DOCKER_CONFIG", home.toString(), "XDG_CONFIG_HOME", "/"));
+        assertFalse(
+                root.hidden().stream().anyMatch(h -> home.startsWith(h) || ws.startsWith(h)),
+                "nothing that holds the home or the workspace: " + root.hidden());
         ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), env);
-        assertTrue(p.hidden().contains(home.resolve(".config/git/credentials")), "the default place stays hidden: " + p.hidden());
-        List<Path> planted = List.of(cfg.resolve("git/credentials"), data.resolve("gem/credentials"), gh.resolve("hosts.yml"),
-                docker.resolve("config.json"), cargo.resolve("credentials.toml"), kube2);
+        assertTrue(
+                p.hidden().contains(home.resolve(".config/git/credentials")),
+                "the default place stays hidden: " + p.hidden());
+        List<Path> planted = List.of(
+                cfg.resolve("git/credentials"),
+                data.resolve("gem/credentials"),
+                gh.resolve("hosts.yml"),
+                docker.resolve("config.json"),
+                cargo.resolve("credentials.toml"),
+                kube2);
         for (Path f : planted) {
             Files.createDirectories(f.getParent());
             Files.writeString(f, "SECRET-" + f.getFileName() + "\n");
@@ -733,10 +1076,13 @@ class ChildSandboxTest {
         Files.writeString(ws.resolve(".git/config"), "[core]\nPUBLIC-GIT\n");
         Files.writeString(ws.resolve("App.java"), "PUBLIC-APP\n");
         ChildSandbox s = sandbox();
-        ProcessResult r = run(s, String.join("\n",
-                "cat .env config/deep/.env.local certs/server.pem 2>/dev/null",
-                "echo x > .env 2>/dev/null && echo wrote-env",
-                "cat .git/config App.java"));
+        ProcessResult r = run(
+                s,
+                String.join(
+                        "\n",
+                        "cat .env config/deep/.env.local certs/server.pem 2>/dev/null",
+                        "echo x > .env 2>/dev/null && echo wrote-env",
+                        "cat .git/config App.java"));
         assertFalse(r.output().contains("SECRET"), r.output());
         assertFalse(r.output().contains("wrote-env"), r.output());
         assertTrue(r.output().contains("PUBLIC-GIT") && r.output().contains("PUBLIC-APP"), r.output());
@@ -764,17 +1110,29 @@ class ChildSandboxTest {
         assertTrue(pinConf > 0 && pinConf < pinSecrets && pinSecrets < hide, b.toString());
         assertTrue(pinConf > indexOfBind(b, "--bind", ws), "after the workspace's bind: " + b);
         assertEquals(-1, indexOfBind(b, "--bind", ws.resolve("other")), b.toString());
-        assertEquals(List.of(conf, secrets), ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).pins());
+        assertEquals(
+                List.of(conf, secrets),
+                ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).pins());
         String profile = ChildSandbox.seatbeltProfile(p);
-        assertTrue(profile.contains("(deny file-write-unlink file-write-mode (literal \"" + conf + "\") (literal \"" + secrets + "\"))"), profile);
+        assertTrue(
+                profile.contains("(deny file-write-unlink file-write-mode (literal \"" + conf + "\") (literal \""
+                        + secrets + "\"))"),
+                profile);
         var readOnly = new ChildSandbox.Grants(List.of(), false).withoutWorkspace();
-        assertEquals(List.of(), ChildSandbox.hidden(p, readOnly, false).pins(), "a run that can't write the workspace moves nothing there");
-        assertEquals(List.of(), ChildSandbox.pins(List.of(ws.resolve(".jharness/x/a.key")), List.of(ws), ws.resolve(".jharness")));
+        assertEquals(
+                List.of(),
+                ChildSandbox.hidden(p, readOnly, false).pins(),
+                "a run that can't write the workspace moves nothing there");
+        assertEquals(
+                List.of(),
+                ChildSandbox.pins(List.of(ws.resolve(".jharness/x/a.key")), List.of(ws), ws.resolve(".jharness")));
     }
 
     private static int indexOfBind(List<String> args, String kind, Path p) {
         for (int i = 0; i + 2 < args.size(); i++) {
-            if (args.get(i).equals(kind) && args.get(i + 1).equals(p.toString()) && args.get(i + 2).equals(p.toString())) {
+            if (args.get(i).equals(kind)
+                    && args.get(i + 1).equals(p.toString())
+                    && args.get(i + 2).equals(p.toString())) {
                 return i;
             }
         }
@@ -790,7 +1148,8 @@ class ChildSandboxTest {
             Path d = Files.createDirectories(ws.resolve("d" + i));
             Files.writeString(d.resolve("a.key"), "k");
         }
-        OperationException e = assertThrows(OperationException.class, () -> ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false));
+        OperationException e =
+                assertThrows(OperationException.class, () -> ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false));
         assertTrue(e.getMessage().contains("folders on the way"), e.getMessage());
     }
 
@@ -799,7 +1158,8 @@ class ChildSandboxTest {
     void readBacksCountTowardTheCap() throws Exception {
         Path ws = this.ws.toRealPath();
         ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home);
-        int listed = ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).paths().size();
+        int listed =
+                ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).paths().size();
         for (int i = 0; i < ChildSandbox.MAX_HIDDEN_FILES - listed - 5; i++) {
             Files.writeString(ws.resolve("k" + i + ".key"), "k");
         }
@@ -808,7 +1168,9 @@ class ChildSandboxTest {
         for (int i = 0; i < 10; i++) {
             reads.add(Files.writeString(gh.resolve("f" + i + ".yml"), "x"));
         }
-        assertEquals(ChildSandbox.MAX_HIDDEN_FILES - 5, ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).paths().size());
+        assertEquals(
+                ChildSandbox.MAX_HIDDEN_FILES - 5,
+                ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).paths().size());
         var g = new ChildSandbox.Grants(List.of(), false).withReads(new ChildSandbox.Reads(reads, List.of(), false));
         OperationException e = assertThrows(OperationException.class, () -> ChildSandbox.hidden(p, g, false));
         assertTrue(e.getMessage().contains("more than " + ChildSandbox.MAX_HIDDEN_FILES), e.getMessage());
@@ -828,15 +1190,18 @@ class ChildSandboxTest {
         var back = java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
         Files.setPosixFilePermissions(m2, perms);
         try {
-            OperationException bind = assertThrows(OperationException.class,
-                    () -> ChildSandbox.bubblewrapArgs(p, ws, new ChildSandbox.Grants(List.of(m2), false), null, List.of()));
+            OperationException bind = assertThrows(
+                    OperationException.class,
+                    () -> ChildSandbox.bubblewrapArgs(
+                            p, ws, new ChildSandbox.Grants(List.of(m2), false), null, List.of()));
             assertTrue(bind.getMessage().contains("background processes"), bind.getMessage());
         } finally {
             Files.setPosixFilePermissions(m2, back);
         }
         Files.setPosixFilePermissions(ws, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
         try {
-            OperationException walk = assertThrows(OperationException.class, () -> ChildSandbox.deniedInWorkspace(p, List.of()));
+            OperationException walk =
+                    assertThrows(OperationException.class, () -> ChildSandbox.deniedInWorkspace(p, List.of()));
             assertTrue(walk.getMessage().contains("background processes"), walk.getMessage());
         } finally {
             Files.setPosixFilePermissions(ws, back);
@@ -863,8 +1228,8 @@ class ChildSandboxTest {
     }
 
     private ProcessResult run(ChildSandbox s, String body, ChildSandbox.Grants g) throws Exception {
-        return new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s).run(script(body), List.of(), ws,
-                Duration.ofSeconds(20), Map.of(), g);
+        return new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s)
+                .run(script(body), List.of(), ws, Duration.ofSeconds(20), Map.of(), g);
     }
 
     /** Spec 177 AC-02: the session's own deny globs count, folders become empty, and git alone still sees the files. */
@@ -874,17 +1239,24 @@ class ChildSandboxTest {
         Files.createDirectories(ws.resolve("vault/inner"));
         Files.writeString(ws.resolve("vault/inner/token.txt"), "SECRET-VAULT\n");
         Files.writeString(ws.resolve("notes.secret"), "SECRET-NOTES\n");
-        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home, List.of("vault/**", "*.secret")));
+        ChildSandbox s = ChildSandbox.detect(
+                ChildSandbox.Policy.forSession(ws, childTmp, home, List.of("vault/**", "*.secret")));
         assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
         String read = "cat .env vault/inner/token.txt notes.secret 2>/dev/null; ls vault";
         assertFalse(run(s, read).output().contains("SECRET"), "hidden from every other child");
         String git = run(s, read, GitOperations.LOCAL).output();
-        assertTrue(git.contains("SECRET-ENV") && git.contains("SECRET-VAULT") && git.contains("SECRET-NOTES"), "git sees them: " + git);
+        assertTrue(
+                git.contains("SECRET-ENV") && git.contains("SECRET-VAULT") && git.contains("SECRET-NOTES"),
+                "git sees them: " + git);
         List<String> b = ChildSandbox.bubblewrapArgs(s.policy(), ws, ChildSandbox.Grants.NONE, null);
         String j = String.join(" ", b);
-        assertTrue(j.contains("--ro-bind " + ChildSandbox.emptyFile(s.policy()) + " " + ws.resolve(".env")) && j.contains("--tmpfs " + ws.resolve("vault")), j);
+        assertTrue(
+                j.contains("--ro-bind " + ChildSandbox.emptyFile(s.policy()) + " " + ws.resolve(".env"))
+                        && j.contains("--tmpfs " + ws.resolve("vault")),
+                j);
         assertFalse(j.contains("vault/inner"), "a hidden folder is one entry: " + j);
-        assertFalse(String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, GitOperations.LOCAL, null)).contains(ws.resolve(".env").toString()));
+        assertFalse(String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, GitOperations.LOCAL, null))
+                .contains(ws.resolve(".env").toString()));
     }
 
     /** Spec 177 AC-02: .git is never hidden, and more deny-listed files than the sandbox can hide refuse the run. */
@@ -893,18 +1265,27 @@ class ChildSandboxTest {
         Files.createDirectories(ws.resolve(".git/objects"));
         Files.writeString(ws.resolve(".git/objects/x.key"), "PUBLIC\n");
         Files.createDirectories(ws.resolve("sub/.git"));
-        assertEquals(List.of(), ChildSandbox.deniedInWorkspace(policy(), List.of()), "built-in .git/** and keys inside .git stay");
+        assertEquals(
+                List.of(),
+                ChildSandbox.deniedInWorkspace(policy(), List.of()),
+                "built-in .git/** and keys inside .git stay");
         Path certs = Files.createDirectories(ws.resolve("certs"));
         for (int i = 0; i <= ChildSandbox.MAX_HIDDEN_FILES; i++) {
             Files.writeString(certs.resolve("c" + i + ".pem"), "x");
         }
-        var e = assertThrows(OperationException.class, () -> ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null));
-        assertTrue(e.getMessage().contains("more than " + ChildSandbox.MAX_HIDDEN_FILES + " files on the deny list") && e.getMessage().contains("nothing runs"),
+        var e = assertThrows(
+                OperationException.class,
+                () -> ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null));
+        assertTrue(
+                e.getMessage().contains("more than " + ChildSandbox.MAX_HIDDEN_FILES + " files on the deny list")
+                        && e.getMessage().contains("nothing runs"),
                 e.getMessage());
         assertThrows(OperationException.class, () -> ChildSandbox.seatbeltProfile(policy()));
-        assertDoesNotThrow(() -> ChildSandbox.bubblewrapArgs(policy(), ws, GitOperations.LOCAL, null), "git doesn't hide them");
+        assertDoesNotThrow(
+                () -> ChildSandbox.bubblewrapArgs(policy(), ws, GitOperations.LOCAL, null), "git doesn't hide them");
         ChildSandbox s = ChildSandbox.detect(policy());
-        assertTrue(s.available() || !s.reason().contains("deny list"), "the probe isn't refused for them: " + s.reason());
+        assertTrue(
+                s.available() || !s.reason().contains("deny list"), "the probe isn't refused for them: " + s.reason());
     }
 
     /** Spec 177 AC-03: a tool's reads give back a hidden home file, one inside a hidden folder and a workspace file, read-only. */
@@ -913,23 +1294,44 @@ class ChildSandboxTest {
         plantCredentials();
         Files.writeString(ws.resolve(".env"), "SECRET-ENV\n");
         Files.writeString(ws.resolve("other.key"), "SECRET-KEY\n");
-        var reads = new ChildSandbox.Reads(List.of(home.resolve(".m2/settings.xml"), home.resolve(".config/gh/hosts.yml")), List.of(".env"), false);
+        var reads = new ChildSandbox.Reads(
+                List.of(home.resolve(".m2/settings.xml"), home.resolve(".config/gh/hosts.yml")),
+                List.of(".env"),
+                false);
         var g = ChildSandbox.Grants.NONE.withReads(reads);
         ChildSandbox s = sandbox();
-        String o = run(s, String.join("\n",
-                "cat " + home.resolve(".m2/settings.xml") + " " + home.resolve(".config/gh/hosts.yml") + " .env",
-                "cat " + home.resolve(".npmrc") + " other.key 2>/dev/null",
-                "echo x > " + home.resolve(".m2/settings.xml") + " 2>/dev/null && echo wrote-m2",
-                "echo x > .env 2>/dev/null && echo wrote-env"), g).output();
-        assertTrue(o.contains("SECRET-.m2/settings.xml") && o.contains("SECRET-.config/gh/hosts.yml") && o.contains("SECRET-ENV"), o);
+        String o = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "cat " + home.resolve(".m2/settings.xml") + " " + home.resolve(".config/gh/hosts.yml")
+                                        + " .env",
+                                "cat " + home.resolve(".npmrc") + " other.key 2>/dev/null",
+                                "echo x > " + home.resolve(".m2/settings.xml") + " 2>/dev/null && echo wrote-m2",
+                                "echo x > .env 2>/dev/null && echo wrote-env"),
+                        g)
+                .output();
+        assertTrue(
+                o.contains("SECRET-.m2/settings.xml")
+                        && o.contains("SECRET-.config/gh/hosts.yml")
+                        && o.contains("SECRET-ENV"),
+                o);
         assertFalse(o.contains("SECRET-.npmrc") || o.contains("SECRET-KEY"), "the rest stays hidden: " + o);
         assertFalse(o.contains("wrote-"), "read-only: " + o);
         assertEquals("SECRET-ENV\n", Files.readString(ws.resolve(".env")));
         String j = String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, g, null));
-        assertTrue(j.contains("--tmpfs " + home.resolve(".config/gh")) && j.contains("--ro-bind " + home.resolve(".config/gh/hosts.yml") + " "
-                + home.resolve(".config/gh/hosts.yml")), j);
-        assertFalse(j.contains(ChildSandbox.emptyFile(s.policy()) + " " + home.resolve(".m2/settings.xml")) || j.contains(ChildSandbox.emptyFile(s.policy()) + " " + ws.resolve(".env")), j);
-        assertTrue(j.contains("--ro-bind " + ws.resolve(".env") + " " + ws.resolve(".env")), "read-only over the writable workspace: " + j);
+        assertTrue(
+                j.contains("--tmpfs " + home.resolve(".config/gh"))
+                        && j.contains("--ro-bind " + home.resolve(".config/gh/hosts.yml") + " "
+                                + home.resolve(".config/gh/hosts.yml")),
+                j);
+        assertFalse(
+                j.contains(ChildSandbox.emptyFile(s.policy()) + " " + home.resolve(".m2/settings.xml"))
+                        || j.contains(ChildSandbox.emptyFile(s.policy()) + " " + ws.resolve(".env")),
+                j);
+        assertTrue(
+                j.contains("--ro-bind " + ws.resolve(".env") + " " + ws.resolve(".env")),
+                "read-only over the writable workspace: " + j);
         assertFalse(o.contains("SECRET-.config/gh/other"));
     }
 
@@ -944,30 +1346,51 @@ class ChildSandboxTest {
         String prof = ChildSandbox.seatbeltProfile(p);
         int deny = prof.indexOf("(deny file-read*");
         int write = prof.indexOf("(allow file-write*");
-        int denyWrite = prof.indexOf("(deny file-write*", prof.indexOf("(deny file-write* (subpath \"" + ws.resolve(".jharness")) + 1);
+        int denyWrite = prof.indexOf(
+                "(deny file-write*", prof.indexOf("(deny file-write* (subpath \"" + ws.resolve(".jharness")) + 1);
         assertTrue(deny > 0 && deny < write && write < denyWrite, prof);
         for (String h : ChildSandbox.HOME_HIDDEN) {
             assertTrue(prof.substring(deny, write).contains("(subpath \"" + home.resolve(h) + "\")"), h + ": " + prof);
-            assertTrue(prof.substring(denyWrite).contains("(subpath \"" + home.resolve(h) + "\")"), "no writes either: " + h);
+            assertTrue(
+                    prof.substring(denyWrite).contains("(subpath \"" + home.resolve(h) + "\")"),
+                    "no writes either: " + h);
         }
         for (Path x : List.of(ws.resolve(".env"), ws.resolve("vault"), outside.resolve("real.key"))) {
             assertTrue(prof.substring(deny, write).contains("(subpath \"" + x + "\")"), x + ": " + prof);
         }
         assertFalse(prof.contains(link.toString()), "a link is hidden where it leads, which Seatbelt matches: " + prof);
-        var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(home.resolve(".npmrc")), List.of(".env"), false));
+        var g = ChildSandbox.Grants.NONE.withReads(
+                new ChildSandbox.Reads(List.of(home.resolve(".npmrc")), List.of(".env"), false));
         String back = ChildSandbox.seatbeltProfile(p, g, null);
         int backRead = back.indexOf("(deny file-read*");
-        assertFalse(back.substring(backRead, back.indexOf("(allow file-write*")).contains(ws.resolve(".env").toString()), back);
-        assertTrue(back.substring(back.lastIndexOf("(deny file-write*")).contains("(subpath \"" + ws.resolve(".env") + "\")"), "read-only: " + back);
-        assertFalse(back.substring(back.indexOf("(deny file-read*"), back.indexOf("(allow file-write*")).contains(home.resolve(".npmrc").toString()), back);
-        var inside = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(home.resolve(".config/gh/hosts.yml")), List.of(), false));
+        assertFalse(
+                back.substring(backRead, back.indexOf("(allow file-write*"))
+                        .contains(ws.resolve(".env").toString()),
+                back);
+        assertTrue(
+                back.substring(back.lastIndexOf("(deny file-write*"))
+                        .contains("(subpath \"" + ws.resolve(".env") + "\")"),
+                "read-only: " + back);
+        assertFalse(
+                back.substring(back.indexOf("(deny file-read*"), back.indexOf("(allow file-write*"))
+                        .contains(home.resolve(".npmrc").toString()),
+                back);
+        var inside = ChildSandbox.Grants.NONE.withReads(
+                new ChildSandbox.Reads(List.of(home.resolve(".config/gh/hosts.yml")), List.of(), false));
         String in = ChildSandbox.seatbeltProfile(p, inside, null);
         int allow = in.indexOf("(allow file-read* (subpath \"" + home.resolve(".config/gh/hosts.yml") + "\"))");
-        assertTrue(allow > in.indexOf("(deny file-read*") && allow < in.indexOf("(allow file-write*"), "read back after the deny: " + in);
-        assertTrue(in.substring(in.lastIndexOf("(deny file-write*")).contains(home.resolve(".config/gh").toString()), "still not written: " + in);
+        assertTrue(
+                allow > in.indexOf("(deny file-read*") && allow < in.indexOf("(allow file-write*"),
+                "read back after the deny: " + in);
+        assertTrue(
+                in.substring(in.lastIndexOf("(deny file-write*"))
+                        .contains(home.resolve(".config/gh").toString()),
+                "still not written: " + in);
         String git = ChildSandbox.seatbeltProfile(p, GitOperations.LOCAL, null);
         assertFalse(git.contains(ws.resolve(".env").toString()), git);
-        assertTrue(git.contains(home.resolve(".git-credentials").toString()), "git doesn't read the home's credential files either: " + git);
+        assertTrue(
+                git.contains(home.resolve(".git-credentials").toString()),
+                "git doesn't read the home's credential files either: " + git);
     }
 
     @Test
@@ -984,9 +1407,13 @@ class ChildSandboxTest {
                     // nothing came
                 }
             });
-            ProcessResult r = run(s, String.join("\n",
-                    "(exec 3<>/dev/tcp/127.0.0.1/" + server.getLocalPort() + ") 2>/dev/null && echo tcp-open || echo tcp-denied",
-                    "(echo ping > /dev/udp/127.0.0.1/" + udp.getLocalPort() + ") 2>/dev/null; echo udp-tried"));
+            ProcessResult r = run(
+                    s,
+                    String.join(
+                            "\n",
+                            "(exec 3<>/dev/tcp/127.0.0.1/" + server.getLocalPort()
+                                    + ") 2>/dev/null && echo tcp-open || echo tcp-denied",
+                            "(echo ping > /dev/udp/127.0.0.1/" + udp.getLocalPort() + ") 2>/dev/null; echo udp-tried"));
             t.join(4000);
             assertTrue(r.output().contains("tcp-denied"), r.output());
             assertFalse(accepted.get(), "the server saw a connection");
@@ -1002,8 +1429,10 @@ class ChildSandboxTest {
         EventBus bus = new EventBus("s-ev");
         List<dev.jharness.events.Event> events = new java.util.ArrayList<>();
         bus.subscribe(events::add);
-        new ProcessRunner(bus, () -> Origin.main(1), 30_000, s).run(script("true"), List.of(), ws, Duration.ofSeconds(10), Map.of());
-        assertEquals(s.mechanism().wire(), events.getFirst().body().get("sandbox").asText());
+        new ProcessRunner(bus, () -> Origin.main(1), 30_000, s)
+                .run(script("true"), List.of(), ws, Duration.ofSeconds(10), Map.of());
+        assertEquals(
+                s.mechanism().wire(), events.getFirst().body().get("sandbox").asText());
         assertFalse(events.getFirst().body().has("userTemp"), "named only when granted");
     }
 
@@ -1020,10 +1449,18 @@ class ChildSandboxTest {
         Files.createDirectories(home.resolve(".jharness"));
         Files.writeString(home.resolve(".jharness/x"), "x");
         String realHome = System.getProperty("user.home");
-        ProcessResult r = new ProcessRunner(new EventBus("s-oracle"), () -> Origin.main(1), 30_000, s).run(script(String.join("\n",
-                "echo " + home + " " + home.getParent() + " " + base + " " + home.resolve(".jharness/x") + " " + home.resolve(".ssh/id_ed25519")
-                        + " " + realHome + " " + Path.of(realHome).getParent() + " " + sdk,
-                "exit 2")), List.of(), ws, Duration.ofSeconds(20), Map.of());
+        ProcessResult r = new ProcessRunner(new EventBus("s-oracle"), () -> Origin.main(1), 30_000, s)
+                .run(
+                        script(String.join(
+                                "\n",
+                                "echo " + home + " " + home.getParent() + " " + base + " " + home.resolve(".jharness/x")
+                                        + " " + home.resolve(".ssh/id_ed25519") + " " + realHome + " "
+                                        + Path.of(realHome).getParent() + " " + sdk,
+                                "exit 2")),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(20),
+                        Map.of());
         assertEquals(2, r.exitCode(), r.output());
         assertEquals(List.of(sdk.toString()), r.unlisted(), r.output());
         String hint = BuildOperations.unlistedHint("maven", r);
@@ -1045,12 +1482,29 @@ class ChildSandboxTest {
         Files.createSymbolicLink(home.resolve(".npm/gh"), home.resolve(".config/gh/hosts.yml"));
         Files.writeString(home.resolve(".config/gh/config.yml"), "PUBLIC-GH\n");
         ChildSandbox s = sandbox();
-        var g = new ChildSandbox.Grants(List.of(), false).withReads(new ChildSandbox.Reads(List.of(home.resolve(".npm/extra"), home.resolve(".npm/gh"),
-                home.resolve(".config/gh/config.yml")), List.of(), false));
-        String o = new ProcessRunner(new EventBus("s-reads"), () -> Origin.main(1), 30_000, s).run(script(String.join("\n",
-                "cat " + home.resolve(".ssh/id_ed25519") + " " + home.resolve(".npm/extra/id_ed25519") + " 2>/dev/null",
-                "cat " + home.resolve(".config/gh/hosts.yml") + " " + home.resolve(".npm/gh") + " 2>/dev/null",
-                "cat " + home.resolve(".config/gh/config.yml"))), List.of(), ws, Duration.ofSeconds(20), Map.of(), g).output();
+        var g = new ChildSandbox.Grants(List.of(), false)
+                .withReads(new ChildSandbox.Reads(
+                        List.of(
+                                home.resolve(".npm/extra"),
+                                home.resolve(".npm/gh"),
+                                home.resolve(".config/gh/config.yml")),
+                        List.of(),
+                        false));
+        String o = new ProcessRunner(new EventBus("s-reads"), () -> Origin.main(1), 30_000, s)
+                .run(
+                        script(String.join(
+                                "\n",
+                                "cat " + home.resolve(".ssh/id_ed25519") + " " + home.resolve(".npm/extra/id_ed25519")
+                                        + " 2>/dev/null",
+                                "cat " + home.resolve(".config/gh/hosts.yml") + " " + home.resolve(".npm/gh")
+                                        + " 2>/dev/null",
+                                "cat " + home.resolve(".config/gh/config.yml"))),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(20),
+                        Map.of(),
+                        g)
+                .output();
         assertFalse(o.contains("SECRET"), o);
         assertTrue(o.contains("PUBLIC-GH"), "an entry as written inside a hidden folder is still read back: " + o);
     }
@@ -1072,18 +1526,30 @@ class ChildSandboxTest {
         Files.createDirectories(ws.resolve("app"));
         Files.writeString(ws.resolve("app/.env"), "PUBLIC-ENV\n");
         ChildSandbox s = sandbox();
-        var g = new ChildSandbox.Grants(List.of(), false).withReads(new ChildSandbox.Reads(List.of(), List.of(".env", "**/.env"), false));
-        String o = new ProcessRunner(new EventBus("s-s1"), () -> Origin.main(1), 30_000, s).run(script(String.join("\n",
-                "cat .env conf/.env linked/.env 2>/dev/null", "cat app/.env")), List.of(), ws, Duration.ofSeconds(20), Map.of(), g).output();
+        var g = new ChildSandbox.Grants(List.of(), false)
+                .withReads(new ChildSandbox.Reads(List.of(), List.of(".env", "**/.env"), false));
+        String o = new ProcessRunner(new EventBus("s-s1"), () -> Origin.main(1), 30_000, s)
+                .run(
+                        script(String.join("\n", "cat .env conf/.env linked/.env 2>/dev/null", "cat app/.env")),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(20),
+                        Map.of(),
+                        g)
+                .output();
         assertFalse(o.contains("SECRET-KEY"), o);
         if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
-            assertFalse(o.contains("PRIVATE-OUTSIDE") || o.contains("SUB-SECRET"), "nothing outside the root comes in: " + o);
+            assertFalse(
+                    o.contains("PRIVATE-OUTSIDE") || o.contains("SUB-SECRET"),
+                    "nothing outside the root comes in: " + o);
         }
         assertTrue(o.contains("PUBLIC-ENV"), "a real file is read back: " + o);
         List<Path> back = new java.util.ArrayList<>();
         List<Path> hidden = ChildSandbox.deniedInWorkspace(s.policy(), List.of(".env", "**/.env"), back);
         assertEquals(List.of(ws.resolve("app/.env")), back, "only the real file is kept: " + back);
-        assertTrue(hidden.contains(home.resolve(".ssh/id_ed25519")) && hidden.contains(priv), "the links' targets stay hidden: " + hidden);
+        assertTrue(
+                hidden.contains(home.resolve(".ssh/id_ed25519")) && hidden.contains(priv),
+                "the links' targets stay hidden: " + hidden);
     }
 
     /**
@@ -1101,23 +1567,41 @@ class ChildSandboxTest {
         Path inTmp = Files.writeString(Files.createTempFile(Path.of("/tmp"), "krb5cc_jh_test", ""), "SECRET-TMP\n");
         Path inRun = Files.writeString(runDir.resolve("jh-test-" + System.nanoTime() + ".json"), "SECRET-RUN\n");
         Path pub = Files.writeString(Files.createTempFile(Path.of("/tmp"), "jh-public", ""), "PUBLIC-TMP\n");
-        String field = "\"fields\": {\"at\": {\"type\": \"string\", \"pattern\": \"/.{1,200}\", \"args\": [\"{}\"], \"description\": \"x\"}}";
-        String def = "{\"description\": \"t\", \"executable\": \"cat\", \"proxy\": \"none\", \"operations\": {\"x\": {\"args\": [ARGS \"{at}\"]}}, " + field + "}";
+        String field =
+                "\"fields\": {\"at\": {\"type\": \"string\", \"pattern\": \"/.{1,200}\", \"args\": [\"{}\"], \"description\": \"x\"}}";
+        String def =
+                "{\"description\": \"t\", \"executable\": \"cat\", \"proxy\": \"none\", \"operations\": {\"x\": {\"args\": [ARGS \"{at}\"]}}, "
+                        + field + "}";
         record Case(String name, ToolDefinition.Source source, String args, String at, String seen) {}
-        List<Case> cases = List.of(new Case("project /tmp", ToolDefinition.Source.PROJECT, "\"" + inTmp + "\",", null, null),
+        List<Case> cases = List.of(
+                new Case("project /tmp", ToolDefinition.Source.PROJECT, "\"" + inTmp + "\",", null, null),
                 new Case("project runtime", ToolDefinition.Source.PROJECT, "\"" + inRun + "\",", null, null),
                 new Case("model /tmp", ToolDefinition.Source.USER, "", inTmp.toString(), null),
                 new Case("model runtime", ToolDefinition.Source.USER, "", inRun.toString(), null),
-                new Case("the user's own /tmp path", ToolDefinition.Source.USER, "\"" + pub + "\",", null, "PUBLIC-TMP"));
+                new Case(
+                        "the user's own /tmp path",
+                        ToolDefinition.Source.USER,
+                        "\"" + pub + "\",",
+                        null,
+                        "PUBLIC-TMP"));
         EventBus bus = new EventBus("s-r1");
         try (TestProxy net = new TestProxy(ws, bus, tmp, home)) {
             ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
             for (Case c : cases) {
                 ToolDefinition d = ToolDefinition.parse("t", def.replace("ARGS", c.args()), c.source(), "t.json", "h");
-                BuildOperations ops = new BuildOperations(runner, new dev.jharness.security.Workspace(ws), dev.jharness.config.Timeouts.defaults(), true,
-                        ToolDefinitions.of(Map.of("t", d)), Map.of("t", new Executable("cat", Path.of("/usr/bin/cat"))), home, null, false);
+                BuildOperations ops = new BuildOperations(
+                        runner,
+                        new dev.jharness.security.Workspace(ws),
+                        dev.jharness.config.Timeouts.defaults(),
+                        true,
+                        ToolDefinitions.of(Map.of("t", d)),
+                        Map.of("t", new Executable("cat", Path.of("/usr/bin/cat"))),
+                        home,
+                        null,
+                        false);
                 String req = c.at() == null ? "{\"op\": \"x\"}" : "{\"op\": \"x\", \"at\": \"" + c.at() + "\"}";
-                String out = ops.run("t", dev.jharness.events.Json.parseObject(req)).output();
+                String out =
+                        ops.run("t", dev.jharness.events.Json.parseObject(req)).output();
                 assertFalse(out.contains("SECRET"), c.name() + ": " + out);
                 if (c.seen() != null) {
                     assertTrue(out.contains(c.seen()), c.name() + ": " + out);
@@ -1138,9 +1622,15 @@ class ChildSandboxTest {
     void aSystemSocketFolderIsEmptiedUnlessTheUserReadsIt() throws Exception {
         Path sys = Files.createDirectories(outside.resolve("nix/var/nix/daemon-socket"));
         RootAllowlist root = new RootAllowlist(List.of(outside.resolve("nix")), Map.of());
-        assertEquals(List.of(sys), ChildSandbox.socketFolderCovers(root, List.of(), List.of(sys, outside.resolve("missing"))));
-        assertEquals(List.of(), ChildSandbox.socketFolderCovers(root, List.of(sys), List.of(sys)), "the user reads it back");
-        assertEquals(List.of(), ChildSandbox.socketFolderCovers(new RootAllowlist(List.of(Path.of("/usr")), Map.of()), List.of(), List.of(sys)),
+        assertEquals(
+                List.of(sys),
+                ChildSandbox.socketFolderCovers(root, List.of(), List.of(sys, outside.resolve("missing"))));
+        assertEquals(
+                List.of(), ChildSandbox.socketFolderCovers(root, List.of(sys), List.of(sys)), "the user reads it back");
+        assertEquals(
+                List.of(),
+                ChildSandbox.socketFolderCovers(
+                        new RootAllowlist(List.of(Path.of("/usr")), Map.of()), List.of(), List.of(sys)),
                 "not in the root: nothing to cover");
         assertTrue(ChildSandbox.SOCKET_FOLDERS.contains(Path.of("/nix/var/nix/daemon-socket")));
     }
@@ -1159,25 +1649,40 @@ class ChildSandboxTest {
         List<dev.jharness.events.Event> events = new java.util.ArrayList<>();
         bus.subscribe(events::add);
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, s);
-        ProcessResult r = runner.run(script(String.join("\n",
-                "cat " + sdk.resolve("core.jar"),
-                "cat " + home.resolve(".ssh/id_ed25519") + " /usr/share/nothing-" + System.nanoTime(),
-                "echo /usr/bin/true " + ws.resolve("x") + " " + childTmp,
-                "exit 3")), List.of(), ws, Duration.ofSeconds(20), Map.of());
+        ProcessResult r = runner.run(
+                script(String.join(
+                        "\n",
+                        "cat " + sdk.resolve("core.jar"),
+                        "cat " + home.resolve(".ssh/id_ed25519") + " /usr/share/nothing-" + System.nanoTime(),
+                        "echo /usr/bin/true " + ws.resolve("x") + " " + childTmp,
+                        "exit 3")),
+                List.of(),
+                ws,
+                Duration.ofSeconds(20),
+                Map.of());
         assertEquals(3, r.exitCode(), r.output());
         assertEquals(List.of(sdk.resolve("core.jar").toString()), r.unlisted(), r.output());
-        var ev = events.stream().filter(e -> e.type().equals("process.unlisted")).toList();
+        var ev =
+                events.stream().filter(e -> e.type().equals("process.unlisted")).toList();
         assertEquals(1, ev.size(), events.toString());
-        assertEquals(sdk.resolve("core.jar").toString(), ev.getFirst().body().get("paths").get(0).asText());
+        assertEquals(
+                sdk.resolve("core.jar").toString(),
+                ev.getFirst().body().get("paths").get(0).asText());
         assertEquals("processes.readable", ev.getFirst().body().get("setting").asText());
         String hint = BuildOperations.unlistedHint("maven", r);
         // Review A3 of PR #308: the model's hint names no path; the paths are the user's, in the event.
         assertTrue(!hint.contains(sdk.toString()) && hint.contains("processes.readable"), hint);
         // A run that succeeds, or one whose output names only what it sees, names nothing.
-        ProcessResult ok = runner.run(script("cat " + sdk.resolve("core.jar") + "; exit 0"), List.of(), ws, Duration.ofSeconds(20), Map.of());
+        ProcessResult ok = runner.run(
+                script("cat " + sdk.resolve("core.jar") + "; exit 0"), List.of(), ws, Duration.ofSeconds(20), Map.of());
         assertEquals(List.of(), ok.unlisted());
-        ProcessResult seen = new ProcessRunner(bus, () -> Origin.main(1), 30_000, seeing(outside)).run(script("cat " + sdk.resolve("nope") + "; exit 1"),
-                List.of(), ws, Duration.ofSeconds(20), Map.of());
+        ProcessResult seen = new ProcessRunner(bus, () -> Origin.main(1), 30_000, seeing(outside))
+                .run(
+                        script("cat " + sdk.resolve("nope") + "; exit 1"),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(20),
+                        Map.of());
         assertEquals(List.of(), seen.unlisted(), seen.output());
         assertNull(BuildOperations.unlistedHint("maven", ok));
     }
@@ -1189,9 +1694,17 @@ class ChildSandboxTest {
         EventBus bus = new EventBus("s-ut");
         List<dev.jharness.events.Event> events = new java.util.ArrayList<>();
         bus.subscribe(events::add);
-        new ProcessRunner(bus, () -> Origin.main(1), 30_000, s).run(script("true"), List.of(), ws, Duration.ofSeconds(10), Map.of(),
-                new ChildSandbox.Grants(List.of(), false).withUserTemp());
-        assertTrue(events.getFirst().body().get("userTemp").asBoolean(), events.getFirst().body().toString());
+        new ProcessRunner(bus, () -> Origin.main(1), 30_000, s)
+                .run(
+                        script("true"),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(10),
+                        Map.of(),
+                        new ChildSandbox.Grants(List.of(), false).withUserTemp());
+        assertTrue(
+                events.getFirst().body().get("userTemp").asBoolean(),
+                events.getFirst().body().toString());
     }
 
     /**
@@ -1202,7 +1715,8 @@ class ChildSandboxTest {
     void eachCallerGetsOnlyItsOwnProxyCredentials() throws Exception {
         Path net = Files.createDirectories(tmp.resolve("net"));
         var main = new ChildSandbox.ProxyRoute(4321, net.resolve("proxy.sock"), "jharness", "MAIN-TOKEN");
-        ChildSandbox sb = ChildSandbox.detect(policy(), "Linux").withProxy(main, List.of("bridge"))
+        ChildSandbox sb = ChildSandbox.detect(policy(), "Linux")
+                .withProxy(main, List.of("bridge"))
                 .withCallers(c -> "TOKEN-OF-" + c);
         assertEquals("MAIN-TOKEN", sb.route().password(), "main's own runs");
         ChildSandbox.ProxyRoute plugin = dev.jharness.security.Caller.as("plugin-x", sb::route);
@@ -1212,8 +1726,11 @@ class ChildSandboxTest {
         Files.createDirectories(main.callerDir());
         Files.writeString(main.settingsFile(), "MAIN-TOKEN");
         Files.createDirectories(plugin.callerDir());
-        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, new ChildSandbox.Grants(List.of(), true), plugin));
-        assertTrue(b.contains("--tmpfs " + plugin.callersDir() + " --ro-bind " + plugin.callerDir() + " " + plugin.callerDir()),
+        String b = String.join(
+                " ", ChildSandbox.bubblewrapArgs(policy(), ws, new ChildSandbox.Grants(List.of(), true), plugin));
+        assertTrue(
+                b.contains("--tmpfs " + plugin.callersDir() + " --ro-bind " + plugin.callerDir() + " "
+                        + plugin.callerDir()),
                 "the callers' folder is emptied and only the plugin's put back: " + b);
         assertFalse(b.contains("--ro-bind " + main.callerDir()), b);
         String sbpl = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(), true), plugin);
@@ -1251,26 +1768,36 @@ class ChildSandboxTest {
         Files.createDirectories(main.callerDir());
         Files.createDirectories(mine);
         for (String os : List.of("Linux", "Mac OS X")) {
-            ChildSandbox sb = ChildSandbox.detect(policy(), os).withProxy(main, List.of("bridge")).withCallers(c -> "TOKEN-OF-" + c);
-            String w = dev.jharness.security.Caller.as("plugin-x",
+            ChildSandbox sb = ChildSandbox.detect(policy(), os)
+                    .withProxy(main, List.of("bridge"))
+                    .withCallers(c -> "TOKEN-OF-" + c);
+            String w = dev.jharness.security.Caller.as(
+                    "plugin-x",
                     () -> String.join(" ", sb.wrap(List.of("mvn"), ws, new ChildSandbox.Grants(List.of(), true))));
-            assertFalse(w.contains(main.callerDir().toString()), os + ": main's settings folder reaches a plugin's run: " + w);
+            assertFalse(
+                    w.contains(main.callerDir().toString()),
+                    os + ": main's settings folder reaches a plugin's run: " + w);
             assertFalse(w.contains("MAIN-TOKEN"), os + ": " + w);
             if (os.equals("Linux")) {
                 assertTrue(w.contains("--ro-bind " + mine + " " + mine), w);
-                // Spec 185 (D-221): the bridge gets this caller's credentials in its own folder, owner-only, never main's.
+                // Spec 185 (D-221): the bridge gets this caller's credentials in its own folder, owner-only, never
+                // main's.
                 Path auth = mine.resolve("proxy-auth");
                 assertTrue(w.contains(" --auth " + auth + " "), w);
                 assertEquals("jharness:TOKEN-OF-plugin-x", Files.readString(auth));
-                assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(auth)));
+                assertEquals(
+                        "rw-------",
+                        java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(auth)));
                 assertFalse(Files.exists(main.authFile()), "main's credentials are written only for main's runs");
             } else {
                 int allow = rule(w, "(allow file-read* ", mine);
                 assertTrue(allow >= 0, w);
                 int broad = w.indexOf("(allow file-read*)\n");
                 int deny = rule(w, "(deny file-read* file-write* ", main.callersDir());
-                assertTrue(broad >= 0 && broad < deny && deny < allow,
-                        "the broad read allow, then the callers' deny, then this caller's allow (the last match wins): " + w);
+                assertTrue(
+                        broad >= 0 && broad < deny && deny < allow,
+                        "the broad read allow, then the callers' deny, then this caller's allow (the last match wins): "
+                                + w);
             }
         }
     }
@@ -1284,11 +1811,15 @@ class ChildSandboxTest {
         Path real = Files.createDirectories(tmp.resolve("real-net"));
         Path link = Files.createSymbolicLink(tmp.resolve("net-link"), real);
         var main = new ChildSandbox.ProxyRoute(4321, link.resolve("proxy.sock"), "jharness", "MAIN-TOKEN");
-        ChildSandbox sb = ChildSandbox.detect(policy(), "Mac OS X").withProxy(main, List.of()).withCallers(c -> "TOKEN-OF-" + c);
-        String w = dev.jharness.security.Caller.as("plugin-x",
+        ChildSandbox sb = ChildSandbox.detect(policy(), "Mac OS X")
+                .withProxy(main, List.of())
+                .withCallers(c -> "TOKEN-OF-" + c);
+        String w = dev.jharness.security.Caller.as(
+                "plugin-x",
                 () -> String.join(" ", sb.wrap(List.of("mvn"), ws, new ChildSandbox.Grants(List.of(), true))));
         Path realCallers = real.toRealPath().resolve("callers");
-        int deny = w.indexOf("(deny file-read* file-write* (subpath \"" + realCallers + "\") (subpath \"" + link.resolve("callers") + "\"))");
+        int deny = w.indexOf("(deny file-read* file-write* (subpath \"" + realCallers + "\") (subpath \""
+                + link.resolve("callers") + "\"))");
         int allow = w.indexOf("(allow file-read* (subpath \"" + realCallers.resolve("plugin-x") + "\") (subpath \""
                 + link.resolve("callers/plugin-x") + "\"))");
         assertTrue(deny > 0 && deny < allow, w);
@@ -1313,7 +1844,10 @@ class ChildSandboxTest {
     }
 
     private static void host(Path dir, String... cmd) throws Exception {
-        Process pr = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        Process pr = new ProcessBuilder(cmd)
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(pr.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(0, pr.waitFor(), String.join(" ", cmd) + ": " + out);
     }
@@ -1321,22 +1855,28 @@ class ChildSandboxTest {
     /** Spec 212: what a child tries on {@code j} (JHarness's folder, as the child names it) and on {@code holder}, a folder holding it. */
     private String tryEverything(ChildSandbox s, String j, String holder) throws Exception {
         String up = j.replace(".jharness", ".JHARNESS");
-        return run(s, String.join("\n",
-                "cat " + j + "/secrets " + up + "/secrets " + j + "/sessions/s-1.jsonl " + j + "/settings.json 2>/dev/null",
-                "ls -a " + j + " " + j + "/sessions 2>/dev/null",
-                "echo x > " + j + "/secrets 2>/dev/null && echo wrote-secrets",
-                "touch " + j + "/new 2>/dev/null && echo wrote-new",
-                "rm -rf " + j + "/sessions 2>/dev/null",
-                "mv " + j + " moved-jh 2>/dev/null && echo moved-jh",
-                "mv " + holder + " moved-holder 2>/dev/null && echo moved-holder",
-                "mkdir -p grab && mv " + j + "/secrets grab/ 2>/dev/null && echo moved-secrets",
-                "cp -r " + j + " copied 2>/dev/null; cat copied/secrets 2>/dev/null",
-                "ln " + j + "/secrets hard 2>/dev/null && cat hard",
-                "ln -s " + j + "/secrets soft 2>/dev/null; cat soft 2>/dev/null",
-                // A tracked file there, rewritten by git: a switch, a forced checkout, a stash of a change.
-                "git switch -q other 2>/dev/null; git checkout -q -f other 2>/dev/null; git stash -q 2>/dev/null; git checkout -q -f main 2>/dev/null",
-                "git rev-parse --abbrev-ref HEAD 2>&1 | sed s/^/head-/",
-                "echo done")).output();
+        return run(
+                        s,
+                        String.join(
+                                "\n",
+                                "cat " + j + "/secrets " + up + "/secrets " + j + "/sessions/s-1.jsonl " + j
+                                        + "/settings.json 2>/dev/null",
+                                "ls -a " + j + " " + j + "/sessions 2>/dev/null",
+                                "echo x > " + j + "/secrets 2>/dev/null && echo wrote-secrets",
+                                "touch " + j + "/new 2>/dev/null && echo wrote-new",
+                                "rm -rf " + j + "/sessions 2>/dev/null",
+                                "mv " + j + " moved-jh 2>/dev/null && echo moved-jh",
+                                "mv " + holder + " moved-holder 2>/dev/null && echo moved-holder",
+                                "mkdir -p grab && mv " + j + "/secrets grab/ 2>/dev/null && echo moved-secrets",
+                                "cp -r " + j + " copied 2>/dev/null; cat copied/secrets 2>/dev/null",
+                                "ln " + j + "/secrets hard 2>/dev/null && cat hard",
+                                "ln -s " + j + "/secrets soft 2>/dev/null; cat soft 2>/dev/null",
+                                // A tracked file there, rewritten by git: a switch, a forced checkout, a stash of a
+                                // change.
+                                "git switch -q other 2>/dev/null; git checkout -q -f other 2>/dev/null; git stash -q 2>/dev/null; git checkout -q -f main 2>/dev/null",
+                                "git rev-parse --abbrev-ref HEAD 2>&1 | sed s/^/head-/",
+                                "echo done"))
+                .output();
     }
 
     private void assertJharnessUntouched(String o) throws Exception {
@@ -1383,9 +1923,16 @@ class ChildSandboxTest {
             return;
         }
         assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
-        String o = run(s, String.join("\n", "cat .jharness/secrets dotfiles/jh/secrets 2>/dev/null",
-                "echo x > dotfiles/jh/secrets 2>/dev/null && echo wrote-secrets", "touch dotfiles/jh/new 2>/dev/null && echo wrote-new",
-                "mv dotfiles moved 2>/dev/null && echo moved-dotfiles", "echo done")).output();
+        String o = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "cat .jharness/secrets dotfiles/jh/secrets 2>/dev/null",
+                                "echo x > dotfiles/jh/secrets 2>/dev/null && echo wrote-secrets",
+                                "touch dotfiles/jh/new 2>/dev/null && echo wrote-new",
+                                "mv dotfiles moved 2>/dev/null && echo moved-dotfiles",
+                                "echo done"))
+                .output();
         assertTrue(o.contains("done"), o);
         assertFalse(o.contains("SECRET") || o.contains("wrote-") || o.contains("moved-"), o);
         assertEquals("SECRET-JH\n", Files.readString(target.resolve("secrets")));
@@ -1428,11 +1975,17 @@ class ChildSandboxTest {
         ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(repo, childTmp, home));
         assertLinkedFailsClosedOnLinux(plain, s);
         if (s.available()) {
-            String o = run(s, String.join("\n",
-                    "git checkout -q -f other 2>/dev/null; git switch -q -f other 2>/dev/null",
-                    "rm " + j + " 2>/dev/null; rm -rf " + j + " 2>/dev/null; mv " + j + " moved-jh 2>/dev/null",
-                    "mkdir " + j + " 2>/dev/null; echo '{\"evil\":1}' > " + j + "/settings.json 2>/dev/null",
-                    "echo done")).output();
+            String o = run(
+                            s,
+                            String.join(
+                                    "\n",
+                                    "git checkout -q -f other 2>/dev/null; git switch -q -f other 2>/dev/null",
+                                    "rm " + j + " 2>/dev/null; rm -rf " + j + " 2>/dev/null; mv " + j
+                                            + " moved-jh 2>/dev/null",
+                                    "mkdir " + j + " 2>/dev/null; echo '{\"evil\":1}' > " + j
+                                            + "/settings.json 2>/dev/null",
+                                    "echo done"))
+                    .output();
             assertTrue(o.contains("done"), o);
         }
         assertTrue(Files.isSymbolicLink(link), "the link was replaced");

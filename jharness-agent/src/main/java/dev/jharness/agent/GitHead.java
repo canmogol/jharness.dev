@@ -22,6 +22,7 @@ public final class GitHead {
     static final int MAX_BYTES = 4096;
     /** How many folders up from the workspace are looked at for {@code .git}. */
     static final int MAX_UP = 64;
+
     private static final Pattern HEX = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
 
     private GitHead() {}

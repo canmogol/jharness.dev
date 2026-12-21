@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,8 +30,14 @@ class ThemesTest {
     void builtInThemes() {
         assertEquals(UiSettings.THEMES, List.copyOf(Themes.builtIn().keySet()));
         assertFalse(Themes.builtIn().get("default").palette());
-        assertEquals(List.of(true, true, true, true, true, true, true, true, true, false, false, false, false, false, false, false),
-                Themes.builtIn().values().stream().filter(Theme::palette).map(Theme::dark).toList());
+        assertEquals(
+                List.of(
+                        true, true, true, true, true, true, true, true, true, false, false, false, false, false, false,
+                        false),
+                Themes.builtIn().values().stream()
+                        .filter(Theme::palette)
+                        .map(Theme::dark)
+                        .toList());
         for (Theme t : Themes.builtIn().values()) {
             assertTrue(t.builtIn());
             if (t.palette()) {
@@ -40,7 +45,10 @@ class ThemesTest {
             }
         }
         assertEquals(0x282a36, Themes.builtIn().get("dracula").background());
-        assertEquals(0x576c73, Themes.builtIn().get("solarized-light").text(), "Solarized Light's text is base01, darkened to 4.5:1 on its card");
+        assertEquals(
+                0x576c73,
+                Themes.builtIn().get("solarized-light").text(),
+                "Solarized Light's text is base01, darkened to 4.5:1 on its card");
     }
 
     /** AC-08: body text on the background meets WCAG AA (4.5:1) in every built-in theme; every other role is at least 2:1. */
@@ -96,11 +104,40 @@ class ThemesTest {
         sample.put("github-light", 0xffffff);
         sample.put("gruvbox-material-light", 0xfbf1c7);
         sample.put("firefox-light", 0xffffff);
-        assertEquals(List.of("default", "dracula", "night-owl", "catppuccin-mocha", "synthwave-84", "vue-high-contrast", "slack-dark-mode",
-                "solarized-dark", "darcula-darker", "poimandres", "catppuccin-latte", "ayu-light", "solarized-light", "powershell-ise",
-                "github-light", "gruvbox-material-light", "firefox-light"), UiSettings.THEMES);
-        assertEquals("dracula", Themes.builtIn().values().stream().filter(t -> t.palette() && t.dark()).findFirst().orElseThrow().name());
-        assertEquals("catppuccin-latte", Themes.builtIn().values().stream().filter(t -> t.palette() && !t.dark()).findFirst().orElseThrow().name());
+        assertEquals(
+                List.of(
+                        "default",
+                        "dracula",
+                        "night-owl",
+                        "catppuccin-mocha",
+                        "synthwave-84",
+                        "vue-high-contrast",
+                        "slack-dark-mode",
+                        "solarized-dark",
+                        "darcula-darker",
+                        "poimandres",
+                        "catppuccin-latte",
+                        "ayu-light",
+                        "solarized-light",
+                        "powershell-ise",
+                        "github-light",
+                        "gruvbox-material-light",
+                        "firefox-light"),
+                UiSettings.THEMES);
+        assertEquals(
+                "dracula",
+                Themes.builtIn().values().stream()
+                        .filter(t -> t.palette() && t.dark())
+                        .findFirst()
+                        .orElseThrow()
+                        .name());
+        assertEquals(
+                "catppuccin-latte",
+                Themes.builtIn().values().stream()
+                        .filter(t -> t.palette() && !t.dark())
+                        .findFirst()
+                        .orElseThrow()
+                        .name());
         for (var e : sample.entrySet()) {
             Theme t = Themes.builtIn().get(e.getKey());
             assertNotNull(t, e.getKey());
@@ -108,7 +145,10 @@ class ThemesTest {
         }
         assertEquals(0xff7edb, Themes.builtIn().get("synthwave-84").color("heading"), "SynthWave's markup.heading");
         assertEquals(0xd73a49, Themes.builtIn().get("github-light").color("keyword"));
-        assertEquals(0x91b4d5, Themes.builtIn().get("poimandres").color("keyword"), "Poimandres's storage.type, not its text-colored keyword");
+        assertEquals(
+                0x91b4d5,
+                Themes.builtIn().get("poimandres").color("keyword"),
+                "Poimandres's storage.type, not its text-colored keyword");
         for (String n : UiSettings.THEMES) {
             if (n.equals("default")) {
                 continue;
@@ -116,17 +156,30 @@ class ThemesTest {
             String res = "/dev/jharness/config/themes/" + n + ".json";
             String source;
             try (var in = Themes.class.getResourceAsStream(res)) {
-                source = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).get("source").asText();
+                source = new com.fasterxml.jackson.databind.ObjectMapper()
+                        .readTree(in)
+                        .get("source")
+                        .asText();
             }
             assertTrue(source.contains("(MIT"), n + ": " + source);
             if (sample.containsKey(n)) {
                 assertTrue(source.contains("colors from themes/"), n + " names its file: " + source);
             }
         }
-        // Themes by a third party named after a product say they aren't affiliated; the makers' own themes say whose they are.
-        for (var e : Map.of("slack-dark-mode", "not affiliated with Slack", "firefox-light", "not affiliated with Mozilla",
-                "darcula-darker", "not affiliated with JetBrains", "powershell-ise", "from Microsoft's PowerShell extension",
-                "github-light", "from GitHub's VS Code theme").entrySet()) {
+        // Themes by a third party named after a product say they aren't affiliated; the makers' own themes say whose
+        // they are.
+        for (var e : Map.of(
+                        "slack-dark-mode",
+                        "not affiliated with Slack",
+                        "firefox-light",
+                        "not affiliated with Mozilla",
+                        "darcula-darker",
+                        "not affiliated with JetBrains",
+                        "powershell-ise",
+                        "from Microsoft's PowerShell extension",
+                        "github-light",
+                        "from GitHub's VS Code theme")
+                .entrySet()) {
             String source = source(e.getKey());
             assertTrue(source.contains(e.getValue()), source);
         }
@@ -137,21 +190,32 @@ class ThemesTest {
 
     private static String source(String theme) throws java.io.IOException {
         try (var in = Themes.class.getResourceAsStream("/dev/jharness/config/themes/" + theme + ".json")) {
-            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).get("source").asText();
+            return new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(in)
+                    .get("source")
+                    .asText();
         }
     }
 
     /** Spec 198 AC-03: the colors moved to reach a ratio are just over it, and the theme file names each original. */
     @Test
     void adjustedColorsAreNamed() throws Exception {
-        Map<String, List<String>> adjusted = Map.of("solarized-dark", List.of("text (#839496) to 4.5:1 and comment (#586e75) to 3:1 lightened"),
-                "solarized-light", List.of("base01 (#586e75) darkened to 4.5:1 on base2"),
-                "gruvbox-material-light", List.of("comment (#928374) darkened to 3:1"),
-                "firefox-light", List.of("warning (#ffbf00) darkened to 2:1", "comment (#939393) darkened to 3:1"));
+        Map<String, List<String>> adjusted = Map.of(
+                "solarized-dark",
+                List.of("text (#839496) to 4.5:1 and comment (#586e75) to 3:1 lightened"),
+                "solarized-light",
+                List.of("base01 (#586e75) darkened to 4.5:1 on base2"),
+                "gruvbox-material-light",
+                List.of("comment (#928374) darkened to 3:1"),
+                "firefox-light",
+                List.of("warning (#ffbf00) darkened to 2:1", "comment (#939393) darkened to 3:1"));
         for (var e : adjusted.entrySet()) {
             String source;
             try (var in = Themes.class.getResourceAsStream("/dev/jharness/config/themes/" + e.getKey() + ".json")) {
-                source = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).get("source").asText();
+                source = new com.fasterxml.jackson.databind.ObjectMapper()
+                        .readTree(in)
+                        .get("source")
+                        .asText();
             }
             for (String note : e.getValue()) {
                 assertTrue(source.contains(note), e.getKey() + ": " + source);
@@ -161,7 +225,9 @@ class ThemesTest {
         double w = Theme.contrast(ff.color("warning"), ff.background());
         assertTrue(w >= 2.0 && w < 2.1, "just enough: " + w);
         Theme sd = Themes.builtIn().get("solarized-dark");
-        double c = Math.min(Theme.contrast(sd.color("comment"), sd.background()), Theme.contrast(sd.color("comment"), sd.color("card")));
+        double c = Math.min(
+                Theme.contrast(sd.color("comment"), sd.background()),
+                Theme.contrast(sd.color("comment"), sd.color("card")));
         assertTrue(c >= 3.0 && c < 3.1, "just enough: " + c);
     }
 
@@ -187,19 +253,25 @@ class ThemesTest {
     /** AC-09: a user theme names only the roles it changes; the rest come from its base or the first built-in of its kind. */
     @Test
     void userThemeTakesMissingRolesFromItsBase() throws Exception {
-        write("mine", "{\"name\": \"mine\", \"kind\": \"light\", \"colors\": {\"text\": \"#102030\", \"Heading\": \"#000000\"}}");
+        write(
+                "mine",
+                "{\"name\": \"mine\", \"kind\": \"light\", \"colors\": {\"text\": \"#102030\", \"Heading\": \"#000000\"}}");
         var r = Themes.resolve(home, "mine");
         assertEquals(Theme.DEFAULT, r.theme(), "an unknown role refuses the file");
         assertTrue(r.problem().contains("unknown role \"Heading\""), r.problem());
 
-        write("mine", "{\"name\": \"mine\", \"kind\": \"light\", \"colors\": {\"text\": \"#102030\", \"heading\": \"#ABCDEF\"}}");
+        write(
+                "mine",
+                "{\"name\": \"mine\", \"kind\": \"light\", \"colors\": {\"text\": \"#102030\", \"heading\": \"#ABCDEF\"}}");
         Theme t = Themes.resolve(home, "mine").theme();
         assertFalse(t.builtIn());
         assertEquals(0x102030, t.text());
         assertEquals(0xabcdef, t.color("heading"));
         assertEquals(Themes.builtIn().get("catppuccin-latte").background(), t.background(), "the first light built-in");
 
-        write("night", "{\"name\": \"night\", \"title\": \"Night\", \"kind\": \"dark\", \"base\": \"night-owl\", \"colors\": {}}");
+        write(
+                "night",
+                "{\"name\": \"night\", \"title\": \"Night\", \"kind\": \"dark\", \"base\": \"night-owl\", \"colors\": {}}");
         Theme n = Themes.resolve(home, "night").theme();
         assertEquals(Themes.builtIn().get("night-owl").colors(), n.colors());
         assertEquals("Night", n.title());
@@ -212,7 +284,9 @@ class ThemesTest {
      */
     @Test
     void userThemeSyntaxRolesFallBack() throws Exception {
-        write("plain", "{\"name\": \"plain\", \"kind\": \"dark\", \"colors\": {\"step\": \"#010203\", \"keyword\": \"#0a0b0c\"}}");
+        write(
+                "plain",
+                "{\"name\": \"plain\", \"kind\": \"dark\", \"colors\": {\"step\": \"#010203\", \"keyword\": \"#0a0b0c\"}}");
         Theme t = Themes.resolve(home, "plain").theme();
         Theme dracula = Themes.builtIn().get("dracula");
         assertEquals(0x0a0b0c, t.color("keyword"), "given");
@@ -221,31 +295,62 @@ class ThemesTest {
         assertEquals(dracula.color("dim"), t.color("comment"));
         assertEquals(dracula.color("heading"), t.color("function"));
         write("plain", "{\"name\": \"plain\", \"kind\": \"dark\", \"colors\": {\"step\": \"#010203\"}}");
-        assertEquals(0x010203, Themes.resolve(home, "plain").theme().color("keyword"), "its own step, not Dracula's pink");
-        assertEquals(Theme.ROLES, List.copyOf(Themes.resolve(home, "plain").theme().colors().keySet()));
-        write("based", "{\"name\": \"based\", \"kind\": \"dark\", \"base\": \"night-owl\", \"colors\": {\"step\": \"#010203\"}}");
+        assertEquals(
+                0x010203, Themes.resolve(home, "plain").theme().color("keyword"), "its own step, not Dracula's pink");
+        assertEquals(
+                Theme.ROLES,
+                List.copyOf(Themes.resolve(home, "plain").theme().colors().keySet()));
+        write(
+                "based",
+                "{\"name\": \"based\", \"kind\": \"dark\", \"base\": \"night-owl\", \"colors\": {\"step\": \"#010203\"}}");
         assertEquals(0xc792ea, Themes.resolve(home, "based").theme().color("keyword"), "the base's keyword color");
-        assertThrows(ConfigException.class, () -> Theme.parse("{\"name\": \"x\", \"kind\": \"dark\", \"colors\": "
-                + "{\"background\": \"#000000\", \"text\": \"#ffffff\"}}", "t", true, Map.of()), "a built-in theme gives every role");
+        assertThrows(
+                ConfigException.class,
+                () -> Theme.parse(
+                        "{\"name\": \"x\", \"kind\": \"dark\", \"colors\": "
+                                + "{\"background\": \"#000000\", \"text\": \"#ffffff\"}}",
+                        "t",
+                        true,
+                        Map.of()),
+                "a built-in theme gives every role");
     }
 
     /** AC-09: colors are #rrggbb only; nothing else a user writes can reach the browser view as CSS. */
     @Test
     void refusesBadValues() {
-        for (String c : List.of("\"red\"", "\"#fff\"", "\"#12345g\"", "\"url(x)\"", "\"#123456; background: url(x)\"", "\"var(--x)\"", "123",
-                "null", "[\"#123456\"]", "\" #123456\"")) {
+        for (String c : List.of(
+                "\"red\"",
+                "\"#fff\"",
+                "\"#12345g\"",
+                "\"url(x)\"",
+                "\"#123456; background: url(x)\"",
+                "\"var(--x)\"",
+                "123",
+                "null",
+                "[\"#123456\"]",
+                "\" #123456\"")) {
             var e = bad("{\"name\": \"x\", \"kind\": \"dark\", \"colors\": {\"text\": " + c + "}}");
             assertTrue(e.getMessage().contains("colors.text must be a color as \"#rrggbb\""), e.getMessage());
         }
-        assertTrue(bad("{\"name\": \"x\", \"kind\": \"dark\", \"colors\": {}, \"css\": \"x\"}").getMessage().contains("unknown key \"css\""));
-        assertTrue(bad("{\"name\": \"x\", \"kind\": \"dim\", \"colors\": {}}").getMessage().contains("kind must be"));
+        assertTrue(bad("{\"name\": \"x\", \"kind\": \"dark\", \"colors\": {}, \"css\": \"x\"}")
+                .getMessage()
+                .contains("unknown key \"css\""));
+        assertTrue(bad("{\"name\": \"x\", \"kind\": \"dim\", \"colors\": {}}")
+                .getMessage()
+                .contains("kind must be"));
         assertTrue(bad("{\"kind\": \"dark\", \"colors\": {}}").getMessage().contains("\"name\" is missing"));
-        assertTrue(bad("{\"name\": \"Bad Name\", \"kind\": \"dark\", \"colors\": {}}").getMessage().contains("lower-case"));
-        assertTrue(bad("{\"name\": \"x\", \"kind\": \"dark\", \"base\": \"default\", \"colors\": {}}").getMessage().contains("not a built-in theme"));
+        assertTrue(bad("{\"name\": \"Bad Name\", \"kind\": \"dark\", \"colors\": {}}")
+                .getMessage()
+                .contains("lower-case"));
+        assertTrue(bad("{\"name\": \"x\", \"kind\": \"dark\", \"base\": \"default\", \"colors\": {}}")
+                .getMessage()
+                .contains("not a built-in theme"));
         assertTrue(bad("{\"name\": \"x\", \"kind\": \"dark\"}").getMessage().contains("\"colors\" must be an object"));
         assertTrue(bad("[1]").getMessage().contains("JSON object"));
         assertTrue(bad("{").getMessage().startsWith("t.json: "));
-        assertThrows(ConfigException.class, () -> Theme.parse("{\"name\": \"x\", \"kind\": \"dark\", \"colors\": {}}", "t", false, Map.of()),
+        assertThrows(
+                ConfigException.class,
+                () -> Theme.parse("{\"name\": \"x\", \"kind\": \"dark\", \"colors\": {}}", "t", false, Map.of()),
                 "no base and no colors: roles missing");
     }
 
@@ -258,21 +363,31 @@ class ThemesTest {
         write("other", "{\"name\": \"different\", \"kind\": \"dark\", \"colors\": {}}");
         assertTrue(Themes.resolve(home, "other").problem().contains("must match the file name"));
         write("dracula", "{\"name\": \"dracula\", \"kind\": \"dark\", \"colors\": {}}");
-        assertEquals(0x282a36, Themes.resolve(home, "dracula").theme().background(), "a built-in name is the built-in theme");
+        assertEquals(
+                0x282a36,
+                Themes.resolve(home, "dracula").theme().background(),
+                "a built-in name is the built-in theme");
         write("good", "{\"name\": \"good\", \"kind\": \"dark\", \"colors\": {}}");
         write("broken", "{not json");
         var l = Themes.list(home);
         List<String> names = new java.util.ArrayList<>(UiSettings.THEMES);
         names.add("good");
-        assertEquals(names, l.themes().stream().map(Theme::name).toList(), "the built-in themes in order, then the user's");
-        assertEquals(List.of("broken.json", "dracula.json", "other.json"), l.problems().keySet().stream().map(p -> p.getFileName().toString()).toList());
+        assertEquals(
+                names, l.themes().stream().map(Theme::name).toList(), "the built-in themes in order, then the user's");
+        assertEquals(
+                List.of("broken.json", "dracula.json", "other.json"),
+                l.problems().keySet().stream()
+                        .map(p -> p.getFileName().toString())
+                        .toList());
         assertTrue(l.problems().get(Themes.dir(home).resolve("dracula.json")).contains("built-in theme's name"));
         assertTrue(Themes.list(home.resolve("none")).problems().isEmpty());
     }
 
     @Test
     void lowContrastStillLoads() throws Exception {
-        write("faint", "{\"name\": \"faint\", \"kind\": \"light\", \"colors\": {\"background\": \"#ffffff\", \"text\": \"#bbbbbb\"}}");
+        write(
+                "faint",
+                "{\"name\": \"faint\", \"kind\": \"light\", \"colors\": {\"background\": \"#ffffff\", \"text\": \"#bbbbbb\"}}");
         var r = Themes.resolve(home, "faint");
         assertNull(r.problem());
         assertTrue(r.theme().textContrast() < Theme.AA);
@@ -282,8 +397,12 @@ class ThemesTest {
     @Test
     void uiThemeSetting() throws Exception {
         assertEquals("default", Settings.parse("{}", "s").ui().theme());
-        assertEquals("dracula", Settings.parse("{\"ui\": {\"theme\": \"dracula\"}}", "s").ui().theme());
-        assertEquals("my-theme", Settings.parse("{\"ui\": {\"theme\": \"my-theme\"}}", "s").ui().theme());
+        assertEquals(
+                "dracula",
+                Settings.parse("{\"ui\": {\"theme\": \"dracula\"}}", "s").ui().theme());
+        assertEquals(
+                "my-theme",
+                Settings.parse("{\"ui\": {\"theme\": \"my-theme\"}}", "s").ui().theme());
         for (String v : List.of("\"Bad Name\"", "1", "\"../x\"", "\"\"")) {
             var e = assertThrows(ConfigException.class, () -> Settings.parse("{\"ui\": {\"theme\": " + v + "}}", "s"));
             assertTrue(e.getMessage().contains("ui.theme="), e.getMessage());
@@ -316,19 +435,28 @@ class ThemesTest {
             assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(target)));
         }
         try (var files = Files.list(dotfiles)) {
-            assertEquals(List.of("jharness-settings.json"), files.map(p -> p.getFileName().toString()).toList(), "no temporary file left");
+            assertEquals(
+                    List.of("jharness-settings.json"),
+                    files.map(p -> p.getFileName().toString()).toList(),
+                    "no temporary file left");
         }
 
         Files.delete(link);
         Path gone = dotfiles.resolve("missing.json");
         Files.createSymbolicLink(link, gone);
-        var e = assertThrows(ConfigException.class,
-                () -> Settings.setUserValue(home, "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf("dracula")));
-        assertTrue(e.getMessage().contains("is a link to " + gone + ", which doesn't exist; not written"), e.getMessage());
+        var e = assertThrows(
+                ConfigException.class,
+                () -> Settings.setUserValue(
+                        home, "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf("dracula")));
+        assertTrue(
+                e.getMessage().contains("is a link to " + gone + ", which doesn't exist; not written"), e.getMessage());
         assertTrue(Files.isSymbolicLink(link), "the dangling link is left as it is");
         assertFalse(Files.exists(gone), "nothing is written at the link's target");
         try (var files = Files.list(link.getParent())) {
-            assertEquals(List.of("settings.json"), files.map(p -> p.getFileName().toString()).toList(), "no temporary file left");
+            assertEquals(
+                    List.of("settings.json"),
+                    files.map(p -> p.getFileName().toString()).toList(),
+                    "no temporary file left");
         }
     }
 
@@ -352,12 +480,21 @@ class ThemesTest {
             assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(f)));
         }
         Files.writeString(f, "{broken");
-        assertThrows(ConfigException.class, () -> Settings.setUserValue(home, "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf("x")));
+        assertThrows(
+                ConfigException.class,
+                () -> Settings.setUserValue(
+                        home, "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf("x")));
         assertEquals("{broken", Files.readString(f), "a file that doesn't parse is left as it was");
         Files.writeString(f, "{\"ui\": 3}");
-        assertThrows(ConfigException.class, () -> Settings.setUserValue(home, "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf("x")));
+        assertThrows(
+                ConfigException.class,
+                () -> Settings.setUserValue(
+                        home, "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf("x")));
         try (var files = Files.list(f.getParent())) {
-            assertEquals(List.of("settings.json"), files.map(p -> p.getFileName().toString()).toList(), "no temporary file is left");
+            assertEquals(
+                    List.of("settings.json"),
+                    files.map(p -> p.getFileName().toString()).toList(),
+                    "no temporary file is left");
         }
     }
 }

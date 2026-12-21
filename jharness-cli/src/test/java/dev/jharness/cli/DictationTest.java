@@ -2,6 +2,9 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.process.Executable;
+import dev.jharness.process.ProcessRunner;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -10,14 +13,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.process.Executable;
-import dev.jharness.process.ProcessRunner;
 
 /** Spec 111: dictation's states, what it says, whisper-cli's arguments and output, and the WAV it writes. */
 class DictationTest {
@@ -66,48 +63,52 @@ class DictationTest {
 
     final FakeRecorder recorder = new FakeRecorder();
 
-    final Dictation dictation = new Dictation(new Dictation.Host() {
-        @Override
-        public Optional<Executable> whisper() {
-            // Any real program does: the tests never run it.
-            return hasWhisper ? dev.jharness.process.Executables.resolve("true", "/usr/bin:/bin", tmp) : Optional.empty();
-        }
+    final Dictation dictation = new Dictation(
+            new Dictation.Host() {
+                @Override
+                public Optional<Executable> whisper() {
+                    // Any real program does: the tests never run it.
+                    return hasWhisper
+                            ? dev.jharness.process.Executables.resolve("true", "/usr/bin:/bin", tmp)
+                            : Optional.empty();
+                }
 
-        @Override
-        public Optional<Path> model() {
-            return hasModel ? Optional.of(tmp.resolve("ggml-base.en.bin")) : Optional.empty();
-        }
+                @Override
+                public Optional<Path> model() {
+                    return hasModel ? Optional.of(tmp.resolve("ggml-base.en.bin")) : Optional.empty();
+                }
 
-        @Override
-        public Path tmp() {
-            return tmp;
-        }
+                @Override
+                public Path tmp() {
+                    return tmp;
+                }
 
-        @Override
-        public ProcessRunner runner() {
-            throw new AssertionError("the tests replace the transcription");
-        }
+                @Override
+                public ProcessRunner runner() {
+                    throw new AssertionError("the tests replace the transcription");
+                }
 
-        @Override
-        public void publish(String type, ObjectNode body) {
-            events.add(type + " " + body);
-        }
+                @Override
+                public void publish(String type, ObjectNode body) {
+                    events.add(type + " " + body);
+                }
 
-        @Override
-        public void notice(String text) {
-            notices.add(text);
-        }
+                @Override
+                public void notice(String text) {
+                    notices.add(text);
+                }
 
-        @Override
-        public void insert(String text) {
-            inserted.add(text);
-        }
+                @Override
+                public void insert(String text) {
+                    inserted.add(text);
+                }
 
-        @Override
-        public void redraw() {
-            // Nothing to draw.
-        }
-    }, () -> recorder);
+                @Override
+                public void redraw() {
+                    // Nothing to draw.
+                }
+            },
+            () -> recorder);
 
     DictationTest() {
         dictation.clock = () -> now;
@@ -180,7 +181,8 @@ class DictationTest {
 
     @Test
     void noMicrophoneIsSaid() {
-        recorder.startFails = new DictationException("no-device", "no microphone: ALSA can't open the default capture device (No such file or directory)");
+        recorder.startFails = new DictationException(
+                "no-device", "no microphone: ALSA can't open the default capture device (No such file or directory)");
         dictation.toggle();
         runWork();
         assertEquals(Dictation.State.IDLE, dictation.state());
@@ -209,13 +211,27 @@ class DictationTest {
 
     @Test
     void whisperArgumentsAreTypedAndOffline() {
-        assertEquals(List.of("-m", "/m/ggml-base.en.bin", "-f", "/t/speech.wav", "-l", "en", "-nt", "-np", "-ng", "-otxt", "-of", "/t/speech"),
+        assertEquals(
+                List.of(
+                        "-m",
+                        "/m/ggml-base.en.bin",
+                        "-f",
+                        "/t/speech.wav",
+                        "-l",
+                        "en",
+                        "-nt",
+                        "-np",
+                        "-ng",
+                        "-otxt",
+                        "-of",
+                        "/t/speech"),
                 Dictation.args(Path.of("/m/ggml-base.en.bin"), Path.of("/t/speech.wav")));
     }
 
     @Test
     void theTranscriptIsTheTextLines() {
-        assertEquals("Add a test for the parser. Then run it.",
+        assertEquals(
+                "Add a test for the parser. Then run it.",
                 Dictation.text("\n Add a test for the parser.\n Then run it.\n"));
         assertEquals("", Dictation.text(" [BLANK_AUDIO]\n"));
         assertEquals("hello", Dictation.text(" (wind blowing) hello\n"));
@@ -259,7 +275,8 @@ class DictationTest {
         String os = System.getProperty("os.name");
         try {
             System.setProperty("os.name", "Plan 9");
-            DictationException e = assertThrows(DictationException.class, () -> Recorder.forThisSystem().start());
+            DictationException e = assertThrows(
+                    DictationException.class, () -> Recorder.forThisSystem().start());
             assertEquals("no-recorder", e.reason);
         } finally {
             System.setProperty("os.name", os);

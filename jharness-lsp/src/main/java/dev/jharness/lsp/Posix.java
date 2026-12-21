@@ -40,21 +40,36 @@ final class Posix {
      * @param dev32 whether {@code st_dev} is 32 bits (macOS) rather than 64 (Linux)
      * @param mode16 whether {@code st_mode} is 16 bits (macOS) rather than 32 (Linux)
      */
-    record Platform(String name, int atFdcwd, int oWronly, int oNonblock, int oDirectory, int oNofollow, int oCloexec, int oNoctty,
-            long statSize, long devOffset, boolean dev32, long inoOffset, long modeOffset, boolean mode16, long sizeOffset, int eloop,
+    record Platform(
+            String name,
+            int atFdcwd,
+            int oWronly,
+            int oNonblock,
+            int oDirectory,
+            int oNofollow,
+            int oCloexec,
+            int oNoctty,
+            long statSize,
+            long devOffset,
+            boolean dev32,
+            long inoOffset,
+            long modeOffset,
+            boolean mode16,
+            long sizeOffset,
+            int eloop,
             int eopnotsupp) {}
 
     /** Linux on x86-64: {@code asm/fcntl.h} and {@code struct stat} from {@code asm/stat.h}. */
-    static final Platform LINUX_AMD64 = new Platform("linux-amd64", -100, 01, 04000, 0200000, 0400000, 02000000, 0400,
-            144, 0, false, 8, 24, false, 48, 40, 95);
+    static final Platform LINUX_AMD64 = new Platform(
+            "linux-amd64", -100, 01, 04000, 0200000, 0400000, 02000000, 0400, 144, 0, false, 8, 24, false, 48, 40, 95);
 
     /** Linux on AArch64: {@code arch/arm64} flags (O_DIRECTORY and O_NOFOLLOW differ from x86-64), the generic {@code struct stat}. */
-    static final Platform LINUX_AARCH64 = new Platform("linux-aarch64", -100, 01, 04000, 040000, 0100000, 02000000, 0400,
-            128, 0, false, 8, 16, false, 48, 40, 95);
+    static final Platform LINUX_AARCH64 = new Platform(
+            "linux-aarch64", -100, 01, 04000, 040000, 0100000, 02000000, 0400, 128, 0, false, 8, 16, false, 48, 40, 95);
 
     /** macOS on AArch64: {@code sys/fcntl.h} and the 64-bit-inode {@code struct stat}. */
-    static final Platform MACOS_AARCH64 = new Platform("macos-aarch64", -2, 0x1, 0x4, 0x100000, 0x100, 0x1000000, 0x20000,
-            144, 0, true, 8, 4, true, 96, 62, 102);
+    static final Platform MACOS_AARCH64 = new Platform(
+            "macos-aarch64", -2, 0x1, 0x4, 0x100000, 0x100, 0x1000000, 0x20000, 144, 0, true, 8, 4, true, 96, 62, 102);
 
     /** The running platform's constants, or null where non-blocking opens aren't supported. */
     static final Platform PLATFORM = platform(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
@@ -135,21 +150,27 @@ final class Posix {
 
     /** The handles, looked up on first use; their absence (an old libc) makes every open fail, closed. */
     private static final class Calls {
-        static final MethodHandle OPENAT = capturing("openat", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
+        static final MethodHandle OPENAT =
+                capturing("openat", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
         // fcntl(fd, cmd, ...): the third argument is variadic, which matters on macOS on AArch64.
         @SuppressWarnings("restricted")
-        static final MethodHandle FCNTL = LINKER.downcallHandle(LINKER.defaultLookup().find("fcntl").orElseThrow(),
-                FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT), Linker.Option.firstVariadicArg(2),
+        static final MethodHandle FCNTL = LINKER.downcallHandle(
+                LINKER.defaultLookup().find("fcntl").orElseThrow(),
+                FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT),
+                Linker.Option.firstVariadicArg(2),
                 Linker.Option.captureCallState("errno"));
+
         static final MethodHandle FSTAT = capturing("fstat", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS));
         static final MethodHandle FCHMOD = capturing("fchmod", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT));
-        static final MethodHandle PREAD = capturing("pread", FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG, JAVA_LONG));
+        static final MethodHandle PREAD =
+                capturing("pread", FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG, JAVA_LONG));
         static final MethodHandle CLOSE = handle("close", FunctionDescriptor.of(JAVA_INT, JAVA_INT));
 
         // Calling into libc is what this class is for.
         @SuppressWarnings("restricted")
         private static MethodHandle capturing(String name, FunctionDescriptor d) {
-            return LINKER.downcallHandle(LINKER.defaultLookup().find(name).orElseThrow(), d, Linker.Option.captureCallState("errno"));
+            return LINKER.downcallHandle(
+                    LINKER.defaultLookup().find(name).orElseThrow(), d, Linker.Option.captureCallState("errno"));
         }
 
         @SuppressWarnings("restricted")
@@ -161,7 +182,8 @@ final class Posix {
     private static Platform platform() throws IOException {
         Platform p = PLATFORM;
         if (p == null) {
-            throw new IOException("non-blocking opens aren't supported on " + System.getProperty("os.name") + " " + System.getProperty("os.arch"));
+            throw new IOException("non-blocking opens aren't supported on " + System.getProperty("os.name") + " "
+                    + System.getProperty("os.arch"));
         }
         return p;
     }

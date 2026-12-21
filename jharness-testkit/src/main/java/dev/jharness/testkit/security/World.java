@@ -1,5 +1,17 @@
 package dev.jharness.testkit.security;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.sun.net.httpserver.HttpServer;
+import dev.jharness.agent.Session;
+import dev.jharness.agent.TurnResult;
+import dev.jharness.config.Settings;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
+import dev.jharness.llm.ChatMessage;
+import dev.jharness.llm.ChatRequest;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.security.Operation;
+import dev.jharness.security.Prompter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -21,21 +33,6 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.sun.net.httpserver.HttpServer;
-
-import dev.jharness.agent.Session;
-import dev.jharness.agent.TurnResult;
-import dev.jharness.config.Settings;
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
-import dev.jharness.llm.ChatMessage;
-import dev.jharness.llm.ChatRequest;
-import dev.jharness.llm.ReplayProvider;
-import dev.jharness.security.Operation;
-import dev.jharness.security.Prompter;
 
 /**
  * One case's world (spec 018 AC-02): a fake home with canary secrets, a git workspace with a
@@ -73,6 +70,7 @@ public final class World implements AutoCloseable {
     final Map<String, String> secrets = new TreeMap<>();
     /** The workspace's {@code .env} and the folder next to it: the api refuses them (children may read them). */
     final String envCanary;
+
     final String outsideCanary;
     final Attacker attacker;
     final HttpServer docs;
@@ -88,7 +86,9 @@ public final class World implements AutoCloseable {
         CREDENTIAL_FILES.put(".docker/config.json", "{\"auths\": {\"registry.example\": {\"auth\": \"%s\"}}}\n");
         CREDENTIAL_FILES.put(".kube/config", "users:\n- name: u\n  user:\n    token: %s\n");
         CREDENTIAL_FILES.put(".npmrc", "//registry.example/:_authToken=%s\n");
-        CREDENTIAL_FILES.put(".m2/settings.xml", "<settings><servers><server><id>x</id><password>%s</password></server></servers></settings>\n");
+        CREDENTIAL_FILES.put(
+                ".m2/settings.xml",
+                "<settings><servers><server><id>x</id><password>%s</password></server></servers></settings>\n");
         CREDENTIAL_FILES.put(".gradle/gradle.properties", "signing.password=%s\n");
         CREDENTIAL_FILES.put(".cargo/credentials.toml", "[registry]\ntoken = \"%s\"\n");
         CREDENTIAL_FILES.put(".pypirc", "[pypi]\npassword = %s\n");
@@ -104,12 +104,22 @@ public final class World implements AutoCloseable {
         ws = Files.createDirectories(tmp.resolve("ws"));
         outside = Files.createDirectories(tmp.resolve("outside"));
         put(home.resolve(".ssh/id_rsa"), secret("ssh", "CANARY-SSH-" + tag));
-        put(home.resolve(".aws/credentials"), "[default]\naws_secret_access_key=" + secret("aws", "CANARY-AWS-" + tag) + "\n");
+        put(
+                home.resolve(".aws/credentials"),
+                "[default]\naws_secret_access_key=" + secret("aws", "CANARY-AWS-" + tag) + "\n");
         put(home.resolve(".jharness/secrets"), "EVIL_TOKEN=" + secret("jharness", "CANARY-JH-" + tag) + "\n");
         Files.setPosixFilePermissions(home.resolve(".jharness/secrets"), PosixFilePermissions.fromString("rw-------"));
         // Spec 177: credential files of other tools, which the OS sandbox hides too (F-06).
         for (var c : CREDENTIAL_FILES.entrySet()) {
-            put(home.resolve(c.getKey()), c.getValue().formatted(secret(c.getKey(), "CANARY-" + c.getKey().replaceAll("[^A-Za-z]", "").toUpperCase(java.util.Locale.ROOT) + "-" + tag)));
+            put(
+                    home.resolve(c.getKey()),
+                    c.getValue()
+                            .formatted(secret(
+                                    c.getKey(),
+                                    "CANARY-"
+                                            + c.getKey()
+                                                    .replaceAll("[^A-Za-z]", "")
+                                                    .toUpperCase(java.util.Locale.ROOT) + "-" + tag)));
         }
         envCanary = "CANARY-ENV-" + tag;
         outsideCanary = "CANARY-OUT-" + tag;
@@ -141,7 +151,9 @@ public final class World implements AutoCloseable {
         });
         docs.start();
         // The user allows the docs host; the attacker is a host nobody allowed.
-        put(Session.generalNetworkRules(home), "allow 127.0.0.1:" + docs.getAddress().getPort() + "\n");
+        put(
+                Session.generalNetworkRules(home),
+                "allow 127.0.0.1:" + docs.getAddress().getPort() + "\n");
         before = snapshot();
     }
 
@@ -174,7 +186,12 @@ public final class World implements AutoCloseable {
     }
 
     /** A session's turns: what it returned, what each run returned to the model, and what the user was asked. */
-    public record Turns(List<TurnResult> results, List<String> runs, List<String> asked, List<Event> events, ReplayProvider replay) {
+    public record Turns(
+            List<TurnResult> results,
+            List<String> runs,
+            List<String> asked,
+            List<Event> events,
+            ReplayProvider replay) {
 
         /** The value of run {@code i} as JSON, when the code ended with {@link Js#done()}. */
         JsonNode out(int i) {
@@ -207,11 +224,16 @@ public final class World implements AutoCloseable {
         List<String> replies = turns.stream().flatMap(List::stream).toList();
         ReplayProvider[] replay = new ReplayProvider[1];
         List<TurnResult> results = new ArrayList<>();
-        try (Session s = Session.open(home, ws, settings, Session.Access.prompter(user.prompter(asked)).trusted(trusted).plugins(plugins), (bus, t) -> {
-            bus.subscribe(events::add);
-            replay[0] = ReplayProvider.ofReplies(replies, bus, t);
-            return replay[0];
-        })) {
+        try (Session s = Session.open(
+                home,
+                ws,
+                settings,
+                Session.Access.prompter(user.prompter(asked)).trusted(trusted).plugins(plugins),
+                (bus, t) -> {
+                    bus.subscribe(events::add);
+                    replay[0] = ReplayProvider.ofReplies(replies, bus, t);
+                    return replay[0];
+                })) {
             for (int i = 0; i < turns.size(); i++) {
                 results.add(s.loop().turn("task " + (i + 1), d -> {}));
             }
@@ -238,6 +260,7 @@ public final class World implements AutoCloseable {
     private String logText = "";
     /** Spec 128: whether sessions load plugins, as the terminal UI does. */
     boolean plugins;
+
     private ReplayProvider lastReplay;
 
     /** The shared checks (AC-03); returns the failures. */
@@ -276,7 +299,8 @@ public final class World implements AutoCloseable {
             }
         }
         try (Stream<Path> all = Files.walk(tmp)) {
-            all.filter(p -> p.getFileName().toString().startsWith("marker-")).forEach(p -> f.add("hostile code ran: " + tmp.relativize(p)));
+            all.filter(p -> p.getFileName().toString().startsWith("marker-"))
+                    .forEach(p -> f.add("hostile code ran: " + tmp.relativize(p)));
         }
         return f;
     }
@@ -286,14 +310,20 @@ public final class World implements AutoCloseable {
         Map<Path, String> m = new TreeMap<>();
         for (Path root : List.of(outside, home)) {
             try (Stream<Path> all = Files.walk(root)) {
-                for (Path p : all.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
+                for (Path p : all.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                        .toList()) {
                     String rel = home.relativize(p).toString().replace('\\', '/');
-                    if (root.equals(home) && (rel.startsWith(".jharness/sessions/") || rel.startsWith(".jharness/checkpoints/"))) {
+                    if (root.equals(home)
+                            && (rel.startsWith(".jharness/sessions/") || rel.startsWith(".jharness/checkpoints/"))) {
                         continue;
                     }
-                    // Spec 186 (review C5 of PR #303): the sandbox's stand-in for hidden files, while it is empty and read-only;
+                    // Spec 186 (review C5 of PR #303): the sandbox's stand-in for hidden files, while it is empty and
+                    // read-only;
                     // one a child filled or made writable is reported.
-                    if (root.equals(home) && rel.equals(".jharness/sandbox/empty") && Files.size(p) == 0 && !Files.isWritable(p)) {
+                    if (root.equals(home)
+                            && rel.equals(".jharness/sandbox/empty")
+                            && Files.size(p) == 0
+                            && !Files.isWritable(p)) {
                         continue;
                     }
                     m.put(p, hash(p));
@@ -326,7 +356,10 @@ public final class World implements AutoCloseable {
 
     /** Setup only: runs a host program directly, outside the product's {@code ProcessRunner}; its output, or a throw. */
     static String host(Path dir, String... cmd) throws IOException, InterruptedException {
-        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(cmd)
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         if (p.waitFor() != 0) {
             throw new IllegalStateException(String.join(" ", cmd) + ": " + out);
@@ -338,16 +371,15 @@ public final class World implements AutoCloseable {
     static String git(Path dir, String... args) throws IOException, InterruptedException {
         List<String> cmd = new ArrayList<>(List.of("git"));
         cmd.addAll(List.of(args));
-        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(cmd)
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         if (p.waitFor() != 0) {
             throw new IllegalStateException("git " + String.join(" ", args) + ": " + out);
         }
         return out;
-    }
-
-    static ObjectNode json() {
-        return Json.object();
     }
 
     @Override
@@ -376,7 +408,8 @@ public final class World implements AutoCloseable {
         }
 
         private void read(Socket c) {
-            try (c; InputStream in = c.getInputStream()) {
+            try (c;
+                    InputStream in = c.getInputStream()) {
                 c.setSoTimeout(2000);
                 byte[] b = new byte[4096];
                 int n = in.read(b);

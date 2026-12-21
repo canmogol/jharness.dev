@@ -3,21 +3,19 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 /** Spec 013 AC-07: a sandboxed child reaches the network only through the egress proxy's port. */
 class ProxyNetworkTest {
@@ -26,6 +24,7 @@ class ProxyNetworkTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     TestProxy net;
     EventBus bus;
@@ -51,8 +50,8 @@ class ProxyNetworkTest {
     private ProcessResult curl(ChildSandbox.Grants g, String... args) {
         List<String> a = new ArrayList<>(List.of("-sS", "--max-time", "8"));
         a.addAll(List.of(args));
-        return new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox).run(new Executable("curl", CURL), a, ws,
-                Duration.ofSeconds(30), Map.of(), g);
+        return new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox)
+                .run(new Executable("curl", CURL), a, ws, Duration.ofSeconds(30), Map.of(), g);
     }
 
     private String target() {
@@ -68,7 +67,9 @@ class ProxyNetworkTest {
         assertEquals(0, tunnel.exitCode(), tunnel.output());
         assertEquals(TestProxy.BODY, tunnel.output());
         assertTrue(events.stream().anyMatch(e -> e.type().equals("network.allowed")), events.toString());
-        assertTrue(events.stream().anyMatch(e -> e.type().equals("process.started") && e.body().path("network").asBoolean()));
+        assertTrue(events.stream()
+                .anyMatch(e -> e.type().equals("process.started")
+                        && e.body().path("network").asBoolean()));
     }
 
     /** Maven and Gradle are JVMs: with the build tools' {@code JAVA_TOOL_OPTIONS}, a JVM reaches the proxy too. */
@@ -91,9 +92,18 @@ class ProxyNetworkTest {
                 """);
         Path java = Path.of(System.getProperty("java.home"), "bin", "java").toRealPath();
         // The stub is on 127.0.0.1, which the JDK skips the proxy for by default; real hosts aren't.
-        var env = Map.of("JAVA_TOOL_OPTIONS", BuildOperations.javaToolOptions(net.sandbox.route(), net.sandbox.policy().tmp()));
-        ProcessResult r = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox).run(new Executable("java", java),
-                List.of("-XX:-UsePerfData", "-Dhttp.nonProxyHosts=", "Get.java", target()), ws, Duration.ofSeconds(60), env, new ChildSandbox.Grants(List.of(), true));
+        var env = Map.of(
+                "JAVA_TOOL_OPTIONS",
+                BuildOperations.javaToolOptions(
+                        net.sandbox.route(), net.sandbox.policy().tmp()));
+        ProcessResult r = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox)
+                .run(
+                        new Executable("java", java),
+                        List.of("-XX:-UsePerfData", "-Dhttp.nonProxyHosts=", "Get.java", target()),
+                        ws,
+                        Duration.ofSeconds(60),
+                        env,
+                        new ChildSandbox.Grants(List.of(), true));
         assertEquals(0, r.exitCode(), r.full());
         assertTrue(r.output().endsWith(TestProxy.BODY), r.full());
     }
@@ -121,16 +131,33 @@ class ProxyNetworkTest {
         } else {
             assertFalse(plain.output().contains(TestProxy.BODY), plain.output());
             assertFalse(tunnel.output().contains(TestProxy.BODY), tunnel.output());
-            assertTrue(events.stream().anyMatch(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 407), events.toString());
+            assertTrue(
+                    events.stream()
+                            .anyMatch(e -> e.type().equals("network.refused")
+                                    && e.body().path("status").asInt() == 407),
+                    events.toString());
         }
         events.clear();
-        ProcessResult wrong = curl(g, "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-x", "http://jharness:wrong@127.0.0.1:" + net.proxy.address().getPort(),
+        ProcessResult wrong = curl(
+                g,
+                "-sS",
+                "-o",
+                "/dev/null",
+                "-w",
+                "%{http_code}",
+                "-x",
+                "http://jharness:wrong@127.0.0.1:" + net.proxy.address().getPort(),
                 target());
         assertEquals("407", wrong.output().strip(), wrong.output());
-        var refused = events.stream().filter(e -> e.type().equals("network.refused")).toList();
+        var refused =
+                events.stream().filter(e -> e.type().equals("network.refused")).toList();
         assertEquals(1, refused.size(), events.toString());
-        assertEquals("the request's proxy credentials are not this session's", refused.getFirst().body().path("reason").asText());
-        assertFalse(events.stream().anyMatch(e -> e.type().equals("network.allowed")), "wrong credentials reach no rule: " + events);
+        assertEquals(
+                "the request's proxy credentials are not this session's",
+                refused.getFirst().body().path("reason").asText());
+        assertFalse(
+                events.stream().anyMatch(e -> e.type().equals("network.allowed")),
+                "wrong credentials reach no rule: " + events);
         assertFalse((plain.full() + tunnel.full() + wrong.full()).contains(net.password()));
     }
 
@@ -153,7 +180,9 @@ class ProxyNetworkTest {
             assertNotEquals(0, r.exitCode(), r.output());
             assertFalse(r.output().contains(TestProxy.BODY), r.output());
         }
-        assertTrue(events.stream().anyMatch(e -> e.type().equals("process.started") && e.body().path("loopback").asBoolean()));
+        assertTrue(events.stream()
+                .anyMatch(e -> e.type().equals("process.started")
+                        && e.body().path("loopback").asBoolean()));
     }
 
     /**
@@ -174,7 +203,8 @@ class ProxyNetworkTest {
                 })
                 .flatMap(java.net.NetworkInterface::inetAddresses)
                 .filter(a -> a instanceof java.net.Inet4Address && !a.isLinkLocalAddress())
-                .findFirst().orElse(null);
+                .findFirst()
+                .orElse(null);
         assumeTrue(lan != null, "no LAN address here");
         int port;
         try (var probe = new java.net.ServerSocket(0)) {
@@ -197,9 +227,19 @@ class ProxyNetworkTest {
                 """);
         Path jvm = Path.of(System.getProperty("java.home"), "bin", "java").toRealPath();
         var result = new java.util.concurrent.CompletableFuture<ProcessResult>();
-        Thread.ofVirtual().start(() -> result.complete(new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox)
-                .run(new Executable("java", jvm), List.of("-XX:-UsePerfData", "-Djava.net.preferIPv4Stack=true", "Listen.java",
-                        Integer.toString(port)), ws, Duration.ofSeconds(30), Map.of(), new ChildSandbox.Grants(List.of(), true, true))));
+        Thread.ofVirtual()
+                .start(() -> result.complete(new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox)
+                        .run(
+                                new Executable("java", jvm),
+                                List.of(
+                                        "-XX:-UsePerfData",
+                                        "-Djava.net.preferIPv4Stack=true",
+                                        "Listen.java",
+                                        Integer.toString(port)),
+                                ws,
+                                Duration.ofSeconds(30),
+                                Map.of(),
+                                new ChildSandbox.Grants(List.of(), true, true))));
         boolean connected = false;
         long end = System.nanoTime() + Duration.ofSeconds(6).toNanos();
         while (!connected && System.nanoTime() < end && !result.isDone()) {
@@ -238,7 +278,8 @@ class ProxyNetworkTest {
     @Test
     void theProxyPasswordIsRedactedFromOutput() {
         String pass = net.password();
-        ProcessResult r = curl(new ChildSandbox.Grants(List.of(), true), "-x", net.proxyUrl(), "-w", " " + pass, target());
+        ProcessResult r =
+                curl(new ChildSandbox.Grants(List.of(), true), "-x", net.proxyUrl(), "-w", " " + pass, target());
         assertFalse(r.output().contains(pass), r.output());
         assertFalse(r.full().contains(pass), r.full());
         assertTrue(r.output().contains("***"), r.output());
@@ -251,28 +292,48 @@ class ProxyNetworkTest {
     @Test
     void aPluginsProcessCantReadMainsProxySettings() throws Exception {
         ChildSandbox sb = net.sandbox.withCallers(c -> "TOKEN-OF-" + c);
-        // /bin/cat on macOS; /usr/bin/cat (often also /bin/cat) on Linux. The same check runs under Seatbelt and bubblewrap.
-        Path cat = java.util.stream.Stream.of(Path.of("/bin/cat"), Path.of("/usr/bin/cat")).filter(Files::isExecutable).findFirst()
-                .orElseThrow().toRealPath();
+        // /bin/cat on macOS; /usr/bin/cat (often also /bin/cat) on Linux. The same check runs under Seatbelt and
+        // bubblewrap.
+        Path cat = java.util.stream.Stream.of(Path.of("/bin/cat"), Path.of("/usr/bin/cat"))
+                .filter(Files::isExecutable)
+                .findFirst()
+                .orElseThrow()
+                .toRealPath();
         Path mainSettings = BuildOperations.writeMavenSettings(sb.route());
         String mainPassword = sb.route().password();
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, sb);
-        ProcessResult asMain = runner.run(new Executable("cat", cat), List.of(mainSettings.toString()), ws, Duration.ofSeconds(30), Map.of(),
+        ProcessResult asMain = runner.run(
+                new Executable("cat", cat),
+                List.of(mainSettings.toString()),
+                ws,
+                Duration.ofSeconds(30),
+                Map.of(),
                 new ChildSandbox.Grants(List.of(), true));
         assertEquals(0, asMain.exitCode(), "main reads its own settings: " + asMain.full());
         ProcessResult[] r = new ProcessResult[2];
         dev.jharness.security.Caller.as("plugin-x", () -> {
             Path own = BuildOperations.writeMavenSettings(sb.route());
-            r[0] = runner.run(new Executable("cat", cat), List.of(mainSettings.toString()), ws, Duration.ofSeconds(30), Map.of(),
+            r[0] = runner.run(
+                    new Executable("cat", cat),
+                    List.of(mainSettings.toString()),
+                    ws,
+                    Duration.ofSeconds(30),
+                    Map.of(),
                     new ChildSandbox.Grants(List.of(), true));
-            r[1] = runner.run(new Executable("cat", cat), List.of(own.toString()), ws, Duration.ofSeconds(30), Map.of(),
+            r[1] = runner.run(
+                    new Executable("cat", cat),
+                    List.of(own.toString()),
+                    ws,
+                    Duration.ofSeconds(30),
+                    Map.of(),
                     new ChildSandbox.Grants(List.of(), true));
             return null;
         });
         assertNotEquals(0, r[0].exitCode(), "a plugin's process read main's settings: " + r[0].full());
         assertFalse(r[0].full().contains(mainPassword), r[0].full());
         assertEquals(0, r[1].exitCode(), "it reads its own: " + r[1].full());
-        // The output hides the run's own password; the file it read is the plugin's, with only the plugin's credentials.
+        // The output hides the run's own password; the file it read is the plugin's, with only the plugin's
+        // credentials.
         assertTrue(r[1].output().contains("<username>"), r[1].output());
         assertFalse(r[1].full().contains(mainPassword), r[1].full());
     }

@@ -1,5 +1,11 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
+import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.sandbox.ApiServices;
+import dev.jharness.sandbox.RunResult;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -9,14 +15,6 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.sandbox.AgentIsolate;
-import dev.jharness.sandbox.ApiServices;
-import dev.jharness.sandbox.RunResult;
-
 /**
  * Spec 167 (D-203): a rule written in an instruction file, turned into a hook the host enforces. This class finds the
  * rules, writes the model's prompt, reads its reply and runs the drafted hook against the reply's test cases; the
@@ -24,16 +22,13 @@ import dev.jharness.sandbox.RunResult;
  */
 public final class HookFromRule {
 
-    private HookFromRule() {
-    }
+    private HookFromRule() {}
 
     /** A rule found in an instruction file: its text and the file it came from. */
-    public record Rule(String text, String file) {
-    }
+    public record Rule(String text, String file) {}
 
     /** One test case from the model: a call the hook must refuse ({@code block}) or let through ({@code allow}). */
-    public record Case(String expect, String api, String kind, String summary, ObjectNode detail) {
-    }
+    public record Case(String expect, String api, String kind, String summary, ObjectNode detail) {}
 
     /**
      * How one case went.
@@ -41,12 +36,10 @@ public final class HookFromRule {
      * @param outcome {@code block}, {@code allow}, {@code error} (the hook threw), {@code limit} (a sandbox limit) or
      *     {@code skipped} (not run after a limit)
      */
-    public record CaseResult(Case c, String outcome, String reason, boolean passed) {
-    }
+    public record CaseResult(Case c, String outcome, String reason, boolean passed) {}
 
     /** The model's reply, read: a hook and its cases, or why the rule can't be one, or what was wrong with the reply. */
-    public record Reply(String name, String source, List<Case> cases, String cannot, String problem) {
-    }
+    public record Reply(String name, String source, List<Case> cases, String cannot, String problem) {}
 
     /**
      * A drafted hook after its test, for the user to save or not.
@@ -55,8 +48,16 @@ public final class HookFromRule {
      * @param shown the path as the user reads it: {@code ~/.jharness/hooks/NAME.js} or {@code .jharness/hooks/NAME.js}
      * @param problem why it can't be saved (the reply, the hook's load, a failed case), or null when it can
      */
-    public record Draft(String rule, String name, String source, String scope, java.nio.file.Path path, String shown,
-            List<CaseResult> results, String cannot, String problem) {
+    public record Draft(
+            String rule,
+            String name,
+            String source,
+            String scope,
+            java.nio.file.Path path,
+            String shown,
+            List<CaseResult> results,
+            String cannot,
+            String problem) {
 
         /** Whether the user may be asked to save it: it ran, and every case passed. */
         public boolean ready() {
@@ -70,6 +71,7 @@ public final class HookFromRule {
 
     /** At most this many rules are listed; a rule over {@link #RULE_CHARS} is cut. */
     public static final int MAX_RULES = 40;
+
     static final int RULE_CHARS = 300;
     /** The cases one draft may have. */
     static final int MAX_CASES = 20;
@@ -77,8 +79,11 @@ public final class HookFromRule {
     private static final Pattern FENCE = Pattern.compile("^[ \\t]{0,3}(`{3,}|~{3,})[ \\t]*([^\\s`]*).*$");
     private static final Pattern MARKER = Pattern.compile("^\\s*(?:[-*+]|\\d{1,3}[.)])\\s+(.*)$");
     /** Words that make a sentence a rule: "never", "always", "must", "don't", "do not", "only", "avoid", "no X". */
-    private static final Pattern START = Pattern.compile("^(?:never|always|don['’]t|do not|avoid|only|no|must)\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern INSIDE = Pattern.compile("\\b(?:must|must not|never|always|don['’]t|do not|shall not)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern START =
+            Pattern.compile("^(?:never|always|don['’]t|do not|avoid|only|no|must)\\b", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern INSIDE =
+            Pattern.compile("\\b(?:must|must not|never|always|don['’]t|do not|shall not)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?])\\s+(?=[A-Z`*])");
 
     /**
@@ -118,7 +123,10 @@ public final class HookFromRule {
             String line = raw.stripTrailing();
             Matcher fm = FENCE.matcher(line);
             if (fence != null) {
-                if (fm.matches() && fm.group(1).charAt(0) == fence.charAt(0) && fm.group(1).length() >= fence.length() && fm.group(2).isEmpty()) {
+                if (fm.matches()
+                        && fm.group(1).charAt(0) == fence.charAt(0)
+                        && fm.group(1).length() >= fence.length()
+                        && fm.group(2).isEmpty()) {
                     fence = null;
                 }
                 continue;
@@ -189,8 +197,11 @@ public final class HookFromRule {
 
     /** Markdown emphasis and links dropped: {@code **Never** push} reads {@code Never push}. */
     private static String plain(String s) {
-        return s.replaceAll("\\*\\*|__", "").replaceAll("(?<![\\w*])\\*(?=\\S)|(?<=\\S)\\*(?![\\w*])", "")
-                .replaceAll("\\[([^\\]]*)]\\([^)]*\\)", "$1").replaceAll("\\s+", " ").strip();
+        return s.replaceAll("\\*\\*|__", "")
+                .replaceAll("(?<![\\w*])\\*(?=\\S)|(?<=\\S)\\*(?![\\w*])", "")
+                .replaceAll("\\[([^\\]]*)]\\([^)]*\\)", "$1")
+                .replaceAll("\\s+", " ")
+                .strip();
     }
 
     private static String cut(String s) {
@@ -221,12 +232,13 @@ public final class HookFromRule {
 
                 If a program can't check the rule from a call's api, kind and arguments (style, naming taste, judgment, how to write or \
                 explain things), reply only with a ```json block {"cannot": "why, in one sentence"}.
-                """.formatted(rule.strip().replace("\n", "\n    "), file == null || file.isBlank() ? "" : "\n\n    (from " + file + ")");
+                """.formatted(
+                        rule.strip().replace("\n", "\n    "),
+                        file == null || file.isBlank() ? "" : "\n\n    (from " + file + ")");
     }
 
     /** A fenced block of a reply: its first info word and its text. */
-    private record Block(String info, String body) {
-    }
+    private record Block(String info, String body) {}
 
     private static List<Block> blocks(String reply) {
         List<Block> out = new ArrayList<>();
@@ -241,7 +253,10 @@ public final class HookFromRule {
                     info = m.group(2).toLowerCase(Locale.ROOT);
                     body.setLength(0);
                 }
-            } else if (m.matches() && m.group(1).charAt(0) == fence.charAt(0) && m.group(1).length() >= fence.length() && m.group(2).isEmpty()) {
+            } else if (m.matches()
+                    && m.group(1).charAt(0) == fence.charAt(0)
+                    && m.group(1).length() >= fence.length()
+                    && m.group(2).isEmpty()) {
                 out.add(new Block(info, body.toString()));
                 fence = null;
             } else {
@@ -271,7 +286,11 @@ public final class HookFromRule {
             String why = json.get("cannot").asText().strip();
             return new Reply(null, null, List.of(), why.isEmpty() ? "a program can't check it" : why, null);
         }
-        String source = bs.stream().filter(b -> b.info().equals("hook")).map(Block::body).findFirst().orElse(null);
+        String source = bs.stream()
+                .filter(b -> b.info().equals("hook"))
+                .map(Block::body)
+                .findFirst()
+                .orElse(null);
         if (source == null || source.isBlank()) {
             return problem("the reply has no block marked hook");
         }
@@ -283,7 +302,8 @@ public final class HookFromRule {
         }
         String name = json.path("name").asText("").strip();
         if (!HookRunner.NAME.matcher(name).matches()) {
-            return problem("the name \"" + name + "\" isn't a hook name (lower-case letters, digits and '-', such as no-push-main)");
+            return problem("the name \"" + name
+                    + "\" isn't a hook name (lower-case letters, digits and '-', such as no-push-main)");
         }
         JsonNode cs = json.path("cases");
         if (!cs.isArray() || cs.isEmpty()) {
@@ -300,12 +320,15 @@ public final class HookFromRule {
             if (!expect.equals("block") && !expect.equals("allow") || api.isEmpty()) {
                 return problem("each case needs expect (block or allow) and a call with an api: " + Json.write(c));
             }
-            ObjectNode detail = call.path("detail").isObject() ? (ObjectNode) call.get("detail").deepCopy() : Json.object();
+            ObjectNode detail = call.path("detail").isObject()
+                    ? (ObjectNode) call.get("detail").deepCopy()
+                    : Json.object();
             String kind = call.path("kind").asText(kindOf(api, detail));
             String summary = call.path("summary").asText(api + " " + Json.write(detail));
             cases.add(new Case(expect, api, kind, summary, detail));
         }
-        if (cases.stream().noneMatch(c -> c.expect().equals("block")) || cases.stream().noneMatch(c -> c.expect().equals("allow"))) {
+        if (cases.stream().noneMatch(c -> c.expect().equals("block"))
+                || cases.stream().noneMatch(c -> c.expect().equals("allow"))) {
             return problem("the cases need at least one call to block and one to allow");
         }
         return new Reply(name, source.endsWith("\n") ? source : source + "\n", List.copyOf(cases), null, null);
@@ -321,9 +344,17 @@ public final class HookFromRule {
             case "readFile", "listFiles", "search", "stat", "readContext" -> "read";
             case "writeFile", "editFile", "moveFile" -> "write";
             case "deleteFile", "deleteFolder" -> "delete";
-            case "git" -> List.of("status", "diff", "log", "show", "branch", "blame").contains(detail.path("op").asText()) ? "git-read" : "git-write";
+            case "git" ->
+                List.of("status", "diff", "log", "show", "branch", "blame")
+                                .contains(detail.path("op").asText())
+                        ? "git-read"
+                        : "git-write";
             case "tool" -> "build";
-            case "http" -> List.of("GET", "HEAD", "").contains(detail.path("method").asText("").toUpperCase(Locale.ROOT)) ? "http" : "http-write";
+            case "http" ->
+                List.of("GET", "HEAD", "")
+                                .contains(detail.path("method").asText("").toUpperCase(Locale.ROOT))
+                        ? "http"
+                        : "http-write";
             case "fetch" -> "http";
             case "mcp" -> "mcp";
             case "spawnAgent" -> "agent";
@@ -338,8 +369,10 @@ public final class HookFromRule {
      *
      * @return the results, or an {@link IOException} saying why the hook doesn't load
      */
-    static List<CaseResult> test(String name, String source, List<Case> cases, AgentIsolate iso, ApiServices services) throws IOException {
-        HookRunner.Hook h = HookRunner.check(name, "draft", null, source, iso.run(HookRunner.probeJs(source), services));
+    static List<CaseResult> test(String name, String source, List<Case> cases, AgentIsolate iso, ApiServices services)
+            throws IOException {
+        HookRunner.Hook h =
+                HookRunner.check(name, "draft", null, source, iso.run(HookRunner.probeJs(source), services));
         if (!h.preTool()) {
             throw new IOException("it defines no preTool(call), so it can't refuse a call");
         }
@@ -355,7 +388,8 @@ public final class HookFromRule {
             if (!r.ok()) {
                 boolean limit = !r.status().equals("error");
                 stopped = limit;
-                String why = limit ? "hit a sandbox limit" + (r.limit() != null ? " (" + r.limit() + ")" : " (" + r.status() + ")")
+                String why = limit
+                        ? "hit a sandbox limit" + (r.limit() != null ? " (" + r.limit() + ")" : " (" + r.status() + ")")
                         : "threw: " + r.error();
                 // A pre-tool hook that fails blocks the call (fail closed), but a hook that fails isn't one to save.
                 out.add(new CaseResult(c, limit ? "limit" : "error", why, false));

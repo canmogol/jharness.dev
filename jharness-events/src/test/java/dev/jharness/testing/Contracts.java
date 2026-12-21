@@ -1,5 +1,7 @@
 package dev.jharness.testing;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Json;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -7,10 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.events.Json;
 
 /**
  * Spec 168: the checked-in contracts under {@code contracts/} at the top of the repository, for every module's contract
@@ -31,7 +29,8 @@ public final class Contracts {
             p = p.getParent();
         }
         if (p == null) {
-            throw new IllegalStateException("no contracts/ folder above " + Path.of("").toAbsolutePath());
+            throw new IllegalStateException(
+                    "no contracts/ folder above " + Path.of("").toAbsolutePath());
         }
         return p;
     }

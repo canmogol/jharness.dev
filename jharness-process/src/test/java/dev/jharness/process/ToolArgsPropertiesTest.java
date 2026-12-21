@@ -1,19 +1,6 @@
 package dev.jharness.process;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Stream;
-
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
@@ -21,6 +8,16 @@ import dev.jharness.events.Origin;
 import dev.jharness.security.Workspace;
 import dev.jharness.testing.Tries;
 import dev.jharness.testing.Tries.Gen;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 /**
  * Spec 103, AC-01 (constitution Article IV): a value the agent gives a string field reaches the command line only when
@@ -49,18 +46,36 @@ class ToolArgsPropertiesTest {
         base = Files.createTempDirectory(target, "args-").toRealPath();
         Path root = Files.createDirectories(base.resolve("ws"));
         Path home = Files.createDirectories(base.resolve("home"));
-        ProcessRunner runner = new ProcessRunner(new EventBus("s-p"), () -> Origin.main(1), 30_000, TestSandboxes.in(root));
-        Map<String, Executable> exes = Map.of("maven", new Executable("mvn", Path.of("/opt/maven/bin/mvn")),
-                "gradle", new Executable("gradle", Path.of("/opt/gradle/bin/gradle")),
-                "npm", new Executable("npm", Path.of("/opt/node/lib/npm-cli.js"), Path.of("/opt/node/bin")),
-                "go", new Executable("go", Path.of("/opt/go/bin/go")), "gofmt", new Executable("gofmt", Path.of("/opt/go/bin/gofmt")));
-        ops = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.defaults(), exes, home, null, false);
+        ProcessRunner runner =
+                new ProcessRunner(new EventBus("s-p"), () -> Origin.main(1), 30_000, TestSandboxes.in(root));
+        Map<String, Executable> exes = Map.of(
+                "maven",
+                new Executable("mvn", Path.of("/opt/maven/bin/mvn")),
+                "gradle",
+                new Executable("gradle", Path.of("/opt/gradle/bin/gradle")),
+                "npm",
+                new Executable("npm", Path.of("/opt/node/lib/npm-cli.js"), Path.of("/opt/node/bin")),
+                "go",
+                new Executable("go", Path.of("/opt/go/bin/go")),
+                "gofmt",
+                new Executable("gofmt", Path.of("/opt/go/bin/gofmt")));
+        ops = new BuildOperations(
+                runner,
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.defaults(),
+                exes,
+                home,
+                null,
+                false);
     }
 
     @AfterAll
     static void clean() throws IOException {
         try (Stream<Path> all = Files.walk(base)) {
-            for (Path p : all.sorted((x, y) -> y.getNameCount() - x.getNameCount()).toList()) {
+            for (Path p :
+                    all.sorted((x, y) -> y.getNameCount() - x.getNameCount()).toList()) {
                 Files.deleteIfExists(p);
             }
         }
@@ -85,7 +100,15 @@ class ToolArgsPropertiesTest {
 
     static final String TRICKY = "-= \n\u0000$`;|&/.*#,!:@\"'aZ09_\u00e9" + Tries.chars(0x202e);
 
-    static final List<String> FIXED = List.of("", "--settings=/tmp/x", "-Dexec.executable=sh", "./..", "../../etc", "core\n-X", "a,b", ":app",
+    static final List<String> FIXED = List.of(
+            "",
+            "--settings=/tmp/x",
+            "-Dexec.executable=sh",
+            "./..",
+            "../../etc",
+            "core\n-X",
+            "a,b",
+            ":app",
             "AppTest#adds");
 
     /** Every use with each fixed value and with each tricky character alone. */
@@ -115,7 +138,12 @@ class ToolArgsPropertiesTest {
     @Test
     void aStringReachesTheArgsOnlyWhenItMatches() {
         List<Use> uses = uses();
-        Tries.forAll("aStringReachesTheArgsOnlyWhenItMatches", 4000, edges(), g -> generate(g, uses), t -> check(t.use(), t.value()));
+        Tries.forAll(
+                "aStringReachesTheArgsOnlyWhenItMatches",
+                4000,
+                edges(),
+                g -> generate(g, uses),
+                t -> check(t.use(), t.value()));
     }
 
     static void check(Use u, String value) {
@@ -127,11 +155,13 @@ class ToolArgsPropertiesTest {
             return;
         }
         if (u.field().pattern() == null) {
-            throw new AssertionError(u.tool() + " " + u.op() + ": " + u.field().name() + " has no pattern but took " + args);
+            throw new AssertionError(
+                    u.tool() + " " + u.op() + ": " + u.field().name() + " has no pattern but took " + args);
         }
         if (!u.field().pattern().matcher(value).matches()) {
-            throw new AssertionError(u.tool() + " " + u.op() + ": " + u.field().name() + "=" + Json.write(Json.object().put("v", value))
-                    + " doesn't match " + u.field().pattern() + " but reached " + args);
+            throw new AssertionError(u.tool() + " " + u.op() + ": " + u.field().name() + "="
+                    + Json.write(Json.object().put("v", value)) + " doesn't match "
+                    + u.field().pattern() + " but reached " + args);
         }
         for (String a : args) {
             if (a.indexOf('\n') >= 0 || a.indexOf('\0') >= 0) {

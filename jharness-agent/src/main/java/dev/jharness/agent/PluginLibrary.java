@@ -1,5 +1,8 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Json;
+import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,11 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.security.UserFiles;
 
 /**
  * Plugin folders (spec 128, D-167): {@code ~/.jharness/plugins/NAME/} and, in a trusted project,
@@ -43,7 +41,9 @@ final class PluginLibrary {
         /** Whether an event of this type is one the plugin named. */
         boolean wants(String type) {
             for (String p : events) {
-                if (p.equals("*") || p.equals(type) || p.endsWith(".*") && type.startsWith(p.substring(0, p.length() - 1))) {
+                if (p.equals("*")
+                        || p.equals(type)
+                        || p.endsWith(".*") && type.startsWith(p.substring(0, p.length() - 1))) {
                     return true;
                 }
             }
@@ -68,11 +68,9 @@ final class PluginLibrary {
     }
 
     /** The plugins that may run, and the folders that may not, with why. */
-    record Loaded(List<Plugin> plugins, Map<String, String> errors) {
-    }
+    record Loaded(List<Plugin> plugins, Map<String, String> errors) {}
 
-    private PluginLibrary() {
-    }
+    private PluginLibrary() {}
 
     static Path userFolder(Path home) {
         return home.resolve(".jharness").resolve("plugins");
@@ -111,7 +109,8 @@ final class PluginLibrary {
         return new Loaded(plugins, errors);
     }
 
-    private static void read(Path dir, String scope, List<String> disabled, List<Plugin> into, Map<String, String> errors) {
+    private static void read(
+            Path dir, String scope, List<String> disabled, List<Plugin> into, Map<String, String> errors) {
         for (Path f : folders(dir)) {
             String name = f.getFileName().toString();
             String shown = Plugin.shown(scope, name);
@@ -183,16 +182,22 @@ final class PluginLibrary {
         }
         for (var e : root.properties()) {
             if (!Set.of("description", "events", "tools").contains(e.getKey())) {
-                throw new IOException("plugin.json: unknown field \"" + e.getKey() + "\" (known: description, events, tools)");
+                throw new IOException(
+                        "plugin.json: unknown field \"" + e.getKey() + "\" (known: description, events, tools)");
             }
         }
         JsonNode d = root.get("description");
-        if (d == null || !d.isTextual() || d.asText().isBlank() || d.asText().length() > 200 || d.asText().contains("\n")) {
+        if (d == null
+                || !d.isTextual()
+                || d.asText().isBlank()
+                || d.asText().length() > 200
+                || d.asText().contains("\n")) {
             throw new IOException("plugin.json needs a \"description\": one line of 1 to 200 characters");
         }
         JsonNode ev = root.get("events");
         if (ev == null || !ev.isArray() || ev.isEmpty() || ev.size() > MAX_EVENT_PATTERNS) {
-            throw new IOException("plugin.json needs \"events\": a list of 1 to " + MAX_EVENT_PATTERNS + " event types, such as turn.completed or file.*");
+            throw new IOException("plugin.json needs \"events\": a list of 1 to " + MAX_EVENT_PATTERNS
+                    + " event types, such as turn.completed or file.*");
         }
         List<String> events = new ArrayList<>();
         for (JsonNode n : ev) {
@@ -212,7 +217,8 @@ final class PluginLibrary {
                     throw new IOException("plugin.json: " + n + " is not an api method name");
                 }
                 if (BARRED.contains(n.asText())) {
-                    throw new IOException("plugin.json: plugins can't use api." + n.asText() + " (messages to agents go only through the user)");
+                    throw new IOException("plugin.json: plugins can't use api." + n.asText()
+                            + " (messages to agents go only through the user)");
                 }
                 tools.add(n.asText());
             }
@@ -225,7 +231,9 @@ final class PluginLibrary {
             return List.of();
         }
         try (var s = Files.list(dir)) {
-            return s.filter(p -> !p.getFileName().toString().startsWith(".")).sorted().toList();
+            return s.filter(p -> !p.getFileName().toString().startsWith("."))
+                    .sorted()
+                    .toList();
         } catch (IOException e) {
             return List.of();
         }

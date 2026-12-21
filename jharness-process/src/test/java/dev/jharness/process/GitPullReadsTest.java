@@ -2,19 +2,7 @@ package dev.jharness.process;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.List;
-import java.util.Map;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
@@ -24,18 +12,31 @@ import dev.jharness.net.forge.GitHubForge;
 import dev.jharness.net.forge.GitLabForge;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Workspace;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 200, AC-01, AC-02, AC-04, AC-07: {@code prList} and {@code prView}: fields, the repository, tokens, kind and offline mode. */
 class GitPullReadsTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Executable exe;
     static final Forges HOSTS = Forges.of(Map.of("git.acme.corp", "gitlab", "bb.acme.corp", "bitbucket-datacenter"));
 
     private void sh(String... cmd) throws Exception {
-        Process p = new ProcessBuilder(cmd).directory(ws.toFile()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(cmd)
+                .directory(ws.toFile())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertEquals(0, p.waitFor(), out);
     }
@@ -49,8 +50,17 @@ class GitPullReadsTest {
     }
 
     private GitOperations git(boolean offline, Map<String, String> tokens) {
-        return new GitOperations(new ProcessRunner(new EventBus("s-prr"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws)), exe, new Workspace(ws),
-                Duration.ofSeconds(30), Duration.ofMinutes(10), offline, tokens, List.of(), Map.of("github.com/a", "GH_A"), HOSTS);
+        return new GitOperations(
+                new ProcessRunner(new EventBus("s-prr"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws)),
+                exe,
+                new Workspace(ws),
+                Duration.ofSeconds(30),
+                Duration.ofMinutes(10),
+                offline,
+                tokens,
+                List.of(),
+                Map.of("github.com/a", "GH_A"),
+                HOSTS);
     }
 
     private static ObjectNode req(String json) {
@@ -63,7 +73,8 @@ class GitPullReadsTest {
             assertEquals(Operation.Kind.GIT_READ, GitOperations.kind(req(op)), op);
             assertTrue(GitOperations.pullRead(req(op)));
             assertFalse(GitOperations.network(req(op)), "no git process reaches a remote");
-            OperationException e = assertThrows(OperationException.class, () -> git(false, Map.of()).run(req(op)));
+            OperationException e = assertThrows(
+                    OperationException.class, () -> git(false, Map.of()).run(req(op)));
             assertTrue(e.getMessage().contains("through the host's API"), e.getMessage());
         }
         assertTrue(GitOperations.operations().containsAll(List.of("prList", "prView")));
@@ -85,17 +96,29 @@ class GitPullReadsTest {
         assertEquals(12, t.number());
         assertNull(g.token(t.where()), "no key for git.acme.corp: the read goes without a token");
         assertEquals("no token", g.tokenSource(t.where()));
-        assertEquals("view GitLab merge request !12 on git.acme.corp/platform/api", g.summary(req("{\"op\":\"prView\",\"number\":12}")));
+        assertEquals(
+                "view GitLab merge request !12 on git.acme.corp/platform/api",
+                g.summary(req("{\"op\":\"prView\",\"number\":12}")));
         sh(exe.path().toString(), "remote", "set-url", "origin", "ssh://git@bb.acme.corp:7999/PLAT/api.git");
-        assertSame(BitbucketDataCenterForge.INSTANCE, g.pullTarget(req("{\"op\":\"prList\",\"max\":50}")).forge());
+        assertSame(
+                BitbucketDataCenterForge.INSTANCE,
+                g.pullTarget(req("{\"op\":\"prList\",\"max\":50}")).forge());
     }
 
     @Test
     void fieldsAreChecked() {
         GitOperations g = git(false, Map.of());
-        for (String bad : List.of("{\"op\":\"prList\",\"max\":0}", "{\"op\":\"prList\",\"max\":51}", "{\"op\":\"prList\",\"max\":\"5\"}",
-                "{\"op\":\"prList\",\"max\":2.5}", "{\"op\":\"prList\",\"state\":\"closed\"}", "{\"op\":\"prView\"}", "{\"op\":\"prView\",\"number\":0}",
-                "{\"op\":\"prView\",\"number\":\"7\"}", "{\"op\":\"prView\",\"number\":3,\"title\":\"x\"}", "{\"op\":\"prList\",\"remote\":\"-x\"}")) {
+        for (String bad : List.of(
+                "{\"op\":\"prList\",\"max\":0}",
+                "{\"op\":\"prList\",\"max\":51}",
+                "{\"op\":\"prList\",\"max\":\"5\"}",
+                "{\"op\":\"prList\",\"max\":2.5}",
+                "{\"op\":\"prList\",\"state\":\"closed\"}",
+                "{\"op\":\"prView\"}",
+                "{\"op\":\"prView\",\"number\":0}",
+                "{\"op\":\"prView\",\"number\":\"7\"}",
+                "{\"op\":\"prView\",\"number\":3,\"title\":\"x\"}",
+                "{\"op\":\"prList\",\"remote\":\"-x\"}")) {
             assertThrows(OperationException.class, () -> g.pullTarget(req(bad)), bad);
         }
     }
@@ -111,7 +134,8 @@ class GitPullReadsTest {
     @Test
     void aRemoteOnAnUnknownHostSaysHowToNameIt() throws Exception {
         sh(exe.path().toString(), "remote", "set-url", "origin", "https://code.example.com/a/b.git");
-        OperationException e = assertThrows(OperationException.class, () -> git(false, Map.of()).pullTarget(req("{\"op\":\"prList\"}")));
+        OperationException e = assertThrows(
+                OperationException.class, () -> git(false, Map.of()).pullTarget(req("{\"op\":\"prList\"}")));
         assertTrue(e.getMessage().contains("\"git\": {\"hosts\""), e.getMessage());
     }
 }

@@ -3,15 +3,13 @@ package dev.jharness.testkit;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.nio.file.Path;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
 import dev.jharness.config.Settings;
 import dev.jharness.security.PermissionGate;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The P1 gate scenario against real models (AC-09). Skipped unless {@code OLLAMA_URL} (model from
@@ -27,7 +25,8 @@ class LiveLoopTest {
         Path repo = SampleRepo.create(tmp.resolve("repo"));
         Settings s = Settings.parse(settingsJson, "live");
         TurnResult r;
-        try (Session session = Session.open(tmp.resolve("home"), repo, s, null, Session.Access.gate(PermissionGate.allowAll()))) {
+        try (Session session =
+                Session.open(tmp.resolve("home"), repo, s, null, Session.Access.gate(PermissionGate.allowAll()))) {
             r = session.loop().turn(SampleRepo.TASK, System.out::print);
             System.out.println("\n[live] stop=" + r.stopReason() + " steps=" + r.steps() + " log=" + session.logPath());
         }
@@ -41,14 +40,15 @@ class LiveLoopTest {
         String url = System.getenv("OLLAMA_URL");
         assumeTrue(url != null && !url.isBlank(), "OLLAMA_URL not set");
         String model = System.getenv().getOrDefault("OLLAMA_MODEL", "qwen2.5-coder:7b");
-        scenario("{\"model\":\"o\",\"models\":{\"o\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"" + url + "\",\"model\":\"" + model
-                + "\"}},\"agent\":{\"maxSteps\":15}}");
+        scenario("{\"model\":\"o\",\"models\":{\"o\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"" + url
+                + "\",\"model\":\"" + model + "\"}},\"agent\":{\"maxSteps\":15}}");
     }
 
     @Test
     void claude() throws Exception {
         assumeTrue(System.getenv("ANTHROPIC_API_KEY") != null, "ANTHROPIC_API_KEY not set");
         String model = System.getenv().getOrDefault("ANTHROPIC_MODEL", "claude-sonnet-5-5");
-        scenario("{\"model\":\"c\",\"models\":{\"c\":{\"provider\":\"anthropic\",\"model\":\"" + model + "\"}},\"agent\":{\"maxSteps\":15}}");
+        scenario("{\"model\":\"c\",\"models\":{\"c\":{\"provider\":\"anthropic\",\"model\":\"" + model
+                + "\"}},\"agent\":{\"maxSteps\":15}}");
     }
 }

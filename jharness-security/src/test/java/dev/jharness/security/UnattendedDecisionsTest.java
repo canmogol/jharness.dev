@@ -2,18 +2,16 @@ package dev.jharness.security;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 193 (D-225): an unattended agent (D-065) never reaches the user, and gets exactly what D-010, D-041, D-065 and spec
@@ -44,7 +42,11 @@ class UnattendedDecisionsTest {
     }
 
     static Operation of(Operation.Kind kind) {
-        return new Operation("api-" + kind.wire(), kind, kind.wire() + " something", Json.object().put("path", "a.txt").put("op", "x"));
+        return new Operation(
+                "api-" + kind.wire(),
+                kind,
+                kind.wire() + " something",
+                Json.object().put("path", "a.txt").put("op", "x"));
     }
 
     /** What the decisions say an unattended agent gets: null for a denial as unattended. */
@@ -101,8 +103,10 @@ class UnattendedDecisionsTest {
         Decision d = Unattended.run("sub-1", () -> e.decide(write));
         assertTrue(d.allowed(), d.reason());
         assertEquals("saved project rule", d.reason());
-        Operation other = new Operation("writeFile", Operation.Kind.WRITE, "write b.txt", Json.object().put("path", "b.txt"));
-        assertFalse(Unattended.run("sub-1", () -> e.decide(other)).allowed(), "a rule for one path covers only that path");
+        Operation other = new Operation(
+                "writeFile", Operation.Kind.WRITE, "write b.txt", Json.object().put("path", "b.txt"));
+        assertFalse(
+                Unattended.run("sub-1", () -> e.decide(other)).allowed(), "a rule for one path covers only that path");
         assertNull(ProjectRules.ruleFor(of(Operation.Kind.CONFIG)), "no rule is ever saved for a change to the setup");
     }
 
@@ -121,7 +125,8 @@ class UnattendedDecisionsTest {
         // The user switched to the subagent and answered (D-072); or nobody did before the wait ended.
         Unattended.Waiter answered = (agent, op, real) -> Prompter.Answer.ONCE;
         Unattended.Waiter gaveUp = (agent, op, real) -> Prompter.Answer.UNATTENDED;
-        assertTrue(Unattended.run("sub-1", answered, () -> e.decide(of(Operation.Kind.BUILD))).allowed());
+        assertTrue(Unattended.run("sub-1", answered, () -> e.decide(of(Operation.Kind.BUILD)))
+                .allowed());
         Decision d = Unattended.run("sub-1", gaveUp, () -> e.decide(of(Operation.Kind.BUILD)));
         assertFalse(d.allowed());
         assertTrue(d.reason().startsWith(Unattended.REASON), d.reason());

@@ -1,5 +1,7 @@
 package dev.jharness.agent;
 
+import dev.jharness.security.FilePolicy;
+import dev.jharness.security.Workspace;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -9,9 +11,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-
-import dev.jharness.security.FilePolicy;
-import dev.jharness.security.Workspace;
 
 /**
  * Spec 144 (D-179): the project's instruction files for the system prompt. The listed files (the {@code instructions}
@@ -28,6 +27,7 @@ public final class InstructionFiles {
     public static final String JHARNESS_MD = "JHARNESS.md";
     /** The most characters the listed files (not {@code JHARNESS.md}) put in the prompt together. */
     static final int TOTAL_CHARS = 64 * 1024;
+
     static final long MAX_BYTES = 1L << 20;
 
     /** One file as it goes into the prompt: its path as listed and its text, already cut. */
@@ -81,12 +81,15 @@ public final class InstructionFiles {
                     continue;
                 }
                 if (total >= TOTAL_CHARS) {
-                    refused.add(new Refused(p, "the listed files already fill the " + TOTAL_CHARS / 1024 + " KB they may take together"));
+                    refused.add(new Refused(
+                            p,
+                            "the listed files already fill the " + TOTAL_CHARS / 1024 + " KB they may take together"));
                     continue;
                 }
                 String text = SystemPrompt.cut(f.text);
                 if (total + text.length() > TOTAL_CHARS) {
-                    text = text.substring(0, TOTAL_CHARS - total) + "\n[cut: the listed instruction files take at most " + TOTAL_CHARS / 1024 + " KB together]";
+                    text = text.substring(0, TOTAL_CHARS - total) + "\n[cut: the listed instruction files take at most "
+                            + TOTAL_CHARS / 1024 + " KB together]";
                 }
                 total += text.length();
                 files.add(new File(p, text));

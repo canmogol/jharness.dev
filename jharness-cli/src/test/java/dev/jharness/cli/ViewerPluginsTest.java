@@ -8,7 +8,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -35,12 +34,18 @@ class ViewerPluginsTest {
         app = resource("app.js");
         css = resource("app.css");
         html = resource("index.html");
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
         js = Context.newBuilder("js").engine(engine).build();
-        for (String f : new String[] {"jharnessPluginApply\\(plugins, ev\\)", "jharnessPluginTone\\(tone\\)",
+        for (String f : new String[] {
+            "jharnessPluginApply\\(plugins, ev\\)",
+            "jharnessPluginTone\\(tone\\)",
             "jharnessPolls\\(fetchState, controller, later\\)",
-            "jharnessPluginsShown\\(count, control, pluginsOn\\)"}) {
+            "jharnessPluginsShown\\(count, control, pluginsOn\\)"
+        }) {
             Matcher m = Pattern.compile("(?s)\nfunction " + f + " \\{.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + f + " at the top level");
             js.eval(Source.create("js", m.group()));
@@ -67,8 +72,10 @@ class ViewerPluginsTest {
 
     @Test
     void eventsBuildEachPluginsSection() {
-        assertEquals("{\"line\":\"main · 2 files\",\"badge\":\"2\",\"rows\":[\"a\",{\"text\":\"b\",\"tone\":\"warn\"}],\"actions\":[{\"id\":\"review\",\"kind\":\"send\"}],"
-                + "\"calls\":[],\"status\":\"on\",\"asking\":\"\",\"error\":\"\",\"description\":\"d\"}", run("""
+        assertEquals(
+                "{\"line\":\"main · 2 files\",\"badge\":\"2\",\"rows\":[\"a\",{\"text\":\"b\",\"tone\":\"warn\"}],\"actions\":[{\"id\":\"review\",\"kind\":\"send\"}],"
+                        + "\"calls\":[],\"status\":\"on\",\"asking\":\"\",\"error\":\"\",\"description\":\"d\"}",
+                run("""
                 jharnessPluginApply(ps, {type: 'plugins.loaded', plugins: [{name: 'changes', description: 'd'}]});
                 jharnessPluginApply(ps, {type: 'plugins.display', plugin: 'changes', line: 'main · 2 files', badge: '2',
                   rows: ['a', {text: 'b', tone: 'warn'}], actions: [{id: 'review', kind: 'send'}]});
@@ -84,8 +91,12 @@ class ViewerPluginsTest {
                 const off = ps.p.status;
                 jharnessPluginApply(ps, {type: 'plugins.toggled', plugin: 'p', on: true, by: 'terminal'});
                 return off + ' ' + ps.p.status;"""));
-        assertEquals("false", run("return String(jharnessPluginApply(ps, {type: 'api.call', agent: 'plugin-p'}));"), "unknown plugin");
-        assertEquals("c2,c3,c4,c5,c6 git: status|", run("""
+        assertEquals(
+                "false",
+                run("return String(jharnessPluginApply(ps, {type: 'api.call', agent: 'plugin-p'}));"),
+                "unknown plugin");
+        assertEquals(
+                "c2,c3,c4,c5,c6 git: status|", run("""
                 jharnessPluginApply(ps, {type: 'plugins.loaded', plugins: [{name: 'p'}]});
                 for (let i = 1; i <= 6; i++) jharnessPluginApply(ps, {type: 'api.call', agent: 'plugin-p', api: 'c' + i, status: 'ok'});
                 jharnessPluginApply(ps, {type: 'api.call', agent: 'main', api: 'x', status: 'ok'});
@@ -119,23 +130,35 @@ class ViewerPluginsTest {
     void reloadShowsWithNoPluginOnTheControlLink() {
         assertTrue(js.eval("js", "jharnessPluginsShown(0, true, true)").asBoolean());
         assertFalse(js.eval("js", "jharnessPluginsShown(0, false, true)").asBoolean(), "the watch link has no Reload");
-        assertFalse(js.eval("js", "jharnessPluginsShown(0, true, false)").asBoolean(), "plugins off: nothing would load");
-        assertFalse(js.eval("js", "jharnessPluginsShown(0, true, undefined)").asBoolean(), "an older state without pluginsOn");
+        assertFalse(
+                js.eval("js", "jharnessPluginsShown(0, true, false)").asBoolean(), "plugins off: nothing would load");
+        assertFalse(
+                js.eval("js", "jharnessPluginsShown(0, true, undefined)").asBoolean(),
+                "an older state without pluginsOn");
         assertTrue(js.eval("js", "jharnessPluginsShown(1, false, false)").asBoolean(), "a loaded plugin always shows");
         int draw = app.indexOf("function drawPlugins()");
         String body = app.substring(draw, app.indexOf("\n  }\n", draw));
-        assertTrue(body.contains("if (pluginActs && !sections.length) {")
-                && body.contains("\"No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.\""), body);
-        assertTrue(app.contains("const any = jharnessPluginsShown(Object.keys(pluginData).length, pluginActs !== null, pluginsOn);"));
-        assertTrue(app.contains("if ((st.pluginsOn === true) !== pluginsOn) {"), "the state says whether plugins may load");
+        assertTrue(
+                body.contains("if (pluginActs && !sections.length) {")
+                        && body.contains(
+                                "\"No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.\""),
+                body);
+        assertTrue(app.contains(
+                "const any = jharnessPluginsShown(Object.keys(pluginData).length, pluginActs !== null, pluginsOn);"));
+        assertTrue(
+                app.contains("if ((st.pluginsOn === true) !== pluginsOn) {"),
+                "the state says whether plugins may load");
         assertTrue(css.contains("#plugins .none {"));
     }
 
     @Test
     void tonesAreClassesNeverStyles() {
         assertEquals("tone-warn", js.eval("js", "jharnessPluginTone('warn')").asString());
-        assertEquals("tone-normal", js.eval("js", "jharnessPluginTone('x; color: red')").asString());
-        assertEquals("tone-normal", js.eval("js", "jharnessPluginTone(undefined)").asString());
+        assertEquals(
+                "tone-normal",
+                js.eval("js", "jharnessPluginTone('x; color: red')").asString());
+        assertEquals(
+                "tone-normal", js.eval("js", "jharnessPluginTone(undefined)").asString());
         for (String t : new String[] {"dim", "accent", "ok", "warn", "error"}) {
             assertTrue(css.contains(".tone-" + t + " {"), t);
         }
@@ -145,20 +168,29 @@ class ViewerPluginsTest {
     void thePaneIsTextOnlyResizableAndActsOnlyOnTheControlLink() {
         assertTrue(html.contains("<aside id=\"plugins\" class=\"hidden\" aria-label=\"Plugins\">"));
         assertTrue(html.contains("id=\"pluginsBtn\""));
-        assertTrue(app.contains("resizable(pluginPane, \"left\", \"jharness.pluginsWidth\", { width: 280, min: 160, label: \"Plugins width\" });"));
-        assertFalse(app.contains("innerHTML") || app.contains("insertAdjacentHTML") || app.contains("outerHTML"), "no markup from data");
+        assertTrue(
+                app.contains(
+                        "resizable(pluginPane, \"left\", \"jharness.pluginsWidth\", { width: 280, min: 160, label: \"Plugins width\" });"));
+        assertFalse(
+                app.contains("innerHTML") || app.contains("insertAdjacentHTML") || app.contains("outerHTML"),
+                "no markup from data");
         assertFalse(app.contains("setAttribute"));
         int draw = app.indexOf("function drawPlugins()");
         String body = app.substring(draw, app.indexOf("\n  }\n", draw));
         assertTrue(body.contains("if (pluginActs) {"), "buttons only where the control link set pluginActs");
-        assertTrue(app.indexOf("pluginActs = {") > app.indexOf("if (control) {") || app.indexOf("pluginActs = {") > app.indexOf("const control ="),
+        assertTrue(
+                app.indexOf("pluginActs = {") > app.indexOf("if (control) {")
+                        || app.indexOf("pluginActs = {") > app.indexOf("const control ="),
                 "pluginActs is set in the control part");
         assertTrue(app.contains("post(\"act\", { action: \"plugin.action\", plugin, id: a.id }"));
         assertTrue(body.contains("el(\"details\", \"plugin\""), "collapsible sections");
         assertTrue(app.contains("message.value = r.message;"), "a send fills the message box");
         assertFalse(body.contains("post(\"send\""), "the pane never sends a message");
-        assertTrue(app.contains("String(ev.agent || \"\").startsWith(\"plugin-\")"), "plugin steps stay out of the conversation");
-        assertTrue(css.contains("body.menu-closed #menu { display: none; }"), "closing the menu leaves the plugins pane");
+        assertTrue(
+                app.contains("String(ev.agent || \"\").startsWith(\"plugin-\")"),
+                "plugin steps stay out of the conversation");
+        assertTrue(
+                css.contains("body.menu-closed #menu { display: none; }"), "closing the menu leaves the plugins pane");
         assertTrue(css.contains("#plugins.hidden, #pluginsBtn.hidden, .resizer.hidden { display: none; }"));
     }
 
@@ -182,7 +214,9 @@ class ViewerPluginsTest {
                 p.restored(); p.refresh();
                 return log.join(',') + ' ' + timers.map(t => t.ms).join(',');
                 """);
-        assertEquals("poll,abort,|,poll,poll,|,abort,abort,|,poll,poll 1000,1000", out,
+        assertEquals(
+                "poll,abort,|,poll,poll,|,abort,abort,|,poll,poll 1000,1000",
+                out,
                 "a poll, paused on leaving; the page stayed, so it polls again; it went, so it stays stopped; restored, it polls");
         assertTrue(app.contains("addEventListener(\"beforeunload\", polls.leaving)"), "leaving pauses");
         assertTrue(app.contains("addEventListener(\"pagehide\", polls.gone)"), "going stops");

@@ -1,11 +1,10 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.util.Set;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 172 (D-208): one git host product's pull request API. {@link Forges} picks the adapter from the remote's host;
@@ -99,7 +98,8 @@ public interface Forge {
 
     /** {@code user:token} in Base64, for a Basic header. */
     static String basic(String user, String token) {
-        return java.util.Base64.getEncoder().encodeToString((user + ":" + token).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return java.util.Base64.getEncoder()
+                .encodeToString((user + ":" + token).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** Spec 200: how this product's pull requests are read ({@code prList}, {@code prView}). */

@@ -13,7 +13,11 @@ package dev.jharness.security;
 @FunctionalInterface
 public interface ActionReviewer {
 
-    enum Outcome { KEEP, ASK, DENY }
+    enum Outcome {
+        KEEP,
+        ASK,
+        DENY
+    }
 
     /**
      * @param confidence the reviewer's confidence that the action fits, from 0 to 1, or -1 when it failed
