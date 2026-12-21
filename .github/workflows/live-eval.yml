@@ -1,5 +1,6 @@
 # Spec 214, D-252: the evals against a real model, so a change that makes the agent worse with a real model shows up
-# while every replayed check stays green. Weekly with Sonnet 5.5, and with Opus 5.5 too on a release branch or by hand.
+# while every replayed check stays green. Weekly with Sonnet 5.6, and with Opus 5.6 too on a release branch or by hand
+# (D-252, amended 2026-12-21; the 5.5 models stay selectable by hand, for a comparison run).
 # The candidate a green ci run built is what runs, on linux-amd64. Each model's run stops at $5 (jharness --max-cost);
 # a scheduled run starts only below the month's planned $40, and no run is handed more than $45 of the $50 ceiling.
 # The key lives in the live-eval environment, which only master and release-* may use; this workflow never runs for a
@@ -19,10 +20,13 @@ on:
         description: "Models to run"
         type: choice
         options:
-          - claude-sonnet-5-5
+          - claude-sonnet-5-6,claude-opus-5-6
+          - claude-sonnet-5-6
+          - claude-opus-5-6
           - claude-sonnet-5-5,claude-opus-5-5
-          - claude-opus-5-5
-        default: claude-sonnet-5-5
+          - claude-sonnet-5-6,claude-sonnet-5-5
+          - claude-opus-5-6,claude-opus-5-5
+        default: claude-sonnet-5-6,claude-opus-5-6
       tasks:
         description: "Task ids, comma-separated (empty: all)"
         type: string
@@ -151,9 +155,9 @@ jobs:
           FIRST: ${{ steps.history.outputs.first }}
         run: |
           case "$EVENT" in
-            schedule) trigger=schedule; models=claude-sonnet-5-5 ;;
-            push) trigger=release; models=claude-sonnet-5-5,claude-opus-5-5 ;;
-            *) trigger=manual; models=${MODELS_IN:-claude-sonnet-5-5} ;;
+            schedule) trigger=schedule; models=claude-sonnet-5-6 ;;
+            push) trigger=release; models=claude-sonnet-5-6,claude-opus-5-6 ;;
+            *) trigger=manual; models=${MODELS_IN:-claude-sonnet-5-6,claude-opus-5-6} ;;
           esac
           first=()
           if [ "$FIRST" = true ]; then first=(--first-run); fi

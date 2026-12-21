@@ -43,8 +43,8 @@ A request's worst cost is its prompt at the profile's `contextWindow`, every inp
 
 | Profile (`evals/live-home`) | Worst request | In flight | Reserve per task |
 | --- | --- | --- | --- |
-| Sonnet 5.5: 100,000 tokens, `maxTokens` 16,000, $2/$10 | $0.25 + $0.32 = $0.57 | 2 (`subagentsRunning` 1) | $1.14 |
-| Opus 5.5: 100,000 tokens, `maxTokens` 16,000, $4/$20 | $0.50 + $0.64 = $1.14 | 2 | $2.28 |
+| Sonnet 5.6 (and 5.5): 100,000 tokens, `maxTokens` 16,000, $2/$10 | $0.25 + $0.32 = $0.57 | 2 (`subagentsRunning` 1) | $1.14 |
+| Opus 5.6 (and 5.5): 100,000 tokens, `maxTokens` 16,000, $4/$20 | $0.50 + $0.64 = $1.14 | 2 | $2.28 |
 
 So with a $5 cap, a Sonnet run's tasks share $3.86 and an Opus run's $2.72; tasks past that are `skipped: cap`. A larger window or `maxTokens` raises the reserve with it.
 
@@ -98,11 +98,11 @@ To add one, make `evals/tasks/NAME/` with `task.json`, `repo/`, `check/` and a `
 | Part | What it does |
 | --- | --- |
 | When | Weekly (Monday 03:41 UTC), on each push to a `release-*` branch, and by hand (`gh workflow run live-eval --ref master`) |
-| Models | Sonnet 5.5 (`claude-sonnet-5-5`) every run; Opus 5.5 (`claude-opus-5-5`) too on release branches, and by hand when chosen |
+| Models | Sonnet 5.6 (`claude-sonnet-5-6`) every scheduled run; Sonnet 5.6 and Opus 5.6 (`claude-opus-5-6`) on release branches and by hand (D-252, amended by the user 2026-12-21: the 5.6 models replace 5.5). Sonnet 5.5 and Opus 5.5 stay in the `models` input, for a comparison run by hand. A result names the model that actually answered when the response named another one (`answeredBy`, from `model.completed`): with fallbacks on, a safeguard may send a 5.6 request on to an older model. The profiles send no thinking setting, so 5.6's refusal of a request that turns thinking off (a 400) can't happen |
 | Jobs | `candidate` (no key) finds the binary; `eval` (the key) runs the sessions; `check` (no key, another runner) runs the checks and the comparison; `record` (no key, may write) records the spend and the results |
 | Binary | The `candidate-linux-amd64` archive of a green `ci` run: the release branch's own commit (the job waits at most an hour for its `ci` run; after that, start the live eval by hand), or `master`'s newest green push. The tasks and scripts come from that commit |
 | Time | 300 seconds a task at most; the keyed job's run step has 270 minutes and the run 260 of them, shared out between the models; a task that can't end in its model's share doesn't start (`skipped: time`). 24 tasks take 120 minutes per model at most |
-| Home | `evals/live-home/`: one priced profile per model (Anthropic's prices on 2026-12-21: $2 and $10 per million input and output tokens for Sonnet 5.5, $4 and $20 for Opus 5.5), each with a 100,000-token window and `maxTokens` 16,000, one background subagent at a time, and network rules that allow only the model's host and the build tools' registries |
+| Home | `evals/live-home/`: one priced profile per model (Anthropic's prices on 2026-12-21: $2 and $10 per million input and output tokens for Sonnet 5.6 and 5.5, $4 and $20 for Opus 5.6 and 5.5; cache reads default to a tenth of input for 5.6, which JHarness's table doesn't name yet, so they are counted high), each with a 100,000-token window and `maxTokens` 16,000, one background subagent at a time, and network rules that allow only the model's host and the build tools' registries |
 | Spend | Each model's run is capped at $5 (`scripts/eval.py --max-cost`, so `jharness --max-cost` per task, with the reserve above). A scheduled run starts only while the month has spent less than its planned $40; no run is handed more than what is left below $45, keeping $5 of the $50 ceiling as a margin. The month's spend is the sum of the spend ledgers on the `eval-results` branch (`spend/YYYY-MM/`), never of results files, which a check could write. If that branch can't be read, no run starts; only a branch that `git ls-remote` says doesn't exist yet counts as the first run. A later model's cap comes from what the earlier models' ledgers counted. One run at a time |
 | Key | `ANTHROPIC_API_KEY`, a secret of the `live-eval` environment. The environment's branch rule (only `master` and `release-*`) is the control that holds: a pull request can't change it. The key is set in the env of the one step that runs jharness sessions, whose children never see it; the checks, which run model-written code, run in the `check` job on another runner, which never had it, with only the workspaces and session logs. `scripts/live-eval-check.py` in the lint job refuses a trigger for pull requests or forks, a second use of the key, any other secret in this workflow, secrets read by a built name or all at once in any workflow, and the environment named anywhere else: it catches honest mistakes, not a hostile edit |
 | Leaks | Before anything leaves the keyed job, all it wrote is searched for the key: raw, base64 and base64url at every alignment, URL-encoded, hex, and split across lines. If it is found, the sessions are deleted, the spend ledger is still uploaded and recorded, the job fails, and the key is never printed |
@@ -121,17 +121,21 @@ Settings the job needs, made once by the repository's owner:
 
 The first run after merging, and any later one:
 
-1. `gh workflow run live-eval --ref master` (Sonnet 5.5), or `gh workflow run live-eval --ref master -f models=claude-sonnet-5-5,claude-opus-5-5`.
+1. `gh workflow run live-eval --ref master` (Sonnet 5.6 and Opus 5.6), or one model: `gh workflow run live-eval --ref master -f models=claude-sonnet-5-6`; for a comparison with 5.5: `-f models=claude-sonnet-5-5,claude-opus-5-5`.
 2. `gh run watch` until it ends; the summary has the scores.
 3. Add a row to the table below for a release, from the summary, with a link to the results file on the `eval-results` branch.
 
-Without GitHub, with a key in the shell: `scripts/live-eval.py run BIN --home evals/live-home --models claude-sonnet-5-5 --left 5 --out target/live`; then, in a shell without the key, `scripts/live-eval.py checks target/live/sessions --out target/results` and `scripts/live-eval.py compare HISTORY target/results/*.json`.
+Without GitHub, with a key in the shell: `scripts/live-eval.py run BIN --home evals/live-home --models claude-sonnet-5-6 --left 5 --out target/live`; then, in a shell without the key, `scripts/live-eval.py checks target/live/sessions --out target/results` and `scripts/live-eval.py compare HISTORY target/results/*.json`.
 
 ## Scores
 
-One row per release and model. Release runs come from the live eval job on the release branch; their files are on the `eval-results` branch. The two rows below are the hand runs before spec 214, on the six baseline tasks, with their files in `evals/results/`.
+One row per release and model. Release runs come from the live eval job on the release branch; their files are on the `eval-results` branch. The rows below are hand runs on the six baseline tasks, with their files in `evals/results/`: before spec 214, and on master a71c698b's native binary on 2026-12-21, when the 5.6 models came out (Sonnet 5.5 missed `rename-function`).
 
 | Release | Date | Model | Score | Steps | Tokens | Cost | Results |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| master a71c698b, 2026-12-21 | 2026-12-21 | Claude Sonnet 5.6 (`claude-sonnet-5-6`) | 6/6 | 13 | 260,955 (171,983 read from the cache) | $0.29 | [master-a71c698b-claude-sonnet-5-6.json](../../evals/results/master-a71c698b-claude-sonnet-5-6.json) |
+| master a71c698b, 2026-12-21 | 2026-12-21 | Claude Opus 5.6 (`claude-opus-5-6`) | 6/6 | 12 | 249,058 (158,860 read from the cache) | $0.58 | [master-a71c698b-claude-opus-5-6.json](../../evals/results/master-a71c698b-claude-opus-5-6.json) |
+| master a71c698b, 2026-12-21 | 2026-12-21 | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | 5/6 | 12 | 270,616 (184,314 read from the cache) | $0.26 | [master-a71c698b-claude-sonnet-5-5.json](../../evals/results/master-a71c698b-claude-sonnet-5-5.json) |
+| master a71c698b, 2026-12-21 | 2026-12-21 | Claude Opus 5.5 (`claude-opus-5-5`) | 6/6 | 14 | 273,573 (184,180 read from the cache) | $0.56 | [master-a71c698b-claude-opus-5-5.json](../../evals/results/master-a71c698b-claude-opus-5-5.json) |
 | v0.0.3 | 2026-12-06 | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | 6/6 | 14 | 226,074 (152,257 read from the cache) | — (the profile had no price) | [v0.0.3-claude.json](../../evals/results/v0.0.3-claude.json) |
 | v0.0.2 | 2026-12-05 | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | 6/6 | 15 | 311,427 (220,591 read from the cache) | — (the profile had no price) | [v0.0.2-claude.json](../../evals/results/v0.0.2-claude.json) |

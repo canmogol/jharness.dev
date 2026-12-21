@@ -237,9 +237,13 @@ def sanitize_doc(doc):
              "steps": int(num(t.get("steps"))), "tags": [s(g, 40) for g in t.get("tags", []) if isinstance(g, str)][:12]}
         if t.get("skipped"):
             e["skipped"] = s(t.get("skipped"), 20)
+        if isinstance(t.get("answeredBy"), list):
+            e["answeredBy"] = [s(m, 80) for m in t["answeredBy"] if isinstance(m, str)][:5]
         tasks.append(e)
     keep = {k: num(summary.get(k)) for k in ("passed", "total", "score", "skipped", "steps", "seconds", "inputTokens",
                                              "outputTokens", "cacheReadTokens", "costUsd") if k in summary}
+    if isinstance(summary.get("answeredBy"), list):
+        keep["answeredBy"] = [s(m, 80) for m in summary["answeredBy"] if isinstance(m, str)][:10]
     keep["byTag"] = {s(g, 40): {"passed": int(num(v.get("passed"))), "total": int(num(v.get("total")))}
                      for g, v in (summary.get("byTag") or {}).items() if isinstance(v, dict)} if isinstance(summary.get("byTag"), dict) else {}
     return {"mode": "live", "label": s(doc.get("label"), 40), "version": s(doc.get("version"), 80), "model": s(doc.get("model"), 80),
@@ -321,6 +325,9 @@ def report(current, history):
         name = t["task"]
         lines.append("| `%s` | %s | %s | %s |" % (name, cell(outcome(current, name)),
                      cell(outcome(prev, name) if prev else None), cell(outcome(rel, name) if rel else None)))
+    if s.get("answeredBy"):
+        lines += ["", "Some requests were answered by %s, not %s (the response named it, such as a safeguard's fallback)." % (
+            ", ".join("`%s`" % m for m in s["answeredBy"]), model)]
     found = regressions(current, history)
     lines.append("")
     if found:

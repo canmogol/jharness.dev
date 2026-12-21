@@ -51,7 +51,7 @@ Each machine has what users bring and JHarness doesn't install:
 
 Rules:
 - Never test in the developer's home folder or with their `~/.jharness`.
-- A real model is required before a tag (spec 214, D-252). The developer gives the tester an Anthropic key for the round, from a workspace with its own low spend limit (about $10). Export it in the test shell only (`export ANTHROPIC_API_KEY=…` typed or pasted there); never write it to a file, print it, put it in a finding or a settings file, or pass it on a command line. Set up a profile such as `"models": {"sonnet": {"provider": "anthropic", "model": "claude-sonnet-5-5"}}`. The findings' header names the model.
+- A real model is required before a tag (spec 214, D-252). The developer gives the tester an Anthropic key for the round, from a workspace with its own low spend limit (about $10). Export it in the test shell only (`export ANTHROPIC_API_KEY=…` typed or pasted there); never write it to a file, print it, put it in a finding or a settings file, or pass it on a command line. Set up a profile such as `"models": {"sonnet": {"provider": "anthropic", "model": "claude-sonnet-5-6"}}`. The findings' header names the model.
 - A dry run (`vX.Y.Z-SNAPSHOT-N`) may go without a key: then use a local OpenAI-compatible model if one is reachable, or `--replay`, and the header says `Model: none` or `local`. A round with `Model: none` can't clear a tag.
   - `--replay FILE` (for tests; not in `--help`) answers each model call with the next line of `FILE`, a JSON object:
     `{"reply": "..."}` is the model's reply, with any `js` blocks the agent should run, and `{"error": "..."}` a failed call.

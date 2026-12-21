@@ -72,6 +72,8 @@ sessions = os.path.join(home, ".jharness", "sessions", "w")
 os.makedirs(sessions, exist_ok=True)
 with open(os.path.join(sessions, "s-1.jsonl"), "w") as f:
     f.write(json.dumps({"type": "turn.completed", "reply": reply}) + "\n")
+    if os.environ.get("FAKE_ANSWERED_BY"):
+        f.write(json.dumps({"type": "model.completed", "model": "m", "answeredBy": os.environ["FAKE_ANSWERED_BY"]}) + "\n")
 usage = {"requests": 1, "inputTokens": 10, "outputTokens": 1}
 if cap is not None or os.environ.get("FAKE_COST"):
     usage["costUsd"] = round(cost, 6)
@@ -220,8 +222,12 @@ class EvalCap(Fixture):
         self.assertAlmostEqual(0.57, evalpy.worst_request(settings, "m"), places=6)
         self.assertEqual(2, evalpy.in_flight(settings))
         live_home = json.loads(text_of(os.path.join(ROOT, "evals", "live-home", ".jharness", "settings.json")))
-        self.assertAlmostEqual(1.14, 2 * evalpy.worst_request(live_home, "claude-sonnet-5-5"), places=6)
-        self.assertAlmostEqual(2.28, 2 * evalpy.worst_request(live_home, "claude-opus-5-5"), places=6)
+        for version in ("5-6", "5-5"):
+            self.assertAlmostEqual(1.14, 2 * evalpy.worst_request(live_home, "claude-sonnet-" + version), places=6)
+            self.assertAlmostEqual(2.28, 2 * evalpy.worst_request(live_home, "claude-opus-" + version), places=6)
+        self.assertEqual("claude-sonnet-5-6", live_home["model"])
+        # The profiles send no thinking setting: 5.6 refuses a request that turns thinking off (a 400).
+        self.assertFalse(any("thinking" in json.dumps(p) for p in live_home["models"].values()))
         self.assertEqual(2, evalpy.in_flight(live_home))
         self.assertIsNone(evalpy.worst_request({"models": {"m": {"provider": "anthropic"}}}, "m"))
         # The computed reserve is what the runner keeps back.
@@ -417,6 +423,17 @@ class EvalTasks(Fixture):
         self.assertEqual({"build": {"passed": 1, "total": 1}, "multi-file": {"passed": 1, "total": 1},
                           "multi-step": {"passed": 1, "total": 1}}, doc["summary"]["byTag"])
         self.assertEqual(["multi-file"], doc["tasks"][0]["tags"])
+
+    def test_results_name_another_model_that_answered(self):
+        """Spec 214: a safeguard may send a request on to an older model; the result says so."""
+        self.task("a")
+        out = os.path.join(self.tmp, "r.json")
+        self.evaluate(self.bin, "--home", self.home(), "--out", out, env={"FAKE_SOLVE": "1", "FAKE_ANSWERED_BY": "claude-opus-5-5"})
+        doc = self.results(out)
+        self.assertEqual(["claude-opus-5-5"], doc["tasks"][0]["answeredBy"])
+        self.assertEqual(["claude-opus-5-5"], doc["summary"]["answeredBy"])
+        self.evaluate(self.bin, "--home", self.home(), "--out", out, env={"FAKE_SOLVE": "1"})
+        self.assertNotIn("answeredBy", self.results(out)["tasks"][0])
 
     def test_an_unknown_tag_is_broken(self):
         self.task("a", tags=("nonsense",))

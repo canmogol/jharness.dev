@@ -98,6 +98,7 @@ final class LogFormat {
                             "cacheTtl",
                             "costUsd",
                             "priceTier",
+                            "answeredBy",
                             "text")),
             Map.entry("model.error", List.of("message")),
             Map.entry("model.retry", List.of("reason", "attempt", "attempts", "waitMs")),

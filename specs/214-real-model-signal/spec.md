@@ -75,11 +75,12 @@ The answers are in [Questions](#questions); D-252 records them.
 | --- | --- |
 | Workflow | `.github/workflows/live-eval.yml`: `schedule` (Mondays 03:41 UTC), `workflow_dispatch` (models, tasks), `push` to `release-*`. One run at a time |
 | Binary | The `candidate-linux-amd64` archive of a green `ci` run: for a release push, that commit's (the job waits for it); otherwise `master`'s newest green push. The tasks and scripts are checked out at the same commit |
-| Home | `evals/live-home/.jharness/`: priced profiles for `claude-sonnet-5-5` ($2/$10 per million tokens) and `claude-opus-5-5` ($4/$20), `agent.maxSteps` 60, network rules allowing only the model's host and the build tools' registries |
+| Home | `evals/live-home/.jharness/`: priced profiles for `claude-sonnet-5-6` and `claude-sonnet-5-5` ($2/$10 per million tokens) and `claude-opus-5-6` and `claude-opus-5-5` ($4/$20), each with a 100,000-token window, `maxTokens` 16,000 and no thinking setting (5.6 refuses a request that turns thinking off), `agent.maxSteps` 60 and one background subagent at a time; network rules allowing only the model's host and the build tools' registries |
 | Jobs | `candidate` finds the binary; `eval` holds the key and runs only jharness sessions; `check` runs the hidden checks on another runner without it; `record` writes the spend and the results (review F1) |
 | Key | `secrets.ANTHROPIC_API_KEY` of the `live-eval` environment, in the `Eval` step's env only; the job has `contents: read` and `actions: read`. The environment's branch rule is the control that holds |
 | Guard | `scripts/live-eval-check.py`, in the lint job: only this workflow names the key, once, in one step; its triggers are only the three above, and push only for `release-*`; the job runs in `live-eval` with read rights only |
 | Leak check | After the sessions, everything they wrote is searched for the key raw, as base64 and base64url, URL-encoded, as hex and split across lines; if it is there, the sessions are deleted, the spend is kept, and the job fails, naming files only |
+| Answering model | With fallbacks on, a safeguard may send a 5.6 request on to an older model. A live eval result names the model that actually answered when the response reports it: the Anthropic provider reads `message_start`'s model and `model.completed` carries it as `answeredBy` when it isn't the requested one; each task and the summary list them, and the job's summary says so |
 | Summary | `scripts/live-eval.py compare`: per model, score, cost, tokens, steps and skipped tasks against the previous run and the last release run; the score by tag; each task's outcome in the three runs; then the regression verdict |
 | Regression | At least 2 tasks below the median of the last 3 runs on the tasks all four ran, or a task that passed in each of the 3 runs before failing in the last two. The run fails with an `::error` per regression |
 | Results | Artifact `live-eval` (results and failed tasks' session logs, 30 days); the `record` job, with no key and `contents: write`, appends the results files to `results/YYYY-MM/` on the `eval-results` branch |
@@ -161,7 +162,7 @@ Answer: **A**; answered by the user, 2026-12-21.
 
 Recommendation: **A**. Sonnet is the default most users run and is cheaper; Opus before each release still shows the two apart.
 
-Answer: **A**; answered by the user, 2026-12-21.
+Answer: **A**; answered by the user, 2026-12-21. Amended by the user 2026-12-21: the 5.6 models replace 5.5 (`claude-sonnet-5-6` every run, `claude-opus-5-6` too on release branches and by hand, at the 5.5 prices); Sonnet 5.5 and Opus 5.5 stay selectable by hand for a comparison run.
 
 ### Q-3. How large is the spend cap?
 

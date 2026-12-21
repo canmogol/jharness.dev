@@ -66,6 +66,16 @@ new `MaxCostTest` cases on this branch's code with each change taken out).
 | F8 (low) shortcut checks | `gradle-missing-resource` copies the project's resources with another greeting; `npm-test-script` runs `npm test` and needs both tests run | `test_a_hard_coded_greeting_fails_the_gradle_task`, `test_npm_test_must_really_run_the_tests` |
 | F9 (low) threat model | B12 and T-71 in `docs/testing/threat-model.md` | `ThreatModelTest` |
 
+## The 5.6 models
+
+The user, 2026-12-21: Claude Opus 5.6 and Sonnet 5.6 came out at the 5.5 prices and replace 5.5 in the live job; 5.5
+stays selectable by hand. Two things 5.6 changes:
+
+| Change | What this spec does |
+| --- | --- |
+| A request that turns thinking off gets a 400 | Nothing to do: JHarness sends no thinking setting, and no eval profile sets one (`test_the_reserve_is_every_request_in_flight_at_its_worst` checks the profiles) |
+| With fallbacks on, a safeguard may send a request on to an older model | The Anthropic provider keeps `message_start`'s model; `model.completed` carries it as `answeredBy` when it isn't the requested one (or a dated form of it); the eval results and the job's summary name it. `ProvidersTest#anthropicNamesAnotherModelThatAnswered` and `test_results_name_another_model_that_answered` failed before the change |
+
 ## Constitution check
 
 | Article | Answer | Pass |

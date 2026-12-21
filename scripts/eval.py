@@ -464,6 +464,12 @@ def check_task(t, record, folder, replay):
     }
     if notes:
         out["expectMissed"] = notes
+    # Spec 214: a model other than the requested one answered some requests (a safeguard's fallback, as the response
+    # reported it); the result says which, so a score isn't taken for the requested model's alone.
+    by = sorted({e["answeredBy"] for e in session_events(os.path.join(folder, "sessions"))
+                 if e.get("type") == "model.completed" and isinstance(e.get("answeredBy"), str) and e["answeredBy"]})
+    if by:
+        out["answeredBy"] = by
     return out
 
 
@@ -521,6 +527,9 @@ def summary(results):
             e["total"] += 1
             e["passed"] += 1 if r["passed"] else 0
     s["byTag"] = dict(sorted(by_tag.items()))
+    answered = sorted({m for r in results for m in r.get("answeredBy", [])})
+    if answered:
+        s["answeredBy"] = answered
     return s
 
 

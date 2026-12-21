@@ -19,6 +19,14 @@ import java.util.function.Supplier;
 /** Native streaming Anthropic Messages client for Claude (D-013). */
 public final class AnthropicProvider extends HttpProvider {
 
+    /** Spec 214: message_start's model, the one that answered the last request. */
+    private volatile String answered;
+
+    @Override
+    protected String answeredBy() {
+        return answered;
+    }
+
     static final String VERSION = "2023-06-01";
 
     /** Stream error types that may succeed if the request is sent again (spec 020). */
@@ -224,6 +232,7 @@ public final class AnthropicProvider extends HttpProvider {
             String type = j.path("type").asText(event == null ? "" : event);
             switch (type) {
                 case "message_start" -> {
+                    answered = j.path("message").path("model").asText(null);
                     JsonNode u = j.path("message").path("usage");
                     usage[0] = u.path("input_tokens").asInt();
                     usage[2] = u.path("cache_read_input_tokens").asInt();
