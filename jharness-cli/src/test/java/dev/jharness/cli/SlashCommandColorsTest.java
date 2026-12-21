@@ -45,6 +45,9 @@ class SlashCommandColorsTest {
      */
     static final int COLUMNS = 600;
 
+    /** Not typed: {@code /compact} as the browser's Compact button starts it. */
+    static final String BROWSER_COMPACT = "(browser compact)";
+
     @TempDir
     Path tmp;
 
@@ -76,9 +79,24 @@ class SlashCommandColorsTest {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("a.txt"), "old\n");
         Tui[] h = new Tui[1];
+        Session[] open = new Session[1];
         List<Object> script = new ArrayList<>();
         for (String i : input) {
-            script.add(i + "\r");
+            if (i.equals(BROWSER_COMPACT)) {
+                // As BrowserControl's compact action starts it (spec 098).
+                boolean[] started = {false};
+                script.add((java.util.function.BooleanSupplier) () -> {
+                    if (!started[0] && open[0] != null) {
+                        synchronized (h[0].turns) {
+                            h[0].startCompact(open[0]);
+                        }
+                        started[0] = true;
+                    }
+                    return started[0];
+                });
+            } else {
+                script.add(i + "\r");
+            }
             script.add(Keys.settled(() -> h[0]));
         }
         script.add("/exit\r");
@@ -89,6 +107,7 @@ class SlashCommandColorsTest {
                     ReplayProvider p = ReplayProvider.ofReplies(replies, bus, turns);
                     return window > 0 ? p.contextWindow(window) : p;
                 })) {
+            open[0] = session;
             h[0].run(session);
         }
         keys.check();
@@ -228,6 +247,14 @@ class SlashCommandColorsTest {
     void compact() throws Exception {
         String sc = run(TRUECOLOR, SETTINGS, 0, List.of("Hi.", "They said hello."), "/compact", "hello", "/compact");
         painted(sc, C.dim(), "Nothing to compact yet.");
+        painted(sc, C.dim(), "Compacting…");
+        painted(sc, C.step(), "Compacted the conversation: ");
+    }
+
+    /** Review R-01: a compaction the browser starts prints the terminal's lines, in the same colors. */
+    @Test
+    void compactFromTheBrowser() throws Exception {
+        String sc = run(TRUECOLOR, SETTINGS, 0, List.of("Hi.", "They said hello."), "hello", BROWSER_COMPACT);
         painted(sc, C.dim(), "Compacting…");
         painted(sc, C.step(), "Compacted the conversation: ");
     }

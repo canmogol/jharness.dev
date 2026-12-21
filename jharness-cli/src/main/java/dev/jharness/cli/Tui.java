@@ -821,12 +821,15 @@ final class Tui {
      * {@code /exit} work as they do for a turn; then the queued messages run.
      */
     void startCompact(Session session) {
-        startJob(session, () -> {
-            out.println("Compacting…");
-            out.flush();
-            out.println(session.loop().compact());
-            out.flush();
-        });
+        startJob(session, () -> compact(session));
+    }
+
+    /** {@code /compact} from the terminal or the browser (spec 195): the same lines, in the same colors. */
+    void compact(Session session) {
+        raw.println(styler.dim("Compacting…"));
+        out.flush();
+        raw.println(CommandStyle.compacted(styler, session.loop().compact()));
+        out.flush();
     }
 
     /** Under {@link #turns}: runs {@code job} on the worker like a turn (spec 098, spec 167), then the queued messages. */

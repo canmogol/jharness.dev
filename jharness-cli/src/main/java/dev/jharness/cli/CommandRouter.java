@@ -113,10 +113,7 @@ final class CommandRouter {
             }
             case "/compact" -> {
                 if (!tui.commands.busy(session, "/compact")) {
-                    tui.raw.println(tui.styler.dim("Compacting…"));
-                    tui.out.flush();
-                    tui.raw.println(
-                            CommandStyle.compacted(tui.styler, session.loop().compact()));
+                    tui.compact(session);
                 }
             }
             case "/diff" -> {
