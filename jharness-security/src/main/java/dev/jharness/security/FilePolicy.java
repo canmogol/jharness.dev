@@ -11,7 +11,8 @@ import java.util.Optional;
  * The file policy (D-041): the workspace is read-write, mounted folders are read-only, deny-list
  * files can't be read or written, and {@code .jharness/**} can't be written. It applies in every
  * permission mode. Since spec 212 (D-248) no path call reaches JHarness's own folder ({@code ~/.jharness}), whatever the
- * workspace or mounts hold.
+ * workspace or mounts hold. Since spec 216 (D-250) the credential files and folders other tools keep in the home
+ * ({@link HiddenHome}) are hidden like the deny list wherever the workspace or a mount reaches them.
  */
 public final class FilePolicy {
 
@@ -25,6 +26,14 @@ public final class FilePolicy {
     private final DenyList deny;
     /** Spec 212 (D-248): the homes whose {@code .jharness} no path call reaches: the session's and the real user's. */
     private final List<Path> homes;
+    /**
+     * Spec 216 (D-250): {@link HiddenHome#PATHS} in each home (not {@code .jharness}, which {@link #guard} keeps) and where the
+     * host's environment moves them, each as written and with its links resolved as they were when the policy was made.
+     */
+    private final List<Credential> credentials;
+
+    /** A hidden credential file or folder: as shown in messages, and lower case for matching. */
+    private record Credential(Path shown, Path lower) {}
 
     /**
      * @param home the session's home (another than the user's only with the hidden test option {@code --home}), or null; the
@@ -41,12 +50,51 @@ public final class FilePolicy {
             h.add(Path.of(user).toAbsolutePath().normalize());
         }
         this.homes = List.copyOf(h);
+        this.credentials = credentials(workspace, homes);
         List<Workspace> m = new ArrayList<>();
         for (Path p : mounts) {
             m.add(new Workspace(p));
         }
         this.mounts = List.copyOf(m);
         this.deny = new DenyList(extraDeny);
+    }
+
+    /**
+     * Spec 216: the credential places, skipping one the environment names that is or holds the workspace or a home (as the
+     * OS sandbox skips it, {@code ChildSandbox.hideable}): hiding it would hide everything.
+     */
+    private static List<Credential> credentials(Workspace workspace, List<Path> homes) {
+        LinkedHashSet<Path> places = new LinkedHashSet<>();
+        for (Path h : homes) {
+            for (String e : HiddenHome.PATHS) {
+                if (!e.equals(".jharness")) {
+                    places.add(h.resolve(e).normalize());
+                }
+            }
+        }
+        List<Path> keep = new ArrayList<>(homes);
+        keep.add(workspace.root());
+        for (Path e : HiddenHome.HOST_ENV) {
+            Path n = e.toAbsolutePath().normalize();
+            String r = realForm(n.toString());
+            boolean holds = keep.stream().anyMatch(k -> under(k, n) || r != null && under(k, Path.of(r)));
+            if (!holds && n.getNameCount() > 0) {
+                places.add(n);
+            }
+        }
+        LinkedHashSet<Path> all = new LinkedHashSet<>();
+        for (Path p : places) {
+            all.add(p);
+            String r = realForm(p.toString());
+            if (r != null) {
+                all.add(Path.of(r));
+            }
+        }
+        List<Credential> out = new ArrayList<>();
+        for (Path p : all) {
+            out.add(new Credential(p, Path.of(p.toString().toLowerCase(Locale.ROOT))));
+        }
+        return List.copyOf(out);
     }
 
     public static FilePolicy workspaceOnly(Workspace ws) {
@@ -191,7 +239,37 @@ public final class FilePolicy {
         return pl.startsWith(dl);
     }
 
-    /** Spec 212: refuses {@code real} when it is in JHarness's own folder, or with {@code holding} when it holds it. */
+    /**
+     * Spec 216 (D-250): the hidden credential file or folder that {@code p} (absolute) lies in, or with {@code holding} also one
+     * it holds, compared as written and with its links resolved, ignoring case; empty if none.
+     */
+    public Optional<Path> credential(Path p, boolean holding) {
+        return credential(forms(p), holding);
+    }
+
+    private Optional<Path> credential(List<Path> forms, boolean holding) {
+        for (Path x : forms) {
+            Path xl = Path.of(x.toString().toLowerCase(Locale.ROOT));
+            for (Credential c : credentials) {
+                if (xl.startsWith(c.lower()) || holding && c.lower().startsWith(xl)) {
+                    return Optional.of(c.shown());
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** {@code p} absolute and normalized, and with its links resolved when that differs. */
+    private static List<Path> forms(Path p) {
+        Path a = p.toAbsolutePath().normalize();
+        String r = realForm(a.toString());
+        return r == null ? List.of(a) : List.of(a, Path.of(r));
+    }
+
+    /**
+     * Spec 212: refuses {@code real} when it is in JHarness's own folder, or with {@code holding} when it holds it. Spec 216:
+     * the same for the home's credential files and folders.
+     */
     private void guard(Path real, String asGiven, boolean holding) {
         Optional<Path> j = jharnessFolder(real, false);
         if (j.isPresent()) {
@@ -202,6 +280,17 @@ public final class FilePolicy {
         if (j.isPresent()) {
             throw new Workspace.PathException(asGiven + " holds JHarness's own folder " + j.get()
                     + ", which the agent can't change; name the files or folders beside it instead");
+        }
+        // Spec 216 (D-250): the home's credential files and folders, like the deny list.
+        Optional<Path> c = credential(real, false);
+        if (c.isPresent()) {
+            throw new Workspace.PathException(asGiven + " is in " + c.get()
+                    + ", a credential file or folder JHarness hides from the agent and every process");
+        }
+        c = holding ? credential(real, true) : Optional.empty();
+        if (c.isPresent()) {
+            throw new Workspace.PathException(asGiven + " holds " + c.get()
+                    + ", a credential file or folder JHarness hides; name the files or folders beside it instead");
         }
     }
 
@@ -306,7 +395,14 @@ public final class FilePolicy {
      * agent. Reading, writing, moving, staging or deleting such a file by name is still refused.
      */
     public boolean keepsFolder(String relative) {
-        return deny.deniedInWorkspace(relative, this::buildFolder);
+        if (deny.deniedInWorkspace(relative, this::buildFolder)) {
+            return true;
+        }
+        try {
+            return credential(workspace.root().resolve(relative), false).isPresent();
+        } catch (RuntimeException e) {
+            return true;
+        }
     }
 
     /**
@@ -358,13 +454,13 @@ public final class FilePolicy {
 
     /**
      * Whether a result path (workspace-relative, or absolute in a mount) is hidden by the deny list, or (spec 212) lies in
-     * JHarness's own folder.
+     * JHarness's own folder, or (spec 216) in one of the home's credential files and folders.
      */
     public boolean hidden(String resultPath) {
         try {
             Path p = Path.of(resultPath);
-            if (jharnessFolder(p.isAbsolute() ? p : workspace.root().resolve(p), false)
-                    .isPresent()) {
+            Path a = p.isAbsolute() ? p : workspace.root().resolve(p);
+            if (jharnessFolder(a, false).isPresent() || credential(a, false).isPresent()) {
                 return true;
             }
         } catch (RuntimeException e) {

@@ -2209,4 +2209,78 @@ class ChildSandboxTest {
         assertTrue(p.hidden().contains(user), p.hidden().toString());
         assertTrue(ChildSandbox.jharnessFolder(p, user) && ChildSandbox.jharnessFolder(p, home.resolve(".jharness")));
     }
+
+    /** Spec 216 (D-250): the home's credential files, as the user keeps them, for the home-workspace tests. */
+    private void plantHomeCredentials() throws Exception {
+        Files.createDirectories(home.resolve(".aws"));
+        Files.writeString(home.resolve(".aws/credentials"), "aws_secret_access_key = SECRET-AWS\n");
+        Files.createDirectories(home.resolve(".config/gh"));
+        Files.writeString(home.resolve(".config/gh/hosts.yml"), "oauth_token: SECRET-GH\n");
+        Files.writeString(home.resolve(".config/other.txt"), "VISIBLE-CONFIG\n");
+        Files.writeString(home.resolve(".git-credentials"), "https://u:SECRET-GITCRED@example.invalid\n");
+    }
+
+    /**
+     * Spec 216 AC-08: with the home as the workspace, a child reads none of the home's credential files (the four named in
+     * the roadmap among them), and can't rename, remove or replace their folders to bring them into sight of a later run.
+     */
+    @Test
+    void aChildCantReachTheHomesCredentialFilesWhenTheWorkspaceIsTheHome() throws Exception {
+        plantHomeCredentials();
+        ws = home;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        String o = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "cat .aws/credentials .netrc .config/gh/hosts.yml .git-credentials 2>/dev/null",
+                                "cat .config/other.txt",
+                                "mv .config moved 2>/dev/null && echo moved-config",
+                                "mv .config/gh .config/gh2 2>/dev/null && echo moved-gh",
+                                "rm -rf .aws 2>/dev/null; ls -d .aws >/dev/null 2>&1 || echo removed-aws",
+                                "echo done"))
+                .output();
+        assertTrue(o.contains("done") && o.contains("VISIBLE-CONFIG"), o);
+        assertFalse(o.contains("SECRET") || o.contains("moved-") || o.contains("removed-"), o);
+        String later = run(
+                        s,
+                        "cat .aws/credentials .config/gh/hosts.yml moved/gh/hosts.yml .config/gh2/hosts.yml 2>/dev/null; echo done")
+                .output();
+        assertFalse(later.contains("SECRET"), later);
+        assertEquals("oauth_token: SECRET-GH\n", Files.readString(home.resolve(".config/gh/hosts.yml")));
+        assertEquals("aws_secret_access_key = SECRET-AWS\n", Files.readString(home.resolve(".aws/credentials")));
+    }
+
+    /**
+     * Spec 216 AC-09: {@code ~/.aws} is a link to {@code ~/dotfiles/aws}, as dotfile managers make it, and the workspace is
+     * the home. A child that removes the link and makes a folder in its place leaves {@code dotfiles/aws} hidden from the
+     * next runs: the sandbox hides where the link led when the session started (its policy is made real then).
+     */
+    @Test
+    void aReplacedCredentialLinkLeavesWhatItLedToHidden() throws Exception {
+        Path target = Files.createDirectories(home.resolve("dotfiles/aws"));
+        Files.writeString(target.resolve("credentials"), "aws_secret_access_key = SECRET-LINKED\n");
+        Files.createSymbolicLink(home.resolve(".aws"), target);
+        ws = home;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        String first = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "cat .aws/credentials dotfiles/aws/credentials 2>/dev/null",
+                                "rm .aws 2>/dev/null && mkdir .aws 2>/dev/null && echo replaced",
+                                "mv dotfiles elsewhere 2>/dev/null && echo moved-dotfiles",
+                                "echo done"))
+                .output();
+        assertTrue(first.contains("done"), first);
+        assertFalse(first.contains("SECRET") || first.contains("moved-"), first);
+        String next = run(
+                        s,
+                        "cat dotfiles/aws/credentials elsewhere/aws/credentials .aws/credentials 2>/dev/null; echo done")
+                .output();
+        assertTrue(next.contains("done"), next);
+        assertFalse(next.contains("SECRET"), next);
+    }
 }
