@@ -45,7 +45,7 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 - [x] T025 Sonnet 5.6 weekly, Sonnet 5.6 and Opus 5.6 on release branches and by hand; 5.5 kept in the `models` input; both 5.6 profiles in `evals/live-home`; no thinking setting in any profile (AC-05, AC-06)
 - [x] T026 The answering model: `ProvidersTest#anthropicNamesAnotherModelThatAnswered` and the eval case first, failing; `message_start`'s model as `answeredBy`; results name it (AC-04)
 - [x] T027 Q-2's answer, D-252 and Q263 amended; the lead's master a71c698b rows and files in `evals/results/` (AC-13, AC-14)
-- [ ] T028 CI green after the 5.6 changes
+- [x] T028 CI green after the 5.6 changes
 
 ## Traceability
 
