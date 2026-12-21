@@ -2051,6 +2051,26 @@ class ChildSandboxTest {
     }
 
     /**
+     * Review R8 of PR #343: as R5, with {@code ~/.jharness -> ~/PROJ/lnk/jh} on a file system that ignores case (macOS):
+     * the link {@code lnk} is still found in the workspace {@code ~/proj}, and Seatbelt denies removing it.
+     */
+    @Test
+    void aLinkReachedInAnotherCaseIsFound() throws Exception {
+        Path proj = Files.createDirectories(home.resolve("proj"));
+        Files.createDirectories(proj.resolve("real/jh"));
+        Path lnk = Files.createSymbolicLink(proj.resolve("lnk"), proj.resolve("real"));
+        assumeTrue(
+                Files.exists(home.resolve("PROJ")),
+                "a case-sensitive file system: a name in another case is another name");
+        Files.createSymbolicLink(home.resolve(".jharness"), home.resolve("PROJ/lnk/jh"));
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(proj, childTmp, home);
+        assertEquals(List.of(lnk), ChildSandbox.replaceableLinks(p, List.of(proj)));
+        assertTrue(
+                ChildSandbox.seatbeltProfile(p).contains("(deny file-write-unlink (literal \"" + lnk + "\")"),
+                ChildSandbox.seatbeltProfile(p));
+    }
+
+    /**
      * Review R6 of PR #343: with another home (--home), the real user's ~/.jharness is missing and the workspace holds
      * where it would be. Linux runs no process; Seatbelt denies making it. Either way nothing is made there.
      */
