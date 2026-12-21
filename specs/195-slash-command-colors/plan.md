@@ -40,7 +40,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-21
 
 - [x] `mvn -B -ntp -pl jharness-cli -am test`
 - [x] Formatter and lint as CI runs them
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
