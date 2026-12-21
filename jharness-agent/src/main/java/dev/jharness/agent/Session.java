@@ -1,39 +1,30 @@
 package dev.jharness.agent;
 
-import dev.jharness.process.BuildOperations;
-import dev.jharness.process.ToolDefinitions;
-import dev.jharness.process.ChildSandbox;
-import java.nio.file.Files;
-import java.util.Locale;
-import java.util.Map;
-import java.util.List;
-import java.net.URI;
-import dev.jharness.net.http.HttpClients;
-import dev.jharness.net.EgressProxy;
-import dev.jharness.net.NetworkRules;
-import dev.jharness.net.Rule;
-import dev.jharness.net.RulesFile;
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.Optional;
-
-import dev.jharness.config.Environment;
 import dev.jharness.config.ConfigException;
+import dev.jharness.config.Environment;
 import dev.jharness.config.ModelProfile;
 import dev.jharness.config.ModelProfiles;
 import dev.jharness.config.Secrets;
 import dev.jharness.config.Settings;
+import dev.jharness.events.BodyLog;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
-import dev.jharness.events.BodyLog;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ModelProvider;
 import dev.jharness.llm.ModelProviders;
+import dev.jharness.net.EgressProxy;
+import dev.jharness.net.NetworkRules;
+import dev.jharness.net.Rule;
+import dev.jharness.net.RulesFile;
+import dev.jharness.net.http.HttpClients;
+import dev.jharness.process.BuildOperations;
+import dev.jharness.process.ChildSandbox;
 import dev.jharness.process.Executable;
 import dev.jharness.process.Executables;
 import dev.jharness.process.GitOperations;
 import dev.jharness.process.ProcessRunner;
 import dev.jharness.process.Search;
+import dev.jharness.process.ToolDefinitions;
 import dev.jharness.sandbox.AgentIsolate;
 import dev.jharness.sandbox.ApiServices;
 import dev.jharness.sandbox.Checkpoints;
@@ -46,6 +37,14 @@ import dev.jharness.security.PermissionMode;
 import dev.jharness.security.ProjectRules;
 import dev.jharness.security.Prompter;
 import dev.jharness.security.Workspace;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 
 /** Wires one session together: bus and log, workspace, tools, the main agent's isolate, provider and loop. */
 public final class Session implements AutoCloseable {
@@ -66,6 +65,7 @@ public final class Session implements AutoCloseable {
     private BodyLog bodies;
     /** The secrets the MCP servers were started with, which a reload starts new or changed servers with too (review R4). */
     private volatile java.util.function.Function<String, String> childSecrets = n -> null;
+
     private String profile;
     private AgentDefinition agent;
     private volatile ToolDefinitions tools;
@@ -74,11 +74,13 @@ public final class Session implements AutoCloseable {
     private volatile dev.jharness.config.McpSettings mcpSettings = dev.jharness.config.McpSettings.defaults();
     /** Review R2 of PR #308: the folders the session's MCP and language servers may write, which no tool reads back. */
     private volatile List<ToolDefinitions.Writes> serverWrites = List.of();
+
     private boolean projectTools;
     /** Spec 175: why no plugin loads in this session, or null when they may. */
     private String pluginsOff;
     /** Spec 128: the session's plugins; null when none may load. */
     private PluginRunner plugins;
+
     private volatile ApiServices services;
     private PlanState plans;
     private dev.jharness.mcp.McpServers mcp;
@@ -88,6 +90,7 @@ public final class Session implements AutoCloseable {
     private dev.jharness.process.ModelHelper modelHelper;
     /** Spec 111: runs whisper-cli for dictation; its events carry the agent name {@code dictation}, not the turn's. */
     private ProcessRunner dictationRunner;
+
     private Path childTmp;
     /** Why the local reviewer can't run (no weights, no helper), or null. */
     private String reviewerMissing;
@@ -96,7 +99,9 @@ public final class Session implements AutoCloseable {
      * Finds {@code jharness-model-helper} for a workspace (spec 075). Next to the running binary; tests point it at a
      * fake helper, since on the JVM the running program is {@code java}.
      */
-    static volatile java.util.function.Function<Path, Optional<Executable>> modelHelperLocator = Executables::modelHelper;
+    static volatile java.util.function.Function<Path, Optional<Executable>> modelHelperLocator =
+            Executables::modelHelper;
+
     private volatile CommandRunner commands;
     /** Spec 079: the functions the model writes. */
     private FunctionLibrary functions;
@@ -104,6 +109,7 @@ public final class Session implements AutoCloseable {
     private SkillLibrary skills;
     /** Spec 082: the session's read-only mounts. */
     private MountStore mounts;
+
     private SubagentRunner subagents;
     private Path home;
     private boolean trusted;
@@ -114,7 +120,13 @@ public final class Session implements AutoCloseable {
     private SessionState.Resume resumed;
     private String startMode;
 
-    private Session(EventBus bus, SessionLog log, AgentIsolate isolate, AgentLoop loop, Workspace workspace, TurnCounter turns,
+    private Session(
+            EventBus bus,
+            SessionLog log,
+            AgentIsolate isolate,
+            AgentLoop loop,
+            Workspace workspace,
+            TurnCounter turns,
             Settings settings) {
         this.bus = bus;
         this.log = log;
@@ -129,14 +141,44 @@ public final class Session implements AutoCloseable {
      * How the session decides permissions: the permission engine from settings with a prompter (the
      * normal case), or a fixed gate (tests).
      */
-    public record Access(PermissionGate gate, Prompter prompter, boolean trusted, AgentDefinition agent, boolean projectTools,
-            boolean interactive, SessionState.Resume resume, boolean plugins, dev.jharness.events.HostClock clock) {
-        public Access(PermissionGate gate, Prompter prompter, boolean trusted, AgentDefinition agent, boolean projectTools, boolean interactive,
-                SessionState.Resume resume, boolean plugins) {
-            this(gate, prompter, trusted, agent, projectTools, interactive, resume, plugins, dev.jharness.events.HostClock.SYSTEM);
+    public record Access(
+            PermissionGate gate,
+            Prompter prompter,
+            boolean trusted,
+            AgentDefinition agent,
+            boolean projectTools,
+            boolean interactive,
+            SessionState.Resume resume,
+            boolean plugins,
+            dev.jharness.events.HostClock clock) {
+        public Access(
+                PermissionGate gate,
+                Prompter prompter,
+                boolean trusted,
+                AgentDefinition agent,
+                boolean projectTools,
+                boolean interactive,
+                SessionState.Resume resume,
+                boolean plugins) {
+            this(
+                    gate,
+                    prompter,
+                    trusted,
+                    agent,
+                    projectTools,
+                    interactive,
+                    resume,
+                    plugins,
+                    dev.jharness.events.HostClock.SYSTEM);
         }
 
-        public Access(PermissionGate gate, Prompter prompter, boolean trusted, AgentDefinition agent, boolean projectTools, boolean interactive,
+        public Access(
+                PermissionGate gate,
+                Prompter prompter,
+                boolean trusted,
+                AgentDefinition agent,
+                boolean projectTools,
+                boolean interactive,
                 SessionState.Resume resume) {
             this(gate, prompter, trusted, agent, projectTools, interactive, resume, false);
         }
@@ -198,8 +240,13 @@ public final class Session implements AutoCloseable {
             throws ConfigException, IOException {
         ModelProfile p = settings.models().resolve(profileName);
         Secrets secrets = Secrets.load(home, Environment::get);
-        Session s = open(home, workspace, settings, access,
-                (bus, turns, bodies) -> ModelProviders.create(p, bus, turns, secrets, null, bodies, access.clock()), p.name());
+        Session s = open(
+                home,
+                workspace,
+                settings,
+                access,
+                (bus, turns, bodies) -> ModelProviders.create(p, bus, turns, secrets, null, bodies, access.clock()),
+                p.name());
         s.secrets = secrets;
         s.profile = p.name();
         s.subagents.profile(p.name());
@@ -211,7 +258,8 @@ public final class Session implements AutoCloseable {
         ModelProvider create(EventBus bus, TurnCounter turns) throws IOException;
     }
 
-    public static Session open(Path home, Path workspacePath, Settings settings, Access access, ProviderFactory providers)
+    public static Session open(
+            Path home, Path workspacePath, Settings settings, Access access, ProviderFactory providers)
             throws IOException, ConfigException {
         return open(home, workspacePath, settings, access, (bus, turns, bodies) -> providers.create(bus, turns), null);
     }
@@ -222,8 +270,14 @@ public final class Session implements AutoCloseable {
     }
 
     /** @param profileName the profile the session starts on, for its instruction files (spec 144); null for the top-level list */
-    private static Session open(Path home, Path workspacePath, Settings settings, Access access, LoggedProviderFactory providers,
-            String profileName) throws IOException, ConfigException {
+    private static Session open(
+            Path home,
+            Path workspacePath,
+            Settings settings,
+            Access access,
+            LoggedProviderFactory providers,
+            String profileName)
+            throws IOException, ConfigException {
         Workspace ws = new Workspace(workspacePath);
         // Before anything starts, so a missing secret leaves nothing running (spec 017).
         Secrets loaded = Secrets.load(home, Environment::get);
@@ -245,14 +299,19 @@ public final class Session implements AutoCloseable {
         SessionLog log = SessionLog.open(home, ws.root(), bus.session());
         bus.subscribe(log);
         TurnCounter turns = new TurnCounter("main");
-        // Spec 163: a log that can't write (a full disk) says so on screen; published off the bus's thread, as the notice
+        // Spec 163: a log that can't write (a full disk) says so on screen; published off the bus's thread, as the
+        // notice
         // comes from inside a publish.
-        log.onNotice(n -> Thread.ofVirtual().name("jharness-log-notice")
-                .start(() -> bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", n))));
+        log.onNotice(n -> Thread.ofVirtual()
+                .name("jharness-log-notice")
+                .start(() -> bus.publish(
+                        turns.get(), "session.log_notice", Json.object().put("notice", n))));
         // Spec 206 (D-235): the model body log; its file is made only when a profile that logs sends a request.
         BodyLog bodies = BodyLog.open(home, ws.root(), bus.session());
-        bodies.onNotice(n -> Thread.ofVirtual().name("jharness-body-log-notice")
-                .start(() -> bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", n))));
+        bodies.onNotice(n -> Thread.ofVirtual()
+                .name("jharness-body-log-notice")
+                .start(() -> bus.publish(
+                        turns.get(), "session.log_notice", Json.object().put("notice", n))));
         bodies.secrets(tokens.values());
         if (reviewerKey != null) {
             bodies.secrets(List.of(reviewerKey));
@@ -260,9 +319,14 @@ public final class Session implements AutoCloseable {
         EgressProxy proxy = startProxy(home, ws.root(), settings, access, bus, turns);
         ModelProvider provider = providers.create(bus, turns, bodies);
         AgentDefinition agent = access.agent();
-        dev.jharness.config.Themes.Resolved theme = dev.jharness.config.Themes.resolve(home, settings.ui().theme());
-        var started = Json.object().put("workspace", ws.root().toString())
-                .put("provider", provider.provider()).put("model", provider.model()).put("trusted", access.trusted()).put("offline", settings.offline())
+        dev.jharness.config.Themes.Resolved theme =
+                dev.jharness.config.Themes.resolve(home, settings.ui().theme());
+        var started = Json.object()
+                .put("workspace", ws.root().toString())
+                .put("provider", provider.provider())
+                .put("model", provider.model())
+                .put("trusted", access.trusted())
+                .put("offline", settings.offline())
                 .put("customAgent", agent == null ? "default" : agent.name())
                 .put("theme", theme.theme().name());
         // Spec 205: the prompt cache's TTL for a Claude profile with the cache on.
@@ -270,7 +334,8 @@ public final class Session implements AutoCloseable {
             started.put("promptCacheTtl", provider.cacheTtl());
         }
         // Spec 206: where the bodies go, when the starting profile logs them.
-        ModelProfile startProfile = profileName == null ? null : settings.models().all().get(profileName);
+        ModelProfile startProfile =
+                profileName == null ? null : settings.models().all().get(profileName);
         if (startProfile != null && startProfile.logBodies()) {
             started.put("bodyLog", bodies.path().toString());
         }
@@ -285,17 +350,22 @@ public final class Session implements AutoCloseable {
         GitHead.Head head = GitHead.read(ws.root());
         started.put("branch", head == null ? null : head.name()).put("detached", head != null && head.detached());
         bus.publish(turns.get(), "session.started", started);
-        // Review F4 (spec 193): a secret a child gets that is too short to redact from its output is named, never shown.
+        // Review F4 (spec 193): a secret a child gets that is too short to redact from its output is named, never
+        // shown.
         publishShortSecrets(bus, turns, shortSecrets(settings, loaded));
         // Spec 066: how much context the server loaded the model with, when the provider can ask.
         String contextNotice = provider.discoverContext();
-        // <sessionDir>/tmp is the children's TMPDIR; <sessionDir>/net holds the proxy socket and Maven's settings (D-049).
+        // <sessionDir>/tmp is the children's TMPDIR; <sessionDir>/net holds the proxy socket and Maven's settings
+        // (D-049).
         Path sessionDir = Files.createTempDirectory("jharness-");
         Path childTmp = Files.createDirectory(sessionDir.resolve("tmp"), OWNER_ONLY);
         Path netDir = Files.createDirectory(sessionDir.resolve("net"), OWNER_ONLY);
-        // Spec 177: the deny list's workspace files are hidden from children too (F-02), as the wider home list is (F-06).
-        // Spec 197: on Linux a child's root holds the system's and its toolchain's folders, and these from the user's settings.
-        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home, settings.files().deny())
+        // Spec 177: the deny list's workspace files are hidden from children too (F-02), as the wider home list is
+        // (F-06).
+        // Spec 197: on Linux a child's root holds the system's and its toolchain's folders, and these from the user's
+        // settings.
+        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(
+                        ws.root(), childTmp, home, settings.files().deny())
                 .withReadable(settings.processes().readablePaths(home)));
         if (sandbox.available()) {
             var cred = proxy.credentials();
@@ -303,41 +373,79 @@ public final class Session implements AutoCloseable {
             if (sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
                 proxy.serveUnix(sock);
             }
-            sandbox = sandbox.withProxy(new ChildSandbox.ProxyRoute(proxy.address().getPort(), sock, cred.getUserName(),
-                    new String(cred.getPassword())), ChildSandbox.selfBridgeCommand())
+            sandbox = sandbox.withProxy(
+                            new ChildSandbox.ProxyRoute(
+                                    proxy.address().getPort(),
+                                    sock,
+                                    cred.getUserName(),
+                                    new String(cred.getPassword())),
+                            ChildSandbox.selfBridgeCommand())
                     .withCallers(c -> new String(proxy.credentialsFor(c).getPassword()));
         }
-        var os = Json.object().put("mechanism", sandbox.mechanism().wire()).put("available", sandbox.available())
+        var os = Json.object()
+                .put("mechanism", sandbox.mechanism().wire())
+                .put("available", sandbox.available())
                 .put("tmp", sandbox.policy().tmp().toString());
         if (!sandbox.available()) {
             os.put("reason", sandbox.reason());
         }
         bus.publish(turns.get(), "sandbox.os", os);
         // Spec 201 (review F2): bubblewrap or the C library too old to bind by descriptor, said once at start.
-        sandbox.descriptorBindNotice().ifPresent(n -> bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", n)));
+        sandbox.descriptorBindNotice()
+                .ifPresent(n -> bus.publish(
+                        turns.get(), "session.log_notice", Json.object().put("notice", n)));
         ProcessRunner runner = new ProcessRunner(bus, turns, settings.timeouts().outputChars(), sandbox);
-        ProcessRunner dictationRunner = new ProcessRunner(bus, () -> new dev.jharness.events.Origin("dictation", 0), settings.timeouts().outputChars(), sandbox);
+        ProcessRunner dictationRunner = new ProcessRunner(
+                bus,
+                () -> new dev.jharness.events.Origin("dictation", 0),
+                settings.timeouts().outputChars(),
+                sandbox);
         Optional<Executable> git = Executables.resolve("git", ws.root());
-        GitOperations gitOps = git.map(g -> new GitOperations(runner, g, ws, settings.timeouts().process(), settings.timeouts().processMax(),
-                settings.offline(), tokens, List.of(), settings.git().credentials(), forges)).orElse(null);
-        // Spec 060: before seeding, so a first start, which writes every shipped tool, reports nothing. Spec 149: it also
+        GitOperations gitOps = git.map(g -> new GitOperations(
+                        runner,
+                        g,
+                        ws,
+                        settings.timeouts().process(),
+                        settings.timeouts().processMax(),
+                        settings.offline(),
+                        tokens,
+                        List.of(),
+                        settings.git().credentials(),
+                        forges))
+                .orElse(null);
+        // Spec 060: before seeding, so a first start, which writes every shipped tool, reports nothing. Spec 149: it
+        // also
         // replaces each unedited earlier shipped file with this version's.
         ToolDefinitions.Updates toolUpdates = ToolDefinitions.updates(home);
         ToolDefinitions.seed(home);
-        ToolDefinitions tools = ToolDefinitions.load(home, ws.root(), access.trusted() && access.projectTools(), serverWrites(settings));
+        ToolDefinitions tools = ToolDefinitions.load(
+                home, ws.root(), access.trusted() && access.projectTools(), serverWrites(settings));
         var toolsEvent = Json.object();
         var names = toolsEvent.putArray("tools");
-        tools.tools().values().forEach(d -> names.addObject().put("name", d.name()).put("source", d.source().wire()));
+        tools.tools()
+                .values()
+                .forEach(d -> names.addObject()
+                        .put("name", d.name())
+                        .put("source", d.source().wire()));
         if (!tools.errors().isEmpty()) {
             var errs = toolsEvent.putObject("errors");
             tools.errors().forEach(errs::put);
         }
         toolsEvent.put("projectTools", access.trusted() && access.projectTools());
         bus.publish(turns.get(), "tools.loaded", toolsEvent);
-        BuildOperations builds = new BuildOperations(runner, ws, settings.timeouts(), access.trusted(), tools, BuildOperations.findOnPath(tools, ws.root()),
-                home, Environment.get("JAVA_HOME"), settings.offline());
+        BuildOperations builds = new BuildOperations(
+                runner,
+                ws,
+                settings.timeouts(),
+                access.trusted(),
+                tools,
+                BuildOperations.findOnPath(tools, ws.root()),
+                home,
+                Environment.get("JAVA_HOME"),
+                settings.offline());
         builds.useProcessLimits(settings.processes().max(), settings.processes().outputChars());
-        FilePolicy files = new FilePolicy(ws, settings.files().mounts(), settings.files().deny());
+        FilePolicy files =
+                new FilePolicy(ws, settings.files().mounts(), settings.files().deny());
         builds.useDenyList(files.denyList());
         Search search = Search.create(ws, runner, settings.timeouts(), files.denyList());
         // Spec 069: a custom agent's mode only makes the session stricter.
@@ -345,9 +453,14 @@ public final class Session implements AutoCloseable {
         if (agent != null && agent.mode() != null) {
             mode = PermissionMode.stricter(mode, PermissionMode.of(agent.mode()));
         }
-        PermissionEngine engine = access.gate() != null ? null
-                : new PermissionEngine(mode, ProjectRules.load(home, ws.root()),
-                        dev.jharness.security.Unattended.guard(access.prompter()), bus, turns);
+        PermissionEngine engine = access.gate() != null
+                ? null
+                : new PermissionEngine(
+                        mode,
+                        ProjectRules.load(home, ws.root()),
+                        dev.jharness.security.Unattended.guard(access.prompter()),
+                        bus,
+                        turns);
         PermissionGate gate = access.gate() != null ? access.gate() : engine;
         dev.jharness.net.review.DecisionReviewer reviewer = null;
         dev.jharness.process.ModelHelper modelHelper = null;
@@ -364,42 +477,63 @@ public final class Session implements AutoCloseable {
                 if (!store.present(laya)) {
                     reviewerMissing = "Laya is not downloaded (run jharness models pull laya)";
                 } else if (helperExe.isEmpty()) {
-                    reviewerMissing = Executables.MODEL_HELPER + " is not installed next to jharness (reinstall JHarness, or build it and copy it there: see the README)";
+                    reviewerMissing = Executables.MODEL_HELPER
+                            + " is not installed next to jharness (reinstall JHarness, or build it and copy it there: see the README)";
                 } else {
-                    modelHelper = dev.jharness.process.ModelHelper.of(runner, helperExe.get(), store.path(laya),
-                            dev.jharness.net.models.ModelStore.kernelCache(home), store.folder(), bus, turns);
+                    modelHelper = dev.jharness.process.ModelHelper.of(
+                            runner,
+                            helperExe.get(),
+                            store.path(laya),
+                            dev.jharness.net.models.ModelStore.kernelCache(home),
+                            store.folder(),
+                            bus,
+                            turns);
                 }
                 dev.jharness.process.ModelHelper h = modelHelper;
                 String missing = reviewerMissing;
-                reviewer = new dev.jharness.net.review.LocalReviewer(rs, new dev.jharness.net.review.LocalReviewer.Link() {
-                    @Override
-                    public String ask(String line, java.time.Duration timeout) throws IOException {
-                        return ask(line, timeout, w -> { });
-                    }
+                reviewer = new dev.jharness.net.review.LocalReviewer(
+                        rs,
+                        new dev.jharness.net.review.LocalReviewer.Link() {
+                            @Override
+                            public String ask(String line, java.time.Duration timeout) throws IOException {
+                                return ask(line, timeout, w -> {});
+                            }
 
-                    @Override
-                    public String ask(String line, java.time.Duration timeout, java.util.function.LongConsumer waitedMs) throws IOException {
-                        if (h == null) {
-                            throw new IOException(missing);
-                        }
-                        return h.ask(line, timeout, waitedMs);
-                    }
+                            @Override
+                            public String ask(
+                                    String line, java.time.Duration timeout, java.util.function.LongConsumer waitedMs)
+                                    throws IOException {
+                                if (h == null) {
+                                    throw new IOException(missing);
+                                }
+                                return h.ask(line, timeout, waitedMs);
+                            }
 
-                    @Override
-                    public int requestChars() {
-                        // Spec 153: the request text that fits about 3 s here, from the helper's calibration.
-                        return h == null || h.budget().fixedMs() < 0 ? -1 : h.budget().chars();
-                    }
-                }, bus, turns, wsName);
+                            @Override
+                            public int requestChars() {
+                                // Spec 153: the request text that fits about 3 s here, from the helper's calibration.
+                                return h == null || h.budget().fixedMs() < 0
+                                        ? -1
+                                        : h.budget().chars();
+                            }
+                        },
+                        bus,
+                        turns,
+                        wsName);
             } else {
                 // Spec 206: the reviewer has no profile, so only --log-model-bodies logs its exchanges.
                 reviewer = new dev.jharness.net.review.SystemOneReviewer(rs, reviewerKey, bus, turns, wsName)
                         .bodies(settings.models().allBodiesLogged() ? bodies : null);
             }
             engine.useReviewer(reviewer);
-            var ready = Json.object().put("url", rs.url()).put("model", rs.model())
-                    .put("askBelow", rs.askBelow()).put("denyBelow", rs.denyBelow())
-                    .put("timeoutMs", rs.timeout().toMillis()).put("onError", rs.onError()).put("checks", rs.checks());
+            var ready = Json.object()
+                    .put("url", rs.url())
+                    .put("model", rs.model())
+                    .put("askBelow", rs.askBelow())
+                    .put("denyBelow", rs.denyBelow())
+                    .put("timeoutMs", rs.timeout().toMillis())
+                    .put("onError", rs.onError())
+                    .put("checks", rs.checks());
             var byKind = ready.putObject("askBelowByKind");
             rs.sortedAskBelowByKind().forEach(byKind::put);
             if (rs.local()) {
@@ -411,13 +545,20 @@ public final class Session implements AutoCloseable {
             }
         }
         PlanState plans = new PlanState(bus, engine, access.prompter(), agent != null && agent.mode() != null);
-        Checkpoints checkpoints = new Checkpoints(Checkpoints.rootFor(home, ws.root(), bus.session()), ws.root(), bus, turns);
+        Checkpoints checkpoints =
+                new Checkpoints(Checkpoints.rootFor(home, ws.root(), bus.session()), ws.root(), bus, turns);
         // Spec 057: other sessions' saved files for /undo go after files.checkpointDays.
         int keepDays = settings.files().checkpointDays();
-        Checkpoints.Pruned pruned = Checkpoints.prune(home, ws.root(), bus.session(), keepDays, java.time.Instant.now());
+        Checkpoints.Pruned pruned =
+                Checkpoints.prune(home, ws.root(), bus.session(), keepDays, java.time.Instant.now());
         if (pruned.sessions() > 0) {
-            bus.publish(turns.get(), "checkpoints.pruned", Json.object().put("sessions", pruned.sessions()).put("bytes", pruned.bytes())
-                    .put("days", keepDays));
+            bus.publish(
+                    turns.get(),
+                    "checkpoints.pruned",
+                    Json.object()
+                            .put("sessions", pruned.sessions())
+                            .put("bytes", pruned.bytes())
+                            .put("days", keepDays));
         }
         var http = new dev.jharness.net.http.HttpOperations(bus, turns, settings.http(), settings.timeouts());
         if (agent != null && agent.tools() != null) {
@@ -425,15 +566,30 @@ public final class Session implements AutoCloseable {
         }
         SubagentRunner subagents = new SubagentRunner(home, ws.root(), access.trusted(), settings, loaded, bus, turns);
         // Spec 175: always there, with no server when none is set up, so /extensions reload can start one added later.
-        dev.jharness.mcp.McpServers mcp = dev.jharness.mcp.McpServers.start(settings.mcp(), runner, ws.root(), home, loaded::apply, bus, turns);
-        ApiServices base = new ApiServices(files, gate, bus, turns, search, gitOps, checkpoints, builds, http, null, null, null, mcp);
+        dev.jharness.mcp.McpServers mcp =
+                dev.jharness.mcp.McpServers.start(settings.mcp(), runner, ws.root(), home, loaded::apply, bus, turns);
+        ApiServices base = new ApiServices(
+                files, gate, bus, turns, search, gitOps, checkpoints, builds, http, null, null, null, mcp);
         HookRunner hooks = HookRunner.load(home, ws.root(), access.trusted(), settings, bus, turns, base);
         // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
-        dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(settings.languageServers(), runner, ws.root(), home,
-                access.trusted(), bus, turns);
+        dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(
+                settings.languageServers(), runner, ws.root(), home, access.trusted(), bus, turns);
         // Spec 180 (D-229): and api.code edits through them, for the main agent and its subagents.
-        ApiServices services = new ApiServices(files, gate, bus, turns, search, gitOps, checkpoints, builds, http, subagents,
-                hooks.any() ? hooks : null, plans, mcp, lsp.code());
+        ApiServices services = new ApiServices(
+                files,
+                gate,
+                bus,
+                turns,
+                search,
+                gitOps,
+                checkpoints,
+                builds,
+                http,
+                subagents,
+                hooks.any() ? hooks : null,
+                plans,
+                mcp,
+                lsp.code());
         AgentIsolate isolate = new IsolateManager(settings.sandbox(), bus, turns).create("main", "main");
         // Spec 079: the saved functions, in every block of every agent as fn.
         FunctionLibrary functions = new FunctionLibrary(home, ws.root(), access.trusted());
@@ -445,9 +601,14 @@ public final class Session implements AutoCloseable {
         subagents.useSkills(skills);
         RunResult ctx = isolate.run("api.readContext()", services);
         String contextJson = ctx.ok() ? ctx.value() : null;
-        // Spec 144 (D-179): the profile's instruction files (AGENTS.md unless set), then JHARNESS.md; the user's own file last.
-        InstructionFiles.Loaded instructions = InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(profileName));
-        bus.publish(turns.get(), "instructions.loaded", instructionsEvent(instructions).put("profile", profileName));
+        // Spec 144 (D-179): the profile's instruction files (AGENTS.md unless set), then JHARNESS.md; the user's own
+        // file last.
+        InstructionFiles.Loaded instructions = InstructionFiles.read(
+                ws, settings.files().deny(), settings.models().instructions(profileName));
+        bus.publish(
+                turns.get(),
+                "instructions.loaded",
+                instructionsEvent(instructions).put("profile", profileName));
         String userMd = SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md"));
         String toolsText = toolsText(builds, mcp);
         String promptTail = toolsText + functions.prompt() + skills.prompt();
@@ -455,20 +616,31 @@ public final class Session implements AutoCloseable {
         if (agent != null && agent.helpers() != null) {
             isolate.useHelpers(agent.helpers());
         }
-        AgentLoop loop = new AgentLoop(provider, isolate, services, bus, turns, system,
-                agent != null && agent.maxSteps() != null ? agent.maxSteps() : settings.agent().maxSteps(),
+        AgentLoop loop = new AgentLoop(
+                provider,
+                isolate,
+                services,
+                bus,
+                turns,
+                system,
+                agent != null && agent.maxSteps() != null
+                        ? agent.maxSteps()
+                        : settings.agent().maxSteps(),
                 settings.timeouts().outputChars());
         loop.useCheckpoints(checkpoints);
         // Spec 171: a stopped or failed main turn says where it stood.
         loop.trackStops();
         loop.useCompaction(settings.agent().autoCompact(), settings.agent().compactAt());
         // Spec 165 (D-201): instruction files of the subfolders each agent works in, with the step's result.
-        FolderInstructions folderFiles = new FolderInstructions(ws, settings.files().deny(), settings.folderInstructions());
+        FolderInstructions folderFiles =
+                new FolderInstructions(ws, settings.files().deny(), settings.folderInstructions());
         Session[] self = new Session[1];
         if (folderFiles.enabled()) {
             bus.subscribe(folderFiles::onEvent);
             List<String> startList = instructions.listed();
-            folderFiles.register(turns.agent(), () -> self[0] == null ? startList : self[0].instructions().listed());
+            folderFiles.register(
+                    turns.agent(),
+                    () -> self[0] == null ? startList : self[0].instructions().listed());
             loop.useFolderInstructions(folderFiles);
             subagents.useFolderInstructions(folderFiles);
         }
@@ -489,25 +661,45 @@ public final class Session implements AutoCloseable {
                 return lsp.afterStep(who, step, stop);
             }
         });
-        subagents.bind(services, loop, contextJson,
-                p -> InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(p)).files(), userMd, toolsText);
+        subagents.bind(
+                services,
+                loop,
+                contextJson,
+                p -> InstructionFiles.read(
+                                ws, settings.files().deny(), settings.models().instructions(p))
+                        .files(),
+                userMd,
+                toolsText);
         loop.useNotes(() -> {
             String plan = plans.note();
             String done = subagents.drainFinished();
             String user = plans.drainAgentNotes("main");
-            return String.join("\n\n", java.util.stream.Stream.of(plan, done, user).filter(x -> !x.isEmpty()).toList());
+            return String.join(
+                    "\n\n",
+                    java.util.stream.Stream.of(plan, done, user)
+                            .filter(x -> !x.isEmpty())
+                            .toList());
         });
         loop.useStepNotes(() -> plans.drainAgentNotes("main"));
         // Spec 092: the agent that started a background process is told when it ends by itself.
-        builds.onProcessExit(p -> plans.addAgentNote(p.agent(), "[Background process " + p.id() + " (" + p.summary() + ") ended by itself with exit code "
-                + p.process().exitCode() + "; api.processOutput({id: \"" + p.id() + "\"}) shows its output.]"));
+        builds.onProcessExit(p -> plans.addAgentNote(
+                p.agent(),
+                "[Background process " + p.id() + " (" + p.summary() + ") ended by itself with exit code "
+                        + p.process().exitCode() + "; api.processOutput({id: \"" + p.id() + "\"}) shows its output.]"));
         subagents.holdQuestions(access.interactive());
         if (resume != null) {
             SessionState st = resume.state();
             loop.restore(new AgentLoop.Snapshot(st.conversation(), st.turn(), st.compactedThrough(), st.firstPrompt()));
-            bus.publish(turns.get(), "session.resumed", Json.object().put("from", st.session()).put("fork", resume.fork())
-                    .put("turns", st.turn()).put("messages", st.conversation().size()).put("savedProfile", st.profile())
-                    .put("savedModel", st.model()));
+            bus.publish(
+                    turns.get(),
+                    "session.resumed",
+                    Json.object()
+                            .put("from", st.session())
+                            .put("fork", resume.fork())
+                            .put("turns", st.turn())
+                            .put("messages", st.conversation().size())
+                            .put("savedProfile", st.profile())
+                            .put("savedModel", st.model()));
         }
         Session s = new Session(bus, log, isolate, loop, ws, turns, settings);
         s.clock = access.clock();
@@ -530,11 +722,23 @@ public final class Session implements AutoCloseable {
             toolUpdates.updated().forEach(updated::add);
             bus.publish(turns.get(), "tools.updates", ev);
         }
-        String forkedFrom = resume == null ? null : resume.fork() ? resume.state().session() : resume.state().forkedFrom();
+        String forkedFrom = resume == null
+                ? null
+                : resume.fork() ? resume.state().session() : resume.state().forkedFrom();
         loop.useStateSink(snap -> {
             try {
-                new SessionState(bus.session(), ws.root().toString(), s.profile, loop.provider().model(), snap.turn(), snap.conversation(),
-                        snap.compactedThrough(), forkedFrom, java.time.Instant.now().toString(), snap.firstPrompt()).save(home, ws.root());
+                new SessionState(
+                                bus.session(),
+                                ws.root().toString(),
+                                s.profile,
+                                loop.provider().model(),
+                                snap.turn(),
+                                snap.conversation(),
+                                snap.compactedThrough(),
+                                forkedFrom,
+                                java.time.Instant.now().toString(),
+                                snap.firstPrompt())
+                        .save(home, ws.root());
             } catch (IOException e) {
                 throw new java.io.UncheckedIOException(e);
             }
@@ -571,37 +775,75 @@ public final class Session implements AutoCloseable {
         s.serverWrites = serverWrites(settings);
         s.childSecrets = loaded::apply;
         s.projectTools = access.trusted() && access.projectTools();
-        s.pluginsOff = !access.plugins() ? "plugins are off for this session (--no-plugins, or a -p run)"
-                : !settings.plugins().enabled() ? "plugins are off in settings (\"plugins\": {\"enabled\": false})" : null;
+        s.pluginsOff = !access.plugins()
+                ? "plugins are off for this session (--no-plugins, or a -p run)"
+                : !settings.plugins().enabled()
+                        ? "plugins are off in settings (\"plugins\": {\"enabled\": false})"
+                        : null;
         if (access.plugins() && settings.plugins().enabled()) {
-            // Spec 128 (D-167): plugins' calls go through the session's own gate (not a custom agent's narrowing), the hooks,
+            // Spec 128 (D-167): plugins' calls go through the session's own gate (not a custom agent's narrowing), the
+            // hooks,
             // planning and MCP; each plugin narrows it to its own tools.
             PermissionGate pg = access.gate() != null ? access.gate() : engine;
-            ApiServices ps = new ApiServices(files, pg, bus, turns, search, gitOps, checkpoints, builds, http, null, hooks.any() ? hooks : null, plans, mcp);
-            s.plugins = PluginRunner.start(home, ws.root(), access.trusted(), settings, bus, turns, ps, engine, access.interactive(), access.clock());
+            ApiServices ps = new ApiServices(
+                    files,
+                    pg,
+                    bus,
+                    turns,
+                    search,
+                    gitOps,
+                    checkpoints,
+                    builds,
+                    http,
+                    null,
+                    hooks.any() ? hooks : null,
+                    plans,
+                    mcp);
+            s.plugins = PluginRunner.start(
+                    home,
+                    ws.root(),
+                    access.trusted(),
+                    settings,
+                    bus,
+                    turns,
+                    ps,
+                    engine,
+                    access.interactive(),
+                    access.clock());
         }
-        // Security review of spec 128: the proxy's questions for a plugin's or a subagent's connection go where that caller's
+        // Security review of spec 128: the proxy's questions for a plugin's or a subagent's connection go where that
+        // caller's
         // other questions go.
         PluginRunner pr = s.plugins;
         Prompter real = access.prompter() != null ? access.prompter() : Prompter.none();
-        proxy.askAs((caller, op) -> pr != null && pr.owns(caller) ? pr.networkQuestion(caller, op, real)
+        proxy.askAs((caller, op) -> pr != null && pr.owns(caller)
+                ? pr.networkQuestion(caller, op, real)
                 : caller.startsWith("sub-") ? subagents.networkQuestion(caller, op, real) : real.ask(op));
-        plans.useCommands(new CommandStore(home, ws.root(), access.trusted(), s::commands, s::reloadCommands, bus, turns));
+        plans.useCommands(
+                new CommandStore(home, ws.root(), access.trusted(), s::commands, s::reloadCommands, bus, turns));
         // Spec 080: an agent's tools: the session's custom agent for main, a subagent's own for a subagent.
         AgentDefinition mainAgent = agent;
-        plans.useAgents(new AgentStore(home, ws.root(), access.trusted(), m -> {
-            try {
-                settings.models().resolve(m);
-                return true;
-            } catch (ConfigException e) {
-                return false;
-            }
-        }, who -> who.equals("main") ? (mainAgent == null ? null : mainAgent.tools()) : subagents.tools(who), bus, turns));
+        plans.useAgents(new AgentStore(
+                home,
+                ws.root(),
+                access.trusted(),
+                m -> {
+                    try {
+                        settings.models().resolve(m);
+                        return true;
+                    } catch (ConfigException e) {
+                        return false;
+                    }
+                },
+                who -> who.equals("main") ? (mainAgent == null ? null : mainAgent.tools()) : subagents.tools(who),
+                bus,
+                turns));
         // Spec 082: mounts the user or, after a yes, the model adds during the session.
         MountStore mountStore = new MountStore(home, ws.root(), access.trusted(), files, bus, turns, plans::addNote);
         plans.useMounts(mountStore);
         s.mounts = mountStore;
-        plans.useFunctions(new FunctionStore(home, ws.root(), access.trusted(), functions, checker(settings, bus, turns, services), bus, turns));
+        plans.useFunctions(new FunctionStore(
+                home, ws.root(), access.trusted(), functions, checker(settings, bus, turns, services), bus, turns));
         s.functions = functions;
         plans.useSkills(skills, new SkillStore(home, ws.root(), access.trusted(), bus, turns));
         s.skills = skills;
@@ -616,11 +858,27 @@ public final class Session implements AutoCloseable {
      */
     private static FunctionStore.Checker checker(Settings settings, EventBus bus, TurnCounter turns, ApiServices full) {
         return (name, code, gate) -> {
-            // Security review of spec 128: the calls go through the gate of the caller that asked to save it, never the session's.
-            ApiServices quiet = new ApiServices(full.files(), op -> op.kind().changesState()
-                    ? dev.jharness.security.Decision.deny("a function only loads to be checked; it changes nothing")
-                    : gate.decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
-            try (AgentIsolate iso = new IsolateManager(settings.sandbox(), bus, TurnCounter.following("function-" + name, turns))
+            // Security review of spec 128: the calls go through the gate of the caller that asked to save it, never the
+            // session's.
+            ApiServices quiet = new ApiServices(
+                    full.files(),
+                    op -> op.kind().changesState()
+                            ? dev.jharness.security.Decision.deny(
+                                    "a function only loads to be checked; it changes nothing")
+                            : gate.decide(op),
+                    full.bus(),
+                    full.origin(),
+                    full.search(),
+                    full.git(),
+                    null,
+                    null,
+                    full.http(),
+                    null,
+                    null,
+                    null,
+                    null);
+            try (AgentIsolate iso = new IsolateManager(
+                            settings.sandbox(), bus, TurnCounter.following("function-" + name, turns))
                     .create("function-" + name, "subagent")) {
                 RunResult r = iso.run("(function () {\n" + code + "\n;return typeof " + name + ";\n})()", quiet);
                 if (!r.ok()) {
@@ -647,12 +905,14 @@ public final class Session implements AutoCloseable {
 
     /** The names of the secrets children get (git tokens, MCP servers' secrets) whose values are too short to redact. */
     static List<String> shortSecrets(Settings settings, Secrets secrets) {
-        java.util.TreeSet<String> names = new java.util.TreeSet<>(settings.git().credentials().values());
+        java.util.TreeSet<String> names =
+                new java.util.TreeSet<>(settings.git().credentials().values());
         names.addAll(mcpSecretNames(settings.mcp().servers().values()));
         return tooShort(names, secrets);
     }
 
-    private static java.util.Set<String> mcpSecretNames(java.util.Collection<dev.jharness.config.McpSettings.Server> servers) {
+    private static java.util.Set<String> mcpSecretNames(
+            java.util.Collection<dev.jharness.config.McpSettings.Server> servers) {
         java.util.TreeSet<String> names = new java.util.TreeSet<>();
         for (dev.jharness.config.McpSettings.Server srv : servers) {
             names.addAll(srv.secretEnv().values());
@@ -663,11 +923,14 @@ public final class Session implements AutoCloseable {
         return names;
     }
 
-    private static List<String> tooShort(java.util.Collection<String> names, java.util.function.Function<String, String> secrets) {
-        return names.stream().filter(n -> {
-            String v = secrets.apply(n);
-            return v != null && !v.isBlank() && v.strip().length() < dev.jharness.process.Redaction.MIN_SECRET;
-        }).toList();
+    private static List<String> tooShort(
+            java.util.Collection<String> names, java.util.function.Function<String, String> secrets) {
+        return names.stream()
+                .filter(n -> {
+                    String v = secrets.apply(n);
+                    return v != null && !v.isBlank() && v.strip().length() < dev.jharness.process.Redaction.MIN_SECRET;
+                })
+                .toList();
     }
 
     /** Review F4, R4 (spec 193): {@code secrets.short}, by name only, when any. */
@@ -686,14 +949,18 @@ public final class Session implements AutoCloseable {
         for (Map.Entry<String, String> e : settings.git().credentials().entrySet()) {
             String v = secrets.apply(e.getValue());
             if (v == null || v.isBlank()) {
-                throw new ConfigException("git.credentials." + e.getKey() + ": secret " + e.getValue() + " is not set: put "
-                        + e.getValue() + "=<the token> in ~/.jharness/secrets (mode 0600) or in the environment, or remove the key from"
-                        + " ~/.jharness/settings.json");
+                throw new ConfigException(
+                        "git.credentials." + e.getKey() + ": secret " + e.getValue() + " is not set: put "
+                                + e.getValue()
+                                + "=<the token> in ~/.jharness/secrets (mode 0600) or in the environment, or remove the key from"
+                                + " ~/.jharness/settings.json");
             }
             String token = v.strip();
-            // Spec 200 review F3: a token goes into an HTTP header; one that can't be a header value would make the JDK's error carry it.
+            // Spec 200 review F3: a token goes into an HTTP header; one that can't be a header value would make the
+            // JDK's error carry it.
             if (!token.chars().allMatch(ch -> ch > 0x20 && ch < 0x7f)) {
-                throw new ConfigException("git.credentials." + e.getKey() + ": secret " + e.getValue() + " has a character a token can't have:"
+                throw new ConfigException("git.credentials." + e.getKey() + ": secret " + e.getValue()
+                        + " has a character a token can't have:"
                         + " tokens are printable ASCII with no spaces or control characters. Put the token alone in ~/.jharness/secrets (mode 0600)"
                         + " or the environment");
             }
@@ -720,18 +987,27 @@ public final class Session implements AutoCloseable {
     }
 
     /** Starts the egress proxy (D-025, spec 011) and points every HTTP client the session builds at it. */
-    private static EgressProxy startProxy(Path home, Path root, Settings settings, Access access, EventBus bus, TurnCounter turns)
+    private static EgressProxy startProxy(
+            Path home, Path root, Settings settings, Access access, EventBus bus, TurnCounter turns)
             throws IOException, ConfigException {
         Path general = generalNetworkRules(home);
         Path project = projectNetworkRules(root);
         boolean offline = settings.offline();
         // Offline, only model endpoints on this machine or a private network are allowed automatically (D-055).
-        List<Rule> endpoints = java.util.stream.Stream.of(modelEndpoints(settings.models()), mcpEndpoints(settings.mcp()),
-                        reviewerEndpoint(settings.reviewer())).flatMap(List::stream)
-                .filter(r -> !offline || NetworkRules.local(r.target().toString())).toList();
+        List<Rule> endpoints = java.util.stream.Stream.of(
+                        modelEndpoints(settings.models()),
+                        mcpEndpoints(settings.mcp()),
+                        reviewerEndpoint(settings.reviewer()))
+                .flatMap(List::stream)
+                .filter(r -> !offline || NetworkRules.local(r.target().toString()))
+                .toList();
         boolean trusted = access.trusted();
-        EgressProxy p = EgressProxy.start(() -> new NetworkRules(RulesFile.load(general), RulesFile.load(project), trusted, endpoints, offline),
-                access.prompter(), bus, turns, project);
+        EgressProxy p = EgressProxy.start(
+                () -> new NetworkRules(RulesFile.load(general), RulesFile.load(project), trusted, endpoints, offline),
+                access.prompter(),
+                bus,
+                turns,
+                project);
         HttpClients.useProxy(p.address(), p.credentials(), p::credentialsFor);
         return p;
     }
@@ -788,12 +1064,21 @@ public final class Session implements AutoCloseable {
         var r = reviewer.settings();
         if (r.local()) {
             if (reviewerMissing != null) {
-                return "Action reviewer: " + reviewerMissing + ", so every review " + (r.onError().equals("deny") ? "refuses" : "asks you");
+                return "Action reviewer: " + reviewerMissing + ", so every review "
+                        + (r.onError().equals("deny") ? "refuses" : "asks you");
             }
-            return "Action reviewer: Laya on this machine · " + thresholds(r) + checks(r) + " · nothing leaves the machine";
+            return "Action reviewer: Laya on this machine · " + thresholds(r) + checks(r)
+                    + " · nothing leaves the machine";
         }
-        return String.format("Action reviewer: %s at %s · %s%s%s", r.model(), r.url(), thresholds(r), checks(r),
-                NetworkRules.local(URI.create(r.url()).getHost()) ? "" : " · actions and their context are sent to this server");
+        return String.format(
+                "Action reviewer: %s at %s · %s%s%s",
+                r.model(),
+                r.url(),
+                thresholds(r),
+                checks(r),
+                NetworkRules.local(URI.create(r.url()).getHost())
+                        ? ""
+                        : " · actions and their context are sent to this server");
     }
 
     /** Spec 077: whether the rule checks run before the model. */
@@ -804,14 +1089,18 @@ public final class Session implements AutoCloseable {
     /** "asks below 0.60 (0.15 for build, write), denies below 0.02" (spec 076): per-kind values grouped by value. */
     static String thresholds(dev.jharness.config.ReviewerSettings r) {
         var byValue = new java.util.TreeMap<Double, List<String>>();
-        r.sortedAskBelowByKind().forEach((k, v) -> byValue.computeIfAbsent(v, x -> new java.util.ArrayList<>()).add(k));
+        r.sortedAskBelowByKind()
+                .forEach((k, v) -> byValue.computeIfAbsent(v, x -> new java.util.ArrayList<>())
+                        .add(k));
         StringBuilder b = new StringBuilder(String.format(java.util.Locale.ROOT, "asks below %.2f", r.askBelow()));
         if (!byValue.isEmpty()) {
             List<String> parts = new java.util.ArrayList<>();
-            byValue.forEach((v, kinds) -> parts.add(String.format(java.util.Locale.ROOT, "%.2f for %s", v, String.join(", ", kinds))));
+            byValue.forEach((v, kinds) ->
+                    parts.add(String.format(java.util.Locale.ROOT, "%.2f for %s", v, String.join(", ", kinds))));
             b.append(" (").append(String.join("; ", parts)).append(')');
         }
-        return b.append(String.format(java.util.Locale.ROOT, ", denies below %.2f", r.denyBelow())).toString();
+        return b.append(String.format(java.util.Locale.ROOT, ", denies below %.2f", r.denyBelow()))
+                .toString();
     }
 
     /** {@code /mcp}: each server, how it is reached and its tools or error. */
@@ -823,7 +1112,8 @@ public final class Session implements AutoCloseable {
         mcp.servers().values().forEach(srv -> {
             List<String> names = new java.util.ArrayList<>();
             srv.tools().forEach(t -> names.add(t.path("name").asText()));
-            out.add(srv.name() + "  " + srv.kind() + "  " + (srv.error() != null ? "unavailable: " + srv.error() : String.join(", ", names)));
+            out.add(srv.name() + "  " + srv.kind() + "  "
+                    + (srv.error() != null ? "unavailable: " + srv.error() : String.join(", ", names)));
         });
         return out;
     }
@@ -865,7 +1155,8 @@ public final class Session implements AutoCloseable {
 
     private boolean switchModel(String name, boolean now) throws ConfigException {
         ModelProfile p = settings.models().resolve(name);
-        Secrets s = secrets != null ? secrets : Secrets.load(Path.of(System.getProperty("user.home")), Environment::get);
+        Secrets s =
+                secrets != null ? secrets : Secrets.load(Path.of(System.getProperty("user.home")), Environment::get);
         ModelProvider provider = ModelProviders.create(p, bus, turns, s, null, bodies, clock);
         contextNotice = provider.discoverContext();
         boolean retried = false;
@@ -876,10 +1167,14 @@ public final class Session implements AutoCloseable {
         }
         profile = p.name();
         subagents.profile(p.name());
-        // Spec 085: the new model's context window, so the status line shows it at once rather than after the next turn.
+        // Spec 085: the new model's context window, so the status line shows it at once rather than after the next
+        // turn.
         var ctx = loop.context();
-        var changed = Json.object().put("profile", p.name())
-                .put("provider", provider.provider()).put("model", provider.model()).put("contextWindow", ctx.window())
+        var changed = Json.object()
+                .put("profile", p.name())
+                .put("provider", provider.provider())
+                .put("model", provider.model())
+                .put("contextWindow", ctx.window())
                 .put("compactAtTokens", ctx.threshold());
         // Spec 204: the new profile's first price tier, or null, so the status line's context follows it.
         if (ctx.priceTier() > 0) {
@@ -907,7 +1202,8 @@ public final class Session implements AutoCloseable {
 
     /** The build tools' and MCP servers' part of the system prompt. */
     private static String toolsText(BuildOperations builds, dev.jharness.mcp.McpServers mcp) {
-        return SystemPrompt.tools(builds.list()) + (mcp == null || !mcp.any() ? "" : SystemPrompt.mcp(dev.jharness.events.Json.write(mcp.list(null))));
+        return SystemPrompt.tools(builds.list())
+                + (mcp == null || !mcp.any() ? "" : SystemPrompt.mcp(dev.jharness.events.Json.write(mcp.list(null))));
     }
 
     /**
@@ -920,9 +1216,11 @@ public final class Session implements AutoCloseable {
         if (promptParts == null || before == null || next.equals(before.listed())) {
             return;
         }
-        InstructionFiles.Loaded now = InstructionFiles.read(workspace, settings.files().deny(), next);
+        InstructionFiles.Loaded now =
+                InstructionFiles.read(workspace, settings.files().deny(), next);
         instructions = now;
-        loop.useSystem(SystemPrompt.build(promptParts.contextJson(), now.files(), promptParts.userMd(), agent) + promptParts.tail());
+        loop.useSystem(SystemPrompt.build(promptParts.contextJson(), now.files(), promptParts.userMd(), agent)
+                + promptParts.tail());
         var ev = instructionsEvent(now).put("profile", name);
         var was = ev.putArray("before");
         before.listed().forEach(was::add);
@@ -956,7 +1254,8 @@ public final class Session implements AutoCloseable {
 
     /** Spec 144: the one line a switch prints, {@code instructions: CLAUDE.md → docs/LOCAL-MODEL.md}. */
     public static String instructionsLine(List<String> before, List<String> after) {
-        return "instructions: " + (before.isEmpty() ? "none" : String.join(", ", before)) + " \u2192 " + (after.isEmpty() ? "none" : String.join(", ", after));
+        return "instructions: " + (before.isEmpty() ? "none" : String.join(", ", before)) + " \u2192 "
+                + (after.isEmpty() ? "none" : String.join(", ", after));
     }
 
     /**
@@ -964,7 +1263,8 @@ public final class Session implements AutoCloseable {
      * again when a file in either folder changed, so a command added by hand works without a reload.
      */
     public synchronized CommandRunner commands() {
-        String now = stamp(CommandRunner.userFolder(home)) + "|" + (trusted ? stamp(CommandRunner.projectFolder(workspace.root())) : "");
+        String now = stamp(CommandRunner.userFolder(home)) + "|"
+                + (trusted ? stamp(CommandRunner.projectFolder(workspace.root())) : "");
         if (commands == null || !now.equals(commandsStamp)) {
             commands = CommandRunner.load(home, workspace.root(), trusted, settings, bus, turns, services);
             commandsStamp = now;
@@ -982,8 +1282,13 @@ public final class Session implements AutoCloseable {
         StringBuilder b = new StringBuilder();
         try (var ls = Files.list(dir)) {
             for (Path f : ls.sorted().toList()) {
-                b.append(f.getFileName()).append(':').append(Files.size(f)).append(':')
-                        .append(Files.getLastModifiedTime(f, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis()).append(';');
+                b.append(f.getFileName())
+                        .append(':')
+                        .append(Files.size(f))
+                        .append(':')
+                        .append(Files.getLastModifiedTime(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                                .toMillis())
+                        .append(';');
             }
         } catch (IOException e) {
             return "!";
@@ -1065,7 +1370,8 @@ public final class Session implements AutoCloseable {
      * @throws IllegalArgumentException for an unknown agent or a bad action
      */
     public String changeTodos(String agent, String action, String arg) {
-        if (!agent.equals("main") && subagents().stream().noneMatch(a -> a.name().equals(agent))) {
+        if (!agent.equals("main")
+                && subagents().stream().noneMatch(a -> a.name().equals(agent))) {
             throw new IllegalArgumentException("no agent " + agent + " in this session");
         }
         return plans.userTodo(agent, action, arg);
@@ -1102,7 +1408,9 @@ public final class Session implements AutoCloseable {
     /** {@code /todos}: an agent's todo list as {@code [status, text]} pairs. */
     public List<String[]> todos(String agent) {
         List<String[]> out = new java.util.ArrayList<>();
-        plans.list(agent).forEach(i -> out.add(new String[] {i.get("status").asText(), i.get("text").asText()}));
+        plans.list(agent)
+                .forEach(i -> out.add(
+                        new String[] {i.get("status").asText(), i.get("text").asText()}));
         return out;
     }
 
@@ -1126,7 +1434,10 @@ public final class Session implements AutoCloseable {
                 String current = agent == null ? null : agent.name();
                 // Spec 088: the model each one runs on; one without its own runs on the session's.
                 String inherited = profile == null ? "the session's" : "the session's (" + profile + ")";
-                rows.add(List.of("default", "the built-in agent", profile == null ? "the session's" : profile,
+                rows.add(List.of(
+                        "default",
+                        "the built-in agent",
+                        profile == null ? "the session's" : profile,
                         current == null ? "built in, running now" : "built in"));
                 for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted)) {
                     if (f.ignored()) {
@@ -1135,7 +1446,10 @@ public final class Session implements AutoCloseable {
                     }
                     try {
                         AgentDefinition d = AgentDefinition.read(f);
-                        rows.add(List.of(d.name(), d.description(), d.model() != null ? d.model() : inherited,
+                        rows.add(List.of(
+                                d.name(),
+                                d.description(),
+                                d.model() != null ? d.model() : inherited,
                                 f.source() + (d.name().equals(current) ? ", running now" : "")));
                     } catch (ConfigException e) {
                         errors.add(f.name() + " (" + f.source() + "): " + e.getMessage());
@@ -1144,19 +1458,28 @@ public final class Session implements AutoCloseable {
             }
             case "commands" -> {
                 CommandRunner r = commands();
-                r.commands().values().forEach(c -> rows.add(List.of("/c-" + c.name(), c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
-                        c.source())));
+                r.commands()
+                        .values()
+                        .forEach(c -> rows.add(List.of(
+                                "/c-" + c.name(),
+                                c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
+                                c.source())));
                 r.errors().forEach((f, e) -> errors.add(f + ": " + e));
             }
             case "functions" -> {
                 if (functions != null) {
-                    functions.functions().values().forEach(f -> rows.add(List.of(f.call(), f.description(), f.shown())));
+                    functions
+                            .functions()
+                            .values()
+                            .forEach(f -> rows.add(List.of(f.call(), f.description(), f.shown())));
                     functions.errors().forEach((f, e) -> errors.add(f + ": " + e));
                 }
             }
             case "skills" -> {
                 if (skills != null) {
-                    skills.skills().values().forEach(k -> rows.add(List.of("/s-" + k.name(), k.description(), k.shown())));
+                    skills.skills()
+                            .values()
+                            .forEach(k -> rows.add(List.of("/s-" + k.name(), k.description(), k.shown())));
                     skills.errors().forEach((f, e) -> errors.add(f + ": " + e));
                 }
             }
@@ -1189,7 +1512,8 @@ public final class Session implements AutoCloseable {
             case "git" -> {
                 // Spec 134: the keys and secret names from the user's settings, as read at start; never a token.
                 // Spec 172: and where its pull requests go, for a host with an adapter.
-                dev.jharness.net.forge.Forges forges = dev.jharness.net.forge.Forges.of(settings.git().hosts());
+                dev.jharness.net.forge.Forges forges =
+                        dev.jharness.net.forge.Forges.of(settings.git().hosts());
                 new java.util.TreeMap<>(settings.git().credentials()).forEach((key, secret) -> {
                     String host = key.split("/", 2)[0];
                     dev.jharness.net.forge.Forge f = forges.forHost(host);
@@ -1213,13 +1537,17 @@ public final class Session implements AutoCloseable {
      * Spec 081: one extension for {@code /extensions KIND NAME}: its title (the signature for a function), whole description,
      * path, files, and for an MCP server its tools as rows of name and description.
      */
-    public record ExtensionDetail(String title, String description, String path, List<ExtensionFile> files, List<List<String>> tools) {}
+    public record ExtensionDetail(
+            String title, String description, String path, List<ExtensionFile> files, List<List<String>> tools) {}
 
     /** Spec 081: the names {@code /extensions KIND NAME} takes, for Tab. */
     public List<String> extensionNames(String kind) {
         List<String> out = new java.util.ArrayList<>();
         switch (kind) {
-            case "agents" -> AgentDefinition.find(home, workspace.root(), trusted).stream().filter(f -> !f.ignored()).forEach(f -> out.add(f.name()));
+            case "agents" ->
+                AgentDefinition.find(home, workspace.root(), trusted).stream()
+                        .filter(f -> !f.ignored())
+                        .forEach(f -> out.add(f.name()));
             case "commands" -> out.addAll(commands().commands().keySet());
             case "functions" -> {
                 if (functions != null) {
@@ -1255,16 +1583,31 @@ public final class Session implements AutoCloseable {
                     n = n.substring(0, paren);
                 }
                 var f = functions == null ? null : functions.functions().get(n);
-                return f == null ? null : new ExtensionDetail(f.call(), f.description(), f.shown(), List.of(new ExtensionFile(f.name() + ".js", "js", f.code())), List.of());
+                return f == null
+                        ? null
+                        : new ExtensionDetail(
+                                f.call(),
+                                f.description(),
+                                f.shown(),
+                                List.of(new ExtensionFile(f.name() + ".js", "js", f.code())),
+                                List.of());
             }
             case "commands" -> {
-                var c = commands().get(name.startsWith("/c-") ? name.substring(3) : name.startsWith("c-") ? name.substring(2) : name);
+                var c = commands()
+                        .get(
+                                name.startsWith("/c-")
+                                        ? name.substring(3)
+                                        : name.startsWith("c-") ? name.substring(2) : name);
                 if (c == null) {
                     return null;
                 }
-                return new ExtensionDetail("/c-" + c.name(), c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
-                        (c.source().equals("user") ? "~/.jharness/commands/" : ".jharness/commands/") + c.file().getFileName(),
-                        List.of(new ExtensionFile(c.file().getFileName().toString(), c.kind(), readQuietly(c.file()))), List.of());
+                return new ExtensionDetail(
+                        "/c-" + c.name(),
+                        c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
+                        (c.source().equals("user") ? "~/.jharness/commands/" : ".jharness/commands/")
+                                + c.file().getFileName(),
+                        List.of(new ExtensionFile(c.file().getFileName().toString(), c.kind(), readQuietly(c.file()))),
+                        List.of());
             }
             case "agents" -> {
                 for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted)) {
@@ -1272,7 +1615,8 @@ public final class Session implements AutoCloseable {
                         continue;
                     }
                     List<ExtensionFile> files = new java.util.ArrayList<>();
-                    for (String[] x : new String[][] {{"agent.json", "json"}, {"prompt.md", "markdown"}, {"helpers.js", "js"}}) {
+                    for (String[] x :
+                            new String[][] {{"agent.json", "json"}, {"prompt.md", "markdown"}, {"helpers.js", "js"}}) {
                         java.nio.file.Path p = f.dir().resolve(x[0]);
                         if (java.nio.file.Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                             files.add(new ExtensionFile(x[0], x[1], readQuietly(p)));
@@ -1284,13 +1628,23 @@ public final class Session implements AutoCloseable {
                     } catch (ConfigException e) {
                         description = "invalid: " + e.getMessage();
                     }
-                    return new ExtensionDetail(f.name(), description,
-                            (f.source().equals("user") ? "~/.jharness/agents/" : ".jharness/agents/") + f.name() + "/", files, List.of());
+                    return new ExtensionDetail(
+                            f.name(),
+                            description,
+                            (f.source().equals("user") ? "~/.jharness/agents/" : ".jharness/agents/") + f.name() + "/",
+                            files,
+                            List.of());
                 }
                 return null;
             }
             case "skills" -> {
-                var k = skills == null ? null : skills.skills().get(name.startsWith("/s-") ? name.substring(3) : name.startsWith("s-") ? name.substring(2) : name);
+                var k = skills == null
+                        ? null
+                        : skills.skills()
+                                .get(
+                                        name.startsWith("/s-")
+                                                ? name.substring(3)
+                                                : name.startsWith("s-") ? name.substring(2) : name);
                 if (k == null) {
                     return null;
                 }
@@ -1306,9 +1660,13 @@ public final class Session implements AutoCloseable {
             case "hooks" -> {
                 for (HookRunner.Hook h : hooks.hooks()) {
                     if (h.name().equals(name)) {
-                        return new ExtensionDetail(h.name(), "runs on " + String.join(", ", h.functions()),
-                                (h.source().equals("user") ? "~/.jharness/hooks/" : ".jharness/hooks/") + h.file().getFileName(),
-                                List.of(new ExtensionFile(h.file().getFileName().toString(), "js", h.code())), List.of());
+                        return new ExtensionDetail(
+                                h.name(),
+                                "runs on " + String.join(", ", h.functions()),
+                                (h.source().equals("user") ? "~/.jharness/hooks/" : ".jharness/hooks/")
+                                        + h.file().getFileName(),
+                                List.of(new ExtensionFile(h.file().getFileName().toString(), "js", h.code())),
+                                List.of());
                     }
                 }
                 return null;
@@ -1319,13 +1677,20 @@ public final class Session implements AutoCloseable {
                 }
                 for (PluginRunner.Info i : plugins.list()) {
                     if (i.name().equals(name)) {
-                        java.nio.file.Path dir = (i.scope().equals("user") ? PluginLibrary.userFolder(home) : PluginLibrary.projectFolder(workspace.root())).resolve(name);
+                        java.nio.file.Path dir = (i.scope().equals("user")
+                                        ? PluginLibrary.userFolder(home)
+                                        : PluginLibrary.projectFolder(workspace.root()))
+                                .resolve(name);
                         List<ExtensionFile> files = new java.util.ArrayList<>();
                         for (String[] x : new String[][] {{"plugin.json", "json"}, {"plugin.js", "js"}}) {
                             files.add(new ExtensionFile(x[0], x[1], readQuietly(dir.resolve(x[0]))));
                         }
-                        return new ExtensionDetail(name, i.description(), (i.scope().equals("user") ? "~/.jharness/plugins/" : ".jharness/plugins/") + name + "/",
-                                files, List.of());
+                        return new ExtensionDetail(
+                                name,
+                                i.description(),
+                                (i.scope().equals("user") ? "~/.jharness/plugins/" : ".jharness/plugins/") + name + "/",
+                                files,
+                                List.of());
                     }
                 }
                 return null;
@@ -1336,9 +1701,15 @@ public final class Session implements AutoCloseable {
                     return null;
                 }
                 List<List<String>> tools = new java.util.ArrayList<>();
-                srv.tools().forEach(t -> tools.add(List.of(t.path("name").asText(), t.path("description").asText(""))));
-                return new ExtensionDetail(srv.name(), srv.error() != null ? "unavailable: " + srv.error() : srv.kind() + " server", "mcp in ~/.jharness/settings.json",
-                        List.of(), tools);
+                srv.tools()
+                        .forEach(t -> tools.add(List.of(
+                                t.path("name").asText(), t.path("description").asText(""))));
+                return new ExtensionDetail(
+                        srv.name(),
+                        srv.error() != null ? "unavailable: " + srv.error() : srv.kind() + " server",
+                        "mcp in ~/.jharness/settings.json",
+                        List.of(),
+                        tools);
             }
             default -> {
                 return null;
@@ -1369,7 +1740,8 @@ public final class Session implements AutoCloseable {
      * {@code ~/.jharness/JHARNESS.md}.
      */
     public List<HookFromRule.Rule> instructionRules() {
-        List<InstructionFiles.File> fs = new java.util.ArrayList<>(instructions().files());
+        List<InstructionFiles.File> fs =
+                new java.util.ArrayList<>(instructions().files());
         String userMd = promptParts == null ? null : promptParts.userMd();
         if (userMd != null && !userMd.isBlank()) {
             fs.add(new InstructionFiles.File("~/.jharness/JHARNESS.md", userMd));
@@ -1379,7 +1751,9 @@ public final class Session implements AutoCloseable {
 
     /** Spec 167: why a drafted hook can't go to the project's hooks here (an untrusted project loads none), or null. */
     public String projectHookProblem() {
-        return trusted ? null : "this project isn't trusted, so its hooks never load; leave out --project to save it to your own hooks";
+        return trusted
+                ? null
+                : "this project isn't trusted, so its hooks never load; leave out --project to save it to your own hooks";
     }
 
     /**
@@ -1396,34 +1770,68 @@ public final class Session implements AutoCloseable {
             proposed.put("reason", r.cannot() != null ? r.cannot() : r.problem());
             bus.publish(turns.get(), "hook.proposed", proposed);
             hookDeclined(rule, r.cannot() != null ? "model" : "reply", r.cannot() != null ? r.cannot() : r.problem());
-            return new HookFromRule.Draft(rule, null, null, scope, null, null, List.of(), r.cannot(), r.problem() == null ? null : "the model's reply: " + r.problem());
+            return new HookFromRule.Draft(
+                    rule,
+                    null,
+                    null,
+                    scope,
+                    null,
+                    null,
+                    List.of(),
+                    r.cannot(),
+                    r.problem() == null ? null : "the model's reply: " + r.problem());
         }
         Path dir = project ? HookRunner.projectFolder(workspace.root()) : HookRunner.userFolder(home);
         String name = r.name();
-        for (int i = 2; Files.exists(dir.resolve(name + ".js"), java.nio.file.LinkOption.NOFOLLOW_LINKS) && i < 100; i++) {
+        for (int i = 2;
+                Files.exists(dir.resolve(name + ".js"), java.nio.file.LinkOption.NOFOLLOW_LINKS) && i < 100;
+                i++) {
             // A hook of that name is there already; the new one never replaces it.
             name = r.name() + "-" + i;
         }
         String shown = (project ? ".jharness/hooks/" : "~/.jharness/hooks/") + name + ".js";
-        proposed.put("hookable", true).put("name", name).put("path", shown).put("cases", r.cases().size()).put("chars", r.source().length());
+        proposed.put("hookable", true)
+                .put("name", name)
+                .put("path", shown)
+                .put("cases", r.cases().size())
+                .put("chars", r.source().length());
         bus.publish(turns.get(), "hook.proposed", proposed);
         TurnCounter ht = TurnCounter.following("hook-" + name, turns);
-        ApiServices refused = new ApiServices(services.files(),
-                op -> dev.jharness.security.Decision.deny("a hook being tested can't call the api"), bus, ht, services.search(), services.git(),
-                null, null, null, null, null, null, null);
+        ApiServices refused = new ApiServices(
+                services.files(),
+                op -> dev.jharness.security.Decision.deny("a hook being tested can't call the api"),
+                bus,
+                ht,
+                services.search(),
+                services.git(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
         List<HookFromRule.CaseResult> results;
         String problem = null;
         try (AgentIsolate iso = new IsolateManager(settings.sandbox(), bus, ht).create("hook-" + name, "subagent")) {
             results = HookFromRule.test(name, r.source(), r.cases(), iso, refused);
         } catch (IOException | RuntimeException e) {
             results = List.of();
-            problem = "the hook doesn't load: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            problem = "the hook doesn't load: "
+                    + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
         }
         long passed = results.stream().filter(HookFromRule.CaseResult::passed).count();
-        var tested = Json.object().put("name", name).put("passed", passed).put("failed", r.cases().size() - passed);
+        var tested = Json.object()
+                .put("name", name)
+                .put("passed", passed)
+                .put("failed", r.cases().size() - passed);
         var cs = tested.putArray("cases");
         for (HookFromRule.CaseResult c : results) {
-            var o = cs.addObject().put("expect", c.c().expect()).put("api", c.c().api()).put("outcome", c.outcome()).put("passed", c.passed());
+            var o = cs.addObject()
+                    .put("expect", c.c().expect())
+                    .put("api", c.c().api())
+                    .put("outcome", c.outcome())
+                    .put("passed", c.passed());
             o.set("detail", c.c().detail());
             if (c.reason() != null) {
                 o.put("reason", c.reason());
@@ -1438,13 +1846,21 @@ public final class Session implements AutoCloseable {
         if (problem != null) {
             hookDeclined(rule, "tests", problem);
         }
-        return new HookFromRule.Draft(rule, name, r.source(), scope, dir.resolve(name + ".js"), shown, results, null, problem);
+        return new HookFromRule.Draft(
+                rule, name, r.source(), scope, dir.resolve(name + ".js"), shown, results, null, problem);
     }
 
     /** Spec 167: the question before a drafted hook is saved: the whole file, yes or no. */
     public dev.jharness.security.Operation hookQuestion(HookFromRule.Draft d) {
-        return new dev.jharness.security.Operation("saveHook", dev.jharness.security.Operation.Kind.CONFIG, "save hook " + d.name() + " to " + d.shown(),
-                Json.object().put("name", d.name()).put("scope", d.scope()).put("file", d.shown()).put("text", d.source()));
+        return new dev.jharness.security.Operation(
+                "saveHook",
+                dev.jharness.security.Operation.Kind.CONFIG,
+                "save hook " + d.name() + " to " + d.shown(),
+                Json.object()
+                        .put("name", d.name())
+                        .put("scope", d.scope())
+                        .put("file", d.shown())
+                        .put("text", d.source()));
     }
 
     /**
@@ -1469,16 +1885,29 @@ public final class Session implements AutoCloseable {
         try {
             writeHook(d.path(), d.source(), d.scope().equals("user"));
         } catch (IOException | UnsupportedOperationException e) {
-            String why = d.shown() + ": " + (e instanceof java.nio.file.FileAlreadyExistsException ? "a file is there already" : e.getMessage());
+            String why = d.shown() + ": "
+                    + (e instanceof java.nio.file.FileAlreadyExistsException
+                            ? "a file is there already"
+                            : e.getMessage());
             hookDeclined(d.rule(), "error", why);
             return "Not saved: " + why + ".";
         }
-        bus.publish(turns.get(), "hook.saved", Json.object().put("name", d.name()).put("scope", d.scope()).put("path", d.shown()).put("rule", d.rule()));
+        bus.publish(
+                turns.get(),
+                "hook.saved",
+                Json.object()
+                        .put("name", d.name())
+                        .put("scope", d.scope())
+                        .put("path", d.shown())
+                        .put("rule", d.rule()));
         return "Saved " + d.shown() + ". Hooks load only at start, so restart jharness to use it.";
     }
 
     private void hookDeclined(String rule, String by, String reason) {
-        bus.publish(turns.get(), "hook.declined", Json.object().put("rule", rule).put("by", by).put("reason", reason));
+        bus.publish(
+                turns.get(),
+                "hook.declined",
+                Json.object().put("rule", rule).put("by", by).put("reason", reason));
     }
 
     /**
@@ -1502,19 +1931,31 @@ public final class Session implements AutoCloseable {
             }
         }
         boolean posix = Files.getFileStore(hooksDir).supportsFileAttributeView("posix");
-        if (user && posix && Files.getPosixFilePermissions(hooksDir, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                .contains(java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE)) {
+        if (user
+                && posix
+                && Files.getPosixFilePermissions(hooksDir, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                        .contains(java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE)) {
             throw new IOException("others can write " + hooksDir + "; run chmod o-w on it");
         }
         if (posix) {
             // Created with its mode from the start, so a user's hook is never readable by others, not even briefly.
             Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(hookMode(user)));
-            Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.WRITE,
-                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            Files.writeString(
+                    file,
+                    text,
+                    java.nio.charset.StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.WRITE,
+                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
             Files.setPosixFilePermissions(file, hookMode(user));
         } else {
-            Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW,
-                    java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            Files.writeString(
+                    file,
+                    text,
+                    java.nio.charset.StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
         }
     }
 
@@ -1540,8 +1981,22 @@ public final class Session implements AutoCloseable {
 
     /** {@code /agents}: this session's subagents, oldest first (spec 027). */
     public List<Subagent> subagents() {
-        return subagents.list().stream().map(i -> new Subagent(i.name(), i.task(), i.customAgent(), i.model(), i.background(), i.status(),
-                i.steps(), i.durationMs(), i.open(), i.mode(), i.current(), i.replyLine(), i.modelId())).toList();
+        return subagents.list().stream()
+                .map(i -> new Subagent(
+                        i.name(),
+                        i.task(),
+                        i.customAgent(),
+                        i.model(),
+                        i.background(),
+                        i.status(),
+                        i.steps(),
+                        i.durationMs(),
+                        i.open(),
+                        i.mode(),
+                        i.current(),
+                        i.replyLine(),
+                        i.modelId()))
+                .toList();
     }
 
     /**
@@ -1550,12 +2005,33 @@ public final class Session implements AutoCloseable {
      * both one line of at most 200 characters, without control characters, or empty. Spec 140: {@code model} is the profile it
      * runs with and {@code modelId} the model id its provider calls, both resolved at its start.
      */
-    public record Subagent(String name, String task, String customAgent, String model, boolean background, String status, int steps,
-            long durationMs, boolean open, String mode, String current, String replyLine, String modelId) {
+    public record Subagent(
+            String name,
+            String task,
+            String customAgent,
+            String model,
+            boolean background,
+            String status,
+            int steps,
+            long durationMs,
+            boolean open,
+            String mode,
+            String current,
+            String replyLine,
+            String modelId) {
 
         /** Without a current step or reply line. */
-        public Subagent(String name, String task, String customAgent, String model, boolean background, String status, int steps,
-                long durationMs, boolean open, String mode) {
+        public Subagent(
+                String name,
+                String task,
+                String customAgent,
+                String model,
+                boolean background,
+                String status,
+                int steps,
+                long durationMs,
+                boolean open,
+                String mode) {
             this(name, task, customAgent, model, background, status, steps, durationMs, open, mode, "", "", model);
         }
     }
@@ -1576,8 +2052,9 @@ public final class Session implements AutoCloseable {
     }
 
     /** The prompt of a turn that background subagents' replies start (spec 054); the replies come before it. */
-    public static final String AUTO_PROMPT = "[No message from the user: this turn started because background subagents finished. "
-            + "Their replies are above. Tell the user briefly what came back, and go on if the task needs more.]";
+    public static final String AUTO_PROMPT =
+            "[No message from the user: this turn started because background subagents finished. "
+                    + "Their replies are above. Tell the user briefly what came back, and go on if the task needs more.]";
 
     /** Whether a background subagent finished and its reply hasn't reached the main agent yet (spec 054). */
     public boolean deliveryPending() {
@@ -1628,7 +2105,10 @@ public final class Session implements AutoCloseable {
                 continue;
             }
             try {
-                out.put(f.name(), AgentDefinition.resolve(home, workspace.root(), trusted, f.name()).description());
+                out.put(
+                        f.name(),
+                        AgentDefinition.resolve(home, workspace.root(), trusted, f.name())
+                                .description());
             } catch (dev.jharness.config.ConfigException e) {
                 // An invalid agent can't start; /extensions agents says why.
             }
@@ -1649,7 +2129,10 @@ public final class Session implements AutoCloseable {
     /** The background subagents holding a question for the user, oldest first. */
     public List<String> heldSubagents() {
         // Spec 128: plugins' held questions too, as plugin-NAME.
-        return plugins == null ? subagents.held() : java.util.stream.Stream.concat(subagents.held().stream(), plugins.held().stream()).toList();
+        return plugins == null
+                ? subagents.held()
+                : java.util.stream.Stream.concat(subagents.held().stream(), plugins.held().stream())
+                        .toList();
     }
 
     /**
@@ -1709,7 +2192,8 @@ public final class Session implements AutoCloseable {
 
     private synchronized java.util.concurrent.ExecutorService reloader() {
         if (reloader == null) {
-            reloader = java.util.concurrent.Executors.newSingleThreadExecutor(Thread.ofPlatform().name("jharness-reload").daemon(true).factory());
+            reloader = java.util.concurrent.Executors.newSingleThreadExecutor(
+                    Thread.ofPlatform().name("jharness-reload").daemon(true).factory());
         }
         return reloader;
     }
@@ -1727,8 +2211,10 @@ public final class Session implements AutoCloseable {
     /** {@link #pluginChanges} without the broken folders {@link #pluginErrors} already names with the same error. */
     public List<ExtensionChange> pluginNotes() {
         Map<String, String> errs = pluginErrors();
-        return pluginChanges().stream().filter(c -> !(c.what().equals("broken")
-                && c.detail().equals(errs.get(PluginLibrary.Plugin.shown(c.scope(), c.name()))))).toList();
+        return pluginChanges().stream()
+                .filter(c -> !(c.what().equals("broken")
+                        && c.detail().equals(errs.get(PluginLibrary.Plugin.shown(c.scope(), c.name())))))
+                .toList();
     }
 
     /**
@@ -1738,7 +2224,8 @@ public final class Session implements AutoCloseable {
      */
     public List<ExtensionChange> reloadPlugins(String by) {
         if (plugins == null) {
-            throw new IllegalStateException(capital(pluginsOff == null ? "plugins are off for this session" : pluginsOff) + "; nothing loads.");
+            throw new IllegalStateException(
+                    capital(pluginsOff == null ? "plugins are off for this session" : pluginsOff) + "; nothing loads.");
         }
         return plugins.reload(home, workspace.root(), trusted, by);
     }
@@ -1748,17 +2235,21 @@ public final class Session implements AutoCloseable {
      * that name is on disk.
      */
     public String pluginNotLoaded(String name) {
-        boolean user = Files.isDirectory(PluginLibrary.userFolder(home).resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
-        boolean project = Files.isDirectory(PluginLibrary.projectFolder(workspace.root()).resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        boolean user = Files.isDirectory(
+                PluginLibrary.userFolder(home).resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        boolean project = Files.isDirectory(
+                PluginLibrary.projectFolder(workspace.root()).resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
         if (!user && !project) {
             return null;
         }
         String shown = PluginLibrary.Plugin.shown(user ? "user" : "project", name);
         if (plugins == null) {
-            return "Plugin " + name + " (" + shown + ") isn't loaded: " + (pluginsOff == null ? "plugins are off for this session" : pluginsOff) + ".";
+            return "Plugin " + name + " (" + shown + ") isn't loaded: "
+                    + (pluginsOff == null ? "plugins are off for this session" : pluginsOff) + ".";
         }
         if (settings.plugins().disabled().contains(name)) {
-            return "Plugin " + name + " (" + shown + ") isn't loaded: it is in \"plugins\": {\"disabled\": [...]} in your settings.";
+            return "Plugin " + name + " (" + shown
+                    + ") isn't loaded: it is in \"plugins\": {\"disabled\": [...]} in your settings.";
         }
         for (ExtensionChange c : pluginChanges()) {
             if (c.name().equals(name) && !c.what().equals("changed")) {
@@ -1814,8 +2305,10 @@ public final class Session implements AutoCloseable {
                 out.add(new ExtensionChange("hooks", name, scope, "start-only", ""));
             }
         });
-        loaded.keySet().stream().filter(k -> !disk.containsKey(k))
-                .forEach(k -> out.add(new ExtensionChange("hooks", k.substring(k.indexOf(':') + 1), k.substring(0, k.indexOf(':')), "start-only", "")));
+        loaded.keySet().stream()
+                .filter(k -> !disk.containsKey(k))
+                .forEach(k -> out.add(new ExtensionChange(
+                        "hooks", k.substring(k.indexOf(':') + 1), k.substring(0, k.indexOf(':')), "start-only", "")));
         return out;
     }
 
@@ -1824,10 +2317,14 @@ public final class Session implements AutoCloseable {
             return;
         }
         try (var ls = Files.list(dir)) {
-            for (Path f : ls.filter(p -> String.valueOf(p.getFileName()).endsWith(".js")).sorted().toList()) {
+            for (Path f : ls.filter(p -> String.valueOf(p.getFileName()).endsWith(".js"))
+                    .sorted()
+                    .toList()) {
                 String fn = String.valueOf(f.getFileName());
                 try {
-                    into.put(scope + ":" + fn.substring(0, fn.length() - 3), Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
+                    into.put(
+                            scope + ":" + fn.substring(0, fn.length() - 3),
+                            Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
                 } catch (IOException | RuntimeException e) {
                     into.put(scope + ":" + fn.substring(0, fn.length() - 3), "");
                 }
@@ -1847,7 +2344,9 @@ public final class Session implements AutoCloseable {
                 out.add(new ExtensionChange("mcp", cfg.name(), "", old == null ? "added" : "changed", ""));
             }
         }
-        before.servers().keySet().stream().filter(n -> !next.servers().containsKey(n)).forEach(n -> out.add(new ExtensionChange("mcp", n, "", "removed", "")));
+        before.servers().keySet().stream()
+                .filter(n -> !next.servers().containsKey(n))
+                .forEach(n -> out.add(new ExtensionChange("mcp", n, "", "removed", "")));
         return out;
     }
 
@@ -1897,8 +2396,10 @@ public final class Session implements AutoCloseable {
     private ToolReload toolChanges() {
         List<ExtensionChange> out = new java.util.ArrayList<>();
         if (projectTools) {
-            Map<String, String> confirmed = dev.jharness.security.TrustStore.load(home).confirmedTools(workspace.root());
-            List<String> unconfirmed = ToolDefinitions.changed(ToolDefinitions.projectHashes(workspace.root()), confirmed);
+            Map<String, String> confirmed =
+                    dev.jharness.security.TrustStore.load(home).confirmedTools(workspace.root());
+            List<String> unconfirmed =
+                    ToolDefinitions.changed(ToolDefinitions.projectHashes(workspace.root()), confirmed);
             if (!unconfirmed.isEmpty()) {
                 unconfirmed.forEach(n -> out.add(new ExtensionChange("tools", n, "project", "unconfirmed", "")));
                 return new ToolReload(null, out);
@@ -1931,7 +2432,9 @@ public final class Session implements AutoCloseable {
     private record Instructions(InstructionFiles.Loaded files, String userMd) {}
 
     private Instructions readInstructions() {
-        return new Instructions(InstructionFiles.read(workspace, settings.files().deny(), settings.models().instructions(profile)),
+        return new Instructions(
+                InstructionFiles.read(
+                        workspace, settings.files().deny(), settings.models().instructions(profile)),
                 SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md")));
     }
 
@@ -1950,10 +2453,17 @@ public final class Session implements AutoCloseable {
                 out.add(new ExtensionChange("instructions", n, "project", "changed", ""));
             }
         });
-        was.keySet().stream().filter(n -> !now.containsKey(n)).forEach(n -> out.add(new ExtensionChange("instructions", n, "project", "removed", "")));
+        was.keySet().stream()
+                .filter(n -> !now.containsKey(n))
+                .forEach(n -> out.add(new ExtensionChange("instructions", n, "project", "removed", "")));
         String userMd = promptParts == null ? null : promptParts.userMd();
         if (!java.util.Objects.equals(userMd, next.userMd())) {
-            out.add(new ExtensionChange("instructions", "~/.jharness/JHARNESS.md", "user", userMd == null ? "added" : next.userMd() == null ? "removed" : "changed", ""));
+            out.add(new ExtensionChange(
+                    "instructions",
+                    "~/.jharness/JHARNESS.md",
+                    "user",
+                    userMd == null ? "added" : next.userMd() == null ? "removed" : "changed",
+                    ""));
         }
         return new InstructionReload(next, out);
     }
@@ -2012,10 +2522,13 @@ public final class Session implements AutoCloseable {
             var next = Settings.userMcp(home);
             var before = mcpSettings;
             if (!mcpChanges(next).isEmpty()) {
-                // Review S3 of PR #308: before the new servers start, the loaded tools are checked against what they may
+                // Review S3 of PR #308: before the new servers start, the loaded tools are checked against what they
+                // may
                 // write; one whose reads lies there is dropped, even when a project tool file waits for confirmation.
                 List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(ToolDefinitions.serverWrites(next, null));
-                serverWrites.stream().filter(x -> x.who().startsWith("the language server ")).forEach(w::add);
+                serverWrites.stream()
+                        .filter(x -> x.who().startsWith("the language server "))
+                        .forEach(w::add);
                 serverWrites = List.copyOf(w);
                 ToolDefinitions checked = tools.recheck(home, workspace.root(), reloadWrites());
                 if (checked != tools) {
@@ -2030,7 +2543,8 @@ public final class Session implements AutoCloseable {
                 List<dev.jharness.config.McpSettings.Server> started = new java.util.ArrayList<>();
                 for (var e : mcp.reload(before, next).entrySet()) {
                     String[] r = e.getValue();
-                    done.add(new ExtensionChange("mcp", e.getKey(), "", r[1] != null ? "broken" : r[0], r[1] == null ? "" : r[1]));
+                    done.add(new ExtensionChange(
+                            "mcp", e.getKey(), "", r[1] != null ? "broken" : r[0], r[1] == null ? "" : r[1]));
                     if (!r[0].equals("removed") && next.servers().get(e.getKey()) != null) {
                         started.add(next.servers().get(e.getKey()));
                     }
@@ -2054,12 +2568,20 @@ public final class Session implements AutoCloseable {
         String tail = toolsText(buildOps, mcp) + functions.prompt() + skills.prompt();
         boolean rebuilt = false;
         if (promptParts != null) {
-            String before = SystemPrompt.build(promptParts.contextJson(), instructions().files(), promptParts.userMd(), agent) + promptParts.tail();
-            String after = SystemPrompt.build(promptParts.contextJson(), ir.next().files().files(), ir.next().userMd(), agent) + tail;
+            String before =
+                    SystemPrompt.build(promptParts.contextJson(), instructions().files(), promptParts.userMd(), agent)
+                            + promptParts.tail();
+            String after = SystemPrompt.build(
+                            promptParts.contextJson(),
+                            ir.next().files().files(),
+                            ir.next().userMd(),
+                            agent)
+                    + tail;
             if (prompt || !ir.changes().isEmpty() || !after.equals(before)) {
                 InstructionFiles.Loaded was = instructions();
                 instructions = ir.next().files();
-                promptParts = new PromptParts(promptParts.contextJson(), ir.next().userMd(), tail);
+                promptParts =
+                        new PromptParts(promptParts.contextJson(), ir.next().userMd(), tail);
                 loop.useSystem(after);
                 subagents.usePromptText(ir.next().userMd(), toolsText(buildOps, mcp));
                 rebuilt = !after.equals(before);
@@ -2073,7 +2595,12 @@ public final class Session implements AutoCloseable {
         }
         var ev = Json.object().put("by", by).put("prompt", rebuilt);
         var cs = ev.putArray("changes");
-        done.forEach(c -> cs.addObject().put("kind", c.kind()).put("name", c.name()).put("scope", c.scope()).put("what", c.what()).put("detail", c.detail()));
+        done.forEach(c -> cs.addObject()
+                .put("kind", c.kind())
+                .put("name", c.name())
+                .put("scope", c.scope())
+                .put("what", c.what())
+                .put("detail", c.detail()));
         bus.publish(turns.get(), "extensions.reloaded", ev);
     }
 
@@ -2107,18 +2634,48 @@ public final class Session implements AutoCloseable {
     // --- Plugins (spec 128, D-167) -------------------------------------------------------------
 
     /** One plugin as {@code /plugins} and the browser show it. */
-    public record Plugin(String name, String scope, String description, String status, List<String> tools, List<String> events, int runs,
-            int allowed, int asked, int refused, List<com.fasterxml.jackson.databind.JsonNode> calls, String waiting, String line,
-            List<com.fasterxml.jackson.databind.JsonNode> rows, List<com.fasterxml.jackson.databind.JsonNode> actions, String error) {
-    }
+    public record Plugin(
+            String name,
+            String scope,
+            String description,
+            String status,
+            List<String> tools,
+            List<String> events,
+            int runs,
+            int allowed,
+            int asked,
+            int refused,
+            List<com.fasterxml.jackson.databind.JsonNode> calls,
+            String waiting,
+            String line,
+            List<com.fasterxml.jackson.databind.JsonNode> rows,
+            List<com.fasterxml.jackson.databind.JsonNode> actions,
+            String error) {}
 
     /** The session's plugins, in name order of loading; empty when none loaded. */
     public List<Plugin> plugins() {
         if (plugins == null) {
             return List.of();
         }
-        return plugins.list().stream().map(i -> new Plugin(i.name(), i.scope(), i.description(), i.status(), i.tools(), i.events(), i.runs(),
-                i.allowed(), i.asked(), i.refused(), i.calls(), i.waiting(), i.line(), i.rows(), i.actions(), i.error())).toList();
+        return plugins.list().stream()
+                .map(i -> new Plugin(
+                        i.name(),
+                        i.scope(),
+                        i.description(),
+                        i.status(),
+                        i.tools(),
+                        i.events(),
+                        i.runs(),
+                        i.allowed(),
+                        i.asked(),
+                        i.refused(),
+                        i.calls(),
+                        i.waiting(),
+                        i.line(),
+                        i.rows(),
+                        i.actions(),
+                        i.error()))
+                .toList();
     }
 
     /** Plugin folders that didn't load, with why. */
@@ -2264,6 +2821,7 @@ public final class Session implements AutoCloseable {
 
     /** Spec 137: HEAD as last read; null outside a git working tree. */
     private volatile GitHead.Head head;
+
     private volatile java.util.concurrent.ScheduledExecutorService branchTimer;
     /** Spec 137: its own lock, not the session's, since a check publishes and subscribers may take other locks. */
     private final Object branchLock = new Object();
@@ -2285,8 +2843,13 @@ public final class Session implements AutoCloseable {
                 return false;
             }
             head = now;
-            bus.publish(turns.get(), "git.branch", Json.object().put("branch", now == null ? null : now.name())
-                    .put("detached", now != null && now.detached()).put("before", before == null ? null : before.name()));
+            bus.publish(
+                    turns.get(),
+                    "git.branch",
+                    Json.object()
+                            .put("branch", now == null ? null : now.name())
+                            .put("detached", now != null && now.detached())
+                            .put("before", before == null ? null : before.name()));
             return true;
         }
     }
@@ -2312,7 +2875,8 @@ public final class Session implements AutoCloseable {
                 // The next check tries again.
             }
         };
-        var _ = timer.scheduleWithFixedDelay(check, every.toMillis(), every.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        var _ = timer.scheduleWithFixedDelay(
+                check, every.toMillis(), every.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
         // Checked on the timer's thread, not the publisher's: an event published from a subscriber would reach the
         // later subscribers before the one that caused it.
         bus.subscribe(e -> {
@@ -2333,7 +2897,8 @@ public final class Session implements AutoCloseable {
     /** Spec 206: the model body log's path when the current profile logs bodies, else null. */
     public Path bodyLogPath() {
         String p = profile;
-        ModelProfile mp = p == null || bodies == null ? null : settings.models().all().get(p);
+        ModelProfile mp =
+                p == null || bodies == null ? null : settings.models().all().get(p);
         return mp != null && mp.logBodies() ? bodies.path() : null;
     }
 
@@ -2398,7 +2963,10 @@ public final class Session implements AutoCloseable {
             rl.shutdownNow();
             try {
                 if (!rl.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
-                    bus.publish(turns.get(), "extensions.reloaded", reloadFailed("closing", "the session closed during a reload"));
+                    bus.publish(
+                            turns.get(),
+                            "extensions.reloaded",
+                            reloadFailed("closing", "the session closed during a reload"));
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -2438,7 +3006,8 @@ public final class Session implements AutoCloseable {
     }
 
     private static final java.nio.file.attribute.FileAttribute<?> OWNER_ONLY =
-            java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+            java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
 
     /** Removes the session folder (children's temp folder, proxy socket, Maven settings); best effort. */
     private static void deleteTree(Path root) {

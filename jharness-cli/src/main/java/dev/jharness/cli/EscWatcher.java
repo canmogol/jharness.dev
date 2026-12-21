@@ -1,10 +1,9 @@
 package dev.jharness.cli;
 
+import dev.jharness.events.HostClock;
 import java.io.IOException;
 import java.util.function.Consumer;
 import org.jline.utils.NonBlockingReader;
-
-import dev.jharness.events.HostClock;
 
 /**
  * Watches the terminal for Esc while a turn runs (US-2.5). Paused while an approval question reads
@@ -42,6 +41,7 @@ final class EscWatcher implements AutoCloseable {
 
     /** Spec 181: whether an Esc read while it stops (after {@link #close}) still runs {@code onEsc}. */
     private final boolean escWhileStopping;
+
     private final HostClock clock;
 
     EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed) {
@@ -57,7 +57,12 @@ final class EscWatcher implements AutoCloseable {
      *     {@code onEsc} (spec 181: an Esc right after an answer stops the main turn)
      * @param clock the clock its waits read (spec 183); {@link HostClock#SYSTEM} but in tests
      */
-    EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed, boolean escWhileStopping, HostClock clock) {
+    EscWatcher(
+            NonBlockingReader reader,
+            Runnable onEsc,
+            Consumer<String> typed,
+            boolean escWhileStopping,
+            HostClock clock) {
         this.reader = reader;
         this.clock = clock;
         this.onEsc = onEsc;

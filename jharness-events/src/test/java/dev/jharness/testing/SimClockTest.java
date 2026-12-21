@@ -2,15 +2,13 @@ package dev.jharness.testing;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.HostClock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.events.HostClock;
 
 /** Spec 183 (D-219), AC-01: the simulated clock moves only when the test moves it, and wakes waiters in a set order. */
 class SimClockTest {

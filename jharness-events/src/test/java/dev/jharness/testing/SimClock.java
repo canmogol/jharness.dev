@@ -1,13 +1,12 @@
 package dev.jharness.testing;
 
+import dev.jharness.events.HostClock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
-
-import dev.jharness.events.HostClock;
 
 /**
  * Spec 183 (D-219): a simulated {@link HostClock}. Its time stands still until the test moves it, so a timed wait in the
@@ -32,6 +31,7 @@ public final class SimClock implements HostClock {
     private final Object state = new Object();
     /** Guarded by {@link #state}; written only under it, read without it. */
     private volatile long now = START_NANOS;
+
     private long order;
     private final List<Waiter> waiters = new ArrayList<>();
 
@@ -42,6 +42,7 @@ public final class SimClock implements HostClock {
         final Object lock;
         /** The thread it joins, or null. */
         final Thread joins;
+
         final long deadline;
         final long seq;
         volatile boolean released;
@@ -97,7 +98,8 @@ public final class SimClock implements HostClock {
         if (nanos <= 0) {
             return;
         }
-        // The caller holds the lock from here into wait(), so a release (which notifies under the lock) can't be missed.
+        // The caller holds the lock from here into wait(), so a release (which notifies under the lock) can't be
+        // missed.
         Waiter w = park(lock, null, nanos);
         try {
             if (!w.released) {
@@ -176,7 +178,10 @@ public final class SimClock implements HostClock {
         Waiter next = null;
         synchronized (state) {
             for (Waiter w : waiters) {
-                if (w.waiting() && (next == null || w.deadline < next.deadline || (w.deadline == next.deadline && w.seq < next.seq))) {
+                if (w.waiting()
+                        && (next == null
+                                || w.deadline < next.deadline
+                                || (w.deadline == next.deadline && w.seq < next.seq))) {
                     next = w;
                 }
             }
@@ -197,7 +202,8 @@ public final class SimClock implements HostClock {
     public void stepTo(Duration at, BooleanSupplier quiet, Thread... threads) {
         long target = START_NANOS + at.toNanos();
         if (target < now) {
-            throw new IllegalArgumentException("time only moves forward: +" + at.toMillis() + " ms is before " + describe());
+            throw new IllegalArgumentException(
+                    "time only moves forward: +" + at.toMillis() + " ms is before " + describe());
         }
         awaitQuiet(quiet, threads);
         while (nextDeadline() <= target) {
@@ -210,7 +216,11 @@ public final class SimClock implements HostClock {
     /** The earliest deadline of a waiting thread, or {@link Long#MAX_VALUE}. */
     private long nextDeadline() {
         synchronized (state) {
-            return waiters.stream().filter(Waiter::waiting).mapToLong(w -> w.deadline).min().orElse(Long.MAX_VALUE);
+            return waiters.stream()
+                    .filter(Waiter::waiting)
+                    .mapToLong(w -> w.deadline)
+                    .min()
+                    .orElse(Long.MAX_VALUE);
         }
     }
 
@@ -239,7 +249,11 @@ public final class SimClock implements HostClock {
             StringBuilder b = new StringBuilder("at +" + elapsed().toMillis() + " ms:");
             for (Waiter w : waiters) {
                 if (w.waiting()) {
-                    b.append(' ').append(w.thread.getName()).append(" (in ").append((w.deadline - now) / 1_000_000L).append(" ms)");
+                    b.append(' ')
+                            .append(w.thread.getName())
+                            .append(" (in ")
+                            .append((w.deadline - now) / 1_000_000L)
+                            .append(" ms)");
                 }
             }
             return b.toString();
@@ -251,7 +265,8 @@ public final class SimClock implements HostClock {
         long end = System.nanoTime() + LIMIT.toNanos();
         while (!settled(quiet, threads)) {
             if (System.nanoTime() > end) {
-                throw new AssertionError("timed out after " + LIMIT.toSeconds() + " s waiting for the threads to wait on the simulated clock, " + describe());
+                throw new AssertionError("timed out after " + LIMIT.toSeconds()
+                        + " s waiting for the threads to wait on the simulated clock, " + describe());
             }
             // A real pause between polls of the other threads (a few microseconds, so thousands of steps stay fast).
             LockSupport.parkNanos(20_000L);
@@ -268,10 +283,12 @@ public final class SimClock implements HostClock {
         long end = System.nanoTime() + LIMIT.toNanos();
         while (!done.getAsBoolean()) {
             if (System.nanoTime() > end) {
-                throw new AssertionError("timed out after " + LIMIT.toSeconds() + " s waiting for " + what + ", " + describe());
+                throw new AssertionError(
+                        "timed out after " + LIMIT.toSeconds() + " s waiting for " + what + ", " + describe());
             }
             if (settled(quiet, threads) && !done.getAsBoolean() && !advanceToNext()) {
-                throw new AssertionError("nothing waits on the simulated clock, and still no " + what + ", " + describe());
+                throw new AssertionError(
+                        "nothing waits on the simulated clock, and still no " + what + ", " + describe());
             }
             LockSupport.parkNanos(20_000L);
         }
