@@ -64,4 +64,4 @@ Spec: `spec.md` · Status: Done (D-250) · Created: 2026-12-21
 - [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-sandbox,jharness-agent -am verify`
 - [x] `ThreatModelTest`, `ApiReferenceTest`, `SystemPromptTest`, `SkillsTest`
 - [ ] macOS: `HiddenGitOutputTest`, `GitOutputFilterTest`, `ChildSandboxTest`, `HomeCredentialsPolicyTest`, `HomeCredentialsApiTest`, `JharnessHomeApiTest`
-- [ ] CI green
+- [x] CI green
