@@ -394,6 +394,10 @@ final class GitOutputFilter {
             }
         }
         for (String c : candidates) {
+            if (unquoted(c).startsWith(".../")) {
+                // Review R3-F2: a name git shortened can't be checked whole; it may be a hidden one, so it goes.
+                return true;
+            }
             for (String side : sides(unquoted(c))) {
                 if (!side.isEmpty() && hides(side)) {
                     return true;
@@ -711,7 +715,7 @@ final class GitOutputFilter {
         l.add(op);
         l.addAll(List.of("--name-only", "-z", "--no-renames"));
         for (String a : args.subList(1, args.size())) {
-            if (!a.equals("--stat") && !a.equals("--no-color")) {
+            if (!a.startsWith("--stat") && !a.equals("--no-color")) {
                 l.add(a);
             }
         }

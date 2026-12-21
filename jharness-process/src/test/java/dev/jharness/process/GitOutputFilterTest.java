@@ -337,7 +337,9 @@ class GitOutputFilterTest {
                 "M\t.env",
                 "D\t\"sp ace.key\"",
                 " src/.env | 2 +-",
-                " src/{a.txt => .env} | 0")) {
+                " src/{a.txt => .env} | 0",
+                " .../deep/folder/notes.txt | 2 +-",
+                " .../x.txt | Bin 0 -> 3 bytes")) {
             assertTrue(f.namesHiddenFile(line), line);
         }
         for (String line : List.of(

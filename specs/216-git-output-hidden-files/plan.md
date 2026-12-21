@@ -65,6 +65,14 @@ Second review, at `ecec8386`:
 | (a) | A failed listing or output run is refused, git's message only if no word of it is hidden | `GitOutputFilterTest#aFailedRunIsRefused` |
 | (b) | The spec says the output runs' arguments name the excluded paths | — |
 
+Third review, at `88d09743`:
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| R3-F1 | `DenyList` compiles its globs itself with `DOTALL` and matches strings; no `Path` from a substituted name | `DenyListLineBreakTest#namesWithLineBreaksAreMatchedWithAnAsciiFileNameEncoding` (a second JVM with `LC_ALL=C`: `InvalidPathException` before); `#theGlobReadingMatchesTheJdksMatcher` |
+| R3-F2 | `--stat=4096,4096` on diff and show; shortened names dropped from commit, switch and pull output | `HiddenGitOutputTest#aStatNeverShortensANamePastADenyGlob`, `GitOutputFilterTest#commitSwitchAndPullLinesNamingHiddenFilesAreFound`, `GitOperationsTest#everyCallCarriesTheHardeningPrefix` |
+| R3-F3 | Direct tests of `runSeparate` | `ProcessRunnerSeparateTest` (new code under test, so they pass on it; each covers one listed behaviour) |
+
 ## Constitution check
 
 | Article | Answer | Pass |

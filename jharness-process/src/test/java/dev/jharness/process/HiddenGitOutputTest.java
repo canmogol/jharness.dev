@@ -766,4 +766,25 @@ class HiddenGitOutputTest {
         ProcessResult st = run("{\"op\":\"status\"}");
         assertTrue(st.output().contains("AD \"d\\377.txt\"\n"), st.output());
     }
+
+    /** Review R3-F2: a stat names every path whole, never as {@code .../tail}, so a deny glob still matches it. */
+    @Test
+    void aStatNeverShortensANamePastADenyGlob() throws Exception {
+        open();
+        String deep = "vault/" + "d".repeat(120) + "/notes.txt";
+        String shown = "docs/" + "e".repeat(120) + "/notes.txt";
+        write(deep, "SECRET-DEEP-1\n");
+        write(shown, "S1\n");
+        commitAll("one");
+        write(deep, "SECRET-DEEP-2\n");
+        write(shown, "S2\n");
+        commitAll("two");
+        for (String req : List.of(
+                "{\"op\":\"diff\",\"rev\":\"HEAD~1..HEAD\",\"stat\":true}",
+                "{\"op\":\"show\",\"rev\":\"HEAD\",\"stat\":true}")) {
+            ProcessResult r = run(req);
+            assertTrue(r.output().contains(" " + shown + " "), r.output());
+            clean(r, "vault", ".../", "d".repeat(40));
+        }
+    }
 }

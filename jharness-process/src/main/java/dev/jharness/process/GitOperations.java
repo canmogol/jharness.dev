@@ -97,6 +97,12 @@ public final class GitOperations {
     /** Spec 216: ops whose output can name or show files, which the file policy filters ({@link #run(ObjectNode, Predicate)}). */
     static final Set<String> FILTERED = Set.of("status", "diff", "show");
 
+    /**
+     * Spec 216 (review R3-F2 of PR #348): a stat as wide as any name, so git never shortens one to {@code .../tail}, which no
+     * deny glob would match (without a terminal git fits a stat into 80 columns).
+     */
+    static final String STAT = "--stat=4096,4096";
+
     static final Map<String, String> ENV = Map.of(
             "GIT_CONFIG_NOSYSTEM", "1",
             "GIT_TERMINAL_PROMPT", "0",
@@ -327,7 +333,7 @@ public final class GitOperations {
                     a.add("--staged");
                 }
                 if (bool(req, "stat")) {
-                    a.add("--stat");
+                    a.add(STAT);
                 }
                 rev(a, req, false);
                 paths(a, req, false);
@@ -359,7 +365,7 @@ public final class GitOperations {
                         "--diff-merges=dense-combined",
                         "--format=medium"));
                 if (bool(req, "stat")) {
-                    a.add("--stat");
+                    a.add(STAT);
                 }
                 rev(a, req, true);
             }

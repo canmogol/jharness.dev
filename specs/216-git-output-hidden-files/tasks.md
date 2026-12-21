@@ -37,6 +37,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T020 F4 and (a): status from bytes; failed runs refused (AC-15)
 - [x] T021 (b): events in the spec (AC-13)
 
+## Group 7 — Third review fixes (PR #348)
+- [x] T022 R3-F1: deny globs matched as strings with DOTALL, tested in a JVM with LC_ALL=C (AC-16)
+- [x] T023 R3-F2: wide stats, shortened names dropped (AC-16)
+- [x] T024 R3-F3: `ProcessRunnerSeparateTest` (AC-16)
+- [x] T025 macOS run at 88d09743 by the lead: HiddenGitOutputTest 17, GitOutputFilterTest 14, ChildSandboxTest 63 (8 skipped), DenyListLineBreakTest 1, HomeCredentialsPolicyTest, HomeCredentialsApiTest and JharnessHomeApiTest, all passing; the reviewer's Mac run agrees (AC-01–AC-15)
+
 ## Traceability
 
 | AC | Tasks |
@@ -55,4 +61,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-12 | T002, T005 |
 | AC-13 | T009, T010, T011, T017 |
 | AC-14 | T013, T014, T015, T016 |
-| AC-15 | T018, T019, T020 |
+| AC-15 | T018, T019, T020, T025 |
+| AC-16 | T022, T023, T024 |
