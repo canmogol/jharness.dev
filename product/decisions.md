@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ---
 
@@ -51,7 +51,7 @@ Last updated: 2026-12-20
 | D-038 | Session logs live in the user folder, not the project | Accepted; folder and file names changed by D-070 |
 | D-039 | Until the egress proxy (P2), git runs local operations only | Accepted |
 | D-040 | Permanent approvals are saved in the user folder per project, never in the repository | Accepted |
-| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted; amended by D-148 (git may stage `.jharness/`) |
+| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted; amended by D-148 (git may stage `.jharness/`) and D-249 (a build folder holding deny-listed files may be deleted) |
 | D-042 | Secrets come from the environment, then `~/.jharness/secrets` (KEY=value, 0600 only) | Accepted |
 | D-043 | Trust answers in `~/.jharness/trusted.json`; settings layers user, project, session; untrusted projects only tighten | Accepted |
 | D-044 | Checkpoints hold file contents per turn; `/undo` and `/rewind` restore files and the conversation, not git history | Accepted |
@@ -257,8 +257,9 @@ Last updated: 2026-12-20
 | D-244 | Editors through the Agent Client Protocol (spec 209), after v0.1: `jharness acp` over stdio, no port; the agent, sandbox, proxy, reviewer and rules stay in JHarness and the editor only shows and asks; the editor's workspace trust never stands in for project trust (D-011); a VS Code extension later, on top of it | Accepted |
 | D-245 | Amends D-234 (spec 205): only Fable and Mythos 5.1 and later read the cache at 0.025 × input, plain Fable 5 and Mythos 5 at 0.1 ×; a 1-hour write has its own price (`cacheWrite1h`, default 2 × that price's own input even when `cacheWrite` is set); the model family is matched anywhere in the id, else 0.1; the TTL shows in events, the banner and `/model`; writes a reply doesn't split by TTL are priced at the TTL asked for | Accepted |
 | D-246 | Spec 201's defaults: on bubblewrap older than 0.8 or glibc older than 2.34, `processes.readable` folders are bound by path with one start-up notice naming the F-13 risk, while a tool's `reads` and deny-list read-backs are refused, reported at start; D-232's user-namespace step is left to the containers spec; only `reads`, `processes.readable` and read-back binds go by descriptor for now (the rest is gap F-14) | Accepted |
-| D-247 | Hidden files stay hidden (spec 210, gap F-15): inside a child, each folder on the way to a deny-listed workspace file is mounted onto itself on Linux and write-protected in Seatbelt on macOS, so it can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across its edge fails (`mv` copies); a folder the deny-list walk can't read is hidden whole | Accepted |
+| D-247 | Hidden files stay hidden (spec 210, gap F-15): inside a child, each folder on the way to a deny-listed workspace file is mounted onto itself on Linux and write-protected in Seatbelt on macOS, so it can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across its edge fails (`mv` copies); a folder the deny-list walk can't read is hidden whole | Accepted; amended by D-249 (its cost as measured; build folders exempt) |
 | D-248 | The agent never reads, lists, writes, stages, deletes or moves anything in the JHarness home folder (`~/.jharness`, the session's and the user's), whatever the workspace is, the home, a folder above it or `/` included (spec 212, gap F-22): the file policy refuses a path in it, through links and in any case, and a write, stage or delete of a folder holding it; mounts can't hold it; children see it empty and read-only (Linux) or denied (macOS) | Accepted |
+| D-249 | Build and dependency folders are out of the deny list's hiding (spec 213): what a real folder named exactly `node_modules` or `target` inside the workspace holds is neither hidden from children nor held in place, so builds rename, remove and remake those folders; the agent's calls still refuse such a file by name, but `deleteFolder` removes a build folder that holds one. Amends D-247's cost: on Linux the folders held refuse rename and removal (`EBUSY`), not `chmod`; on macOS rename, removal and `chmod` (`EPERM`); on macOS the workspace, temp and grant folders can't be renamed or removed either (F-21) | Accepted |
 
 ---
 
@@ -4587,6 +4588,8 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-19: "build the full fix and accept its trade-off".
 
+**Note (D-249, spec 213).** The macOS rule is `deny file-write-unlink file-write-mode`, not all of `file-write*`, and `chmod` of a pinned folder works on Linux; D-249 states the cost as measured. Nothing is pinned on the way to a file in a real `node_modules` or `target` folder, which isn't hidden.
+
 ## D-248 — The agent stays out of the JHarness home
 
 **Decision.** Spec 212: the agent never reads, lists, writes, stages, deletes or moves anything in the JHarness home folder, whatever the workspace is.
@@ -4606,6 +4609,25 @@ The procedure is in `docs/adversarial-review.md`.
 **Rejected.** Refusing to start in those workspaces (the user's choice keeps them); a deny glob (it matches workspace-relative names only and follows no link).
 
 **Source.** User, 2026-12-20: option 1.
+
+## D-249 — Build folders out of the deny list's hiding
+
+**Decision.** Spec 213: deny-listed files in build and dependency folders are ordinary files to children, and those folders aren't held in place.
+
+| Part | Choice |
+| --- | --- |
+| Which folders | A folder named exactly `node_modules` or `target`, at any depth inside the workspace, as the deny-list walk lists it: a real folder, not a link of that name, not another spelling (`Target`). The workspace itself, folders above it, mounts and grants never count |
+| OS sandbox | The walk doesn't go into such a folder: nothing in it is hidden, and no folder on the way to it is pinned (D-247), so children rename, remove, `chmod` and remake it. An unreadable one isn't hidden whole either |
+| Still hidden | A folder the deny list names itself (`files.deny: ["target"]`, `node_modules/**`, `vault` above a `target`), whole as before; deny-listed files beside a build folder, with their folders pinned; the home list and the files environment variables name (D-213, D-222) wherever they lie. A glob that reaches into a build folder (`target/*.key`) hides nothing there |
+| Links | Not followed, as before: a link named `target`, or one inside a build folder, leads where it leads, and a hidden file there stays hidden |
+| File policy | Calls by name (`readFile`, `writeFile`, `editFile`, `moveFile`, `deleteFile`, git paths, mentions) still refuse a deny-listed file in a build folder, since what they read reaches the model and a write's or delete's diff the approval and the event log; listings and searches still leave it out. `deleteFolder` deletes a folder that holds one below a build folder, counting it without naming it; its `/undo` checkpoint names it by its folder and a number, and `/diff` shows no text of it. The folder is checked by its stored name, through no link, as the walk sees it |
+| D-247's cost, as measured | Linux: a pinned folder is a mount point, so rename and removal fail with `EBUSY`; `chmod` works. macOS: `(deny file-write-unlink file-write-mode (literal D))`, so rename, removal and `chmod` fail with `EPERM` (not all of `file-write*`, as D-247 says: that made `access(W_OK)` fail and Gradle refuse the project, review N1 of PR #336). On Linux a `rename(2)` or hard link across a pinned folder's edge gets `EXDEV`. The workspace, the run's temp folder and each grant (on macOS also the user's temp folder) can't be renamed or removed by a child: mount points on Linux, `file-write-unlink` on macOS (F-21) |
+
+**Why.** D-247 pinned the folders on the way to every deny-listed file, and dependency and build folders hold many (test keys in npm packages, `.env` and `*.pem` copied into `target/`). npm and pnpm replacing such a package failed with `EBUSY`, `mvn clean` and branch switches left folders behind, and `deleteFolder` refused `node_modules`. These folders are deleted and remade by design. The user: "let the model do whatever it needs to those folders".
+
+**Rejected.** Treating them as ordinary files in the file policy too (reads would send a secret a build copied there, such as `target/classes/server.key`, straight to the model). Matching by glob or by any case (a link or another spelling would choose what is exempt). A configurable list (not asked for).
+
+**Source.** User, 2026-12-20.
 
 ## Questions and answers
 
@@ -4869,6 +4891,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q257 | Keep spec 201's defaults for older bubblewrap and glibc, D-232's helper wording and the binds left by path? | Yes to all four | The user, 2026-12-19, after spec 201 | D-246 |
 | Q258 | Close the deny-list gaps by pinning the folders on the way to hidden files, accepting that a child can't rename or `chmod` them and that a direct `rename(2)` across them fails on Linux? | Yes, the full fix | The user, 2026-12-19, after spec 210's measurements | D-247 |
 | Q259 | Must the agent stay out of `~/.jharness` whatever the workspace is, including the home itself, a folder above it and `/`? | Yes (option 1): it never reads, lists, writes, stages, deletes or moves anything there | The user, 2026-12-20 | D-248 |
+| Q260 | Should the deny list leave build and dependency folders (`node_modules/`, `target/`) alone, so children rename, remove and remake them, and D-247's cost be stated as measured? | Yes: "let the model do whatever it needs to those folders"; neither hidden nor pinned there | The user, 2026-12-20 | D-249 |
 
 ---
 
