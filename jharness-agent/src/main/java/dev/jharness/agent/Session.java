@@ -60,6 +60,8 @@ public final class Session implements AutoCloseable {
     private EgressProxy proxy;
     private Path sessionDir;
     private volatile Secrets secrets;
+    /** Spec 183: what the session's timed waits read; the real clock but in tests. */
+    private volatile dev.jharness.events.HostClock clock = dev.jharness.events.HostClock.SYSTEM;
     /** Spec 206: the model body log, written only for profiles that log bodies. */
     private BodyLog bodies;
     /** The secrets the MCP servers were started with, which a reload starts new or changed servers with too (review R4). */
@@ -128,7 +130,12 @@ public final class Session implements AutoCloseable {
      * normal case), or a fixed gate (tests).
      */
     public record Access(PermissionGate gate, Prompter prompter, boolean trusted, AgentDefinition agent, boolean projectTools,
-            boolean interactive, SessionState.Resume resume, boolean plugins) {
+            boolean interactive, SessionState.Resume resume, boolean plugins, dev.jharness.events.HostClock clock) {
+        public Access(PermissionGate gate, Prompter prompter, boolean trusted, AgentDefinition agent, boolean projectTools, boolean interactive,
+                SessionState.Resume resume, boolean plugins) {
+            this(gate, prompter, trusted, agent, projectTools, interactive, resume, plugins, dev.jharness.events.HostClock.SYSTEM);
+        }
+
         public Access(PermissionGate gate, Prompter prompter, boolean trusted, AgentDefinition agent, boolean projectTools, boolean interactive,
                 SessionState.Resume resume) {
             this(gate, prompter, trusted, agent, projectTools, interactive, resume, false);
@@ -144,33 +151,46 @@ public final class Session implements AutoCloseable {
 
         /** Spec 128: whether plugins load (the terminal UI, unless {@code --no-plugins}; never {@code -p}). */
         public Access plugins(boolean p) {
-            return new Access(gate, prompter, trusted, agent, projectTools, interactive, resume, p);
+            return new Access(gate, prompter, trusted, agent, projectTools, interactive, resume, p, clock);
         }
 
         /** Whether the project is trusted (D-011); recorded in {@code session.started}. */
         public Access trusted(boolean t) {
-            return new Access(gate, prompter, t, agent, projectTools, interactive, resume, plugins);
+            return new Access(gate, prompter, t, agent, projectTools, interactive, resume, plugins, clock);
         }
 
         /** The custom agent to run as (spec 025), or null for the built-in one. */
         public Access agent(AgentDefinition a) {
-            return new Access(gate, prompter, trusted, a, projectTools, interactive, resume, plugins);
+            return new Access(gate, prompter, trusted, a, projectTools, interactive, resume, plugins, clock);
         }
 
         /** Whether a trusted project's own tools count; false when the user didn't confirm their changes (D-066). */
         public Access projectTools(boolean use) {
-            return new Access(gate, prompter, trusted, agent, use, interactive, resume, plugins);
+            return new Access(gate, prompter, trusted, agent, use, interactive, resume, plugins, clock);
         }
 
         /** A person can switch to a subagent to answer a held question (the terminal UI, spec 033). */
         public Access interactive(boolean i) {
-            return new Access(gate, prompter, trusted, agent, projectTools, i, resume, plugins);
+            return new Access(gate, prompter, trusted, agent, projectTools, i, resume, plugins, clock);
+        }
+
+        /**
+         * Spec 183 (D-219): the clock the session's timed waits read (the main model's retry back-off, the plugins' display
+         * gap); {@link dev.jharness.events.HostClock#SYSTEM} but in tests, which pass a simulated one.
+         */
+        public Access clock(dev.jharness.events.HostClock c) {
+            return new Access(gate, prompter, trusted, agent, projectTools, interactive, resume, plugins, c);
         }
 
         /** Start from a saved session (spec 043): continue it, or fork a new one from it; null for a new session. */
         public Access resume(SessionState.Resume r) {
-            return new Access(gate, prompter, trusted, agent, projectTools, interactive, r, plugins);
+            return new Access(gate, prompter, trusted, agent, projectTools, interactive, r, plugins, clock);
         }
+    }
+
+    /** Spec 183 (D-219): the clock the session's timed waits read, from {@link Access#clock}; the terminal UI's waiting line reads it too. */
+    public dev.jharness.events.HostClock clock() {
+        return clock;
     }
 
     /** Opens a session with the provider for {@code profileName} (null = the default profile). */
@@ -179,7 +199,7 @@ public final class Session implements AutoCloseable {
         ModelProfile p = settings.models().resolve(profileName);
         Secrets secrets = Secrets.load(home, Environment::get);
         Session s = open(home, workspace, settings, access,
-                (bus, turns, bodies) -> ModelProviders.create(p, bus, turns, secrets, null, bodies), p.name());
+                (bus, turns, bodies) -> ModelProviders.create(p, bus, turns, secrets, null, bodies, access.clock()), p.name());
         s.secrets = secrets;
         s.profile = p.name();
         s.subagents.profile(p.name());
@@ -490,6 +510,7 @@ public final class Session implements AutoCloseable {
                     .put("savedModel", st.model()));
         }
         Session s = new Session(bus, log, isolate, loop, ws, turns, settings);
+        s.clock = access.clock();
         s.bodies = bodies;
         s.instructions = instructions;
         s.folderFiles = folderFiles;
@@ -557,7 +578,7 @@ public final class Session implements AutoCloseable {
             // planning and MCP; each plugin narrows it to its own tools.
             PermissionGate pg = access.gate() != null ? access.gate() : engine;
             ApiServices ps = new ApiServices(files, pg, bus, turns, search, gitOps, checkpoints, builds, http, null, hooks.any() ? hooks : null, plans, mcp);
-            s.plugins = PluginRunner.start(home, ws.root(), access.trusted(), settings, bus, turns, ps, engine, access.interactive());
+            s.plugins = PluginRunner.start(home, ws.root(), access.trusted(), settings, bus, turns, ps, engine, access.interactive(), access.clock());
         }
         // Security review of spec 128: the proxy's questions for a plugin's or a subagent's connection go where that caller's
         // other questions go.
@@ -845,7 +866,7 @@ public final class Session implements AutoCloseable {
     private boolean switchModel(String name, boolean now) throws ConfigException {
         ModelProfile p = settings.models().resolve(name);
         Secrets s = secrets != null ? secrets : Secrets.load(Path.of(System.getProperty("user.home")), Environment::get);
-        ModelProvider provider = ModelProviders.create(p, bus, turns, s, null, bodies);
+        ModelProvider provider = ModelProviders.create(p, bus, turns, s, null, bodies, clock);
         contextNotice = provider.discoverContext();
         boolean retried = false;
         if (now) {

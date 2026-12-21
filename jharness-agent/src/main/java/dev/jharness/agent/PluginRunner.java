@@ -147,7 +147,7 @@ final class PluginRunner implements AutoCloseable {
                 synchronized (lock) {
                     try {
                         while (!closed && !stopped) {
-                            long now = System.currentTimeMillis();
+                            long now = clock.millis();
                             if (pendingDisplay != null && now >= displayDueAt) {
                                 show = pendingDisplay;
                                 pendingDisplay = null;
@@ -183,7 +183,7 @@ final class PluginRunner implements AutoCloseable {
                             if (on && !queue.isEmpty()) {
                                 wait = Math.min(wait, nextRunAt - now);
                             }
-                            lock.wait(Math.max(1, wait));
+                            clock.waitOn(lock, Math.max(1, wait) * 1_000_000L);
                         }
                         if (w != null) {
                             running = true;
@@ -232,9 +232,12 @@ final class PluginRunner implements AutoCloseable {
     private volatile boolean closed;
     /** Tests: a shorter question wait than settings allow. */
     volatile Duration questionWait;
+    /** Spec 183 (D-219): what the display gap and the runs' minimum interval read; the real clock but in tests. */
+    private final dev.jharness.events.HostClock clock;
 
     private PluginRunner(EventBus bus, TurnCounter parent, Settings settings, dev.jharness.security.PermissionEngine engine, boolean hold,
-            Path workspace, Map<String, String> errors) {
+            Path workspace, Map<String, String> errors, dev.jharness.events.HostClock clock) {
+        this.clock = clock;
         this.bus = bus;
         this.parent = parent;
         this.settings = settings;
@@ -254,11 +257,12 @@ final class PluginRunner implements AutoCloseable {
      *
      * @param services the main agent's services: the gate, the hooks, planning and MCP the plugins' calls go through
      * @param interactive whether a person can answer a held question
+     * @param clock what the display gap and the runs' minimum interval read (spec 183)
      */
     static PluginRunner start(Path home, Path workspace, boolean trusted, Settings settings, EventBus bus, TurnCounter parent,
-            ApiServices services, dev.jharness.security.PermissionEngine engine, boolean interactive) {
+            ApiServices services, dev.jharness.security.PermissionEngine engine, boolean interactive, dev.jharness.events.HostClock clock) {
         PluginLibrary.Loaded loaded = PluginLibrary.load(home, workspace, trusted, settings.plugins().disabled());
-        PluginRunner r = new PluginRunner(bus, parent, settings, engine, interactive, workspace, loaded.errors());
+        PluginRunner r = new PluginRunner(bus, parent, settings, engine, interactive, workspace, loaded.errors(), clock);
         r.base = services;
         EventBus quiet = new EventBus(bus.session());
         Map<String, String> errors = new java.util.TreeMap<>(loaded.errors());
@@ -668,7 +672,7 @@ final class PluginRunner implements AutoCloseable {
             String j = Json.write(d);
             if (!j.equals(p.published)) {
                 p.published = j;
-                long now = System.currentTimeMillis();
+                long now = clock.millis();
                 p.pendingDisplay = d;
                 p.displayDueAt = Math.max(now, p.lastDisplayAt + DISPLAY_GAP_MS);
                 if (p.displayDueAt <= now) {
@@ -1070,6 +1074,16 @@ final class PluginRunner implements AutoCloseable {
 
     boolean any() {
         return !plugins.isEmpty();
+    }
+
+    /** Tests (spec 183): whether every plugin is idle now: nothing running, queued or waiting to be shown. */
+    boolean idle() {
+        return plugins.values().stream().allMatch(P::idle);
+    }
+
+    /** Tests (spec 183): the plugins' threads, to see when they wait on a simulated clock. */
+    List<Thread> threads() {
+        return plugins.values().stream().map(p -> p.thread).toList();
     }
 
     /** Tests: waits until every plugin has run what it was given and shown its display. */
