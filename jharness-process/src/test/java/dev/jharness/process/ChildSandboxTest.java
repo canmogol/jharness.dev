@@ -2238,11 +2238,13 @@ class ChildSandboxTest {
                                 "cat .config/other.txt",
                                 "mv .config moved 2>/dev/null && echo moved-config",
                                 "mv .config/gh .config/gh2 2>/dev/null && echo moved-gh",
-                                "rm -rf .aws 2>/dev/null && echo removed-aws",
+                                // Whatever rm reports (on macOS it can exit 0 on a folder it may not list), the files
+                                // stay: checked below.
+                                "rm -rf .aws 2>/dev/null",
                                 "echo done"))
                 .output();
         assertTrue(o.contains("done") && o.contains("VISIBLE-CONFIG"), o);
-        assertFalse(o.contains("SECRET") || o.contains("moved-") || o.contains("removed-"), o);
+        assertFalse(o.contains("SECRET") || o.contains("moved-"), o);
         String later = run(
                         s,
                         "cat .aws/credentials .config/gh/hosts.yml moved/gh/hosts.yml .config/gh2/hosts.yml 2>/dev/null; echo done")

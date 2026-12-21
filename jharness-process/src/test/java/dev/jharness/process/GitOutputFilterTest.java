@@ -153,11 +153,16 @@ class GitOutputFilterTest {
     void gitsMessagesNamingAHiddenPathAreDropped() {
         String out = "error: open(\".env\"): Operation not permitted\n"
                 + "warning: could not open 'sub/a.key'\n"
+                + ".env: Operation not permitted\n"
+                + "sub/x.key: Operation not permitted\n"
                 + "error: open(\"a.txt\"): Operation not permitted\n"
-                + "diff --git a/a.txt b/a.txt\n";
+                + "diff --git a/a.txt b/a.txt\n"
+                + "-.env: a line of a.txt\n";
         ProcessResult r =
                 filter(a -> a.contains("--name-only") ? ok("a.txt\0") : ok(out)).diff(DIFF, null);
-        assertEquals("error: open(\"a.txt\"): Operation not permitted\ndiff --git a/a.txt b/a.txt\n", r.output());
+        assertEquals(
+                "error: open(\"a.txt\"): Operation not permitted\ndiff --git a/a.txt b/a.txt\n-.env: a line of a.txt\n",
+                r.output());
         assertEquals(r.output(), r.full());
     }
 }

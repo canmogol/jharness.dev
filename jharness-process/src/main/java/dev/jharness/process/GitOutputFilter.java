@@ -251,9 +251,10 @@ final class GitOutputFilter {
     private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("[\"']([^\"'\n]+)[\"']");
 
     /**
-     * The result without git's own messages ({@code error:}, {@code warning:}) that name a hidden path in quotes: on macOS
-     * git's child is refused the home's credential files and JHarness's folder, and says so by name
-     * ({@code error: open(".netrc"): Operation not permitted}).
+     * The result without git's own messages that name a hidden path: on macOS git's child is refused the home's credential
+     * files and JHarness's folder, and says so by name ({@code .netrc: Operation not permitted},
+     * {@code error: open(".netrc"): ...}). A line whose text before its first {@code ": "}, or a quoted part of it, is a
+     * hidden path is dropped; patch, stat and commit lines start with a mark or spaces, so none reads as a bare path.
      */
     ProcessResult scrubbed(ProcessResult r) {
         String full = scrub(r.full());
@@ -266,20 +267,32 @@ final class GitOutputFilter {
     }
 
     private String scrub(String text) {
-        if (!text.contains("error: ") && !text.contains("warning: ")) {
+        if (!text.contains(": ")) {
             return text;
         }
         StringBuilder b = new StringBuilder();
-        for (String line : text.split("(?<=\n)", -1)) {
-            if ((line.startsWith("error: ") || line.startsWith("warning: ")) && namesHidden(line)) {
-                continue;
+        for (String line : text.split("(?<=\\n)", -1)) {
+            if (!namesHidden(line)) {
+                b.append(line);
             }
-            b.append(line);
         }
         return b.toString();
     }
 
     private boolean namesHidden(String line) {
+        int colon = line.indexOf(": ");
+        if (colon <= 0) {
+            return false;
+        }
+        String head = line.substring(0, colon);
+        for (String prefix : List.of("error", "warning", "fatal")) {
+            if (head.equals(prefix)) {
+                head = "";
+            }
+        }
+        if (!head.isEmpty() && !head.startsWith(" ") && hides(head)) {
+            return true;
+        }
         var m = QUOTED.matcher(line);
         while (m.find()) {
             if (hides(m.group(1))) {
