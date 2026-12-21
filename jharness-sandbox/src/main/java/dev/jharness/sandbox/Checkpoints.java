@@ -35,8 +35,18 @@ public final class Checkpoints {
 
     public static final long MAX_BYTES = 10L << 20;
 
-    /** One file in one turn's checkpoint. */
-    record Entry(String display, Path path, boolean existed, String blob, String after, boolean tooLarge) {}
+    /**
+     * One file in one turn's checkpoint.
+     *
+     * @param display the name the user and the model see; for a file on the deny list (spec 213, review R1 of PR #345)
+     *     its folder and a number, never its own name
+     * @param hidden on the deny list: named as {@code display} only, its text never shown in a diff
+     */
+    record Entry(
+            String display, Path path, boolean existed, String blob, String after, boolean tooLarge, boolean hidden) {}
+
+    /** Numbers the deny-listed files saved, so each masked name is its own. */
+    private int masked;
 
     /**
      * Spec 180 review I1: a file /undo can't restore until the user acts, since running it again gives the same result.
@@ -351,9 +361,22 @@ public final class Checkpoints {
      * @return whether this call saved it (false when the turn already had it)
      */
     public synchronized boolean beforeChange(int turn, Path file, String display) {
+        return beforeChange(turn, file, display, false);
+    }
+
+    /**
+     * As above; a {@code hidden} file (on the deny list, spec 213: one a deleted build folder held) is saved and restored
+     * like any other, but its events, {@code /undo}'s messages and {@code /diff} name only its folder and a number, and
+     * no diff shows its text.
+     */
+    public synchronized boolean beforeChange(int turn, Path file, String display, boolean hidden) {
         Map<Path, Entry> t = turns.computeIfAbsent(turn, k -> new LinkedHashMap<>());
         if (t.containsKey(file)) {
             return false;
+        }
+        if (hidden) {
+            int slash = display.lastIndexOf('/');
+            display = (slash < 0 ? "" : display.substring(0, slash + 1)) + "(file on the deny list " + ++masked + ")";
         }
         try {
             boolean existed = Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
@@ -375,7 +398,7 @@ public final class Checkpoints {
                     Files.setPosixFilePermissions(b, PosixFilePermissions.fromString("rw-------"));
                 }
             }
-            t.put(file, new Entry(display, file, existed, blob, null, large));
+            t.put(file, new Entry(display, file, existed, blob, null, large, hidden));
             writeManifest(turn);
             bus.publish(
                     origin.get(),
@@ -420,7 +443,9 @@ public final class Checkpoints {
         }
         try {
             Entry e = t.get(file);
-            t.put(file, new Entry(e.display(), e.path(), e.existed(), e.blob(), hashOf(file), e.tooLarge()));
+            t.put(
+                    file,
+                    new Entry(e.display(), e.path(), e.existed(), e.blob(), hashOf(file), e.tooLarge(), e.hidden()));
             writeManifest(turn);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -658,6 +683,9 @@ public final class Checkpoints {
 
     /** Why a file wasn't restored, from the refusal, naming it and its folders as the user sees them. */
     private String why(Entry e, Exception x) {
+        if (e.hidden()) {
+            return e.display() + " couldn't be put back";
+        }
         String m = String.valueOf(x.getMessage()).replace(e.path().toString(), e.display());
         m = m.replace(workspace + java.io.File.separator, "");
         return m.startsWith(e.display()) ? m : e.display() + ": " + m;
@@ -692,6 +720,10 @@ public final class Checkpoints {
                                 StandardCharsets.UTF_8);
                 if (e.tooLarge()) {
                     sb.append(e.display()).append(": over 10 MB, no diff\n");
+                    continue;
+                }
+                if (e.hidden()) {
+                    sb.append(e.display()).append(": on the deny list, no diff\n");
                     continue;
                 }
                 String after;

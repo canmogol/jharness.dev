@@ -82,6 +82,9 @@ class BuildFoldersApiTest {
         }
         Files.writeString(ws.resolve("node_modules/pkg/index.js"), "module.exports = 1;\n");
         fx.events.clear();
+        // As in every session: each deleted file is saved for /undo first (review R1 of PR #345).
+        Checkpoints cp = new Checkpoints(tmp.resolve("home/checkpoints/s-213"), ws, fx.bus, () -> Origin.main(1));
+        api = new ApiServices(policy, PermissionGate.allowAll(), fx.bus, () -> Origin.main(1), fx.search, fx.git, cp);
         RunResult nm = iso.run("api.deleteFolder('node_modules')", api);
         assertEquals("ok", nm.status(), nm.error());
         assertTrue(nm.value().contains("\"files\":2"), nm.value());
@@ -92,6 +95,18 @@ class BuildFoldersApiTest {
         String events = fx.events.toString();
         assertFalse(events.contains("server.key") || events.contains(".env\"") || events.contains("TEST-KEY"), events);
         assertTrue(events.contains("index.js"), "the other files are named: " + events);
+        assertTrue(events.contains("checkpoint.saved"), "the files were saved for /undo: " + events);
+        // /diff and /undo name them neither, nor show what they held; /undo still brings them back.
+        String diff = String.join("\n", cp.turns().stream().map(cp::diff).toList());
+        assertFalse(diff.contains("server.key") || diff.contains("TEST-KEY") || diff.contains("BUILT-ENV"), diff);
+        assertTrue(diff.contains("index.js"), diff);
+        fx.events.clear();
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        String said = r.message() + r.restored() + r.notes() + fx.events;
+        assertFalse(said.contains("server.key") || said.contains(".env\"") || said.contains("TEST-KEY"), said);
+        assertEquals("TEST-KEY\n", Files.readString(ws.resolve("node_modules/pkg/test/server.key")));
+        assertEquals("BUILT-ENV\n", Files.readString(ws.resolve("app/target/classes/.env")));
     }
 
     @Test

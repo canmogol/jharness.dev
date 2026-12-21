@@ -19,7 +19,7 @@ Spec: `spec.md` · Status: Done (D-249) · Created: 2026-12-21
 | The list and the rule | `DenyList.BUILD_FOLDERS`, `DenyList.deniedInWorkspace(relative, buildFolder)` |
 | The walk | `ChildSandbox.deniedInWorkspace`: `preVisitDirectory` skips a build folder after the `.git` and denied-folder checks; `visitFileFailed` leaves an unreadable one alone |
 | The file policy | `FilePolicy.keepsFolder` (the rule) and `buildFolder` (a real folder through no link, its stored name from the parent's listing); `denied`, `read`, `write`, `stage`, `delete` and `hidden` unchanged |
-| `deleteFolder` | `HostApi.deleteFolder` asks `keepsFolder`; the approval summary and the `first` list leave out names the deny list hides |
+| `deleteFolder` | `HostApi.deleteFolder` asks `keepsFolder`; the approval summary and the `first` list leave out names the deny list hides; `HostApi.remove` saves such a file with `Checkpoints.beforeChange(..., hidden)`, which names it by its folder and a number and leaves its text out of `/diff` (review R1) |
 | Model-facing docs | `api.d.ts` `deleteFolder`, and `docs/api.md` from it (`scripts/api-reference.sh`) |
 | Tests | `BuildFoldersTest` (new, real children), `ChildSandboxTest` (walk, arguments, profile), `BuildFoldersPolicyTest` (new), `BuildFoldersApiTest` (new) |
 | Docs | `product/decisions.md` (D-249, Q260, D-247 and D-041 amended), `docs/testing/threat-model.md` (T-10, T-20, T-26, F-15, F-23), `docs/user-guide.md`, `product/roadmap.md` |
@@ -42,6 +42,12 @@ Spec: `spec.md` · Status: Done (D-249) · Created: 2026-12-21
 | `BuildFoldersApiTest` on master's `FilePolicy` | fails: `deleteFolder('node_modules')` refused (`holds node_modules/pkg/test/server.key`) |
 | `BuildFoldersTest#aPinnedFolderRefusesWhatD249Says`, Linux | `mv` and `rmdir`: `Device or resource busy`; `chmod 750` changes the mode; moving the workspace fails |
 
+## Review of PR #345
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| R1 | A deny-listed file a deleted build folder held was named by `checkpoint.saved`, `/undo`'s results and the model's undo note, and `/diff` showed its text. `Checkpoints` now names it by its folder and a number and shows no diff of it; `/undo` still restores it | `BuildFoldersApiTest#aBuildFolderHoldingDenyListedFilesIsDeleted`, now with checkpoints as in a session |
+
 ## Constitution check
 
 | Article | Answer | Pass |
@@ -62,5 +68,5 @@ Spec: `spec.md` · Status: Done (D-249) · Created: 2026-12-21
 
 - [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-sandbox,jharness-testkit -am verify`
 - [x] `ThreatModelTest`, `ApiReferenceTest`
-- [ ] macOS: `BuildFoldersTest`, `ChildSandboxTest`, `HideRaceTest`, `BuildFoldersPolicyTest`, `BuildFoldersApiTest` (the lead runs them on the Mac)
+- [ ] macOS: `BuildFoldersTest`, `ChildSandboxTest`, `HideRaceTest`, `BuildFoldersPolicyTest`, `BuildFoldersApiTest`
 - [ ] CI green

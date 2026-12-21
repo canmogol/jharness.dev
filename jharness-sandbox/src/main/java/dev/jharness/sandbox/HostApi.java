@@ -892,15 +892,19 @@ public final class HostApi {
 
     /** Saves a checkpoint, then deletes the file (spec 056). */
     private void remove(Path p, String rel) throws IOException {
+        // Spec 213 (review R1 of PR #345): a deny-listed file a deleted build folder holds is never named.
+        boolean hidden = s.files().hidden(rel);
         if (s.checkpoints() != null) {
-            s.checkpoints().beforeChange(turn(), p, rel);
+            s.checkpoints().beforeChange(turn(), p, rel, hidden);
         }
         // Review R4 of PR #343: through the folders from the workspace root, none followed if it is a link.
         try {
             PlainFiles.remove(s.workspace().root(), p);
         } catch (PlainFiles.NotPlain e) {
             throw new IllegalArgumentException(
-                    rel + " changed after it was checked (" + e.getMessage() + "); nothing was deleted");
+                    hidden
+                            ? "a file on the deny list changed after it was checked; it was not deleted"
+                            : rel + " changed after it was checked (" + e.getMessage() + "); nothing was deleted");
         }
         if (s.checkpoints() != null) {
             s.checkpoints().afterChange(turn(), p);

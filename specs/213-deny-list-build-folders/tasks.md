@@ -21,6 +21,9 @@ The user decided the exemption (D-249).
 - [x] T009 `mvn verify` on `jharness-security`, `jharness-process`, `jharness-sandbox`, `jharness-testkit`; `ThreatModelTest` (AC-01–AC-10)
 - [ ] T010 CI green
 
+## Group 4 — Review fixes (PR #345)
+- [x] T011 R1: the AC-09 test with checkpoints first; `Checkpoints` names a deny-listed file by its folder and a number, no diff (AC-09)
+
 ## Traceability
 
 | AC | Tasks |
