@@ -77,6 +77,11 @@ The user does these once, in this order. The workflow needs nothing else.
    1. CI key: `openssl genpkey -algorithm ed25519 -out release-ci.pem`. Save the file's text as the secret `RELEASE_SIGNING_KEY`, then delete the file.
    2. Backup key: `openssl genpkey -algorithm ed25519 -out release-backup.pem`. Keep it offline (a password manager or an encrypted drive), never on GitHub.
    3. Give the lead both public keys, `openssl pkey -in FILE -pubout`, to build in. The public keys are not secret.
+      Done 2026-12-21. The keys to build in:
+      - CI key: `MCowBQYDK2VwAyEA9U3u4EikXfCe2Ryv2u7QNiFBtrrN/ylJwj8u63m3W6k=`
+      - Backup key: `MCowBQYDK2VwAyEA0H4GRUctm74znPLUJJvKxwuoJUbxw9rt/7/qiTXdLn0=`
+
+      Both are base64 SubjectPublicKeyInfo (Ed25519), the body of each `-----BEGIN PUBLIC KEY-----` block.
 4. **`release` environment**: GitHub → `canmogol/jharness.dev` → Settings → Environments → New environment `release`:
    1. Deployment branches and tags: selected only, tag pattern `v*` and branch `master`.
    2. No required reviewer.
