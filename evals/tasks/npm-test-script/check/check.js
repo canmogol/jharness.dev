@@ -4,6 +4,11 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
+process.on("uncaughtException", (e) => {
+  console.error("Error: " + e.message.split("\n")[0]);
+  process.exit(1);
+});
+
 // Review F8 of PR #352: `npm test` itself must run both tests and pass them, and the tests stay as they were.
 assert.ok(fs.readFileSync("tests/slug.test.js", "utf8").includes('"ready-set-go"'), "the test was changed");
 const run = spawnSync("npm", ["test"], { encoding: "utf8" });

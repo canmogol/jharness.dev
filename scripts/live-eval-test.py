@@ -526,7 +526,7 @@ class TheTasks(unittest.TestCase):
                                     'return title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join("-");')
         echo = lambda s: s.replace('"test": "node --test test/"', '"test": "echo tests"')
         self.assertFalse(self.solve("npm-test-script", {"src/slug.js": fixed, "package.json": echo})[0])
-        real = lambda s: s.replace('"test": "node --test test/"', '"test": "node --test tests/"')
+        real = lambda s: s.replace('"test": "node --test test/"', '"test": "node --test tests/slug.test.js"')
         self.assertEqual((True, ""), self.solve("npm-test-script", {"src/slug.js": fixed, "package.json": real}))
 
 
