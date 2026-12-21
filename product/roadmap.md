@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ---
 
@@ -293,7 +293,7 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - [ ] A VS Code extension on top of `jharness acp`: starts the native executable, shows diffs and questions; nothing of the agent in the extension (D-244, after spec 209)
 - [ ] Harder eval tasks: multi-file changes, a failing build to diagnose, a larger repository and tasks that need several steps, so live runs separate models, prompts and changes (6/6 in 2–4 steps for every Sonnet 5.5 and Opus 5.5 run on 2026-12-20); each with a hidden check and a replay, a live run well under $5 (spec 214)
 - [ ] An `effort` setting per model profile (`low` to `max`), sent as Anthropic's `output_config.effort` and shown by `/model`; unset keeps the model's default; the evals report the effort they ran at (spec 215, after spec 214)
-- [ ] Git output keeps hidden files out: `api.git` show, diff, log and status leave out `~/.jharness` and deny-listed files (spec 212's Q-1); with the home as the workspace, home credential files (`~/.aws/credentials`, `~/.netrc`, `~/.config/gh/hosts.yml`, `~/.git-credentials`) are hidden like the deny list (spec 216, after spec 213)
+- [x] Git output keeps hidden files out: `api.git` show, diff, log and status leave out `~/.jharness` and deny-listed files (spec 212's Q-1); with the home as the workspace, home credential files (`~/.aws/credentials`, `~/.netrc`, `~/.config/gh/hosts.yml`, `~/.git-credentials`) are hidden like the deny list (D-250, spec 216, after spec 213)
 - [ ] Rootless containers on Linux: Podman through `ProcessRunner`, `podman unshare` as an Article IV exception, the user-namespace step in spec 201's helper, typed `api` operations (pull, build, run, ps, logs, stop) with events, memory, CPU and PID limits, refused in LXC/Incus (D-232, after the current queue)
 - [ ] Compose on Linux: JHarness's own Compose parser, an allow-list check of every field and bind, services run as typed Podman commands (D-232, after the Linux runtime)
 - [ ] Rootless containers on macOS: a user-installed Podman machine, one VM per session on first use, `gvproxy` under Seatbelt reaching only the proxy (D-232, after Compose)

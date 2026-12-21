@@ -1,0 +1,96 @@
+# Spec 216 — Git output keeps hidden files out
+
+Status: Done · Phase: After v0.1 · Created: 2026-12-21 · Decision: D-250
+
+## Summary
+
+The file calls hide deny-listed files (D-041, D-249) and JHarness's own folder (D-248), but `api.git` read git's own
+objects: `show` of a commit that touched `.env` printed its text, `diff` printed a changed `server.key`, `status` named
+untracked `id_rsa`, and `diff` with `rev: "HEAD~1:.env..HEAD:.env"` or `show HEAD:.jharness/settings.json` printed a
+hidden file outright (spec 212's open Q-1). With the home folder as the workspace, the home's credential files
+(`~/.aws/credentials`, `~/.netrc`, `~/.config/gh/hosts.yml`, `~/.git-credentials`) were hidden from children but not from
+the file calls at all. This spec makes git output hide exactly what the file calls hide, and the file calls hide the home's
+credential files like the deny list (D-250, Q261).
+
+## Roadmap items
+
+- Git output keeps hidden files out: `api.git` show, diff, log and status leave out `~/.jharness` and deny-listed files (spec 212's Q-1); with the home as the workspace, home credential files (`~/.aws/credentials`, `~/.netrc`, `~/.config/gh/hosts.yml`, `~/.git-credentials`) are hidden like the deny list (spec 216, after spec 213)
+
+## User stories
+
+| ID | Story | From |
+| --- | --- | --- |
+| — | My repository tracks `.env.example` and once committed a key; `git show` and `git diff` through the agent show neither | Spec 212 Q-1 |
+| — | I run JHarness in my home folder, which is a dotfiles repository; the agent can't read `~/.aws/credentials` or `~/.netrc`, by a file call or through git | The roadmap row |
+
+## What was checked
+
+| ID | Claim | Found |
+| --- | --- | --- |
+| R-1 | `api.git` status, diff and show print hidden files | Yes, all three, by name and text; `diff` of a blob range (`HEAD~1:.env..HEAD:.env`) and `show HEAD:.env` print the file |
+| R-2 | `log` prints hidden files | No: it takes no patch or stat (built-in `medium` or `oneline` format); `log HEAD:.env` prints nothing. Commit messages are the user's text and stay |
+| R-3 | With the home as the workspace, the file calls read `~/.netrc` | Yes: only `~/.jharness` was guarded; the home list (`ChildSandbox.HOME_HIDDEN`) was the OS sandbox's alone |
+| R-4 | Children see those files with the home as the workspace | No: the home list is hidden from every child and its folders pinned (D-247); where a link such as `~/.aws -> ~/dotfiles/aws` led is hidden too, as the policy is made real at start, so a child that replaces the link exposes nothing (`ChildSandboxTest` below) |
+| R-5 | Git children see the home's credential files | No: git reads deny-listed workspace files back (D-213), not the home list. In a home repository tracking them it sees empty stand-ins, so an unfiltered `diff` printed their committed text as removed lines |
+| R-6 | Pathspecs can leave paths out | Yes, `:(top,literal,exclude)PATH`, but not under `--literal-pathspecs` (spec 015); `show` with a pathspec drops a commit whose only changes are left out, unless `--full-history --sparse` |
+
+## Design
+
+| Piece | What it does |
+| --- | --- |
+| Which paths | Each path git names is checked with the file policy's `hidden` (the same check listings and searches use): workspace-relative, or for a file of a repository above the workspace, absolute and by its repository path. So deny-listed files (in `node_modules` and `target` too, D-249), JHarness's folders and the home's credential files |
+| `status` | Runs once with `-z`; each entry is checked and the porcelain v1 lines are written again, quoted as git quotes them. A rename or copy with one hidden side shows only the other side (`A` for the new name, `D` for a renamed-away source). No second run, so nothing changes in between |
+| `diff`, `show` | First list the paths the command touches (`--name-only -z --no-renames`, both sides of a rename, `-m` for every parent of a merge); none hidden, the command runs as before. Otherwise it runs without `--literal-pathspecs`, the request's paths as `:(literal)PATH`, and `:(top,literal,exclude)PATH` for each hidden one; `show` adds `--full-history --sparse`, so a commit whose only changes are hidden keeps its header |
+| Changes in between | A `diff` of the working tree or the index lists again after the output; a hidden path that wasn't left out drops the output with an error. A range with both sides named compares fixed commits |
+| `rev` | `diff` and `show` take commits: each side of a range (`A..B`, `A...B`) or one commit, with `^!`, `^@` or `^-N` (diff); checked with `rev-parse --verify X^{commit}`. A rev with `:` outside `@{...}` is refused (`HEAD:a..HEAD:b` would diff two files), except `show REV:PATH`, `:PATH` and `:N:PATH`, whose path is checked first (`./` and `../` from the workspace's place in the repository). A folder there is listed from `ls-tree` without hidden entries. A blob or tree by its hash, `HEAD^{tree}` and `:/text` are refused: their path is unknown. A tag shows if it points to a commit |
+| Limits | At most 1,000 hidden paths (256 KiB) left out of one call; a listing cut short (1 MiB) or timed out is refused. Every git run of a call shares the call's time |
+| Unchanged | `log`, `branch`, writes and network ops; the hardening prefix (spec 015) on every run; `diff.relative` is turned off for the filtered ops so paths come from the top |
+| Credential files in the file policy | `HiddenHome.PATHS` (moved from `ChildSandbox.HOME_HIDDEN`, which now refers to it) under the session's and the user's home, and where the host's environment moves them (D-222), as written and where their links led when the policy was made, compared ignoring case as D-248 does. `read`, `write`, `stage`, `delete` refuse a path in one; `write`, `stage` and `delete` refuse a folder holding one (`git add .config`); `hidden` drops them from listings, searches, mentions and `readContext`; `keepsFolder` keeps a folder holding one from `deleteFolder`. One the environment names that is or holds the workspace or a home is skipped, as the OS sandbox skips it |
+| OS sandbox | Unchanged; tests added for the four files with the home as the workspace, and for a replaced credential link |
+| Events | No new action. The listing runs' `process.completed` events name the hidden paths (names only, in the user's own session log); the output runs' events hold only what the model gets |
+
+## Acceptance criteria
+
+| ID | Criterion |
+| --- | --- |
+| AC-01 | `show` of one commit, a root commit, a commit whose only change is hidden and a range, as patch and stat, names no deny-listed file (a user glob too) and shows no text of one; the commit header stays; no event holds the text. Proof: `HiddenGitOutputTest#showLeavesOutTheHiddenFilesACommitTouched` |
+| AC-02 | `diff` of the working tree, the index, a commit, `..` and `...` ranges, stat and by folder leaves them out; only hidden changes give an empty diff. Proof: `HiddenGitOutputTest#diffLeavesOutChangedHiddenFiles` |
+| AC-03 | A rename into a hidden name and out of one, staged and committed, in status, diff and show, names only the visible side; a visible rename stays a rename. Proof: `HiddenGitOutputTest#renamesInvolvingAHiddenFileShowOnlyTheVisibleSide` |
+| AC-04 | `status` leaves out untracked, changed, deleted and folder-glob entries, and every other line is git's own (quoting of spaces, tabs, quotes and non-ASCII). Proof: `HiddenGitOutputTest#statusLeavesOutHiddenEntriesAndKeepsGitsLines`, `GitOutputFilterTest#statusRendersGitsLinesWithoutHiddenEntries`, `#aStatusCutShortDropsItsLastPartialEntry`, `#quotesAsGitDoes` |
+| AC-05 | Deny-listed files in `target` and `node_modules` stay out of git output, as the file calls refuse them (D-249). Proof: `HiddenGitOutputTest#denyListedFilesInBuildFoldersStayOut` |
+| AC-06 | Blob ranges, `REV:PATH` of hidden files and folders (`./`, `..`, `:0:`, `@{0}`), blobs and trees by hash, `^{tree}`, `:/text` and unknown revs are refused; `HEAD:` and a folder list without hidden entries; a visible file, a tag and `log` work. Proof: `HiddenGitOutputTest#revsThatReachHiddenFilesAreRefusedOrFiltered`, `GitOutputFilterTest#findsThePathColonOutsideReflogBraces` |
+| AC-07 | In a repository at the home tracking `.jharness/` files, no git op names or shows them, in any case. Proof: `HiddenGitOutputTest#pathsInTheJharnessFolderStayOut` |
+| AC-08 | In a repository at the home tracking the credential files, no git op names or shows them, while children see stand-ins; children can't read them or move their folders. Proof: `HiddenGitOutputTest#homeCredentialFilesStayOutOfGitOutput`, `ChildSandboxTest#aChildCantReachTheHomesCredentialFilesWhenTheWorkspaceIsTheHome` |
+| AC-09 | A workspace inside a repository hides the repository's files above it too; a replaced credential link exposes nothing to later children. Proof: `HiddenGitOutputTest#aRepositoryAboveTheWorkspaceHidesItsFilesToo`, `ChildSandboxTest#aReplacedCredentialLinkLeavesWhatItLedToHidden` |
+| AC-10 | The file policy refuses and hides the credential files with the home as the workspace, above it, mounted, through a link, in another case; a folder holding one can't be staged or deleted; a project's own `.netrc` is ordinary. Proof: `HomeCredentialsPolicyTest` |
+| AC-11 | Through the api with an allow-all gate, for a home that is the workspace and its child: every file call, listing, search, `readContext` and git op refuses or leaves out the credential files, deny-listed files and `.jharness`, and no event of the reads holds their text. Proof: `HomeCredentialsApiTest#credentialFilesStayOutOfReachWhenTheWorkspaceIsTheHome`, `#credentialFilesStayOutOfReachWhenTheWorkspaceIsTheHomesParent` |
+| AC-12 | A warning glued to a path, a listing cut short, too many hidden paths and a hidden file changed during a diff don't leak. Proof: `GitOutputFilterTest#aWarningGluedToAHiddenPathStillLeavesItOut`, `#aListingCutShortIsRefused`, `#tooManyHiddenPathsAreRefused`, `#aHiddenFileChangedWhileTheDiffRanFailsIt` |
+| AC-13 | `product/decisions.md` has D-250 and Q261; `docs/testing/threat-model.md` names the tests in T-10, T-20 and F-22 and adds F-24; the user guide and `docs/api.md` say it; `ThreatModelTest` and `ApiReferenceTest` pass |
+
+## Covered and not covered
+
+| Case | Covered |
+| --- | --- |
+| `status`, `diff`, `show` names and text | Yes |
+| `log` | Prints no file names or text; commit messages naming a file stay |
+| Git's own messages naming a hidden path (an error) | Not filtered: an error names at most a path |
+| The listing runs' events | Name hidden paths, never their text |
+| A hidden file changed between the listing and a diff of the working tree | Refused by the second listing; one changed and changed back in between is not caught (children can't write hidden files; only the user can) |
+| Instruction files and `FolderInstructions` | Build their own policy per read, so a credential link replaced mid-session is judged as it is then |
+
+## Out of scope
+
+- Spec 212's other leftovers (D-248, F-22): `api.stat`, `deleteFolder`'s emptied folders, `@` mentions, instruction reads and the Java search use the checked path.
+- Staging a folder that holds a deny-listed file (`git add src` with `src/.env`): unchanged, git stages it (spec 114).
+
+## Open questions
+
+| ID | Question | Answer |
+| --- | --- | --- |
+| Q-1 | Should `log` leave out commits whose only changes are hidden files? | Open: they name nothing; today they stay |
+| Q-2 | In a home repository tracking credential files, git sees empty stand-ins, so `status` would count them as changed and `git add` of a folder holding one is refused. Should git read them back, as it reads deny-listed workspace files? | Open: this spec keeps them hidden from git too |
+
+## Dependencies and assumptions
+
+- Spec 015 (git hardening), 177 and 186 (home list), 210 (pins), 212 (JHarness folder), 213 (build folders).
+- git 2.39 or later (pathspec magic, `--sparse`, quoted spaces in status). No new dependency, binary or process type.

@@ -1,0 +1,67 @@
+# Plan 216 — Git output keeps hidden files out
+
+Spec: `spec.md` · Status: Done (D-250) · Created: 2026-12-21
+
+## Approach
+
+- Read specs 212 and 213, D-247 to D-249, gaps F-15, F-22 and F-23, `GitOperations`, `HostApi.git`, `FilePolicy`,
+  `DenyList` and `ChildSandbox` (home list, `forSession`, `real`, pins).
+- Probe git 2.53 by hand: pathspec magic with and without `--literal-pathspecs`, `show` with excludes, blob ranges, status
+  `-z` and its quoting.
+- Check every path git names with the file policy's own `hidden`, rather than turn the deny list's globs into git
+  pathspecs: one rule, the same results as the file calls.
+- Tests through real git in the real OS sandbox, the policy and the api; unit tests with git output written by hand for
+  what real git rarely prints.
+
+## Design
+
+| Piece | Where |
+| --- | --- |
+| The filter | `GitOutputFilter` (new, `jharness-process`): status rendering and quoting, listings, exclusions, rev checks, `REV:PATH`, tree listings |
+| Wiring | `GitOperations.run(req, hidden)`, `filtered` (one filter-driver query, `diff.relative=false`, the call's deadline), `HARDENING_MAGIC`; `HostApi.git` and `readContext` pass `s.files()::hidden` |
+| The home list | `HiddenHome` (new, `jharness-security`): `PATHS`, `envHidden`, `HOST_ENV`, moved from `ChildSandbox`, which keeps `HOME_HIDDEN`, `envHidden` and `HOST_ENV_HIDDEN` as references |
+| File policy | `FilePolicy.credentials` (made once per policy), `credential(path, holding)`; `guard`, `hidden` and `keepsFolder` use it |
+| Model-facing docs | `api.d.ts` `GitRequest`, and `docs/api.md` from it (`scripts/api-reference.sh`) |
+| Tests | `HiddenGitOutputTest`, `GitOutputFilterTest`, `HomeCredentialsPolicyTest`, `HomeCredentialsApiTest` (new); `ChildSandboxTest` (two tests) |
+| Docs | `product/decisions.md` (D-250, Q261), `docs/testing/threat-model.md` (T-10, T-20, F-22, F-24), `docs/user-guide.md`, `product/roadmap.md` |
+
+### Rejected alternatives
+
+| Option | Why not |
+| --- | --- |
+| Deny globs as `:(exclude,glob)` pathspecs, one run | Java's glob and git's wildmatch differ (`{a,b}`, `**` inside a name); a pattern read differently leaks. JHarness's folders and credential files are absolute paths, and build folders aren't globs either |
+| Filter the patch text after git prints it | `diff --git` headers are ambiguous with spaces, `--stat` cuts long names (`.../x.key`), and a missed header leaks the text |
+| Refuse `diff` and `show` when any hidden path is touched | Most repositories track `.env.example`; every diff would fail |
+| Status in two runs (list, then the plain output) | A file made in between would be named; one `-z` run is checked whole |
+| Hide where credential links lead in `ChildSandbox.Policy.forSession` | Not needed: `ChildSandbox.detect` already makes the policy's hidden paths real at start (`aReplacedCredentialLinkLeavesWhatItLedToHidden` passes on master's sandbox code) |
+
+## Regression runs
+
+| Run | Result |
+| --- | --- |
+| `HiddenGitOutputTest` with `run(req)` (no filter), Linux | `show HEAD~1` prints `SECRET-ENV-2` (asserted as the control in AC-01); the rest fail the same way |
+| `HomeCredentialsPolicyTest` on master's `FilePolicy` | `read .aws/credentials` is allowed with the home as the workspace |
+| `ChildSandboxTest#aReplacedCredentialLinkLeavesWhatItLedToHidden` on master's `ChildSandbox` | Passes: the gap suspected (R-4) wasn't there |
+
+## Constitution check
+
+| Article | Answer | Pass |
+| --- | --- | --- |
+| I One binary | No new binary, process type or runtime | Yes |
+| II Host owns side effects | Host code only; git still runs through `ProcessRunner` | Yes |
+| III Untrusted | No isolate, policy, engine or context change; no limit removed; new caps on the paths one call leaves out | Yes |
+| IV No shell | Typed argv only; new git runs (`rev-parse`, `cat-file -t`, `ls-tree -z`, listings) carry the hardening prefix; the exclusions run without `--literal-pathspecs`, with every path of the request `:(literal)` | Yes |
+| V Proxy | No network | Yes |
+| VI Strings | No boundary change | Yes |
+| VII Safe by default | Stricter: git output and file calls hide more; a failure to check refuses the output | Yes |
+| VIII Events | No new action; `api.call` and `process.*` as before; listing events name hidden paths, never their text | Yes |
+| IX Native first | No dependency, no reflection | Yes |
+| X Tested | Every leak closed has a test through real git, the policy or the api | Yes |
+| XI Spec first | Every task names its criteria | Yes |
+
+## Checks
+
+- [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-sandbox,jharness-agent -am verify`
+- [x] `ThreatModelTest`, `ApiReferenceTest`
+- [ ] macOS: `HiddenGitOutputTest`, `GitOutputFilterTest`, `ChildSandboxTest`, `HomeCredentialsPolicyTest`, `HomeCredentialsApiTest`, `JharnessHomeApiTest`
+- [ ] CI green

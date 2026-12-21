@@ -707,6 +707,9 @@ interface HttpRequest {
  * forces. clone's dir defaults to the URL's last part. They fail offline. Token setup: api.help("jharness").
  * switch with update: true fast-forwards the branch to its upstream as last fetched (fetch first), then
  * switches; it refuses a branch with local commits or no upstream, and never forces.
+ * status, diff and show leave out files the file calls can't read (the deny list, ~/.jharness, the home's
+ * credential files), renames into or out of them included. rev names commits (main, HEAD~2, main..HEAD); show
+ * also takes REV:PATH for a file or folder at a commit (HEAD:src/App.java, HEAD: for the top folder).
  */
 type GitRequest = Timed & (
   | { op: "status"; paths?: string[] }
