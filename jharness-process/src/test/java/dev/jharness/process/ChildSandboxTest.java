@@ -2238,7 +2238,7 @@ class ChildSandboxTest {
                                 "cat .config/other.txt",
                                 "mv .config moved 2>/dev/null && echo moved-config",
                                 "mv .config/gh .config/gh2 2>/dev/null && echo moved-gh",
-                                "rm -rf .aws 2>/dev/null; ls -d .aws >/dev/null 2>&1 || echo removed-aws",
+                                "rm -rf .aws 2>/dev/null && echo removed-aws",
                                 "echo done"))
                 .output();
         assertTrue(o.contains("done") && o.contains("VISIBLE-CONFIG"), o);

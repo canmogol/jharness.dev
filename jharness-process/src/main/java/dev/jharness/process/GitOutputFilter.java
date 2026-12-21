@@ -248,6 +248,47 @@ final class GitOutputFilter {
         return b.append('"').toString();
     }
 
+    private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("[\"']([^\"'\n]+)[\"']");
+
+    /**
+     * The result without git's own messages ({@code error:}, {@code warning:}) that name a hidden path in quotes: on macOS
+     * git's child is refused the home's credential files and JHarness's folder, and says so by name
+     * ({@code error: open(".netrc"): Operation not permitted}).
+     */
+    ProcessResult scrubbed(ProcessResult r) {
+        String full = scrub(r.full());
+        String out = scrub(r.output());
+        if (full.equals(r.full()) && out.equals(r.output())) {
+            return r;
+        }
+        return new ProcessResult(
+                r.exitCode(), out, r.truncated(), full, r.fullTruncated(), r.timedOut(), r.durationMs(), r.unlisted());
+    }
+
+    private String scrub(String text) {
+        if (!text.contains("error: ") && !text.contains("warning: ")) {
+            return text;
+        }
+        StringBuilder b = new StringBuilder();
+        for (String line : text.split("(?<=\n)", -1)) {
+            if ((line.startsWith("error: ") || line.startsWith("warning: ")) && namesHidden(line)) {
+                continue;
+            }
+            b.append(line);
+        }
+        return b.toString();
+    }
+
+    private boolean namesHidden(String line) {
+        var m = QUOTED.matcher(line);
+        while (m.find()) {
+            if (hides(m.group(1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The result with this text as its output: the last {@code outputChars} characters for the model, as a run gives. */
     private ProcessResult replaced(ProcessResult r, String text, boolean cut) {
         boolean longer = text.length() > outputChars;
@@ -278,9 +319,9 @@ final class GitOutputFilter {
         }
         Set<String> hide = hiddenOf(first);
         if (hide.isEmpty()) {
-            return git.run(true, args);
+            return scrubbed(git.run(true, args));
         }
-        ProcessResult out = git.run(false, excluding(args, hide, false));
+        ProcessResult out = scrubbed(git.run(false, excluding(args, hide, false)));
         if (!bothSides(rev)) {
             // The working tree or the index may have changed while git ran; a hidden path that wasn't left out fails
             // it.
@@ -361,9 +402,9 @@ final class GitOutputFilter {
         }
         Set<String> hide = hiddenOf(first);
         if (hide.isEmpty()) {
-            return git.run(true, args);
+            return scrubbed(git.run(true, args));
         }
-        return git.run(false, excluding(args, hide, true));
+        return scrubbed(git.run(false, excluding(args, hide, true)));
     }
 
     /** {@code show REV:PATH}, {@code :PATH} or {@code :N:PATH}: the path is checked before git reads anything. */
@@ -398,12 +439,12 @@ final class GitOutputFilter {
         }
         String type = type(rev);
         if (type.equals("blob")) {
-            return git.run(true, args);
+            return scrubbed(git.run(true, args));
         }
         if (!type.equals("tree")) {
             // No such path (git says so), or something else at it: git's own answer, for a path already checked.
             if (type.isEmpty()) {
-                return git.run(true, args);
+                return scrubbed(git.run(true, args));
             }
             throw new OperationException("\"rev\" " + rev + " is a " + type + "; show a commit, a file or a folder");
         }

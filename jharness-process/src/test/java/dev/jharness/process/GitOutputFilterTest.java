@@ -147,4 +147,17 @@ class GitOutputFilterTest {
         assertEquals(0, GitOutputFilter.colon(":0:a"));
         assertThrows(OperationException.class, () -> filter(a -> ok("")).commits("HEAD:.env..HEAD"));
     }
+
+    /** On macOS git is refused hidden files and names them in its own messages; those lines are dropped. */
+    @Test
+    void gitsMessagesNamingAHiddenPathAreDropped() {
+        String out = "error: open(\".env\"): Operation not permitted\n"
+                + "warning: could not open 'sub/a.key'\n"
+                + "error: open(\"a.txt\"): Operation not permitted\n"
+                + "diff --git a/a.txt b/a.txt\n";
+        ProcessResult r =
+                filter(a -> a.contains("--name-only") ? ok("a.txt\0") : ok(out)).diff(DIFF, null);
+        assertEquals("error: open(\"a.txt\"): Operation not permitted\ndiff --git a/a.txt b/a.txt\n", r.output());
+        assertEquals(r.output(), r.full());
+    }
 }
