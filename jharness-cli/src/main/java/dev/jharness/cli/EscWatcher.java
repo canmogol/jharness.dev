@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.util.function.Consumer;
 import org.jline.utils.NonBlockingReader;
 
+import dev.jharness.events.HostClock;
+
 /**
  * Watches the terminal for Esc while a turn runs (US-2.5). Paused while an approval question reads
  * the terminal, so the two never compete for keystrokes.
@@ -13,15 +15,19 @@ import org.jline.utils.NonBlockingReader;
  * prompt as text to edit, never sent. Before, it dropped them: keys typed as a question took the prompt, or right after
  * its answer, were lost. Pausing first takes what is already typed, so the question reads only keys typed after it
  * started asking.
+ *
+ * <p>Spec 183 (D-219): its timed waits (a pause's bound, its idle poll, how long close waits) read a {@link HostClock}, the
+ * real one in the product; its reads' timeouts are the reader's own. A test passes a simulated clock and a reader timed by
+ * it, so whether a byte came "right behind" an Esc is decided by the test's steps and not by a busy machine.
  */
 final class EscWatcher implements AutoCloseable {
 
     /** The most keys kept (a paste into a watched turn); more are dropped. */
     static final int KEEP_MAX = 64 * 1024;
     /** How long a pause or an escape sequence waits for keys already on their way. */
-    private static final long DRAIN_MS = 10;
+    static final long DRAIN_MS = 10;
     /** How long a pause takes keys at most, so a key held down can't hold the question back. */
-    private static final long DRAIN_MAX_NS = 200_000_000L;
+    static final long DRAIN_MAX_NS = 200_000_000L;
 
     private final NonBlockingReader reader;
     private final Runnable onEsc;
@@ -36,17 +42,24 @@ final class EscWatcher implements AutoCloseable {
 
     /** Spec 181: whether an Esc read while it stops (after {@link #close}) still runs {@code onEsc}. */
     private final boolean escWhileStopping;
+    private final HostClock clock;
 
     EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed) {
         this(reader, onEsc, typed, false);
     }
 
+    EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed, boolean escWhileStopping) {
+        this(reader, onEsc, typed, escWhileStopping, HostClock.SYSTEM);
+    }
+
     /**
      * @param escWhileStopping whether an Esc read after {@link #close}, before the prompt reads again, still runs
      *     {@code onEsc} (spec 181: an Esc right after an answer stops the main turn)
+     * @param clock the clock its waits read (spec 183); {@link HostClock#SYSTEM} but in tests
      */
-    EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed, boolean escWhileStopping) {
+    EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed, boolean escWhileStopping, HostClock clock) {
         this.reader = reader;
+        this.clock = clock;
         this.onEsc = onEsc;
         this.typed = typed;
         this.escWhileStopping = escWhileStopping;
@@ -88,8 +101,8 @@ final class EscWatcher implements AutoCloseable {
 
     /** Reads the keys already typed, bounded in time. */
     private void drain() throws IOException {
-        long end = System.nanoTime() + DRAIN_MAX_NS;
-        while (System.nanoTime() < end) {
+        long end = clock.nanoTime() + DRAIN_MAX_NS;
+        while (clock.nanoTime() < end) {
             int c = reader.read(DRAIN_MS);
             if (c < 0) {
                 return;
@@ -158,9 +171,9 @@ final class EscWatcher implements AutoCloseable {
         }
     }
 
-    private static void sleep() {
+    private void sleep() {
         try {
-            Thread.sleep(20);
+            clock.sleep(20);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -169,10 +182,15 @@ final class EscWatcher implements AutoCloseable {
     /** Stops reading once it took the keys already typed, and waits (bounded) until it is not inside a read. */
     void pause() {
         paused = true;
-        long end = System.nanoTime() + 500_000_000L + DRAIN_MAX_NS;
-        while (!idle && thread.isAlive() && System.nanoTime() < end) {
+        long end = clock.nanoTime() + 500_000_000L + DRAIN_MAX_NS;
+        while (!idle && thread.isAlive() && clock.nanoTime() < end) {
             sleep();
         }
+    }
+
+    /** Tests (spec 183): the thread that reads, to see when it waits on a simulated clock. */
+    Thread thread() {
+        return thread;
     }
 
     void resume() {
@@ -186,7 +204,7 @@ final class EscWatcher implements AutoCloseable {
     public void close() {
         running = false;
         try {
-            thread.join(500);
+            clock.join(thread, 500);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

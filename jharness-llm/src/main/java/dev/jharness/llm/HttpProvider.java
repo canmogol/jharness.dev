@@ -1,18 +1,11 @@
 package dev.jharness.llm;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import dev.jharness.config.ModelProfile;
-import dev.jharness.events.BodyLog;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -21,11 +14,20 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import dev.jharness.config.ModelProfile;
+import dev.jharness.events.BodyLog;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 
 /** Shared HTTP, event and error handling for both providers. API keys never reach events. */
 abstract class HttpProvider implements ModelProvider {
@@ -39,12 +41,16 @@ abstract class HttpProvider implements ModelProvider {
     private volatile boolean cancelled;
     /** Spec 171: a retry wait is under way, and whether a model switch ended it. Guarded by {@link #waitLock}. */
     private boolean pausing;
-
     private boolean abandoned;
     private final Object waitLock = new Object();
     private final RetryWait waiter;
     /** Spec 206: where this profile's requests and responses are logged, or null when they aren't. */
     final BodyLog bodies;
+    /**
+     * Spec 183 (D-219): what the retry back-off and a server's retry-after read; set by {@link ModelProviders} before the
+     * provider is used, the real clock but in tests.
+     */
+    volatile dev.jharness.events.HostClock clock = dev.jharness.events.HostClock.SYSTEM;
 
     @Override
     public int contextWindow() {
@@ -149,35 +155,19 @@ abstract class HttpProvider implements ModelProvider {
         http.shutdownNow();
     }
 
-    HttpProvider(
-            ModelProfile profile,
-            HttpClient http,
-            EventBus bus,
-            Supplier<Origin> origin,
-            Function<String, String> env) {
+    HttpProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin, Function<String, String> env) {
         this(profile, http, bus, origin, env, null);
     }
 
     /** @param waiter waits before a retry, or null for the real wait that cancel ends */
-    HttpProvider(
-            ModelProfile profile,
-            HttpClient http,
-            EventBus bus,
-            Supplier<Origin> origin,
-            Function<String, String> env,
+    HttpProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin, Function<String, String> env,
             RetryWait waiter) {
         this(profile, http, bus, origin, env, waiter, null);
     }
 
     /** @param bodies spec 206: the body log for this profile's exchanges, or null for none */
-    HttpProvider(
-            ModelProfile profile,
-            HttpClient http,
-            EventBus bus,
-            Supplier<Origin> origin,
-            Function<String, String> env,
-            RetryWait waiter,
-            BodyLog bodies) {
+    HttpProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin, Function<String, String> env,
+            RetryWait waiter, BodyLog bodies) {
         this.bodies = bodies;
         this.waiter = waiter != null ? waiter : this::defaultPause;
         this.profile = profile;
@@ -207,8 +197,7 @@ abstract class HttpProvider implements ModelProvider {
         String k = env.apply(profile.apiKeyEnv());
         if (k == null || k.isBlank()) {
             if (required) {
-                throw new ModelException(
-                        "set the environment variable " + profile.apiKeyEnv() + " for model profile " + profile.name());
+                throw new ModelException("set the environment variable " + profile.apiKeyEnv() + " for model profile " + profile.name());
             }
             return null;
         }
@@ -223,8 +212,7 @@ abstract class HttpProvider implements ModelProvider {
     abstract ObjectNode body(ChatRequest req);
 
     /** Parses the event stream, calling {@code delta} per reply chunk and {@code thinking} per thinking chunk; returns the reply. */
-    abstract ChatReply parse(InputStream in, Consumer<String> delta, Consumer<String> thinking)
-            throws IOException, ModelException;
+    abstract ChatReply parse(InputStream in, Consumer<String> delta, Consumer<String> thinking) throws IOException, ModelException;
 
     /** The message from an error body, or a cut-down body. */
     abstract String errorMessage(JsonNode body);
@@ -245,10 +233,7 @@ abstract class HttpProvider implements ModelProvider {
                 last = null;
                 try {
                     ChatReply reply = attempt(req, onDelta, n);
-                    bus.publish(
-                            origin.get(),
-                            "model.completed",
-                            ModelEvents.completed(provider(), model(), reply, profile.price(), cacheTtl(req)));
+                    bus.publish(origin.get(), "model.completed", ModelEvents.completed(provider(), model(), reply, profile.price(), cacheTtl(req)));
                     return reply;
                 } catch (Failure x) {
                     f = x;
@@ -265,26 +250,16 @@ abstract class HttpProvider implements ModelProvider {
                 Duration wait;
                 if (f.retryAfter != null) {
                     if (f.retryAfter.compareTo(profile.retryMaxWait()) > 0) {
-                        throw new ModelException(
-                                f.getMessage() + "; the server asks to wait " + seconds(f.retryAfter)
-                                        + ", longer than retryMaxWait (" + seconds(profile.retryMaxWait()) + ")"
-                                        + gaveUp,
-                                f.getCause());
+                        throw new ModelException(f.getMessage() + "; the server asks to wait " + seconds(f.retryAfter)
+                                + ", longer than retryMaxWait (" + seconds(profile.retryMaxWait()) + ")" + gaveUp, f.getCause());
                     }
                     wait = f.retryAfter;
                 } else {
                     wait = backoff(n, profile.retryMaxWait());
                 }
-                var retry = Json.object()
-                        .put("provider", provider())
-                        .put("model", model())
-                        .put("profile", profile.name())
-                        .put("attempt", n + 1)
-                        .put("attempts", attempts)
-                        .put("waitMs", wait.toMillis())
-                        .put("reason", f.reason)
-                        .put("message", f.getMessage())
-                        .put("server", server());
+                var retry = Json.object().put("provider", provider()).put("model", model())
+                        .put("profile", profile.name()).put("attempt", n + 1).put("attempts", attempts)
+                        .put("waitMs", wait.toMillis()).put("reason", f.reason).put("message", f.getMessage()).put("server", server());
                 if (f.retryAfter != null) {
                     retry.put("fromServer", true);
                 }
@@ -326,21 +301,13 @@ abstract class HttpProvider implements ModelProvider {
     /** Response headers that go on {@code model.response}: none can hold a credential (spec 021 AC-02). */
     static boolean loggedHeader(String name) {
         String n = name.toLowerCase(java.util.Locale.ROOT);
-        return n.equals("retry-after")
-                || n.equals("retry-after-ms")
-                || n.equals("x-should-retry")
-                || n.equals("content-type")
-                || n.startsWith("anthropic-ratelimit-")
-                || n.startsWith("x-ratelimit-");
+        return n.equals("retry-after") || n.equals("retry-after-ms") || n.equals("x-should-retry") || n.equals("content-type")
+                || n.startsWith("anthropic-ratelimit-") || n.startsWith("x-ratelimit-");
     }
 
     private ObjectNode response(HttpResponse<?> resp, int attempt, long ms) {
-        ObjectNode o = Json.object()
-                .put("provider", provider())
-                .put("model", model())
-                .put("attempt", attempt)
-                .put("status", resp.statusCode())
-                .put("durationMs", ms);
+        ObjectNode o = Json.object().put("provider", provider()).put("model", model()).put("attempt", attempt)
+                .put("status", resp.statusCode()).put("durationMs", ms);
         var h = resp.headers();
         h.firstValue("request-id").or(() -> h.firstValue("x-request-id")).ifPresent(id -> o.put("requestId", id));
         ObjectNode logged = Json.object();
@@ -384,26 +351,14 @@ abstract class HttpProvider implements ModelProvider {
             return BodyLog.Exchange.NONE;
         }
         String key = keyForRedaction();
-        return bodies.request(
-                origin.get().agent(),
-                profile.name(),
-                attempt,
-                r.method(),
-                r.uri(),
-                r.headers().map(),
-                body,
+        return bodies.request(origin.get().agent(), profile.name(), attempt, r.method(), r.uri(), r.headers().map(), body,
                 key == null ? java.util.List.of() : java.util.List.of(key));
     }
 
     /** Sends the request once. Nothing that was streamed to the user is ever sent again. */
-    private ChatReply attempt(ChatRequest req, Consumer<String> onDelta, int n)
-            throws ModelException, Failure, InterruptedException {
-        var requested = Json.object()
-                .put("provider", provider())
-                .put("model", model())
-                .put("profile", profile.name())
-                .put("messages", req.messages().size())
-                .put("attempt", n);
+    private ChatReply attempt(ChatRequest req, Consumer<String> onDelta, int n) throws ModelException, Failure, InterruptedException {
+        var requested = Json.object().put("provider", provider()).put("model", model())
+                .put("profile", profile.name()).put("messages", req.messages().size()).put("attempt", n);
         String ttl = cacheTtl(req);
         if (ttl != null) {
             // Spec 205: the TTL both cache breakpoints of this request carry.
@@ -432,8 +387,7 @@ abstract class HttpProvider implements ModelProvider {
             ex.ended(BodyLog.COMPLETE, null);
             return reply;
         } catch (ModelException | Failure | RuntimeException | InterruptedException e) {
-            ex.ended(
-                    cancelled || e instanceof InterruptedException ? BodyLog.CANCELLED : BodyLog.ERROR, e.getMessage());
+            ex.ended(cancelled || e instanceof InterruptedException ? BodyLog.CANCELLED : BodyLog.ERROR, e.getMessage());
             throw e;
         }
     }
@@ -448,15 +402,14 @@ abstract class HttpProvider implements ModelProvider {
             if (cancelled) {
                 throw new ModelException("interrupted", e);
             }
-            String m = "cannot reach " + provider() + " at " + profile.baseUrl() + ": "
-                    + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage());
+            String m = "cannot reach " + provider() + " at " + profile.baseUrl() + ": " + e.getClass().getSimpleName()
+                    + (e.getMessage() == null ? "" : " " + e.getMessage());
             Matcher tunnel = TUNNEL.matcher(String.valueOf(e.getMessage()));
             if (tunnel.find() && tunnel.group(1).equals("502")) {
                 // Spec 163: the JDK drops the proxy's reason; say whose failure it is.
                 m += " (the egress proxy could not connect to the server)";
             }
-            throw new Failure(
-                    m, e, retryableIo(e), null, "connection: " + e.getClass().getSimpleName());
+            throw new Failure(m, e, retryableIo(e), null, "connection: " + e.getClass().getSimpleName());
         }
         ex.received(resp.statusCode(), resp.headers().map());
         ObjectNode responded = response(resp, n, (System.nanoTime() - sent) / 1_000_000);
@@ -467,8 +420,7 @@ abstract class HttpProvider implements ModelProvider {
         if (resp.statusCode() != 200) {
             String text;
             // Spec 206: when logging, the whole error body is read (to the cap), so a body that stalls is watched too.
-            try (InputStream in =
-                    ex.logged() ? new IdleWatch(ex.capture(resp.body()), profile.responseTimeout()) : resp.body()) {
+            try (InputStream in = ex.logged() ? new IdleWatch(ex.capture(resp.body()), profile.responseTimeout()) : resp.body()) {
                 current = in;
                 byte[] head = in.readNBytes(4096);
                 if (ex.logged()) {
@@ -486,20 +438,10 @@ abstract class HttpProvider implements ModelProvider {
             }
             int code = resp.statusCode();
             var h = resp.headers();
-            boolean retry = h.firstValue("x-should-retry")
-                    .map(v -> v.equalsIgnoreCase("true"))
-                    .orElse(retryableStatus(code));
-            throw new Failure(
-                    provider() + " returned HTTP " + code + ": " + msg,
-                    null,
-                    retry,
-                    retryAfter(
-                            h.firstValue("retry-after-ms").orElse(null),
-                            h.firstValue("retry-after").orElse(null),
-                            Instant.now()),
-                    code == 502 && h.firstValue("x-jharness-proxy").orElse("").equals("upstream")
-                            ? unreachable(text)
-                            : "HTTP " + code);
+            boolean retry = h.firstValue("x-should-retry").map(v -> v.equalsIgnoreCase("true")).orElse(retryableStatus(code));
+            throw new Failure(provider() + " returned HTTP " + code + ": " + msg, null, retry,
+                    retryAfter(h.firstValue("retry-after-ms").orElse(null), h.firstValue("retry-after").orElse(null), Instant.ofEpochMilli(clock.millis())),
+                    code == 502 && h.firstValue("x-jharness-proxy").orElse("").equals("upstream") ? unreachable(text) : "HTTP " + code);
         }
         boolean[] streamed = {false};
         IdleWatch watch = new IdleWatch(ex.capture(resp.body()), profile.responseTimeout());
@@ -508,25 +450,18 @@ abstract class HttpProvider implements ModelProvider {
             if (cancelled) {
                 throw new ModelException("interrupted");
             }
-            ChatReply reply = parse(
-                    in,
-                    t -> {
-                        if (!t.isEmpty()) {
-                            streamed[0] = true;
-                            bus.publish(
-                                    origin.get(), "model.delta", Json.object().put("text", t));
-                            onDelta.accept(t);
-                        }
-                    },
-                    t -> {
-                        if (!t.isEmpty()) {
-                            streamed[0] = true;
-                            bus.publish(
-                                    origin.get(),
-                                    "model.thinking_delta",
-                                    Json.object().put("text", t));
-                        }
-                    });
+            ChatReply reply = parse(in, t -> {
+                if (!t.isEmpty()) {
+                    streamed[0] = true;
+                    bus.publish(origin.get(), "model.delta", Json.object().put("text", t));
+                    onDelta.accept(t);
+                }
+            }, t -> {
+                if (!t.isEmpty()) {
+                    streamed[0] = true;
+                    bus.publish(origin.get(), "model.thinking_delta", Json.object().put("text", t));
+                }
+            });
             if (watch.fired()) {
                 throw stalled();
             }
@@ -546,10 +481,9 @@ abstract class HttpProvider implements ModelProvider {
             if (watch.fired()) {
                 throw stalled();
             }
-            String m = "the stream from " + provider() + " broke: "
-                    + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage());
-            throw new Failure(
-                    m, e, !streamed[0], null, "stream: " + e.getClass().getSimpleName());
+            String m = "the stream from " + provider() + " broke: " + e.getClass().getSimpleName()
+                    + (e.getMessage() == null ? "" : " " + e.getMessage());
+            throw new Failure(m, e, !streamed[0], null, "stream: " + e.getClass().getSimpleName());
         } finally {
             current = null;
         }
@@ -557,13 +491,8 @@ abstract class HttpProvider implements ModelProvider {
 
     /** Spec 163: a stream that sent nothing for the response timeout; not retried, as a timed-out request isn't. */
     private Failure stalled() {
-        return new Failure(
-                "no data from " + provider() + " at " + profile.baseUrl() + " for " + seconds(profile.responseTimeout())
-                        + " (responseTimeout); the stream stalled",
-                null,
-                false,
-                null,
-                "stalled");
+        return new Failure("no data from " + provider() + " at " + profile.baseUrl() + " for " + seconds(profile.responseTimeout())
+                + " (responseTimeout); the stream stalled", null, false, null, "stalled");
     }
 
     /**
@@ -573,8 +502,7 @@ abstract class HttpProvider implements ModelProvider {
     static String unreachable(String body) {
         int at = body.indexOf("cannot reach ");
         int colon = at < 0 ? -1 : body.indexOf(": ", at);
-        return "unreachable: "
-                + (colon < 0 ? "connection failed" : body.substring(colon + 2).strip());
+        return "unreachable: " + (colon < 0 ? "connection failed" : body.substring(colon + 2).strip());
     }
 
     /** Statuses worth sending again, as the official SDKs do: 408, 409, 429 and every 5xx (529 is Anthropic's "overloaded"). */
@@ -583,8 +511,7 @@ abstract class HttpProvider implements ModelProvider {
     }
 
     /** The proxy's answer to CONNECT, as the JDK reports it. */
-    private static final Pattern TUNNEL =
-            Pattern.compile("(?:Tunnel failed, got: |Proxy returns \"HTTP/1\\.[01] )([0-9]{3})");
+    private static final Pattern TUNNEL = Pattern.compile("(?:Tunnel failed, got: |Proxy returns \"HTTP/1\\.[01] )([0-9]{3})");
 
     /**
      * Connection failures are worth a retry, except a response timeout (the profile's patience ran out)
@@ -614,8 +541,7 @@ abstract class HttpProvider implements ModelProvider {
             if (v.matches("[0-9]+(\\.[0-9]+)?")) {
                 return Duration.ofMillis(Math.round(Double.parseDouble(v) * 1000));
             }
-            Instant at =
-                    ZonedDateTime.parse(v, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+            Instant at = ZonedDateTime.parse(v, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
             Duration d = Duration.between(now, at);
             return d.isNegative() ? Duration.ZERO : d;
         } catch (RuntimeException e) {
@@ -636,14 +562,15 @@ abstract class HttpProvider implements ModelProvider {
 
     /** Waits on {@link #waitLock}, so {@link #cancel} ends the wait at once. */
     private boolean defaultPause(Duration d) throws InterruptedException {
-        long end = System.nanoTime() + d.toNanos();
+        dev.jharness.events.HostClock c = clock;
+        long end = c.nanoTime() + d.toNanos();
         synchronized (waitLock) {
             while (!cancelled && !abandoned) {
-                long left = end - System.nanoTime();
+                long left = end - c.nanoTime();
                 if (left <= 0) {
                     return true;
                 }
-                waitLock.wait(Math.max(1, left / 1_000_000));
+                c.waitOn(waitLock, Math.max(1, left / 1_000_000) * 1_000_000L);
             }
         }
         return false;
@@ -654,11 +581,7 @@ abstract class HttpProvider implements ModelProvider {
 
     /** Spec 171: with the last failed request's reason and how many attempts were made, so the user reads what failed. */
     private void error(String message, Failure last, int tried) {
-        var o = Json.object()
-                .put("provider", provider())
-                .put("message", message)
-                .put("profile", profile.name())
-                .put("server", server());
+        var o = Json.object().put("provider", provider()).put("message", message).put("profile", profile.name()).put("server", server());
         if (last != null && last.reason != null) {
             o.put("reason", last.reason).put("attempts", tried);
         }

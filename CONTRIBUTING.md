@@ -56,6 +56,7 @@ Each is a check, so the build says when one is missed:
 | Read the environment through `dev.jharness.config.Environment`, never `System.getenv` | `ArchitectureTest` "environment" |
 | Give every thread a name: `Thread.ofVirtual().name("jharness-…")`, `Thread.ofPlatform().name(…)`, executors with a named `factory()` | `ArchitectureTest` "thread name" |
 | In tests, wait with `Await.until("what", () -> condition)` (from `jharness-events`' test jar). A sleep that must be real time says why on its line: `// real time: a slow server` | `ArchitectureTest.testsSleepOnlyWithAReason` |
+| A timed wait on the Esc watcher, retry or plugin display paths reads a `HostClock` (`HostClock.SYSTEM` in the product); a test of it passes a `SimClock` and moves time itself ([docs/testing/deterministic-sim.md](docs/testing/deterministic-sim.md), spec 183) | The tests on `SimClock` hang and fail on a wait that bypasses it |
 | Case changes on identifiers use `Locale.ROOT` | Error Prone (spec 102) |
 | Java files are laid out by palantir-java-format: run `mvn com.diffplug.spotless:spotless-maven-plugin:apply` before pushing | `spotless:check` in the `spotbugs` job (spec 182, D-218) |
 | No code that nothing uses: remove it, or list it with its reason in `config/unused-code-allowlist.txt` | `scripts/UnusedCode.java` in the `spotbugs` job (spec 182) |

@@ -37,7 +37,7 @@ final class WaitingLine {
     private int attempts;
     private String againWho = "";
     /** Tests set the clock. */
-    java.util.function.LongSupplier clock = System::currentTimeMillis;
+    volatile java.util.function.LongSupplier clock = System::currentTimeMillis;
 
     /** @param showThinking whether thinking text streams on screen ({@code ui.thinking=show}); then it ends the wait */
     WaitingLine(boolean showThinking) {
