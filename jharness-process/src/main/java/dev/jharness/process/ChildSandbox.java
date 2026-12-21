@@ -1007,31 +1007,99 @@ public final class ChildSandbox {
      * reads as the user's; a mount can't be put over a link, so bubblewrap can't stop it.
      */
     static List<Path> replaceableLinks(Policy p, List<Path> writable) {
-        Path user = userHome();
         List<Path> roots = writable.stream().map(ChildSandbox::realOrAbsolute).toList();
         java.util.LinkedHashSet<Path> out = new java.util.LinkedHashSet<>();
-        for (Path c : java.util.Arrays.asList(
-                p.workspace().resolve(".jharness"), p.state(), user == null ? null : user.resolve(".jharness"))) {
-            if (c == null) {
-                continue;
-            }
+        for (Path c : jharnessCandidates(p)) {
             Path abs = c.toAbsolutePath().normalize();
-            Path q = abs.getRoot();
-            if (q == null) {
+            Path cur = abs.getRoot();
+            if (cur == null) {
                 continue;
             }
-            for (Path part : abs) {
-                q = q.resolve(part);
-                Path up = q.getParent();
-                if (up != null && Files.isSymbolicLink(q)) {
-                    Path parent = realOrAbsolute(up);
-                    if (roots.stream().anyMatch(parent::startsWith)) {
-                        out.add(q);
-                    }
+            // Review R5 of PR #343: resolved as realpath(3) does, a name at a time, so every link on the way counts,
+            // those where a link leads included; each is checked in the real folder that holds it.
+            java.util.ArrayDeque<String> rest = new java.util.ArrayDeque<>();
+            abs.forEach(n -> rest.addLast(n.toString()));
+            int hops = 0;
+            while (!rest.isEmpty()) {
+                String n = rest.pollFirst();
+                if (n.isEmpty() || n.equals(".")) {
+                    continue;
+                }
+                if (n.equals("..")) {
+                    Path up = cur.getParent();
+                    cur = up == null ? cur : up;
+                    continue;
+                }
+                Path q = cur.resolve(n);
+                if (!Files.isSymbolicLink(q)) {
+                    cur = q;
+                    continue;
+                }
+                Path folder = cur;
+                if (roots.stream().anyMatch(folder::startsWith)) {
+                    out.add(q);
+                }
+                Path target;
+                try {
+                    target = Files.readSymbolicLink(q);
+                } catch (IOException e) {
+                    break;
+                }
+                if (++hops > MAX_LINK_HOPS) {
+                    break;
+                }
+                List<String> names = new ArrayList<>();
+                target.forEach(x -> names.add(x.toString()));
+                for (int k = names.size() - 1; k >= 0; k--) {
+                    rest.addFirst(names.get(k));
+                }
+                if (target.isAbsolute() && target.getRoot() != null) {
+                    cur = target.getRoot();
                 }
             }
         }
         return List.copyOf(out);
+    }
+
+    /** Review R5 of PR #343: links followed at most this often on one path, as the kernel's 40 (ELOOP). */
+    static final int MAX_LINK_HOPS = 40;
+
+    /** Spec 212: the workspace's {@code .jharness}, the session's JHarness folder and the real user's, as written. */
+    private static List<Path> jharnessCandidates(Policy p) {
+        Path user = userHome();
+        List<Path> out = new ArrayList<>();
+        for (Path c : java.util.Arrays.asList(
+                p.workspace().resolve(".jharness"), p.state(), user == null ? null : user.resolve(".jharness"))) {
+            if (c != null) {
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Review R6 of PR #343: the session's or the real user's JHarness folder when it doesn't exist and the folder it
+     * would be made in lies in one of {@code writable} (the user's, with the test option {@code --home}): a child could
+     * make it there with settings of its own. Empty if none.
+     */
+    static java.util.Optional<Path> makeableJharnessFolder(Policy p, List<Path> writable) {
+        List<Path> roots = writable.stream().map(ChildSandbox::realOrAbsolute).toList();
+        Path user = userHome();
+        for (Path c : java.util.Arrays.asList(p.state(), user == null ? null : user.resolve(".jharness"))) {
+            if (c == null || Files.exists(c, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            Path up = c.toAbsolutePath().normalize().getParent();
+            Path name = c.getFileName();
+            if (up == null || name == null) {
+                continue;
+            }
+            Path there = realOrAbsolute(up).resolve(name);
+            if (roots.stream().anyMatch(there::startsWith)) {
+                return java.util.Optional.of(c);
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     /** The real user's home, which every child gets as {@code HOME} ({@link ProcessRunner}). */
@@ -1975,6 +2043,14 @@ public final class ChildSandbox {
                                 + " process could replace it with a folder of its own that JHarness would read as your settings; JHarness"
                                 + " runs no processes here. Make it a real folder (move what it leads to into its place), or start"
                                 + " JHarness in a folder that doesn't hold it");
+            }
+            java.util.Optional<Path> missing = makeableJharnessFolder(p, writable);
+            if (missing.isPresent()) {
+                throw new OperationException(
+                        missing.get() + " doesn't exist and would be made in a folder processes may write, so"
+                                + " a process could make it with settings JHarness would read as yours; JHarness runs no processes"
+                                + " here. Start JHarness once without --home (it makes the folder), or start it in a folder that"
+                                + " doesn't hold it");
             }
         }
         // Spec 101, D-134: a private, empty /tmp first, so tools that ignore TMPDIR (native-image) can write there and

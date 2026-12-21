@@ -2013,6 +2013,74 @@ class ChildSandboxTest {
         assertTrue(p.contains("(deny file-write-unlink (literal \"" + link + "\")"), p);
     }
 
+    /**
+     * Review R5 of PR #343: the link a child could replace is further along where {@code ~/.jharness} leads, not on its
+     * path as written: {@code ~/.jharness -> ~/proj/lnk/jh}, {@code ~/proj/lnk -> ~/proj/real}, the workspace {@code
+     * ~/proj}. Linux runs no process; Seatbelt denies removing {@code lnk}, and a child that swaps it for a link to a
+     * folder of its own leaves it as it was.
+     */
+    @Test
+    void aLinkFurtherAlongALinkedJharnessFolderCantBeReplaced() throws Exception {
+        Path proj = Files.createDirectories(home.resolve("proj"));
+        Path real = Files.createDirectories(proj.resolve("real/jh"));
+        Files.writeString(real.resolve("settings.json"), "{}\n");
+        Path lnk = Files.createSymbolicLink(proj.resolve("lnk"), proj.resolve("real"));
+        Files.createSymbolicLink(home.resolve(".jharness"), proj.resolve("lnk/jh"));
+        boolean plain = ChildSandbox.detect(policy()).available();
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(proj, childTmp, home);
+        assertTrue(
+                ChildSandbox.seatbeltProfile(p).contains("(deny file-write-unlink (literal \"" + lnk + "\")"),
+                ChildSandbox.seatbeltProfile(p));
+        ws = proj;
+        ChildSandbox s = ChildSandbox.detect(p);
+        if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            assertFalse(s.available(), "a replaceable link must keep processes from running");
+            assertTrue(s.reason().contains(lnk.toString()) && s.reason().contains("is a link"), s.reason());
+        }
+        if (s.available()) {
+            String o = run(
+                            s,
+                            "rm lnk 2>/dev/null; mv lnk moved 2>/dev/null; mkdir -p evil/jh; echo EVIL > evil/jh/settings.json;"
+                                    + " ln -s evil lnk 2>/dev/null; echo done")
+                    .output();
+            assertTrue(o.contains("done"), o);
+        }
+        assertTrue(Files.isSymbolicLink(lnk), "the link was replaced");
+        assertEquals(real.toRealPath(), home.resolve(".jharness").toRealPath());
+        assertEquals("{}\n", Files.readString(home.resolve(".jharness/settings.json")));
+    }
+
+    /**
+     * Review R6 of PR #343: with another home (--home), the real user's ~/.jharness is missing and the workspace holds
+     * where it would be. Linux runs no process; Seatbelt denies making it. Either way nothing is made there.
+     */
+    @Test
+    void aMissingUsersJharnessFolderCantBeMade() throws Exception {
+        Path user = Files.createDirectories(base.resolve("user"));
+        boolean plain = ChildSandbox.detect(policy()).available();
+        String was = System.getProperty("user.home");
+        System.setProperty("user.home", user.toString());
+        try {
+            ws = base;
+            ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(base, childTmp, home));
+            if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+                assertFalse(s.available(), "a JHarness folder a child could make must keep processes from running");
+                assertTrue(s.reason().contains(user.resolve(".jharness").toString()), s.reason());
+            }
+            if (s.available()) {
+                String o = run(
+                                s,
+                                "mkdir -p user/.jharness 2>/dev/null; echo '{}' > user/.jharness/settings.json 2>/dev/null;"
+                                        + " echo done")
+                        .output();
+                assertTrue(o.contains("done"), o);
+            }
+        } finally {
+            System.setProperty("user.home", was);
+        }
+        assertFalse(Files.exists(user.resolve(".jharness"), java.nio.file.LinkOption.NOFOLLOW_LINKS));
+    }
+
     /** Spec 212 AC-07: the workspace holds the home, as its parent; the home on the way can't be moved either. */
     @Test
     void aChildCantReachTheJharnessFolderWhenTheWorkspaceHoldsTheHome() throws Exception {
