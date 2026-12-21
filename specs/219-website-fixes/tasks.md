@@ -30,6 +30,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T015 `site.js` plays a fetched video from a `blob:` URL, with the plain sources as fallback; CSP `media-src 'self' blob:`, `connect-src 'self'`; the check and its cases (AC-11, AC-09)
 - [x] T016 Chromium and WebKit against a server that ignores Range: seek to 20 s, blocked fetch, first play time (AC-11)
 
+## Group 6 — Default model
+- [x] T017 `claude-opus-5-6` on the page, in the user guide and `examples/settings.json`; `SettingsTest` (AC-12)
+
 ## Traceability
 
 | AC | Tasks |
@@ -45,3 +48,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-09 | T011, T012, T014 |
 | AC-10 | T008, T013 |
 | AC-11 | T015, T016 |
+| AC-12 | T017 |

@@ -40,6 +40,7 @@ with the 0.0.4 release, which is cut from `master`, so everything it shows is th
 | Phone (M9, L4, L5) | Under 640 px the header scrolls away; below 900 px the menu is its own row while GitHub and the toggle stay on row one; the themes wrap so no row has an empty cell, and names wrap at their hyphens |
 | Accessibility (L7, L8, L9, L11) | `aria-label` on both videos; every `<pre>` is a labelled, focusable region; links and buttons are at least 44 px tall on touch screens and under 640 px; the menu says "How it works" for "How a step runs" |
 | Video seeking (M2) | The host answers a Range request with the whole file (200), so a streamed video can't seek in Chromium and fails in Safari. At the first play `site.js` fetches the chosen file once from the same origin and plays it from a `blob:` URL; if the fetch fails, the plain sources play. Nothing is fetched before the play, nothing autoplays. The CSP gains `blob:` in `media-src` and `connect-src 'self'` (a `fetch` needs it); nothing else changes |
+| Default model | The 5.6 models become the documented default (user, 2026-12-21): `claude-opus-5-6` in the quick start, the Models snippet, the user guide's profiles and `examples/settings.json`; `claude-sonnet-5-6` where a page lists Sonnet (none does today). `DEMO_MODEL`, past eval rows and test fixtures keep 5.5 |
 | Cheap speed-ups (L1, L3) | Preload Inter Regular (`type="font/woff2"`); the Web UI tab's poster is set when the tab first opens |
 | Check | `website-check.py` also checks `404.html` (CSP, nothing from another host, its files), the canonical URL, `og:url` and `og:image` (the file exists, is a 1200 × 630 PNG under 40 KB), the sitemap's URL, and that each Copy block holds a `<pre>`; the preview image is outside the page budget, since the page never loads it |
 
@@ -57,6 +58,7 @@ with the 0.0.4 release, which is cut from `master`, so everything it shows is th
 | AC-08 | Both videos have an `aria-label`; every `<pre>` is focusable with a label; the menu's "How it works" matches its section. |
 | AC-09 | `website-check.py` fails, naming the problem, on a broken `404.html`, a wrong or missing canonical, `og:url` or `og:image`, an image of the wrong size or over 40 KB, a sitemap without the URL, a Copy block without a `<pre>`, and `blob:` anywhere but `media-src`; its tests cover each case; the page stays within its budget. |
 | AC-11 | Against a server that answers Range requests with 200, a played demo video seeks to 20 s in Playwright Chromium and WebKit and starts within a second; with the fetch blocked it still plays from its sources; no video file is fetched by the page's script before a play. |
+| AC-12 | The page's quick start and Models snippet, the user guide's profiles and `examples/settings.json` name `claude-opus-5-6`; `SettingsTest` still parses the example. |
 | AC-10 | Screenshots at 1440, 768 and 375 px in light and dark show the changes; no sideways overflow; no console error. |
 
 ## Out of scope

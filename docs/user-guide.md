@@ -80,7 +80,7 @@ Model profiles go in `~/.jharness/settings.json`. `model` names the default; `--
 {
   "model": "claude",
   "models": {
-    "claude": { "provider": "anthropic", "model": "claude-opus-5-5", "apiKeyEnv": "ANTHROPIC_API_KEY" },
+    "claude": { "provider": "anthropic", "model": "claude-opus-5-6", "apiKeyEnv": "ANTHROPIC_API_KEY" },
     "local": { "provider": "openai-compatible", "baseUrl": "http://localhost:11434/v1", "model": "qwen2.5-coder:7b" }
   }
 }
@@ -128,7 +128,7 @@ Give a profile its own list; it replaces the top-level list for that profile, an
 {
   "instructions": ["AGENTS.md"],
   "models": {
-    "opus": { "provider": "anthropic", "model": "claude-opus-5-5", "instructions": ["CLAUDE.md"] },
+    "opus": { "provider": "anthropic", "model": "claude-opus-5-6", "instructions": ["CLAUDE.md"] },
     "local": { "provider": "openai-compatible", "baseUrl": "http://localhost:11434/v1", "model": "qwen2.5-coder:7b", "instructions": ["docs/LOCAL-MODEL.md"] }
   }
 }
