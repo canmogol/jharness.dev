@@ -1,0 +1,7 @@
+# The live eval job's network rules (spec 214, D-252): the model's host and the build tools' registries, nothing else.
+default deny
+allow api.anthropic.com
+allow repo.maven.apache.org
+allow plugins.gradle.org
+allow plugins-artifacts.gradle.org
+allow registry.npmjs.org

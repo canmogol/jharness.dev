@@ -1,0 +1,217 @@
+# Spec 214, D-252: the evals against a real model, so a change that makes the agent worse with a real model shows up
+# while every replayed check stays green. Weekly with Sonnet 5.5, and with Opus 5.5 too on a release branch or by hand.
+# The candidate a green ci run built is what runs, on linux-amd64. Each model's run stops at $5 (jharness --max-cost);
+# a scheduled run starts only below the month's planned $40, and no run goes past $50 a month. The key lives in the
+# live-eval environment, which only master and release-* may use; this workflow never runs for a pull request or a fork
+# (scripts/live-eval-check.py, in the lint job, keeps it so). Results go to the eval-results branch from a job with no
+# key; a regression fails the run.
+name: live eval
+
+on:
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Models to run"
+        type: choice
+        options:
+          - claude-sonnet-5-5
+          - claude-sonnet-5-5,claude-opus-5-5
+          - claude-opus-5-5
+        default: claude-sonnet-5-5
+      tasks:
+        description: "Task ids, comma-separated (empty: all)"
+        type: string
+        default: ""
+  push:
+    branches:
+      - "release-*"
+
+permissions:
+  contents: read
+
+# One run at a time, so each sees what the one before it spent this month.
+concurrency:
+  group: live-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    name: live eval (linux-amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    environment: live-eval
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      results: ${{ steps.eval.outputs.results }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The binary first: a release branch's own commit once its ci run is green; otherwise master's newest green one.
+      # (ci runs on master pushes; a commit that changed only Markdown has no run of its own.)
+      - name: Candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [[ "$REF" == release-* ]]; then
+            for _ in $(seq 72); do
+              run=$(gh run list --workflow ci --commit "$SHA" --json databaseId,status,conclusion --jq 'map(select(.status == "completed"))[0] // empty | "\(.databaseId) \(.conclusion)"')
+              [ -n "$run" ] && break
+              sleep 150
+            done
+            [ -n "$run" ] || { echo "::error::no finished ci run for $SHA"; exit 1; }
+            [ "${run#* }" = success ] || { echo "::error::ci run ${run% *} for $SHA ended ${run#* }"; exit 1; }
+            id=${run% *}
+            commit=$SHA
+          else
+            line=$(gh run list --workflow ci --branch master --event push --status success --limit 1 --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')
+            id=${line% *}
+            commit=${line#* }
+          fi
+          echo "run=$id" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Candidate: ci run $id, commit $commit"
+
+      # The tasks and scripts of the binary's own commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.candidate.outputs.commit }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: history
+        continue-on-error: true
+        with:
+          ref: eval-results
+          path: eval-history
+
+      - name: Binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ steps.candidate.outputs.run }}
+        run: |
+          gh run download "$RUN" --name candidate-linux-amd64 --dir "$RUNNER_TEMP/candidate"
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/candidate/jharness-linux-amd64.tar.gz"
+          "$RUNNER_TEMP/jharness-linux-amd64/jharness" --version
+
+      # bubblewrap for the agent's builds and the MCP server, and the AppArmor switch Ubuntu 24.04 needs for it.
+      - name: Sandbox
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap ripgrep
+          if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: Budget
+        id: budget
+        env:
+          EVENT: ${{ github.event_name }}
+          MODELS_IN: ${{ inputs.models }}
+        run: |
+          case "$EVENT" in
+            schedule) trigger=schedule; models=claude-sonnet-5-5 ;;
+            push) trigger=release; models=claude-sonnet-5-5,claude-opus-5-5 ;;
+            *) trigger=manual; models=${MODELS_IN:-claude-sonnet-5-5} ;;
+          esac
+          mkdir -p eval-history/results
+          b=$(python3 -I scripts/live-eval.py budget eval-history/results --trigger "$trigger")
+          echo "$b"
+          {
+            echo "trigger=$trigger"
+            echo "models=$models"
+            echo "start=$(jq -r .start <<<"$b")"
+            echo "left=$(jq -r .leftUsd <<<"$b")"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$(jq -r .start <<<"$b")" != true ]; then
+            echo "## Live eval: not started" >> "$GITHUB_STEP_SUMMARY"
+            jq -r .reason <<<"$b" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The only step with the key. live-eval.py searches all it wrote for the key before anything is kept.
+      - name: Eval
+        id: eval
+        if: steps.budget.outputs.start == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODELS: ${{ steps.budget.outputs.models }}
+          LEFT: ${{ steps.budget.outputs.left }}
+          TRIGGER: ${{ steps.budget.outputs.trigger }}
+          COMMIT: ${{ steps.candidate.outputs.commit }}
+          TASKS: ${{ inputs.tasks }}
+          REF: ${{ github.ref_name }}
+        run: |
+          label=""
+          if [ "$TRIGGER" = release ]; then label=${REF#release-}; fi
+          set +e
+          python3 -I scripts/live-eval.py run "$RUNNER_TEMP/jharness-linux-amd64/jharness" --home evals/live-home \
+            --models "$MODELS" --left "$LEFT" --out "$RUNNER_TEMP/live" --trigger "$TRIGGER" --label "$label" \
+            --commit "$COMMIT" --tasks "$TASKS"
+          code=$?
+          set -e
+          if ls "$RUNNER_TEMP"/live/*.json > /dev/null 2>&1; then echo "results=true" >> "$GITHUB_OUTPUT"; fi
+          exit "$code"
+
+      - name: Compare
+        if: always() && steps.eval.outputs.results == 'true'
+        run: python3 -I scripts/live-eval.py compare eval-history/results "$RUNNER_TEMP"/live/*.json --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Results
+        if: always() && steps.eval.outputs.results == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-eval
+          path: ${{ runner.temp }}/live/
+          retention-days: 30
+
+  # Appends the run's results to the eval-results branch. No key here; this job may write, the one above may not.
+  record:
+    name: record results
+    needs: eval
+    if: always() && needs.eval.outputs.results == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: store
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-eval
+          path: ${{ runner.temp }}/live
+
+      - name: Commit
+        run: |
+          cd store
+          if git ls-remote --exit-code --heads origin eval-results > /dev/null; then
+            git fetch -q --depth 1 origin eval-results
+            git checkout -q -B eval-results FETCH_HEAD
+          else
+            git checkout -q --orphan eval-results
+            git rm -rqf .
+            printf '# eval-results\n\nLive eval results (spec 214, D-252), one file per model and run, written by the live eval workflow.\n' > README.md
+          fi
+          month=$(date -u +%Y-%m)
+          mkdir -p "results/$month"
+          for f in "$RUNNER_TEMP"/live/*.json; do
+            model=$(basename "$f" .json)
+            commit=$(jq -r '.commit // "unknown"' "$f")
+            cp "$f" "results/$month/$(date -u +%Y-%m-%dT%H%M%SZ)-$model-${commit:0:7}.json"
+          done
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Live eval results, run ${{ github.run_id }}"
+          git push -q origin eval-results

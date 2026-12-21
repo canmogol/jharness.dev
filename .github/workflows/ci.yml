@@ -140,6 +140,14 @@ jobs:
           python3 -I scripts/website-check-test.py
           python3 -I scripts/website-check.py .
 
+      # Spec 214, D-252: the model key stays in one step of the live eval job, which forks and pull requests can't
+      # start; and the eval runner's cap, homes, tags and expectations, the month's budget, the regression rule and the
+      # key scan, against a stand-in binary. No model is called.
+      - name: live eval check
+        run: |
+          python3 -I scripts/live-eval-test.py
+          python3 -I scripts/live-eval-check.py .
+
       # Spec 208, D-237: the demo video scripts' own cases (the clean setting, the end check, the size and key checks);
       # nothing is recorded and no model is called. Recording runs on request only (docs/testing/manual-checks.md).
       - name: demo video scripts check
