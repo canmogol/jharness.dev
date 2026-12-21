@@ -45,6 +45,9 @@ Spec: `spec.md` · Status: Done (D-248) · Created: 2026-12-20
 | Review R2: the new `InstructionFilesTest` and `FolderInstructionsTest` cases before the home was passed | both fail: the linked `AGENTS.md` is loaded |
 | Review R3: `SearchTest#anRgErrorFailsTheListing`, the `truncated` check | fail: the glob error came back as a file, the partial listing as whole |
 | Review R4: `PathSwapApiTest` on the by-path reads | fails: `readFile` returns `MARKER-SECRET` |
+| Re-review R5: `ChildSandboxTest#aLinkFurtherAlongALinkedJharnessFolderCantBeReplaced` before the change | fails: no link found, the sandbox runs |
+| Re-review R6: `ChildSandboxTest#aMissingUsersJharnessFolderCantBeMade` before the change | fails: the sandbox runs |
+| Re-review R7: `SearchTest#aFileNameWithANewlineIsOneFile` before the change | fails: `a` listed instead of `a\nb` |
 | All of them on this branch, Linux | pass |
 
 ## Constitution check
