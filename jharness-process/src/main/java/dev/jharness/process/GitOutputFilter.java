@@ -458,7 +458,12 @@ final class GitOutputFilter {
         }
         for (String p : v.full().split("\0", -1)) {
             int nl = p.lastIndexOf('\n');
-            for (String candidate : nl < 0 ? List.of(p) : List.of(p, p.substring(nl + 1))) {
+            // git's own messages reach the same stream before a path (on macOS ".netrc: Operation not permitted" for
+            // the files its child is refused): what follows the last line break is the path. The token whole counts
+            // too, for a name with a line break, unless a line before it is such a message.
+            boolean message = nl >= 0 && p.substring(0, nl).contains(": ");
+            for (String candidate :
+                    nl < 0 ? List.of(p) : message ? List.of(p.substring(nl + 1)) : List.of(p, p.substring(nl + 1))) {
                 if (!candidate.isEmpty() && hides(candidate)) {
                     throw new OperationException(what + " would show a file the file policy hides ("
                             + (candidate.indexOf('\uFFFD') >= 0

@@ -18,10 +18,10 @@ class GitOutputFilterTest {
 
     static final String HASH = "a".repeat(40);
 
-    /** Hidden: {@code .env} and {@code *.key} anywhere, as the deny list would have them. */
+    /** Hidden: {@code .env} and {@code *.key} anywhere, as the deny list would have them, and {@code .jharness/}. */
     static boolean hidden(String p) {
         String name = Path.of(p).getFileName().toString();
-        return name.equals(".env") || name.endsWith(".key");
+        return name.equals(".env") || name.endsWith(".key") || p.startsWith(".jharness/");
     }
 
     final List<List<String>> calls = new ArrayList<>();
@@ -264,5 +264,15 @@ class GitOutputFilterTest {
         }
         ProcessResult r = f.withoutHiddenNames(ok("[main 1] m\n create mode 100644 .env\n create mode 100644 a.txt\n"));
         assertEquals("[main 1] m\n create mode 100644 a.txt\n", r.output());
+    }
+
+    /** On macOS git's messages about refused files reach the listing's stream; they don't fail the check. */
+    @Test
+    void gitsMessagesInTheCheckListingAreNoHiddenPath() {
+        ProcessResult r = filter(a -> a.contains("--name-only")
+                        ? ok(".jharness/a.md: Operation not permitted\n.netrc: Operation not permitted\na.txt\0.env\0")
+                        : ok("patch"))
+                .diff(DIFF, null);
+        assertEquals("patch", r.output());
     }
 }
