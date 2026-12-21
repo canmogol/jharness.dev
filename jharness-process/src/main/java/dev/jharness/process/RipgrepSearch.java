@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.Json;
 import dev.jharness.security.DenyList;
 import dev.jharness.security.Workspace;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -82,8 +83,11 @@ public final class RipgrepSearch implements Search {
     }
 
     List<String> listArgs(Path dir, String glob) {
-        // Review R3 of PR #343: without --no-messages, so listFiles tells a folder rg can't read from a real error.
-        List<String> a = new ArrayList<>(List.of("--files", "--no-config", "--sort=path"));
+        // Reviews R3 and R7 of PR #343: each path ends in NUL (a name may hold a newline), and rg prints no message
+        // about
+        // a file or folder it can't read or an ignore file it can't parse, so the only text left is a fatal error.
+        List<String> a = new ArrayList<>(
+                List.of("--files", "--no-config", "--sort=path", "--null", "--no-messages", "--no-ignore-messages"));
         if (glob != null) {
             a.add("-g");
             a.add(glob);
@@ -151,42 +155,34 @@ public final class RipgrepSearch implements Search {
 
     @Override
     public ObjectNode listFiles(Path dir, String glob, int max) {
+        if (!Files.isDirectory(dir)) {
+            // With --no-messages rg says nothing about a folder that isn't there.
+            throw new OperationException("rg failed: no such folder: " + Search.display(ws, dir));
+        }
         ProcessResult r = runner.run(rg, listArgs(dir, glob), ws.root(), timeout, Map.of(), GRANTS);
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
         // Spec 212: as grep does, a folder rg can't read (on macOS the hidden ~/.jharness of a home workspace, which a
-        // glob such
-        // as **/* brings into the walk) leaves the rest listed. Review R3 of PR #343: rg writes its messages into the
-        // same
-        // output (ProcessRunner merges stderr). Every path it lists starts with the folder as given and a slash; a
-        // message
-        // about an entry there ("rg: ./x: Permission denied") marks the listing incomplete; any other message (a bad
-        // glob, a
-        // missing folder) is an error, never a file name.
+        // glob such as **/* brings into the walk) leaves the rest listed, marked truncated (review R3 of PR #343).
+        // Review R7: every path ends in NUL; text after the last one is a fatal error (a bad glob), printed before
+        // any path, or the cut-off end of output too long to keep.
+        String full = r.full();
+        int end = full.lastIndexOf('\0') + 1;
+        String tail = full.substring(end);
+        if (r.exitCode() == 2 && !tail.isBlank() && !r.fullTruncated()) {
+            throw new OperationException("rg failed: " + Search.clip(tail));
+        }
         String prefix = Search.display(ws, dir) + "/";
         List<String> paths = new ArrayList<>();
-        List<String> errors = new ArrayList<>();
-        boolean incomplete = false;
-        for (String line : r.full().split("\n")) {
-            if (line.isBlank()) {
-                continue;
+        for (String p : full.substring(0, end).split("\0")) {
+            if (p.startsWith(prefix)) {
+                paths.add(p);
             }
-            if (line.startsWith("rg: " + prefix)) {
-                incomplete = true;
-            } else if (line.startsWith(prefix)) {
-                paths.add(line);
-            } else {
-                errors.add(line);
-            }
-        }
-        if (r.exitCode() == 2 && (!errors.isEmpty() || !incomplete && paths.isEmpty())) {
-            throw new OperationException(
-                    "rg failed: " + Search.clip(errors.isEmpty() ? r.output() : String.join("; ", errors)));
         }
         ObjectNode out = Json.object();
         ArrayNode files = out.putArray("files");
-        boolean truncated = r.fullTruncated() || incomplete;
+        boolean truncated = r.fullTruncated() || r.exitCode() == 2;
         for (String line : paths) {
             if (files.size() >= max) {
                 truncated = true;
