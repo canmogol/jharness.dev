@@ -18,7 +18,7 @@ The user chose option 1 (D-248).
 ## Group 3 — Docs and checks
 - [x] T007 `docs/testing/threat-model.md` (T-10, T-11, T-20, F-22), the user guide, decision D-248 and Q259, the roadmap row (AC-09)
 - [x] T008 `mvn verify` on `jharness-security`, `jharness-process`, `jharness-sandbox`, `jharness-agent`; `ThreatModelTest` (AC-01–AC-09)
-- [ ] T009 CI green
+- [x] T009 CI green
 
 ## Group 4 — Review fixes (PR #343)
 - [x] T010 R1: `ChildSandboxTest` link-replacement tests first; Linux refuses processes, Seatbelt keeps the link (AC-10)
