@@ -39,7 +39,7 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 - [x] T021 F5: the guard refuses other secrets, built names and the environment elsewhere (AC-05)
 - [x] T022 F6, F7: the reserve, the live profiles, the gated compaction retry, $45 handed out; `RealBinary` in CI (AC-06)
 - [x] T023 F8, F9: the two checks; B12 and T-71 (AC-02, AC-13)
-- [ ] T024 CI green after the fixes
+- [x] T024 CI green after the fixes
 
 ## Traceability
 
