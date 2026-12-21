@@ -139,4 +139,58 @@
       });
     });
   }
+
+  // The host answers Range requests with the whole file, so a streamed video can't seek in Chromium and fails in
+  // Safari (spec 219, D-254). At the first play, fetch the chosen file once and play it from a blob: URL, which seeks
+  // everywhere; if the fetch fails, play from the plain sources. Nothing is fetched before the visitor plays a video.
+  if (window.fetch && window.URL && URL.createObjectURL) {
+    Array.prototype.forEach.call(document.querySelectorAll("#demo video"), function (v) {
+      var state = "plain";
+      var sources = Array.prototype.slice.call(v.querySelectorAll("source"));
+      var chosen = sources.filter(function (s) {
+        return v.canPlayType(s.getAttribute("type") || "") !== "";
+      })[0];
+      if (!chosen) {
+        return;
+      }
+      v.addEventListener("play", function () {
+        if (state !== "plain") {
+          return;
+        }
+        state = "loading";
+        var play = function () {
+          var started = v.play();
+          if (started && started.catch) {
+            started.catch(function () {
+              // The visitor can press play again.
+            });
+          }
+        };
+        v.pause();
+        // Stop the streamed load the play started; the poster stays until the blob is ready.
+        sources.forEach(function (s) {
+          v.removeChild(s);
+        });
+        v.load();
+        var fallback = function () {
+          state = "fallback";
+          sources.forEach(function (s) {
+            v.appendChild(s);
+          });
+          v.load();
+          play();
+        };
+        fetch(chosen.getAttribute("src"), { credentials: "same-origin" }).then(function (r) {
+          if (!r.ok) {
+            throw new Error("HTTP " + r.status);
+          }
+          return r.blob();
+        }).then(function (blob) {
+          state = "blob";
+          v.src = URL.createObjectURL(blob);
+          play();
+        }).catch(fallback);
+      });
+    });
+  }
 })();

@@ -26,6 +26,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 Screenshots at 1440, 768 and 375 px in both themes; overflow and console (AC-07, AC-10)
 - [ ] T014 Local checks and CI green (AC-09)
 
+## Group 5 — Video seeking
+- [x] T015 `site.js` plays a fetched video from a `blob:` URL, with the plain sources as fallback; CSP `media-src 'self' blob:`, `connect-src 'self'`; the check and its cases (AC-11, AC-09)
+- [x] T016 Chromium and WebKit against a server that ignores Range: seek to 20 s, blocked fetch, first play time (AC-11)
+
 ## Traceability
 
 | AC | Tasks |
@@ -40,3 +44,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-08 | T007 |
 | AC-09 | T011, T012, T014 |
 | AC-10 | T008, T013 |
+| AC-11 | T015, T016 |

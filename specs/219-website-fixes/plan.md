@@ -13,6 +13,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-21
   script is unchanged, so the CSP hash stays.
 - `og.png` and `favicon.ico` are made once with Playwright from small HTML files in the scratch folder (the page's
   own fonts and colours), then ffmpeg to an 8-bit grey PNG; only the output files go into `website/`.
+- Video seeking: on a video's first `play` event `site.js` pauses it, removes its `<source>`s and calls `load()` (which stops the streamed request), fetches the first source the browser can play, and sets `src` to a `blob:` URL; on a failed fetch it puts the sources back and plays them. CSP: `media-src 'self' blob:`, `connect-src 'self'`.
 - `404.html` uses root paths (`/style.css`), the same CSP and the same inline script.
 - The check: a `head_problems` function (canonical, `og:url`, `og:image` file and PNG size, sitemap), `404.html`
   through the same load and CSP checks (paths starting `/` resolve inside `website/`), `rel="canonical"` allowed as the
@@ -49,6 +50,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-21
 - [x] `python3 -I scripts/website-check-test.py && python3 -I scripts/website-check.py .`
 - [x] `ruff check scripts/website-check.py scripts/website-check-test.py`
 - [x] `python3 -I scripts/testing-docs-check-test.py && python3 -I scripts/testing-docs-check.py .`
+- [x] Playwright Chromium and WebKit against `python3 -m http.server` (it answers Range with 200, like the host): seek to 20 s after play, the fetch blocked, no fetch before play
 - [x] Playwright Chromium, served locally: 1440, 768 and 375 px, light and dark; no sideways overflow, no console error, no outside request
 - [ ] CI green
 

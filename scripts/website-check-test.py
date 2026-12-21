@@ -418,7 +418,7 @@ class WebsiteCheckTest(unittest.TestCase):
         self.fails(run(MEDIA, index=page(demo_hidden=False, demo=demo_video("tui"))), "#panel-web needs exactly one <video>")
 
     def test_a_shown_demo_without_media_src_fails(self):
-        self.fails(run(MEDIA, index=page(demo_hidden=False, csp_media="")), "the CSP's media-src must be 'self' alone")
+        self.fails(run(MEDIA, index=page(demo_hidden=False, csp_media="")), "the CSP's media-src must be 'self', or 'self' blob:")
 
     # Spec 219 (D-254): link previews, the canonical URL, the sitemap, Copy blocks and the 404 page.
     def test_a_missing_canonical_fails(self):
@@ -485,6 +485,16 @@ class WebsiteCheckTest(unittest.TestCase):
     def test_a_404_page_with_a_missing_file_fails(self):
         self.fails(run({"website/404.html": not_found(extra='<link rel="icon" href="/nope.ico">')}),
                    "website/404.html", "/nope.ico doesn't exist")
+
+    def test_blob_in_media_src_passes(self):
+        self.ok(run(MEDIA, index=page(demo_hidden=False, csp_media="; media-src 'self' blob:")))
+
+    def test_blob_outside_media_src_fails(self):
+        self.fails(run(index=page(csp_extra="; img-src 'self' blob:")), "img-src allows blob:")
+
+    def test_media_src_with_more_than_blob_fails(self):
+        self.fails(run(MEDIA, index=page(demo_hidden=False, csp_media="; media-src 'self' blob: data:")),
+                   "media-src allows data:")
 
     def test_a_poster_set_when_the_tab_opens_passes(self):
         demo = demo_video("tui") + demo_video("web").replace(' poster="', ' data-poster="')

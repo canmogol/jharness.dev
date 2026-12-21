@@ -26,7 +26,8 @@ Fails, naming the difference, when:
 - the demo video slot (spec 208) is shown without its files, or hidden with them; once shown (D-238): each take's
   WebM and MP4 together are over 1.5 MB or its WebP poster over 60 KB; a tab's video isn't
   `<video muted playsinline controls preload="none" poster="media/demo-TAKE.webp">` (or `data-poster`, set when its
-  tab opens) with the WebM source first, then the MP4; a video autoplays; or the CSP's media-src isn't 'self';
+  tab opens) with the WebM source first, then the MP4; a video autoplays; or the CSP's media-src isn't 'self' (or
+  'self' blob:, spec 219: site.js plays a fetched video from a blob: URL, since the host ignores Range requests);
 - spec 219: the page lacks `<link rel="canonical" href="https://jharness.dev/">` (the one outside `href` a `<link>`
   may have), `og:title`, `og:description`, `og:url` (the canonical URL), `og:image` (the canonical URL + og.png) or
   `twitter:card`; website/og.png isn't a greyscale 1200 x 630 PNG of at most 40 KB; sitemap.xml doesn't list the
@@ -328,8 +329,11 @@ def csp_problems(doc, page):
         for v in values:
             if v.startswith("'sha256-") and name == "script-src":
                 hashes.add(v[8:-1])
+            elif v == "blob:" and name == "media-src":
+                continue
             elif v not in ("'self'", "'none'"):
-                out.append(f"{page}: the CSP's {name} allows {v}; only 'self', 'none' and script hashes are allowed")
+                out.append(f"{page}: the CSP's {name} allows {v}; only 'self', 'none', script hashes and media-src "
+                           "blob: are allowed")
     inline = [n for n in doc.walk() if n.tag == "script" and "src" not in n.attrs]
     wanted = set()
     for n in inline:
@@ -379,8 +383,9 @@ def demo_problems(site, page, slot, doc):
         if n.tag == "meta" and (n.attrs.get("http-equiv") or "").lower() == "content-security-policy":
             parts = [d.split() for d in (n.attrs.get("content") or "").split(";") if d.split()]
             media = next((d[1:] for d in parts if d[0] == "media-src"), None)
-            if media != ["'self'"]:
-                out.append(f"{page}: the CSP's media-src must be 'self' alone for the demo videos, is {media}")
+            if media not in (["'self'"], ["'self'", "blob:"]):
+                out.append(f"{page}: the CSP's media-src must be 'self', or 'self' blob: for the videos site.js "
+                           f"fetches whole (spec 219), is {media}")
     return out
 
 

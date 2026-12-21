@@ -39,6 +39,7 @@ with the 0.0.4 release, which is cut from `master`, so everything it shows is th
 | Search and errors (M8, L12) | `favicon.ico` (16 and 32 px) beside `favicon.svg`; `404.html` with a link home; `sitemap.xml` with the one URL; `robots.txt` naming the sitemap |
 | Phone (M9, L4, L5) | Under 640 px the header scrolls away; below 900 px the menu is its own row while GitHub and the toggle stay on row one; the themes wrap so no row has an empty cell, and names wrap at their hyphens |
 | Accessibility (L7, L8, L9, L11) | `aria-label` on both videos; every `<pre>` is a labelled, focusable region; links and buttons are at least 44 px tall on touch screens and under 640 px; the menu says "How it works" for "How a step runs" |
+| Video seeking (M2) | The host answers a Range request with the whole file (200), so a streamed video can't seek in Chromium and fails in Safari. At the first play `site.js` fetches the chosen file once from the same origin and plays it from a `blob:` URL; if the fetch fails, the plain sources play. Nothing is fetched before the play, nothing autoplays. The CSP gains `blob:` in `media-src` and `connect-src 'self'` (a `fetch` needs it); nothing else changes |
 | Cheap speed-ups (L1, L3) | Preload Inter Regular (`type="font/woff2"`); the Web UI tab's poster is set when the tab first opens |
 | Check | `website-check.py` also checks `404.html` (CSP, nothing from another host, its files), the canonical URL, `og:url` and `og:image` (the file exists, is a 1200 × 630 PNG under 40 KB), the sitemap's URL, and that each Copy block holds a `<pre>`; the preview image is outside the page budget, since the page never loads it |
 
@@ -54,12 +55,13 @@ with the 0.0.4 release, which is cut from `master`, so everything it shows is th
 | AC-06 | The page has Open Graph and Twitter card tags, a canonical URL and a favicon fallback; `og.png` is 1200 × 630, black and white, under 40 KB; `404.html`, `sitemap.xml` and `robots.txt` exist. |
 | AC-07 | At 375 px the header scrolls away; at 768 px the toggle is on the first row; the themes grid has no empty cell and no cut name; links and buttons are 44 px tall at 375 px. |
 | AC-08 | Both videos have an `aria-label`; every `<pre>` is focusable with a label; the menu's "How it works" matches its section. |
-| AC-09 | `website-check.py` fails, naming the problem, on a broken `404.html`, a wrong or missing canonical, `og:url` or `og:image`, an image of the wrong size or over 40 KB, a sitemap without the URL, and a Copy block without a `<pre>`; its tests cover each case; the page stays within its budget. |
+| AC-09 | `website-check.py` fails, naming the problem, on a broken `404.html`, a wrong or missing canonical, `og:url` or `og:image`, an image of the wrong size or over 40 KB, a sitemap without the URL, a Copy block without a `<pre>`, and `blob:` anywhere but `media-src`; its tests cover each case; the page stays within its budget. |
+| AC-11 | Against a server that answers Range requests with 200, a played demo video seeks to 20 s in Playwright Chromium and WebKit and starts within a second; with the fetch blocked it still plays from its sources; no video file is fetched by the page's script before a play. |
 | AC-10 | Screenshots at 1440, 768 and 375 px in light and dark show the changes; no sideways overflow; no console error. |
 
 ## Out of scope
 
-- Host settings (review M1 to M3, L2, `www`): the user changes them in Cloudflare.
+- Host settings (review M1, M3, L2, `www`): the user changes them in Cloudflare. M2 is solved in the page, since the host can't answer Range requests (the user, 2026-12-21).
 - The live-site check and the deploy spec (proposal 8), font subsetting and a phone-width demo take: after the preview.
 - L6, L10, L13 and L14.
 
