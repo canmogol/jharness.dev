@@ -123,7 +123,8 @@ simulated clock instead of sleeping (spec 183, [deterministic-sim.md](determinis
 
 Seen on CI and fixed before spec 202: `TuiEventLevelsTest.followAllShowsEveryAgentTagged`, `SessionChaosTest.refusedConnection`.
 Still open: the macOS benchmark's replayed turn (about 3.3× its baseline on some runners), the load test's typed-key
-echo bound on macOS, and the tests in spec 202's open questions.
+echo bound on macOS, `TuiTest.followShowsABackgroundSubagentLive` (once on Linux, 2026-12-21: the
+`▸ [sub-1] done after 1 step` line missing on a dumb terminal), and the tests in spec 202's open questions.
 
 ## Not done, and why
 
