@@ -55,71 +55,80 @@ final class CommandRouter {
                 return false;
             }
             case "/help" -> {
-                tui.out.print(tui.help());
+                // Spec 195: titles in the heading color, each row's command or key in the code color.
+                Styler st = tui.styler;
+                tui.raw.print(CommandStyle.help(st, tui.help()));
                 List<String> c = session.commands().describe();
                 if (!c.isEmpty()) {
-                    tui.out.println("Your commands:");
-                    c.forEach(tui.out::println);
+                    tui.raw.println(st.heading("Your commands:"));
+                    c.forEach(l -> tui.raw.println(CommandStyle.helpLine(st, l)));
                 }
                 var agents = session.customAgents();
                 if (!agents.isEmpty()) {
-                    tui.out.println("Your agents (/a-NAME TASK starts one in the background):");
-                    agents.forEach((name, desc) -> tui.out.printf("  %-15s %s%n", "/a-" + name, desc));
+                    tui.raw.println(st.heading("Your agents (/a-NAME TASK starts one in the background):"));
+                    agents.forEach((name, desc) -> tui.raw.println(
+                            CommandStyle.helpLine(st, String.format("  %-15s %s", "/a-" + name, desc))));
                 }
                 var skills = session.skills() == null
                         ? java.util.Map.<String, dev.jharness.agent.SkillLibrary.Skill>of()
                         : session.skills().skills();
                 if (!skills.isEmpty()) {
-                    tui.out.println("Your skills (/s-NAME [ARGS] asks the agent to use one):");
-                    skills.values().forEach(k -> tui.out.printf("  %-15s %s%n", "/s-" + k.name(), k.description()));
+                    tui.raw.println(st.heading("Your skills (/s-NAME [ARGS] asks the agent to use one):"));
+                    skills.values()
+                            .forEach(k -> tui.raw.println(CommandStyle.helpLine(
+                                    st, String.format("  %-15s %s", "/s-" + k.name(), k.description()))));
                 }
             }
             case "/context" -> {
                 var c = session.loop().context();
-                tui.out.println(String.format(
-                        "Context: %s%,d of %,d tokens (%d%%)%s",
-                        c.estimated() ? "about " : "",
-                        c.tokens(),
-                        c.window(),
-                        (int) Math.round(100.0 * c.tokens() / c.window()),
-                        c.autoCompact() ? " · " + compactsAt(c) : " · automatic compaction is off"));
+                Styler st = tui.styler;
+                // Spec 195: a nearly full context's count in the warning color.
+                tui.raw.println(CommandStyle.context(st, c));
                 if (c.compactedThrough() > 0) {
-                    tui.out.println("Turns up to " + c.compactedThrough() + " are kept as a summary.");
+                    tui.raw.println(st.dim("Turns up to " + c.compactedThrough() + " are kept as a summary."));
                 }
-                tui.out.println(TerminalSafe.escape(instructionsInfo(session.instructions())));
-                tui.out.println(TerminalSafe.escape(folderInstructionsInfo(session.folderInstructions(), "main")));
+                tui.raw.println(
+                        CommandStyle.labeled(st, TerminalSafe.escape(instructionsInfo(session.instructions()))));
+                tui.raw.println(CommandStyle.labeled(
+                        st, TerminalSafe.escape(folderInstructionsInfo(session.folderInstructions(), "main"))));
                 if (tui.talking != null) {
-                    tui.out.println(
-                            TerminalSafe.escape(folderInstructionsInfo(session.folderInstructions(), tui.talking)));
+                    tui.raw.println(CommandStyle.labeled(
+                            st,
+                            TerminalSafe.escape(folderInstructionsInfo(session.folderInstructions(), tui.talking))));
                 }
             }
             case "/clear" -> {
                 int n = session.clear();
-                tui.out.println(
+                tui.raw.println(
                         n == 0
-                                ? "The conversation is already empty."
-                                : "Cleared " + n + (n == 1 ? " message" : " messages")
-                                        + " from the conversation; the model starts fresh. Your files are"
-                                        + " unchanged, the session log keeps everything (jharness log), and /undo and /rewind stop here.");
+                                ? tui.styler.dim("The conversation is already empty.")
+                                : tui.styler.step(
+                                        "Cleared " + n + (n == 1 ? " message" : " messages")
+                                                + " from the conversation; the model starts fresh. Your files are"
+                                                + " unchanged, the session log keeps everything (jharness log), and /undo and /rewind stop here."));
                 if (tui.talking != null) {
-                    tui.out.println("That was the main agent's conversation; " + tui.talking + " keeps its own.");
+                    tui.raw.println(tui.styler.dim(
+                            "That was the main agent's conversation; " + tui.talking + " keeps its own."));
                 }
             }
             case "/compact" -> {
                 if (!tui.commands.busy(session, "/compact")) {
-                    tui.out.println("Compacting…");
+                    tui.raw.println(tui.styler.dim("Compacting…"));
                     tui.out.flush();
-                    tui.out.println(session.loop().compact());
+                    tui.raw.println(
+                            CommandStyle.compacted(tui.styler, session.loop().compact()));
                 }
             }
             case "/diff" -> {
                 String d = session.loop().lastTurnDiff();
-                tui.out.print(d.isEmpty() ? "No file changes in the last turn.\n" : d);
+                // Spec 195: colored as a turn's diffs are.
+                tui.raw.print(
+                        d.isEmpty() ? tui.styler.dim("No file changes in the last turn.") + "\n" : tui.styler.diff(d));
             }
             case "/undo" -> {
                 if (!tui.commands.busy(session, "/undo")) {
-                    tui.out.println(
-                            session.loop().undo(line.contains("--force")).message());
+                    tui.raw.println(
+                            CommandStyle.restore(tui.styler, session.loop().undo(line.contains("--force"))));
                 }
             }
             case "/rewind" -> {
@@ -128,15 +137,14 @@ final class CommandRouter {
                     break;
                 }
                 if (a.length < 2 || !a[1].matches("[0-9]+")) {
-                    tui.out.println("Usage: /rewind N [--force]. Turns: "
-                            + session.loop().turns());
+                    tui.raw.println(tui.styler.warn("Usage: /rewind N [--force]. Turns: "
+                            + session.loop().turns()));
                 } else {
                     try {
-                        tui.out.println(session.loop()
-                                .rewind(Integer.parseInt(a[1]), line.contains("--force"))
-                                .message());
+                        tui.raw.println(CommandStyle.restore(
+                                tui.styler, session.loop().rewind(Integer.parseInt(a[1]), line.contains("--force"))));
                     } catch (IllegalArgumentException e) {
-                        tui.out.println(e.getMessage());
+                        tui.raw.println(tui.styler.error(String.valueOf(e.getMessage())));
                     }
                 }
             }
@@ -155,18 +163,24 @@ final class CommandRouter {
             case "/model" -> {
                 if (parts.length == 1) {
                     if (session.models().all().isEmpty()) {
-                        tui.out.println("No model profiles in settings.json.");
+                        tui.raw.println(tui.styler.dim("No model profiles in settings.json."));
                     }
                     for (Map.Entry<String, ModelProfile> e :
                             session.models().all().entrySet()) {
-                        tui.out.println(
-                                profileLine(e.getKey(), e.getValue(), e.getKey().equals(session.profile())));
+                        boolean current = e.getKey().equals(session.profile());
+                        tui.raw.println(CommandStyle.profile(
+                                tui.styler, profileLine(e.getKey(), e.getValue(), current), current));
                     }
                 } else {
                     // Spec 171: during a retry wait it switches at once; during another part of a turn it is queued.
                     String said = tui.modelDuringTurn(session, parts[1].strip());
-                    tui.out.println(said);
-                    if (said.startsWith("Model: ") || said.startsWith("Switched to ")) {
+                    boolean switched = said.startsWith("Model: ") || said.startsWith("Switched to ");
+                    // Spec 195: switched in the step color, queued for the turn's end dim, refused in the error color.
+                    tui.raw.println(
+                            switched
+                                    ? tui.styler.step(said)
+                                    : said.startsWith("/model ") ? tui.styler.dim(said) : tui.styler.error(said));
+                    if (switched) {
                         if (session.bodyLogPath() != null) {
                             // Spec 206: the new profile logs bodies.
                             tui.raw.println(tui.styler.dim(TerminalSafe.escape(Tui.bodiesLine(session.bodyLogPath()))));
@@ -199,24 +213,32 @@ final class CommandRouter {
             case "/copy" -> tui.commands.copy(parts.length > 1 ? parts[1].strip() : "");
             case "/thinking" -> {
                 tui.showThinking = !tui.showThinking;
-                tui.out.println("Thinking: " + (tui.showThinking ? "shown" : "hidden"));
+                tui.raw.println(CommandStyle.field(tui.styler, "Thinking:", tui.showThinking ? "shown" : "hidden", ""));
             }
             case "/events" -> {
                 // Spec 176 (D-212): the browser's Events select offers the same four.
                 if (parts.length == 1) {
-                    tui.out.println("Events: " + tui.events + " (" + String.join(", ", UiSettings.EVENT_LEVELS)
-                            + "). Session log: " + session.logPath());
+                    tui.raw.println(CommandStyle.field(
+                            tui.styler,
+                            "Events:",
+                            tui.events,
+                            " (" + String.join(", ", UiSettings.EVENT_LEVELS) + "). Session log: "
+                                    + session.logPath()));
                 } else if (UiSettings.EVENT_LEVELS.contains(parts[1].strip())) {
                     tui.events(parts[1].strip());
-                    tui.out.println("Events: " + tui.events
-                            + switch (tui.events) {
+                    tui.raw.println(CommandStyle.field(
+                            tui.styler,
+                            "Events:",
+                            tui.events,
+                            switch (tui.events) {
                                 case "none" -> " (replies and questions: no code blocks the agent runs, no steps)";
                                 case "details" -> " (steps, and each api call, permission decision and process)";
                                 case "all" -> " (every event)";
                                 default -> "";
-                            });
+                            }));
                 } else {
-                    tui.out.println("Usage: /events [" + String.join("|", UiSettings.EVENT_LEVELS) + "]");
+                    tui.raw.println(
+                            tui.styler.warn("Usage: /events [" + String.join("|", UiSettings.EVENT_LEVELS) + "]"));
                 }
             }
             case "/theme" -> tui.commands.theme(session, parts.length > 1 ? parts[1].strip() : "");

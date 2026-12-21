@@ -325,19 +325,22 @@ final class TuiCommands {
         if (running.isEmpty()) {
             return false;
         }
-        tui.out.println(what + " waits for the background subagents to end: " + String.join(", ", running)
-                + " still running. Stop them with /stop all.");
+        tui.raw.println(tui.styler.warn(what + " waits for the background subagents to end: "
+                + String.join(", ", running) + " still running. Stop them with /stop all."));
         return true;
     }
     /** {@code /mode [NAME]} (spec 069): shows or switches the permission mode; {@code auto} is confirmed first. */
     void mode(Session session, String name) {
         if (name.isEmpty()) {
-            tui.out.println("Mode: " + session.permissionMode()
-                    + " (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)");
+            tui.raw.println(CommandStyle.field(
+                    tui.styler,
+                    "Mode:",
+                    session.permissionMode(),
+                    " (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)"));
             return;
         }
         if (!Tui.MODES.contains(name)) {
-            tui.out.println("Usage: /mode [ask|accept-edits|plan|auto]");
+            tui.raw.println(tui.styler.warn("Usage: /mode [ask|accept-edits|plan|auto]"));
             return;
         }
         if (name.equals("auto") && !session.permissionMode().equals("auto")) {
@@ -353,7 +356,7 @@ final class TuiCommands {
                 tui.reader.setVariable(LineReader.DISABLE_HISTORY, false);
             }
             if (!a.strip().equalsIgnoreCase("y") && !a.strip().equalsIgnoreCase("yes")) {
-                tui.out.println("The mode stays " + session.permissionMode() + ".");
+                tui.raw.println(tui.styler.warn("The mode stays " + session.permissionMode() + "."));
                 return;
             }
         }
@@ -364,11 +367,11 @@ final class TuiCommands {
     private boolean setMode(Session session, String name) {
         try {
             if (!session.mode(name, "user")) {
-                tui.out.println("The mode is already " + name + ".");
+                tui.raw.println(tui.styler.dim("The mode is already " + name + "."));
                 return false;
             }
         } catch (IllegalStateException e) {
-            tui.out.println(e.getMessage());
+            tui.raw.println(tui.styler.error(String.valueOf(e.getMessage())));
             return false;
         }
         StatusLine sl = tui.screen.statusLine;
@@ -724,10 +727,11 @@ final class TuiCommands {
             String[] a = rest.split("\\s+", 2);
             try {
                 String what = session.changeTodos(who, a[0], a.length > 1 ? a[1] : null);
-                tui.out.println("Changed " + who + "'s todo list: " + what + ". "
-                        + (who.equals("main") ? "The agent" : who) + " is told.");
+                tui.raw.println(tui.styler.step("Changed " + who + "'s todo list: " + what + ". "
+                        + (who.equals("main") ? "The agent" : who) + " is told."));
             } catch (IllegalArgumentException e) {
-                tui.out.println("/todos: " + e.getMessage() + ". Usage: /todos [AGENT] [add TEXT | done N | remove N]");
+                tui.raw.println(tui.styler.warn(
+                        "/todos: " + e.getMessage() + ". Usage: /todos [AGENT] [add TEXT | done N | remove N]"));
                 tui.out.flush();
                 return;
             }
@@ -736,17 +740,18 @@ final class TuiCommands {
         if (rest.isEmpty()
                 && !who.equals("main")
                 && session.subagents().stream().noneMatch(s -> s.name().equals(who0))) {
-            tui.out.println("/todos: no agent " + who
-                    + " in this session. Usage: /todos [AGENT] [add TEXT | done N | remove N]");
+            tui.raw.println(tui.styler.warn("/todos: no agent " + who
+                    + " in this session. Usage: /todos [AGENT] [add TEXT | done N | remove N]"));
             tui.out.flush();
             return;
         }
         List<String[]> items = session.todos(who);
         if (items.isEmpty()) {
-            tui.out.println("No todo list" + (who.equals("main") ? "" : " for " + who) + " yet.");
+            tui.raw.println(tui.styler.dim("No todo list" + (who.equals("main") ? "" : " for " + who) + " yet."));
         }
         int[] n = {1};
-        tui.printer.todoLines(items).forEach(l -> tui.raw.println(String.format("%3d.", n[0]++) + l));
+        // Spec 195: the numbers dim; the items in the colors a turn's todo list has.
+        tui.printer.todoLines(items).forEach(l -> tui.raw.println(tui.styler.dim(String.format("%3d.", n[0]++)) + l));
         tui.out.flush();
     }
 
@@ -1047,16 +1052,20 @@ final class TuiCommands {
                 .map(Session.Subagent::name)
                 .toList();
         if (name.isEmpty()) {
-            tui.out.println("Usage: /close NAME|idle. Idle: " + (idle.isEmpty() ? "none" : String.join(", ", idle)));
+            tui.raw.println(tui.styler.warn(
+                    "Usage: /close NAME|idle. Idle: " + (idle.isEmpty() ? "none" : String.join(", ", idle))));
         } else if (name.equals("idle")) {
             List<String> closed = session.closeIdleSubagents("/close idle");
-            tui.out.println(
-                    closed.isEmpty() ? "No idle subagents to close." : "Closed " + String.join(", ", closed) + ".");
+            tui.raw.println(
+                    closed.isEmpty()
+                            ? tui.styler.dim("No idle subagents to close.")
+                            : tui.styler.step("Closed " + String.join(", ", closed) + "."));
         } else {
             try {
-                tui.out.println(TerminalSafe.escape(session.closeSubagent(name, "/close")));
+                String said = TerminalSafe.escape(session.closeSubagent(name, "/close"));
+                tui.raw.println(said.startsWith("Closed ") ? tui.styler.step(said) : tui.styler.warn(said));
             } catch (IllegalArgumentException e) {
-                tui.out.println(TerminalSafe.escape(String.valueOf(e.getMessage())) + ".");
+                tui.raw.println(tui.styler.error(TerminalSafe.escape(String.valueOf(e.getMessage())) + "."));
             }
         }
     }
@@ -1064,17 +1073,19 @@ final class TuiCommands {
     /** {@code /stop NAME} and {@code /stop all} (spec 027 AC-08). */
     void stop(Session session, String name) {
         if (name.isEmpty()) {
-            tui.out.println("Usage: /stop NAME|all. Running: "
-                    + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents())));
+            tui.raw.println(tui.styler.warn("Usage: /stop NAME|all. Running: "
+                    + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents()))));
         } else if (name.equals("all")) {
             List<String> stopped = session.stopSubagents();
-            tui.out.println(
-                    stopped.isEmpty() ? "No subagents are running." : "Stopped " + String.join(", ", stopped) + ".");
+            tui.raw.println(
+                    stopped.isEmpty()
+                            ? tui.styler.dim("No subagents are running.")
+                            : tui.styler.step("Stopped " + String.join(", ", stopped) + "."));
         } else if (session.stopSubagent(name)) {
-            tui.out.println("Stopped " + name + ".");
+            tui.raw.println(tui.styler.step("Stopped " + name + "."));
         } else {
-            tui.out.println(name + " isn't running. Running: "
-                    + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents())));
+            tui.raw.println(tui.styler.warn(name + " isn't running. Running: "
+                    + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents()))));
         }
     }
 }

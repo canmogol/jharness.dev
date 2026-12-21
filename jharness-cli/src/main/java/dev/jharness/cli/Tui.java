@@ -344,7 +344,8 @@ final class Tui {
      * this says which they are and returns null.
      */
     String subagentFor(Session session, String name) {
-        return Completion.subagentFor(session.subagents(), name, out::println);
+        // Spec 195: no such subagent, or a name that means more than one, in the warning color.
+        return Completion.subagentFor(session.subagents(), name, l -> raw.println(styler.warn(l)));
     }
 
     static String subagentFor(List<Session.Subagent> all, String name, java.util.function.Consumer<String> say) {
@@ -1110,7 +1111,8 @@ final class Tui {
             default -> false;
         };
         if (waits && busy) {
-            out.println(notDuringTurn(cmd, "Esc stops the turn now"));
+            // Spec 195: a command that didn't run, in the warning color.
+            raw.println(styler.warn(notDuringTurn(cmd, "Esc stops the turn now")));
             return true;
         }
         return false;
