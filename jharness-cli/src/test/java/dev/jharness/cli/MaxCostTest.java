@@ -234,4 +234,84 @@ class MaxCostTest {
         assertTrue(
                 err.toString(StandardCharsets.UTF_8).contains("positive number"), err.toString(StandardCharsets.UTF_8));
     }
+
+    private Path lines(com.fasterxml.jackson.databind.node.ObjectNode... replies) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        for (var r : replies) {
+            sb.append(Json.write(r)).append('\n');
+        }
+        Path f = tmp.resolve("lines.jsonl");
+        Files.writeString(f, sb);
+        return f;
+    }
+
+    private int runCapped(Path replay, String cap) {
+        return run(
+                "--home",
+                home.toString(),
+                "--cwd",
+                ws.toString(),
+                "--replay",
+                replay.toString(),
+                "--output",
+                "json",
+                "--max-cost",
+                cap,
+                "-p",
+                "go");
+    }
+
+    /** Review F7 of PR #352: a reply without a price ends the run, and nothing is sent after it. */
+    @Test
+    void anUnpricedReplyStopsTheRun() throws Exception {
+        settings(PRICED);
+        Path r = lines(
+                Json.object().put("reply", "```js\n\"one\"\n```").put("inputTokens", 1_000),
+                Json.object()
+                        .put("reply", "```js\n\"two\"\n```")
+                        .put("inputTokens", 1_000)
+                        .put("unpriced", true),
+                Json.object().put("reply", "```js\n\"three\"\n```").put("inputTokens", 1_000),
+                Json.object().put("reply", "Done."));
+        assertEquals(1, runCapped(r, "5"));
+        JsonNode j = result();
+        assertEquals("max_cost", j.get("stopReason").asText(), j.toString());
+        assertEquals(2, j.get("usage").get("requests").asInt(), j.toString());
+        assertEquals(
+                "unpriced",
+                events("cost.limit_reached").getFirst().path("reason").asText());
+    }
+
+    /** Review F7 of PR #352: the compaction's request reaches the limit; the turn sends nothing after it. */
+    @Test
+    void noRequestFollowsACompactionThatReachedTheLimit() throws Exception {
+        settings(PRICED);
+        // 30,000 tokens fill the replay's window, so the next step compacts first: that request costs $0.06 too.
+        Path r = lines(
+                Json.object().put("reply", "```js\n\"big\"\n```").put("inputTokens", 30_000),
+                Json.object()
+                        .put("reply", "The user asked to go; one step ran.")
+                        .put("inputTokens", 30_000),
+                Json.object().put("reply", "```js\n\"after\"\n```").put("inputTokens", 1_000),
+                Json.object().put("reply", "Done."));
+        assertEquals(1, runCapped(r, "0.1"));
+        JsonNode j = result();
+        assertEquals("max_cost", j.get("stopReason").asText(), j.toString());
+        assertEquals(2, j.get("usage").get("requests").asInt(), j.toString());
+    }
+
+    /** Review F6 of PR #352: a compaction that ran out of room isn't tried again once the limit is reached. */
+    @Test
+    void aCompactionRetryWaitsForTheGate() throws Exception {
+        settings(PRICED);
+        Path r = lines(
+                Json.object().put("reply", "```js\n\"big\"\n```").put("inputTokens", 30_000),
+                Json.object().put("reply", "").put("stopReason", "max_tokens").put("inputTokens", 30_000),
+                Json.object().put("reply", "The retried summary.").put("inputTokens", 30_000),
+                Json.object().put("reply", "Done."));
+        runCapped(r, "0.1");
+        JsonNode j = result();
+        assertEquals("max_cost", j.get("stopReason").asText(), j.toString());
+        assertEquals(2, j.get("usage").get("requests").asInt(), j.toString());
+    }
 }

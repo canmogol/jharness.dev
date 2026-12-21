@@ -492,6 +492,10 @@ public final class AgentLoop {
                 if (!summary.isEmpty() || !ranOut(r) || attempts > 1 || retryLimit <= asked) {
                     break;
                 }
+                if (requestGate.getAsBoolean()) {
+                    // Spec 214, review F6 of PR #352: no retry once the run's --max-cost is reached.
+                    break;
+                }
                 asked = retryLimit;
             }
             if (summary.isEmpty()) {
