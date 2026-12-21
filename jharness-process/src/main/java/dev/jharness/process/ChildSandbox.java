@@ -1032,12 +1032,15 @@ public final class ChildSandbox {
                 }
                 Path q = cur.resolve(n);
                 if (!Files.isSymbolicLink(q)) {
-                    cur = q;
+                    // Review R8 of PR #343: as the file system has it (on macOS a name written in another case is the
+                    // same folder), so the folder a later link is in compares with the real writable folders.
+                    cur = Files.exists(q, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? realOrAbsolute(q) : q;
                     continue;
                 }
                 Path folder = cur;
-                if (roots.stream().anyMatch(folder::startsWith)) {
-                    out.add(q);
+                // And ignoring case, so a folder that couldn't be resolved still counts (as FilePolicy compares).
+                if (roots.stream().anyMatch(r -> dev.jharness.security.FilePolicy.under(folder, r))) {
+                    out.add(linkAsNamed(q));
                 }
                 Path target;
                 try {
@@ -1059,6 +1062,15 @@ public final class ChildSandbox {
             }
         }
         return List.copyOf(out);
+    }
+
+    /** Review R8 of PR #343: the link {@code q} itself, not followed, with its name in the case the file system keeps. */
+    private static Path linkAsNamed(Path q) {
+        try {
+            return q.toRealPath(java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException e) {
+            return q;
+        }
     }
 
     /** Review R5 of PR #343: links followed at most this often on one path, as the kernel's 40 (ELOOP). */
@@ -1095,7 +1107,7 @@ public final class ChildSandbox {
                 continue;
             }
             Path there = realOrAbsolute(up).resolve(name);
-            if (roots.stream().anyMatch(there::startsWith)) {
+            if (roots.stream().anyMatch(r -> dev.jharness.security.FilePolicy.under(there, r))) {
                 return java.util.Optional.of(c);
             }
         }
