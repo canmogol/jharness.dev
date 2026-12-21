@@ -298,10 +298,18 @@ public final class ProcessRunner {
      * @param stdoutCut whether there was more
      * @param stderr up to {@link #FULL_OUTPUT_CHARS} characters of the error stream
      */
-    // The bytes are read once and never changed; a copy for each reader would double every listing.
-    @SuppressWarnings("ArrayRecordComponent")
+    @SuppressWarnings("ArrayRecordComponent") // copied in and out, so no holder changes another's bytes
     public record Separate(
             int exitCode, byte[] stdout, boolean stdoutCut, String stderr, boolean timedOut, long durationMs) {
+
+        public Separate {
+            stdout = stdout.clone();
+        }
+
+        @Override
+        public byte[] stdout() {
+            return stdout.clone();
+        }
 
         /** Standard output as text (invalid UTF-8 as U+FFFD), for what isn't parsed byte by byte. */
         public String text() {
