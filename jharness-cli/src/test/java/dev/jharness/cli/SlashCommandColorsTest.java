@@ -39,6 +39,12 @@ class SlashCommandColorsTest {
     /** Any color or style escape (SGR) but a reset. */
     static final Pattern SGR = Pattern.compile("\u001b\\[([0-9;]*)m");
 
+    /**
+     * Wide enough that no line wraps, even with macOS's long temporary paths: a wrapped line is redrawn by spec 186's
+     * {@link CommandWrap}, which keeps its colors but in the terminal's own form.
+     */
+    static final int COLUMNS = 600;
+
     @TempDir
     Path tmp;
 
@@ -57,7 +63,7 @@ class SlashCommandColorsTest {
                 Terminal.SignalHandler.SIG_DFL,
                 false,
                 raw,
-                org.jline.terminal.Size.of(200, 50));
+                org.jline.terminal.Size.of(COLUMNS, 50));
     }
 
     /**
@@ -314,7 +320,7 @@ class SlashCommandColorsTest {
                 "Context: about ",
                 "Instructions: none",
                 "No model profiles in settings.json.",
-                "Events: steps (none, steps, details, all). Session log: ",
+                "Events: steps (none, steps, details, all). Session log:",
                 "Usage: /events [none|steps|details|all]",
                 "Changed main's todo list: ",
                 "  1.  ☐ Write the tests",
