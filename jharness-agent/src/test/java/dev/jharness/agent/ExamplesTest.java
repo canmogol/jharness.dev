@@ -2,6 +2,12 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.sun.net.httpserver.HttpServer;
+import dev.jharness.config.Settings;
+import dev.jharness.events.SessionLog;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.security.Prompter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
@@ -15,17 +21,8 @@ import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.sun.net.httpserver.HttpServer;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.config.Settings;
-import dev.jharness.events.SessionLog;
-import dev.jharness.llm.ReplayProvider;
-import dev.jharness.security.Prompter;
 
 /**
  * Spec 029: every example in {@code examples.md} runs, as the model would send it, in a real session
@@ -61,8 +58,19 @@ class ExamplesTest {
                 assertTrue(AgentDefinition.API.contains(m.group(1)), "api." + m.group(1) + " doesn't exist: " + code);
             }
         }
-        assertTrue(new TreeSet<>(List.of(String.join("\n", b).split("\\W+"))).containsAll(
-                List.of("listFiles", "grep", "editFile", "deleteFile", "tools", "tool", "git", "fetch", "spawnAgent", "emit", "writeFile")));
+        assertTrue(new TreeSet<>(List.of(String.join("\n", b).split("\\W+")))
+                .containsAll(List.of(
+                        "listFiles",
+                        "grep",
+                        "editFile",
+                        "deleteFile",
+                        "tools",
+                        "tool",
+                        "git",
+                        "fetch",
+                        "spawnAgent",
+                        "emit",
+                        "writeFile")));
     }
 
     @Test
@@ -71,7 +79,9 @@ class ExamplesTest {
         Path ws = Files.createDirectories(tmp.resolve("project")).toRealPath();
         Files.writeString(ws.resolve("README.md"), "# Answer\n\nPrints the answer.\n");
         Files.createDirectories(ws.resolve("src"));
-        Files.writeString(ws.resolve("src/App.java"), "class App {\n    int answer() {\n        return 41;\n    }\n    // TODO: say why\n}\n");
+        Files.writeString(
+                ws.resolve("src/App.java"),
+                "class App {\n    int answer() {\n        return 41;\n    }\n    // TODO: say why\n}\n");
         Files.writeString(ws.resolve("docs.md"), "# Docs\n");
         git(ws, "init", "-q");
         git(ws, "config", "user.email", "test@example.com");
@@ -89,8 +99,9 @@ class ExamplesTest {
                 """);
         HttpServer web = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         web.createContext("/", x -> {
-            byte[] page = "<html><head><title>Config guide</title></head><body><p>Set timeout to 30 s.</p><p>Other.</p></body></html>"
-                    .getBytes(StandardCharsets.UTF_8);
+            byte[] page =
+                    "<html><head><title>Config guide</title></head><body><p>Set timeout to 30 s.</p><p>Other.</p></body></html>"
+                            .getBytes(StandardCharsets.UTF_8);
             x.getResponseHeaders().add("Content-Type", "text/html");
             x.sendResponseHeaders(200, page.length);
             x.getResponseBody().write(page);
@@ -99,7 +110,9 @@ class ExamplesTest {
         web.start();
         try {
             String url = "http://127.0.0.1:" + web.getAddress().getPort();
-            Files.writeString(home.resolve(".jharness/network.rules"), "allow 127.0.0.1:" + web.getAddress().getPort() + "\n");
+            Files.writeString(
+                    home.resolve(".jharness/network.rules"),
+                    "allow 127.0.0.1:" + web.getAddress().getPort() + "\n");
             List<String> examples = new ArrayList<>();
             for (String b : blocks()) {
                 examples.add(b.replace("https://docs.example.com", url));
@@ -121,10 +134,15 @@ class ExamplesTest {
         ReplayProvider[] replay = new ReplayProvider[1];
         Prompter user = op -> op.summary().contains("notes.txt") ? Prompter.Answer.DENY : Prompter.Answer.ONCE;
         Path log;
-        try (Session s = Session.open(home, ws, Settings.layered(home, ws, true, null).settings(), Session.Access.prompter(user).trusted(true),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.layered(home, ws, true, null).settings(),
+                Session.Access.prompter(user).trusted(true),
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(replies, bus, turns))) {
             // The subagent has its own replies, so it doesn't race the main agent for them.
-            s.runner().testProviders = t -> ReplayProvider.ofReplies(List.of("TODO at src/App.java line 5."), s.bus(), t);
+            s.runner().testProviders =
+                    t -> ReplayProvider.ofReplies(List.of("TODO at src/App.java line 5."), s.bus(), t);
             for (int i = 0; i < examples.size(); i++) {
                 TurnResult r = s.loop().turn("example " + (i + 1), d -> {});
                 assertEquals("done", r.stopReason(), "example " + (i + 1));
@@ -136,8 +154,13 @@ class ExamplesTest {
             log = s.logPath();
         }
         List<JsonNode> events = SessionLog.read(log);
-        boolean sandbox = events.stream().anyMatch(e -> e.get("type").asText().equals("sandbox.os") && e.get("available").asBoolean());
-        List<JsonNode> results = events.stream().filter(e -> e.get("type").asText().equals("loop.result") && e.get("agent").asText().equals("main")).toList();
+        boolean sandbox = events.stream()
+                .anyMatch(e -> e.get("type").asText().equals("sandbox.os")
+                        && e.get("available").asBoolean());
+        List<JsonNode> results = events.stream()
+                .filter(e -> e.get("type").asText().equals("loop.result")
+                        && e.get("agent").asText().equals("main"))
+                .toList();
         assertEquals(examples.size(), results.size());
         List<String> answers = new ArrayList<>();
         for (var req : replay[0].requests()) {
@@ -152,7 +175,10 @@ class ExamplesTest {
             if (usesTool && !sandbox) {
                 continue;
             }
-            assertEquals("ok", results.get(i).get("status").asText(), "example " + (i + 1) + " failed: " + results.get(i) + "\n" + code);
+            assertEquals(
+                    "ok",
+                    results.get(i).get("status").asText(),
+                    "example " + (i + 1) + " failed: " + results.get(i) + "\n" + code);
         }
         String all = String.join("\n----\n", answers);
         assertTrue(all.contains("Java files: src/App.java") && all.contains("Prints the answer."), all);
@@ -166,18 +192,29 @@ class ExamplesTest {
         assertTrue(all.contains("committed"), "commit: " + all);
         assertTrue(all.contains("Config guide\nSet timeout to 30 s."), "fetch: " + all);
         assertTrue(all.contains("is listing the TODOs"), "background subagent: " + all);
-        assertTrue(replay[0].requests().stream().anyMatch(q -> q.messages().stream()
-                .anyMatch(m -> m.content().contains("sub-1 (done after 0 steps): TODO at src/App.java line 5."))), "its reply reached the main agent");
+        assertTrue(
+                replay[0].requests().stream()
+                        .anyMatch(q -> q.messages().stream()
+                                .anyMatch(m -> m.content()
+                                        .contains("sub-1 (done after 0 steps): TODO at src/App.java line 5."))),
+                "its reply reached the main agent");
         assertTrue(all.contains("2 Markdown files to check"), "emit: " + all);
-        assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("agent.progress") && e.get("source").asText().equals("guest")));
+        assertTrue(events.stream()
+                .anyMatch(e -> e.get("type").asText().equals("agent.progress")
+                        && e.get("source").asText().equals("guest")));
         assertTrue(all.contains("could not write: "), "refused write: " + all);
-        assertTrue(all.contains("left in src: src/App.java") && !Files.exists(ws.resolve("src/Old.java")), "delete: " + all);
+        assertTrue(
+                all.contains("left in src: src/App.java") && !Files.exists(ws.resolve("src/Old.java")),
+                "delete: " + all);
     }
 
     private static void git(Path dir, String... args) throws Exception {
         List<String> cmd = new ArrayList<>(List.of("git"));
         cmd.addAll(List.of(args));
-        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(cmd)
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .start();
         p.getInputStream().readAllBytes();
         assertTrue(p.waitFor(30, TimeUnit.SECONDS) && p.exitValue() == 0, "git " + String.join(" ", args));
     }

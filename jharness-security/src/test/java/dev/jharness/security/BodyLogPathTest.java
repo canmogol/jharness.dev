@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,7 +26,8 @@ class BodyLogPathTest {
     @Test
     void aWorkspaceThatHoldsTheHomesJharnessFolderStillCantReadIt() throws Exception {
         Path home = Files.createDirectories(tmp.resolve("home"));
-        Path log = Files.createDirectories(home.resolve(".jharness/sessions/p-1234567")).resolve("s-1.bodies.jsonl");
+        Path log = Files.createDirectories(home.resolve(".jharness/sessions/p-1234567"))
+                .resolve("s-1.bodies.jsonl");
         Files.writeString(log, "{\"kind\":\"request\"}\n");
         for (Path ws : List.of(home, tmp)) {
             FilePolicy p = new FilePolicy(new Workspace(ws), List.of(), List.of());
@@ -42,13 +42,18 @@ class BodyLogPathTest {
     @Test
     void anotherWorkspaceOrAMountCantReachIt() throws Exception {
         Path home = Files.createDirectories(tmp.resolve("home"));
-        Path log = Files.createDirectories(home.resolve(".jharness/sessions/p-1234567")).resolve("s-1.bodies.jsonl");
+        Path log = Files.createDirectories(home.resolve(".jharness/sessions/p-1234567"))
+                .resolve("s-1.bodies.jsonl");
         Files.writeString(log, "x\n");
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Path mount = Files.createDirectories(tmp.resolve("copies"));
         Files.writeString(mount.resolve("old.bodies.jsonl"), "x\n");
         FilePolicy p = new FilePolicy(new Workspace(ws), List.of(mount.toRealPath()), List.of());
-        assertThrows(Workspace.PathException.class, () -> p.read(log.toString()), "outside the workspace and every mount");
-        assertThrows(Workspace.PathException.class, () -> p.read(mount.toRealPath().resolve("old.bodies.jsonl").toString()), "a copy in a mount");
+        assertThrows(
+                Workspace.PathException.class, () -> p.read(log.toString()), "outside the workspace and every mount");
+        assertThrows(
+                Workspace.PathException.class,
+                () -> p.read(mount.toRealPath().resolve("old.bodies.jsonl").toString()),
+                "a copy in a mount");
     }
 }

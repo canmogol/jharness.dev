@@ -1,5 +1,11 @@
 package dev.jharness.cli;
 
+import dev.jharness.agent.Session;
+import dev.jharness.agent.TurnResult;
+import dev.jharness.config.ConfigException;
+import dev.jharness.config.Environment;
+import dev.jharness.config.UiSettings;
+import dev.jharness.events.Event;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Files;
@@ -11,14 +17,6 @@ import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
 import org.jline.reader.UserInterruptException;
 import org.jline.terminal.Terminal;
-import dev.jharness.agent.Session;
-import dev.jharness.agent.TurnResult;
-import dev.jharness.config.ConfigException;
-import dev.jharness.config.Environment;
-import dev.jharness.config.UiSettings;
-import dev.jharness.events.Event;
-
-
 
 /** The terminal UI (AC-03, AC-05): line editing and history, streamed replies, code steps, slash commands. */
 final class Tui {
@@ -99,7 +97,8 @@ final class Tui {
                 continue;
             }
             var m = row.matcher(line);
-            String indent = line.substring(0, line.length() - line.stripLeading().length());
+            String indent =
+                    line.substring(0, line.length() - line.stripLeading().length());
             String head = m.matches() ? m.group(1) : indent;
             String body = m.matches() ? m.group(2) : line.stripLeading();
             if (head.length() > width / 2) {
@@ -144,7 +143,8 @@ final class Tui {
                 out.add(line);
                 continue;
             }
-            String indent = line.substring(0, line.length() - line.stripLeading().length());
+            String indent =
+                    line.substring(0, line.length() - line.stripLeading().length());
             StringBuilder cur = new StringBuilder(indent);
             boolean fresh = true;
             for (String word : line.strip().split(" +")) {
@@ -195,6 +195,7 @@ final class Tui {
 
     /** xterm {@code modifyOtherKeys} level 1, so Shift+Enter is reported (D-051); and the reset. */
     static final String MODIFY_KEYS_ON = "\u001b[>4;1m";
+
     static final String MODIFY_KEYS_OFF = "\u001b[>4m";
 
     final Terminal terminal;
@@ -208,6 +209,7 @@ final class Tui {
      * {@link Styler} output, which escapes its own input, and fixed key-mode sequences use {@code raw}.
      */
     final PrintWriter out;
+
     final PrintWriter raw;
     /** Spec 186: wraps a slash command's lines at word boundaries. */
     final CommandWrap commandWrap;
@@ -218,6 +220,7 @@ final class Tui {
      * {@link #worker} while the prompt reads.
      */
     final boolean live;
+
     final Styler styler;
     final EventPrinter printer = new EventPrinter(this);
     final KeyWidgets keys = new KeyWidgets(this);
@@ -231,7 +234,9 @@ final class Tui {
     /** Spec 147: the dictation key's name ({@code ui.dictationKey}, else Ctrl+G), for /help and the hints. */
     volatile String dictationKeyName = DictationKey.DEFAULT;
     /** Spec 147: makes the session's dictation; tests give a fake recorder and canned text. */
-    java.util.function.Function<Dictation.Host, Dictation> newDictation = h -> new Dictation(h, Recorder::forThisSystem);
+    java.util.function.Function<Dictation.Host, Dictation> newDictation =
+            h -> new Dictation(h, Recorder::forThisSystem);
+
     private final StringBuilder pending = new StringBuilder();
     TerminalPrompter prompter;
     String events = UiSettings.defaults().events();
@@ -240,6 +245,7 @@ final class Tui {
     private volatile boolean debug;
     /** Background subagents, by name: only their start and end lines are shown (spec 027). */
     final java.util.Set<String> background = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     Path logPath;
     /** The background subagent {@code /follow} shows, {@link FollowAll#ALL} for every agent (spec 176), or null (spec 030). */
     volatile String following;
@@ -256,7 +262,10 @@ final class Tui {
 
     /** Spec 129 (D-163): the prompt's history for a project, next to its {@code permissions.json}. */
     static Path historyFile(Path home, Path workspace) {
-        return home.resolve(".jharness").resolve("projects").resolve(dev.jharness.events.SessionLog.projectFolder(workspace)).resolve("history");
+        return home.resolve(".jharness")
+                .resolve("projects")
+                .resolve(dev.jharness.events.SessionLog.projectFolder(workspace))
+                .resolve("history");
     }
 
     /** Creates each missing folder, outermost first, with mode 0700; folders that exist keep their mode (spec 129). */
@@ -266,7 +275,8 @@ final class Tui {
             missing.push(p);
         }
         for (Path p : missing) {
-            Files.createDirectories(p, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            Files.createDirectories(
+                    p, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
             Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwx------"));
         }
     }
@@ -278,7 +288,9 @@ final class Tui {
         if (historyFile != null) {
             createPrivateDirs(historyFile.getParent());
             if (!Files.exists(historyFile)) {
-                Files.createFile(historyFile, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+                Files.createFile(
+                        historyFile,
+                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             }
             Files.setPosixFilePermissions(historyFile, PosixFilePermissions.fromString("rw-------"));
         }
@@ -294,9 +306,11 @@ final class Tui {
         r.setOpt(LineReader.Option.AUTO_LIST);
         r.setOpt(LineReader.Option.AUTO_MENU);
         r.unsetOpt(LineReader.Option.MENU_COMPLETE);
-        // Spec 089: Tab offers only what starts with the typed text. JLine's typo matching listed every command for "/.".
+        // Spec 089: Tab offers only what starts with the typed text. JLine's typo matching listed every command for
+        // "/.".
         r.unsetOpt(LineReader.Option.COMPLETE_MATCHER_TYPO);
-        // Spec 070: JLine's word characters without '/', so Alt+Backspace on "/mode ask" deletes "ask", then "mode", then "/",
+        // Spec 070: JLine's word characters without '/', so Alt+Backspace on "/mode ask" deletes "ask", then "mode",
+        // then "/",
         // and a path goes one folder at a time.
         r.setVariable(LineReader.WORDCHARS, WORDCHARS);
         r.beforeResize = screen::keepRoomForStatus;
@@ -319,7 +333,7 @@ final class Tui {
             keys.multiLine();
             keys.escKey();
             keys.dictationKey();
-        keys.modeKey();
+            keys.modeKey();
         }
         keys.slashTab();
     }
@@ -349,30 +363,27 @@ final class Tui {
         return Completion.offered(all, names);
     }
 
-
-
     /** Spec 069: true while Shift+Tab switches the mode; it prints its own line. */
     volatile boolean quietMode;
-
 
     /** The trust question (AC-01, AC-02); end of input means no. */
     boolean askTrust(Path workspace) {
         return trust.askTrust(workspace);
     }
 
-    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools) {
-        return trust.askTrust(workspace, tools);
-    }
-
-    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks) {
-        return trust.askTrust(workspace, tools, hooks);
-    }
-
-    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills) {
+    boolean askTrust(
+            Path workspace,
+            List<dev.jharness.process.ToolDefinitions.ProjectTool> tools,
+            List<String> hooks,
+            List<String> skills) {
         return trust.askTrust(workspace, tools, hooks, skills);
     }
 
-    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills,
+    boolean askTrust(
+            Path workspace,
+            List<dev.jharness.process.ToolDefinitions.ProjectTool> tools,
+            List<String> hooks,
+            List<String> skills,
             List<String> plugins) {
         return trust.askTrust(workspace, tools, hooks, skills, plugins);
     }
@@ -416,14 +427,17 @@ final class Tui {
         logPath = session.logPath();
         String keyWarning = null;
         if (live) {
-            // Spec 147: the key from ui.dictationKey, checked against the key map; a bad one leaves Ctrl+G, with a warning.
+            // Spec 147: the key from ui.dictationKey, checked against the key map; a bad one leaves Ctrl+G, with a
+            // warning.
             // Before the status area starts: between its start and the screen's clearing, plugin rows may already draw.
-            DictationKey.Choice key = keys.useDictationKey(session.settings().ui().dictationKey());
+            DictationKey.Choice key =
+                    keys.useDictationKey(session.settings().ui().dictationKey());
             dictationKeyName = key.name();
             keyWarning = key.warning();
         }
         // Spec 078: the status line starts before the screen is cleared, so its first draw reserves the last row on an
-        // empty screen; JLine reserves it with a line feed on the last row, which would scroll the banner's top line away.
+        // empty screen; JLine reserves it with a line feed on the last row, which would scroll the banner's top line
+        // away.
         screen.startStatus(session);
         // Spec 137: a git switch run outside JHarness shows within BRANCH_CHECK; the agent's own git calls at once.
         session.watchBranch(BRANCH_CHECK);
@@ -446,10 +460,15 @@ final class Tui {
         var r = session.resumed();
         if (r != null) {
             var st = r.state();
-            String last = st.conversation().stream().filter(m -> m.role().equals("assistant")).reduce((x, y) -> y)
-                    .map(m -> m.content().strip().replaceAll("\\s+", " ")).orElse("");
-            out.println((r.fork() ? "Forked from " : "Resumed ") + st.session() + ": " + st.turn() + (st.turn() == 1 ? " turn, " : " turns, ")
-                    + st.conversation().size() + " messages" + (st.firstPrompt() != null ? "; it began with \"" + cut(st.firstPrompt(), 80) + "\"" : "") + ".");
+            String last = st.conversation().stream()
+                    .filter(m -> m.role().equals("assistant"))
+                    .reduce((x, y) -> y)
+                    .map(m -> m.content().strip().replaceAll("\\s+", " "))
+                    .orElse("");
+            out.println((r.fork() ? "Forked from " : "Resumed ") + st.session() + ": " + st.turn()
+                    + (st.turn() == 1 ? " turn, " : " turns, ")
+                    + st.conversation().size() + " messages"
+                    + (st.firstPrompt() != null ? "; it began with \"" + cut(st.firstPrompt(), 80) + "\"" : "") + ".");
             if (!last.isEmpty()) {
                 raw.println(styler.dim(TerminalSafe.escape("Last reply: " + cut(last, 300))));
             }
@@ -461,25 +480,41 @@ final class Tui {
         }
         var project = session.tools().project();
         if (!project.isEmpty()) {
-            out.println("Project tools: " + String.join("; ", project.stream().map(dev.jharness.process.ToolDefinitions.ProjectTool::line).toList()));
+            out.println("Project tools: "
+                    + String.join(
+                            "; ",
+                            project.stream()
+                                    .map(dev.jharness.process.ToolDefinitions.ProjectTool::line)
+                                    .toList()));
         }
-        session.tools().errors().forEach((n, err) -> raw.println(styler.error("Tool " + n + " is unavailable: " + err)));
+        session.tools()
+                .errors()
+                .forEach((n, err) -> raw.println(styler.error("Tool " + n + " is unavailable: " + err)));
         session.toolUpdates().lines().forEach(l -> raw.println(styler.dim(TerminalSafe.escape(l))));
         // Spec 144: a listed instruction file that isn't read is a warning, never a stop.
         session.instructions().refused().forEach(x -> raw.println(styler.error(TerminalSafe.escape(x.line()))));
         contextLine(session);
-        session.describeHooks().stream().filter(l -> l.contains("  broken: ")).forEach(l -> raw.println(styler.error("Hook " + l)));
+        session.describeHooks().stream()
+                .filter(l -> l.contains("  broken: "))
+                .forEach(l -> raw.println(styler.error("Hook " + l)));
         // Spec 128: what plugins run, and the folders that aren't loaded.
         if (!session.plugins().isEmpty()) {
-            out.println(TerminalSafe.escape("Plugins: " + String.join(", ", session.plugins().stream().map(Session.Plugin::name).toList()) + " (/plugins)"));
+            out.println(TerminalSafe.escape("Plugins: "
+                    + String.join(
+                            ", ",
+                            session.plugins().stream().map(Session.Plugin::name).toList()) + " (/plugins)"));
         }
-        session.pluginErrors().forEach((f, err) -> raw.println(styler.error(TerminalSafe.escape("Plugin " + f + " isn't loaded: " + err))));
+        session.pluginErrors()
+                .forEach((f, err) ->
+                        raw.println(styler.error(TerminalSafe.escape("Plugin " + f + " isn't loaded: " + err))));
         var theme = session.theme();
         if (theme.problem() != null) {
-            raw.println(styler.error(TerminalSafe.escape("Theme " + session.settings().ui().theme() + " is unavailable, so the default is used: "
-                    + theme.problem())));
+            raw.println(styler.error(
+                    TerminalSafe.escape("Theme " + session.settings().ui().theme()
+                            + " is unavailable, so the default is used: " + theme.problem())));
         } else if (theme.theme().textContrast() < dev.jharness.config.Theme.AA) {
-            raw.println(styler.error(String.format("Theme %s: text on its background is %.1f:1, under WCAG AA's 4.5:1.",
+            raw.println(styler.error(String.format(
+                    "Theme %s: text on its background is %.1f:1, under WCAG AA's 4.5:1.",
                     theme.theme().name(), theme.theme().textContrast())));
         }
         if (keyWarning != null) {
@@ -491,12 +526,16 @@ final class Tui {
         }
         out.flush();
         screen.startAtBottom();
-        // Spec 055: the main agent's questions during a background turn wait. Spec 067: while the prompt talks to the main
-        // agent, the question takes the prompt at once (what was typed comes back after); otherwise it waits as a notice.
+        // Spec 055: the main agent's questions during a background turn wait. Spec 067: while the prompt talks to the
+        // main
+        // agent, the question takes the prompt at once (what was typed comes back after); otherwise it waits as a
+        // notice.
         prompter().holds = new TerminalPrompter.Holds() {
             @Override
             public void waiting(dev.jharness.security.Operation op) {
-                session.publish("question.waiting", dev.jharness.events.Json.object().put("api", op.api()).put("summary", op.summary()));
+                session.publish(
+                        "question.waiting",
+                        dev.jharness.events.Json.object().put("api", op.api()).put("summary", op.summary()));
                 if (talking == null) {
                     answerNow = true;
                     wakeForQuestion();
@@ -505,7 +544,9 @@ final class Tui {
 
             @Override
             public void ended(dev.jharness.security.Operation op, String outcome) {
-                session.publish("question.wait_ended", dev.jharness.events.Json.object().put("api", op.api()).put("outcome", outcome));
+                session.publish(
+                        "question.wait_ended",
+                        dev.jharness.events.Json.object().put("api", op.api()).put("outcome", outcome));
             }
         };
         Completion.mainHeld = prompter()::holding;
@@ -537,10 +578,14 @@ final class Tui {
             }
             return true;
         });
-        // Spec 054: a finished background subagent wakes an empty main prompt, so the main agent takes a turn with its reply.
+        // Spec 054: a finished background subagent wakes an empty main prompt, so the main agent takes a turn with its
+        // reply.
         reader.getWidgets().put("jharness-deliver", () -> {
             Thread t = promptThread;
-            if (t != null && talking == null && reader.getBuffer().length() == 0 && autoRun.get() < session.settings().agent().autoTurns()) {
+            if (t != null
+                    && talking == null
+                    && reader.getBuffer().length() == 0
+                    && autoRun.get() < session.settings().agent().autoTurns()) {
                 delivering = true;
                 t.interrupt();
             }
@@ -567,7 +612,6 @@ final class Tui {
         out.flush();
     }
 
-
     /**
      * Spec 123 (release test F-04): whether {@code e} says the terminal is gone: JLine's "Terminal has been closed", or an
      * I/O error writing to it (EIO once the window closed). An interrupted read isn't one.
@@ -576,7 +620,9 @@ final class Tui {
         if (e instanceof IllegalStateException) {
             return "Terminal has been closed".equals(e.getMessage());
         }
-        return e instanceof java.io.IOError && e.getCause() instanceof IOException c && !(c instanceof java.io.InterruptedIOException);
+        return e instanceof java.io.IOError
+                && e.getCause() instanceof IOException c
+                && !(c instanceof java.io.InterruptedIOException);
     }
 
     /** Set when a finished subagent woke the prompt (spec 054), so the interrupt isn't Ctrl+C. */
@@ -606,12 +652,16 @@ final class Tui {
             } catch (UserInterruptException e) {
                 if (answerNow) {
                     takeQuestion(session, e.getPartialLine());
-                } else if (delivering && e.getPartialLine() != null && !e.getPartialLine().isEmpty()) {
+                } else if (delivering
+                        && e.getPartialLine() != null
+                        && !e.getPartialLine().isEmpty()) {
                     // Keys typed after the wake was sent but before it arrived stay in the prompt.
                     restoreBuffer = e.getPartialLine();
                     keepTyping = true;
-                } else if (!delivering && (e.getPartialLine() == null || e.getPartialLine().isEmpty())) {
-                    // Ctrl-C clears the line, as in a shell; at an empty prompt it says how to quit (release test F-01).
+                } else if (!delivering
+                        && (e.getPartialLine() == null || e.getPartialLine().isEmpty())) {
+                    // Ctrl-C clears the line, as in a shell; at an empty prompt it says how to quit (release test
+                    // F-01).
                     reader.printAbove(styler.dim("▸ Ctrl-D or /exit quits"));
                 }
                 continue;
@@ -685,7 +735,8 @@ final class Tui {
                 if (erased) {
                     typedQueued.add(t);
                 }
-                raw.println(styler.dim(TerminalSafe.escape("▸ queued: " + cut(t, 80) + " (it goes to the main agent when this turn ends; Esc stops the turn)")));
+                raw.println(styler.dim(TerminalSafe.escape("▸ queued: " + cut(t, 80)
+                        + " (it goes to the main agent when this turn ends; Esc stops the turn)")));
                 out.flush();
                 return;
             }
@@ -705,7 +756,8 @@ final class Tui {
     /** Messages sent during the running turn, in order; they go next, as one message. */
     final List<String> queued = new java.util.ArrayList<>();
     /** Spec 123 (F-06): the queued messages typed at the prompt, which left the screen when sent; the same objects. */
-    private final java.util.Set<String> typedQueued = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final java.util.Set<String> typedQueued =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     /**
      * Spec 123 (F-06): queued messages typed at the prompt, as they go: each as it was typed, {@code > } and the text, with
@@ -732,6 +784,7 @@ final class Tui {
     }
     /** Set when the session ends: no turn starts any more. */
     boolean stopping;
+
     private Thread worker;
 
     /** Spec 081, for tests: how many code blocks /copy can take. */
@@ -850,32 +903,39 @@ final class Tui {
         } finally {
             prompter().leave();
         }
-        out.println(wrap(session.saveHook(d, a == dev.jharness.security.Prompter.Answer.ONCE || a == dev.jharness.security.Prompter.Answer.ALWAYS)));
+        out.println(wrap(session.saveHook(
+                d,
+                a == dev.jharness.security.Prompter.Answer.ONCE || a == dev.jharness.security.Prompter.Answer.ALWAYS)));
         out.flush();
     }
 
     /** Spec 167: what the test found and where the hook would go, or why there is none. */
     private void showDraft(dev.jharness.agent.HookFromRule.Draft d) {
         if (d.cannot() != null) {
-            out.println(wrap("This rule can't become a hook: " + d.cannot() + (d.cannot().endsWith(".") ? "" : ".") + " Nothing was written."));
+            out.println(wrap("This rule can't become a hook: " + d.cannot()
+                    + (d.cannot().endsWith(".") ? "" : ".") + " Nothing was written."));
             out.flush();
             return;
         }
         if (d.name() == null) {
-            raw.println(styler.error(wrap(TerminalSafe.escape("No hook: " + d.problem() + ". Nothing was written; /hook-from-rule tries again."))));
+            raw.println(styler.error(wrap(TerminalSafe.escape(
+                    "No hook: " + d.problem() + ". Nothing was written; /hook-from-rule tries again."))));
             out.flush();
             return;
         }
         int n = d.results().size();
-        out.println(wrap("Hook " + d.name() + ": " + (n == 0 ? "not tested" : d.passed() + " of " + n + " cases passed") + " in the hook sandbox."));
+        out.println(wrap("Hook " + d.name() + ": " + (n == 0 ? "not tested" : d.passed() + " of " + n + " cases passed")
+                + " in the hook sandbox."));
         for (dev.jharness.agent.HookFromRule.CaseResult c : d.results()) {
             String l = wrap(TerminalSafe.escape("  " + dev.jharness.agent.HookFromRule.line(c)));
             raw.println(c.passed() ? styler.step(l) : styler.error(l));
         }
         if (!d.ready()) {
-            raw.println(styler.error(wrap(TerminalSafe.escape("Not saved: " + d.problem() + ". Nothing was written; /hook-from-rule tries again."))));
+            raw.println(styler.error(wrap(TerminalSafe.escape(
+                    "Not saved: " + d.problem() + ". Nothing was written; /hook-from-rule tries again."))));
         } else {
-            out.println(wrap("It would be saved to " + d.shown() + (d.scope().equals("user") ? " (your hooks, for every project)" : " (this project's hooks)")
+            out.println(wrap("It would be saved to " + d.shown()
+                    + (d.scope().equals("user") ? " (your hooks, for every project)" : " (this project's hooks)")
                     + "; it loads at the next start."));
         }
         out.flush();
@@ -893,7 +953,8 @@ final class Tui {
                     TurnResult r = turn(session, text);
                     ended(session, r, text, true);
                     if (r.stopReason().equals("interrupted")) {
-                        // Spec 181: Esc on the user's turn stops the automatic turns too, as on an automatic one (spec 054):
+                        // Spec 181: Esc on the user's turn stops the automatic turns too, as on an automatic one (spec
+                        // 054):
                         // a waiting subagent reply starts none until the user writes again.
                         autoRun.set(session.settings().agent().autoTurns());
                         autoCapped = true;
@@ -949,7 +1010,8 @@ final class Tui {
         }
         prompter().hold = false;
         try {
-            // Spec 078: every thread's partial line, not only the worker's; one left behind would land on the input line.
+            // Spec 078: every thread's partial line, not only the worker's; one left behind would land on the input
+            // line.
             above.endLines();
         } catch (IOException e) {
             // The terminal is gone.
@@ -990,7 +1052,10 @@ final class Tui {
         String n = session.contextNotice();
         if (n != null) {
             // Spec 186 (release test round 3 F-04): wrapped at word boundaries, as the other notices.
-            raw.println(n.startsWith("Context window:") ? styler.dim(wrap(TerminalSafe.escape(n))) : styler.error(wrap(TerminalSafe.escape("▸ " + n))));
+            raw.println(
+                    n.startsWith("Context window:")
+                            ? styler.dim(wrap(TerminalSafe.escape(n)))
+                            : styler.error(wrap(TerminalSafe.escape("▸ " + n))));
         }
     }
 
@@ -1084,7 +1149,8 @@ final class Tui {
             if (during) {
                 boolean now = session.switchModelNow(name);
                 refreshStatus();
-                return now ? "Switched to " + session.profile() + "; trying again with it."
+                return now
+                        ? "Switched to " + session.profile() + "; trying again with it."
                         : "Model: " + session.profile() + "; it takes the next request.";
             }
             session.switchModel(name);
@@ -1363,7 +1429,9 @@ final class Tui {
             } else if (c == 0x7f || c == 0x08) {
                 if (!b.isEmpty()) {
                     int cut = b.length() - 1;
-                    if (cut > 0 && Character.isLowSurrogate(b.charAt(cut)) && Character.isHighSurrogate(b.charAt(cut - 1))) {
+                    if (cut > 0
+                            && Character.isLowSurrogate(b.charAt(cut))
+                            && Character.isHighSurrogate(b.charAt(cut - 1))) {
                         cut--;
                     }
                     b.setLength(cut);
@@ -1453,9 +1521,13 @@ final class Tui {
         try {
             if (tr != null && live) {
                 tr.promptOnResize = this::promptText;
-                // Spec 123 (F-06): a message sent while a main turn runs waits in the queue; it leaves the screen now and
+                // Spec 123 (F-06): a message sent while a main turn runs waits in the queue; it leaves the screen now
+                // and
                 // shows again when it goes. Commands and the other agents' chats keep their line.
-                tr.eraseSent = typed -> busy && talking == null && !typed.isBlank() && !typed.strip().startsWith("/");
+                tr.eraseSent = typed -> busy
+                        && talking == null
+                        && !typed.isBlank()
+                        && !typed.strip().startsWith("/");
             }
             Runnable before = beforeRead;
             if (before != null) {
@@ -1493,7 +1565,6 @@ final class Tui {
             }
         }
     }
-
 
     /** Prints whole lines of the streamed reply, styled; the rest waits for its newline (AC-02). Package-private for tests. */
     synchronized void stream(String delta) {
@@ -1562,7 +1633,6 @@ final class Tui {
         return one.length() <= max ? one : one.substring(0, max) + "…";
     }
 
-
     /** The modes the browser may choose (spec 097): not auto, which the terminal confirms first. */
     static final List<String> BROWSER_MODES = List.of("ask", "accept-edits", "plan", "auto");
     /** Spec 098: how much of a background process's output the panel shows. */
@@ -1570,14 +1640,11 @@ final class Tui {
     /** The longest message the browser may send. */
     static final int BROWSER_MAX_MESSAGE = 100_000;
 
-
-
     /** Spec 070: the characters that count as part of a word: JLine's default, without {@code /}. */
     static final String WORDCHARS = "*?_-.[]~=&;!#$%^(){}<>";
 
     /** The permission modes, for {@code /mode} (spec 069). */
     static final List<String> MODES = List.of("ask", "accept-edits", "plan", "auto");
-
 
     /** Shift+Tab (spec 069): the next mode after {@code m}; {@code auto} goes back to {@code ask}. */
     static String nextMode(String m) {
@@ -1588,17 +1655,13 @@ final class Tui {
         };
     }
 
-
     static final List<String> TODO_ACTIONS = List.of("add", "done", "remove");
-
-
 
     /** The last reply's Markdown, for {@code /copy} (spec 068). */
     volatile String lastReply;
 
     /** The most {@code /copy} sends; terminals cap OSC 52 too. */
     static final int COPY_MAX_BYTES = 1_000_000;
-
 
     /** Package-private for tests. Events come from any thread: background subagents run on their own (spec 027). */
     synchronized void onEvent(Event e) {
@@ -1620,10 +1683,6 @@ final class Tui {
     /** The session viewer {@code /view} started, or null. Package-private for tests. */
     dev.jharness.web.SessionViewer viewer() {
         return router.viewer();
-    }
-
-    Terminal terminal() {
-        return terminal;
     }
 
     /** Spec 206: the start line naming the model body log. */

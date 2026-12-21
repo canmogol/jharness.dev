@@ -1,11 +1,10 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 200: reading pull requests on Bitbucket Cloud, under {@code api.bitbucket.org/2.0}. Checks are the pull request's
@@ -51,9 +50,16 @@ final class BitbucketCloudReader implements PullReader {
     }
 
     private static PullView.Listed one(JsonNode pr) {
-        return new PullView.Listed(pr.path("id").asInt(0), PullView.text(pr.get("title")), PullView.text(pr.path("links").path("html").get("href")),
-                state(pr), pr.path("draft").asBoolean(false), PullView.text(pr.path("source").path("branch").get("name")),
-                PullView.text(pr.path("destination").path("branch").get("name")), name(pr.path("author")), PullView.text(pr.get("updated_on")));
+        return new PullView.Listed(
+                pr.path("id").asInt(0),
+                PullView.text(pr.get("title")),
+                PullView.text(pr.path("links").path("html").get("href")),
+                state(pr),
+                pr.path("draft").asBoolean(false),
+                PullView.text(pr.path("source").path("branch").get("name")),
+                PullView.text(pr.path("destination").path("branch").get("name")),
+                name(pr.path("author")),
+                PullView.text(pr.get("updated_on")));
     }
 
     @Override

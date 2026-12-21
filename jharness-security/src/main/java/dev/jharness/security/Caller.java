@@ -10,8 +10,7 @@ public final class Caller {
 
     private static final ThreadLocal<String> AGENT = new ThreadLocal<>();
 
-    private Caller() {
-    }
+    private Caller() {}
 
     /** Runs {@code body} on this thread on behalf of {@code agent}. */
     public static <T> T as(String agent, Supplier<T> body) {

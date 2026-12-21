@@ -12,7 +12,9 @@ import java.util.Locale;
 public record Rule(Action action, Target target, int port, String source) {
 
     public enum Action {
-        ALLOW, DENY, ASK;
+        ALLOW,
+        DENY,
+        ASK;
 
         static Action parse(String word) {
             return switch (word) {

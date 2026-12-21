@@ -1,13 +1,11 @@
 package dev.jharness.cli;
 
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.List;
 import java.util.Map;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
 import org.junit.jupiter.api.Test;
@@ -30,7 +28,9 @@ class StylerTest {
     void markdownLines() {
         Styler s = new Styler(true);
         assertEquals(ESC + "1m" + ESC + "34m## Plan" + ESC + "0m", s.line("## Plan"));
-        assertEquals("a " + ESC + "1mbold" + ESC + "0m and " + ESC + "33mcode" + ESC + "0m.", s.line("a **bold** and `code`."));
+        assertEquals(
+                "a " + ESC + "1mbold" + ESC + "0m and " + ESC + "33mcode" + ESC + "0m.",
+                s.line("a **bold** and `code`."));
         assertEquals("  " + ESC + "36m-" + ESC + "0m one", s.line("  - one"));
         assertEquals(ESC + "36m1." + ESC + "0m two", s.line("1. two"));
         assertEquals("no markup", s.line("no markup"));
@@ -41,7 +41,10 @@ class StylerTest {
         Styler s = new Styler(true);
         s.width(() -> 30);
         // A language the highlighter doesn't know (spec 127), so its lines keep the code color.
-        assertEquals(ESC + "2m── code 1 · txt ─────────────" + ESC + "0m", s.line("```txt"), "the opening fence: number, language, one column short");
+        assertEquals(
+                ESC + "2m── code 1 · txt ─────────────" + ESC + "0m",
+                s.line("```txt"),
+                "the opening fence: number, language, one column short");
         assertEquals(ESC + "33m# not a heading" + ESC + "0m", s.line("# not a heading"));
         assertEquals(ESC + "33m``` inside" + ESC + "0m", s.line("``` inside"), "a fence with text doesn't close");
         assertEquals(ESC + "2m" + "─".repeat(29) + ESC + "0m", s.line("```"));
@@ -65,11 +68,16 @@ class StylerTest {
         List<Styler.Block> b = s.blocks();
         assertEquals(2, b.size());
         assertEquals(new Styler.Block(1, "java", "    int a;\n"), b.get(0));
-        assertEquals(new Styler.Block(2, "", "x\u001b[2J\n"), b.get(1), "an unclosed block ends with the reply; the text is the model's own");
+        assertEquals(
+                new Styler.Block(2, "", "x\u001b[2J\n"),
+                b.get(1),
+                "an unclosed block ends with the reply; the text is the model's own");
         assertEquals(1, b.get(0).lines());
         Styler c = new Styler(true);
         c.width(() -> 40);
-        assertTrue(c.line("```bash\u001b[31m").startsWith(ESC + "2m── code 1 · bash"), "the language is escaped: " + c.line("x"));
+        assertTrue(
+                c.line("```bash\u001b[31m").startsWith(ESC + "2m── code 1 · bash"),
+                "the language is escaped: " + c.line("x"));
     }
 
     @Test
@@ -104,14 +112,22 @@ class StylerTest {
     @Test
     void colorFollowsTerminalAndNoColor() throws Exception {
         assertTrue(Styler.forTerminal(terminal("xterm-256color"), Map.of()).color());
-        assertFalse(Styler.forTerminal(terminal("xterm-256color"), Map.of("NO_COLOR", "1")).color());
-        assertTrue(Styler.forTerminal(terminal("xterm-256color"), Map.of("NO_COLOR", "")).color(), "an empty NO_COLOR doesn't count");
+        assertFalse(Styler.forTerminal(terminal("xterm-256color"), Map.of("NO_COLOR", "1"))
+                .color());
+        assertTrue(
+                Styler.forTerminal(terminal("xterm-256color"), Map.of("NO_COLOR", ""))
+                        .color(),
+                "an empty NO_COLOR doesn't count");
         assertFalse(Styler.forTerminal(terminal("dumb"), Map.of()).color());
     }
 
     private static Terminal terminal(String type) throws Exception {
-        return TerminalBuilder.builder().system(false).type(type).dumb(type.equals("dumb"))
-                .streams(new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream()).build();
+        return TerminalBuilder.builder()
+                .system(false)
+                .type(type)
+                .dumb(type.equals("dumb"))
+                .streams(new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream())
+                .build();
     }
 
     /** Spec 067: each line is styled on its own, so a line cut off above the prompt never leaves a style open. */
@@ -136,13 +152,23 @@ class StylerTest {
         s.width(() -> 40);
         s.hideRunCode(true);
         List<String> shown = new java.util.ArrayList<>();
-        for (String l : new String[] {"Checking.", "", "```JavaScript", "api.readFile('a');", "```", "", "", "```json", "{}", "```", "Done."}) {
+        for (String l : new String[] {
+            "Checking.", "", "```JavaScript", "api.readFile('a');", "```", "", "", "```json", "{}", "```", "Done."
+        }) {
             String r = s.replyLine(l);
             if (r != null) {
                 shown.add(r.replaceAll("\u001b\\[[0-9;]*m", ""));
             }
         }
-        assertEquals(List.of("Checking.", "", "── code 2 · json ──────────────────────────".substring(0, 39), "{}", "─".repeat(39), "Done."), shown);
+        assertEquals(
+                List.of(
+                        "Checking.",
+                        "",
+                        "── code 2 · json ──────────────────────────".substring(0, 39),
+                        "{}",
+                        "─".repeat(39),
+                        "Done."),
+                shown);
         assertEquals(2, s.blocks().size());
         assertEquals("api.readFile('a');\n", s.blocks().get(0).text());
         s.hideRunCode(false);

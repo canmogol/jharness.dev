@@ -1,5 +1,8 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Duration;
@@ -7,11 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * Spec 172: Gitea and Forgejo, whose APIs are the same here: {@code POST /api/v1/repos/OWNER/REPO/pulls}, the token as
@@ -24,6 +22,7 @@ public final class GiteaForge implements Forge {
     public static final GiteaForge GITEA = new GiteaForge("gitea", "Gitea", Set.of());
     /** Codeberg runs Forgejo. */
     public static final GiteaForge FORGEJO = new GiteaForge("forgejo", "Forgejo", Set.of("codeberg.org"));
+
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_.-]{1,100}");
 
     private final String kind;
@@ -54,8 +53,11 @@ public final class GiteaForge implements Forge {
     @Override
     public ForgeRepo repository(GitRemote remote) {
         List<String> p = remote.path();
-        if (p.size() != 2 || !NAME.matcher(p.get(0)).matches() || !NAME.matcher(p.get(1)).matches()) {
-            throw new IllegalArgumentException("pull requests need a https://" + remote.webHost() + "/OWNER/REPO remote");
+        if (p.size() != 2
+                || !NAME.matcher(p.get(0)).matches()
+                || !NAME.matcher(p.get(1)).matches()) {
+            throw new IllegalArgumentException(
+                    "pull requests need a https://" + remote.webHost() + "/OWNER/REPO remote");
         }
         return new ForgeRepo(remote.webHost(), p);
     }
@@ -72,7 +74,8 @@ public final class GiteaForge implements Forge {
 
     @Override
     public String noDrafts() {
-        return product + "'s API has no draft pull requests: it shows one as work in progress when its title starts with one of the"
+        return product
+                + "'s API has no draft pull requests: it shows one as work in progress when its title starts with one of the"
                 + " instance's prefixes (WIP: or [WIP] by default). Open it without draft, with a title such as \"WIP: …\" if it isn't ready";
     }
 
@@ -88,11 +91,13 @@ public final class GiteaForge implements Forge {
 
     @Override
     public HttpRequest request(URI api, ForgeRepo repo, Proposal p, String token, Duration timeout) {
-        ObjectNode body = Json.object().put("title", p.title()).put("head", p.head()).put("base", p.base());
+        ObjectNode body =
+                Json.object().put("title", p.title()).put("head", p.head()).put("base", p.base());
         if (p.body() != null) {
             body.put("body", p.body());
         }
-        return HttpRequest.newBuilder(ForgeClient.under(api, "/repos/" + repo.path().get(0) + "/" + repo.path().get(1) + "/pulls"))
+        return HttpRequest.newBuilder(ForgeClient.under(
+                        api, "/repos/" + repo.path().get(0) + "/" + repo.path().get(1) + "/pulls"))
                 .timeout(timeout)
                 .header("Accept", "application/json")
                 .header("Authorization", "token " + token)
@@ -106,7 +111,10 @@ public final class GiteaForge implements Forge {
         if (status != 201) {
             return null;
         }
-        return new Opened(answer.path("number").asInt(0), answer.path("html_url").asText(""), answer.path("draft").asBoolean(false));
+        return new Opened(
+                answer.path("number").asInt(0),
+                answer.path("html_url").asText(""),
+                answer.path("draft").asBoolean(false));
     }
 
     @Override
@@ -116,14 +124,22 @@ public final class GiteaForge implements Forge {
         String lower = text.toLowerCase(Locale.ROOT);
         String r = repo.fullName();
         String hint = switch (status) {
-            case 401 -> " (" + source + " was refused: it may have expired or been revoked. The user (not the agent) puts a new token in"
-                    + " ~/.jharness/secrets (mode 0600) or the environment, then restarts JHarness, which reads secrets only at start)";
-            case 403 -> " (" + source + " can't open pull requests on " + r + ": the token needs the write:repository scope and write access"
-                    + " to " + r + ". The user (not the agent) changes the token on " + product + ", or maps another token to " + repo.host() + "/"
-                    + r + " in git.credentials in ~/.jharness/settings.json and restarts JHarness)";
-            case 404 -> lower.contains("branch") || lower.contains("head")
-                    ? " (push " + p.head() + " first: api.git({op: \"push\", ref: \"" + p.head() + "\", setUpstream: true}))"
-                    : " (no repository " + r + " the token can see on " + repo.host() + ", or no branch " + p.head() + " there: push it first)";
+            case 401 ->
+                " (" + source
+                        + " was refused: it may have expired or been revoked. The user (not the agent) puts a new token in"
+                        + " ~/.jharness/secrets (mode 0600) or the environment, then restarts JHarness, which reads secrets only at start)";
+            case 403 ->
+                " (" + source + " can't open pull requests on " + r
+                        + ": the token needs the write:repository scope and write access"
+                        + " to " + r + ". The user (not the agent) changes the token on " + product
+                        + ", or maps another token to " + repo.host() + "/"
+                        + r + " in git.credentials in ~/.jharness/settings.json and restarts JHarness)";
+            case 404 ->
+                lower.contains("branch") || lower.contains("head")
+                        ? " (push " + p.head() + " first: api.git({op: \"push\", ref: \"" + p.head()
+                                + "\", setUpstream: true}))"
+                        : " (no repository " + r + " the token can see on " + repo.host() + ", or no branch " + p.head()
+                                + " there: push it first)";
             case 409 -> " (a pull request from " + p.head() + " to " + p.base() + " is already open)";
             case 423 -> " (" + r + " is archived)";
             default -> "";

@@ -202,6 +202,8 @@ jobs:
 
   # Spec 107, D-141; spec 160, D-196: SpotBugs with FindSecBugs on every module, as a gate: a finding that
   # config/spotbugs-exclude.xml doesn't name fails the job. About 2.5 minutes, beside build jobs that take 10.
+  # Spec 182, D-218: the same build's classes go through the unused-code check, and the Java sources through the
+  # formatter's check.
   spotbugs:
     name: spotbugs
     runs-on: ubuntu-24.04
@@ -217,12 +219,29 @@ jobs:
           tools: "false"
           go: "false"
 
+      # Spec 182: build-classpath writes each module's class path, where the unused-code check finds library supertypes.
       - name: SpotBugs
-        run: mvn -B -ntp -DskipTests package com.github.spotbugs:spotbugs-maven-plugin:check
+        run: |
+          mvn -B -ntp -DskipTests package org.apache.maven.plugins:maven-dependency-plugin:build-classpath \
+            -Dmdep.outputFile=target/unused-code-classpath.txt com.github.spotbugs:spotbugs-maven-plugin:check
 
       - name: SpotBugs summary
         if: always()
         run: python3 -I scripts/spotbugs-summary.py . >> "$GITHUB_STEP_SUMMARY"
+
+      # Spec 182, D-218: the check's own cases, then unused code the allowlist doesn't name (or a stale line) fails;
+      # code used only by tests is listed in the job summary.
+      - name: Unused code
+        if: always()
+        run: |
+          java scripts/UnusedCodeTest.java
+          java scripts/UnusedCode.java .
+
+      # Spec 182, D-218: every Java file as palantir-java-format writes it; nothing here rewrites a file. To format:
+      # mvn com.diffplug.spotless:spotless-maven-plugin:apply
+      - name: Java format
+        if: always()
+        run: mvn -B -ntp com.diffplug.spotless:spotless-maven-plugin:check
 
       - name: SpotBugs reports
         if: failure()

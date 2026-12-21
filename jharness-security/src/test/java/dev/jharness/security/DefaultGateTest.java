@@ -2,9 +2,8 @@ package dev.jharness.security;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.junit.jupiter.api.Test;
-
 import dev.jharness.events.Json;
+import org.junit.jupiter.api.Test;
 
 class DefaultGateTest {
 

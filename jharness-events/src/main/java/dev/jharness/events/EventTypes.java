@@ -1,10 +1,9 @@
 package dev.jharness.events;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** Known host event types and the body fields each must carry. Guests may emit only {@code agent.*} and {@code custom.*}. */
 public final class EventTypes {
@@ -29,12 +28,14 @@ public final class EventTypes {
         HOST.put("settings.ignored", List.of("keys"));
         // Spec 193 (review F4): secrets too short to redact, by name only, once at start.
         HOST.put("secrets.short", List.of("names", "minLength"));
-        // Spec 144: the project's instruction files in the system prompt, at start and when a profile switch changes them.
+        // Spec 144: the project's instruction files in the system prompt, at start and when a profile switch changes
+        // them.
         HOST.put("instructions.loaded", List.of("listed", "files", "missing", "refused"));
         HOST.put("instructions.changed", List.of("profile", "before", "listed", "files", "missing", "refused"));
         HOST.put("api.call", List.of("api", "status"));
         HOST.put("github.pr_created", List.of("repository", "number", "url", "base", "head"));
-        // Spec 172: a pull or merge request opened on any other host (GitHub Enterprise Server, GitLab, Gitea, Forgejo).
+        // Spec 172: a pull or merge request opened on any other host (GitHub Enterprise Server, GitLab, Gitea,
+        // Forgejo).
         HOST.put("git.pr_created", List.of("provider", "host", "repository", "number", "url", "base", "head"));
         // Spec 200: pull requests listed and viewed on any host.
         HOST.put("git.pr_listed", List.of("provider", "host", "repository", "count", "truncated"));
@@ -126,7 +127,9 @@ public final class EventTypes {
         HOST.put("hook.ran", List.of("hook", "event", "outcome"));
         // Spec 164: checks after edits and before done.
         HOST.put("check.started", List.of("check", "when", "tool"));
-        HOST.put("check.finished", List.of("check", "when", "tool", "outcome", "exitCode", "timedOut", "durationMs", "summary"));
+        HOST.put(
+                "check.finished",
+                List.of("check", "when", "tool", "outcome", "exitCode", "timedOut", "durationMs", "summary"));
         HOST.put("checks.still_failing", List.of("checks", "tries"));
         HOST.put("checks.toggled", List.of("on", "by"));
         // Spec 167 (D-203): /hook-from-rule's steps: the model's draft, its test, then saved or not.
@@ -137,7 +140,9 @@ public final class EventTypes {
         // Spec 166: language servers and the diagnostics they give after a step.
         HOST.put("lsp.started", List.of("server", "command", "root", "durationMs"));
         HOST.put("lsp.stopped", List.of("server", "root", "reason", "message", "restarting", "disabled", "durationMs"));
-        HOST.put("lsp.diagnostics", List.of("server", "root", "step", "files", "errors", "warnings", "shown", "waitedMs", "outcome"));
+        HOST.put(
+                "lsp.diagnostics",
+                List.of("server", "root", "step", "files", "errors", "warnings", "shown", "waitedMs", "outcome"));
         HOST.put("lsp.toggled", List.of("on", "by"));
         // Spec 180: api.code's edits through the language servers, edits refused, and server commands.
         HOST.put("code.applied", List.of("op", "server", "title", "files", "edits"));
@@ -178,10 +183,6 @@ public final class EventTypes {
     /** Spec 168: every host type and its required fields, in order, for the event contract's tests. */
     static Map<String, List<String>> hostTypes() {
         return java.util.Collections.unmodifiableMap(HOST);
-    }
-
-    public static boolean isHostType(String type) {
-        return HOST.containsKey(type);
     }
 
     /** {@code agent.*} or {@code custom.*} with a non-empty name of letters, digits, '.', '_' or '-'. */

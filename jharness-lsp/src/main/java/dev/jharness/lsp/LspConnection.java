@@ -1,5 +1,9 @@
 package dev.jharness.lsp;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -15,12 +19,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * A small LSP client connection (spec 166, D-202): JSON-RPC 2.0 over a language server's stdin and stdout, each message
@@ -140,7 +138,8 @@ final class LspConnection implements AutoCloseable {
                 break;
             }
             int colon = line.indexOf(':');
-            if (colon > 0 && line.substring(0, colon).trim().toLowerCase(Locale.ROOT).equals("content-length")) {
+            if (colon > 0
+                    && line.substring(0, colon).trim().toLowerCase(Locale.ROOT).equals("content-length")) {
                 try {
                     length = Long.parseLong(line.substring(colon + 1).trim());
                 } catch (NumberFormatException e) {
@@ -233,7 +232,10 @@ final class LspConnection implements AutoCloseable {
                 params.path("items").forEach(i -> none.addNull());
             }
             case "workspace/workspaceFolders" -> reply.set("result", folders.deepCopy());
-            case "client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create", "window/showMessageRequest",
+            case "client/registerCapability",
+                    "client/unregisterCapability",
+                    "window/workDoneProgress/create",
+                    "window/showMessageRequest",
                     "window/showDocument" -> reply.putNull("result");
             default -> reply.putObject("error").put("code", -32601).put("message", "JHarness doesn't offer " + method);
         }
@@ -294,7 +296,8 @@ final class LspConnection implements AutoCloseable {
         } catch (TimeoutException e) {
             throw new LspException(method + " took longer than " + Math.max(1, timeout.toSeconds()) + " s");
         } catch (ExecutionException e) {
-            throw new LspException("the server closed the connection: " + e.getCause().getMessage());
+            throw new LspException(
+                    "the server closed the connection: " + e.getCause().getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new LspException("interrupted");
@@ -303,7 +306,8 @@ final class LspConnection implements AutoCloseable {
         }
         if (r.has("error")) {
             JsonNode e = r.get("error");
-            throw new LspException("the server answered " + e.path("code").asInt() + ": " + e.path("message").asText());
+            throw new LspException("the server answered " + e.path("code").asInt() + ": "
+                    + e.path("message").asText());
         }
         return r.path("result");
     }

@@ -2,26 +2,22 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.agent.Session;
+import dev.jharness.config.Settings;
+import dev.jharness.events.SessionLog;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.testing.Await;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.BooleanSupplier;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.ExternalTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.agent.Session;
-import dev.jharness.config.Settings;
-import dev.jharness.events.SessionLog;
-import dev.jharness.llm.ReplayProvider;
-
-import dev.jharness.testing.Await;
 
 /** Spec 055: on a real terminal the main prompt reads while the main agent works. */
 @org.junit.jupiter.api.Timeout(value = 40, threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
@@ -29,6 +25,7 @@ class TuiLiveTest {
 
     @TempDir
     Path tmp;
+
     final ByteArrayOutputStream screen = new ByteArrayOutputStream();
     final Tui[] tui = new Tui[1];
     Keys input;
@@ -50,8 +47,17 @@ class TuiLiveTest {
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
         try {
-            Terminal t = new ExternalTerminal(null, "test", "xterm-256color", input = new Keys(keys), screen, StandardCharsets.UTF_8,
-                    Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(200, 50));
+            Terminal t = new ExternalTerminal(
+                    null,
+                    "test",
+                    "xterm-256color",
+                    input = new Keys(keys),
+                    screen,
+                    StandardCharsets.UTF_8,
+                    Terminal.SignalHandler.SIG_DFL,
+                    false,
+                    raw,
+                    org.jline.terminal.Size.of(200, 50));
             tui[0] = new Tui(t, null, java.util.Map.of());
             return tui[0];
         } catch (java.io.IOException e) {
@@ -93,7 +99,11 @@ class TuiLiveTest {
 
     private Session open(String name, String settings, String... replies) throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-" + name));
-        return Session.open(tmp.resolve("home-" + name), ws, Settings.parse(settings, "t"), Session.Access.prompter(tui[0].prompter()),
+        return Session.open(
+                tmp.resolve("home-" + name),
+                ws,
+                Settings.parse(settings, "t"),
+                Session.Access.prompter(tui[0].prompter()),
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(replies), bus, turns));
     }
 
@@ -104,14 +114,19 @@ class TuiLiveTest {
         }
         try {
             return (int) SessionLog.read(log).stream()
-                    .filter(e -> e.get("type").asText().equals("turn.started") && e.get("agent").asText().equals(agent)).count();
+                    .filter(e -> e.get("type").asText().equals("turn.started")
+                            && e.get("agent").asText().equals(agent))
+                    .count();
         } catch (Exception e) {
             return -1;
         }
     }
 
     private static List<JsonNode> started(Path log) throws Exception {
-        return SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("turn.started") && e.get("agent").asText().equals("main")).toList();
+        return SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("turn.started")
+                        && e.get("agent").asText().equals("main"))
+                .toList();
     }
 
     /** AC-01, AC-02: a message typed during a turn is queued and goes next; the prompt read it while the turn ran. */
@@ -124,9 +139,12 @@ class TuiLiveTest {
             tui[0].run(s);
         }
         String sc = screen();
-        assertTrue(sc.contains("▸ queued: second (it goes to the main agent when this turn ends; Esc stops the turn)"), sc);
+        assertTrue(
+                sc.contains("▸ queued: second (it goes to the main agent when this turn ends; Esc stops the turn)"),
+                sc);
         assertTrue(sc.contains("▸ queued: third"), sc);
-        assertTrue(sc.indexOf("▸ queued: second") < sc.indexOf("First done."), "queued while the first turn ran: " + sc);
+        assertTrue(
+                sc.indexOf("▸ queued: second") < sc.indexOf("First done."), "queued while the first turn ran: " + sc);
         var turns = started(log);
         assertEquals(2, turns.size(), turns.toString());
         assertEquals("first", turns.get(0).get("prompt").asText());
@@ -149,13 +167,23 @@ class TuiLiveTest {
         int first = shown.indexOf("First done.");
         int echo = shown.lastIndexOf("> second");
         int reply = shown.indexOf("Second done.");
-        assertTrue(first > 0 && echo > first && reply > echo, "the queued message shows after the first reply, before its own: " + shown);
+        assertTrue(
+                first > 0 && echo > first && reply > echo,
+                "the queued message shows after the first reply, before its own: " + shown);
     }
 
     /** AC-03: Esc on the prompt stops the turn, and a queued message goes next. */
     @Test
     void escStopsTheTurnAndTheQueueGoesNext() throws Exception {
-        live("go\r", shows("running 2 lines"), "instead do this\r", shows("▸ queued"), "\u001b", shows("Done instead."), settled(), "/exit\r");
+        live(
+                "go\r",
+                shows("running 2 lines"),
+                "instead do this\r",
+                shows("▸ queued"),
+                "\u001b",
+                shows("Done instead."),
+                settled(),
+                "/exit\r");
         Path log;
         try (Session s = open("esc", "{}", UNTIL_ESC, "Done instead.")) {
             log = s.logPath();
@@ -168,7 +196,9 @@ class TuiLiveTest {
         assertFalse(sc.contains("[interrupted]"), sc);
         assertTrue(sc.indexOf("Done instead.") > sc.indexOf("Stopped step 1"), sc);
         var turns = started(log);
-        assertEquals(List.of("go", "instead do this"), turns.stream().map(t -> t.get("prompt").asText()).toList());
+        assertEquals(
+                List.of("go", "instead do this"),
+                turns.stream().map(t -> t.get("prompt").asText()).toList());
     }
 
     /**
@@ -177,13 +207,30 @@ class TuiLiveTest {
      */
     @Test
     void aMainQuestionShowsAtOnceAndTheTypingComesBack() throws Exception {
-        // The answer is typed once the question reads it: its "[y] once" prompt is on the screen, not just the question.
-        live("write it\r", running(), "draft", shows("Allow writeFile"), shows("[y] once"), Keys.pause(300), "y\r", shows("Written."), settled(),
-                " two\r", shows("Second."), settled(), "/exit\r");
+        // The answer is typed once the question reads it: its "[y] once" prompt is on the screen, not just the
+        // question.
+        live(
+                "write it\r",
+                running(),
+                "draft",
+                shows("Allow writeFile"),
+                shows("[y] once"),
+                Keys.pause(300),
+                "y\r",
+                shows("Written."),
+                settled(),
+                " two\r",
+                shows("Second."),
+                settled(),
+                "/exit\r");
         Path ws;
         Path log;
-        try (Session s = open("answer", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a.txt', 'new')\n```",
-                "Written.", "Second.")) {
+        try (Session s = open(
+                "answer",
+                "{}",
+                "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a.txt', 'new')\n```",
+                "Written.",
+                "Second.")) {
             ws = s.workspace().root();
             log = s.logPath();
             tui[0].run(s);
@@ -195,11 +242,18 @@ class TuiLiveTest {
         assertFalse(sc.contains("Back to the main chat"), sc);
         assertEquals("new", Files.readString(ws.resolve("a.txt")));
         var turns = started(log);
-        assertEquals(List.of("write it", "draft two"), turns.stream().map(t -> t.get("prompt").asText()).toList(), "the typing came back");
+        assertEquals(
+                List.of("write it", "draft two"),
+                turns.stream().map(t -> t.get("prompt").asText()).toList(),
+                "the typing came back");
         assertFalse(tui[0].historyLines().contains("y"), "an answer isn't a message: " + tui[0].historyLines());
-        assertTrue(tui[0].historyLines().contains("write it"), tui[0].historyLines().toString());
+        assertTrue(
+                tui[0].historyLines().contains("write it"),
+                tui[0].historyLines().toString());
         var events = SessionLog.read(log);
-        assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("question.wait_ended") && e.get("outcome").asText().equals("asked")));
+        assertTrue(events.stream()
+                .anyMatch(e -> e.get("type").asText().equals("question.wait_ended")
+                        && e.get("outcome").asText().equals("asked")));
     }
 
     /**
@@ -208,10 +262,24 @@ class TuiLiveTest {
      */
     @Test
     void aSecondQuestionOfTheSameStepFollowsWithoutAStillWaitingLine() throws Exception {
-        live("write both\r", running(), shows("a1.txt"), shows("[y] once"), Keys.pause(300), "y\r", (BooleanSupplier) this::secondQuestionAsks, Keys.pause(300), "y\r",
-                shows("Both written."), settled(), "/exit\r");
+        live(
+                "write both\r",
+                running(),
+                shows("a1.txt"),
+                shows("[y] once"),
+                Keys.pause(300),
+                "y\r",
+                (BooleanSupplier) this::secondQuestionAsks,
+                Keys.pause(300),
+                "y\r",
+                shows("Both written."),
+                settled(),
+                "/exit\r");
         Path ws;
-        try (Session s = open("twice", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a1.txt', 'a'); api.writeFile('a2.txt', 'b')\n```",
+        try (Session s = open(
+                "twice",
+                "{}",
+                "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a1.txt', 'a'); api.writeFile('a2.txt', 'b')\n```",
                 "Both written.")) {
             ws = s.workspace().root();
             tui[0].run(s);
@@ -233,8 +301,22 @@ class TuiLiveTest {
             typed.countDown();
             return true;
         };
-        live("write it\r", running(), "dr", shows("The main agent asks:"), "aft", delivered, shows("[y] once"), Keys.pause(300), "y\r",
-                shows("Written."), settled(), " two\r", shows("Second."), settled(), "/exit\r");
+        live(
+                "write it\r",
+                running(),
+                "dr",
+                shows("The main agent asks:"),
+                "aft",
+                delivered,
+                shows("[y] once"),
+                Keys.pause(300),
+                "y\r",
+                shows("Written."),
+                settled(),
+                " two\r",
+                shows("Second."),
+                settled(),
+                "/exit\r");
         // The question starts asking only once "aft" is in the terminal's input: typed after the prompt's read ended.
         tui[0].prompter().beforeAsk = () -> {
             try {
@@ -245,14 +327,21 @@ class TuiLiveTest {
         };
         Path ws;
         Path log;
-        try (Session s = open("ahead", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a.txt', 'new')\n```",
-                "Written.", "Second.")) {
+        try (Session s = open(
+                "ahead",
+                "{}",
+                "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a.txt', 'new')\n```",
+                "Written.",
+                "Second.")) {
             ws = s.workspace().root();
             log = s.logPath();
             tui[0].run(s);
         }
         assertTrue(Files.exists(ws.resolve("a.txt")), "the answer was y, not \"afty\": " + screen());
-        assertEquals(List.of("write it", "draft two"), started(log).stream().map(t -> t.get("prompt").asText()).toList(), "the typing came back");
+        assertEquals(
+                List.of("write it", "draft two"),
+                started(log).stream().map(t -> t.get("prompt").asText()).toList(),
+                "the typing came back");
     }
 
     /**
@@ -270,18 +359,37 @@ class TuiLiveTest {
             startedBeforeEnter[0] = startedCount(log[0], "main");
             return true;
         };
-        live("write it\r", running(), "draft", shows("[y] once"), Keys.pause(300), "y\r two\r", held, Keys.pause(500),
+        live(
+                "write it\r",
+                running(),
+                "draft",
+                shows("[y] once"),
+                Keys.pause(300),
+                "y\r two\r",
+                held,
+                Keys.pause(500),
                 (BooleanSupplier) () -> {
                     startedBeforeEnter[0] = Math.max(startedBeforeEnter[0], startedCount(log[0], "main"));
                     return true;
-                }, "\r", shows("Second."), settled(), "/exit\r");
-        try (Session s = open("after", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a.txt', 'new')\n```",
-                "Written.", "Second.")) {
+                },
+                "\r",
+                shows("Second."),
+                settled(),
+                "/exit\r");
+        try (Session s = open(
+                "after",
+                "{}",
+                "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a.txt', 'new')\n```",
+                "Written.",
+                "Second.")) {
             log[0] = s.logPath();
             tui[0].run(s);
         }
         assertEquals(1, startedBeforeEnter[0], "the typed-ahead Enter sent nothing");
-        assertEquals(List.of("write it", "draft two"), started(log[0]).stream().map(t -> t.get("prompt").asText()).toList(), "the typing came back");
+        assertEquals(
+                List.of("write it", "draft two"),
+                started(log[0]).stream().map(t -> t.get("prompt").asText()).toList(),
+                "the typing came back");
     }
 
     /**
@@ -292,31 +400,55 @@ class TuiLiveTest {
     void anEnterTypedAheadDuringASwitchedTurnSendsNothing() throws Exception {
         Path[] log = new Path[1];
         int[] beforeEnter = {-1};
-        live("go\r", shows("Started it."), settled(), "/switch sub-1\r", shows("[y] once"), Keys.pause(300), "y\r", Keys.pause(300),
-                "now fix the tests\r", shows("Sub done."), (BooleanSupplier) () -> plain().contains(Tui.TYPED_AHEAD)
-                        && plain().contains("> now fix the tests"),
-                Keys.pause(500), (BooleanSupplier) () -> {
+        live(
+                "go\r",
+                shows("Started it."),
+                settled(),
+                "/switch sub-1\r",
+                shows("[y] once"),
+                Keys.pause(300),
+                "y\r",
+                Keys.pause(300),
+                "now fix the tests\r",
+                shows("Sub done."),
+                (BooleanSupplier) () -> plain().contains(Tui.TYPED_AHEAD) && plain().contains("> now fix the tests"),
+                Keys.pause(500),
+                (BooleanSupplier) () -> {
                     beforeEnter[0] = startedCount(log[0], "sub-1");
                     return true;
-                }, "\r", shows("Fixed."), settled(), "/switch main\r", "/exit\r");
+                },
+                "\r",
+                shows("Fixed."),
+                settled(),
+                "/switch main\r",
+                "/exit\r");
         Path ws = Files.createDirectories(tmp.resolve("ws-ahead-switch"));
-        try (Session s = Session.open(tmp.resolve("home-ahead-switch"), ws, Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
+        try (Session s = Session.open(
+                tmp.resolve("home-ahead-switch"),
+                ws,
+                Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
                 Session.Access.prompter(tui[0].prompter()).interactive(true),
-                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(
-                        "```js\napi.spawnAgent({task: 'save c', background: true});\n"
-                                + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
-                                + "JSON.parse(api.agents())[0].status\n```",
-                        "```js\napi.writeFile('c.txt', 'saved')\n```",
-                        "Started it.",
-                        "```js\nconst t = Date.now(); while (Date.now() - t < 1500) {}\n'slept'\n```",
-                        "Sub done.",
-                        "Fixed."), bus, turns))) {
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\napi.spawnAgent({task: 'save c', background: true});\n"
+                                        + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+                                        + "JSON.parse(api.agents())[0].status\n```",
+                                "```js\napi.writeFile('c.txt', 'saved')\n```",
+                                "Started it.",
+                                "```js\nconst t = Date.now(); while (Date.now() - t < 1500) {}\n'slept'\n```",
+                                "Sub done.",
+                                "Fixed."),
+                        bus,
+                        turns))) {
             log[0] = s.logPath();
             tui[0].run(s);
         }
         assertEquals(1, beforeEnter[0], "the typed-ahead Enter sent nothing to sub-1: " + plain());
-        var prompts = SessionLog.read(log[0]).stream().filter(e -> e.get("type").asText().equals("turn.started") && e.get("agent").asText().equals("sub-1"))
-                .map(e -> e.get("prompt").asText()).toList();
+        var prompts = SessionLog.read(log[0]).stream()
+                .filter(e -> e.get("type").asText().equals("turn.started")
+                        && e.get("agent").asText().equals("sub-1"))
+                .map(e -> e.get("prompt").asText())
+                .toList();
         assertEquals(2, prompts.size(), "sent once: " + prompts);
         assertTrue(prompts.getLast().endsWith("They say:\n\nnow fix the tests"), prompts.toString());
     }
@@ -345,8 +477,24 @@ class TuiLiveTest {
             typed.countDown();
             return true;
         };
-        live("go\r", shows("Started it."), settled(), "/switch sub-1\r", shows("Talking to sub-1"), "hel", delivered, shows("[y] once"),
-                Keys.pause(300), "y\rlo", shows("Saved c.txt."), (BooleanSupplier) () -> plain().contains("sub-1> hello"), "\r", shows("Hi."), settled(), "/switch main\r", "/exit\r");
+        live(
+                "go\r",
+                shows("Started it."),
+                settled(),
+                "/switch sub-1\r",
+                shows("Talking to sub-1"),
+                "hel",
+                delivered,
+                shows("[y] once"),
+                Keys.pause(300),
+                "y\rlo",
+                shows("Saved c.txt."),
+                (BooleanSupplier) () -> plain().contains("sub-1> hello"),
+                "\r",
+                shows("Hi."),
+                settled(),
+                "/switch main\r",
+                "/exit\r");
         tui[0].prompter().beforeAsk = () -> {
             try {
                 assertTrue(typed.await(20, java.util.concurrent.TimeUnit.SECONDS), "the keys were typed");
@@ -356,23 +504,34 @@ class TuiLiveTest {
         };
         Path ws = Files.createDirectories(tmp.resolve("ws-switch"));
         Path log;
-        try (Session s = Session.open(tmp.resolve("home-switch"), ws, Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
+        try (Session s = Session.open(
+                tmp.resolve("home-switch"),
+                ws,
+                Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
                 Session.Access.prompter(tui[0].prompter()).interactive(true),
-                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(
-                        "```js\napi.spawnAgent({task: 'save c', background: true});\n"
-                                + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
-                                + "JSON.parse(api.agents())[0].status\n```",
-                        "```js\napi.writeFile('c.txt', 'saved')\n```",
-                        "Started it.",
-                        "Saved c.txt.",
-                        "Hi."), bus, turns))) {
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\napi.spawnAgent({task: 'save c', background: true});\n"
+                                        + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+                                        + "JSON.parse(api.agents())[0].status\n```",
+                                "```js\napi.writeFile('c.txt', 'saved')\n```",
+                                "Started it.",
+                                "Saved c.txt.",
+                                "Hi."),
+                        bus,
+                        turns))) {
             log = s.logPath();
             tui[0].run(s);
         }
         assertEquals("saved", Files.readString(ws.resolve("c.txt")), "the answer was y: " + screen());
-        var prompts = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("turn.started") && e.get("agent").asText().equals("sub-1"))
-                .map(e -> e.get("prompt").asText()).toList();
-        assertTrue(prompts.getLast().endsWith("They say:\n\nhello"), "the keys typed during its turn came to its prompt: " + prompts + " " + plain());
+        var prompts = SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("turn.started")
+                        && e.get("agent").asText().equals("sub-1"))
+                .map(e -> e.get("prompt").asText())
+                .toList();
+        assertTrue(
+                prompts.getLast().endsWith("They say:\n\nhello"),
+                "the keys typed during its turn came to its prompt: " + prompts + " " + plain());
     }
 
     /**
@@ -406,7 +565,8 @@ class TuiLiveTest {
             if (++reads[0] != 2) {
                 return;
             }
-            // The read after "write it": the loop has passed its check, the question is held, and the read starts 1 s later.
+            // The read after "write it": the loop has passed its check, the question is held, and the read starts 1 s
+            // later.
             try {
                 Await.until("the question to be held", () -> tui[0].prompter().holding());
                 Thread.sleep(1000); // real time: the read starting late is what this test is about
@@ -426,9 +586,20 @@ class TuiLiveTest {
     /** Spec 067: n at the question denies it; the turn goes on without the change. */
     @Test
     void noDeniesTheQuestion() throws Exception {
-        live("write it\r", shows("Allow writeFile"), Keys.pause(300), "n\r", shows("Not written."), settled(), "/exit\r");
+        live(
+                "write it\r",
+                shows("Allow writeFile"),
+                Keys.pause(300),
+                "n\r",
+                shows("Not written."),
+                settled(),
+                "/exit\r");
         Path ws;
-        try (Session s = open("deny", "{}", "```js\ntry { api.writeFile('a.txt', 'new') } catch (e) { 'denied' }\n```", "Not written.")) {
+        try (Session s = open(
+                "deny",
+                "{}",
+                "```js\ntry { api.writeFile('a.txt', 'new') } catch (e) { 'denied' }\n```",
+                "Not written.")) {
             ws = s.workspace().root();
             tui[0].run(s);
         }
@@ -460,7 +631,9 @@ class TuiLiveTest {
         String resized = new String(screen.toByteArray(), mark[0], screen.size() - mark[0], StandardCharsets.UTF_8);
         var m = java.util.regex.Pattern.compile("\u001b\\[(\\d+);1H\u001b\\[K").matcher(resized);
         while (m.find()) {
-            assertTrue(Integer.parseInt(m.group(1)) >= 60, "a row above the new status line was cleared: row " + m.group(1) + " in " + resized);
+            assertTrue(
+                    Integer.parseInt(m.group(1)) >= 60,
+                    "a row above the new status line was cleared: row " + m.group(1) + " in " + resized);
         }
         assertTrue(after.contains("Hi there."), after);
     }
@@ -468,19 +641,37 @@ class TuiLiveTest {
     /** AC-05: commands that change the conversation wait; others work; /exit stops the turn and quits. */
     @Test
     void commandsDuringATurn() throws Exception {
-        live("go\r", running(), "/undo\r", "/clear\r", "/model other\r", "/switch sub-1\r", "/usage\r", shows("/switch can't run"), "/exit\r");
+        live(
+                "go\r",
+                running(),
+                "/undo\r",
+                "/clear\r",
+                "/model other\r",
+                "/switch sub-1\r",
+                "/usage\r",
+                shows("/switch can't run"),
+                "/exit\r");
         long start = System.nanoTime();
-        try (Session s = open("cmds", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 20000) {}\n'slept'\n```", "unused")) {
+        try (Session s = open(
+                "cmds",
+                "{}",
+                "```js\nconst t = Date.now(); while (Date.now() - t < 20000) {}\n'slept'\n```",
+                "unused")) {
             tui[0].run(s);
         }
         assertTrue(System.nanoTime() - start < 15_000_000_000L, "/exit didn't wait for the 20 s turn");
         String sc = screen();
-        assertTrue(sc.contains("/undo can't run during the main agent's turn; send it again when the turn ends, or Esc stops the turn now."), sc);
+        assertTrue(
+                sc.contains(
+                        "/undo can't run during the main agent's turn; send it again when the turn ends, or Esc stops the turn now."),
+                sc);
         // Spec 171: /model is checked and queued, not refused.
         assertFalse(sc.contains("/model other will apply"), "an unknown profile isn't queued: " + sc);
         assertTrue(sc.contains("/clear can't run during the main agent's turn"), sc);
         assertTrue(sc.contains("/switch can't run during"), sc);
-        assertTrue(sc.contains("Usage this session:") || sc.contains("No model requests yet."), "/usage works meanwhile: " + sc);
+        assertTrue(
+                sc.contains("Usage this session:") || sc.contains("No model requests yet."),
+                "/usage works meanwhile: " + sc);
         assertTrue(sc.contains("Stopping the main agent's turn."), sc);
     }
 
@@ -488,10 +679,14 @@ class TuiLiveTest {
     @Test
     void anAutomaticTurnRunsBehindTheLivePrompt() throws Exception {
         live("go\r", shows("All three done."), settled(), "/exit\r");
-        try (Session s = open("auto", "{}",
+        try (Session s = open(
+                "auto",
+                "{}",
                 "```js\napi.spawnAgent({task: 'count TODOs', background: true});\n"
                         + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status === 'running'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n'started'\n```",
-                "Found 3 TODOs.", "Started it.", "All three done.")) {
+                "Found 3 TODOs.",
+                "Started it.",
+                "All three done.")) {
             tui[0].run(s);
         }
         String sc = screen();

@@ -1,13 +1,11 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Json;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.events.Json;
 
 /**
  * Spec 121 (D-155): a color theme for the TUI and the browser view: its colors for each role, as {@code 0xRRGGBB}. The
@@ -32,16 +30,32 @@ public record Theme(String name, String title, boolean dark, boolean builtIn, Ma
      * additions and removals, errors, the waiting questions' row, and the browser view's borders and code background. Spec 127
      * (D-162) adds the {@link #SYNTAX} roles at the end.
      */
-    public static final List<String> ROLES = List.of("background", "text", "dim", "step", "heading", "code", "added", "removed", "error",
-            "warning", "line", "card", "keyword", "string", "number", "comment", "function");
+    public static final List<String> ROLES = List.of(
+            "background",
+            "text",
+            "dim",
+            "step",
+            "heading",
+            "code",
+            "added",
+            "removed",
+            "error",
+            "warning",
+            "line",
+            "card",
+            "keyword",
+            "string",
+            "number",
+            "comment",
+            "function");
 
     /**
      * Spec 127 (D-162): the syntax roles of highlighted code, and the role each takes in a user theme that leaves it out and
      * names no {@code base} (with a {@code base}, the base's syntax colors). A built-in theme gives all five, from its published
      * syntax colors.
      */
-    public static final Map<String, String> SYNTAX = syntax("keyword", "step", "string", "added", "number", "warning", "comment", "dim",
-            "function", "heading");
+    public static final Map<String, String> SYNTAX =
+            syntax("keyword", "step", "string", "added", "number", "warning", "comment", "dim", "function", "heading");
 
     private static Map<String, String> syntax(String... pairs) {
         Map<String, String> m = new LinkedHashMap<>();
@@ -61,6 +75,7 @@ public record Theme(String name, String title, boolean dark, boolean builtIn, Ma
 
     /** A theme's name: lower-case letters, digits and dashes, as a file name too. */
     public static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9-]{0,39}");
+
     private static final Pattern HEX = Pattern.compile("#[0-9a-fA-F]{6}");
     private static final List<String> KEYS = List.of("name", "title", "kind", "base", "source", "colors");
 
@@ -109,7 +124,8 @@ public record Theme(String name, String title, boolean dark, boolean builtIn, Ma
      *
      * @throws ConfigException naming {@code source} and what is wrong
      */
-    public static Theme parse(String text, String source, boolean builtIn, Map<String, Theme> bases) throws ConfigException {
+    public static Theme parse(String text, String source, boolean builtIn, Map<String, Theme> bases)
+            throws ConfigException {
         JsonNode root;
         try {
             root = Json.parse(text);
@@ -121,12 +137,14 @@ public record Theme(String name, String title, boolean dark, boolean builtIn, Ma
         }
         for (var e : root.properties()) {
             if (!KEYS.contains(e.getKey())) {
-                throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: " + String.join(", ", KEYS) + ")");
+                throw new ConfigException(
+                        source + ": unknown key \"" + e.getKey() + "\" (known: " + String.join(", ", KEYS) + ")");
             }
         }
         String name = string(root, "name", source, true);
         if (!NAME.matcher(name).matches()) {
-            throw new ConfigException(source + ": name \"" + name + "\" must be lower-case letters, digits and dashes, at most 40");
+            throw new ConfigException(
+                    source + ": name \"" + name + "\" must be lower-case letters, digits and dashes, at most 40");
         }
         String kind = string(root, "kind", source, true);
         if (!kind.equals("dark") && !kind.equals("light")) {
@@ -145,24 +163,30 @@ public record Theme(String name, String title, boolean dark, boolean builtIn, Ma
         if (baseName != null) {
             base = bases.get(baseName);
             if (base == null || !base.palette()) {
-                throw new ConfigException(source + ": base \"" + baseName + "\" is not a built-in theme (" + String.join(", ",
-                        bases.keySet()) + ")");
+                throw new ConfigException(source + ": base \"" + baseName + "\" is not a built-in theme ("
+                        + String.join(", ", bases.keySet()) + ")");
             }
         } else {
-            base = bases.values().stream().filter(t -> t.palette() && t.dark() == dark).findFirst().orElse(null);
+            base = bases.values().stream()
+                    .filter(t -> t.palette() && t.dark() == dark)
+                    .findFirst()
+                    .orElse(null);
         }
         JsonNode c = root.get("colors");
         if (c == null || !c.isObject()) {
-            throw new ConfigException(source + ": \"colors\" must be an object of roles (" + String.join(", ", ROLES) + ")");
+            throw new ConfigException(
+                    source + ": \"colors\" must be an object of roles (" + String.join(", ", ROLES) + ")");
         }
         Map<String, Integer> given = new LinkedHashMap<>();
         for (var e : c.properties()) {
             if (!ROLES.contains(e.getKey())) {
-                throw new ConfigException(source + ": unknown role \"" + e.getKey() + "\" (roles: " + String.join(", ", ROLES) + ")");
+                throw new ConfigException(
+                        source + ": unknown role \"" + e.getKey() + "\" (roles: " + String.join(", ", ROLES) + ")");
             }
             JsonNode v = e.getValue();
             if (!v.isTextual() || !HEX.matcher(v.asText()).matches()) {
-                throw new ConfigException(source + ": colors." + e.getKey() + " must be a color as \"#rrggbb\", not " + cut(v.toString()));
+                throw new ConfigException(source + ": colors." + e.getKey() + " must be a color as \"#rrggbb\", not "
+                        + cut(v.toString()));
             }
             given.put(e.getKey(), Integer.parseInt(v.asText().substring(1), 16));
         }
@@ -170,7 +194,8 @@ public record Theme(String name, String title, boolean dark, boolean builtIn, Ma
         for (String role : ROLES) {
             Integer v = given.get(role);
             if (v == null && SYNTAX.containsKey(role) && baseName == null) {
-                // Spec 127: without a base it names, a user theme's missing syntax role takes one of its own roles, not the
+                // Spec 127: without a base it names, a user theme's missing syntax role takes one of its own roles, not
+                // the
                 // syntax colors of a built-in theme it may look nothing like. A built-in theme gives all five.
                 v = builtIn ? null : colors.get(SYNTAX.get(role));
             } else if (v == null && base != null) {

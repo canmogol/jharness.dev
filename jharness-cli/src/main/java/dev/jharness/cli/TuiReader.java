@@ -1,7 +1,6 @@
 package dev.jharness.cli;
 
 import java.util.Map;
-
 import org.jline.reader.impl.LineReaderImpl;
 import org.jline.terminal.Size;
 import org.jline.terminal.Terminal;
@@ -20,6 +19,7 @@ final class TuiReader extends LineReaderImpl {
      * the queue, which the TUI shows again when it goes. Null keeps every line.
      */
     volatile java.util.function.Predicate<String> eraseSent;
+
     private volatile boolean erased;
 
     /** Whether the last line sent was erased from the screen; asking clears it. */
@@ -34,9 +34,12 @@ final class TuiReader extends LineReaderImpl {
 
     TuiReader(Terminal terminal, String appName, Map<String, Object> variables) {
         super(terminal, appName, variables);
-        // Spec 123 (release test F-05): JLine 4 reads in raw mode with ISIG off, and for Ctrl-C its system terminal both
-        // raises INT, which the read takes as an interrupt, and passes the character on, which the read binds to the same
-        // interrupt. One key ended two reads: the typed line, then the next prompt, empty, which printed the quit hint. The
+        // Spec 123 (release test F-05): JLine 4 reads in raw mode with ISIG off, and for Ctrl-C its system terminal
+        // both
+        // raises INT, which the read takes as an interrupt, and passes the character on, which the read binds to the
+        // same
+        // interrupt. One key ended two reads: the typed line, then the next prompt, empty, which printed the quit hint.
+        // The
         // read has just set its INT handler when this runs; ignoring INT leaves the character, so each Ctrl-C ends one
         // read. The read puts the handler from before it back when it ends.
         getWidgets().put(CALLBACK_INIT, () -> {

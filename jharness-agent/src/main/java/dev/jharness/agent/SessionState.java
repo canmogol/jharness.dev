@@ -1,5 +1,10 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
+import dev.jharness.events.SessionLog;
+import dev.jharness.llm.ChatMessage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -12,13 +17,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.events.SessionLog;
-import dev.jharness.llm.ChatMessage;
-
 /**
  * What {@code --resume} and {@code --fork} start from (spec 043, D-081): the main agent's conversation at the end of
  * its last turn, in {@code <session-id>.state.json} next to the session log, mode 0600, replaced atomically.
@@ -28,8 +26,17 @@ import dev.jharness.llm.ChatMessage;
  * @param forkedFrom the session this one was forked from, or null
  * @param updated when it was written, ISO-8601
  */
-public record SessionState(String session, String workspace, String profile, String model, int turn, List<ChatMessage> conversation,
-        int compactedThrough, String forkedFrom, String updated, String firstPrompt) {
+public record SessionState(
+        String session,
+        String workspace,
+        String profile,
+        String model,
+        int turn,
+        List<ChatMessage> conversation,
+        int compactedThrough,
+        String forkedFrom,
+        String updated,
+        String firstPrompt) {
 
     public static final int VERSION = 1;
 
@@ -45,12 +52,23 @@ public record SessionState(String session, String workspace, String profile, Str
     public void save(Path home, Path workspace) throws IOException {
         Path file = pathFor(home, workspace, session);
         Files.createDirectories(file.getParent());
-        ObjectNode o = Json.object().put("version", VERSION).put("session", session).put("workspace", this.workspace)
-                .put("profile", profile).put("model", model).put("turn", turn).put("compactedThrough", compactedThrough)
-                .put("forkedFrom", forkedFrom).put("updated", updated).put("firstPrompt", firstPrompt);
+        ObjectNode o = Json.object()
+                .put("version", VERSION)
+                .put("session", session)
+                .put("workspace", this.workspace)
+                .put("profile", profile)
+                .put("model", model)
+                .put("turn", turn)
+                .put("compactedThrough", compactedThrough)
+                .put("forkedFrom", forkedFrom)
+                .put("updated", updated)
+                .put("firstPrompt", firstPrompt);
         var m = o.putArray("conversation");
         conversation.forEach(c -> m.addObject().put("role", c.role()).put("content", c.content()));
-        Path tmp = Files.createTempFile(file.getParent(), "." + session, ".tmp",
+        Path tmp = Files.createTempFile(
+                file.getParent(),
+                "." + session,
+                ".tmp",
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         try {
             Files.writeString(tmp, Json.write(o), StandardCharsets.UTF_8);
@@ -77,7 +95,8 @@ public record SessionState(String session, String workspace, String profile, Str
         List<ChatMessage> conv = new ArrayList<>();
         for (JsonNode m : o.path("conversation")) {
             String role = m.path("role").asText();
-            if (!role.equals("user") && !role.equals("assistant") || !m.path("content").isTextual()) {
+            if (!role.equals("user") && !role.equals("assistant")
+                    || !m.path("content").isTextual()) {
                 throw new IOException("has a message that isn't a user or assistant text");
             }
             conv.add(new ChatMessage(role, m.get("content").asText()));
@@ -86,8 +105,17 @@ public record SessionState(String session, String workspace, String profile, Str
         if (!session.matches("s-[0-9A-Za-z-]+")) {
             throw new IOException("has no session id");
         }
-        return new SessionState(session, o.path("workspace").asText(""), text(o, "profile"), text(o, "model"), o.path("turn").asInt(),
-                conv, o.path("compactedThrough").asInt(), text(o, "forkedFrom"), o.path("updated").asText(""), text(o, "firstPrompt"));
+        return new SessionState(
+                session,
+                o.path("workspace").asText(""),
+                text(o, "profile"),
+                text(o, "model"),
+                o.path("turn").asInt(),
+                conv,
+                o.path("compactedThrough").asInt(),
+                text(o, "forkedFrom"),
+                o.path("updated").asText(""),
+                text(o, "firstPrompt"));
     }
 
     private static String text(JsonNode o, String key) {
@@ -130,7 +158,8 @@ public record SessionState(String session, String workspace, String profile, Str
         if (ref == null || ref.equals("last")) {
             s = all.getFirst();
         } else {
-            List<SessionState> m = all.stream().filter(x -> x.session().equals(ref)).toList();
+            List<SessionState> m =
+                    all.stream().filter(x -> x.session().equals(ref)).toList();
             if (m.isEmpty()) {
                 m = all.stream().filter(x -> x.session().startsWith(ref)).toList();
             }
@@ -139,7 +168,9 @@ public record SessionState(String session, String workspace, String profile, Str
             }
             if (m.size() > 1) {
                 throw new IOException(ref + " matches " + m.size() + " sessions: "
-                        + String.join(", ", m.stream().map(SessionState::session).limit(5).toList()));
+                        + String.join(
+                                ", ",
+                                m.stream().map(SessionState::session).limit(5).toList()));
             }
             s = m.getFirst();
         }

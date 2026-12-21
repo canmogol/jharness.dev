@@ -20,6 +20,7 @@ final class Keys extends InputStream {
     private int pos;
     /** The keys typed before the wait that gave up; see {@link #check()}. */
     private volatile String expired;
+
     private String last = "(the start)";
     private int waits;
     static final long WAIT_NS = 20_000_000_000L;
@@ -91,7 +92,8 @@ final class Keys extends InputStream {
                 long end = System.nanoTime() + WAIT_NS;
                 while (!wait.getAsBoolean()) {
                     if (System.nanoTime() >= end) {
-                        expired = "wait " + waits + " (after " + last.replace("\r", "\\r") + ") was still false after 20 s";
+                        expired = "wait " + waits + " (after " + last.replace("\r", "\\r")
+                                + ") was still false after 20 s";
                         System.err.println("Keys: " + expired);
                         script.clear();
                         return -1;

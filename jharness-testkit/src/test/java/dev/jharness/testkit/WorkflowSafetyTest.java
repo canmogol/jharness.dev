@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-
 import org.junit.jupiter.api.Test;
 
 /**
@@ -26,8 +25,11 @@ class WorkflowSafetyTest {
     static List<Path> files() throws IOException {
         Path gh = ArchitectureTest.root().resolve(".github");
         try (Stream<Path> s = Files.walk(gh)) {
-            return s.filter(p -> p.toString().endsWith(".yml") && (p.getParent().getFileName().toString().equals("workflows")
-                    || p.getFileName().toString().equals("action.yml"))).sorted().toList();
+            return s.filter(p -> p.toString().endsWith(".yml")
+                            && (p.getParent().getFileName().toString().equals("workflows")
+                                    || p.getFileName().toString().equals("action.yml")))
+                    .sorted()
+                    .toList();
         }
     }
 
@@ -43,7 +45,9 @@ class WorkflowSafetyTest {
             int indent = m.group(1).length() + (m.group(2) != null ? 2 : 0);
             List<String> block = new ArrayList<>(List.of(m.group(3)));
             int j = i + 1;
-            while (j < lines.length && (lines[j].isBlank() || lines[j].length() - lines[j].stripLeading().length() > indent)) {
+            while (j < lines.length
+                    && (lines[j].isBlank()
+                            || lines[j].length() - lines[j].stripLeading().length() > indent)) {
                 block.add(lines[j]);
                 j++;
             }
@@ -65,7 +69,8 @@ class WorkflowSafetyTest {
         List<String> bad = new ArrayList<>();
         for (Path f : files) {
             String text = Files.readString(f);
-            if (f.getParent().getFileName().toString().equals("workflows") && !Pattern.compile("(?m)^permissions:").matcher(text).find()) {
+            if (f.getParent().getFileName().toString().equals("workflows")
+                    && !Pattern.compile("(?m)^permissions:").matcher(text).find()) {
                 bad.add(f.getFileName() + ": no top-level permissions");
             }
             if (text.contains("pull_request_target")) {
@@ -112,6 +117,7 @@ class WorkflowSafetyTest {
                         with:
                           a: ${{ github.event.issue.body }}
                 """;
-        assertEquals(List.of("github.head_ref", "github.event.pull_request.title", "matrix.target"), runExpressions(yaml));
+        assertEquals(
+                List.of("github.head_ref", "github.event.pull_request.title", "matrix.target"), runExpressions(yaml));
     }
 }

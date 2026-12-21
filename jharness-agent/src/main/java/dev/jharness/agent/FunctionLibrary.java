@@ -1,5 +1,7 @@
 package dev.jharness.agent;
 
+import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -11,9 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
-
-import dev.jharness.sandbox.AgentIsolate;
-import dev.jharness.security.UserFiles;
 
 /**
  * Spec 079: the functions the model writes, {@code NAME.js} in {@code ~/.jharness/functions/} and, in a trusted project,
@@ -82,15 +81,18 @@ public final class FunctionLibrary {
 
     /** What every block gets as {@code fn}. */
     public List<AgentIsolate.FunctionSource> sources() {
-        return functions().values().stream().map(f -> new AgentIsolate.FunctionSource(f.name(), f.code())).toList();
+        return functions().values().stream()
+                .map(f -> new AgentIsolate.FunctionSource(f.name(), f.code()))
+                .toList();
     }
 
     /** The system prompt's section (AC-05); empty text when there are none. */
     public String prompt() {
         var fs = functions();
-        StringBuilder b = new StringBuilder("\n# Your functions\n\nFunctions you or the user saved earlier. Every block has them as fn.NAME(...); "
-                + "they return plain values, so chain them with each other and with array methods. Use one before writing the same code again, "
-                + "and save code worth reusing with api.saveFunction. api.functions() lists them with their files.\n\n");
+        StringBuilder b = new StringBuilder(
+                "\n# Your functions\n\nFunctions you or the user saved earlier. Every block has them as fn.NAME(...); "
+                        + "they return plain values, so chain them with each other and with array methods. Use one before writing the same code again, "
+                        + "and save code worth reusing with api.saveFunction. api.functions() lists them with their files.\n\n");
         if (fs.isEmpty()) {
             return b.append("None saved yet.\n").toString();
         }
@@ -139,8 +141,15 @@ public final class FunctionLibrary {
             ds.forEach(files::add);
             files.sort(null);
             for (Path f : files) {
-                b.append(f.getFileName()).append(':').append(Files.size(f)).append(':').append(Files.getLastModifiedTime(f, LinkOption.NOFOLLOW_LINKS).toMillis())
-                        .append(':').append(UserFiles.mode(f)).append(';');
+                b.append(f.getFileName())
+                        .append(':')
+                        .append(Files.size(f))
+                        .append(':')
+                        .append(Files.getLastModifiedTime(f, LinkOption.NOFOLLOW_LINKS)
+                                .toMillis())
+                        .append(':')
+                        .append(UserFiles.mode(f))
+                        .append(';');
             }
         } catch (IOException e) {
             return "!";
@@ -193,7 +202,8 @@ public final class FunctionLibrary {
         if (description.length() > MAX_DESCRIPTION) {
             description = description.substring(0, MAX_DESCRIPTION) + "…";
         }
-        var m = Pattern.compile("^\\s*function\\s+" + Pattern.quote(name) + "\\s*\\([^\\n]*", Pattern.MULTILINE).matcher(t);
+        var m = Pattern.compile("^\\s*function\\s+" + Pattern.quote(name) + "\\s*\\([^\\n]*", Pattern.MULTILINE)
+                .matcher(t);
         if (!m.find()) {
             throw new IOException("it doesn't declare function " + name + "(…)");
         }

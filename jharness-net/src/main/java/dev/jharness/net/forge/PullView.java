@@ -1,15 +1,13 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * Spec 200: a pull request as {@code api.git({op: "prView"})} returns it, built by a {@link PullReader} from the host's
@@ -25,13 +23,28 @@ public final class PullView {
     public static final int MAX_ITEMS = 100;
 
     /** A pull request in a list. */
-    public record Listed(int number, String title, String url, String state, boolean draft, String head, String base, String author,
+    public record Listed(
+            int number,
+            String title,
+            String url,
+            String state,
+            boolean draft,
+            String head,
+            String base,
+            String author,
             String updatedAt) {
 
         ObjectNode json() {
-            return Json.object().put("number", number).put("title", cut(title, TITLE_CHARS)).put("url", cut(url, URL_CHARS)).put("state", state)
-                    .put("draft", draft).put("head", cut(head, NAME_CHARS)).put("base", cut(base, NAME_CHARS))
-                    .put("author", cut(author, NAME_CHARS)).put("updatedAt", cut(updatedAt, NAME_CHARS));
+            return Json.object()
+                    .put("number", number)
+                    .put("title", cut(title, TITLE_CHARS))
+                    .put("url", cut(url, URL_CHARS))
+                    .put("state", state)
+                    .put("draft", draft)
+                    .put("head", cut(head, NAME_CHARS))
+                    .put("base", cut(base, NAME_CHARS))
+                    .put("author", cut(author, NAME_CHARS))
+                    .put("updatedAt", cut(updatedAt, NAME_CHARS));
         }
     }
 
@@ -43,6 +56,7 @@ public final class PullView {
     String url = "";
     /** {@code open}, {@code closed} or {@code merged}. */
     String state = "open";
+
     boolean draft;
     String head = "";
     String base = "";
@@ -50,10 +64,12 @@ public final class PullView {
     String updatedAt = "";
     /** The head commit, checked by {@link PullReader#sha}; null when the answer had none. */
     String sha;
+
     String body = "";
     Boolean mergeable;
     /** GitLab: the head pipeline's id, or -1. */
     long pipeline = -1;
+
     final List<Check> checks = new ArrayList<>();
     /** Runs the host has beyond the ones read, or more than {@link #MAX_ITEMS}. */
     boolean checksTruncated;
@@ -61,18 +77,29 @@ public final class PullView {
     boolean checksUnknown;
     /** Reviewer to state, in the order first seen. */
     final Map<String, String> reviewers = new LinkedHashMap<>();
+
     boolean reviewUnknown;
     /** Review F8: reviews or reviewers the host has beyond the ones read. */
     boolean reviewTruncated;
     /** Review F8: GitLab's head pipeline status, the checks' overall state when set; null elsewhere. */
     String pipelineStatus;
+
     final List<String> notes = new ArrayList<>();
 
     public PullView() {}
 
     // --- Setters the readers use -----------------------------------------------------------------
 
-    void pull(int number, String title, String url, String state, boolean draft, String head, String base, String author, String updatedAt) {
+    void pull(
+            int number,
+            String title,
+            String url,
+            String state,
+            boolean draft,
+            String head,
+            String base,
+            String author,
+            String updatedAt) {
         this.number = number;
         this.title = title;
         this.url = url;
@@ -148,7 +175,8 @@ public final class PullView {
      */
     String checksState() {
         if (pipelineStatus != null) {
-            // Review F8: the pipeline's own status counts downstream pipelines and manual jobs the job list doesn't show.
+            // Review F8: the pipeline's own status counts downstream pipelines and manual jobs the job list doesn't
+            // show.
             return switch (pipelineStatus) {
                 case "success" -> "passing";
                 case "failed", "canceled" -> "failing";
@@ -197,8 +225,15 @@ public final class PullView {
 
     /** The result's fields, without git's. */
     public ObjectNode json() {
-        ObjectNode o = Json.object().put("number", number).put("title", cut(title, TITLE_CHARS)).put("url", cut(url, URL_CHARS)).put("state", state)
-                .put("draft", draft).put("head", cut(head, NAME_CHARS)).put("base", cut(base, NAME_CHARS)).put("author", cut(author, NAME_CHARS))
+        ObjectNode o = Json.object()
+                .put("number", number)
+                .put("title", cut(title, TITLE_CHARS))
+                .put("url", cut(url, URL_CHARS))
+                .put("state", state)
+                .put("draft", draft)
+                .put("head", cut(head, NAME_CHARS))
+                .put("base", cut(base, NAME_CHARS))
+                .put("author", cut(author, NAME_CHARS))
                 .put("updatedAt", cut(updatedAt, NAME_CHARS));
         if (sha == null) {
             o.putNull("headSha");
@@ -211,13 +246,21 @@ public final class PullView {
         } else {
             o.put("mergeable", mergeable);
         }
-        ObjectNode c = o.putObject("checks").put("state", checksState()).put("total", checks.size()).put("passed", count("passed"))
-                .put("failed", count("failed")).put("pending", count("pending")).put("skipped", count("skipped"));
+        ObjectNode c = o.putObject("checks")
+                .put("state", checksState())
+                .put("total", checks.size())
+                .put("passed", count("passed"))
+                .put("failed", count("failed"))
+                .put("pending", count("pending"))
+                .put("skipped", count("skipped"));
         ArrayNode runs = c.putArray("runs");
-        checks.forEach(k -> runs.addObject().put("name", k.name()).put("state", k.state()).put("url", k.url()));
+        checks.forEach(k ->
+                runs.addObject().put("name", k.name()).put("state", k.state()).put("url", k.url()));
         c.put("truncated", checksTruncated);
-        ObjectNode r = o.putObject("review").put("state", reviewState())
-                .put("approvals", reviewers("approved")).put("changesRequested", reviewers("changes_requested"));
+        ObjectNode r = o.putObject("review")
+                .put("state", reviewState())
+                .put("approvals", reviewers("approved"))
+                .put("changesRequested", reviewers("changes_requested"));
         ArrayNode who = r.putArray("reviewers");
         reviewers.forEach((k, v) -> who.addObject().put("name", k).put("state", v));
         r.put("truncated", reviewTruncated);
@@ -232,12 +275,27 @@ public final class PullView {
         int approvals = reviewers("approved");
         int changes = reviewers("changes_requested");
         StringBuilder b = new StringBuilder();
-        b.append(f.reference(number)).append(' ').append(state).append(draft ? " (draft)" : "").append(": ").append(line(title, TITLE_CHARS))
-                .append(" (").append(line(head, NAME_CHARS)).append(" → ").append(line(base, NAME_CHARS)).append(")\n");
+        b.append(f.reference(number))
+                .append(' ')
+                .append(state)
+                .append(draft ? " (draft)" : "")
+                .append(": ")
+                .append(line(title, TITLE_CHARS))
+                .append(" (")
+                .append(line(head, NAME_CHARS))
+                .append(" → ")
+                .append(line(base, NAME_CHARS))
+                .append(")\n");
         b.append(line(url, URL_CHARS)).append('\n');
         b.append("checks: ").append(checksState());
         if (!checks.isEmpty()) {
-            b.append(" (").append(passed).append(" passed, ").append(failed).append(" failed, ").append(pending).append(" pending)");
+            b.append(" (")
+                    .append(passed)
+                    .append(" passed, ")
+                    .append(failed)
+                    .append(" failed, ")
+                    .append(pending)
+                    .append(" pending)");
         }
         b.append('\n').append("review: ").append(reviewState());
         if (approvals > 0 || changes > 0) {
@@ -254,7 +312,12 @@ public final class PullView {
 
     /** Review F4: {@code s} for an output line: whitespace and control characters made one space, then cut to {@code max}. */
     static String line(String s, int max) {
-        return cut(s == null ? "" : s.replaceAll("[\\s\\p{Cntrl}\\u0085\\u2028\\u2029]+", " ").strip(), max);
+        return cut(
+                s == null
+                        ? ""
+                        : s.replaceAll("[\\s\\p{Cntrl}\\u0085\\u2028\\u2029]+", " ")
+                                .strip(),
+                max);
     }
 
     /** {@code s} cut to {@code max} characters, never null; a cut ends in "…". */

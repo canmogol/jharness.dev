@@ -3,7 +3,6 @@ package dev.jharness.net.http;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.net.URI;
-
 import org.junit.jupiter.api.Test;
 
 /** The HTML-to-text conversion for {@code api.fetch} (spec 016, AC-06). */
@@ -27,7 +26,10 @@ class PageTextTest {
                 """);
         assertEquals("Getting started", r.title());
         String t = r.text();
-        assertTrue(t.startsWith("# Start\n\nInstall **JHarness** and read [the API](https://docs.example.com/api/index.html)"), t);
+        assertTrue(
+                t.startsWith(
+                        "# Start\n\nInstall **JHarness** and read [the API](https://docs.example.com/api/index.html)"),
+                t);
         assertTrue(t.contains("[this](https://other.example/x)"), t);
         assertTrue(t.contains("## Steps\n\n1. Download\n2. Run `jharness`"), t);
         assertTrue(t.contains("- a\n  - nested"), t);
@@ -53,8 +55,19 @@ class PageTextTest {
         String t = r.text();
         assertTrue(t.contains("Body text"), t);
         assertTrue(t.contains("click") && !t.contains("javascript:"), t);
-        for (String gone : java.util.List.of("alert", "Site header", "Home", "hidden one", "hidden two", "hidden three", "enable js",
-                "Go", "svg", "Footer", "tpl", "p{}")) {
+        for (String gone : java.util.List.of(
+                "alert",
+                "Site header",
+                "Home",
+                "hidden one",
+                "hidden two",
+                "hidden three",
+                "enable js",
+                "Go",
+                "svg",
+                "Footer",
+                "tpl",
+                "p{}")) {
             assertFalse(t.contains(gone), gone + " in: " + t);
         }
     }

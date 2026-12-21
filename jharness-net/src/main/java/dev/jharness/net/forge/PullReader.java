@@ -1,11 +1,10 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 200: one product's calls for reading pull requests, for {@code api.git({op: "prList"})} and

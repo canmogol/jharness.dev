@@ -18,7 +18,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 
-
 /**
  * Local crash reports (spec 021 AC-08): a text file per crash in {@code ~/.jharness/crash/}, folder 0700
  * and file 0600, never sent anywhere. Event bodies stay out; only the time, turn and type of recent events
@@ -32,9 +31,11 @@ final class CrashReport {
     /** Recent events listed in a report. */
     static final int RECENT = 30;
 
-    static final String NOTE = "Check this report before sharing it: exception messages can quote your files, prompts or paths.";
+    static final String NOTE =
+            "Check this report before sharing it: exception messages can quote your files, prompts or paths.";
 
-    private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter NAME =
+            DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
 
     private CrashReport() {}
 
@@ -56,7 +57,8 @@ final class CrashReport {
                     if (ring.size() == RECENT) {
                         ring.removeFirst();
                     }
-                    ring.addLast(e.path("ts").asText() + "  t" + e.path("turn").asInt() + "  " + TerminalSafe.escape(e.path("type").asText()));
+                    ring.addLast(e.path("ts").asText() + "  t" + e.path("turn").asInt() + "  "
+                            + TerminalSafe.escape(e.path("type").asText()));
                 } catch (RuntimeException ignored) {
                     // A torn last line.
                 }
@@ -78,7 +80,8 @@ final class CrashReport {
         for (Path p : List.of(home.resolve(".jharness"), dir)) {
             if (!Files.isDirectory(p)) {
                 if (posix) {
-                    Files.createDirectories(p, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+                    Files.createDirectories(
+                            p, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
                 } else {
                     Files.createDirectories(p);
                 }
@@ -94,7 +97,8 @@ final class CrashReport {
             Path f = dir.resolve(base + (i == 0 ? "" : "-" + i) + ".txt");
             try {
                 if (posix) {
-                    Files.createFile(f, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+                    Files.createFile(
+                            f, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
                 } else {
                     Files.createFile(f);
                 }
@@ -115,9 +119,12 @@ final class CrashReport {
         List<Path> reports;
         try (Stream<Path> s = Files.list(dir)) {
             reports = s.filter(p -> {
-                String n = p.getFileName().toString();
-                return n.startsWith("crash-") && n.endsWith(".txt");
-            }).sorted(Comparator.comparing((Path p) -> p.getFileName().toString()).reversed()).toList();
+                        String n = p.getFileName().toString();
+                        return n.startsWith("crash-") && n.endsWith(".txt");
+                    })
+                    .sorted(Comparator.comparing((Path p) -> p.getFileName().toString())
+                            .reversed())
+                    .toList();
         }
         for (Path old : reports.subList(Math.min(KEEP, reports.size()), reports.size())) {
             Files.deleteIfExists(old);
@@ -129,8 +136,13 @@ final class CrashReport {
         b.append("JHarness crash report\n").append(NOTE).append("\n\n");
         b.append("version: ").append(Main.VERSION).append('\n');
         b.append("time: ").append(now.truncatedTo(ChronoUnit.SECONDS)).append('\n');
-        b.append("os: ").append(System.getProperty("os.name")).append(' ').append(System.getProperty("os.version")).append(' ')
-                .append(System.getProperty("os.arch")).append('\n');
+        b.append("os: ")
+                .append(System.getProperty("os.name"))
+                .append(' ')
+                .append(System.getProperty("os.version"))
+                .append(' ')
+                .append(System.getProperty("os.arch"))
+                .append('\n');
         b.append("runtime: ").append(runtime()).append('\n');
         b.append("thread: ").append(thread == null ? "?" : thread.getName()).append('\n');
         b.append("session: ").append(c.session() == null ? "none" : c.session()).append('\n');
@@ -160,6 +172,7 @@ final class CrashReport {
     /** {@code IllegalStateException: message}, on one line. */
     static String summary(Throwable t) {
         String m = t.getMessage();
-        return t.getClass().getSimpleName() + (m == null || m.isBlank() ? "" : ": " + m.lines().findFirst().orElse(""));
+        return t.getClass().getSimpleName()
+                + (m == null || m.isBlank() ? "" : ": " + m.lines().findFirst().orElse(""));
     }
 }

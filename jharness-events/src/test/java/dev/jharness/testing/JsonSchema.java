@@ -1,12 +1,11 @@
 package dev.jharness.testing;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 168: a JSON Schema checker for the contract tests, without a dependency. It knows the draft-07 keywords the
@@ -19,10 +18,35 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public final class JsonSchema {
 
-    private static final java.util.Set<String> KNOWN = java.util.Set.of("$ref", "type", "properties", "required",
-            "additionalProperties", "items", "enum", "const", "anyOf", "oneOf", "allOf", "not", "minimum", "maximum", "minLength",
-            "minItems", "pattern", "patternProperties", "format", "description", "title", "examples", "default", "$comment",
-            "$schema", "definitions", "$defs", "deprecated");
+    private static final java.util.Set<String> KNOWN = java.util.Set.of(
+            "$ref",
+            "type",
+            "properties",
+            "required",
+            "additionalProperties",
+            "items",
+            "enum",
+            "const",
+            "anyOf",
+            "oneOf",
+            "allOf",
+            "not",
+            "minimum",
+            "maximum",
+            "minLength",
+            "minItems",
+            "pattern",
+            "patternProperties",
+            "format",
+            "description",
+            "title",
+            "examples",
+            "default",
+            "$comment",
+            "$schema",
+            "definitions",
+            "$defs",
+            "deprecated");
 
     private final JsonNode document;
 
@@ -46,7 +70,8 @@ public final class JsonSchema {
     public void require(String pointer, JsonNode value, String what) {
         List<String> e = errors(pointer, value);
         if (!e.isEmpty()) {
-            throw new AssertionError(what + " doesn't match " + pointer + ": " + String.join("; ", e) + " in " + cut(value.toString()));
+            throw new AssertionError(
+                    what + " doesn't match " + pointer + ": " + String.join("; ", e) + " in " + cut(value.toString()));
         }
     }
 
@@ -73,10 +98,11 @@ public final class JsonSchema {
             }
             return;
         }
-        for (Iterator<String> it = s.fieldNames(); it.hasNext();) {
+        for (Iterator<String> it = s.fieldNames(); it.hasNext(); ) {
             String k = it.next();
             if (!KNOWN.contains(k)) {
-                throw new IllegalArgumentException("the schema uses " + k + ", which this checker doesn't know, at " + at);
+                throw new IllegalArgumentException(
+                        "the schema uses " + k + ", which this checker doesn't know, at " + at);
             }
         }
         if (s.has("$ref")) {
@@ -110,8 +136,12 @@ public final class JsonSchema {
             if (s.has("minLength") && v.asText().length() < s.get("minLength").asInt()) {
                 out.add(at + ": shorter than " + s.get("minLength"));
             }
-            if (s.has("pattern") && !Pattern.compile(s.get("pattern").asText()).matcher(v.asText()).find()) {
-                out.add(at + ": " + cut(v.asText()) + " doesn't match " + s.get("pattern").asText());
+            if (s.has("pattern")
+                    && !Pattern.compile(s.get("pattern").asText())
+                            .matcher(v.asText())
+                            .find()) {
+                out.add(at + ": " + cut(v.asText()) + " doesn't match "
+                        + s.get("pattern").asText());
             }
         }
         if (v.isArray()) {
@@ -138,7 +168,8 @@ public final class JsonSchema {
         if (s.has("oneOf")) {
             int n = count(s.get("oneOf"), v, at);
             if (n != 1) {
-                out.add(at + ": fits " + n + " of oneOf, not exactly one" + (n == 0 ? closest(s.get("oneOf"), v, at) : ""));
+                out.add(at + ": fits " + n + " of oneOf, not exactly one"
+                        + (n == 0 ? closest(s.get("oneOf"), v, at) : ""));
             }
         }
         if (s.has("not")) {
@@ -231,8 +262,15 @@ public final class JsonSchema {
     }
 
     private static String kind(JsonNode v) {
-        return v.isObject() ? "an object" : v.isArray() ? "an array" : v.isTextual() ? "a string" : v.isBoolean() ? "a boolean"
-                : v.isNull() ? "null" : v.isIntegralNumber() ? "an integer" : "a number";
+        return v.isObject()
+                ? "an object"
+                : v.isArray()
+                        ? "an array"
+                        : v.isTextual()
+                                ? "a string"
+                                : v.isBoolean()
+                                        ? "a boolean"
+                                        : v.isNull() ? "null" : v.isIntegralNumber() ? "an integer" : "a number";
     }
 
     private static String cut(String s) {

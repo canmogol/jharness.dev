@@ -3,7 +3,6 @@ package dev.jharness.web;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 
 /** Spec 100: the QR code for the pairing address. Codes from this encoder were decoded by an independent reader (jsQR). */
@@ -29,11 +28,26 @@ class QrCodeTest {
     @Test
     void aShortTextGivesTheKnownCode() {
         List<String> rows = List.of(
-                "111111100110001111111", "100000100110001000001", "101110100100101011101", "101110100011001011101",
-                "101110100110101011101", "100000101001101000001", "111111101010101111111", "000000000001100000000",
-                "100101101100010100000", "001011000010001000011", "000110111100110001101", "111011001001000001011",
-                "011010110010101010000", "000000001101000110101", "111111100010010101110", "100000101011110110000",
-                "101110100001001110001", "101110101101000101111", "101110100110100010101", "100000100110011000000",
+                "111111100110001111111",
+                "100000100110001000001",
+                "101110100100101011101",
+                "101110100011001011101",
+                "101110100110101011101",
+                "100000101001101000001",
+                "111111101010101111111",
+                "000000000001100000000",
+                "100101101100010100000",
+                "001011000010001000011",
+                "000110111100110001101",
+                "111011001001000001011",
+                "011010110010101010000",
+                "000000001101000110101",
+                "111111100010010101110",
+                "100000101011110110000",
+                "101110100001001110001",
+                "101110101101000101111",
+                "101110100110100010101",
+                "100000100110011000000",
                 "111111101111100101010");
         QrCode q = QrCode.of("hello");
         assertEquals(1, q.version());
@@ -56,7 +70,9 @@ class QrCodeTest {
         assertEquals(10, QrCode.of("x".repeat(213)).version());
         assertThrows(IllegalArgumentException.class, () -> QrCode.of("x".repeat(214)));
         // A pairing address on a Tailscale name fits a small code.
-        assertTrue(QrCode.of("https://mac-mini.tail1a2b3.ts.net/my-website/pair?c=ABCD-EFGH").version() <= 5);
+        assertTrue(QrCode.of("https://mac-mini.tail1a2b3.ts.net/my-website/pair?c=ABCD-EFGH")
+                        .version()
+                <= 5);
     }
 
     /** Two rows per line, a quiet zone around it, black on white when colours are set. */
@@ -70,6 +86,12 @@ class QrCodeTest {
         assertTrue(lines.getFirst().chars().allMatch(c -> c == '█'), "the quiet zone is light: " + lines.getFirst());
         String ansi = q.terminal(2, true);
         assertTrue(ansi.startsWith("\u001b[30;47m") && ansi.contains("\u001b[0m\n"), ansi);
-        assertTrue(ansi.lines().toList().getFirst().replaceAll("\u001b\\[[0-9;]*m", "").isBlank(), "light modules are spaces on white");
+        assertTrue(
+                ansi.lines()
+                        .toList()
+                        .getFirst()
+                        .replaceAll("\u001b\\[[0-9;]*m", "")
+                        .isBlank(),
+                "light modules are spaces on white");
     }
 }

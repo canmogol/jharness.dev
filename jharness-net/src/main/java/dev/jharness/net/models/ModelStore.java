@@ -1,5 +1,10 @@
 package dev.jharness.net.models;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.net.Rule;
+import dev.jharness.net.RulesFile;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -18,12 +23,6 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.function.LongConsumer;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.net.Rule;
-import dev.jharness.net.RulesFile;
 
 /**
  * The local models folder (spec 075, AC-02): {@code ~/.cache/jharness/models}. It is outside {@code ~/.jharness}
@@ -76,9 +75,12 @@ public final class ModelStore {
     public static List<String> missingRules(RulesFile rules) {
         List<String> missing = new ArrayList<>();
         for (String h : LocalModels.HOSTS) {
-            String target = RulesFile.rule(Rule.Action.ALLOW, h, "models").target().toString();
-            boolean named = rules.rules().stream().anyMatch(r -> r.action() == Rule.Action.ALLOW && r.port() == 0
-                    && r.target().toString().equals(target));
+            String target =
+                    RulesFile.rule(Rule.Action.ALLOW, h, "models").target().toString();
+            boolean named = rules.rules().stream()
+                    .anyMatch(r -> r.action() == Rule.Action.ALLOW
+                            && r.port() == 0
+                            && r.target().toString().equals(target));
             if (!named) {
                 missing.add(h);
             }
@@ -92,16 +94,21 @@ public final class ModelStore {
      * @param progress called with the bytes written so far
      * @return the model's path
      */
-    public Path pull(LocalModel m, HttpClient client, EventBus bus, Origin origin, LongConsumer progress) throws IOException {
+    public Path pull(LocalModel m, HttpClient client, EventBus bus, Origin origin, LongConsumer progress)
+            throws IOException {
         long t0 = System.nanoTime();
-        bus.publish(origin, "model.download.started", Json.object().put("model", m.name()).put("url", m.url()).put("bytes", m.bytes()));
+        bus.publish(
+                origin,
+                "model.download.started",
+                Json.object().put("model", m.name()).put("url", m.url()).put("bytes", m.bytes()));
         Path tmp = null;
         try {
             Files.createDirectories(folder);
             tmp = Files.createTempFile(folder, "." + m.file() + ".", ".part");
             String sha;
             long written;
-            try (InputStream in = open(client, m.url()); OutputStream out = Files.newOutputStream(tmp)) {
+            try (InputStream in = open(client, m.url());
+                    OutputStream out = Files.newOutputStream(tmp)) {
                 MessageDigest d = sha256();
                 byte[] buf = new byte[1 << 16];
                 written = 0;
@@ -126,11 +133,21 @@ public final class ModelStore {
             Path dest = path(m);
             Files.move(tmp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             tmp = null;
-            bus.publish(origin, "model.download.completed", Json.object().put("model", m.name()).put("path", dest.toString())
-                    .put("bytes", written).put("sha256", sha).put("durationMs", (System.nanoTime() - t0) / 1_000_000));
+            bus.publish(
+                    origin,
+                    "model.download.completed",
+                    Json.object()
+                            .put("model", m.name())
+                            .put("path", dest.toString())
+                            .put("bytes", written)
+                            .put("sha256", sha)
+                            .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
             return dest;
         } catch (IOException | RuntimeException e) {
-            bus.publish(origin, "model.download.failed", Json.object().put("model", m.name()).put("error", String.valueOf(e.getMessage())));
+            bus.publish(
+                    origin,
+                    "model.download.failed",
+                    Json.object().put("model", m.name()).put("error", String.valueOf(e.getMessage())));
             throw e instanceof IOException io ? io : new IOException(e.getMessage(), e);
         } finally {
             if (tmp != null) {
@@ -144,7 +161,10 @@ public final class ModelStore {
         Path p = path(m);
         boolean had = Files.deleteIfExists(p);
         if (had) {
-            bus.publish(origin, "model.removed", Json.object().put("model", m.name()).put("path", p.toString()));
+            bus.publish(
+                    origin,
+                    "model.removed",
+                    Json.object().put("model", m.name()).put("path", p.toString()));
         }
         return had;
     }
@@ -155,12 +175,20 @@ public final class ModelStore {
         for (int i = 0; i <= MAX_REDIRECTS; i++) {
             HttpResponse<InputStream> r;
             try {
-                r = client.send(HttpRequest.newBuilder(u).GET().header("User-Agent", "jharness").build(), HttpResponse.BodyHandlers.ofInputStream());
+                r = client.send(
+                        HttpRequest.newBuilder(u)
+                                .GET()
+                                .header("User-Agent", "jharness")
+                                .build(),
+                        HttpResponse.BodyHandlers.ofInputStream());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IOException("interrupted");
             } catch (IOException e) {
-                throw new IOException("cannot reach " + u.getHost() + ": " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()), e);
+                throw new IOException(
+                        "cannot reach " + u.getHost() + ": "
+                                + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()),
+                        e);
             }
             int s = r.statusCode();
             if (s == 200) {
@@ -168,11 +196,17 @@ public final class ModelStore {
             }
             r.body().close();
             if (s == 301 || s == 302 || s == 303 || s == 307 || s == 308) {
-                u = follow(u, r.headers().firstValue("Location").orElseThrow(() -> new IOException("a redirect without a Location")));
+                u = follow(
+                        u,
+                        r.headers()
+                                .firstValue("Location")
+                                .orElseThrow(() -> new IOException("a redirect without a Location")));
                 continue;
             }
             throw new IOException("HTTP " + s + " from " + u.getHost()
-                    + (s == 403 && u.getHost() != null ? " (if the proxy refused it, allow the host in ~/.jharness/network.rules)" : ""));
+                    + (s == 403 && u.getHost() != null
+                            ? " (if the proxy refused it, allow the host in ~/.jharness/network.rules)"
+                            : ""));
         }
         throw new IOException("more than " + MAX_REDIRECTS + " redirects");
     }

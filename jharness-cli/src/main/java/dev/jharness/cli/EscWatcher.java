@@ -1,11 +1,9 @@
 package dev.jharness.cli;
 
+import dev.jharness.events.HostClock;
 import java.io.IOException;
 import java.util.function.Consumer;
-
 import org.jline.utils.NonBlockingReader;
-
-import dev.jharness.events.HostClock;
 
 /**
  * Watches the terminal for Esc while a turn runs (US-2.5). Paused while an approval question reads
@@ -35,6 +33,7 @@ final class EscWatcher implements AutoCloseable {
     private final Consumer<String> typed;
     /** The keys read and kept; guarded by itself. */
     private final StringBuilder kept = new StringBuilder();
+
     private final Thread thread;
     private volatile boolean running = true;
     private volatile boolean paused;
@@ -42,6 +41,7 @@ final class EscWatcher implements AutoCloseable {
 
     /** Spec 181: whether an Esc read while it stops (after {@link #close}) still runs {@code onEsc}. */
     private final boolean escWhileStopping;
+
     private final HostClock clock;
 
     EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed) {
@@ -57,7 +57,12 @@ final class EscWatcher implements AutoCloseable {
      *     {@code onEsc} (spec 181: an Esc right after an answer stops the main turn)
      * @param clock the clock its waits read (spec 183); {@link HostClock#SYSTEM} but in tests
      */
-    EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed, boolean escWhileStopping, HostClock clock) {
+    EscWatcher(
+            NonBlockingReader reader,
+            Runnable onEsc,
+            Consumer<String> typed,
+            boolean escWhileStopping,
+            HostClock clock) {
         this.reader = reader;
         this.clock = clock;
         this.onEsc = onEsc;
@@ -116,7 +121,8 @@ final class EscWatcher implements AutoCloseable {
             return;
         }
         if (c == 27) {
-            // Spec 181 review R-1: only a lone Esc acts. One with a byte right behind it is an arrow, a function key or an
+            // Spec 181 review R-1: only a lone Esc acts. One with a byte right behind it is an arrow, a function key or
+            // an
             // Alt key, which doesn't stop a turn at the prompt either.
             if (!skipSequence() && !paused && (running || escWhileStopping)) {
                 onEsc.run();

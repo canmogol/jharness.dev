@@ -2,27 +2,9 @@ package dev.jharness.net.http;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.UnknownHostException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-
 import dev.jharness.config.HttpSettings;
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.Event;
@@ -34,8 +16,22 @@ import dev.jharness.net.NetworkRules;
 import dev.jharness.net.RulesFile;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Prompter;
-
 import dev.jharness.testing.Await;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * {@code api.http} and {@code api.fetch} against a local stub, always through the real egress proxy
@@ -49,6 +45,7 @@ class HttpOperationsTest {
 
     @TempDir
     Path tmp;
+
     final EventBus bus = new EventBus("s-http");
     final List<Event> events = new CopyOnWriteArrayList<>();
     HttpServer server;
@@ -57,7 +54,8 @@ class HttpOperationsTest {
     HttpOperations ops;
 
     static InetAddress[] resolve(String host) throws UnknownHostException {
-        return host.equals("site.test") ? new InetAddress[] {InetAddress.getLoopbackAddress()}
+        return host.equals("site.test")
+                ? new InetAddress[] {InetAddress.getLoopbackAddress()}
                 : new InetAddress[] {InetAddress.ofLiteral("93.184.216.34")};
     }
 
@@ -65,15 +63,21 @@ class HttpOperationsTest {
     void setUp() throws Exception {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         port = server.getAddress().getPort();
-        server.createContext("/page", x -> reply(x, 200, "text/html; charset=utf-8",
-                "<html><head><title>Guide</title><script>steal()</script></head><body><nav>menu</nav><h1>Intro</h1>"
-                        + "<p>Read <a href=\"/docs\">the docs</a>.</p><ul><li>one</li><li>two</li></ul></body></html>"));
+        server.createContext(
+                "/page",
+                x -> reply(
+                        x,
+                        200,
+                        "text/html; charset=utf-8",
+                        "<html><head><title>Guide</title><script>steal()</script></head><body><nav>menu</nav><h1>Intro</h1>"
+                                + "<p>Read <a href=\"/docs\">the docs</a>.</p><ul><li>one</li><li>two</li></ul></body></html>"));
         server.createContext("/json", x -> {
             x.getResponseHeaders().add("X-Multi", "a");
             x.getResponseHeaders().add("X-Multi", "b");
             reply(x, 200, "application/json", "{\"ok\":true}");
         });
-        server.createContext("/latin1", x -> reply(x, 200, "text/plain; charset=ISO-8859-1", "café", StandardCharsets.ISO_8859_1));
+        server.createContext(
+                "/latin1", x -> reply(x, 200, "text/plain; charset=ISO-8859-1", "café", StandardCharsets.ISO_8859_1));
         server.createContext("/bin", x -> reply(x, 200, "application/octet-stream", "\u0000\u0001binary"));
         server.createContext("/big", x -> reply(x, 200, "text/plain", "x".repeat(200_000)));
         server.createContext("/huge", x -> reply(x, 200, "text/plain", "y".repeat(300 * 1024)));
@@ -102,7 +106,12 @@ class HttpOperationsTest {
         server.createContext("/echo", x -> {
             String body = new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             String ua = x.getRequestHeaders().getFirst("User-Agent");
-            reply(x, 201, "text/plain", x.getRequestMethod() + "|" + body + "|" + x.getRequestHeaders().getFirst("X-Test") + "|" + ua);
+            reply(
+                    x,
+                    201,
+                    "text/plain",
+                    x.getRequestMethod() + "|" + body + "|"
+                            + x.getRequestHeaders().getFirst("X-Test") + "|" + ua);
         });
         server.start();
 
@@ -110,11 +119,20 @@ class HttpOperationsTest {
         Files.createDirectories(g.getParent());
         Files.writeString(g, "default deny\nallow site.test\n");
         bus.subscribe(events::add);
-        proxy = EgressProxy.start(() -> new NetworkRules(RulesFile.load(g), RulesFile.load(tmp.resolve("ws/.jharness/network.rules")),
-                true, List.of()), Prompter.none(), bus, () -> Origin.main(1), tmp.resolve("ws/.jharness/network.rules"),
+        proxy = EgressProxy.start(
+                () -> new NetworkRules(
+                        RulesFile.load(g), RulesFile.load(tmp.resolve("ws/.jharness/network.rules")), true, List.of()),
+                Prompter.none(),
+                bus,
+                () -> Origin.main(1),
+                tmp.resolve("ws/.jharness/network.rules"),
                 HttpOperationsTest::resolve);
         HttpClients.useProxy(proxy.address(), proxy.credentials());
-        ops = new HttpOperations(bus, () -> Origin.main(1), new HttpSettings(256 * 1024, 100_000, false, false, true), Timeouts.defaults());
+        ops = new HttpOperations(
+                bus,
+                () -> Origin.main(1),
+                new HttpSettings(256 * 1024, 100_000, false, false, true),
+                Timeouts.defaults());
     }
 
     @AfterEach
@@ -128,7 +146,8 @@ class HttpOperationsTest {
         reply(x, code, type, body, StandardCharsets.UTF_8);
     }
 
-    private static void reply(HttpExchange x, int code, String type, String body, java.nio.charset.Charset cs) throws IOException {
+    private static void reply(HttpExchange x, int code, String type, String body, java.nio.charset.Charset cs)
+            throws IOException {
         byte[] b = body.getBytes(cs);
         x.getResponseHeaders().add("Content-Type", type);
         x.sendResponseHeaders(code, b.length == 0 ? -1 : b.length);
@@ -154,21 +173,43 @@ class HttpOperationsTest {
     @Test
     void requestsAreChecked() {
         String u = url("/json");
-        for (String bad : List.of("{}", "{\"url\":\"ftp://x/\"}", "{\"url\":\"file:///etc/passwd\"}", "{\"url\":\"/relative\"}",
-                "{\"url\":\"http://user:pw@site.test/\"}", "{\"url\":\"" + u + "\",\"method\":\"TRACE\"}",
-                "{\"url\":\"" + u + "\",\"body\":\"x\"}", "{\"url\":\"" + u + "\",\"method\":\"POST\",\"body\":{}}",
-                "{\"url\":\"" + u + "\",\"extra\":1}", "{\"url\":\"" + u + "\",\"timeoutMs\":999999999}",
+        for (String bad : List.of(
+                "{}",
+                "{\"url\":\"ftp://x/\"}",
+                "{\"url\":\"file:///etc/passwd\"}",
+                "{\"url\":\"/relative\"}",
+                "{\"url\":\"http://user:pw@site.test/\"}",
+                "{\"url\":\"" + u + "\",\"method\":\"TRACE\"}",
+                "{\"url\":\"" + u + "\",\"body\":\"x\"}",
+                "{\"url\":\"" + u + "\",\"method\":\"POST\",\"body\":{}}",
+                "{\"url\":\"" + u + "\",\"extra\":1}",
+                "{\"url\":\"" + u + "\",\"timeoutMs\":999999999}",
                 "{\"url\":\"http://" + "a".repeat(9000) + "/\"}")) {
             assertThrows(IllegalArgumentException.class, () -> ops.check(Json.parseObject(bad)), bad);
         }
-        assertThrows(IllegalArgumentException.class, () -> ops.checkFetch(Json.parseObject("{\"url\":\"" + u + "\",\"method\":\"GET\"}")));
-        assertEquals("POST", ops.check(Json.parseObject("{\"url\":\"" + u + "\",\"method\":\"post\",\"body\":\"x\"}")).method());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ops.checkFetch(Json.parseObject("{\"url\":\"" + u + "\",\"method\":\"GET\"}")));
+        assertEquals(
+                "POST",
+                ops.check(Json.parseObject("{\"url\":\"" + u + "\",\"method\":\"post\",\"body\":\"x\"}"))
+                        .method());
     }
 
     @Test
     void headersAreChecked() {
-        for (String h : List.of("Host", "content-length", "Connection", "Transfer-Encoding", "Upgrade", "Expect", "TE",
-                "Proxy-Authorization", "proxy-connection", "bad name", "")) {
+        for (String h : List.of(
+                "Host",
+                "content-length",
+                "Connection",
+                "Transfer-Encoding",
+                "Upgrade",
+                "Expect",
+                "TE",
+                "Proxy-Authorization",
+                "proxy-connection",
+                "bad name",
+                "")) {
             ObjectNode r = Json.object().put("url", url("/json"));
             r.putObject("headers").put(h, "x");
             assertThrows(IllegalArgumentException.class, () -> ops.check(r), h);
@@ -190,15 +231,23 @@ class HttpOperationsTest {
 
     @Test
     void kindsAndRuleKeys() {
-        assertEquals(Operation.Kind.HTTP, ops.check(Json.parseObject("{\"url\":\"" + url("/") + "\"}")).kind());
-        assertEquals(Operation.Kind.HTTP, ops.check(Json.parseObject("{\"url\":\"" + url("/") + "\",\"method\":\"HEAD\"}")).kind());
+        assertEquals(
+                Operation.Kind.HTTP,
+                ops.check(Json.parseObject("{\"url\":\"" + url("/") + "\"}")).kind());
+        assertEquals(
+                Operation.Kind.HTTP,
+                ops.check(Json.parseObject("{\"url\":\"" + url("/") + "\",\"method\":\"HEAD\"}"))
+                        .kind());
         for (String m : List.of("POST", "PUT", "PATCH", "DELETE")) {
             var r = ops.check(Json.parseObject("{\"url\":\"http://API.Example.com/x\",\"method\":\"" + m + "\"}"));
             assertEquals(Operation.Kind.HTTP_WRITE, r.kind());
             assertEquals(m + " api.example.com", r.detail().get("op").asText());
             assertTrue(r.kind().changesState());
         }
-        assertEquals(Operation.Kind.HTTP, ops.checkFetch(Json.parseObject("{\"url\":\"" + url("/") + "\"}")).kind());
+        assertEquals(
+                Operation.Kind.HTTP,
+                ops.checkFetch(Json.parseObject("{\"url\":\"" + url("/") + "\"}"))
+                        .kind());
     }
 
     // --- AC-03, AC-05: sending through the proxy ---
@@ -216,16 +265,19 @@ class HttpOperationsTest {
 
     @Test
     void postSendsBodyHeadersAndUserAgent() {
-        ObjectNode r = http("{\"url\":\"" + url("/echo") + "\",\"method\":\"POST\",\"body\":\"hello\",\"headers\":{\"X-Test\":\"t\"}}");
+        ObjectNode r = http("{\"url\":\"" + url("/echo")
+                + "\",\"method\":\"POST\",\"body\":\"hello\",\"headers\":{\"X-Test\":\"t\"}}");
         assertEquals(201, r.get("status").asInt());
         assertEquals("POST|hello|t|" + HttpOperations.USER_AGENT, r.get("body").asText());
-        ObjectNode own = http("{\"url\":\"" + url("/echo") + "\",\"method\":\"PUT\",\"headers\":{\"User-Agent\":\"mine\"}}");
+        ObjectNode own =
+                http("{\"url\":\"" + url("/echo") + "\",\"method\":\"PUT\",\"headers\":{\"User-Agent\":\"mine\"}}");
         assertTrue(own.get("body").asText().endsWith("|mine"), own.toString());
     }
 
     @Test
     void charsetsBinaryAndCaps() {
-        assertEquals("café", http("{\"url\":\"" + url("/latin1") + "\"}").get("body").asText());
+        assertEquals(
+                "café", http("{\"url\":\"" + url("/latin1") + "\"}").get("body").asText());
         ObjectNode bin = http("{\"url\":\"" + url("/bin") + "\"}");
         assertTrue(bin.get("binary").asBoolean());
         assertEquals("", bin.get("body").asText());
@@ -251,7 +303,10 @@ class HttpOperationsTest {
         assertEquals("/page", post.get("headers").get("location").asText());
         HttpException loop = assertThrows(HttpException.class, () -> http("{\"url\":\"" + url("/loop") + "\"}"));
         assertTrue(loop.getMessage().contains("more than 5 redirects"), loop.getMessage());
-        var last = events.stream().filter(e -> e.type().equals("http.response")).reduce((a, b) -> b).orElseThrow();
+        var last = events.stream()
+                .filter(e -> e.type().equals("http.response"))
+                .reduce((a, b) -> b)
+                .orElseThrow();
         assertEquals(0, last.body().get("status").asInt());
         assertTrue(last.body().has("error"));
     }
@@ -279,7 +334,8 @@ class HttpOperationsTest {
     @Test
     void timeoutsAndCancel() throws Exception {
         long t0 = System.nanoTime();
-        HttpException e = assertThrows(HttpException.class, () -> http("{\"url\":\"" + url("/slow") + "\",\"timeoutMs\":300}"));
+        HttpException e =
+                assertThrows(HttpException.class, () -> http("{\"url\":\"" + url("/slow") + "\",\"timeoutMs\":300}"));
         assertEquals("timed out after 300 ms", e.getMessage());
         assertTrue(Duration.ofNanos(System.nanoTime() - t0).toMillis() < 2500);
 
@@ -328,9 +384,16 @@ class HttpOperationsTest {
 
     @Test
     void eventsCarryNoHeadersOrBodies() {
-        http("{\"url\":\"" + url("/echo") + "\",\"method\":\"POST\",\"body\":\"secret-body\",\"headers\":{\"Authorization\":\"Bearer tok\"}}");
-        var req = events.stream().filter(e -> e.type().equals("http.request")).findFirst().orElseThrow();
-        var resp = events.stream().filter(e -> e.type().equals("http.response")).findFirst().orElseThrow();
+        http("{\"url\":\"" + url("/echo")
+                + "\",\"method\":\"POST\",\"body\":\"secret-body\",\"headers\":{\"Authorization\":\"Bearer tok\"}}");
+        var req = events.stream()
+                .filter(e -> e.type().equals("http.request"))
+                .findFirst()
+                .orElseThrow();
+        var resp = events.stream()
+                .filter(e -> e.type().equals("http.response"))
+                .findFirst()
+                .orElseThrow();
         assertEquals("POST", req.body().get("method").asText());
         assertEquals(201, resp.body().get("status").asInt());
         for (String f : List.of("contentType", "bytes", "truncated", "durationMs", "redirects")) {
@@ -341,11 +404,20 @@ class HttpOperationsTest {
     }
 
     private ObjectNode debugEvents(boolean headers, boolean bodies, boolean redact, String json) {
-        var debug = new HttpOperations(bus, () -> Origin.main(1), new HttpSettings(256 * 1024, 100_000, headers, bodies, redact),
+        var debug = new HttpOperations(
+                bus,
+                () -> Origin.main(1),
+                new HttpSettings(256 * 1024, 100_000, headers, bodies, redact),
                 Timeouts.defaults());
         debug.http(debug.check(Json.parseObject(json)));
-        var req = events.stream().filter(e -> e.type().equals("http.request")).findFirst().orElseThrow();
-        var resp = events.stream().filter(e -> e.type().equals("http.response")).findFirst().orElseThrow();
+        var req = events.stream()
+                .filter(e -> e.type().equals("http.request"))
+                .findFirst()
+                .orElseThrow();
+        var resp = events.stream()
+                .filter(e -> e.type().equals("http.response"))
+                .findFirst()
+                .orElseThrow();
         return Json.object().<ObjectNode>set("req", req.body()).set("resp", resp.body());
     }
 
@@ -362,7 +434,8 @@ class HttpOperationsTest {
         assertEquals("[redacted]", req.get("headers").get("authorization").asText());
         assertEquals("[redacted]", req.get("headers").get("x-api-key").asText());
         assertEquals("visible", req.get("headers").get("x-test").asText());
-        assertEquals(HttpOperations.USER_AGENT, req.get("headers").get("user-agent").asText());
+        assertEquals(
+                HttpOperations.USER_AGENT, req.get("headers").get("user-agent").asText());
         assertEquals("secret-body", req.get("body").asText());
         assertEquals("text/plain", resp.get("headers").get("content-type").asText());
         assertTrue(resp.get("body").asText().startsWith("POST|secret-body|visible|"), resp.toString());
@@ -372,11 +445,15 @@ class HttpOperationsTest {
     @Test
     void debugSwitchesAreSeparateAndRedactionCanBeTurnedOff() {
         var headersOnly = debugEvents(true, false, false, post());
-        assertEquals("Bearer tok", headersOnly.get("req").get("headers").get("authorization").asText());
-        assertFalse(headersOnly.get("req").has("body") || headersOnly.get("resp").has("body"));
+        assertEquals(
+                "Bearer tok",
+                headersOnly.get("req").get("headers").get("authorization").asText());
+        assertFalse(
+                headersOnly.get("req").has("body") || headersOnly.get("resp").has("body"));
         events.clear();
         var bodiesOnly = debugEvents(false, true, true, post());
-        assertFalse(bodiesOnly.get("req").has("headers") || bodiesOnly.get("resp").has("headers"));
+        assertFalse(
+                bodiesOnly.get("req").has("headers") || bodiesOnly.get("resp").has("headers"));
         assertEquals("secret-body", bodiesOnly.get("req").get("body").asText());
         events.clear();
         var bin = debugEvents(false, true, true, "{\"url\":\"" + url("/bin") + "\"}");
@@ -385,8 +462,15 @@ class HttpOperationsTest {
 
     @Test
     void secretHeaderNames() {
-        for (String n : List.of("Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "X-Api-Key", "X-Auth-Token",
-                "Private-Token", "X-Client-Secret")) {
+        for (String n : List.of(
+                "Authorization",
+                "Proxy-Authorization",
+                "Cookie",
+                "Set-Cookie",
+                "X-Api-Key",
+                "X-Auth-Token",
+                "Private-Token",
+                "X-Client-Secret")) {
             assertTrue(HttpOperations.secret(n), n);
         }
         for (String n : List.of("Accept", "Content-Type", "User-Agent", "WWW-Authenticate", "X-Test")) {
@@ -395,7 +479,9 @@ class HttpOperationsTest {
     }
 
     private static long selectorThreads() {
-        return Thread.getAllStackTraces().keySet().stream().filter(t -> t.isAlive() && t.getName().endsWith("SelectorManager")).count();
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.isAlive() && t.getName().endsWith("SelectorManager"))
+                .count();
     }
 
     /**
@@ -407,8 +493,11 @@ class HttpOperationsTest {
     void eachRequestsClientIsShutDown() {
         long before = selectorThreads();
         for (int i = 0; i < 20; i++) {
-            assertEquals(200, http("{\"url\":\"" + url("/json") + "\"}").get("status").asInt());
+            assertEquals(
+                    200,
+                    http("{\"url\":\"" + url("/json") + "\"}").get("status").asInt());
         }
-        dev.jharness.testing.Await.until("the clients' selector threads ended", Duration.ofSeconds(10), () -> selectorThreads() <= before + 2);
+        dev.jharness.testing.Await.until(
+                "the clients' selector threads ended", Duration.ofSeconds(10), () -> selectorThreads() <= before + 2);
     }
 }

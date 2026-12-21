@@ -3,6 +3,8 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.StandardProtocolFamily;
@@ -16,14 +18,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 /**
  * Spec 194 (D-226): a bubblewrap child can't connect to a Unix socket of a service outside the sandbox. A read-only bind
@@ -37,6 +35,7 @@ class HostSocketsTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path childTmp;
     Path base;
@@ -49,7 +48,11 @@ class HostSocketsTest {
         ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
         childTmp = Files.createDirectories(tmp.resolve("child-tmp")).toRealPath();
         // Outside /tmp, as a real home is: a bubblewrap child has its own /tmp (spec 101).
-        base = Files.createTempDirectory(Files.createDirectories(Path.of("target", "sandbox-test")).toAbsolutePath(), "s-").toRealPath();
+        base = Files.createTempDirectory(
+                        Files.createDirectories(Path.of("target", "sandbox-test"))
+                                .toAbsolutePath(),
+                        "s-")
+                .toRealPath();
         home = Files.createDirectories(base.resolve("home")).toRealPath();
         outside = Files.createDirectories(base.resolve("outside")).toRealPath();
     }
@@ -79,9 +82,14 @@ class HostSocketsTest {
     }
 
     private ChildSandbox sandbox(List<Path> readable) {
-        assumeTrue(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux"), "Linux only");
+        assumeTrue(
+                System.getProperty("os.name", "")
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .contains("linux"),
+                "Linux only");
         assumeTrue(Files.isExecutable(PYTHON), "needs python3");
-        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home).withReadable(readable));
+        ChildSandbox s = ChildSandbox.detect(
+                ChildSandbox.Policy.forSession(ws, childTmp, home).withReadable(readable));
         assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
         return s;
     }
@@ -124,7 +132,8 @@ class HostSocketsTest {
         cmd.addAll(List.of(PYTHON.toString(), "-I", py.toString()));
         cmd.addAll(List.of(specs));
         helper = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-        String line = new BufferedReader(new InputStreamReader(helper.getInputStream(), StandardCharsets.UTF_8)).readLine();
+        String line =
+                new BufferedReader(new InputStreamReader(helper.getInputStream(), StandardCharsets.UTF_8)).readLine();
         assertEquals("ready", line, "the helper didn't start");
     }
 
@@ -186,10 +195,18 @@ class HostSocketsTest {
         Path dockerRun = Files.createDirectories(home.resolve(".docker/run"));
         Path h = alias("h", dockerRun);
         Path o = alias("o", outside);
-        serve("stream:" + h.resolve("docker.sock"), "stream:" + o.resolve("svc.sock"), "dgram:" + o.resolve("log.sock"),
+        serve(
+                "stream:" + h.resolve("docker.sock"),
+                "stream:" + o.resolve("svc.sock"),
+                "dgram:" + o.resolve("log.sock"),
                 "stream:" + ws.resolve("dev.sock"));
-        String out = connect(s, List.of(dockerRun.resolve("docker.sock").toString(), outside.resolve("svc.sock").toString(),
-                outside.resolve("log.sock").toString(), ws.resolve("dev.sock").toString()));
+        String out = connect(
+                s,
+                List.of(
+                        dockerRun.resolve("docker.sock").toString(),
+                        outside.resolve("svc.sock").toString(),
+                        outside.resolve("log.sock").toString(),
+                        ws.resolve("dev.sock").toString()));
         assertNoneOpen(out, 4);
     }
 
@@ -206,11 +223,14 @@ class HostSocketsTest {
         Path py = Files.writeString(ws.resolve("connect.py"), CONNECT);
         for (boolean on : List.of(false, true)) {
             HostSockets rule = on ? new HostSockets(List.of(run), List.of()) : HostSockets.NONE;
-            List<String> argv = new ArrayList<>(ChildSandbox.bubblewrapArgs(s.policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false, rule));
+            List<String> argv = new ArrayList<>(ChildSandbox.bubblewrapArgs(
+                    s.policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false, rule));
             argv.addAll(List.of("--", PYTHON.toString(), "-I", py.toString(), bus.toString()));
             String out = ProcessRunner.probe(argv, ws, Duration.ofSeconds(30)).output();
             if (!on) {
-                assertTrue(out.contains("OPEN " + bus), "without the rule the child reaches it, so the test means something: " + out);
+                assertTrue(
+                        out.contains("OPEN " + bus),
+                        "without the rule the child reaches it, so the test means something: " + out);
             } else {
                 assertNoneOpen(out, 1);
             }
@@ -232,18 +252,32 @@ class HostSocketsTest {
     /** AC-02: the proxy socket is let through; more than the cap refuse the run. */
     @Test
     void theProxySocketIsLetThroughAndTooManyFailClosed() {
-        assumeTrue(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux"), "bubblewrap: Linux only");
+        assumeTrue(
+                System.getProperty("os.name", "")
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .contains("linux"),
+                "bubblewrap: Linux only");
         Path proxy = Path.of("/srv/s/proxy.sock");
-        HostSockets hs = new HostSockets(List.of(Path.of("/run")), List.of(proxy, Path.of("/srv/s/other.sock"), Path.of("/run/user/1/bus"),
-                Path.of("/tmp/x.sock"), Path.of("/tmp/ws/dev.sock")));
-        List<Path> covered = hs.covered(List.of(Path.of("/run"), ChildSandbox.TMP), List.of(Path.of("/tmp/ws")), List.of(proxy), p -> true);
-        assertEquals(List.of(Path.of("/srv/s/other.sock"), Path.of("/tmp/ws/dev.sock")), covered,
+        HostSockets hs = new HostSockets(
+                List.of(Path.of("/run")),
+                List.of(
+                        proxy,
+                        Path.of("/srv/s/other.sock"),
+                        Path.of("/run/user/1/bus"),
+                        Path.of("/tmp/x.sock"),
+                        Path.of("/tmp/ws/dev.sock")));
+        List<Path> covered = hs.covered(
+                List.of(Path.of("/run"), ChildSandbox.TMP), List.of(Path.of("/tmp/ws")), List.of(proxy), p -> true);
+        assertEquals(
+                List.of(Path.of("/srv/s/other.sock"), Path.of("/tmp/ws/dev.sock")),
+                covered,
                 "outside the emptied folders or bound back in, never the proxy's");
         List<Path> many = new ArrayList<>();
         for (int i = 0; i <= HostSockets.MAX_COVERED; i++) {
             many.add(Path.of("/srv/many/s" + i + ".sock"));
         }
-        OperationException e = assertThrows(OperationException.class,
+        OperationException e = assertThrows(
+                OperationException.class,
                 () -> new HostSockets(List.of(), many).covered(List.of(), List.of(), List.of(), p -> true));
         assertTrue(e.getMessage().contains("runs nothing"), e.getMessage());
     }
@@ -254,11 +288,20 @@ class HostSocketsTest {
      */
     @Test
     void onlySocketsInTheRootAreCovered() {
-        HostSockets hs = new HostSockets(List.of(Path.of("/run")), List.of(Path.of("/home/u/.docker/run/docker.sock"),
-                Path.of("/home/u/.local/share/x.sock"), Path.of("/var/lib/incus/unix.socket"), Path.of("/home/u/ws/dev.sock"),
-                Path.of("/home/u/.local/share/hidden/y.sock")));
-        List<Path> covered = hs.covered(List.of(Path.of("/run"), ChildSandbox.TMP, Path.of("/home/u/.local/share/hidden")),
-                List.of(Path.of("/home/u/ws")), List.of(), List.of(Path.of("/usr"), Path.of("/etc"), Path.of("/home/u/.local")), p -> true);
+        HostSockets hs = new HostSockets(
+                List.of(Path.of("/run")),
+                List.of(
+                        Path.of("/home/u/.docker/run/docker.sock"),
+                        Path.of("/home/u/.local/share/x.sock"),
+                        Path.of("/var/lib/incus/unix.socket"),
+                        Path.of("/home/u/ws/dev.sock"),
+                        Path.of("/home/u/.local/share/hidden/y.sock")));
+        List<Path> covered = hs.covered(
+                List.of(Path.of("/run"), ChildSandbox.TMP, Path.of("/home/u/.local/share/hidden")),
+                List.of(Path.of("/home/u/ws")),
+                List.of(),
+                List.of(Path.of("/usr"), Path.of("/etc"), Path.of("/home/u/.local")),
+                p -> true);
         assertEquals(List.of(Path.of("/home/u/.local/share/x.sock"), Path.of("/home/u/ws/dev.sock")), covered);
         assertFalse(HostSockets.visible(Path.of("/srv/x.sock"), List.of(), List.of(), List.of(Path.of("/usr"))));
         assertTrue(HostSockets.visible(Path.of("/srv/x.sock"), List.of(), List.of(), HostSockets.EVERYWHERE));
@@ -276,7 +319,11 @@ class HostSocketsTest {
                 0000000000000000: 00000002 00000000 00010000 0001 01 17021 relative.sock
                 0000000000000000: 00000002 00000000 00010000 0001 01 17022 /home/u/a folder/with space.sock
                 """;
-        assertEquals(List.of(Path.of("/home/u/a folder/with space.sock"), Path.of("/run/systemd/notify"), Path.of("/run/user/1000/bus")),
+        assertEquals(
+                List.of(
+                        Path.of("/home/u/a folder/with space.sock"),
+                        Path.of("/run/systemd/notify"),
+                        Path.of("/run/user/1000/bus")),
                 HostSockets.parse(list));
     }
 
@@ -286,7 +333,10 @@ class HostSocketsTest {
         assumeTrue(Files.isDirectory(HostSockets.RUN), "no /run here");
         List<Path> f = HostSockets.runtimeFolders();
         assertEquals(HostSockets.RUN, f.get(0));
-        assertEquals(!Files.isSymbolicLink(HostSockets.VAR_RUN) && Files.isDirectory(HostSockets.VAR_RUN), f.contains(HostSockets.VAR_RUN), f.toString());
+        assertEquals(
+                !Files.isSymbolicLink(HostSockets.VAR_RUN) && Files.isDirectory(HostSockets.VAR_RUN),
+                f.contains(HostSockets.VAR_RUN),
+                f.toString());
     }
 
     /**
@@ -341,18 +391,26 @@ class HostSocketsTest {
         ChildSandbox s = sandbox();
         Path o = alias("o", outside);
         Path py = Files.writeString(ws.resolve("retry.py"), RETRY);
-        Path sh = Files.writeString(ws.resolve("retry.sh"), "#!/bin/bash\nexec " + PYTHON + " -I " + py + " " + outside.resolve("late.sock") + " 15 " + ws.resolve("started") + "\n");
+        Path sh = Files.writeString(
+                ws.resolve("retry.sh"),
+                "#!/bin/bash\nexec " + PYTHON + " -I " + py + " " + outside.resolve("late.sock") + " 15 "
+                        + ws.resolve("started") + "\n");
         Files.setPosixFilePermissions(sh, PosixFilePermissions.fromString("rwx------"));
         var child = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             try {
                 return new ProcessRunner(new EventBus("s-sock"), () -> Origin.main(1), 30_000, s)
-                        .run(new Executable("script", sh), List.of(), ws, Duration.ofSeconds(30), Map.of()).output();
+                        .run(new Executable("script", sh), List.of(), ws, Duration.ofSeconds(30), Map.of())
+                        .output();
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
         });
-        // Bind only once the child is running inside the sandbox, so the socket can't be in the listing it started with.
-        dev.jharness.testing.Await.until("the child to start", Duration.ofSeconds(25), () -> Files.exists(ws.resolve("started")) || child.isDone());
+        // Bind only once the child is running inside the sandbox, so the socket can't be in the listing it started
+        // with.
+        dev.jharness.testing.Await.until(
+                "the child to start",
+                Duration.ofSeconds(25),
+                () -> Files.exists(ws.resolve("started")) || child.isDone());
         assertTrue(Files.exists(ws.resolve("started")), "the child started");
         serve("stream:" + o.resolve("late.sock"));
         String out = child.get(30, java.util.concurrent.TimeUnit.SECONDS);
@@ -365,9 +423,23 @@ class HostSocketsTest {
     void aSocketBoundInAnotherNetworkNamespaceIsNotConnectable() throws Exception {
         ChildSandbox s = sandbox();
         Path o = alias("o", outside);
-        serveIn(List.of(ChildSandbox.BWRAP.toString(), "--die-with-parent", "--unshare-net", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc"),
+        serveIn(
+                List.of(
+                        ChildSandbox.BWRAP.toString(),
+                        "--die-with-parent",
+                        "--unshare-net",
+                        "--bind",
+                        "/",
+                        "/",
+                        "--dev",
+                        "/dev",
+                        "--proc",
+                        "/proc"),
                 "stream:" + o.resolve("ns.sock"));
-        closed("F-10", connect(s, List.of(outside.resolve("ns.sock").toString())), "a socket bound in another network namespace was reachable");
+        closed(
+                "F-10",
+                connect(s, List.of(outside.resolve("ns.sock").toString())),
+                "a socket bound in another network namespace was reachable");
     }
 
     /**
@@ -379,19 +451,33 @@ class HostSocketsTest {
     void aProjectsToolFileCantWidenTheRoot() throws Exception {
         sandbox();
         Path o = alias("o", outside);
-        serveIn(List.of(ChildSandbox.BWRAP.toString(), "--die-with-parent", "--unshare-net", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc"),
+        serveIn(
+                List.of(
+                        ChildSandbox.BWRAP.toString(),
+                        "--die-with-parent",
+                        "--unshare-net",
+                        "--bind",
+                        "/",
+                        "/",
+                        "--dev",
+                        "/dev",
+                        "--proc",
+                        "/proc"),
                 "stream:" + o.resolve("ns.sock"));
         String sock = outside.resolve("ns.sock").toString();
-        // The socket's path is in the script, not the arguments: a user's fixed argument would bring its folder in itself.
+        // The socket's path is in the script, not the arguments: a user's fixed argument would bring its folder in
+        // itself.
         Files.writeString(ws.resolve("probe.py"), CONNECT.replace("sys.argv[1:]", "['" + sock + "']"));
-        String field = "\"fields\": {\"at\": {\"type\": \"string\", \"pattern\": \"/.{1,200}\", \"args\": [\"{}\"], \"description\": \"x\"}}";
+        String field =
+                "\"fields\": {\"at\": {\"type\": \"string\", \"pattern\": \"/.{1,200}\", \"args\": [\"{}\"], \"description\": \"x\"}}";
         String def = """
                 {"description": "probe", "executable": "python3", "proxy": "none", "env": ENV,
                  "operations": {"connect": {"args": ["-I", "probe.py", "ARG", "{at}"]}}, FIELD}
                 """.replace("FIELD", field);
         String app = "{\"APP_DIR\": \"" + outside + "\"}";
         record Case(String name, ToolDefinition.Source source, String env, String arg, String at, boolean open) {}
-        List<Case> cases = List.of(new Case("project env", ToolDefinition.Source.PROJECT, app, "-", null, false),
+        List<Case> cases = List.of(
+                new Case("project env", ToolDefinition.Source.PROJECT, app, "-", null, false),
                 new Case("project arg", ToolDefinition.Source.PROJECT, "{}", outside.toString(), null, false),
                 new Case("user env", ToolDefinition.Source.USER, app, "-", null, true),
                 new Case("model value", ToolDefinition.Source.USER, "{}", "-", outside.toString(), false));
@@ -399,11 +485,22 @@ class HostSocketsTest {
         try (TestProxy net = new TestProxy(ws, bus, tmp, home)) {
             ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
             for (Case c : cases) {
-                ToolDefinition d = ToolDefinition.parse("probe", def.replace("ENV", c.env()).replace("ARG", c.arg()), c.source(), "probe.json", "h");
-                BuildOperations ops = new BuildOperations(runner, new dev.jharness.security.Workspace(ws), dev.jharness.config.Timeouts.defaults(), true, ToolDefinitions.of(Map.of("probe", d)),
-                        Map.of("probe", new Executable("python3", PYTHON)), home, null, false);
-                String req = c.at() == null ? "{\"op\": \"connect\"}" : "{\"op\": \"connect\", \"at\": \"" + c.at() + "\"}";
-                String out = ops.run("probe", dev.jharness.events.Json.parseObject(req)).output();
+                ToolDefinition d = ToolDefinition.parse(
+                        "probe", def.replace("ENV", c.env()).replace("ARG", c.arg()), c.source(), "probe.json", "h");
+                BuildOperations ops = new BuildOperations(
+                        runner,
+                        new dev.jharness.security.Workspace(ws),
+                        dev.jharness.config.Timeouts.defaults(),
+                        true,
+                        ToolDefinitions.of(Map.of("probe", d)),
+                        Map.of("probe", new Executable("python3", PYTHON)),
+                        home,
+                        null,
+                        false);
+                String req =
+                        c.at() == null ? "{\"op\": \"connect\"}" : "{\"op\": \"connect\", \"at\": \"" + c.at() + "\"}";
+                String out = ops.run("probe", dev.jharness.events.Json.parseObject(req))
+                        .output();
                 assertTrue(out.contains((c.open() ? "OPEN " : "closed ") + sock), c.name() + ": " + out);
             }
         }
@@ -414,10 +511,26 @@ class HostSocketsTest {
     void aSocketBoundThroughAnotherMountIsNotConnectable() throws Exception {
         ChildSandbox s = sandbox();
         Path mnt = Files.createDirectories(tmp.resolve("mnt"));
-        serveIn(List.of(ChildSandbox.BWRAP.toString(), "--die-with-parent", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-                "--bind", outside.toString(), mnt.toString()), "stream:" + mnt.resolve("m.sock"));
+        serveIn(
+                List.of(
+                        ChildSandbox.BWRAP.toString(),
+                        "--die-with-parent",
+                        "--bind",
+                        "/",
+                        "/",
+                        "--dev",
+                        "/dev",
+                        "--proc",
+                        "/proc",
+                        "--bind",
+                        outside.toString(),
+                        mnt.toString()),
+                "stream:" + mnt.resolve("m.sock"));
         assertTrue(HostSockets.isSocket(outside.resolve("m.sock")), "the socket is in the outside folder");
-        closed("F-11", connect(s, List.of(outside.resolve("m.sock").toString())), "a socket bound through another mount was reachable");
+        closed(
+                "F-11",
+                connect(s, List.of(outside.resolve("m.sock").toString())),
+                "a socket bound through another mount was reachable");
     }
 
     /** AC-01: the real session bus, system bus, container engines and agents, wherever this machine has them. */
@@ -426,22 +539,52 @@ class HostSocketsTest {
         ChildSandbox s = sandbox();
         int uid = (Integer) Files.getAttribute(Path.of("/proc/self"), "unix:uid");
         String run = "/run/user/" + uid;
-        List<String> known = List.of(run + "/bus", "/run/dbus/system_bus_socket", "/var/run/dbus/system_bus_socket", "/var/run/docker.sock",
-                "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock", run + "/podman/podman.sock",
-                run + "/docker.sock", "/run/libvirt/libvirt-sock", run + "/libvirt/libvirt-sock", "/run/snapd.socket", "/run/snapd-snap.socket",
-                "/run/systemd/private", "/run/systemd/notify", "/run/systemd/io.systemd.Manager", run + "/systemd/private",
-                run + "/systemd/notify", run + "/gnupg/S.gpg-agent", run + "/gnupg/S.gpg-agent.ssh", run + "/openssh_agent", run + "/keyring/ssh",
-                run + "/wayland-0", run + "/pulse/native", run + "/pipewire-0", "/run/polkit/agent-helper.socket", "/run/tailscale/tailscaled.sock",
-                "/var/lib/incus/unix.socket", "/var/lib/lxd/unix.socket", "/var/snap/lxd/common/lxd/unix.socket",
+        List<String> known = List.of(
+                run + "/bus",
+                "/run/dbus/system_bus_socket",
+                "/var/run/dbus/system_bus_socket",
+                "/var/run/docker.sock",
+                "/run/docker.sock",
+                "/run/containerd/containerd.sock",
+                "/run/podman/podman.sock",
+                run + "/podman/podman.sock",
+                run + "/docker.sock",
+                "/run/libvirt/libvirt-sock",
+                run + "/libvirt/libvirt-sock",
+                "/run/snapd.socket",
+                "/run/snapd-snap.socket",
+                "/run/systemd/private",
+                "/run/systemd/notify",
+                "/run/systemd/io.systemd.Manager",
+                run + "/systemd/private",
+                run + "/systemd/notify",
+                run + "/gnupg/S.gpg-agent",
+                run + "/gnupg/S.gpg-agent.ssh",
+                run + "/openssh_agent",
+                run + "/keyring/ssh",
+                run + "/wayland-0",
+                run + "/pulse/native",
+                run + "/pipewire-0",
+                "/run/polkit/agent-helper.socket",
+                "/run/tailscale/tailscaled.sock",
+                "/var/lib/incus/unix.socket",
+                "/var/lib/lxd/unix.socket",
+                "/var/snap/lxd/common/lxd/unix.socket",
                 System.getProperty("user.home") + "/.docker/run/docker.sock");
-        List<String> present = known.stream().filter(p -> {
-            try {
-                return Files.readAttributes(Path.of(p), java.nio.file.attribute.BasicFileAttributes.class,
-                        java.nio.file.LinkOption.NOFOLLOW_LINKS).isOther();
-            } catch (java.io.IOException e) {
-                return false;
-            }
-        }).distinct().toList();
+        List<String> present = known.stream()
+                .filter(p -> {
+                    try {
+                        return Files.readAttributes(
+                                        Path.of(p),
+                                        java.nio.file.attribute.BasicFileAttributes.class,
+                                        java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                                .isOther();
+                    } catch (java.io.IOException e) {
+                        return false;
+                    }
+                })
+                .distinct()
+                .toList();
         assumeTrue(!present.isEmpty(), "no service sockets on this machine");
         assertNoneOpen(connect(s, present), present.size());
     }
@@ -454,9 +597,11 @@ class HostSocketsTest {
         Files.writeString(sh, "#!/bin/bash\nls -A /run; echo END\n");
         Files.setPosixFilePermissions(sh, PosixFilePermissions.fromString("rwx------"));
         String out = new ProcessRunner(new EventBus("s-sock"), () -> Origin.main(1), 30_000, s)
-                .run(new Executable("script", sh), List.of(), ws, Duration.ofSeconds(30), Map.of()).output();
+                .run(new Executable("script", sh), List.of(), ws, Duration.ofSeconds(30), Map.of())
+                .output();
         List<String> names = out.lines().takeWhile(l -> !l.equals("END")).toList();
-        List<String> allowed = List.of("current-system", "booted-system", "wrappers", "opengl-driver", "opengl-driver-32", "systemd");
+        List<String> allowed =
+                List.of("current-system", "booted-system", "wrappers", "opengl-driver", "opengl-driver-32", "systemd");
         for (String n : names) {
             assertTrue(allowed.contains(n), "/run shows " + n + ":\n" + out);
         }
@@ -512,11 +657,13 @@ class HostSocketsTest {
                                     c.close()
                     print('SEEN', seen)
                     """);
-            List<String> argv = new ArrayList<>(ChildSandbox.bubblewrapArgs(s.policy(), ws, new ChildSandbox.Grants(List.of(), true), route));
+            List<String> argv = new ArrayList<>(
+                    ChildSandbox.bubblewrapArgs(s.policy(), ws, new ChildSandbox.Grants(List.of(), true), route));
             argv.addAll(List.of("--", PYTHON.toString(), "-I", py.toString()));
             ProcessRunner.Probe p = ProcessRunner.probe(argv, ws, Duration.ofSeconds(180));
             assertEquals(0, p.exitCode(), p.output());
-            List<String> open = p.output().lines().filter(l -> l.startsWith("OPEN ")).toList();
+            List<String> open =
+                    p.output().lines().filter(l -> l.startsWith("OPEN ")).toList();
             assertEquals(List.of("OPEN " + sock), open, "only the proxy socket may be connectable:\n" + p.output());
         }
     }

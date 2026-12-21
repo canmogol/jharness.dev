@@ -2,6 +2,11 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Event;
+import dev.jharness.events.EventLevel;
+import dev.jharness.events.Json;
+import dev.jharness.web.EventFeed;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -11,7 +16,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
@@ -19,13 +23,6 @@ import org.graalvm.polyglot.Value;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.EventLevel;
-import dev.jharness.events.Json;
-import dev.jharness.web.EventFeed;
 
 /**
  * Spec 176 (D-212) AC-05: one fixture stream, written as a log from before levels, goes to the terminal as the bus's
@@ -43,8 +40,11 @@ class EventLevelParityTest {
         String app = resource(dev.jharness.web.SessionViewer.class, "app.js");
         Matcher m = Pattern.compile("(?s)\nfunction jharnessShows\\(.*?\n}\n").matcher(app);
         assertTrue(m.find(), "app.js defines jharnessShows at the top level");
-        engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
-                .err(OutputStream.nullOutputStream()).build();
+        engine = Engine.newBuilder("js")
+                .option("engine.SpawnIsolate", "true")
+                .out(OutputStream.nullOutputStream())
+                .err(OutputStream.nullOutputStream())
+                .build();
         js = Context.newBuilder("js").engine(engine).build();
         js.eval(Source.create("js", m.group()));
         shows = js.eval("js", "(choice, line) => jharnessShows(choice, JSON.parse(line).level)");
@@ -64,7 +64,10 @@ class EventLevelParityTest {
     }
 
     private static List<String> fixture() throws IOException {
-        return resource(EventLevelParityTest.class, "event-levels.jsonl").lines().filter(l -> !l.isBlank()).toList();
+        return resource(EventLevelParityTest.class, "event-levels.jsonl")
+                .lines()
+                .filter(l -> !l.isBlank())
+                .toList();
     }
 
     /** The terminal's input: the event as the bus makes it, its level from the host's function. */
@@ -72,8 +75,15 @@ class EventLevelParityTest {
         ObjectNode o = Json.parseObject(line);
         ObjectNode body = o.deepCopy();
         Event.ENVELOPE.forEach(body::remove);
-        return new Event(o.get("id").asText(), Instant.parse(o.get("ts").asText()), o.get("session").asText(), o.get("agent").asText(),
-                o.get("turn").asInt(), o.get("source").asText(), o.get("type").asText(), body);
+        return new Event(
+                o.get("id").asText(),
+                Instant.parse(o.get("ts").asText()),
+                o.get("session").asText(),
+                o.get("agent").asText(),
+                o.get("turn").asInt(),
+                o.get("source").asText(),
+                o.get("type").asText(),
+                body);
     }
 
     /** The browser's input: the lines its feed sends, each with the host's level. */

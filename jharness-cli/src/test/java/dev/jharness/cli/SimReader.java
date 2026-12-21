@@ -1,10 +1,8 @@
 package dev.jharness.cli;
 
-import java.io.InterruptedIOException;
-
-import org.jline.utils.NonBlockingReader;
-
 import dev.jharness.testing.SimClock;
+import java.io.InterruptedIOException;
+import org.jline.utils.NonBlockingReader;
 
 /**
  * Spec 183: a terminal's keys timed by a {@link SimClock}. A read with a timeout waits on the simulated clock, so it

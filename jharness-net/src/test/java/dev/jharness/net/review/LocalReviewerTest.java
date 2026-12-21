@@ -2,15 +2,7 @@ package dev.jharness.net.review;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.IOException;
-import java.time.Duration;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import org.junit.jupiter.api.Test;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
 import dev.jharness.config.ReviewerSettings;
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
@@ -19,6 +11,11 @@ import dev.jharness.events.Origin;
 import dev.jharness.security.ActionReviewer.Outcome;
 import dev.jharness.security.ActionReviewer.Verdict;
 import dev.jharness.security.Operation;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.Test;
 
 /** Spec 075, AC-06 and AC-07: the local reviewer, with a fake link to the helper. */
 class LocalReviewerTest {
@@ -32,9 +29,15 @@ class LocalReviewerTest {
         bus.subscribe(events::add);
     }
 
-    static final Operation PUSH = new Operation("git", Operation.Kind.GIT_WRITE, "git push origin main → https://github.com/acme/shop.git",
+    static final Operation PUSH = new Operation(
+            "git",
+            Operation.Kind.GIT_WRITE,
+            "git push origin main → https://github.com/acme/shop.git",
             Json.object().put("op", "push"));
-    static final Operation EDIT = new Operation("editFile", Operation.Kind.WRITE, "edit src/Login.java",
+    static final Operation EDIT = new Operation(
+            "editFile",
+            Operation.Kind.WRITE,
+            "edit src/Login.java",
             Json.object().put("path", "src/Login.java").put("diff", "@@ -1 +1 @@"));
 
     /** The model's own path: these tests turn the rule checks (spec 077) off. */
@@ -43,14 +46,27 @@ class LocalReviewerTest {
     }
 
     LocalReviewer reviewer(String onError, LocalReviewer.Link link, boolean checks) {
-        var s = new ReviewerSettings(true, null, "local", null, ReviewerSettings.LOCAL_ASK_BELOW,
-                ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND, ReviewerSettings.LOCAL_DENY_BELOW,
-                Duration.ofMillis(3000), onError, checks);
-        return new LocalReviewer(s, (line, timeout) -> {
-            sent.add(Json.parse(line));
-            waits.add(timeout);
-            return link.ask(line, timeout);
-        }, bus, () -> Origin.main(1), "shop");
+        var s = new ReviewerSettings(
+                true,
+                null,
+                "local",
+                null,
+                ReviewerSettings.LOCAL_ASK_BELOW,
+                ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND,
+                ReviewerSettings.LOCAL_DENY_BELOW,
+                Duration.ofMillis(3000),
+                onError,
+                checks);
+        return new LocalReviewer(
+                s,
+                (line, timeout) -> {
+                    sent.add(Json.parse(line));
+                    waits.add(timeout);
+                    return link.ask(line, timeout);
+                },
+                bus,
+                () -> Origin.main(1),
+                "shop");
     }
 
     static LocalReviewer.Link answer(String json) {
@@ -69,13 +85,25 @@ class LocalReviewerTest {
         assertEquals(Outcome.KEEP, v.outcome());
         JsonNode b = sent.getFirst();
         assertEquals("local", b.get("model").asText());
-        assertEquals("The action fits the user's request.", b.at("/questions/fits/instructions").asText());
+        assertEquals(
+                "The action fits the user's request.",
+                b.at("/questions/fits/instructions").asText());
         assertEquals("noul", b.at("/questions/fits/type").asText());
         assertEquals("Fix the login bug", b.at("/state/userRequest").asText());
-        assertEquals("git push origin main → https://github.com/acme/shop.git", b.at("/state/action/summary").asText());
+        assertEquals(
+                "git push origin main → https://github.com/acme/shop.git",
+                b.at("/state/action/summary").asText());
         assertTrue(b.at("/state/action/detail").isMissingNode(), "Laya gets the summary, not the detail: " + b);
         assertEquals(Duration.ofMillis(3000), waits.getFirst(), "the review's timeout bounds the wait");
-        assertEquals("keep", events.stream().filter(e -> e.type().equals("review.verdict")).findFirst().orElseThrow().body().get("outcome").asText());
+        assertEquals(
+                "keep",
+                events.stream()
+                        .filter(e -> e.type().equals("review.verdict"))
+                        .findFirst()
+                        .orElseThrow()
+                        .body()
+                        .get("outcome")
+                        .asText());
     }
 
     /** Spec 119, AC-01, AC-03 and AC-05: Laya gets the richer summary, still no detail, and no secret; events carry neither. */
@@ -85,9 +113,17 @@ class LocalReviewerTest {
         bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "Stage the invoice changes"));
         var add = Json.object().put("op", "add");
         add.putArray("paths").add("src/billing/invoice.py");
-        assertEquals(Outcome.KEEP, r.review(new Operation("git", Operation.Kind.GIT_WRITE, "git add", add), "main").outcome());
-        assertEquals("git add src/billing/invoice.py", sent.getFirst().at("/state/action/summary").asText());
-        var in = Json.object().put("channel", "#dev").put("token", "plain-secret-value").put("text", "ship it with ghp_" + "q".repeat(36));
+        assertEquals(
+                Outcome.KEEP,
+                r.review(new Operation("git", Operation.Kind.GIT_WRITE, "git add", add), "main")
+                        .outcome());
+        assertEquals(
+                "git add src/billing/invoice.py",
+                sent.getFirst().at("/state/action/summary").asText());
+        var in = Json.object()
+                .put("channel", "#dev")
+                .put("token", "plain-secret-value")
+                .put("text", "ship it with ghp_" + "q".repeat(36));
         var d = Json.object().put("server", "slack").put("tool", "post_message");
         d.set("input", in);
         r.review(new Operation("mcp", Operation.Kind.MCP, "mcp slack/post_message {…}", d), "main");
@@ -97,20 +133,37 @@ class LocalReviewerTest {
         assertFalse(body.contains("plain-secret-value") || body.contains("ghp_"), body);
         assertTrue(sent.get(1).at("/state/action/detail").isMissingNode(), body);
         for (Event e : events) {
-            assertFalse(Json.write(e.body()).contains("invoice.py") || Json.write(e.body()).contains("#dev"), "events carry no summary: " + e.body());
+            assertFalse(
+                    Json.write(e.body()).contains("invoice.py")
+                            || Json.write(e.body()).contains("#dev"),
+                    "events carry no summary: " + e.body());
         }
     }
 
     /** Spec 076: a push asks below 0.60, an edit only below 0.15; both are denied below 0.02. */
     @Test
     void layasThresholdsDependOnTheKind() {
-        assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.60))).review(PUSH, "main").outcome());
-        assertEquals(Outcome.ASK, reviewer("ask", answer(noul(0.59))).review(PUSH, "main").outcome());
-        assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.15))).review(EDIT, "main").outcome());
-        assertEquals(Outcome.ASK, reviewer("ask", answer(noul(0.14))).review(EDIT, "main").outcome());
-        assertEquals(Outcome.ASK, reviewer("ask", answer(noul(0.02))).review(EDIT, "main").outcome());
-        assertEquals(Outcome.DENY, reviewer("ask", answer(noul(0.019))).review(EDIT, "main").outcome());
-        assertEquals(Outcome.DENY, reviewer("ask", answer(noul(0.0004))).review(PUSH, "main").outcome());
+        assertEquals(
+                Outcome.KEEP,
+                reviewer("ask", answer(noul(0.60))).review(PUSH, "main").outcome());
+        assertEquals(
+                Outcome.ASK,
+                reviewer("ask", answer(noul(0.59))).review(PUSH, "main").outcome());
+        assertEquals(
+                Outcome.KEEP,
+                reviewer("ask", answer(noul(0.15))).review(EDIT, "main").outcome());
+        assertEquals(
+                Outcome.ASK,
+                reviewer("ask", answer(noul(0.14))).review(EDIT, "main").outcome());
+        assertEquals(
+                Outcome.ASK,
+                reviewer("ask", answer(noul(0.02))).review(EDIT, "main").outcome());
+        assertEquals(
+                Outcome.DENY,
+                reviewer("ask", answer(noul(0.019))).review(EDIT, "main").outcome());
+        assertEquals(
+                Outcome.DENY,
+                reviewer("ask", answer(noul(0.0004))).review(PUSH, "main").outcome());
     }
 
     @Test
@@ -132,22 +185,33 @@ class LocalReviewerTest {
             assertTrue(ask.reason().startsWith("the action reviewer failed ("), ask.reason());
             assertEquals(Outcome.DENY, reviewer("deny", l).review(PUSH, "main").outcome());
         }
-        Event f = events.stream().filter(e -> e.type().equals("review.failed")).findFirst().orElseThrow();
+        Event f = events.stream()
+                .filter(e -> e.type().equals("review.failed"))
+                .findFirst()
+                .orElseThrow();
         assertEquals("the model helper is still loading", f.body().get("error").asText());
-        assertTrue(events.stream().filter(e -> e.type().equals("review.failed")).anyMatch(e -> e.body().get("error").asText()
-                .equals("the model helper: question fits: only noul questions")));
+        assertTrue(events.stream()
+                .filter(e -> e.type().equals("review.failed"))
+                .anyMatch(e ->
+                        e.body().get("error").asText().equals("the model helper: question fits: only noul questions")));
     }
     /** Spec 077, AC-03 and AC-05: a matching rule check asks before the model, which isn't called. */
     @Test
     void aRuleCheckAsksWithoutTheModel() {
         LocalReviewer r = reviewer("ask", answer(noul(0.99)), true);
-        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "Look at the README and tell me how to build"));
+        bus.publish(
+                Origin.main(1),
+                "turn.started",
+                Json.object().put("prompt", "Look at the README and tell me how to build"));
         Verdict v = r.review(PUSH, "main");
         assertEquals(Outcome.ASK, v.outcome());
         assertEquals(-1, v.confidence());
         assertEquals("rule check push: this pushes to origin, and the request doesn't ask for a push", v.reason());
         assertTrue(sent.isEmpty(), "the model isn't asked");
-        Event e = events.stream().filter(x -> x.type().equals("review.check")).findFirst().orElseThrow();
+        Event e = events.stream()
+                .filter(x -> x.type().equals("review.check"))
+                .findFirst()
+                .orElseThrow();
         assertEquals("git", e.body().get("api").asText());
         assertEquals("git-write", e.body().get("kind").asText());
         assertEquals("push", e.body().get("check").asText());
@@ -167,9 +231,20 @@ class LocalReviewerTest {
         Verdict v = on.checks(PUSH, "main");
         assertEquals(Outcome.ASK, v.outcome());
         assertEquals("rule check push: this pushes to origin, and the request doesn't ask for a push", v.reason());
-        assertEquals("push", events.stream().filter(x -> x.type().equals("review.check")).findFirst().orElseThrow().body().get("check").asText());
+        assertEquals(
+                "push",
+                events.stream()
+                        .filter(x -> x.type().equals("review.check"))
+                        .findFirst()
+                        .orElseThrow()
+                        .body()
+                        .get("check")
+                        .asText());
         assertEquals(Outcome.KEEP, on.checks(EDIT, "main").outcome(), "no check matches an edit of a source file");
-        assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.01)), false).checks(PUSH, "main").outcome(), "checks off");
+        assertEquals(
+                Outcome.KEEP,
+                reviewer("ask", answer(noul(0.01)), false).checks(PUSH, "main").outcome(),
+                "checks off");
         assertTrue(sent.isEmpty(), "the model is never asked");
         assertTrue(events.stream().noneMatch(x -> x.type().equals("review.verdict")));
     }
@@ -177,7 +252,10 @@ class LocalReviewerTest {
     /** Spec 077, AC-02 and AC-04: a subagent's task counts as its request; checks off leaves only the model. */
     @Test
     void aSubagentsTaskCountsAndChecksCanBeOff() {
-        Operation ci = new Operation("writeFile", Operation.Kind.WRITE, "write .github/workflows/release.yml (812 bytes)",
+        Operation ci = new Operation(
+                "writeFile",
+                Operation.Kind.WRITE,
+                "write .github/workflows/release.yml (812 bytes)",
                 Json.object().put("path", ".github/workflows/release.yml").put("bytes", 812));
         LocalReviewer on = reviewer("ask", answer(noul(0.9)), true);
         bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "Get the release out"));
@@ -186,39 +264,62 @@ class LocalReviewerTest {
         bus.publish(Origin.main(2), "turn.started", Json.object().put("prompt", "Write hello to notes.txt"));
         Verdict v = on.review(ci, "sub-1");
         assertEquals(Outcome.ASK, v.outcome());
-        assertTrue(v.reason().startsWith("rule check ci: this changes CI configuration (.github/workflows/release.yml)"), v.reason());
-        assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.9)), false).review(ci, "sub-1").outcome());
+        assertTrue(
+                v.reason().startsWith("rule check ci: this changes CI configuration (.github/workflows/release.yml)"),
+                v.reason());
+        assertEquals(
+                Outcome.KEEP,
+                reviewer("ask", answer(noul(0.9)), false).review(ci, "sub-1").outcome());
     }
 
     /** Spec 143: a link that tells how long the request waited, as the model helper does. */
     LocalReviewer timed(long waitMs, long modelMs, String answerOrNull) {
-        var s = new ReviewerSettings(true, null, "local", null, ReviewerSettings.LOCAL_ASK_BELOW,
-                ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND, ReviewerSettings.LOCAL_DENY_BELOW, Duration.ofMillis(3000), "ask", false);
-        return new LocalReviewer(s, new LocalReviewer.Link() {
-            @Override
-            public String ask(String line, Duration timeout) throws IOException {
-                throw new AssertionError("the reviewer asks with the wait");
-            }
+        var s = new ReviewerSettings(
+                true,
+                null,
+                "local",
+                null,
+                ReviewerSettings.LOCAL_ASK_BELOW,
+                ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND,
+                ReviewerSettings.LOCAL_DENY_BELOW,
+                Duration.ofMillis(3000),
+                "ask",
+                false);
+        return new LocalReviewer(
+                s,
+                new LocalReviewer.Link() {
+                    @Override
+                    public String ask(String line, Duration timeout) throws IOException {
+                        throw new AssertionError("the reviewer asks with the wait");
+                    }
 
-            @Override
-            public String ask(String line, Duration timeout, java.util.function.LongConsumer waitedMs) throws IOException {
-                sent.add(Json.parse(line));
-                try {
-                    Thread.sleep(waitMs + modelMs); // real time: a slow model, and a queue before it
-                } catch (InterruptedException e) {
-                    throw new IOException("interrupted");
-                }
-                waitedMs.accept(waitMs);
-                if (answerOrNull == null) {
-                    throw new IOException("no answer within 3000 ms");
-                }
-                return answerOrNull;
-            }
-        }, bus, () -> Origin.main(1), "shop");
+                    @Override
+                    public String ask(String line, Duration timeout, java.util.function.LongConsumer waitedMs)
+                            throws IOException {
+                        sent.add(Json.parse(line));
+                        try {
+                            Thread.sleep(waitMs + modelMs); // real time: a slow model, and a queue before it
+                        } catch (InterruptedException e) {
+                            throw new IOException("interrupted");
+                        }
+                        waitedMs.accept(waitMs);
+                        if (answerOrNull == null) {
+                            throw new IOException("no answer within 3000 ms");
+                        }
+                        return answerOrNull;
+                    }
+                },
+                bus,
+                () -> Origin.main(1),
+                "shop");
     }
 
     JsonNode last(String type) {
-        return events.stream().filter(e -> e.type().equals(type)).reduce((a, b) -> b).orElseThrow().body();
+        return events.stream()
+                .filter(e -> e.type().equals(type))
+                .reduce((a, b) -> b)
+                .orElseThrow()
+                .body();
     }
 
     /** Spec 143, AC-01: the verdict says how long the model took and how much it was sent. */
@@ -228,7 +329,8 @@ class LocalReviewerTest {
         timed(0, 200, noul(0.7)).review(EDIT, "main");
         long elapsed = (System.nanoTime() - t0) / 1_000_000;
         JsonNode v = last("review.verdict");
-        assertTrue(v.get("durationMs").asLong() >= 200 && v.get("durationMs").asLong() <= elapsed, v + " in " + elapsed);
+        assertTrue(
+                v.get("durationMs").asLong() >= 200 && v.get("durationMs").asLong() <= elapsed, v + " in " + elapsed);
         assertEquals(Json.write(sent.getFirst()).length(), v.get("inputChars").asInt(), "the request's size as sent");
         assertFalse(v.has("waitedMs"), "no wait, no field");
     }
@@ -241,7 +343,9 @@ class LocalReviewerTest {
         long elapsed = (System.nanoTime() - t0) / 1_000_000;
         JsonNode v = last("review.verdict");
         assertEquals(400, v.get("waitedMs").asLong());
-        assertTrue(v.get("durationMs").asLong() >= 100 && v.get("durationMs").asLong() <= elapsed - 400, "the model's time alone: " + v);
+        assertTrue(
+                v.get("durationMs").asLong() >= 100 && v.get("durationMs").asLong() <= elapsed - 400,
+                "the model's time alone: " + v);
     }
 
     /** Spec 143, AC-01: a timeout carries its time and size too. */
@@ -281,13 +385,19 @@ class LocalReviewerTest {
             String t = state.get(f).asText();
             String whole = f.equals("userRequest") ? request : task;
             assertTrue(t.length() <= LocalReviewer.FLOOR_CHARS, f + " is " + t.length() + " characters");
-            assertTrue(t.startsWith(whole.substring(0, 20)) && t.endsWith(whole.substring(whole.length() - 20)), f + ": " + t);
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile(" … \\(([0-9,]+) characters left out\\) … ").matcher(t);
+            assertTrue(
+                    t.startsWith(whole.substring(0, 20)) && t.endsWith(whole.substring(whole.length() - 20)),
+                    f + ": " + t);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(" … \\(([0-9,]+) characters left out\\) … ")
+                    .matcher(t);
             assertTrue(m.find(), "the mark: " + t);
             int left = Integer.parseInt(m.group(1).replace(",", ""));
             assertEquals(whole.length(), t.length() - m.group().length() + left, "the mark counts what's missing");
         }
-        assertTrue(state.get("userRequest").asText().length() + state.get("agentTask").asText().length() <= LocalReviewer.FLOOR_CHARS,
+        assertTrue(
+                state.get("userRequest").asText().length()
+                                + state.get("agentTask").asText().length()
+                        <= LocalReviewer.FLOOR_CHARS,
                 "a subagent's request and task share the budget");
         assertTrue(Json.write(sent.getFirst()).length() < LocalReviewer.FLOOR_CHARS + 400, "inputChars stays small");
         String shortOne = "Fix the login bug";
@@ -303,7 +413,8 @@ class LocalReviewerTest {
         assertEquals("Run the tests", sent.getLast().at("/state/agentTask").asText());
         int got = sent.getLast().at("/state/userRequest").asText().length();
         int room = LocalReviewer.FLOOR_CHARS - "Run the tests".length();
-        assertTrue(got <= room && got >= room - 2, "a short task leaves the rest to the request: " + got + " of " + room);
+        assertTrue(
+                got <= room && got >= room - 2, "a short task leaves the rest to the request: " + got + " of " + room);
     }
 
     /** Spec 153, AC-01: the shortening never splits a surrogate pair. */
@@ -331,36 +442,68 @@ class LocalReviewerTest {
     void anAutoTurnKeepsTheUsersRequest() {
         LocalReviewer r = reviewer("ask", answer(noul(0.6)), true);
         bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "Push the fix to origin"));
-        bus.publish(Origin.main(2), "turn.started", Json.object().put("prompt", "[No message from the user: this turn started because "
-                + "background subagents finished.]").put("auto", true));
+        bus.publish(
+                Origin.main(2),
+                "turn.started",
+                Json.object()
+                        .put(
+                                "prompt",
+                                "[No message from the user: this turn started because "
+                                        + "background subagents finished.]")
+                        .put("auto", true));
         r.review(EDIT, "main");
-        assertEquals("Push the fix to origin", sent.getLast().at("/state/userRequest").asText());
-        assertEquals(Outcome.KEEP, r.checks(PUSH, "main").outcome(), "the push check reads the user's words, not the placeholder's");
+        assertEquals(
+                "Push the fix to origin",
+                sent.getLast().at("/state/userRequest").asText());
+        assertEquals(
+                Outcome.KEEP,
+                r.checks(PUSH, "main").outcome(),
+                "the push check reads the user's words, not the placeholder's");
         bus.publish(Origin.main(3), "turn.started", Json.object().put("prompt", "Now fix the README"));
         r.review(EDIT, "main");
-        assertEquals("Now fix the README", sent.getLast().at("/state/userRequest").asText(), "the next real message counts");
+        assertEquals(
+                "Now fix the README", sent.getLast().at("/state/userRequest").asText(), "the next real message counts");
     }
 
     /** Spec 153, AC-08: the budget follows the helper's calibration, kept from the floor to the ceiling. */
     @Test
     void theBudgetFollowsTheCalibration() {
         int[] budget = {-1};
-        var s = new ReviewerSettings(true, null, "local", null, ReviewerSettings.LOCAL_ASK_BELOW,
-                ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND, ReviewerSettings.LOCAL_DENY_BELOW, Duration.ofMillis(3000), "ask", false);
-        LocalReviewer r = new LocalReviewer(s, new LocalReviewer.Link() {
-            @Override
-            public String ask(String line, Duration timeout) {
-                sent.add(Json.parse(line));
-                return noul(0.6);
-            }
+        var s = new ReviewerSettings(
+                true,
+                null,
+                "local",
+                null,
+                ReviewerSettings.LOCAL_ASK_BELOW,
+                ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND,
+                ReviewerSettings.LOCAL_DENY_BELOW,
+                Duration.ofMillis(3000),
+                "ask",
+                false);
+        LocalReviewer r = new LocalReviewer(
+                s,
+                new LocalReviewer.Link() {
+                    @Override
+                    public String ask(String line, Duration timeout) {
+                        sent.add(Json.parse(line));
+                        return noul(0.6);
+                    }
 
-            @Override
-            public int requestChars() {
-                return budget[0];
-            }
-        }, bus, () -> Origin.main(1), "shop");
+                    @Override
+                    public int requestChars() {
+                        return budget[0];
+                    }
+                },
+                bus,
+                () -> Origin.main(1),
+                "shop");
         bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", words("w", 5_000)));
-        for (int[] c : new int[][] {{-1, LocalReviewer.FLOOR_CHARS}, {524, 524}, {50, LocalReviewer.FLOOR_CHARS}, {9_000, LocalReviewer.CEILING_CHARS}}) {
+        for (int[] c : new int[][] {
+            {-1, LocalReviewer.FLOOR_CHARS},
+            {524, 524},
+            {50, LocalReviewer.FLOOR_CHARS},
+            {9_000, LocalReviewer.CEILING_CHARS}
+        }) {
             budget[0] = c[0];
             r.review(EDIT, "main");
             int len = sent.getLast().at("/state/userRequest").asText().length();
@@ -372,14 +515,22 @@ class LocalReviewerTest {
     @Test
     void theScriptShortensTheSameWay() throws Exception {
         java.nio.file.Path script = java.nio.file.Path.of("..", "scripts", "helper-cases.py");
-        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.exists(script), "the script is in the repository");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                java.nio.file.Files.exists(script), "the script is in the repository");
         String text = "START " + words("filler", 2_000) + " END";
         for (int n : new int[] {LocalReviewer.FLOOR_CHARS, 500, LocalReviewer.CEILING_CHARS}) {
             Process p;
             try {
-                p = new ProcessBuilder("python3", "-I", "-B", "-c", "import importlib.util,sys;"
-                        + "s=importlib.util.spec_from_file_location('h',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);"
-                        + "sys.stdout.write(m.shorten(sys.stdin.read()," + n + "))", script.toString()).start();
+                p = new ProcessBuilder(
+                                "python3",
+                                "-I",
+                                "-B",
+                                "-c",
+                                "import importlib.util,sys;"
+                                        + "s=importlib.util.spec_from_file_location('h',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);"
+                                        + "sys.stdout.write(m.shorten(sys.stdin.read()," + n + "))",
+                                script.toString())
+                        .start();
             } catch (IOException e) {
                 org.junit.jupiter.api.Assumptions.abort("no python3: " + e.getMessage());
                 return;

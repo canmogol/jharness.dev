@@ -19,8 +19,10 @@ public final class SessionLogs {
 
     /** A session id (D-070); logs with other names, such as the old base-36 ones, are ignored. */
     public static final Pattern ID = Pattern.compile("s-(\\d{4}-\\d{2}-\\d{2}T\\d{6}Z)-[0-9a-f]{4}");
-    private static final java.time.format.DateTimeFormatter ID_TIME =
-            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HHmmss'Z'").withZone(java.time.ZoneOffset.UTC);
+
+    private static final java.time.format.DateTimeFormatter ID_TIME = java.time.format.DateTimeFormatter.ofPattern(
+                    "yyyy-MM-dd'T'HHmmss'Z'")
+            .withZone(java.time.ZoneOffset.UTC);
 
     /**
      * A log file and when its session started.
@@ -54,7 +56,11 @@ public final class SessionLogs {
         if (Files.isDirectory(root)) {
             try (Stream<Path> dirs = Files.list(root)) {
                 // Only project folders in the D-070 format; old hash-named folders are left alone.
-                for (Path d : dirs.filter(p -> Files.isDirectory(p) && SessionLog.FOLDER.matcher(p.getFileName().toString()).matches()).toList()) {
+                for (Path d : dirs.filter(p -> Files.isDirectory(p)
+                                && SessionLog.FOLDER
+                                        .matcher(p.getFileName().toString())
+                                        .matches())
+                        .toList()) {
                     out.addAll(entries(d));
                 }
             }
@@ -63,7 +69,9 @@ public final class SessionLogs {
         return out;
     }
 
-    private static final Comparator<Entry> NEWEST_FIRST = Comparator.comparing(Entry::started).thenComparing(Entry::modified).reversed()
+    private static final Comparator<Entry> NEWEST_FIRST = Comparator.comparing(Entry::started)
+            .thenComparing(Entry::modified)
+            .reversed()
             .thenComparing(Entry::id);
 
     private static List<Entry> entries(Path dir) throws IOException {
@@ -72,12 +80,17 @@ public final class SessionLogs {
         }
         List<Entry> out = new ArrayList<>();
         try (Stream<Path> files = Files.list(dir)) {
-            for (Path f : files.filter(p -> p.getFileName().toString().endsWith(".jsonl") && Files.isRegularFile(p)).toList()) {
+            for (Path f : files.filter(p -> p.getFileName().toString().endsWith(".jsonl") && Files.isRegularFile(p))
+                    .toList()) {
                 String name = f.getFileName().toString();
                 String id = name.substring(0, name.length() - ".jsonl".length());
                 Matcher m = ID.matcher(id);
                 if (m.matches()) {
-                    out.add(new Entry(id, f, ID_TIME.parse(m.group(1), Instant::from), Files.getLastModifiedTime(f).toInstant()));
+                    out.add(new Entry(
+                            id,
+                            f,
+                            ID_TIME.parse(m.group(1), Instant::from),
+                            Files.getLastModifiedTime(f).toInstant()));
                 }
             }
         }
@@ -116,7 +129,8 @@ public final class SessionLogs {
         }
         if (m.size() > 1) {
             List<String> ids = m.stream().limit(10).map(Entry::id).toList();
-            throw new LookupException(arg + " matches " + m.size() + " sessions: " + String.join(", ", ids) + (m.size() > 10 ? ", …" : ""));
+            throw new LookupException(arg + " matches " + m.size() + " sessions: " + String.join(", ", ids)
+                    + (m.size() > 10 ? ", …" : ""));
         }
         return m.getFirst().file();
     }

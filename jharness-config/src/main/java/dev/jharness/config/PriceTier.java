@@ -7,7 +7,8 @@ package dev.jharness.config;
  * @param above input tokens, cache reads and writes included, that a request's prompt must pass for this price
  * @param cacheWrite1h spec 205 (D-234): the tier's price of writes to the 1-hour cache
  */
-public record PriceTier(long above, double input, double output, double cacheRead, double cacheWrite, double cacheWrite1h) {
+public record PriceTier(
+        long above, double input, double output, double cacheRead, double cacheWrite, double cacheWrite1h) {
 
     /** The most tiers a price may list. */
     public static final int MAX_TIERS = 4;

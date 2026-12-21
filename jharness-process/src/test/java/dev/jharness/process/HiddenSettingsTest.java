@@ -3,24 +3,21 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.security.Workspace;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 186 (D-222): the real build tools in the OS sandbox with a user's own settings files present in the home, which
@@ -32,6 +29,7 @@ class HiddenSettingsTest {
 
     @TempDir
     Path tmp;
+
     Path root;
     Path home;
     TestProxy net;
@@ -40,8 +38,10 @@ class HiddenSettingsTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        home = Files.createDirectories(Path.of("target").toAbsolutePath().resolve("hidden-home-" + System.nanoTime())).toRealPath();
-        // Inside the home, so a tool that reads its settings from the folders above its project (Yarn) finds the home's too.
+        home = Files.createDirectories(Path.of("target").toAbsolutePath().resolve("hidden-home-" + System.nanoTime()))
+                .toRealPath();
+        // Inside the home, so a tool that reads its settings from the folders above its project (Yarn) finds the home's
+        // too.
         root = Files.createDirectories(home.resolve("ws"));
         EventBus bus = new EventBus("s-hidden");
         net = new TestProxy(root, bus, tmp, home);
@@ -71,12 +71,21 @@ class HiddenSettingsTest {
             var r = d.putArray("reads");
             reads.forEach(r::add);
         }
-        return ToolDefinition.parse(name, Json.write(d), ToolDefinition.Source.USER, "~/.jharness/tools/" + name + ".json", null);
+        return ToolDefinition.parse(
+                name, Json.write(d), ToolDefinition.Source.USER, "~/.jharness/tools/" + name + ".json", null);
     }
 
     private BuildOperations ops(ToolDefinition d) {
-        return new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of(d.name(), d)),
-                tools, home, System.getenv("JAVA_HOME"), false);
+        return new BuildOperations(
+                runner,
+                new Workspace(root),
+                Timeouts.defaults(),
+                true,
+                ToolDefinitions.of(Map.of(d.name(), d)),
+                tools,
+                home,
+                System.getenv("JAVA_HOME"),
+                false);
     }
 
     private ProcessResult run(ToolDefinition d, String json) {
@@ -120,9 +129,12 @@ class HiddenSettingsTest {
     @Test
     void mavenReadsTheUsersSettingsWhenTheToolFileGivesThemBack() throws Exception {
         pom();
-        ProcessResult r = run(userDefinition("maven", mavenHome(), List.of("~/.m2/settings.xml")), "{\"op\":\"compile\"}");
+        ProcessResult r =
+                run(userDefinition("maven", mavenHome(), List.of("~/.m2/settings.xml")), "{\"op\":\"compile\"}");
         assertEquals(0, r.exitCode(), r.output());
-        assertTrue(r.full().contains("jharnessProbe"), "Maven read the user's file and warned about the unknown tag: " + r.full());
+        assertTrue(
+                r.full().contains("jharnessProbe"),
+                "Maven read the user's file and warned about the unknown tag: " + r.full());
     }
 
     /**
@@ -136,19 +148,24 @@ class HiddenSettingsTest {
         assumeTrue(tools.containsKey("yarn"), "yarn is not installed");
         assumeTrue(Files.isExecutable(tools.get("yarn").searchDir().resolve("node")), "no node next to yarn");
         Files.writeString(home.resolve(".yarnrc.yml"), "npmAuthToken: SECRET-YARN-TOKEN\n");
-        Files.writeString(root.resolve("package.json"), "{\"name\":\"p\",\"version\":\"1.0.0\",\"scripts\":{\"hi\":\"echo hi-from-yarn\"}}");
+        Files.writeString(
+                root.resolve("package.json"),
+                "{\"name\":\"p\",\"version\":\"1.0.0\",\"scripts\":{\"hi\":\"echo hi-from-yarn\"}}");
         Files.writeString(root.resolve("yarn.lock"), "");
         ToolDefinition d = userDefinition("yarn", Map.of(), List.of());
         ProcessResult i = run(d, "{\"op\":\"install\"}");
         assertFalse(i.full().contains("SECRET-YARN-TOKEN"), i.full());
         if (net.sandbox.mechanism() != ChildSandbox.Mechanism.BUBBLEWRAP) {
             assertNotEquals(0, i.exitCode(), i.full());
-            assertTrue(ops(d).readHint("yarn", i).contains("\"reads\": [\"~/.yarnrc.yml\"]"), ops(d).readHint("yarn", i));
+            assertTrue(
+                    ops(d).readHint("yarn", i).contains("\"reads\": [\"~/.yarnrc.yml\"]"), ops(d).readHint("yarn", i));
             return;
         }
         assertEquals(0, i.exitCode(), i.full());
         ProcessResult r = run(d, "{\"op\":\"run\",\"script\":\"hi\"}");
-        assertFalse(r.full().contains("EACCES") || r.full().contains("EPERM"), "the hidden file doesn't stop Yarn: " + r.full());
+        assertFalse(
+                r.full().contains("EACCES") || r.full().contains("EPERM"),
+                "the hidden file doesn't stop Yarn: " + r.full());
         assertTrue(r.full().contains("hi-from-yarn"), r.full());
         assertFalse(r.full().contains("SECRET-YARN-TOKEN"), r.full());
     }
@@ -165,7 +182,8 @@ class HiddenSettingsTest {
                 tasks.register('hi') { doLast { println 'hi-from-gradle ' + (findProperty('corpRepoPassword') ?: 'none') } }
                 tasks.named('build') { dependsOn 'hi' }
                 """);
-        ToolDefinition d = userDefinition("gradle", Map.of("GRADLE_USER_HOME", home.resolve(".gradle").toString()), List.of());
+        ToolDefinition d = userDefinition(
+                "gradle", Map.of("GRADLE_USER_HOME", home.resolve(".gradle").toString()), List.of());
         assumeTrue(d.operations().containsKey("build"), "no build operation");
         ProcessResult r = run(d, "{\"op\":\"build\",\"timeoutMs\":300000}");
         assertFalse(r.full().contains("SECRET-GRADLE"), "the hidden file isn't read: " + r.full());

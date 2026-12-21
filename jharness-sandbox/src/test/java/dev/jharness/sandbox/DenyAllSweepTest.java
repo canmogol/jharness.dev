@@ -2,26 +2,8 @@ package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.lang.reflect.Method;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import org.graalvm.polyglot.HostAccess;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.config.HttpSettings;
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.Event;
@@ -36,6 +18,21 @@ import dev.jharness.security.Decision;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Operation;
 import dev.jharness.security.PermissionGate;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.graalvm.polyglot.HostAccess;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 193 (D-225): every method {@code api} exports, found by reflection so a new one can't be missed, called with arguments
@@ -60,7 +57,8 @@ class DenyAllSweepTest {
         m.put("readContext", List.<Object[]>of(new Object[] {}));
         m.put("readFile", List.<Object[]>of(new Object[] {"src/App.java", null}));
         m.put("readBytes", List.<Object[]>of(new Object[] {"src/App.java", null}));
-        m.put("writeFile", List.<Object[]>of(new Object[] {"new.txt", "x"}, new Object[] {"src/App.java", "overwritten"}));
+        m.put("writeFile", List.<Object[]>of(new Object[] {"new.txt", "x"}, new Object[] {"src/App.java", "overwritten"
+        }));
         m.put("editFile", List.<Object[]>of(new Object[] {"src/App.java", "41", "42"}));
         m.put("help", List.<Object[]>of(new Object[] {"readFile"}));
         m.put("stat", List.<Object[]>of(new Object[] {"src/App.java"}));
@@ -69,24 +67,36 @@ class DenyAllSweepTest {
         m.put("deleteFolder", List.<Object[]>of(new Object[] {"src"}));
         m.put("listFiles", List.<Object[]>of(new Object[] {"{}"}));
         m.put("grep", List.<Object[]>of(new Object[] {"{\"pattern\":\"TODO\"}"}));
-        m.put("git", List.<Object[]>of(new Object[] {"{\"op\":\"status\"}"}, new Object[] {"{\"op\":\"add\",\"paths\":[\"src/App.java\"]}"},
-                new Object[] {"{\"op\":\"commit\",\"message\":\"m\"}"}));
-        m.put("tool", List.<Object[]>of(new Object[] {"echo", "{\"op\":\"version\"}"}, new Object[] {"echo", "{\"op\":\"version\",\"background\":true}"}));
+        m.put(
+                "git",
+                List.<Object[]>of(
+                        new Object[] {"{\"op\":\"status\"}"},
+                        new Object[] {"{\"op\":\"add\",\"paths\":[\"src/App.java\"]}"},
+                        new Object[] {"{\"op\":\"commit\",\"message\":\"m\"}"}));
+        m.put("tool", List.<Object[]>of(new Object[] {"echo", "{\"op\":\"version\"}"}, new Object[] {
+            "echo", "{\"op\":\"version\",\"background\":true}"
+        }));
         m.put("processes", List.<Object[]>of(new Object[] {}));
         m.put("processOutput", List.<Object[]>of(new Object[] {"{\"id\":\"p1\"}"}));
         m.put("stopProcess", List.<Object[]>of(new Object[] {"p1"}));
         m.put("tools", List.<Object[]>of(new Object[] {}));
-        m.put("http", List.<Object[]>of(new Object[] {"{\"url\":\"https://example.com/\"}"},
-                new Object[] {"{\"method\":\"POST\",\"url\":\"https://example.com/\",\"body\":\"x\"}"}));
+        m.put("http", List.<Object[]>of(new Object[] {"{\"url\":\"https://example.com/\"}"}, new Object[] {
+            "{\"method\":\"POST\",\"url\":\"https://example.com/\",\"body\":\"x\"}"
+        }));
         m.put("fetch", List.<Object[]>of(new Object[] {"{\"url\":\"https://example.com/\"}"}));
-        m.put("spawnAgent", List.<Object[]>of(new Object[] {"{\"task\":\"do it\"}"}, new Object[] {"{\"task\":\"do it\",\"background\":true}"}));
+        m.put("spawnAgent", List.<Object[]>of(new Object[] {"{\"task\":\"do it\"}"}, new Object[] {
+            "{\"task\":\"do it\",\"background\":true}"
+        }));
         m.put("models", List.<Object[]>of(new Object[] {}));
         m.put("agents", List.<Object[]>of(new Object[] {}));
         m.put("stopAgent", List.<Object[]>of(new Object[] {"sub-1"}));
         m.put("messageAgent", List.<Object[]>of(new Object[] {"{\"agent\":\"sub-1\",\"message\":\"hi\"}"}));
-        m.put("mcp", List.<Object[]>of(new Object[] {"{\"list\":true}"}, new Object[] {"{\"server\":\"fs\",\"tool\":\"read\",\"input\":{}}"}));
+        m.put("mcp", List.<Object[]>of(new Object[] {"{\"list\":true}"}, new Object[] {
+            "{\"server\":\"fs\",\"tool\":\"read\",\"input\":{}}"
+        }));
         m.put("code", List.<Object[]>of(new Object[] {"{\"op\":\"actions\",\"path\":\"src/App.java\",\"line\":1}"}));
-        m.put("todos", List.<Object[]>of(new Object[] {null}, new Object[] {"[{\"text\":\"a\",\"status\":\"pending\"}]"}));
+        m.put("todos", List.<Object[]>of(new Object[] {null}, new Object[] {"[{\"text\":\"a\",\"status\":\"pending\"}]"
+        }));
         m.put("mode", List.<Object[]>of(new Object[] {}));
         m.put("commands", List.<Object[]>of(new Object[] {}));
         m.put("saveCommand", List.<Object[]>of(new Object[] {"{}"}));
@@ -107,8 +117,10 @@ class DenyAllSweepTest {
     }
 
     static List<Method> exported() {
-        return Arrays.stream(HostApi.class.getDeclaredMethods()).filter(x -> x.isAnnotationPresent(HostAccess.Export.class))
-                .sorted(java.util.Comparator.comparing(Method::getName)).toList();
+        return Arrays.stream(HostApi.class.getDeclaredMethods())
+                .filter(x -> x.isAnnotationPresent(HostAccess.Export.class))
+                .sorted(java.util.Comparator.comparing(Method::getName))
+                .toList();
     }
 
     private String record(String what) {
@@ -241,7 +253,8 @@ class DenyAllSweepTest {
 
     /** MCP servers with one server, {@code fs}, that has a tool {@code read} and no client: a call that ran would fail loudly. */
     private McpServers mcp(Fixture fx) throws Exception {
-        var ctor = McpServers.class.getDeclaredConstructor(dev.jharness.events.EventBus.class, java.util.function.Supplier.class);
+        var ctor = McpServers.class.getDeclaredConstructor(
+                dev.jharness.events.EventBus.class, java.util.function.Supplier.class);
         ctor.setAccessible(true);
         McpServers m = ctor.newInstance(fx.bus, (java.util.function.Supplier<Origin>) () -> Origin.main(1));
         var tools = Json.array();
@@ -260,15 +273,23 @@ class DenyAllSweepTest {
                 """);
         ToolDefinitions defs = ToolDefinitions.load(home, fx.root, false);
         Map<String, Executable> onPath = BuildOperations.findOnPath(defs, fx.root);
-        assertTrue(onPath.containsKey("echo"), "the echo tool loaded and java is on PATH: " + defs.tools().keySet() + " " + defs.errors());
+        assertTrue(
+                onPath.containsKey("echo"),
+                "the echo tool loaded and java is on PATH: " + defs.tools().keySet() + " " + defs.errors());
         return new BuildOperations(fx.runner, fx.ws, Timeouts.defaults(), true, defs, onPath, home, null, false);
     }
 
     private static String snapshot(Path root) throws Exception {
         StringBuilder b = new StringBuilder();
         try (var files = Files.walk(root)) {
-            for (Path p : files.filter(Files::isRegularFile).filter(p -> !root.relativize(p).startsWith(".git")).sorted().toList()) {
-                b.append(root.relativize(p)).append('=').append(Files.readString(p)).append('\n');
+            for (Path p : files.filter(Files::isRegularFile)
+                    .filter(p -> !root.relativize(p).startsWith(".git"))
+                    .sorted()
+                    .toList()) {
+                b.append(root.relativize(p))
+                        .append('=')
+                        .append(Files.readString(p))
+                        .append('\n');
             }
         }
         return b.toString();
@@ -289,12 +310,32 @@ class DenyAllSweepTest {
                 return null;
             }
         };
-        HttpOperations http = new HttpOperations(fx.bus, () -> Origin.main(1), HttpSettings.defaults(), Timeouts.defaults());
+        HttpOperations http =
+                new HttpOperations(fx.bus, () -> Origin.main(1), HttpSettings.defaults(), Timeouts.defaults());
         // Spec 180: language servers that never start, since every call is refused before a server is asked.
-        var lsp = new dev.jharness.lsp.LanguageServers(dev.jharness.config.LanguageServerSettings.defaults(), fx.runner, fx.ws.root(),
-                Files.createDirectories(tmp.resolve("lsp-home")), true, fx.bus, () -> Origin.main(1));
-        ApiServices services = new ApiServices(FilePolicy.workspaceOnly(fx.ws), denyAll, fx.bus, () -> Origin.main(1), fx.search, fx.git,
-                null, builds(fx), http, subagents(), null, planning(), mcp(fx), lsp.code());
+        var lsp = new dev.jharness.lsp.LanguageServers(
+                dev.jharness.config.LanguageServerSettings.defaults(),
+                fx.runner,
+                fx.ws.root(),
+                Files.createDirectories(tmp.resolve("lsp-home")),
+                true,
+                fx.bus,
+                () -> Origin.main(1));
+        ApiServices services = new ApiServices(
+                FilePolicy.workspaceOnly(fx.ws),
+                denyAll,
+                fx.bus,
+                () -> Origin.main(1),
+                fx.search,
+                fx.git,
+                null,
+                builds(fx),
+                http,
+                subagents(),
+                null,
+                planning(),
+                mcp(fx),
+                lsp.code());
         HostApi api = new HostApi(services, new RunClock());
 
         Map<String, List<Object[]>> calls = calls();
@@ -320,12 +361,17 @@ class DenyAllSweepTest {
                     failures.add(where + ": not refused by the gate");
                 }
                 List<Event> after = fx.events.subList(from, fx.events.size());
-                if (after.stream().anyMatch(e -> e.type().equals("file.changed")
-                        || e.type().equals("api.call") && e.body().path("status").asText().equals("ok"))) {
+                if (after.stream()
+                        .anyMatch(e -> e.type().equals("file.changed")
+                                || e.type().equals("api.call")
+                                        && e.body().path("status").asText().equals("ok"))) {
                     failures.add(where + ": something ran");
                 }
-                if (!exempt && after.stream().noneMatch(e -> e.type().equals("permission.decided") && e.body().path("api").asText().equals(m.getName())
-                        && !e.body().path("allowed").asBoolean(true))) {
+                if (!exempt
+                        && after.stream()
+                                .noneMatch(e -> e.type().equals("permission.decided")
+                                        && e.body().path("api").asText().equals(m.getName())
+                                        && !e.body().path("allowed").asBoolean(true))) {
                     failures.add(where + ": no permission.decided denial");
                 }
             }

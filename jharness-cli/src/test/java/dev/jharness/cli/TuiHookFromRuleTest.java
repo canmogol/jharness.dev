@@ -2,28 +2,27 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.agent.Session;
+import dev.jharness.config.Settings;
+import dev.jharness.events.SessionLog;
+import dev.jharness.llm.ReplayProvider;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.agent.Session;
-import dev.jharness.config.Settings;
-import dev.jharness.events.SessionLog;
-import dev.jharness.llm.ReplayProvider;
 
 /** Spec 167 (D-203): {@code /hook-from-rule} in the terminal: the list, the recorded model turn, the test, the question. */
 class TuiHookFromRuleTest {
 
     @TempDir
     Path tmp;
+
     final ByteArrayOutputStream screen = new ByteArrayOutputStream();
 
     static final String REPLY = """
@@ -49,19 +48,34 @@ class TuiHookFromRuleTest {
     private String run(String input, boolean trusted, String... replies) throws Exception {
         Path home = tmp.resolve("home");
         Path ws = Files.createDirectories(tmp.resolve("ws"));
-        Files.writeString(ws.resolve("AGENTS.md"), "# Rules\n\n- Never edit package-lock.json by hand.\n- Use clear names.\n");
-        Terminal t = new DumbTerminal("test", "dumb", new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)), screen, StandardCharsets.UTF_8);
+        Files.writeString(
+                ws.resolve("AGENTS.md"), "# Rules\n\n- Never edit package-lock.json by hand.\n- Use clear names.\n");
+        Terminal t = new DumbTerminal(
+                "test",
+                "dumb",
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                screen,
+                StandardCharsets.UTF_8);
         t.setSize(org.jline.terminal.Size.of(200, 50));
         Tui tui = new Tui(t, null);
         Path log;
-        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).trusted(trusted),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()).trusted(trusted),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(replies), bus, turns))) {
-            choices = List.of(Completion.argChoices("/hook-from-rule", List.of(), s), Completion.argChoices("/hook-from-rule", List.of("--project"), s),
+            choices = List.of(
+                    Completion.argChoices("/hook-from-rule", List.of(), s),
+                    Completion.argChoices("/hook-from-rule", List.of("--project"), s),
                     Completion.argChoices("/hook-from-rule", List.of("1"), s));
             tui.run(s);
             log = s.logPath();
         }
-        events = SessionLog.read(log).stream().map(e -> e.get("type").asText()).filter(x -> x.startsWith("hook.")).toList();
+        events = SessionLog.read(log).stream()
+                .map(e -> e.get("type").asText())
+                .filter(x -> x.startsWith("hook."))
+                .toList();
         return screen.toString(StandardCharsets.UTF_8);
     }
 
@@ -76,13 +90,22 @@ class TuiHookFromRuleTest {
         assertFalse(sc.contains("Use clear names."), "not an imperative rule: " + sc);
         assertTrue(sc.contains("/hook-from-rule → Never edit package-lock.json by hand."), sc);
         assertTrue(sc.contains("Hook no-lock-edits: 2 of 2 cases passed in the hook sandbox."), sc);
-        assertTrue(sc.contains("✓ should block: writeFile {\"path\":\"package-lock.json\"} — blocked: package-lock.json is written by npm"), sc);
+        assertTrue(
+                sc.contains(
+                        "✓ should block: writeFile {\"path\":\"package-lock.json\"} — blocked: package-lock.json is written by npm"),
+                sc);
         assertTrue(sc.contains("✓ should allow: writeFile {\"path\":\"package.json\"} — allowed"), sc);
-        assertTrue(sc.contains("It would be saved to ~/.jharness/hooks/no-lock-edits.js (your hooks, for every project)"), sc);
+        assertTrue(
+                sc.contains("It would be saved to ~/.jharness/hooks/no-lock-edits.js (your hooks, for every project)"),
+                sc);
         assertTrue(sc.contains("Allow saveHook: save hook no-lock-edits to ~/.jharness/hooks/no-lock-edits.js?"), sc);
         assertTrue(sc.contains("[y] yes  [n] no: "), "yes or no only: " + sc);
-        assertTrue(sc.contains("Saved ~/.jharness/hooks/no-lock-edits.js. Hooks load only at start, so restart jharness to use it."), sc);
-        assertTrue(Files.readString(tmp.resolve("home/.jharness/hooks/no-lock-edits.js")).contains("package-lock.json is written by npm"));
+        assertTrue(
+                sc.contains(
+                        "Saved ~/.jharness/hooks/no-lock-edits.js. Hooks load only at start, so restart jharness to use it."),
+                sc);
+        assertTrue(Files.readString(tmp.resolve("home/.jharness/hooks/no-lock-edits.js"))
+                .contains("package-lock.json is written by npm"));
         assertEquals(List.of("hook.proposed", "hook.tested", "hook.saved"), events);
     }
 
@@ -112,18 +135,28 @@ class TuiHookFromRuleTest {
 
     @Test
     void aRuleThatCantBeAHookGetsAPlainAnswer() throws Exception {
-        String sc = run("/hook-from-rule use clear names\n/exit\n", false,
+        String sc = run(
+                "/hook-from-rule use clear names\n/exit\n",
+                false,
                 "```json\n{\"cannot\": \"Clear names are a matter of taste; no call shows them.\"}\n```");
-        assertTrue(sc.contains("This rule can't become a hook: Clear names are a matter of taste; no call shows them. Nothing was written."), sc);
+        assertTrue(
+                sc.contains(
+                        "This rule can't become a hook: Clear names are a matter of taste; no call shows them. Nothing was written."),
+                sc);
         assertFalse(sc.contains("Allow saveHook"), sc);
         assertEquals(List.of("hook.proposed", "hook.declined"), events);
     }
 
     @Test
     void helpAndTabNameIt() throws Exception {
-        assertTrue(Tui.COMMANDS.containsKey("/hook-from-rule"), Tui.COMMANDS.keySet().toString());
+        assertTrue(
+                Tui.COMMANDS.containsKey("/hook-from-rule"),
+                Tui.COMMANDS.keySet().toString());
         assertTrue(Tui.HELP.contains("/hook-from-rule [N|TEXT] [--project]"));
         run("/exit\n", false, "never asked");
-        assertEquals(List.of(List.of("1", "--project"), List.of("1"), List.of("--project")), choices, "Tab: the rules' numbers and --project");
+        assertEquals(
+                List.of(List.of("1", "--project"), List.of("1"), List.of("--project")),
+                choices,
+                "Tab: the rules' numbers and --project");
     }
 }

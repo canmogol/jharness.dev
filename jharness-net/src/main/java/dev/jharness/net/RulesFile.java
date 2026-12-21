@@ -1,5 +1,6 @@
 package dev.jharness.net;
 
+import dev.jharness.config.ConfigException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -9,8 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-
-import dev.jharness.config.ConfigException;
 
 /**
  * A network rules file (D-025): one rule per line, {@code #} comments, keywords {@code default},
@@ -52,7 +51,8 @@ public record RulesFile(Path path, Optional<Rule.Action> defaultAction, List<Rul
             String[] w = line.split("\\s+");
             String keyword = w[0].toLowerCase(Locale.ROOT);
             if (w.length != 2) {
-                throw new ConfigException(where + ": expected \"default ask|allow|deny\", \"allow X\" or \"deny X\", got \"" + line + "\"");
+                throw new ConfigException(where
+                        + ": expected \"default ask|allow|deny\", \"allow X\" or \"deny X\", got \"" + line + "\"");
             }
             switch (keyword) {
                 case "default" -> {
@@ -72,7 +72,9 @@ public record RulesFile(Path path, Optional<Rule.Action> defaultAction, List<Rul
                         throw new ConfigException(where + ": " + e.getMessage());
                     }
                 }
-                default -> throw new ConfigException(where + ": unknown keyword \"" + w[0] + "\" (known: default, allow, deny)");
+                default ->
+                    throw new ConfigException(
+                            where + ": unknown keyword \"" + w[0] + "\" (known: default, allow, deny)");
             }
         }
         return new RulesFile(path, def, List.copyOf(rules));

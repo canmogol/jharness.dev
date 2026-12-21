@@ -3,33 +3,31 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.Locale;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.events.Event;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Workspace;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 017: git fetch, pull, push and clone over HTTPS through the real proxy and OS sandbox. */
 class GitNetworkTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     GitServer srv;
     EventBus bus;
@@ -53,8 +51,15 @@ class GitNetworkTest {
 
     private GitOperations ops(Path root, boolean offline, Map<String, String> tokens) {
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, srv.sandbox);
-        return new GitOperations(runner, new Executable("git", srv.git), new Workspace(root), Duration.ofSeconds(60), Duration.ofMinutes(10),
-                offline, tokens, srv.caConfig());
+        return new GitOperations(
+                runner,
+                new Executable("git", srv.git),
+                new Workspace(root),
+                Duration.ofSeconds(60),
+                Duration.ofMinutes(10),
+                offline,
+                tokens,
+                srv.caConfig());
     }
 
     private GitOperations ops(Path root) {
@@ -79,13 +84,20 @@ class GitNetworkTest {
     @Test
     void cloneFetchPullAndPushThroughTheProxy() throws Exception {
         GitOperations top = ops(ws);
-        assertEquals("git clone " + srv.url() + " into repo", top.summary(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}")));
+        assertEquals(
+                "git clone " + srv.url() + " into repo",
+                top.summary(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}")));
         ok(top, "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}");
         ok(top, "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
         assertEquals("seed\n", Files.readString(ws.resolve("repo/README.md")));
-        assertTrue(events.stream().anyMatch(e -> e.type().equals("network.allowed") && e.body().toString().contains(GitServer.HOST)),
+        assertTrue(
+                events.stream()
+                        .anyMatch(e -> e.type().equals("network.allowed")
+                                && e.body().toString().contains(GitServer.HOST)),
                 "the clone went through the proxy");
-        assertTrue(events.stream().anyMatch(e -> e.type().equals("process.started") && e.body().path("network").asBoolean()));
+        assertTrue(events.stream()
+                .anyMatch(e -> e.type().equals("process.started")
+                        && e.body().path("network").asBoolean()));
 
         Path a = ws.resolve("repo");
         Path b = ws.resolve("b");
@@ -110,14 +122,22 @@ class GitNetworkTest {
         ok(gb, "{\"op\":\"add\",\"paths\":[\".jharness\"]}");
         ok(gb, "{\"op\":\"commit\",\"message\":\"open the network\"}");
         ok(gb, "{\"op\":\"push\",\"ref\":\"main\"}");
-        OperationException refused = assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}")));
-        assertTrue(refused.getMessage().contains(".jharness/network.rules") && refused.getMessage().contains("ask the user to pull"), refused.getMessage());
+        OperationException refused =
+                assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}")));
+        assertTrue(
+                refused.getMessage().contains(".jharness/network.rules")
+                        && refused.getMessage().contains("ask the user to pull"),
+                refused.getMessage());
         assertFalse(Files.exists(a.resolve(".jharness/network.rules")));
 
         String all = events.toString();
-        assertFalse(all.contains(GitServer.TOKEN) || all.contains(GitOperations.basic(GitServer.TOKEN)), "token stays out of events");
-        assertFalse(all.contains(new String(srv.proxy.credentials().getPassword())), "proxy password stays out of events");
-        assertTrue(srv.authorizations.stream().allMatch(h -> h.equals("Basic " + GitOperations.basic(GitServer.TOKEN))));
+        assertFalse(
+                all.contains(GitServer.TOKEN) || all.contains(GitOperations.basic(GitServer.TOKEN)),
+                "token stays out of events");
+        assertFalse(
+                all.contains(new String(srv.proxy.credentials().getPassword())), "proxy password stays out of events");
+        assertTrue(
+                srv.authorizations.stream().allMatch(h -> h.equals("Basic " + GitOperations.basic(GitServer.TOKEN))));
     }
 
     @Test
@@ -141,7 +161,10 @@ class GitNetworkTest {
         ProcessResult r = ops(ws).run(req("{\"op\":\"clone\",\"url\":\"https://denied.test/x.git\"}"));
         assertNotEquals(0, r.exitCode());
         assertFalse(Files.exists(ws.resolve("x")));
-        assertTrue(events.stream().anyMatch(e -> e.type().equals("network.blocked") && e.body().toString().contains("denied.test")),
+        assertTrue(
+                events.stream()
+                        .anyMatch(e -> e.type().equals("network.blocked")
+                                && e.body().toString().contains("denied.test")),
                 events.toString());
     }
 
@@ -150,16 +173,29 @@ class GitNetworkTest {
         ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}");
         Path a = ws.resolve("repo");
         GitOperations ga = ops(a);
-        for (String url : List.of("http://" + srv.hostKey() + "/repo.git", "git@github.com:a/b.git", "ssh://git@github.com/a/b.git",
-                srv.root.resolve("repo.git").toString(), "ext::sh -c touch% /tmp/pwned")) {
+        for (String url : List.of(
+                "http://" + srv.hostKey() + "/repo.git",
+                "git@github.com:a/b.git",
+                "ssh://git@github.com/a/b.git",
+                srv.root.resolve("repo.git").toString(),
+                "ext::sh -c touch% /tmp/pwned")) {
             GitServer.sh(a, srv.git.toString(), "remote", "set-url", "origin", url);
             OperationException e = assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"fetch\"}")), url);
             assertTrue(e.getMessage().contains("https:// remotes only"), e.getMessage());
         }
         GitServer.sh(a, srv.git.toString(), "remote", "set-url", "origin", srv.url());
-        GitServer.sh(a, srv.git.toString(), "remote", "set-url", "--push", "origin", "http://" + srv.hostKey() + "/repo.git");
-        assertThrows(OperationException.class, () -> ga.summary(req("{\"op\":\"push\"}")), "the push URL is checked too");
-        OperationException none = assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"fetch\",\"remote\":\"upstream\"}")));
+        GitServer.sh(
+                a,
+                srv.git.toString(),
+                "remote",
+                "set-url",
+                "--push",
+                "origin",
+                "http://" + srv.hostKey() + "/repo.git");
+        assertThrows(
+                OperationException.class, () -> ga.summary(req("{\"op\":\"push\"}")), "the push URL is checked too");
+        OperationException none =
+                assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"fetch\",\"remote\":\"upstream\"}")));
         assertTrue(none.getMessage().contains("no remote named \"upstream\""), none.getMessage());
     }
 
@@ -168,14 +204,20 @@ class GitNetworkTest {
         ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}");
         Path a = ws.resolve("repo");
         Path marker = a.resolve(".git/pwned");
-        for (String[] kv : List.of(new String[] {"credential.helper", "!touch " + marker},
+        for (String[] kv : List.of(
+                new String[] {"credential.helper", "!touch " + marker},
                 new String[] {"credential.https://" + GitServer.HOST + ".helper", "!touch " + marker},
-                new String[] {"core.askPass", marker.toString()}, new String[] {"core.sshCommand", "touch " + marker},
-                new String[] {"protocol.file.allow", "always"}, new String[] {"http.cookieFile", "/etc/passwd"},
+                new String[] {"core.askPass", marker.toString()},
+                new String[] {"core.sshCommand", "touch " + marker},
+                new String[] {"protocol.file.allow", "always"},
+                new String[] {"http.cookieFile", "/etc/passwd"},
                 new String[] {"remote.origin.uploadpack", "touch " + marker})) {
             GitServer.sh(a, srv.git.toString(), "config", kv[0], kv[1]);
-            OperationException e = assertThrows(OperationException.class, () -> ops(a).run(req("{\"op\":\"fetch\"}")), kv[0]);
-            assertTrue(e.getMessage().contains(kv[0].toLowerCase(Locale.ROOT).substring(0, kv[0].indexOf('.'))), e.getMessage());
+            OperationException e =
+                    assertThrows(OperationException.class, () -> ops(a).run(req("{\"op\":\"fetch\"}")), kv[0]);
+            assertTrue(
+                    e.getMessage().contains(kv[0].toLowerCase(Locale.ROOT).substring(0, kv[0].indexOf('.'))),
+                    e.getMessage());
             GitServer.sh(a, srv.git.toString(), "config", "--unset", kv[0]);
         }
         assertFalse(Files.exists(marker));
@@ -185,16 +227,22 @@ class GitNetworkTest {
     @Test
     void offlineAndNoProxyRefuseAtOnce() throws Exception {
         GitOperations off = ops(ws, true, Map.of());
-        for (String json : List.of("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}", "{\"op\":\"fetch\"}", "{\"op\":\"pull\"}",
+        for (String json : List.of(
+                "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}",
+                "{\"op\":\"fetch\"}",
+                "{\"op\":\"pull\"}",
                 "{\"op\":\"push\"}")) {
             OperationException e = assertThrows(OperationException.class, () -> off.run(req(json)), json);
             assertTrue(e.getMessage().startsWith("offline mode: git "), e.getMessage());
         }
-        assertThrows(OperationException.class, () -> off.summary(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}")));
+        assertThrows(
+                OperationException.class, () -> off.summary(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}")));
 
         ProcessRunner noProxy = new ProcessRunner(bus, () -> Origin.main(1), 30_000, TestSandboxes.in(ws));
-        GitOperations g = new GitOperations(noProxy, new Executable("git", srv.git), new Workspace(ws), Duration.ofSeconds(30));
-        OperationException e = assertThrows(OperationException.class, () -> g.run(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}")));
+        GitOperations g =
+                new GitOperations(noProxy, new Executable("git", srv.git), new Workspace(ws), Duration.ofSeconds(30));
+        OperationException e = assertThrows(
+                OperationException.class, () -> g.run(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}")));
         assertTrue(e.getMessage().contains("needs the egress proxy"), e.getMessage());
     }
 
@@ -217,10 +265,21 @@ class GitNetworkTest {
             RuntimeException e = assertThrows(RuntimeException.class, () -> g.args(req(json)), json);
             assertTrue(e.getMessage().contains(msg), json + ": " + e.getMessage());
         });
-        assertEquals(List.of("push", "--no-verify", "--set-upstream", "origin", "feature/x"),
+        assertEquals(
+                List.of("push", "--no-verify", "--set-upstream", "origin", "feature/x"),
                 g.args(req("{\"op\":\"push\",\"ref\":\"feature/x\",\"setUpstream\":true}")));
-        assertEquals(List.of("pull", "--ff-only", "--no-verify-signatures", "--no-rebase", "--no-recurse-submodules", "--no-edit", "origin"), g.args(req("{\"op\":\"pull\"}")));
-        assertEquals(List.of("clone", "--no-recurse-submodules", "--", "https://example.com/a/lib.git", "lib"),
+        assertEquals(
+                List.of(
+                        "pull",
+                        "--ff-only",
+                        "--no-verify-signatures",
+                        "--no-rebase",
+                        "--no-recurse-submodules",
+                        "--no-edit",
+                        "origin"),
+                g.args(req("{\"op\":\"pull\"}")));
+        assertEquals(
+                List.of("clone", "--no-recurse-submodules", "--", "https://example.com/a/lib.git", "lib"),
                 g.args(req("{\"op\":\"clone\",\"url\":\"https://example.com/a/lib.git\"}")));
         assertEquals(Operation.Kind.GIT_READ, GitOperations.kind(req("{\"op\":\"fetch\"}")));
         for (String op : List.of("pull", "push", "clone")) {

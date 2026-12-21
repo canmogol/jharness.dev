@@ -1,5 +1,10 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,13 +17,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
 
 /**
  * Spec 122: {@code api.saveSkill}. A request is checked as loading would, then asked as a {@code CONFIG} change that shows
@@ -37,7 +35,11 @@ final class SkillStore {
         }
 
         ObjectNode detail() {
-            return Json.object().put("path", shown()).put("name", name).put("scope", scope).put("text", text);
+            return Json.object()
+                    .put("path", shown())
+                    .put("name", name)
+                    .put("scope", scope)
+                    .put("text", text);
         }
     }
 
@@ -67,22 +69,25 @@ final class SkillStore {
         if (!q.isObject()) {
             throw new IllegalArgumentException("expected an object such as " + example);
         }
-        for (var it = q.fieldNames(); it.hasNext();) {
+        for (var it = q.fieldNames(); it.hasNext(); ) {
             String k = it.next();
             if (!FIELDS.contains(k)) {
-                throw new IllegalArgumentException("unknown field \"" + k + "\" (takes: " + String.join(", ", new TreeSet<>(FIELDS)) + ")");
+                throw new IllegalArgumentException(
+                        "unknown field \"" + k + "\" (takes: " + String.join(", ", new TreeSet<>(FIELDS)) + ")");
             }
         }
         String name = q.path("name").asText("");
         if (!SkillLibrary.NAME.matcher(name).matches()) {
-            throw new IllegalArgumentException("\"name\" uses lower-case letters, digits and '-', at most 40 (it's the folder's name)");
+            throw new IllegalArgumentException(
+                    "\"name\" uses lower-case letters, digits and '-', at most 40 (it's the folder's name)");
         }
         String scope = q.path("scope").asText("project");
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
         if (scope.equals("project") && !trusted) {
-            throw new IllegalArgumentException("this project isn't trusted, so its skills don't load; use scope \"user\"");
+            throw new IllegalArgumentException(
+                    "this project isn't trusted, so its skills don't load; use scope \"user\"");
         }
         for (String k : new String[] {"description", "body", "helpers"}) {
             if (q.hasNonNull(k) && !q.get(k).isTextual()) {
@@ -90,9 +95,11 @@ final class SkillStore {
             }
         }
         String description = q.path("description").asText("").strip();
-        if (description.isEmpty() || description.length() > SkillLibrary.MAX_DESCRIPTION || description.contains("\n")) {
-            throw new IllegalArgumentException("\"description\" says when to use the skill, in one line of 1 to " + SkillLibrary.MAX_DESCRIPTION
-                    + " characters");
+        if (description.isEmpty()
+                || description.length() > SkillLibrary.MAX_DESCRIPTION
+                || description.contains("\n")) {
+            throw new IllegalArgumentException("\"description\" says when to use the skill, in one line of 1 to "
+                    + SkillLibrary.MAX_DESCRIPTION + " characters");
         }
         String body = q.path("body").asText("").strip();
         if (body.isEmpty()) {
@@ -101,12 +108,14 @@ final class SkillStore {
         Map<String, String> files = new LinkedHashMap<>();
         String md = "---\nname: " + name + "\ndescription: " + description + "\n---\n" + body + "\n";
         if (md.getBytes(StandardCharsets.UTF_8).length > SkillLibrary.MAX_SKILL_BYTES) {
-            throw new IllegalArgumentException("SKILL.md would be larger than " + SkillLibrary.MAX_SKILL_BYTES / 1024 + " KB");
+            throw new IllegalArgumentException(
+                    "SKILL.md would be larger than " + SkillLibrary.MAX_SKILL_BYTES / 1024 + " KB");
         }
         try {
             SkillLibrary.Front f = SkillLibrary.front(md);
             if (!f.description().equals(description)) {
-                throw new IllegalArgumentException("\"description\" doesn't read back the same; leave out the quotes around it");
+                throw new IllegalArgumentException(
+                        "\"description\" doesn't read back the same; leave out the quotes around it");
             }
         } catch (IOException e) {
             throw new IllegalArgumentException("the skill wouldn't load: " + e.getMessage());
@@ -115,7 +124,8 @@ final class SkillStore {
         String helpers = q.path("helpers").asText("");
         if (!helpers.isBlank()) {
             if (helpers.getBytes(StandardCharsets.UTF_8).length > SkillLibrary.MAX_HELPERS_BYTES) {
-                throw new IllegalArgumentException("\"helpers\" is larger than " + SkillLibrary.MAX_HELPERS_BYTES / 1024 + " KB");
+                throw new IllegalArgumentException(
+                        "\"helpers\" is larger than " + SkillLibrary.MAX_HELPERS_BYTES / 1024 + " KB");
             }
             files.put("helpers.js", helpers.endsWith("\n") ? helpers : helpers + "\n");
         }
@@ -125,11 +135,19 @@ final class SkillStore {
         boolean exists = Files.isRegularFile(dir.resolve("SKILL.md"), LinkOption.NOFOLLOW_LINKS);
         StringBuilder text = new StringBuilder();
         files.forEach((f, t) -> text.append(f).append(":\n").append(t.strip()).append("\n\n"));
-        if (exists && !files.containsKey("helpers.js") && Files.exists(dir.resolve("helpers.js"), LinkOption.NOFOLLOW_LINKS)) {
+        if (exists
+                && !files.containsKey("helpers.js")
+                && Files.exists(dir.resolve("helpers.js"), LinkOption.NOFOLLOW_LINKS)) {
             text.append("helpers.js: removed");
         }
         String shown = (scope.equals("user") ? "~/.jharness/skills/" : ".jharness/skills/") + name + "/";
-        return new Change(dir, name, scope, files, text.toString().strip(), (exists ? "replace" : "save") + " the skill " + name + " (" + shown + ")");
+        return new Change(
+                dir,
+                name,
+                scope,
+                files,
+                text.toString().strip(),
+                (exists ? "replace" : "save") + " the skill " + name + " (" + shown + ")");
     }
 
     /** After the user's yes: writes the files, and says what happened, as JSON. */
@@ -149,8 +167,12 @@ final class SkillStore {
                 write(c.dir().resolve(f), text);
             }
         }
-        bus.publish(origin.get(), "skill.changed", Json.object().put("name", c.name()).put("scope", c.scope()).put("change", change));
-        return Json.write(Json.object().put("skill", c.name()).put("change", change).put("path", c.shown()));
+        bus.publish(
+                origin.get(),
+                "skill.changed",
+                Json.object().put("name", c.name()).put("scope", c.scope()).put("change", change));
+        return Json.write(
+                Json.object().put("skill", c.name()).put("change", change).put("path", c.shown()));
     }
 
     private static void write(Path f, String text) throws IOException {

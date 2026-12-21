@@ -1,17 +1,15 @@
 package dev.jharness.net.http;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.net.forge.ForgeClient;
+import dev.jharness.net.forge.ForgeRepo;
+import dev.jharness.net.forge.GitHubForge;
+import dev.jharness.net.forge.Proposal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.net.forge.ForgeClient;
-import dev.jharness.net.forge.ForgeRepo;
-import dev.jharness.net.forge.GitHubForge;
-import dev.jharness.net.forge.Proposal;
 
 /**
  * Spec 114: opens a GitHub pull request on {@code github.com} through the REST API ({@code POST /repos/OWNER/REPO/pulls}).
@@ -23,17 +21,19 @@ public final class GitHubPulls {
 
     /** The only host this sends to. */
     public static final URI API = GitHubForge.API;
+
     static final String API_VERSION = GitHubForge.API_VERSION;
 
     private final ForgeClient forges;
 
-    /** The session's client ({@link HttpOperations#github()}); tests pass a local stand-in for {@code api.github.com}. */
+    /** A client for {@code base}; tests pass a local stand-in for {@code api.github.com}. */
     GitHubPulls(Supplier<HttpClient> client, URI base) {
         this.forges = new ForgeClient(client, api -> base);
     }
 
     /** What to open; names are checked by the caller ({@code GitOperations.pullRequest}). */
-    public record Request(String owner, String repo, String title, String body, String base, String head, boolean draft) {}
+    public record Request(
+            String owner, String repo, String title, String body, String base, String head, boolean draft) {}
 
     /**
      * Opens the pull request.
@@ -53,7 +53,12 @@ public final class GitHubPulls {
      * {@code the token in GITHUB_TOKEN (git.credentials key "github.com/acme")}, for the 401 and 403 messages. Never the token.
      */
     public ObjectNode create(Request r, String token, String source, Duration timeout) {
-        return forges.open(GitHubForge.INSTANCE, new ForgeRepo(GitHubForge.HOST, List.of(r.owner(), r.repo())),
-                new Proposal(r.title(), r.body(), r.base(), r.head(), r.draft()), token, source, timeout);
+        return forges.open(
+                GitHubForge.INSTANCE,
+                new ForgeRepo(GitHubForge.HOST, List.of(r.owner(), r.repo())),
+                new Proposal(r.title(), r.body(), r.base(), r.head(), r.draft()),
+                token,
+                source,
+                timeout);
     }
 }

@@ -13,7 +13,9 @@ class ReviewBudgetTest {
         ReviewBudget b = ReviewBudget.of(1_200, 2_400);
         assertTrue(b.reached());
         assertTrue(b.chars() >= 450 && b.chars() <= 600, "about 500: " + b);
-        assertTrue(Math.abs(ReviewBudget.expectedMs(1_200, 2_400, b.chars()) - ReviewBudget.TARGET_MS) < 10, "it lands on the target");
+        assertTrue(
+                Math.abs(ReviewBudget.expectedMs(1_200, 2_400, b.chars()) - ReviewBudget.TARGET_MS) < 10,
+                "it lands on the target");
     }
 
     /** This Linux x86-64 box, loaded: 2.6 s short, 6.4 s with 400: even the floor is over 3 s. */
@@ -32,7 +34,10 @@ class ReviewBudgetTest {
         ReviewBudget b = ReviewBudget.of(300, 500);
         assertEquals(ReviewBudget.CEILING, b.chars());
         assertTrue(b.reached());
-        assertEquals(ReviewBudget.CEILING, ReviewBudget.of(400, 300).chars(), "noise (longer faster) gives the ceiling, not a crash");
+        assertEquals(
+                ReviewBudget.CEILING,
+                ReviewBudget.of(400, 300).chars(),
+                "noise (longer faster) gives the ceiling, not a crash");
     }
 
     @Test

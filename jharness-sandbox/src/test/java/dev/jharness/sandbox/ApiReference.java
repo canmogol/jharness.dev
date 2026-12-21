@@ -1,9 +1,9 @@
 package dev.jharness.sandbox;
 
-import java.util.Locale;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -32,7 +32,9 @@ final class ApiReference {
 
     static Parsed parse(String dts) {
         // Spec 086: the @help tag only keeps a type out of the system prompt; the reference shows it as written.
-        String[] lines = dts.replace("/** @help\n", "/**\n").replace("/** @help ", "/** ").split("\n", -1);
+        String[] lines = dts.replace("/** @help\n", "/**\n")
+                .replace("/** @help ", "/** ")
+                .split("\n", -1);
         int i = 0;
         StringBuilder comment = new StringBuilder();
         String overview = null;
@@ -86,10 +88,12 @@ final class ApiReference {
                     } else {
                         Matcher m = MEMBER.matcher(l);
                         if (m.matches()) {
-                            methods.add(new Method(m.group(1), m.group(2).strip(), m.group(3).strip(), doc));
+                            methods.add(new Method(
+                                    m.group(1), m.group(2).strip(), m.group(3).strip(), doc));
                             doc = "";
                         } else if (!l.isBlank()) {
-                            throw new IllegalArgumentException("api.d.ts: can't read the api member line \"" + l + "\"");
+                            throw new IllegalArgumentException(
+                                    "api.d.ts: can't read the api member line \"" + l + "\"");
                         }
                     }
                     i++;
@@ -200,18 +204,37 @@ final class ApiReference {
         p.types().forEach(t -> types.put(t.name(), t));
         StringBuilder b = new StringBuilder();
         b.append("# The `api` reference\n\n");
-        b.append("<!-- Generated from ").append(SOURCE).append(" by scripts/api-reference.sh; ApiReferenceTest checks it. Don't edit it by hand. -->\n\n");
-        b.append("Agent code reaches the project only through `api`. The model gets the same declarations in its system prompt. ")
+        b.append("<!-- Generated from ")
+                .append(SOURCE)
+                .append(" by scripts/api-reference.sh; ApiReferenceTest checks it. Don't edit it by hand. -->\n\n");
+        b.append(
+                        "Agent code reaches the project only through `api`. The model gets the same declarations in its system prompt. ")
                 .append("Each method is listed below, then the types they take and return.\n\n");
         b.append(p.overview()).append("\n\n");
         b.append("## Methods\n\n| Method | What it does |\n| --- | --- |\n");
         for (Method m : p.methods()) {
-            b.append("| [`").append(m.name()).append('(').append(paramNames(m.params())).append(")`](#").append(m.name().toLowerCase(Locale.ROOT))
-                    .append(") | ").append(cell(firstSentence(m.doc()))).append(" |\n");
+            b.append("| [`")
+                    .append(m.name())
+                    .append('(')
+                    .append(paramNames(m.params()))
+                    .append(")`](#")
+                    .append(m.name().toLowerCase(Locale.ROOT))
+                    .append(") | ")
+                    .append(cell(firstSentence(m.doc())))
+                    .append(" |\n");
         }
         for (Method m : p.methods()) {
-            b.append("\n### ").append(m.name()).append("\n\n```ts\napi.").append(m.name()).append('(').append(m.params()).append("): ")
-                    .append(m.result()).append("\n```\n\n").append(m.doc()).append('\n');
+            b.append("\n### ")
+                    .append(m.name())
+                    .append("\n\n```ts\napi.")
+                    .append(m.name())
+                    .append('(')
+                    .append(m.params())
+                    .append("): ")
+                    .append(m.result())
+                    .append("\n```\n\n")
+                    .append(m.doc())
+                    .append('\n');
             List<String> refs = new ArrayList<>();
             Matcher n = NAME.matcher(m.params() + " " + m.result());
             while (n.find()) {
@@ -221,13 +244,22 @@ final class ApiReference {
                 }
             }
             if (!refs.isEmpty()) {
-                b.append("\nTypes: ").append(String.join(", ", refs.stream().map(r -> "[`" + r + "`](#" + r.toLowerCase(Locale.ROOT) + ")").toList()))
+                b.append("\nTypes: ")
+                        .append(String.join(
+                                ", ",
+                                refs.stream()
+                                        .map(r -> "[`" + r + "`](#" + r.toLowerCase(Locale.ROOT) + ")")
+                                        .toList()))
                         .append('\n');
             }
         }
         b.append("\n## Types\n\nAs declared. Results named `...Json` are JSON strings: call `JSON.parse` on them.\n");
         for (Type t : p.types()) {
-            b.append("\n### ").append(t.name()).append("\n\n```ts\n").append(t.text()).append("\n```\n");
+            b.append("\n### ")
+                    .append(t.name())
+                    .append("\n\n```ts\n")
+                    .append(t.text())
+                    .append("\n```\n");
         }
         return b.toString();
     }

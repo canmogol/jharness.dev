@@ -78,12 +78,14 @@ public final class PortForward implements AutoCloseable {
     }
 
     private static boolean inUseMessage(BindException e) {
-        return e.getMessage() != null && e.getMessage().toLowerCase(java.util.Locale.ROOT).contains("in use");
+        return e.getMessage() != null
+                && e.getMessage().toLowerCase(java.util.Locale.ROOT).contains("in use");
     }
 
     private static OperationException inUse(int port, IOException e) {
-        return new OperationException("port " + port + " on this computer is in use, so the server can't be reached there ("
-                + e.getMessage() + "); stop what uses it, or stop the background process that serves it");
+        return new OperationException(
+                "port " + port + " on this computer is in use, so the server can't be reached there (" + e.getMessage()
+                        + "); stop what uses it, or stop the background process that serves it");
     }
 
     public int port() {
@@ -108,7 +110,8 @@ public final class PortForward implements AutoCloseable {
     }
 
     private void forward(Socket client) {
-        try (client; SocketChannel up = connect()) {
+        try (client;
+                SocketChannel up = connect()) {
             if (up != null) {
                 ProxyBridge.pipe(up, client);
             }

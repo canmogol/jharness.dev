@@ -1,8 +1,7 @@
 package dev.jharness.process;
 
-import java.nio.charset.StandardCharsets;
-
 import com.code_intelligence.jazzer.junit.FuzzTest;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Spec 103, AC-02: any text as a tool definition gives a definition or a {@link ToolDefinition.DefinitionException}, never another exception. In {@code mvn test} it replays the seeds in {@code ToolDefinitionFuzzTestInputs/}; the nightly

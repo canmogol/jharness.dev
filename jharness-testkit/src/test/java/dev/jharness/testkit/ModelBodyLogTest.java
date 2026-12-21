@@ -2,23 +2,7 @@ package dev.jharness.testkit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
 import dev.jharness.config.ModelProfile;
 import dev.jharness.config.Settings;
 import dev.jharness.events.BodyLog;
@@ -32,6 +16,19 @@ import dev.jharness.llm.ModelException;
 import dev.jharness.llm.ModelProvider;
 import dev.jharness.llm.ModelProviders;
 import dev.jharness.testkit.StubModelServer.Reply;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 206 (D-235): replayed Anthropic and OpenAI-compatible exchanges are logged exactly as sent and received, keys
@@ -43,6 +40,7 @@ class ModelBodyLogTest {
 
     @TempDir
     Path tmp;
+
     StubModelServer stub;
     BodyLog log;
     final EventBus bus = new EventBus("s-bodies");
@@ -62,15 +60,23 @@ class ModelBodyLogTest {
     }
 
     private ModelProfile profile(String provider, boolean logBodies, int retries, String baseUrl) throws Exception {
-        Settings s = Settings.parse("{\"models\":{\"p\":{\"provider\":\"" + provider + "\",\"baseUrl\":\"" + baseUrl + "\",\"model\":\"m-1\","
-                + "\"apiKeyEnv\":\"K\",\"maxTokens\":100,\"retries\":" + retries + ",\"logBodies\":" + logBodies + "}}}", "test");
+        Settings s = Settings.parse(
+                "{\"models\":{\"p\":{\"provider\":\"" + provider + "\",\"baseUrl\":\"" + baseUrl
+                        + "\",\"model\":\"m-1\"," + "\"apiKeyEnv\":\"K\",\"maxTokens\":100,\"retries\":" + retries
+                        + ",\"logBodies\":" + logBodies + "}}}",
+                "test");
         return s.models().resolve("p");
     }
 
     private ModelProvider provider(String provider, boolean logBodies, int retries) throws Exception {
         String base = stub.baseUrl() + (provider.equals(ModelProfile.OPENAI_COMPATIBLE) ? "/v1" : "");
-        return ModelProviders.create(profile(provider, logBodies, retries, base), bus, () -> Origin.main(1), Map.of("K", KEY)::get,
-                d -> true, log);
+        return ModelProviders.create(
+                profile(provider, logBodies, retries, base),
+                bus,
+                () -> Origin.main(1),
+                Map.of("K", KEY)::get,
+                d -> true,
+                log);
     }
 
     private static ChatRequest req() {
@@ -102,7 +108,9 @@ class ModelBodyLogTest {
     void anAnthropicExchangeIsLoggedAsSentAndReceived() throws Exception {
         String stream = "event: ping\ndata: {\"type\":\"ping\",\"echo\":\"" + KEY + "\"}\n\n" + Streams.ANTHROPIC_OK;
         stub.enqueue(Reply.sse(stream).with("x-echo", "key " + KEY).with("request-id", "req_9"));
-        assertEquals("Hello, world", provider(ModelProfile.ANTHROPIC, true, 0).stream(req(), t -> {}).text());
+        assertEquals(
+                "Hello, world",
+                provider(ModelProfile.ANTHROPIC, true, 0).stream(req(), t -> {}).text());
 
         List<JsonNode> l = lines();
         assertEquals(2, l.size());
@@ -115,35 +123,49 @@ class ModelBodyLogTest {
         assertEquals(stub.baseUrl() + "/v1/messages", rq.get("url").asText());
         assertEquals(BodyLog.REDACTED, rq.get("headers").get("x-api-key").asText());
         assertEquals("2023-06-01", rq.get("headers").get("anthropic-version").asText());
-        assertEquals(Json.parse(stub.requests().getFirst().body().replace(KEY, BodyLog.REDACTED)), rq.get("body"), "the body as sent");
+        assertEquals(
+                Json.parse(stub.requests().getFirst().body().replace(KEY, BodyLog.REDACTED)),
+                rq.get("body"),
+                "the body as sent");
 
         JsonNode rs = l.get(1);
         assertEquals("response", rs.get("kind").asText());
         assertEquals(rq.get("id"), rs.get("id"));
         assertEquals(200, rs.get("status").asInt());
         assertEquals("complete", rs.get("end").asText());
-        assertEquals(stream.replace(KEY, BodyLog.REDACTED), rs.get("stream").asText(), "the raw stream, SSE lines and all");
+        assertEquals(
+                stream.replace(KEY, BodyLog.REDACTED), rs.get("stream").asText(), "the raw stream, SSE lines and all");
         assertEquals("key [redacted]", rs.get("headers").get("x-echo").asText());
         assertEquals("req_9", rs.get("headers").get("request-id").asText());
         assertTrue(rs.get("durationMs").asLong() >= 0);
 
-        assertEquals(rq.get("id").asText(), of("model.request").getFirst().body().get("bodyId").asText());
-        assertEquals(rq.get("id").asText(), of("model.response").getFirst().body().get("bodyId").asText());
+        assertEquals(
+                rq.get("id").asText(),
+                of("model.request").getFirst().body().get("bodyId").asText());
+        assertEquals(
+                rq.get("id").asText(),
+                of("model.response").getFirst().body().get("bodyId").asText());
         assertNoKeyAnywhere();
     }
 
     @Test
     void anOpenAiCompatibleExchangeIsLoggedAsSentAndReceived() throws Exception {
-        String stream = Streams.OPENAI_OK.replace("\"role\":\"assistant\"", "\"role\":\"assistant\",\"echo\":\"" + KEY + "\"");
+        String stream =
+                Streams.OPENAI_OK.replace("\"role\":\"assistant\"", "\"role\":\"assistant\",\"echo\":\"" + KEY + "\"");
         assertTrue(stream.contains(KEY));
         stub.enqueue(Reply.sse(stream));
         provider(ModelProfile.OPENAI_COMPATIBLE, true, 0).stream(req(), t -> {});
         List<JsonNode> l = lines();
         assertEquals(2, l.size());
-        assertEquals(stub.baseUrl() + "/v1/chat/completions", l.get(0).get("url").asText());
-        assertEquals(BodyLog.REDACTED, l.get(0).get("headers").get("authorization").asText());
-        assertEquals(Json.parse(stub.requests().getFirst().body().replace(KEY, BodyLog.REDACTED)), l.get(0).get("body"));
-        assertEquals(stream.replace(KEY, BodyLog.REDACTED), l.get(1).get("stream").asText());
+        assertEquals(
+                stub.baseUrl() + "/v1/chat/completions", l.get(0).get("url").asText());
+        assertEquals(
+                BodyLog.REDACTED, l.get(0).get("headers").get("authorization").asText());
+        assertEquals(
+                Json.parse(stub.requests().getFirst().body().replace(KEY, BodyLog.REDACTED)),
+                l.get(0).get("body"));
+        assertEquals(
+                stream.replace(KEY, BodyLog.REDACTED), l.get(1).get("stream").asText());
         assertEquals("Bearer " + KEY, stub.requests().getFirst().header("authorization"), "what was sent is unchanged");
         assertNoKeyAnywhere();
     }
@@ -154,17 +176,23 @@ class ModelBodyLogTest {
         stub.enqueue(Reply.sse(Streams.ANTHROPIC_OK));
         provider(ModelProfile.ANTHROPIC, true, 2).stream(req(), t -> {});
         List<JsonNode> l = lines();
-        assertEquals(List.of("request", "response", "request", "response"), l.stream().map(n -> n.get("kind").asText()).toList());
+        assertEquals(
+                List.of("request", "response", "request", "response"),
+                l.stream().map(n -> n.get("kind").asText()).toList());
         assertEquals(1, l.get(0).get("attempt").asInt());
         assertEquals(2, l.get(2).get("attempt").asInt());
         assertNotEquals(l.get(0).get("id"), l.get(2).get("id"));
         assertEquals(529, l.get(1).get("status").asInt());
         assertEquals("error", l.get(1).get("end").asText());
-        assertTrue(l.get(1).get("reason").asText().contains("HTTP 529"), l.get(1).toString());
+        assertTrue(
+                l.get(1).get("reason").asText().contains("HTTP 529"), l.get(1).toString());
         assertEquals(Streams.ANTHROPIC_OVERLOADED, l.get(1).get("stream").asText(), "the whole error body");
         assertEquals("complete", l.get(3).get("end").asText());
-        assertEquals(List.of(l.get(0).get("id").asText(), l.get(2).get("id").asText()),
-                of("model.request").stream().map(e -> e.body().get("bodyId").asText()).toList());
+        assertEquals(
+                List.of(l.get(0).get("id").asText(), l.get(2).get("id").asText()),
+                of("model.request").stream()
+                        .map(e -> e.body().get("bodyId").asText())
+                        .toList());
     }
 
     @Test
@@ -201,14 +229,21 @@ class ModelBodyLogTest {
     @Test
     void aConnectionThatFailsGetsAResponseLineWithNoStatus() throws Exception {
         String dead = "http://127.0.0.1:" + freePort();
-        ModelProvider p = ModelProviders.create(profile(ModelProfile.ANTHROPIC, true, 0, dead), bus, () -> Origin.main(1),
-                Map.of("K", KEY)::get, d -> true, log);
+        ModelProvider p = ModelProviders.create(
+                profile(ModelProfile.ANTHROPIC, true, 0, dead),
+                bus,
+                () -> Origin.main(1),
+                Map.of("K", KEY)::get,
+                d -> true,
+                log);
         assertThrows(ModelException.class, () -> p.stream(req(), t -> {}));
         List<JsonNode> l = lines();
         assertEquals(2, l.size());
         assertTrue(l.get(1).get("status").isNull());
         assertEquals("error", l.get(1).get("end").asText());
-        assertTrue(l.get(1).get("reason").asText().startsWith("cannot reach"), l.get(1).toString());
+        assertTrue(
+                l.get(1).get("reason").asText().startsWith("cannot reach"),
+                l.get(1).toString());
         assertTrue(of("model.response").isEmpty());
     }
 
@@ -218,15 +253,36 @@ class ModelBodyLogTest {
         p.discoverContext();
         // Each lookup's response line is written when it comes; wait for all six.
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (lines().stream().filter(n -> n.get("kind").asText().equals("response")).count() < 6 && System.nanoTime() < end) {
+        while (lines().stream()
+                                .filter(n -> n.get("kind").asText().equals("response"))
+                                .count()
+                        < 6
+                && System.nanoTime() < end) {
             Thread.onSpinWait();
         }
         List<JsonNode> l = lines();
-        List<String> urls = l.stream().filter(n -> n.get("kind").asText().equals("request")).map(n -> n.get("url").asText()).sorted().toList();
-        assertEquals(List.of(stub.baseUrl() + "/api/ps", stub.baseUrl() + "/api/show", stub.baseUrl() + "/api/v0/models",
-                stub.baseUrl() + "/api/v1/models", stub.baseUrl() + "/props", stub.baseUrl() + "/v1/models"), urls);
-        assertTrue(l.stream().filter(n -> n.get("kind").asText().equals("response")).allMatch(n -> n.get("status").asInt() == 404), l.toString());
-        assertTrue(l.stream().filter(n -> n.get("kind").asText().equals("request")).allMatch(n -> n.get("headers").get("authorization").asText().equals(BodyLog.REDACTED)));
+        List<String> urls = l.stream()
+                .filter(n -> n.get("kind").asText().equals("request"))
+                .map(n -> n.get("url").asText())
+                .sorted()
+                .toList();
+        assertEquals(
+                List.of(
+                        stub.baseUrl() + "/api/ps",
+                        stub.baseUrl() + "/api/show",
+                        stub.baseUrl() + "/api/v0/models",
+                        stub.baseUrl() + "/api/v1/models",
+                        stub.baseUrl() + "/props",
+                        stub.baseUrl() + "/v1/models"),
+                urls);
+        assertTrue(
+                l.stream()
+                        .filter(n -> n.get("kind").asText().equals("response"))
+                        .allMatch(n -> n.get("status").asInt() == 404),
+                l.toString());
+        assertTrue(l.stream()
+                .filter(n -> n.get("kind").asText().equals("request"))
+                .allMatch(n -> n.get("headers").get("authorization").asText().equals(BodyLog.REDACTED)));
         assertNoKeyAnywhere();
     }
 

@@ -95,7 +95,8 @@ final class ProcessUsage {
         MethodHandle h = procPidRusage;
         if (h == null) {
             Linker linker = Linker.nativeLinker();
-            h = linker.downcallHandle(linker.defaultLookup().find("proc_pid_rusage").orElseThrow(),
+            h = linker.downcallHandle(
+                    linker.defaultLookup().find("proc_pid_rusage").orElseThrow(),
                     FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS));
             procPidRusage = h;
         }

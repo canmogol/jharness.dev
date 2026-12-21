@@ -21,6 +21,7 @@ public record ReviewBudget(int chars, boolean reached, long fixedMs) {
     public static final int CEILING = 1_000;
     /** The request text of the two calibration reviews. */
     static final int SHORT_CHARS = 30;
+
     static final int LONG_CHARS = 400;
     private static final double POWER = 1.5;
 

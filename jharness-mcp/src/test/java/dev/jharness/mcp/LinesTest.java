@@ -6,7 +6,6 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 
 /** Spec 163: the MCP client's line reader keeps each line to its limit and drops longer ones whole. */
@@ -31,7 +30,9 @@ class LinesTest {
 
     @Test
     void aLongLineIsDroppedAndTheNextOneIsRead() throws Exception {
-        assertEquals(List.of("ok", "<too long>", "next", "<too long>"), read("ok\n" + "x".repeat(20_000) + "\nnext\n" + "y".repeat(11), 10));
+        assertEquals(
+                List.of("ok", "<too long>", "next", "<too long>"),
+                read("ok\n" + "x".repeat(20_000) + "\nnext\n" + "y".repeat(11), 10));
         assertEquals(List.of("1234567890"), read("1234567890\n", 10), "a line at the limit is kept");
     }
 }

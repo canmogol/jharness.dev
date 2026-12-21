@@ -1,5 +1,8 @@
 package dev.jharness.events;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -37,10 +40,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
-
 /**
  * Spec 206 (D-235): the model body log, {@code <session>.bodies.jsonl} beside the session log. One JSON line per model
  * request (written before it is sent) and per response (written when it ends, fails or is cancelled). Secret header values,
@@ -59,24 +58,29 @@ public final class BodyLog implements AutoCloseable {
     static final int SLACK = 64 * 1024;
     /** Shorter secret values aren't replaced in text: a 1-character one would mask every match (as spec 193). */
     public static final int MIN_SECRET = 4;
+
     public static final String REDACTED = "[redacted]";
     public static final String SUFFIX = ".bodies.jsonl";
     public static final String COMPLETE = "complete";
     public static final String ERROR = "error";
     public static final String CANCELLED = "cancelled";
 
-    private static final Set<String> SECRET_HEADERS = Set.of("x-api-key", "authorization", "proxy-authorization", "cookie", "set-cookie");
+    private static final Set<String> SECRET_HEADERS =
+            Set.of("x-api-key", "authorization", "proxy-authorization", "cookie", "set-cookie");
     private static final List<String> SECRET_HEADER_PARTS = List.of("key", "token", "secret");
-    private static final List<String> SECRET_QUERY_PARTS = List.of("key", "token", "secret", "auth", "password", "sig", "credential");
+    private static final List<String> SECRET_QUERY_PARTS =
+            List.of("key", "token", "secret", "auth", "password", "sig", "credential");
     private static final Set<PosixFilePermission> FILE = PosixFilePermissions.fromString("rw-------");
 
     private final Path path;
     private final long maxFile;
     /** Ids differ between runs that append to one file (a resumed session). */
     private final String prefix = String.format("%08x", RANDOM.nextInt());
+
     private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
     /** The folder the file goes in. */
     private final Path folder;
+
     private final AtomicLong next = new AtomicLong();
     private final List<String> secrets = new CopyOnWriteArrayList<>();
     private final ExecutorService writer;
@@ -87,6 +91,7 @@ public final class BodyLog implements AutoCloseable {
     private long size;
     /** Set once the log won't write again: refused, full or closed. */
     private boolean stopped;
+
     private boolean failing;
     private volatile boolean closed;
     private final java.util.concurrent.atomic.AtomicBoolean used = new java.util.concurrent.atomic.AtomicBoolean();
@@ -95,7 +100,8 @@ public final class BodyLog implements AutoCloseable {
         this.path = path.toAbsolutePath();
         this.folder = java.util.Objects.requireNonNull(this.path.getParent(), "a body log needs a folder");
         this.maxFile = maxFile;
-        this.writer = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("jharness-body-log").factory());
+        this.writer = Executors.newSingleThreadExecutor(
+                Thread.ofPlatform().daemon().name("jharness-body-log").factory());
     }
 
     /** The body log beside a session's log; the file is made when the first line is written. */
@@ -142,15 +148,28 @@ public final class BodyLog implements AutoCloseable {
      *
      * @param secrets values to redact in this exchange (the profile's key), besides the session's
      */
-    public Exchange request(String agent, String profile, int attempt, String method, URI url, Map<String, List<String>> headers,
-            String body, Collection<String> secrets) {
+    public Exchange request(
+            String agent,
+            String profile,
+            int attempt,
+            String method,
+            URI url,
+            Map<String, List<String>> headers,
+            String body,
+            Collection<String> secrets) {
         if (closed) {
             return Exchange.NONE;
         }
         List<String> all = secretList(secrets);
         String id = prefix + "-" + next.incrementAndGet();
-        ObjectNode o = Json.object().put("kind", "request").put("id", id).put("time", Instant.now().toString());
-        o.put("agent", agent).put("profile", profile).put("attempt", attempt).put("method", method)
+        ObjectNode o = Json.object()
+                .put("kind", "request")
+                .put("id", id)
+                .put("time", Instant.now().toString());
+        o.put("agent", agent)
+                .put("profile", profile)
+                .put("attempt", attempt)
+                .put("method", method)
                 .put("url", redactUrl(url, all));
         o.set("headers", headers(headers, all));
         if (body != null) {
@@ -276,7 +295,10 @@ public final class BodyLog implements AutoCloseable {
                     return;
                 }
                 ended = true;
-                o = Json.object().put("kind", "response").put("id", id).put("time", Instant.now().toString());
+                o = Json.object()
+                        .put("kind", "response")
+                        .put("id", id)
+                        .put("time", Instant.now().toString());
                 if (status > 0) {
                     o.put("status", status);
                 } else {
@@ -380,7 +402,8 @@ public final class BodyLog implements AutoCloseable {
                 continue;
             }
             String j = jsonEscaped(s);
-            for (String f : List.of(s, s.strip(), j, j.replace("/", "\\/"), URLEncoder.encode(s, StandardCharsets.UTF_8))) {
+            for (String f :
+                    List.of(s, s.strip(), j, j.replace("/", "\\/"), URLEncoder.encode(s, StandardCharsets.UTF_8))) {
                 if (f.length() >= MIN_SECRET && !v.contains(f)) {
                     v.add(f);
                 }
@@ -405,7 +428,13 @@ public final class BodyLog implements AutoCloseable {
         String value;
         boolean changed;
 
-        Piece(int line, JsonNode root, com.fasterxml.jackson.databind.node.ContainerNode<?> parent, String field, int index, String value) {
+        Piece(
+                int line,
+                JsonNode root,
+                com.fasterxml.jackson.databind.node.ContainerNode<?> parent,
+                String field,
+                int index,
+                String value) {
             this.line = line;
             this.root = root;
             this.parent = parent;
@@ -492,13 +521,15 @@ public final class BodyLog implements AutoCloseable {
         return i != null && i.isIntegralNumber() ? path + "#" + i.asLong() : path;
     }
 
-    private static void walk(int line, JsonNode root, JsonNode n, String path, java.util.Map<String, List<Piece>> groups) {
+    private static void walk(
+            int line, JsonNode root, JsonNode n, String path, java.util.Map<String, List<Piece>> groups) {
         if (n instanceof ObjectNode o) {
             for (var e : o.properties()) {
                 JsonNode c = e.getValue();
                 String p = path + "/" + e.getKey();
                 if (c.isTextual()) {
-                    groups.computeIfAbsent(p, k -> new ArrayList<>()).add(new Piece(line, root, o, e.getKey(), -1, c.asText()));
+                    groups.computeIfAbsent(p, k -> new ArrayList<>())
+                            .add(new Piece(line, root, o, e.getKey(), -1, c.asText()));
                 } else {
                     walk(line, root, c, place(c, p), groups);
                 }
@@ -508,10 +539,19 @@ public final class BodyLog implements AutoCloseable {
                 JsonNode c = a.get(i);
                 String p = path + "/" + i;
                 if (c.isTextual()) {
-                    groups.computeIfAbsent(p, k -> new ArrayList<>()).add(new Piece(line, root, a, null, i, c.asText()));
+                    groups.computeIfAbsent(p, k -> new ArrayList<>())
+                            .add(new Piece(line, root, a, null, i, c.asText()));
                 } else {
-                    walk(line, root, c, c.isObject() && c.get("index") != null && c.get("index").isIntegralNumber()
-                            ? path + "/#" + c.get("index").asLong() : p, groups);
+                    walk(
+                            line,
+                            root,
+                            c,
+                            c.isObject()
+                                            && c.get("index") != null
+                                            && c.get("index").isIntegralNumber()
+                                    ? path + "/#" + c.get("index").asLong()
+                                    : p,
+                            groups);
                 }
             }
         }
@@ -650,7 +690,11 @@ public final class BodyLog implements AutoCloseable {
             if (size + line.length > maxFile) {
                 stopped = true;
                 String n = "the model body log reached " + mib(maxFile) + "; later bodies aren't logged";
-                byte[] note = (Json.write(Json.object().put("kind", "notice").put("time", Instant.now().toString()).put("notice", n)) + "\n")
+                byte[] note = (Json.write(Json.object()
+                                        .put("kind", "notice")
+                                        .put("time", Instant.now().toString())
+                                        .put("notice", n))
+                                + "\n")
                         .getBytes(StandardCharsets.UTF_8);
                 writeFully(note);
                 notices.accept(n);
@@ -665,7 +709,8 @@ public final class BodyLog implements AutoCloseable {
             if (channel == null) {
                 // The file can't be made or is not one to write to: stop, said once.
                 stopped = true;
-                notices.accept("cannot write the model body log " + path + ": " + e.getMessage() + "; bodies are not being logged");
+                notices.accept("cannot write the model body log " + path + ": " + e.getMessage()
+                        + "; bodies are not being logged");
                 return false;
             }
             try {
@@ -675,7 +720,8 @@ public final class BodyLog implements AutoCloseable {
             }
             if (!failing) {
                 failing = true;
-                notices.accept("cannot write the model body log " + path + ": " + e.getMessage() + "; bodies are not being logged");
+                notices.accept("cannot write the model body log " + path + ": " + e.getMessage()
+                        + "; bodies are not being logged");
             }
             return false;
         }
@@ -701,8 +747,12 @@ public final class BodyLog implements AutoCloseable {
     private void openChannel() throws IOException {
         SessionLog.createPrivateDirs(sessionsBase(), folder);
         boolean posix = FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
-        FileAttribute<?>[] attrs = posix ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(FILE)} : new FileAttribute<?>[0];
-        Set<OpenOption> create = Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, StandardOpenOption.APPEND,
+        FileAttribute<?>[] attrs =
+                posix ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(FILE)} : new FileAttribute<?>[0];
+        Set<OpenOption> create = Set.of(
+                StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE,
+                StandardOpenOption.APPEND,
                 LinkOption.NOFOLLOW_LINKS);
         try {
             channel = FileChannel.open(path, create, attrs);
@@ -711,15 +761,18 @@ public final class BodyLog implements AutoCloseable {
         } catch (FileAlreadyExistsException e) {
             // A resumed session's log, or something planted: checked below.
         }
-        FileChannel c = FileChannel.open(path, Set.of(StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS));
+        FileChannel c = FileChannel.open(
+                path, Set.of(StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS));
         try {
             if (posix) {
-                PosixFileAttributes a = Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                PosixFileAttributes a =
+                        Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
                 if (!a.isRegularFile()) {
                     throw new IOException("it is not a regular file");
                 }
                 if (!FILE.containsAll(a.permissions())) {
-                    throw new IOException("others may read it (mode " + PosixFilePermissions.toString(a.permissions()) + "); delete it");
+                    throw new IOException("others may read it (mode " + PosixFilePermissions.toString(a.permissions())
+                            + "); delete it");
                 }
                 if (!a.owner().equals(Files.getOwner(folder, LinkOption.NOFOLLOW_LINKS))) {
                     throw new IOException("another user owns it");

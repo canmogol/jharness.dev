@@ -1,5 +1,8 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
+import dev.jharness.web.Control.Refused;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
@@ -8,11 +11,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.web.Control.Refused;
 
 /**
  * Spec 145, D-180: dictation from the control link. The page records, resamples to 16 kHz mono 16-bit and posts a chunk a
@@ -32,7 +30,8 @@ final class BrowserDictation {
     /** How long stop waits for the last pass. */
     static final Duration STOP_TIMEOUT = Duration.ofMinutes(2);
     /** Reasons the page may give for a cancel; anything else is {@code cancelled}. */
-    static final Set<String> CANCEL_REASONS = Set.of("cancelled", "no-permission", "no-device", "device-lost", "insecure");
+    static final Set<String> CANCEL_REASONS =
+            Set.of("cancelled", "no-permission", "no-device", "device-lost", "insecure");
 
     private final Supplier<DictationException> missing;
     private final Function<java.util.function.Consumer<LiveTranscriber.Update>, LiveTranscriber> transcribers;
@@ -64,8 +63,11 @@ final class BrowserDictation {
      * @param transcribers a new {@link LiveTranscriber} for a recording, given its update listener
      * @param publish emits a host event as agent {@code dictation}
      */
-    BrowserDictation(Supplier<DictationException> missing, Function<java.util.function.Consumer<LiveTranscriber.Update>, LiveTranscriber> transcribers,
-            BiConsumer<String, ObjectNode> publish, LongSupplier clock) {
+    BrowserDictation(
+            Supplier<DictationException> missing,
+            Function<java.util.function.Consumer<LiveTranscriber.Update>, LiveTranscriber> transcribers,
+            BiConsumer<String, ObjectNode> publish,
+            LongSupplier clock) {
         this.missing = missing;
         this.transcribers = transcribers;
         this.publish = publish;
@@ -76,12 +78,19 @@ final class BrowserDictation {
     static BrowserDictation forSession(dev.jharness.agent.Session session) {
         var store = new dev.jharness.net.models.ModelStore(dev.jharness.net.models.ModelStore.folder(session.home()));
         java.nio.file.Path ws = session.workspace().root();
-        Supplier<java.util.Optional<dev.jharness.process.Executable>> whisper = () -> dev.jharness.process.Executables.resolve(Dictation.WHISPER, ws);
-        Supplier<java.util.Optional<java.nio.file.Path>> model = () -> store.present(Dictation.MODEL) ? java.util.Optional.of(store.path(Dictation.MODEL))
+        Supplier<java.util.Optional<dev.jharness.process.Executable>> whisper =
+                () -> dev.jharness.process.Executables.resolve(Dictation.WHISPER, ws);
+        Supplier<java.util.Optional<java.nio.file.Path>> model = () -> store.present(Dictation.MODEL)
+                ? java.util.Optional.of(store.path(Dictation.MODEL))
                 : java.util.Optional.empty();
-        return new BrowserDictation(() -> Dictation.missing(whisper.get(), model.get()),
-                listener -> new LiveTranscriber(pcm -> Dictation.transcribe(whisper.get(), model.get(), session.childTmp(), session.dictationRunner(), pcm), listener),
-                (type, body) -> session.bus().publish(new dev.jharness.events.Origin("dictation", 0), type, body), System::currentTimeMillis);
+        return new BrowserDictation(
+                () -> Dictation.missing(whisper.get(), model.get()),
+                listener -> new LiveTranscriber(
+                        pcm -> Dictation.transcribe(
+                                whisper.get(), model.get(), session.childTmp(), session.dictationRunner(), pcm),
+                        listener),
+                (type, body) -> session.bus().publish(new dev.jharness.events.Origin("dictation", 0), type, body),
+                System::currentTimeMillis);
     }
 
     /** {@code POST /control/dictation}: {@code start}, {@code stop} or {@code cancel}. */
@@ -107,7 +116,7 @@ final class BrowserDictation {
         byte[] b = new byte[16];
         random.nextBytes(b);
         String id = Base64.getUrlEncoder().withoutPadding().encodeToString(b);
-        active = new Recording(id, clock.getAsLong(), transcribers.apply(u -> { }));
+        active = new Recording(id, clock.getAsLong(), transcribers.apply(u -> {}));
         publish.accept("dictation.started", Json.object().put("source", "browser"));
         return Json.write(Json.object().put("ok", true).put("id", id).put("maxSeconds", Recorder.MAX_SECONDS));
     }
@@ -175,8 +184,13 @@ final class BrowserDictation {
             throw new Refused(409, u.message());
         }
         double seconds = r.live.seconds();
-        publish.accept("dictation.completed", Json.object().put("source", "browser").put("audioSeconds", Math.round(seconds * 10) / 10.0)
-                .put("chars", u.finalText().length()).put("durationMs", clock.getAsLong() - t0));
+        publish.accept(
+                "dictation.completed",
+                Json.object()
+                        .put("source", "browser")
+                        .put("audioSeconds", Math.round(seconds * 10) / 10.0)
+                        .put("chars", u.finalText().length())
+                        .put("durationMs", clock.getAsLong() - t0));
         return json(id, u, seconds);
     }
 
@@ -187,7 +201,8 @@ final class BrowserDictation {
             r.live.cancel();
             failed(reason != null && CANCEL_REASONS.contains(reason) ? reason : "cancelled");
         } else if (id == null && reason != null && CANCEL_REASONS.contains(reason)) {
-            // A recording that never started (the microphone was refused before the start reached here): said all the same.
+            // A recording that never started (the microphone was refused before the start reached here): said all the
+            // same.
             failed(reason);
         }
         return Json.write(Json.object().put("ok", true).put("done", true));
@@ -226,11 +241,17 @@ final class BrowserDictation {
     }
 
     private void failed(String reason) {
-        publish.accept("dictation.failed", Json.object().put("source", "browser").put("reason", reason));
+        publish.accept(
+                "dictation.failed", Json.object().put("source", "browser").put("reason", reason));
     }
 
     private static String json(String id, LiveTranscriber.Update u, double seconds) {
-        return Json.write(Json.object().put("ok", true).put("id", id).put("final", u.finalText()).put("draft", u.draft()).put("done", u.done())
+        return Json.write(Json.object()
+                .put("ok", true)
+                .put("id", id)
+                .put("final", u.finalText())
+                .put("draft", u.draft())
+                .put("done", u.done())
                 .put("seconds", Math.round(seconds * 10) / 10.0));
     }
 }

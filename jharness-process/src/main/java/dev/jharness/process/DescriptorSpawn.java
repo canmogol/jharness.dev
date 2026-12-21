@@ -25,7 +25,7 @@ final class DescriptorSpawn {
     private DescriptorSpawn() {}
 
     /** Tests only: runs with the child's pid right after it started, before it is tracked (review F7). */
-    static volatile java.util.function.IntConsumer afterSpawn = pid -> { };
+    static volatile java.util.function.IntConsumer afterSpawn = pid -> {};
 
     /** Why runs with descriptors can't start here, or empty. */
     static java.util.Optional<String> unsupported() {
@@ -39,7 +39,13 @@ final class DescriptorSpawn {
      * @param mergeStderr stderr into stdout, as {@link ProcessBuilder#redirectErrorStream(boolean)}
      * @param inherited descriptors the child gets as 3, 4, ...; the caller still owns and closes them
      */
-    static SpawnedProcess start(List<String> argv, Path cwd, Map<String, String> env, boolean pipeStdin, boolean mergeStderr, int[] inherited)
+    static SpawnedProcess start(
+            List<String> argv,
+            Path cwd,
+            Map<String, String> env,
+            boolean pipeStdin,
+            boolean mergeStderr,
+            int[] inherited)
             throws IOException {
         if (argv.isEmpty() || !argv.getFirst().startsWith("/")) {
             throw new IOException("the program must be an absolute path");
@@ -58,7 +64,8 @@ final class DescriptorSpawn {
         List<Integer> mine = new ArrayList<>();
         List<AutoCloseable> streams = new ArrayList<>();
         try {
-            // Every descriptor handed on must be numbered above the child's, so no dup2 overwrites one still to be copied.
+            // Every descriptor handed on must be numbered above the child's, so no dup2 overwrites one still to be
+            // copied.
             int[] from = inherited.clone();
             for (int i = 0; i < from.length; i++) {
                 if (from[i] < 3 + from.length) {
@@ -88,7 +95,15 @@ final class DescriptorSpawn {
                 stdin = add(streams, new FileOutputStream(proc(p[1])));
                 in = new Libc.PipeStdin(p[0]);
             }
-            int pid = Libc.spawn(args[0], args, envp.toArray(new byte[0][]), bytes(cwd.toString()), in, out[1], err == null ? out[1] : err[1], from);
+            int pid = Libc.spawn(
+                    args[0],
+                    args,
+                    envp.toArray(new byte[0][]),
+                    bytes(cwd.toString()),
+                    in,
+                    out[1],
+                    err == null ? out[1] : err[1],
+                    from);
             try {
                 afterSpawn.accept(pid);
                 SpawnedProcess p = new SpawnedProcess(pid, stdin, stdout, stderr);
@@ -381,7 +396,8 @@ final class DescriptorSpawn {
 
         @Override
         public String toString() {
-            return "SpawnedProcess[pid=" + pid + ", exitValue=" + (isAlive() ? "\"not exited\"" : Integer.toString(exitValue())) + "]";
+            return "SpawnedProcess[pid=" + pid + ", exitValue="
+                    + (isAlive() ? "\"not exited\"" : Integer.toString(exitValue())) + "]";
         }
     }
 }

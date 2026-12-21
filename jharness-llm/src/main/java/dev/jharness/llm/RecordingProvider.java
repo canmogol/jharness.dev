@@ -1,5 +1,6 @@
 package dev.jharness.llm;
 
+import dev.jharness.events.Json;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -7,8 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.function.Consumer;
-
-import dev.jharness.events.Json;
 
 /** Passes calls to a real provider and appends each reply or error to a JSONL file for {@link ReplayProvider}. */
 public final class RecordingProvider implements ModelProvider {
@@ -104,7 +103,8 @@ public final class RecordingProvider implements ModelProvider {
 
     private synchronized void append(String line) {
         try {
-            Files.writeString(file, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            Files.writeString(
+                    file, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot write recording " + file, e);
         }

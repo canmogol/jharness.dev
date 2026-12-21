@@ -7,7 +7,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.jline.keymap.KeyMap;
 import org.jline.reader.Binding;
 import org.jline.reader.Reference;
@@ -55,8 +54,7 @@ final class DictationKey {
 
     private static final Pattern FORM = Pattern.compile("(?:ctrl\\s*[+-]\\s*|c-|\\^)([a-z])", Pattern.CASE_INSENSITIVE);
 
-    private DictationKey() {
-    }
+    private DictationKey() {}
 
     /**
      * The Ctrl+letter keys that can't be the dictation key, with why: {@link #TERMINAL}, then what {@code map} says: a
@@ -77,7 +75,9 @@ final class DictationKey {
                 continue;
             }
             Binding b = map.getBound(seq);
-            if (b instanceof Reference r && r.name().startsWith("jharness-") && !r.name().equals(WIDGET)) {
+            if (b instanceof Reference r
+                    && r.name().startsWith("jharness-")
+                    && !r.name().equals(WIDGET)) {
                 out.put(c, "JHarness's " + r.name().substring("jharness-".length()) + " key");
             }
         }
@@ -104,7 +104,8 @@ final class DictationKey {
         Matcher m = FORM.matcher(v);
         String why;
         if (!m.matches()) {
-            why = "it isn't a Ctrl+letter key; function keys and others aren't offered, since terminals don't send them alike";
+            why =
+                    "it isn't a Ctrl+letter key; function keys and others aren't offered, since terminals don't send them alike";
         } else {
             char c = m.group(1).toUpperCase(Locale.ROOT).charAt(0);
             String reason = taken.get(c);
@@ -114,7 +115,10 @@ final class DictationKey {
             why = "Ctrl+" + c + " is " + reason;
         }
         String shown = v.length() > 40 ? v.substring(0, 40) + "…" : v;
-        return new Choice('G', DEFAULT, "ui.dictationKey \"" + shown + "\" can't be used: " + why + ". Allowed: "
-                + String.join(", ", allowed(taken)) + ". Using " + DEFAULT + ".");
+        return new Choice(
+                'G',
+                DEFAULT,
+                "ui.dictationKey \"" + shown + "\" can't be used: " + why + ". Allowed: "
+                        + String.join(", ", allowed(taken)) + ". Using " + DEFAULT + ".");
     }
 }

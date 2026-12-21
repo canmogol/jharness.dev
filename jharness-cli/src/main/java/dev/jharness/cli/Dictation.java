@@ -1,5 +1,13 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
+import dev.jharness.net.models.LocalModel;
+import dev.jharness.net.models.LocalModels;
+import dev.jharness.process.ChildSandbox;
+import dev.jharness.process.Executable;
+import dev.jharness.process.ProcessResult;
+import dev.jharness.process.ProcessRunner;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,16 +18,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.net.models.LocalModel;
-import dev.jharness.net.models.LocalModels;
-import dev.jharness.process.ChildSandbox;
-import dev.jharness.process.Executable;
-import dev.jharness.process.ProcessResult;
-import dev.jharness.process.ProcessRunner;
 
 /**
  * Spec 111, D-145: dictation on the prompt. Ctrl+G (or {@code ui.dictationKey}, spec 147) starts recording, the key again
@@ -34,7 +32,11 @@ final class Dictation {
     static final LocalModel MODEL = LocalModels.WHISPER_BASE_EN;
     static final Duration TRANSCRIBE_TIMEOUT = Duration.ofMinutes(3);
 
-    enum State { IDLE, RECORDING, TRANSCRIBING }
+    enum State {
+        IDLE,
+        RECORDING,
+        TRANSCRIBING
+    }
 
     /** What dictation needs from the session and the screen; tests give their own. */
     interface Host {
@@ -119,9 +121,11 @@ final class Dictation {
     private volatile LiveTranscriber.Update preview;
     /** Bumped by every start and cancel, so a cancelled transcription's text is dropped. */
     private long generation;
+
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     /** Tests run the work on their own thread. */
-    Consumer<Runnable> worker = r -> Thread.ofPlatform().name("jharness-dictation").daemon(true).start(r);
+    Consumer<Runnable> worker =
+            r -> Thread.ofPlatform().name("jharness-dictation").daemon(true).start(r);
     /** Spec 147: a live transcriber for a recording, given its listener; tests give canned text. */
     java.util.function.Function<Consumer<LiveTranscriber.Update>, LiveTranscriber> transcribers =
             listener -> new LiveTranscriber(this::whisper, listener);
@@ -354,8 +358,10 @@ final class Dictation {
                 throw new DictationException("too-short", "nothing recorded");
             }
             if (silent(pcm)) {
-                throw new DictationException("silence", "only silence was recorded; on macOS, check that the terminal may use the microphone"
-                        + " (System Settings → Privacy & Security → Microphone)");
+                throw new DictationException(
+                        "silence",
+                        "only silence was recorded; on macOS, check that the terminal may use the microphone"
+                                + " (System Settings → Privacy & Security → Microphone)");
             }
             LiveTranscriber.Update u = f.live.finish(TRANSCRIBE_TIMEOUT);
             if (u.failed()) {
@@ -392,8 +398,12 @@ final class Dictation {
             preview = null;
         }
         host.insert(text);
-        host.publish("dictation.completed", Json.object().put("audioSeconds", Math.round(seconds * 10) / 10.0)
-                .put("chars", text.length()).put("durationMs", clock.getAsLong() - t0));
+        host.publish(
+                "dictation.completed",
+                Json.object()
+                        .put("audioSeconds", Math.round(seconds * 10) / 10.0)
+                        .put("chars", text.length())
+                        .put("durationMs", clock.getAsLong() - t0));
         host.redraw();
     }
 
@@ -427,24 +437,34 @@ final class Dictation {
      * Runs {@code whisper-cli} once on 16 kHz mono 16-bit PCM and returns its transcript (spec 111; spec 145's live passes
      * use it too). The audio goes into a WAV file (0600) in a private folder (0700) under {@code tmp}, deleted afterwards.
      */
-    static String transcribe(Optional<Executable> whisper, Optional<Path> model, Path tmp, ProcessRunner runner, byte[] pcm)
+    static String transcribe(
+            Optional<Executable> whisper, Optional<Path> model, Path tmp, ProcessRunner runner, byte[] pcm)
             throws DictationException {
         Path dir = null;
         try {
-            dir = Files.createTempDirectory(tmp, "dictation-", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-            Path wav = Files.createFile(dir.resolve("speech.wav"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            dir = Files.createTempDirectory(
+                    tmp,
+                    "dictation-",
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            Path wav = Files.createFile(
+                    dir.resolve("speech.wav"),
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             Files.write(wav, Wav.of(pcm, Recorder.RATE, Recorder.CHANNELS));
             Executable exe = whisper.orElseThrow(() -> new DictationException("no-whisper", WHISPER + " went away"));
             Path m = model.orElseThrow(() -> new DictationException("no-model", MODEL.name() + " went away"));
-            ProcessResult res = runner.run(exe, args(m, wav), dir, TRANSCRIBE_TIMEOUT, Map.of(), ChildSandbox.Grants.NONE);
+            ProcessResult res =
+                    runner.run(exe, args(m, wav), dir, TRANSCRIBE_TIMEOUT, Map.of(), ChildSandbox.Grants.NONE);
             if (res.exitCode() != 0) {
-                throw new DictationException("whisper-failed", WHISPER + " failed (exit " + res.exitCode() + "): " + lastLine(res.output()));
+                throw new DictationException(
+                        "whisper-failed", WHISPER + " failed (exit " + res.exitCode() + "): " + lastLine(res.output()));
             }
-            // Spec 112: the transcript is read from the file whisper-cli writes, never from its output, where its own log
+            // Spec 112: the transcript is read from the file whisper-cli writes, never from its output, where its own
+            // log
             // lines (and OpenMP's warnings) would land in the prompt.
             Path txt = dir.resolve("speech.txt");
             if (!Files.isRegularFile(txt)) {
-                throw new DictationException("whisper-failed", WHISPER + " wrote no transcript: " + lastLine(res.output()));
+                throw new DictationException(
+                        "whisper-failed", WHISPER + " wrote no transcript: " + lastLine(res.output()));
             }
             return text(Files.readString(txt));
         } catch (IOException | RuntimeException e) {
@@ -459,11 +479,16 @@ final class Dictation {
     /** The reason and message when whisper-cli or the model is missing, or null when both are there (spec 111, AC-05). */
     static DictationException missing(Optional<Executable> whisper, Optional<Path> model) {
         if (whisper.isEmpty()) {
-            return new DictationException("no-whisper", "dictation needs whisper.cpp's whisper-cli on PATH: brew install whisper-cpp on macOS; on Linux, build it"
-                    + " (github.com/ggml-org/whisper.cpp) and put build/bin/whisper-cli on PATH");
+            return new DictationException(
+                    "no-whisper",
+                    "dictation needs whisper.cpp's whisper-cli on PATH: brew install whisper-cpp on macOS; on Linux, build it"
+                            + " (github.com/ggml-org/whisper.cpp) and put build/bin/whisper-cli on PATH");
         }
         if (model.isEmpty()) {
-            return new DictationException("no-model", "dictation needs the Whisper model: jharness models pull " + MODEL.name() + " (" + MODEL.bytes() / 1_000_000 + " MB)");
+            return new DictationException(
+                    "no-model",
+                    "dictation needs the Whisper model: jharness models pull " + MODEL.name() + " ("
+                            + MODEL.bytes() / 1_000_000 + " MB)");
         }
         return null;
     }
@@ -475,7 +500,8 @@ final class Dictation {
      */
     static List<String> args(Path model, Path wav) {
         String base = wav.toString().replaceFirst("\\.wav$", "");
-        return List.of("-m", model.toString(), "-f", wav.toString(), "-l", "en", "-nt", "-np", "-ng", "-otxt", "-of", base);
+        return List.of(
+                "-m", model.toString(), "-f", wav.toString(), "-l", "en", "-nt", "-np", "-ng", "-otxt", "-of", base);
     }
 
     /** The transcript from whisper-cli's output: its text lines joined, without markers such as {@code [BLANK_AUDIO]}. */
@@ -483,7 +509,10 @@ final class Dictation {
         StringBuilder b = new StringBuilder();
         for (String line : output.split("\\R")) {
             String t = line.replaceAll("\\[[A-Z_ ]+\\]|\\((?:[a-z ]+)\\)", "").strip();
-            if (t.isEmpty() || line.startsWith("whisper_") || line.startsWith("main:") || line.startsWith("system_info")) {
+            if (t.isEmpty()
+                    || line.startsWith("whisper_")
+                    || line.startsWith("main:")
+                    || line.startsWith("system_info")) {
                 continue;
             }
             b.append(b.isEmpty() ? "" : " ").append(t);
@@ -527,8 +556,7 @@ final class Dictation {
     }
 
     /** Spec 147: one row of live text; {@code text} up to {@code split} is final, the rest is the draft, shown dimmed. */
-    record PreviewRow(String text, int split) {
-    }
+    record PreviewRow(String text, int split) {}
 
     /** Spec 147: how many rows the live text may take in a window this many rows high: 3, 1 under 16 rows, none under 8. */
     static int previewRoom(int rows) {
@@ -605,7 +633,8 @@ final class Dictation {
             line = dot + " recording" + sep + time + sep + keyName + " stops" + sep + "Esc cancels";
         } else {
             String[] frames = unicode ? WaitingLine.FRAMES : WaitingLine.ASCII_FRAMES;
-            line = frames[(int) Math.floorMod(frame, (long) frames.length)] + " transcribing" + sep + time + sep + "Esc cancels";
+            line = frames[(int) Math.floorMod(frame, (long) frames.length)] + " transcribing" + sep + time + sep
+                    + "Esc cancels";
         }
         int max = Math.max(1, width - 1);
         return line.length() <= max ? line : line.substring(0, Math.max(0, max - 1)) + (unicode ? "…" : ".");

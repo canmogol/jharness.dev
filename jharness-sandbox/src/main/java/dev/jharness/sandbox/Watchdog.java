@@ -21,7 +21,12 @@ final class Watchdog {
         void closeEngine();
     }
 
-    enum Outcome { FINISHED, CONTEXT_CLOSED, ENGINE_CLOSED, FAILED }
+    enum Outcome {
+        FINISHED,
+        CONTEXT_CLOSED,
+        ENGINE_CLOSED,
+        FAILED
+    }
 
     private static final long TICK_MS = 20;
 

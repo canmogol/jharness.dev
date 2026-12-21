@@ -1,7 +1,6 @@
 package dev.jharness.cli;
 
 import java.util.Map;
-
 import org.jline.utils.AttributedStyle;
 
 /**
@@ -27,7 +26,9 @@ final class TermColors {
 
     /** The same color for JLine's status rows. */
     static AttributedStyle style(int rgb, boolean truecolor) {
-        return truecolor ? AttributedStyle.DEFAULT.foregroundRgb(rgb) : AttributedStyle.DEFAULT.foreground(nearest256(rgb));
+        return truecolor
+                ? AttributedStyle.DEFAULT.foregroundRgb(rgb)
+                : AttributedStyle.DEFAULT.foreground(nearest256(rgb));
     }
 
     private static final int[] LEVELS = {0, 95, 135, 175, 215, 255};

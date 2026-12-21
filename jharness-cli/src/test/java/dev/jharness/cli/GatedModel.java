@@ -1,5 +1,12 @@
 package dev.jharness.cli;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.llm.ChatReply;
+import dev.jharness.llm.ChatRequest;
+import dev.jharness.llm.ModelException;
+import dev.jharness.llm.ModelProvider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -9,14 +16,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.llm.ChatReply;
-import dev.jharness.llm.ChatRequest;
-import dev.jharness.llm.ModelException;
-import dev.jharness.llm.ModelProvider;
 
 /**
  * Spec 181: a fake model whose every call waits until the test answers it. Each agent (main, sub-N) has at most one call
@@ -138,7 +137,13 @@ final class GatedModel implements ModelProvider {
         calls.merge(o.agent(), 1, Integer::sum);
         String text;
         try {
-            bus.publish(o, "model.request", Json.object().put("provider", "gated").put("model", "gated").put("messages", request.messages().size()));
+            bus.publish(
+                    o,
+                    "model.request",
+                    Json.object()
+                            .put("provider", "gated")
+                            .put("model", "gated")
+                            .put("messages", request.messages().size()));
             text = call.reply.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -151,8 +156,16 @@ final class GatedModel implements ModelProvider {
         bus.publish(o, "model.delta", Json.object().put("text", text));
         onDelta.accept(text);
         ChatReply reply = new ChatReply(text, "", "stop", 0, 0, 0, 0, 0);
-        bus.publish(o, "model.completed", Json.object().put("provider", "gated").put("model", "gated").put("stopReason", "stop")
-                .put("inputTokens", 0).put("outputTokens", 0).put("text", text));
+        bus.publish(
+                o,
+                "model.completed",
+                Json.object()
+                        .put("provider", "gated")
+                        .put("model", "gated")
+                        .put("stopReason", "stop")
+                        .put("inputTokens", 0)
+                        .put("outputTokens", 0)
+                        .put("text", text));
         return reply;
     }
 

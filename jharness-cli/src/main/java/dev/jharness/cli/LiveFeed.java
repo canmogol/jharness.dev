@@ -1,19 +1,17 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.agent.Session;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
+import dev.jharness.events.SessionLog;
+import dev.jharness.web.EventFeed;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.agent.Session;
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
-import dev.jharness.events.SessionLog;
-import dev.jharness.web.EventFeed;
 
 /**
  * This run's events as one feed, the stream of {@code --output stream-json} (D-082): what the session log already
@@ -64,7 +62,10 @@ final class LiveFeed {
             for (JsonNode line : lines.subList(from, lines.size())) {
                 if (logged.add(line.path("id").asText())) {
                     // Spec 176: a line logged before levels gets one, as a live event has.
-                    sink.accept(Json.write(line instanceof com.fasterxml.jackson.databind.node.ObjectNode o ? dev.jharness.events.EventLevel.stamp(o) : line));
+                    sink.accept(Json.write(
+                            line instanceof com.fasterxml.jackson.databind.node.ObjectNode o
+                                    ? dev.jharness.events.EventLevel.stamp(o)
+                                    : line));
                 }
             }
             List<Event> early = held;

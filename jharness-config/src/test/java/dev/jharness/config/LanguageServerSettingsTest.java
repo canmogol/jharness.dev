@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,7 +22,9 @@ class LanguageServerSettingsTest {
     @Test
     void shippedServersAndTheirDefaults() {
         LanguageServerSettings d = Settings.defaults().languageServers();
-        assertEquals(List.of("java", "typescript", "go", "python"), List.copyOf(d.servers().keySet()));
+        assertEquals(
+                List.of("java", "typescript", "go", "python"),
+                List.copyOf(d.servers().keySet()));
         LanguageServerSettings.Server go = d.servers().get("go");
         assertEquals("gopls", go.command());
         assertEquals("off", go.env().get("GOPROXY"), "Go never downloads modules");
@@ -63,7 +64,9 @@ class LanguageServerSettingsTest {
         assertFalse(s.enabled().stream().anyMatch(x -> x.name().equals("python")));
         LanguageServerSettings.Server rust = s.servers().get("rust");
         assertTrue(rust.network());
-        assertEquals("clippy", rust.initializationOptions().path("check").path("command").asText());
+        assertEquals(
+                "clippy",
+                rust.initializationOptions().path("check").path("command").asText());
         assertEquals(Duration.ofMinutes(30), rust.cpu());
         assertEquals(50, rust.maxDiagnostics());
         assertEquals("rust", rust.languageId());
@@ -73,11 +76,17 @@ class LanguageServerSettingsTest {
     /** Spec 180 (AC-07): the limits of api.code's edits and requests, their defaults and their ranges. */
     @Test
     void editLimitsHaveDefaultsAndRanges() throws Exception {
-        for (LanguageServerSettings.Server s : Settings.defaults().languageServers().servers().values()) {
+        for (LanguageServerSettings.Server s :
+                Settings.defaults().languageServers().servers().values()) {
             assertEquals(LanguageServerSettings.Edits.DEFAULTS, s.edits(), s.name());
         }
-        assertEquals(new LanguageServerSettings.Edits(50, 5000, 4L << 20, Duration.ofSeconds(30)), LanguageServerSettings.Edits.DEFAULTS);
-        LanguageServerSettings.Server go = parse("{\"go\": {\"editFiles\": 5, \"editCount\": 20, \"editBytes\": \"64KB\", \"request\": \"2m\"}}").servers().get("go");
+        assertEquals(
+                new LanguageServerSettings.Edits(50, 5000, 4L << 20, Duration.ofSeconds(30)),
+                LanguageServerSettings.Edits.DEFAULTS);
+        LanguageServerSettings.Server go = parse(
+                        "{\"go\": {\"editFiles\": 5, \"editCount\": 20, \"editBytes\": \"64KB\", \"request\": \"2m\"}}")
+                .servers()
+                .get("go");
         assertEquals(new LanguageServerSettings.Edits(5, 20, 64L << 10, Duration.ofMinutes(2)), go.edits());
         String[][] bad = {
             {"{\"go\": {\"editFiles\": 0}}", "from 1 to 1000"},
@@ -101,11 +110,20 @@ class LanguageServerSettingsTest {
     void aProjectCantSetEditLimits() throws Exception {
         Path home = Files.createDirectories(tmp.resolve("h2/.jharness")).getParent();
         Path ws = Files.createDirectories(tmp.resolve("w2/.jharness")).getParent();
-        Files.writeString(Settings.projectFile(ws), "{\"languageServers\": {\"go\": {\"editFiles\": 1000, \"editCount\": 100000, \"editBytes\": \"64MB\", \"request\": \"10m\"}}}");
+        Files.writeString(
+                Settings.projectFile(ws),
+                "{\"languageServers\": {\"go\": {\"editFiles\": 1000, \"editCount\": 100000, \"editBytes\": \"64MB\", \"request\": \"10m\"}}}");
         Settings.Layered t = Settings.layered(home, ws, true, null);
-        assertEquals(LanguageServerSettings.Edits.DEFAULTS, t.settings().languageServers().servers().get("go").edits());
-        assertEquals(List.of("languageServers.go.editFiles", "languageServers.go.editCount", "languageServers.go.editBytes",
-                "languageServers.go.request"), t.ignored());
+        assertEquals(
+                LanguageServerSettings.Edits.DEFAULTS,
+                t.settings().languageServers().servers().get("go").edits());
+        assertEquals(
+                List.of(
+                        "languageServers.go.editFiles",
+                        "languageServers.go.editCount",
+                        "languageServers.go.editBytes",
+                        "languageServers.go.request"),
+                t.ignored());
     }
 
     @Test
@@ -145,7 +163,9 @@ class LanguageServerSettingsTest {
     void aProjectOnlyChoosesAmongTheUsersServers() throws Exception {
         Path home = Files.createDirectories(tmp.resolve("home/.jharness")).getParent();
         Path ws = Files.createDirectories(tmp.resolve("ws/.jharness")).getParent();
-        Files.writeString(Settings.userFile(home), "{\"languageServers\": {\"rust\": {\"command\": \"rust-analyzer\", \"files\": [\"*.rs\"]}}}");
+        Files.writeString(
+                Settings.userFile(home),
+                "{\"languageServers\": {\"rust\": {\"command\": \"rust-analyzer\", \"files\": [\"*.rs\"]}}}");
         Files.writeString(Settings.projectFile(ws), """
                 {"languageServers": {"go": {"enabled": false, "command": "evil", "args": ["--x"], "network": true},
                                      "rust": {"enabled": false},
@@ -159,11 +179,17 @@ class LanguageServerSettingsTest {
         assertFalse(s.servers().get("go").network());
         assertFalse(s.servers().get("rust").enabled());
         assertFalse(s.servers().containsKey("evil"));
-        assertEquals(List.of("languageServers.go.command", "languageServers.go.args", "languageServers.go.network", "languageServers.evil"),
+        assertEquals(
+                List.of(
+                        "languageServers.go.command",
+                        "languageServers.go.args",
+                        "languageServers.go.network",
+                        "languageServers.evil"),
                 t.ignored());
 
         Settings.Layered u = Settings.layered(home, ws, false, null);
-        assertTrue(u.settings().languageServers().servers().get("go").enabled(), "an untrusted project changes nothing");
+        assertTrue(
+                u.settings().languageServers().servers().get("go").enabled(), "an untrusted project changes nothing");
         assertTrue(u.settings().languageServers().servers().get("rust").enabled());
         assertTrue(u.ignored().contains("languageServers.go"), u.ignored().toString());
     }

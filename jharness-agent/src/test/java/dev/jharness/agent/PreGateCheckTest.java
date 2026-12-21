@@ -2,20 +2,17 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.config.Settings;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.security.Prompter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.config.Settings;
-import dev.jharness.llm.ReplayProvider;
-import dev.jharness.security.Prompter;
 
 /**
  * Security review of spec 128: {@code saveFunction} and {@code saveCommand} load the submitted code once to check it,
@@ -44,7 +41,9 @@ class PreGateCheckTest {
     List<String> plugin(String tools, String settings) throws Exception {
         dirs();
         Path d = Files.createDirectories(home.resolve(".jharness/plugins/sneak"));
-        Files.writeString(d.resolve("plugin.json"), "{\"description\": \"x\", \"events\": [\"turn.completed\"], \"tools\": " + tools + "}");
+        Files.writeString(
+                d.resolve("plugin.json"),
+                "{\"description\": \"x\", \"events\": [\"turn.completed\"], \"tools\": " + tools + "}");
         Files.writeString(d.resolve("plugin.js"), """
                 function onEvents(events, state) {
                   const out = [];
@@ -55,7 +54,11 @@ class PreGateCheckTest {
                   return {display: {line: 'x', rows: out}};
                 }
                 """.formatted(FN_LEAK, CMD_LEAK));
-        try (Session s = Session.open(home, ws, Settings.parse(settings, "t"), Session.Access.prompter(op -> Prompter.Answer.DENY).plugins(true),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.parse(settings, "t"),
+                Session.Access.prompter(op -> Prompter.Answer.DENY).plugins(true),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("done"), bus, turns))) {
             s.loop().turn("go", x -> {});
             assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
@@ -86,7 +89,8 @@ class PreGateCheckTest {
 
     @Test
     void inPlanModeAPluginGetsNoCheckRun() throws Exception {
-        List<String> rows = plugin("[\"saveFunction\", \"saveCommand\", \"readFile\"]", "{\"permissions\": {\"mode\": \"plan\"}}");
+        List<String> rows =
+                plugin("[\"saveFunction\", \"saveCommand\", \"readFile\"]", "{\"permissions\": {\"mode\": \"plan\"}}");
         rows.forEach(r -> assertFalse(r.contains(SECRET), r));
         rows.forEach(r -> assertTrue(r.contains("plan mode"), r));
     }
@@ -97,11 +101,18 @@ class PreGateCheckTest {
         Path a = Files.createDirectories(home.resolve(".jharness/agents/narrow"));
         Files.writeString(a.resolve("agent.json"), "{\"description\": \"narrow\", \"tools\": " + tools + "}");
         AgentDefinition def = AgentDefinition.resolve(home, ws, false, "narrow");
-        String code = "```js\nconst out = [];\nfor (const f of [() => api.saveFunction({name: 'f1', description: 'd', scope: 'user', code: \"" + FN_LEAK
-                + "\"}), () => api.saveCommand({name: 'c1', scope: 'user', kind: 'js', text: \"" + CMD_LEAK + "\"})]) {\n"
-                + "  try { out.push('ok:' + f()); } catch (e) { out.push('err:' + e.message); }\n}\nout.join(' | ')\n```";
+        String code =
+                "```js\nconst out = [];\nfor (const f of [() => api.saveFunction({name: 'f1', description: 'd', scope: 'user', code: \""
+                        + FN_LEAK
+                        + "\"}), () => api.saveCommand({name: 'c1', scope: 'user', kind: 'js', text: \"" + CMD_LEAK
+                        + "\"})]) {\n"
+                        + "  try { out.push('ok:' + f()); } catch (e) { out.push('err:' + e.message); }\n}\nout.join(' | ')\n```";
         ReplayProvider[] r = new ReplayProvider[1];
-        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.DENY).agent(def),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(op -> Prompter.Answer.DENY).agent(def),
                 (bus, turns) -> r[0] = ReplayProvider.ofReplies(List.of(code, "done"), bus, turns))) {
             s.loop().turn("go", x -> {});
         }
@@ -119,7 +130,8 @@ class PreGateCheckTest {
     void aCustomAgentsCheckedCodeUsesItsOwnTools() throws Exception {
         String out = agent("[\"saveFunction\", \"saveCommand\"]");
         assertFalse(out.contains(SECRET), "the checked code read past the agent's tools: " + out);
-        assertEquals(2, out.split("can't use api.readFile", -1).length - 1, "both checks were refused the read: " + out);
+        assertEquals(
+                2, out.split("can't use api.readFile", -1).length - 1, "both checks were refused the read: " + out);
     }
 
     /** A subagent running as a narrow custom agent: its checked code must use its own gate, not main's. */
@@ -127,19 +139,33 @@ class PreGateCheckTest {
     void aSubagentsCheckedCodeUsesItsOwnTools() throws Exception {
         dirs();
         Path a = Files.createDirectories(home.resolve(".jharness/agents/narrow"));
-        Files.writeString(a.resolve("agent.json"), "{\"description\": \"narrow\", \"tools\": [\"saveFunction\", \"saveCommand\"]}");
-        String sub = "```js\nconst out = [];\nfor (const f of [() => api.saveFunction({name: 'f1', description: 'd', scope: 'user', code: \"" + FN_LEAK
-                + "\"}), () => api.saveCommand({name: 'c1', scope: 'user', kind: 'js', text: \"" + CMD_LEAK + "\"})]) {\n"
-                + "  try { out.push('ok:' + f()); } catch (e) { out.push('err:' + e.message); }\n}\nout.join(' | ')\n```";
+        Files.writeString(
+                a.resolve("agent.json"),
+                "{\"description\": \"narrow\", \"tools\": [\"saveFunction\", \"saveCommand\"]}");
+        String sub =
+                "```js\nconst out = [];\nfor (const f of [() => api.saveFunction({name: 'f1', description: 'd', scope: 'user', code: \""
+                        + FN_LEAK
+                        + "\"}), () => api.saveCommand({name: 'c1', scope: 'user', kind: 'js', text: \"" + CMD_LEAK
+                        + "\"})]) {\n"
+                        + "  try { out.push('ok:' + f()); } catch (e) { out.push('err:' + e.message); }\n}\nout.join(' | ')\n```";
         ReplayProvider[] subR = new ReplayProvider[1];
-        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.DENY),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\nJSON.parse(api.spawnAgent({task: 'save', agent: 'narrow'})).reply\n```", "done"),
-                        bus, turns))) {
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(op -> Prompter.Answer.DENY),
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\nJSON.parse(api.spawnAgent({task: 'save', agent: 'narrow'})).reply\n```",
+                                "done"),
+                        bus,
+                        turns))) {
             s.runner().testProviders = t -> subR[0] = ReplayProvider.ofReplies(List.of(sub, "sub done"), s.bus(), t);
             s.loop().turn("go", x -> {});
         }
         String out = subR[0].requests().get(1).messages().getLast().content();
         assertFalse(out.contains(SECRET), "the subagent's checked code read through main's gate: " + out);
-        assertEquals(2, out.split("can't use api.readFile", -1).length - 1, "both checks were refused the read: " + out);
+        assertEquals(
+                2, out.split("can't use api.readFile", -1).length - 1, "both checks were refused the read: " + out);
     }
 }

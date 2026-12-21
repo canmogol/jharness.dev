@@ -1,14 +1,12 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Json;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Json;
 
 /**
  * The {@code checks} section (spec 164, D-200): tool calls JHarness runs by itself after a step that changed files
@@ -18,7 +16,8 @@ import dev.jharness.events.Json;
  * @param maxContinues how many times a failing {@code beforeDone} makes the agent go on in one turn
  * @param outputChars the characters of each check's output the model gets
  */
-public record CheckSettings(List<Check> afterEdit, List<Check> beforeDone, boolean subagents, int maxContinues, int outputChars) {
+public record CheckSettings(
+        List<Check> afterEdit, List<Check> beforeDone, boolean subagents, int maxContinues, int outputChars) {
 
     public static final int MAX_CHECKS = 10;
     public static final int MAX_CONTINUES = 5;
@@ -93,8 +92,10 @@ public record CheckSettings(List<Check> afterEdit, List<Check> beforeDone, boole
                 }
                 case "maxContinues" -> continues = whole(where, v, 0, MAX_CONTINUES);
                 case "outputChars" -> chars = whole(where, v, MIN_OUTPUT_CHARS, MAX_OUTPUT_CHARS);
-                default -> throw new ConfigException(where + " is not a known setting (known: afterEdit, beforeDone, subagents, maxContinues,"
-                        + " outputChars)");
+                default ->
+                    throw new ConfigException(
+                            where + " is not a known setting (known: afterEdit, beforeDone, subagents, maxContinues,"
+                                    + " outputChars)");
             }
         }
         return new CheckSettings(after, done, subagents, continues, chars);
@@ -102,7 +103,8 @@ public record CheckSettings(List<Check> afterEdit, List<Check> beforeDone, boole
 
     private static List<Check> list(String where, JsonNode v) throws ConfigException {
         if (!v.isArray()) {
-            throw new ConfigException(where + " must be a list of checks, such as [{\"tool\": \"maven\", \"op\": \"test\"}]");
+            throw new ConfigException(
+                    where + " must be a list of checks, such as [{\"tool\": \"maven\", \"op\": \"test\"}]");
         }
         if (v.size() > MAX_CHECKS) {
             throw new ConfigException(where + " has " + v.size() + " checks; at most " + MAX_CHECKS);
@@ -119,8 +121,11 @@ public record CheckSettings(List<Check> afterEdit, List<Check> beforeDone, boole
             throw new ConfigException(where + " must be an object, such as {\"tool\": \"maven\", \"op\": \"test\"}");
         }
         JsonNode tool = v.get("tool");
-        if (tool == null || !tool.isTextual() || !TOOL_NAME.matcher(tool.asText()).matches()) {
-            throw new ConfigException(where + ".tool must be a tool's name, such as \"maven\" (jharness tools lists them)");
+        if (tool == null
+                || !tool.isTextual()
+                || !TOOL_NAME.matcher(tool.asText()).matches()) {
+            throw new ConfigException(
+                    where + ".tool must be a tool's name, such as \"maven\" (jharness tools lists them)");
         }
         JsonNode op = v.get("op");
         if (op == null || !op.isTextual() || !OP_NAME.matcher(op.asText()).matches()) {
@@ -129,7 +134,10 @@ public record CheckSettings(List<Check> afterEdit, List<Check> beforeDone, boole
         String label = null;
         JsonNode l = v.get("label");
         if (l != null) {
-            if (!l.isTextual() || l.asText().isBlank() || l.asText().length() > 60 || l.asText().chars().anyMatch(Character::isISOControl)) {
+            if (!l.isTextual()
+                    || l.asText().isBlank()
+                    || l.asText().length() > 60
+                    || l.asText().chars().anyMatch(Character::isISOControl)) {
                 throw new ConfigException(where + ".label must be text of 1 to 60 characters on one line");
             }
             label = l.asText().strip();
@@ -141,13 +149,18 @@ public record CheckSettings(List<Check> afterEdit, List<Check> beforeDone, boole
                 throw new ConfigException(where + ".paths must be a list of 1 to 20 globs, such as [\"web/**\"]");
             }
             for (JsonNode g : p) {
-                if (!g.isTextual() || g.asText().isBlank() || g.asText().length() > 200 || g.asText().startsWith("/")) {
-                    throw new ConfigException(where + ".paths must hold globs relative to the workspace, such as \"web/**\" or \"*.java\"");
+                if (!g.isTextual()
+                        || g.asText().isBlank()
+                        || g.asText().length() > 200
+                        || g.asText().startsWith("/")) {
+                    throw new ConfigException(where
+                            + ".paths must hold globs relative to the workspace, such as \"web/**\" or \"*.java\"");
                 }
                 try {
                     java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + g.asText());
                 } catch (RuntimeException e) {
-                    throw new ConfigException(where + ".paths: \"" + g.asText() + "\" is not a glob: " + e.getMessage());
+                    throw new ConfigException(
+                            where + ".paths: \"" + g.asText() + "\" is not a glob: " + e.getMessage());
                 }
                 paths.add(g.asText());
             }
@@ -156,12 +169,14 @@ public record CheckSettings(List<Check> afterEdit, List<Check> beforeDone, boole
         for (Map.Entry<String, JsonNode> f : v.properties()) {
             String k = f.getKey();
             switch (k) {
-                case "tool", "label", "paths" -> { }
-                case "background", "waitFor" -> throw new ConfigException(where + "." + k + ": a check runs in the foreground; leave it out");
+                case "tool", "label", "paths" -> {}
+                case "background", "waitFor" ->
+                    throw new ConfigException(where + "." + k + ": a check runs in the foreground; leave it out");
                 default -> request.set(k, f.getValue().deepCopy());
             }
         }
-        return new Check(label != null ? label : label(tool.asText(), request), tool.asText(), request, List.copyOf(paths));
+        return new Check(
+                label != null ? label : label(tool.asText(), request), tool.asText(), request, List.copyOf(paths));
     }
 
     /** The default name: the tool, the operation, the other text and number fields, and the folder, such as {@code npm run lint in web/}. */
@@ -187,7 +202,8 @@ public record CheckSettings(List<Check> afterEdit, List<Check> beforeDone, boole
 
     private static int whole(String where, JsonNode v, int min, int max) throws ConfigException {
         if (!v.isIntegralNumber() || v.asLong() < min || v.asLong() > max) {
-            throw new ConfigException(where + "=" + v.asText() + ": expected a whole number from " + min + " to " + max);
+            throw new ConfigException(
+                    where + "=" + v.asText() + ": expected a whole number from " + min + " to " + max);
         }
         return v.asInt();
     }

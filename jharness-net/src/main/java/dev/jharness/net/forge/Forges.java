@@ -13,8 +13,13 @@ import java.util.TreeMap;
 public final class Forges {
 
     /** Every adapter, by kind. */
-    public static final List<Forge> ADAPTERS = List.of(GitHubForge.INSTANCE, GitLabForge.INSTANCE, GiteaForge.GITEA, GiteaForge.FORGEJO,
-            BitbucketCloudForge.INSTANCE, BitbucketDataCenterForge.INSTANCE);
+    public static final List<Forge> ADAPTERS = List.of(
+            GitHubForge.INSTANCE,
+            GitLabForge.INSTANCE,
+            GiteaForge.GITEA,
+            GiteaForge.FORGEJO,
+            BitbucketCloudForge.INSTANCE,
+            BitbucketDataCenterForge.INSTANCE);
 
     private final Map<String, Forge> byHost;
 
@@ -42,13 +47,16 @@ public final class Forges {
         for (Map.Entry<String, String> e : new TreeMap<>(hosts).entrySet()) {
             Forge f = kind(e.getValue());
             if (f == BitbucketCloudForge.INSTANCE && !e.getKey().equals(BitbucketCloudForge.HOST)) {
-                throw new IllegalArgumentException("git.hosts." + e.getKey() + ": bitbucket is Bitbucket Cloud, bitbucket.org only; a self-hosted"
-                        + " Bitbucket is bitbucket-datacenter");
+                throw new IllegalArgumentException(
+                        "git.hosts." + e.getKey() + ": bitbucket is Bitbucket Cloud, bitbucket.org only; a self-hosted"
+                                + " Bitbucket is bitbucket-datacenter");
             }
             Forge before = m.get(e.getKey());
-            if (before != null && !before.kind().equals(f.kind()) && before.builtInHosts().contains(e.getKey())) {
-                throw new IllegalArgumentException("git.hosts." + e.getKey() + ": " + e.getKey() + " is " + before.kind()
-                        + " already; leave it out");
+            if (before != null
+                    && !before.kind().equals(f.kind())
+                    && before.builtInHosts().contains(e.getKey())) {
+                throw new IllegalArgumentException("git.hosts." + e.getKey() + ": " + e.getKey() + " is "
+                        + before.kind() + " already; leave it out");
             }
             m.put(e.getKey(), f);
         }
@@ -57,7 +65,9 @@ public final class Forges {
 
     /** The adapter of a kind. */
     public static Forge kind(String kind) {
-        return ADAPTERS.stream().filter(f -> f.kind().equals(kind)).findFirst()
+        return ADAPTERS.stream()
+                .filter(f -> f.kind().equals(kind))
+                .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("no git host kind " + kind + " (known: "
                         + String.join(", ", ADAPTERS.stream().map(Forge::kind).toList()) + ")"));
     }
@@ -78,10 +88,14 @@ public final class Forges {
     public Found find(GitRemote remote) {
         Forge f = byHost.get(remote.webHost());
         if (f == null) {
-            throw new IllegalArgumentException("pull requests need a https://github.com/OWNER/REPO remote, one on gitlab.com, codeberg.org or bitbucket.org,"
-                    + " or one on a host the user names in ~/.jharness/settings.json: \"git\": {\"hosts\": {\"" + remote.webHost()
-                    + "\": \"KIND\"}} with KIND one of " + String.join(", ", ADAPTERS.stream().map(Forge::kind).toList())
-                    + " (GitHub Enterprise Server is github, Bitbucket Data Center is bitbucket-datacenter), then restarts JHarness");
+            throw new IllegalArgumentException(
+                    "pull requests need a https://github.com/OWNER/REPO remote, one on gitlab.com, codeberg.org or bitbucket.org,"
+                            + " or one on a host the user names in ~/.jharness/settings.json: \"git\": {\"hosts\": {\""
+                            + remote.webHost()
+                            + "\": \"KIND\"}} with KIND one of "
+                            + String.join(
+                                    ", ", ADAPTERS.stream().map(Forge::kind).toList())
+                            + " (GitHub Enterprise Server is github, Bitbucket Data Center is bitbucket-datacenter), then restarts JHarness");
         }
         return new Found(f, f.repository(remote));
     }

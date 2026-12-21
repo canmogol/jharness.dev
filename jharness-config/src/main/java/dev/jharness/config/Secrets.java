@@ -45,7 +45,8 @@ public final class Secrets implements Function<String, String> {
             }
             String perms = PosixFilePermissions.toString(Files.getPosixFilePermissions(f, LinkOption.NOFOLLOW_LINKS));
             if (!perms.equals("rw-------")) {
-                throw new ConfigException(f + " has mode " + perms + "; secrets must be readable by you only: chmod 600 " + f);
+                throw new ConfigException(
+                        f + " has mode " + perms + "; secrets must be readable by you only: chmod 600 " + f);
             }
             Map<String, String> m = new HashMap<>();
             int n = 0;

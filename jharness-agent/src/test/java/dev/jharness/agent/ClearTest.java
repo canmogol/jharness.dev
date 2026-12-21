@@ -2,17 +2,15 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.PermissionGate;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 064: /clear empties the conversation and the todo list; files, the session, its log and plan mode stay. */
 class ClearTest {
@@ -27,10 +25,18 @@ class ClearTest {
         ReplayProvider[] replay = new ReplayProvider[1];
         Path log;
         String session;
-        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()),
-                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(
-                        "```js\napi.writeFile('a.txt', 'v1'); api.todos(['check a.txt'])\n```", "Wrote it.",
-                        "Fresh start."), bus, turns))) {
+        try (Session s = Session.open(
+                tmp.resolve("home"),
+                ws,
+                Settings.defaults(),
+                Session.Access.gate(PermissionGate.allowAll()),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\napi.writeFile('a.txt', 'v1'); api.todos(['check a.txt'])\n```",
+                                "Wrote it.",
+                                "Fresh start."),
+                        bus,
+                        turns))) {
             log = s.logPath();
             session = s.bus().session();
             s.loop().turn("write a.txt", d -> {});
@@ -55,13 +61,22 @@ class ClearTest {
             assertEquals(session, s.bus().session(), "the same session");
         }
         var events = SessionLog.read(log);
-        assertTrue(events.stream().anyMatch(x -> x.get("type").asText().equals("conversation.cleared") && x.get("clearedThrough").asInt() == 1));
-        assertTrue(events.stream().anyMatch(x -> x.get("type").asText().equals("turn.started") && x.get("prompt").asText().equals("write a.txt")),
+        assertTrue(events.stream()
+                .anyMatch(x -> x.get("type").asText().equals("conversation.cleared")
+                        && x.get("clearedThrough").asInt() == 1));
+        assertTrue(
+                events.stream()
+                        .anyMatch(x -> x.get("type").asText().equals("turn.started")
+                                && x.get("prompt").asText().equals("write a.txt")),
                 "the log keeps everything");
 
         // --resume continues after the clear: the earlier turns stay out of reach.
-        try (Session r = Session.open(tmp.resolve("home"), ws, Settings.defaults(),
-                Session.Access.gate(PermissionGate.allowAll()).resume(new SessionState.Resume(SessionState.find(tmp.resolve("home"), ws, null), false)),
+        try (Session r = Session.open(
+                tmp.resolve("home"),
+                ws,
+                Settings.defaults(),
+                Session.Access.gate(PermissionGate.allowAll())
+                        .resume(new SessionState.Resume(SessionState.find(tmp.resolve("home"), ws, null), false)),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("unused"), bus, turns))) {
             assertEquals(2, r.loop().conversation().size(), "only the turn after the clear");
             assertThrows(IllegalArgumentException.class, () -> r.loop().rewind(0, false));

@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,11 +26,19 @@ class SessionLogTest {
             bus.subscribe(published::add);
             bus.publish(Origin.main(0), "session.started", Json.object().put("workspace", ws.toString()));
             for (int i = 0; i < 50; i++) {
-                bus.publish(Origin.main(1), "api.call", Json.object().put("api", "readFile").put("status", "ok").put("summary", "line " + i + " \"quoted\"\n"));
+                bus.publish(
+                        Origin.main(1),
+                        "api.call",
+                        Json.object()
+                                .put("api", "readFile")
+                                .put("status", "ok")
+                                .put("summary", "line " + i + " \"quoted\"\n"));
             }
             bus.publishGuest(Origin.main(1), "{\"type\":\"agent.done\"}");
 
-            Path expected = home.resolve(".jharness/sessions").resolve(SessionLog.projectFolder(ws)).resolve(bus.session() + ".jsonl");
+            Path expected = home.resolve(".jharness/sessions")
+                    .resolve(SessionLog.projectFolder(ws))
+                    .resolve(bus.session() + ".jsonl");
             assertEquals(expected, log.path());
             var back = SessionLog.read(log.path());
             assertEquals(published.size(), back.size());
@@ -70,7 +77,8 @@ class SessionLogTest {
         try (SessionLog log = SessionLog.open(home, ws, "s-perm")) {
             assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(log.path())));
             for (Path p = log.path().getParent(); !p.equals(home); p = p.getParent()) {
-                assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(p)), p.toString());
+                assertEquals(
+                        "rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(p)), p.toString());
             }
         }
     }
@@ -98,15 +106,23 @@ class SessionLogTest {
         String f = SessionLog.folderFor("/Users/xyz/projects/jharness.dev");
         assertTrue(f.matches("users-xyz-projects-jharness\\.dev-[0-9a-f]{7}"), f);
         assertTrue(SessionLog.FOLDER.matcher(f).matches());
-        assertTrue(SessionLog.folderFor("/home/dev/My Project (2)/ünïcode").matches("home-dev-my-project-2-n-code-[0-9a-f]{7}"),
+        assertTrue(
+                SessionLog.folderFor("/home/dev/My Project (2)/ünïcode")
+                        .matches("home-dev-my-project-2-n-code-[0-9a-f]{7}"),
                 SessionLog.folderFor("/home/dev/My Project (2)/ünïcode"));
         assertTrue(SessionLog.folderFor("/").matches("root-[0-9a-f]{7}"));
-        assertTrue(SessionLog.folderFor("/.hidden/-x-/").matches("hidden-x-[0-9a-f]{7}"), SessionLog.folderFor("/.hidden/-x-/"));
+        assertTrue(
+                SessionLog.folderFor("/.hidden/-x-/").matches("hidden-x-[0-9a-f]{7}"),
+                SessionLog.folderFor("/.hidden/-x-/"));
         String longOne = SessionLog.folderFor("/" + "abcdefghij/".repeat(20) + "my-app");
-        assertTrue(longOne.length() <= 80 + 8 && SessionLog.FOLDER.matcher(longOne).matches(), longOne);
-        assertTrue(longOne.matches("[a-z-]*-my-app-[0-9a-f]{7}") && !longOne.startsWith("-"), "a long path keeps its end: " + longOne);
+        assertTrue(
+                longOne.length() <= 80 + 8 && SessionLog.FOLDER.matcher(longOne).matches(), longOne);
+        assertTrue(
+                longOne.matches("[a-z-]*-my-app-[0-9a-f]{7}") && !longOne.startsWith("-"),
+                "a long path keeps its end: " + longOne);
         assertNotEquals(SessionLog.folderFor("/a/b"), SessionLog.folderFor("/a-b"), "same slug, different hash");
-        assertTrue(SessionLog.folderFor("/a/b").startsWith("a-b-") && SessionLog.folderFor("/a-b").startsWith("a-b-"));
+        assertTrue(SessionLog.folderFor("/a/b").startsWith("a-b-")
+                && SessionLog.folderFor("/a-b").startsWith("a-b-"));
         assertEquals(SessionLog.folderFor("/a/b"), SessionLog.folderFor("/a/b"), "stable");
     }
 
@@ -117,8 +133,11 @@ class SessionLogTest {
         assertTrue(id.matches("s-2026-11-24T105226Z-[0-9a-f]{4}"), id);
         assertTrue(SessionLogs.ID.matcher(EventBus.newSessionId()).matches());
         assertTrue(SessionLogs.ARG.matcher(id).matches());
-        assertTrue(EventBus.newSessionId(java.time.Instant.parse("2026-11-24T10:52:26Z"))
-                .compareTo(EventBus.newSessionId(java.time.Instant.parse("2026-12-01T00:00:00Z"))) < 0, "ids sort by time");
+        assertTrue(
+                EventBus.newSessionId(java.time.Instant.parse("2026-11-24T10:52:26Z"))
+                                .compareTo(EventBus.newSessionId(java.time.Instant.parse("2026-12-01T00:00:00Z")))
+                        < 0,
+                "ids sort by time");
     }
 
     @Test
@@ -129,14 +148,26 @@ class SessionLogTest {
         try (SessionLog log = SessionLog.open(tmp.resolve("home"), ws, bus.session())) {
             bus.subscribe(log);
             bus.subscribe(live::add);
-            bus.publish(Origin.main(1), "model.request", Json.object().put("provider", "p").put("model", "m"));
+            bus.publish(
+                    Origin.main(1),
+                    "model.request",
+                    Json.object().put("provider", "p").put("model", "m"));
             bus.publish(Origin.main(1), "model.thinking_delta", Json.object().put("text", "hmm"));
             bus.publish(Origin.main(1), "model.delta", Json.object().put("text", "Hi"));
-            bus.publish(Origin.main(1), "model.completed", Json.object().put("provider", "p").put("model", "m").put("stopReason", "stop")
-                    .put("text", "Hi").put("thinking", "hmm"));
+            bus.publish(
+                    Origin.main(1),
+                    "model.completed",
+                    Json.object()
+                            .put("provider", "p")
+                            .put("model", "m")
+                            .put("stopReason", "stop")
+                            .put("text", "Hi")
+                            .put("thinking", "hmm"));
             assertEquals(4, live.size(), "live subscribers see every event");
             var back = SessionLog.read(log.path());
-            assertEquals(List.of("model.request", "model.completed"), back.stream().map(n -> n.get("type").asText()).toList());
+            assertEquals(
+                    List.of("model.request", "model.completed"),
+                    back.stream().map(n -> n.get("type").asText()).toList());
             assertEquals("Hi", back.getLast().get("text").asText());
         }
     }

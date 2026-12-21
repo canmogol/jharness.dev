@@ -1,21 +1,8 @@
 package dev.jharness.agent;
 
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.config.PluginSettings;
 import dev.jharness.config.Settings;
 import dev.jharness.events.Event;
@@ -30,6 +17,17 @@ import dev.jharness.security.AnsweredBy;
 import dev.jharness.security.Operation;
 import dev.jharness.security.PermissionGate;
 import dev.jharness.security.Prompter;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Runs the session's plugins (spec 128, D-167). Each plugin has one isolate with the {@code plugin} sandbox profile and a
@@ -46,11 +44,11 @@ final class PluginRunner implements AutoCloseable {
     static final int RECENT_CALLS = 20;
     /** Refused questions after which a plugin's changes are refused without asking (P-09). */
     static final int MAX_REFUSED_QUESTIONS = 3;
+
     static final long DISPLAY_GAP_MS = 1000;
 
     /** One plugin's run: the entry point and its arguments as JSON text. */
-    private record Work(String entry, String arg1, String arg2, int events) {
-    }
+    private record Work(String entry, String arg1, String arg2, int events) {}
 
     /** One loaded plugin and everything the host keeps for it. */
     final class P {
@@ -64,6 +62,7 @@ final class PluginRunner implements AutoCloseable {
         final Thread thread;
         /** Guards the queue, the pending work and the display; never held while publishing. */
         final Object lock = new Object();
+
         final Deque<ObjectNode> queue = new ArrayDeque<>();
         int dropped;
         final Deque<String> actions = new ArrayDeque<>();
@@ -72,6 +71,7 @@ final class PluginRunner implements AutoCloseable {
         volatile boolean on = true;
         /** Spec 175: a reload stopped it; its thread ends and its isolate closes. */
         volatile boolean stopped;
+
         volatile String status = "on";
         String state = "null";
         ObjectNode display = emptyDisplay();
@@ -84,8 +84,10 @@ final class PluginRunner implements AutoCloseable {
         final java.util.concurrent.atomic.AtomicInteger allowed = new java.util.concurrent.atomic.AtomicInteger();
         final java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
         final java.util.concurrent.atomic.AtomicInteger refused = new java.util.concurrent.atomic.AtomicInteger();
-        final java.util.concurrent.atomic.AtomicInteger failuresInARow = new java.util.concurrent.atomic.AtomicInteger();
-        final java.util.concurrent.atomic.AtomicInteger refusedQuestions = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger failuresInARow =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger refusedQuestions =
+                new java.util.concurrent.atomic.AtomicInteger();
         volatile String lastError;
         final Deque<ObjectNode> recent = new ArrayDeque<>();
         int callsThisRun;
@@ -101,7 +103,13 @@ final class PluginRunner implements AutoCloseable {
         volatile String lastAnswered;
         volatile CompletableFuture<Void> answered;
 
-        P(PluginLibrary.Plugin plugin, boolean hasInit, boolean hasEvents, boolean hasAction, TurnCounter turns, ApiServices services,
+        P(
+                PluginLibrary.Plugin plugin,
+                boolean hasInit,
+                boolean hasEvents,
+                boolean hasAction,
+                TurnCounter turns,
+                ApiServices services,
                 AgentIsolate isolate) {
             this.plugin = plugin;
             this.hasInit = hasInit;
@@ -111,7 +119,10 @@ final class PluginRunner implements AutoCloseable {
             this.services = services;
             this.isolate = isolate;
             this.pendingInit = hasInit;
-            this.thread = Thread.ofPlatform().name("jharness-plugin-" + plugin.name()).daemon(true).unstarted(this::loop);
+            this.thread = Thread.ofPlatform()
+                    .name("jharness-plugin-" + plugin.name())
+                    .daemon(true)
+                    .unstarted(this::loop);
         }
 
         String name() {
@@ -160,13 +171,19 @@ final class PluginRunner implements AutoCloseable {
                                 break;
                             }
                             if (on && !actions.isEmpty()) {
-                                w = new Work("onAction", Json.write(Json.MAPPER.getNodeFactory().textNode(actions.removeFirst())), state, 0);
+                                w = new Work(
+                                        "onAction",
+                                        Json.write(Json.MAPPER.getNodeFactory().textNode(actions.removeFirst())),
+                                        state,
+                                        0);
                                 break;
                             }
                             if (on && !queue.isEmpty() && now >= nextRunAt) {
                                 ArrayNode batch = Json.array();
                                 if (dropped > 0) {
-                                    batch.addObject().put("type", "plugins.dropped").put("count", dropped);
+                                    batch.addObject()
+                                            .put("type", "plugins.dropped")
+                                            .put("count", dropped);
                                     dropped = 0;
                                 }
                                 while (!queue.isEmpty() && batch.size() < MAX_BATCH) {
@@ -212,7 +229,9 @@ final class PluginRunner implements AutoCloseable {
 
         boolean idle() {
             synchronized (lock) {
-                return !running && pendingDisplay == null && (!on || queue.isEmpty() && actions.isEmpty() && !pendingInit);
+                return !running
+                        && pendingDisplay == null
+                        && (!on || queue.isEmpty() && actions.isEmpty() && !pendingInit);
             }
         }
     }
@@ -225,9 +244,11 @@ final class PluginRunner implements AutoCloseable {
     private final String workspace;
     /** By name, in load order; replaced whole on a reload (spec 175), so readers never see it change under them. */
     private volatile Map<String, P> plugins = Map.of();
+
     private volatile Map<String, String> errors;
     /** Spec 175: what the plugins' calls go through, kept for a reload; set once by {@link #start}, read by reloads on other threads. */
     private volatile ApiServices base;
+
     private final Object attention = new Object();
     private volatile boolean closed;
     /** Tests: a shorter question wait than settings allow. */
@@ -235,8 +256,15 @@ final class PluginRunner implements AutoCloseable {
     /** Spec 183 (D-219): what the display gap and the runs' minimum interval read; the real clock but in tests. */
     private final dev.jharness.events.HostClock clock;
 
-    private PluginRunner(EventBus bus, TurnCounter parent, Settings settings, dev.jharness.security.PermissionEngine engine, boolean hold,
-            Path workspace, Map<String, String> errors, dev.jharness.events.HostClock clock) {
+    private PluginRunner(
+            EventBus bus,
+            TurnCounter parent,
+            Settings settings,
+            dev.jharness.security.PermissionEngine engine,
+            boolean hold,
+            Path workspace,
+            Map<String, String> errors,
+            dev.jharness.events.HostClock clock) {
         this.clock = clock;
         this.bus = bus;
         this.parent = parent;
@@ -259,10 +287,21 @@ final class PluginRunner implements AutoCloseable {
      * @param interactive whether a person can answer a held question
      * @param clock what the display gap and the runs' minimum interval read (spec 183)
      */
-    static PluginRunner start(Path home, Path workspace, boolean trusted, Settings settings, EventBus bus, TurnCounter parent,
-            ApiServices services, dev.jharness.security.PermissionEngine engine, boolean interactive, dev.jharness.events.HostClock clock) {
-        PluginLibrary.Loaded loaded = PluginLibrary.load(home, workspace, trusted, settings.plugins().disabled());
-        PluginRunner r = new PluginRunner(bus, parent, settings, engine, interactive, workspace, loaded.errors(), clock);
+    static PluginRunner start(
+            Path home,
+            Path workspace,
+            boolean trusted,
+            Settings settings,
+            EventBus bus,
+            TurnCounter parent,
+            ApiServices services,
+            dev.jharness.security.PermissionEngine engine,
+            boolean interactive,
+            dev.jharness.events.HostClock clock) {
+        PluginLibrary.Loaded loaded =
+                PluginLibrary.load(home, workspace, trusted, settings.plugins().disabled());
+        PluginRunner r =
+                new PluginRunner(bus, parent, settings, engine, interactive, workspace, loaded.errors(), clock);
         r.base = services;
         EventBus quiet = new EventBus(bus.session());
         Map<String, String> errors = new java.util.TreeMap<>(loaded.errors());
@@ -287,7 +326,10 @@ final class PluginRunner implements AutoCloseable {
 
     private static void describe(ArrayNode list, java.util.Collection<P> ps) {
         for (P p : ps) {
-            var o = list.addObject().put("name", p.name()).put("scope", p.plugin.scope()).put("description", p.plugin.manifest().description());
+            var o = list.addObject()
+                    .put("name", p.name())
+                    .put("scope", p.plugin.scope())
+                    .put("description", p.plugin.manifest().description());
             var es = o.putArray("events");
             p.plugin.manifest().events().forEach(es::add);
             var ts = o.putArray("tools");
@@ -315,7 +357,8 @@ final class PluginRunner implements AutoCloseable {
      * @param disk the folders as {@link PluginLibrary#load} reads them now
      * @param untrusted the project's plugin folders when the project isn't trusted
      */
-    static List<ExtensionChange> diff(java.util.Collection<PluginLibrary.Plugin> running, PluginLibrary.Loaded disk, List<String> untrusted) {
+    static List<ExtensionChange> diff(
+            java.util.Collection<PluginLibrary.Plugin> running, PluginLibrary.Loaded disk, List<String> untrusted) {
         List<ExtensionChange> out = new ArrayList<>();
         Map<String, PluginLibrary.Plugin> now = new LinkedHashMap<>();
         disk.plugins().forEach(pl -> now.put(pl.name(), pl));
@@ -355,19 +398,33 @@ final class PluginRunner implements AutoCloseable {
      * {@code plugin.js} failed its check is named as broken with that error until its files change.
      */
     List<ExtensionChange> pending(Path home, Path workspace, boolean trusted) {
-        PluginLibrary.Loaded disk = PluginLibrary.load(home, workspace, trusted, settings().disabled());
+        PluginLibrary.Loaded disk =
+                PluginLibrary.load(home, workspace, trusted, settings().disabled());
         List<ExtensionChange> out = new ArrayList<>();
-        for (ExtensionChange c : diff(runningFiles(), disk, trusted ? List.of() : PluginLibrary.names(PluginLibrary.projectFolder(workspace)))) {
-            String failed = c.what().equals("added") ? failedRuns.get(PluginLibrary.Plugin.shown(c.scope(), c.name())) : null;
-            PluginLibrary.Plugin pl = failed == null ? null : disk.plugins().stream().filter(x -> x.name().equals(c.name())).findFirst().orElse(null);
+        for (ExtensionChange c : diff(
+                runningFiles(),
+                disk,
+                trusted ? List.of() : PluginLibrary.names(PluginLibrary.projectFolder(workspace)))) {
+            String failed =
+                    c.what().equals("added") ? failedRuns.get(PluginLibrary.Plugin.shown(c.scope(), c.name())) : null;
+            PluginLibrary.Plugin pl = failed == null
+                    ? null
+                    : disk.plugins().stream()
+                            .filter(x -> x.name().equals(c.name()))
+                            .findFirst()
+                            .orElse(null);
             String key = pl == null ? null : pl.json() + "\0" + pl.code();
-            out.add(failed != null && key.equals(failedFiles.get(pl.shown())) ? new ExtensionChange("plugins", c.name(), c.scope(), "broken", failed) : c);
+            out.add(
+                    failed != null && key.equals(failedFiles.get(pl.shown()))
+                            ? new ExtensionChange("plugins", c.name(), c.scope(), "broken", failed)
+                            : c);
         }
         return out;
     }
 
     /** Spec 175: the files of plugins whose {@code plugin.js} failed its check, by shown path, and the error. */
     private final Map<String, String> failedFiles = new java.util.concurrent.ConcurrentHashMap<>();
+
     private final Map<String, String> failedRuns = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
@@ -381,7 +438,8 @@ final class PluginRunner implements AutoCloseable {
         if (closed) {
             return List.of();
         }
-        PluginLibrary.Loaded disk = PluginLibrary.load(home, workspace, trusted, settings().disabled());
+        PluginLibrary.Loaded disk =
+                PluginLibrary.load(home, workspace, trusted, settings().disabled());
         List<String> untrusted = trusted ? List.of() : PluginLibrary.names(PluginLibrary.projectFolder(workspace));
         List<ExtensionChange> changes = diff(runningFiles(), disk, untrusted);
         Map<String, P> before = plugins;
@@ -394,7 +452,10 @@ final class PluginRunner implements AutoCloseable {
         for (ExtensionChange c : changes) {
             P old = before.get(c.name());
             if (old != null && !c.what().equals("added") && !c.what().equals("untrusted")) {
-                stop(old, c.what().equals("changed") ? "changed" : c.what().equals("broken") ? "broken" : "removed", by);
+                stop(
+                        old,
+                        c.what().equals("changed") ? "changed" : c.what().equals("broken") ? "broken" : "removed",
+                        by);
             }
         }
         for (PluginLibrary.Plugin pl : disk.plugins()) {
@@ -429,7 +490,11 @@ final class PluginRunner implements AutoCloseable {
         var errs = ev.putObject("errors");
         errors.forEach(errs::put);
         var cs = ev.putArray("changes");
-        done.forEach(c -> cs.addObject().put("name", c.name()).put("scope", c.scope()).put("what", c.what()).put("detail", c.detail()));
+        done.forEach(c -> cs.addObject()
+                .put("name", c.name())
+                .put("scope", c.scope())
+                .put("what", c.what())
+                .put("detail", c.detail()));
         bus.publish(parent.get(), "plugins.reloaded", ev);
         started.forEach(p -> p.thread.start());
         return done;
@@ -456,7 +521,10 @@ final class PluginRunner implements AutoCloseable {
             Thread.currentThread().interrupt();
         }
         p.isolate.close();
-        bus.publish(p.origin(), "plugins.unloaded", Json.object().put("plugin", p.name()).put("reason", reason).put("by", by));
+        bus.publish(
+                p.origin(),
+                "plugins.unloaded",
+                Json.object().put("plugin", p.name()).put("reason", reason).put("by", by));
     }
 
     private P add(PluginLibrary.Plugin pl, ApiServices base, EventBus quiet, Map<String, String> errors) {
@@ -466,7 +534,9 @@ final class PluginRunner implements AutoCloseable {
         PluginGate.Budget budget = new PluginGate.Budget() {
             @Override
             public String take(Operation op) {
-                return self[0] == null ? "plugin " + pl.name() + " makes no api calls while plugin.js loads" : PluginRunner.this.take(self[0], op);
+                return self[0] == null
+                        ? "plugin " + pl.name() + " makes no api calls while plugin.js loads"
+                        : PluginRunner.this.take(self[0], op);
             }
 
             @Override
@@ -476,20 +546,38 @@ final class PluginRunner implements AutoCloseable {
 
             @Override
             public boolean loading() {
-                // Security review of spec 128: the load runs before the plugin has a call budget or a place to hold questions.
+                // Security review of spec 128: the load runs before the plugin has a call budget or a place to hold
+                // questions.
                 return self[0] == null;
             }
         };
-        PermissionGate gate = new PluginGate(base.gate(), pl.name(), pl.manifest().tools(),
-                () -> engine != null && engine.mode() == dev.jharness.security.PermissionMode.PLAN, budget,
+        PermissionGate gate = new PluginGate(
+                base.gate(),
+                pl.name(),
+                pl.manifest().tools(),
+                () -> engine != null && engine.mode() == dev.jharness.security.PermissionMode.PLAN,
+                budget,
                 (a, op, real) -> await(self[0], op, real));
-        ApiServices hs = new ApiServices(base.files(), gate, bus, tc, base.search(), base.git(), base.checkpoints(), base.builds(), base.http(),
-                null, base.hooks(), base.planning(), base.mcp());
+        ApiServices hs = new ApiServices(
+                base.files(),
+                gate,
+                bus,
+                tc,
+                base.search(),
+                base.git(),
+                base.checkpoints(),
+                base.builds(),
+                base.http(),
+                null,
+                base.hooks(),
+                base.planning(),
+                base.mcp());
         AgentIsolate iso = new IsolateManager(settings.sandbox(), quiet, tc).create(agent, "plugin");
         try {
             RunResult probe = iso.run(pl.code() + "\n;[typeof init, typeof onEvents, typeof onAction].join(',')", hs);
             if (!probe.ok()) {
-                throw new IllegalStateException("plugin.js doesn't run: " + (probe.error() != null ? probe.error() : probe.status()));
+                throw new IllegalStateException(
+                        "plugin.js doesn't run: " + (probe.error() != null ? probe.error() : probe.status()));
             }
             String[] t = probe.value().replace("\"", "").split(",");
             boolean init = t[0].equals("function");
@@ -524,7 +612,10 @@ final class PluginRunner implements AutoCloseable {
             }
             return;
         }
-        if (type.startsWith("plugin.") || type.startsWith("plugins.") || type.equals("model.delta") || type.equals("model.thinking_delta")) {
+        if (type.startsWith("plugin.")
+                || type.startsWith("plugins.")
+                || type.equals("model.delta")
+                || type.equals("model.thinking_delta")) {
             return;
         }
         ObjectNode json = null;
@@ -590,7 +681,9 @@ final class PluginRunner implements AutoCloseable {
             p.refused.incrementAndGet();
         }
         synchronized (p.recent) {
-            p.recent.addLast(Json.object().put("api", body.path("api").asText("")).put("summary", PluginResult.clean(body.path("summary").asText("")))
+            p.recent.addLast(Json.object()
+                    .put("api", body.path("api").asText(""))
+                    .put("summary", PluginResult.clean(body.path("summary").asText("")))
                     .put("status", status));
             while (p.recent.size() > RECENT_CALLS) {
                 p.recent.removeFirst();
@@ -601,7 +694,11 @@ final class PluginRunner implements AutoCloseable {
     // --- Runs ----------------------------------------------------------------------------------
 
     private ObjectNode contextFor(P p) {
-        return Json.object().put("name", p.name()).put("scope", p.plugin.scope()).put("session", bus.session()).put("workspace", workspace)
+        return Json.object()
+                .put("name", p.name())
+                .put("scope", p.plugin.scope())
+                .put("session", bus.session())
+                .put("workspace", workspace)
                 .put("mode", engine == null ? "ask" : engine.mode().wire());
     }
 
@@ -612,12 +709,14 @@ final class PluginRunner implements AutoCloseable {
             case "onEvents" -> "JSON.parse(" + quote(w.arg1()) + "), JSON.parse(" + quote(w.arg2()) + ")";
             default -> "JSON.parse(" + quote(w.arg1()) + "), JSON.parse(" + quote(w.arg2()) + ")";
         };
-        String js = p.plugin.code() + "\n;(function () { if (typeof " + w.entry() + " !== 'function') return 'null'; const r = " + w.entry() + "(" + args
+        String js = p.plugin.code() + "\n;(function () { if (typeof " + w.entry()
+                + " !== 'function') return 'null'; const r = " + w.entry() + "(" + args
                 + "); return r === undefined || r === null ? 'null' : JSON.stringify(r); })()";
         AgentIsolate iso = p.isolate;
         if (iso.isDead()) {
             // The watchdog closed its engine (D-037): a new isolate, with the same rules.
-            iso = new IsolateManager(settings.sandbox(), new EventBus(bus.session()), p.turns).create(p.agent(), "plugin");
+            iso = new IsolateManager(settings.sandbox(), new EventBus(bus.session()), p.turns)
+                    .create(p.agent(), "plugin");
             p.isolate = iso;
         }
         long t0 = System.nanoTime();
@@ -652,8 +751,16 @@ final class PluginRunner implements AutoCloseable {
     }
 
     private void ran(P p, Work w, long ms, String outcome) {
-        bus.publish(p.origin(), "plugins.ran", Json.object().put("plugin", p.name()).put("entry", w.entry()).put("events", w.events())
-                .put("calls", p.callsThisRun).put("durationMs", ms).put("outcome", outcome));
+        bus.publish(
+                p.origin(),
+                "plugins.ran",
+                Json.object()
+                        .put("plugin", p.name())
+                        .put("entry", w.entry())
+                        .put("events", w.events())
+                        .put("calls", p.callsThisRun)
+                        .put("durationMs", ms)
+                        .put("outcome", outcome));
     }
 
     private void apply(P p, PluginResult res) {
@@ -702,7 +809,9 @@ final class PluginRunner implements AutoCloseable {
     }
 
     private static ObjectNode displayEvent(P p) {
-        ObjectNode d = Json.object().put("plugin", p.name()).put("line", p.display.path("line").asText(""))
+        ObjectNode d = Json.object()
+                .put("plugin", p.name())
+                .put("line", p.display.path("line").asText(""))
                 .put("badge", p.display.path("badge").asText(""));
         d.set("rows", p.display.path("rows").deepCopy());
         d.set("actions", p.actionList.deepCopy());
@@ -716,7 +825,14 @@ final class PluginRunner implements AutoCloseable {
     private void fail(P p, String entry, String reason, String error) {
         String e = error == null ? "" : error.length() > 2000 ? error.substring(0, 2000) + "…" : error;
         p.lastError = e;
-        bus.publish(p.origin(), "plugins.failed", Json.object().put("plugin", p.name()).put("entry", entry).put("reason", reason).put("error", e));
+        bus.publish(
+                p.origin(),
+                "plugins.failed",
+                Json.object()
+                        .put("plugin", p.name())
+                        .put("entry", entry)
+                        .put("reason", reason)
+                        .put("error", e));
         p.failuresInARow.incrementAndGet();
         if (p.failuresInARow.get() >= settings().failuresToDisable() && p.on) {
             toggle(p, false, "host", p.failuresInARow.get() + " failed runs in a row: " + e);
@@ -748,22 +864,28 @@ final class PluginRunner implements AutoCloseable {
             }
             p.limitedAt.put(limit, now);
         }
-        bus.publish(p.origin(), "plugins.limited", Json.object().put("plugin", p.name()).put("limit", limit));
+        bus.publish(
+                p.origin(),
+                "plugins.limited",
+                Json.object().put("plugin", p.name()).put("limit", limit));
     }
 
     /** The limits on one call (P-06): per run, per minute, and emitted events per minute. */
     private String take(P p, Operation op) {
         if (p.callsThisRun >= settings().apiCallsPerRun()) {
             limited(p, "apiCallsPerRun");
-            return "plugin " + p.name() + " made its " + settings().apiCallsPerRun() + " api calls for this run (plugins.apiCallsPerRun)";
+            return "plugin " + p.name() + " made its " + settings().apiCallsPerRun()
+                    + " api calls for this run (plugins.apiCallsPerRun)";
         }
         if (!within(p.callTimes, settings().apiCallsPerMinute())) {
             limited(p, "apiCallsPerMinute");
-            return "plugin " + p.name() + " made its " + settings().apiCallsPerMinute() + " api calls for this minute (plugins.apiCallsPerMinute)";
+            return "plugin " + p.name() + " made its " + settings().apiCallsPerMinute()
+                    + " api calls for this minute (plugins.apiCallsPerMinute)";
         }
         if (op.api().equals("emit") && !within(p.eventTimes, settings().eventsPerMinute())) {
             limited(p, "eventsPerMinute");
-            return "plugin " + p.name() + " emitted its " + settings().eventsPerMinute() + " events for this minute (plugins.eventsPerMinute)";
+            return "plugin " + p.name() + " emitted its " + settings().eventsPerMinute()
+                    + " events for this minute (plugins.eventsPerMinute)";
         }
         p.callsThisRun++;
         return null;
@@ -788,7 +910,10 @@ final class PluginRunner implements AutoCloseable {
         p.webAnswer = null;
         p.lastAnswered = null;
         p.waitingOp = op;
-        bus.publish(p.origin(), "subagent.waiting", Json.object().put("api", op.api()).put("summary", op.summary()));
+        bus.publish(
+                p.origin(),
+                "subagent.waiting",
+                Json.object().put("api", op.api()).put("summary", op.summary()));
         Duration limit = questionWait != null ? questionWait : settings.agent().backgroundQuestionWait();
         long deadline = System.nanoTime() + limit.toNanos();
         String outcome;
@@ -797,7 +922,9 @@ final class PluginRunner implements AutoCloseable {
                 while (!p.answerNow && p.webAnswer == null && p.on && !closed && System.nanoTime() < deadline) {
                     attention.wait(Math.max(1, Math.min(1000, (deadline - System.nanoTime()) / 1_000_000)));
                 }
-                outcome = p.webAnswer != null && p.on ? "answered" : p.answerNow ? "asked" : !p.on || closed ? "stopped" : "timeout";
+                outcome = p.webAnswer != null && p.on
+                        ? "answered"
+                        : p.answerNow ? "asked" : !p.on || closed ? "stopped" : "timeout";
                 p.asking = outcome.equals("asked");
                 p.lastAnswered = switch (outcome) {
                     case "answered" -> "browser: " + word(p.webAnswer);
@@ -840,8 +967,10 @@ final class PluginRunner implements AutoCloseable {
 
     /** The plugins holding a question, by agent name ({@code plugin-NAME}). */
     List<String> held() {
-        return plugins.values().stream().filter(p -> p.waitingOp != null && !p.answerNow && !p.asking && p.webAnswer == null)
-                .map(P::agent).toList();
+        return plugins.values().stream()
+                .filter(p -> p.waitingOp != null && !p.answerNow && !p.asking && p.webAnswer == null)
+                .map(P::agent)
+                .toList();
     }
 
     java.util.SequencedMap<String, Operation> heldQuestions() {
@@ -869,7 +998,9 @@ final class PluginRunner implements AutoCloseable {
      */
     Prompter.Answer networkQuestion(String agent, Operation op, Prompter real) {
         P p = byAgent(agent);
-        if (p == null || !p.on || engine != null && engine.mode() == dev.jharness.security.PermissionMode.PLAN
+        if (p == null
+                || !p.on
+                || engine != null && engine.mode() == dev.jharness.security.PermissionMode.PLAN
                 || p.refusedQuestions.get() >= MAX_REFUSED_QUESTIONS) {
             return Prompter.Answer.DENY;
         }
@@ -958,8 +1089,7 @@ final class PluginRunner implements AutoCloseable {
     // --- The user's side ----------------------------------------------------------------------
 
     /** What picking an action did: a {@code send} action's text for the input, or a {@code run} action queued. */
-    record Picked(String kind, String text) {
-    }
+    record Picked(String kind, String text) {}
 
     /**
      * The user picks action {@code id} of plugin {@code name} (AC-08). A {@code send} action returns its text, which the
@@ -1001,10 +1131,20 @@ final class PluginRunner implements AutoCloseable {
             outcome = "queued";
             picked = new Picked("run", "");
         }
-        bus.publish(p.origin(), "plugins.action", Json.object().put("plugin", name).put("action", id).put("kind", kind).put("by", by).put("outcome", outcome));
+        bus.publish(
+                p.origin(),
+                "plugins.action",
+                Json.object()
+                        .put("plugin", name)
+                        .put("action", id)
+                        .put("kind", kind)
+                        .put("by", by)
+                        .put("outcome", outcome));
         if (picked == null) {
-            throw new IllegalStateException(outcome.equals("off") ? "Plugin " + name + " is off; /plugins on " + name + " turns it on."
-                    : "Plugin " + name + " has no onAction.");
+            throw new IllegalStateException(
+                    outcome.equals("off")
+                            ? "Plugin " + name + " is off; /plugins on " + name + " turns it on."
+                            : "Plugin " + name + " has no onAction.");
         }
         return picked;
     }
@@ -1037,13 +1177,34 @@ final class PluginRunner implements AutoCloseable {
         synchronized (attention) {
             attention.notifyAll();
         }
-        bus.publish(p.origin(), "plugins.toggled", Json.object().put("plugin", p.name()).put("on", on).put("by", by).put("reason", reason));
+        bus.publish(
+                p.origin(),
+                "plugins.toggled",
+                Json.object()
+                        .put("plugin", p.name())
+                        .put("on", on)
+                        .put("by", by)
+                        .put("reason", reason));
     }
 
     /** One plugin, for {@code /plugins} and the browser. */
-    record Info(String name, String scope, String description, String status, List<String> tools, List<String> events, int runs, int allowed,
-            int asked, int refused, List<JsonNode> calls, String waiting, String line, List<JsonNode> rows, List<JsonNode> actions, String error) {
-    }
+    record Info(
+            String name,
+            String scope,
+            String description,
+            String status,
+            List<String> tools,
+            List<String> events,
+            int runs,
+            int allowed,
+            int asked,
+            int refused,
+            List<JsonNode> calls,
+            String waiting,
+            String line,
+            List<JsonNode> rows,
+            List<JsonNode> actions,
+            String error) {}
 
     List<Info> list() {
         List<Info> out = new ArrayList<>();
@@ -1061,19 +1222,29 @@ final class PluginRunner implements AutoCloseable {
                 line = p.display.path("line").asText("");
             }
             Operation w = p.waitingOp;
-            out.add(new Info(p.name(), p.plugin.scope(), p.plugin.manifest().description(), p.status, List.copyOf(p.plugin.manifest().tools()),
-                    p.plugin.manifest().events(), p.runs.get(), p.allowed.get(), p.asked.get(), p.refused.get(), calls, w == null ? null : w.api() + ": " + w.summary(),
-                    line, rows, acts, p.lastError));
+            out.add(new Info(
+                    p.name(),
+                    p.plugin.scope(),
+                    p.plugin.manifest().description(),
+                    p.status,
+                    List.copyOf(p.plugin.manifest().tools()),
+                    p.plugin.manifest().events(),
+                    p.runs.get(),
+                    p.allowed.get(),
+                    p.asked.get(),
+                    p.refused.get(),
+                    calls,
+                    w == null ? null : w.api() + ": " + w.summary(),
+                    line,
+                    rows,
+                    acts,
+                    p.lastError));
         }
         return out;
     }
 
     Map<String, String> errors() {
         return Map.copyOf(errors);
-    }
-
-    boolean any() {
-        return !plugins.isEmpty();
     }
 
     /** Tests (spec 183): whether every plugin is idle now: nothing running, queued or waiting to be shown. */

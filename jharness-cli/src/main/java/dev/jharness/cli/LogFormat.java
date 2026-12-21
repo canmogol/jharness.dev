@@ -1,5 +1,8 @@
 package dev.jharness.cli;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -7,11 +10,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.Json;
 
 /** One logged event as a line of text for {@code jharness log SESSION} (spec 021 AC-04, AC-05). */
 final class LogFormat {
@@ -36,7 +34,8 @@ final class LogFormat {
             Map.entry("mcp.called", List.of("server", "tool", "isError", "error")),
             Map.entry("lsp.started", List.of("server", "command", "root", "durationMs")),
             Map.entry("lsp.stopped", List.of("server", "root", "reason", "message", "disabled")),
-            Map.entry("lsp.diagnostics", List.of("server", "step", "files", "errors", "warnings", "outcome", "waitedMs")),
+            Map.entry(
+                    "lsp.diagnostics", List.of("server", "step", "files", "errors", "warnings", "outcome", "waitedMs")),
             Map.entry("code.applied", List.of("op", "server", "files", "edits", "title")),
             Map.entry("code.refused", List.of("op", "server", "via", "reason")),
             Map.entry("code.command", List.of("server", "command", "outcome", "applyEdits", "durationMs", "error")),
@@ -72,10 +71,13 @@ final class LogFormat {
             Map.entry("ui.theme", List.of("theme", "before")),
             Map.entry("subagent.completed", List.of("stopReason", "steps", "durationMs", "error")),
             Map.entry("context.compacted", List.of("by", "reason", "tokensBefore", "tokensAfter", "messagesAfter")),
-            Map.entry("context.compact_failed", List.of("by", "error", "stopReason", "outputTokens", "thinkingChars", "attempts")),
+            Map.entry(
+                    "context.compact_failed",
+                    List.of("by", "error", "stopReason", "outputTokens", "thinkingChars", "attempts")),
             Map.entry("model.context_window", List.of("profile", "window", "from", "server", "reported", "set")),
             Map.entry("prompt.attached", List.of("files", "skipped", "chars")),
-            Map.entry("review.verdict", List.of("api", "confidence", "outcome", "durationMs", "waitedMs", "inputChars")),
+            Map.entry(
+                    "review.verdict", List.of("api", "confidence", "outcome", "durationMs", "waitedMs", "inputChars")),
             Map.entry("review.failed", List.of("api", "error", "outcome", "durationMs", "waitedMs", "inputChars")),
             Map.entry("review.check", List.of("api", "check", "outcome")),
             Map.entry("review.skipped", List.of("api", "reason")),
@@ -84,7 +86,19 @@ final class LogFormat {
             Map.entry("turn.completed", List.of("steps", "stopReason", "contextTokens", "error")),
             Map.entry("model.request", List.of("profile", "model", "attempt", "messages", "cacheTtl")),
             Map.entry("model.response", List.of("status", "attempt", "durationMs", "requestId")),
-            Map.entry("model.completed", List.of("stopReason", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "cacheWrite1hTokens", "cacheTtl", "costUsd", "priceTier", "text")),
+            Map.entry(
+                    "model.completed",
+                    List.of(
+                            "stopReason",
+                            "inputTokens",
+                            "outputTokens",
+                            "cacheReadTokens",
+                            "cacheWriteTokens",
+                            "cacheWrite1hTokens",
+                            "cacheTtl",
+                            "costUsd",
+                            "priceTier",
+                            "text")),
             Map.entry("model.error", List.of("message")),
             Map.entry("model.retry", List.of("reason", "attempt", "attempts", "waitMs")),
             Map.entry("loop.code", List.of("step", "lines")),
@@ -95,7 +109,9 @@ final class LogFormat {
             Map.entry("permission.decided", List.of("api", "allowed", "reason", "summary", "by")),
             Map.entry("permission.rule_added", List.of("kind", "path", "op")),
             Map.entry("process.started", List.of("process", "executable", "args", "serves")),
-            Map.entry("process.completed", List.of("process", "executable", "exitCode", "durationMs", "timedOut", "stopped")),
+            Map.entry(
+                    "process.completed",
+                    List.of("process", "executable", "exitCode", "durationMs", "timedOut", "stopped")),
             Map.entry("process.refused", List.of("executable", "reason")),
             Map.entry("process.retried", List.of("executable", "attempt", "reason")),
             Map.entry("process.unlisted", List.of("executable", "paths", "setting")),
@@ -155,7 +171,10 @@ final class LogFormat {
             }
         }
         String type = e.path("type").asText("?");
-        b.append(paint(DIM, (ts != null ? TIME.format(ts.atZone(zone)) : "--:--:--") + "  t" + e.path("turn").asInt()));
+        b.append(paint(
+                DIM,
+                (ts != null ? TIME.format(ts.atZone(zone)) : "--:--:--") + "  t"
+                        + e.path("turn").asInt()));
         String agent = e.path("agent").asText("main");
         if (!agent.equals("main")) {
             b.append(" ").append(paint(CYAN, "[" + TerminalSafe.escape(agent) + "]"));
@@ -174,15 +193,25 @@ final class LogFormat {
      * {@code stopReason} of error; or a permission decision that refused.
      */
     static boolean failed(String type, JsonNode body) {
-        if (type.endsWith(".error") || type.endsWith("_failed") || type.endsWith(".failed") || type.endsWith(".blocked")) {
+        if (type.endsWith(".error")
+                || type.endsWith("_failed")
+                || type.endsWith(".failed")
+                || type.endsWith(".blocked")) {
             return true;
         }
         String status = body.path("status").asText("");
         String outcome = body.path("outcome").asText("");
-        return status.equals("error") || status.equals("denied") || status.equals("blocked")
-                || outcome.equals("deny") || outcome.equals("block") || outcome.equals("error") || outcome.equals("timeout")
+        return status.equals("error")
+                || status.equals("denied")
+                || status.equals("blocked")
+                || outcome.equals("deny")
+                || outcome.equals("block")
+                || outcome.equals("error")
+                || outcome.equals("timeout")
                 || body.path("stopReason").asText("").equals("error")
-                || type.equals("permission.decided") && body.has("allowed") && !body.path("allowed").asBoolean(true)
+                || type.equals("permission.decided")
+                        && body.has("allowed")
+                        && !body.path("allowed").asBoolean(true)
                 || type.equals("git.credentials_needed");
     }
 
@@ -222,7 +251,8 @@ final class LogFormat {
     /** Types that count as errors in the session list. */
     static boolean error(JsonNode e) {
         String t = e.path("type").asText();
-        return ERRORS.contains(t) || t.equals("turn.completed") && e.path("stopReason").asText().equals("error");
+        return ERRORS.contains(t)
+                || t.equals("turn.completed") && e.path("stopReason").asText().equals("error");
     }
 
     private static final Set<String> ERRORS = Set.of("model.error", "session.crashed");

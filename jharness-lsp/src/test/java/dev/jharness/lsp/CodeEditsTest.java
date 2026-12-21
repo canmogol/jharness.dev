@@ -3,21 +3,8 @@ package dev.jharness.lsp;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.config.LanguageServerSettings;
 import dev.jharness.config.Settings;
 import dev.jharness.events.Event;
@@ -28,6 +15,16 @@ import dev.jharness.process.ChildSandbox;
 import dev.jharness.process.Executables;
 import dev.jharness.process.ProcessRunner;
 import dev.jharness.testing.Await;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 180 (D-229): {@code api.code}'s requests against the fake server (python3) in the real OS sandbox: rename by
@@ -38,6 +35,7 @@ class CodeEditsTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     Path script;
@@ -61,7 +59,8 @@ class CodeEditsTest {
         Files.writeString(extra, "[]");
         bus = new EventBus("test");
         bus.subscribe(events::add);
-        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, Files.createDirectories(tmp.resolve("ctmp")), home));
+        ChildSandbox sandbox = ChildSandbox.detect(
+                ChildSandbox.Policy.forSession(ws, Files.createDirectories(tmp.resolve("ctmp")), home));
         assumeTrue(sandbox.available(), "needs the OS sandbox");
         runner = new ProcessRunner(bus, () -> MAIN, 4000, sandbox);
     }
@@ -76,8 +75,8 @@ class CodeEditsTest {
         for (String x : args) {
             a.append(", \"").append(x).append('"');
         }
-        String json = "{\"languageServers\": {\"fake\": {\"command\": \"python3\", \"args\": [" + a + "], \"files\": [\"*.fake\"],"
-                + " \"settle\": \"200ms\", \"wait\": \"10s\"" + settings + "}}}";
+        String json = "{\"languageServers\": {\"fake\": {\"command\": \"python3\", \"args\": [" + a
+                + "], \"files\": [\"*.fake\"]," + " \"settle\": \"200ms\", \"wait\": \"10s\"" + settings + "}}}";
         LanguageServerSettings s = Settings.parse(json, "test").languageServers();
         LanguageServers l = new LanguageServers(s, runner, ws, home, trusted, bus, () -> MAIN);
         opened.add(l);
@@ -100,7 +99,11 @@ class CodeEditsTest {
     }
 
     private static String after(WorkspaceEdits.Plan p, Path f) {
-        return p.changes().stream().filter(c -> c.path().equals(f)).findFirst().orElseThrow().after();
+        return p.changes().stream()
+                .filter(c -> c.path().equals(f))
+                .findFirst()
+                .orElseThrow()
+                .after();
     }
 
     /** AC-01: a rename by position changes every use in every file; by symbol too; planning writes nothing. */
@@ -123,10 +126,18 @@ class CodeEditsTest {
         assertEquals("x = baz()\n", after(bySymbol.plan(), b));
         var none = assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, null, null, "nope", "x"));
         assertTrue(none.getMessage().contains("no symbol nope in src/a.fake (its symbols: foo)"), none.getMessage());
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 9, 1, null, "x")).getMessage().contains("has 4 lines"));
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 99, null, "x")).getMessage().contains("isn't on it"));
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 1, null, "a\nb")).getMessage().contains("one line"));
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, null, 1, null, "x")).getMessage().contains("line and column"));
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 9, 1, null, "x"))
+                .getMessage()
+                .contains("has 4 lines"));
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 99, null, "x"))
+                .getMessage()
+                .contains("isn't on it"));
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 1, null, "a\nb"))
+                .getMessage()
+                .contains("one line"));
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, null, 1, null, "x"))
+                .getMessage()
+                .contains("line and column"));
     }
 
     /** AC-01: a rename that renames the file too comes back as a checked file rename. */
@@ -183,19 +194,29 @@ class CodeEditsTest {
 
         CodeEdits.Edit e = l.code().action(fix.get("id").asText());
         assertEquals("fine\nan FIXED here\n", after(e.plan(), f));
-        var used = assertThrows(CodeEdits.Failed.class, () -> l.code().action(fix.get("id").asText()));
+        var used = assertThrows(
+                CodeEdits.Failed.class, () -> l.code().action(fix.get("id").asText()));
         assertTrue(used.getMessage().contains("lists them"), "an id is used once: " + used.getMessage());
 
-        CodeEdits.Edit resolved = l.code().action(find(list, "Resolve me").get("id").asText());
+        CodeEdits.Edit resolved =
+                l.code().action(find(list, "Resolve me").get("id").asText());
         assertEquals("# resolved\nfine\nan ERROR here\n", after(resolved.plan(), f));
-        CodeEdits.Edit byCommand = l.code().action(find(list, "Fix by command").get("id").asText());
+        CodeEdits.Edit byCommand =
+                l.code().action(find(list, "Fix by command").get("id").asText());
         assertEquals("fake.fix", byCommand.commandName());
         assertTrue(byCommand.plan().empty());
-        var unlisted = assertThrows(CodeEdits.Failed.class, () -> l.code().action(find(list, "Not offered").get("id").asText()));
+        var unlisted = assertThrows(
+                CodeEdits.Failed.class,
+                () -> l.code().action(find(list, "Not offered").get("id").asText()));
         assertTrue(unlisted.getMessage().contains("isn't among the commands it runs"), unlisted.getMessage());
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().action(find(list, "Disabled one").get("id").asText())).getMessage()
+        assertTrue(assertThrows(
+                        CodeEdits.Failed.class,
+                        () -> l.code()
+                                .action(find(list, "Disabled one").get("id").asText()))
+                .getMessage()
                 .contains("disabled: not here"));
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().actions(f, 2, null, null, null, "everything")).getMessage()
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().actions(f, 2, null, null, null, "everything"))
+                .getMessage()
                 .contains("quickfix, refactor or source"));
     }
 
@@ -205,7 +226,10 @@ class CodeEditsTest {
         LanguageServers l = servers("", true);
         step(l, "q.fake", "an ERROR here\n");
         Path f = ws.resolve("q.fake");
-        String id = find(l.code().actions(f, 1, null, null, null, "quickfix").get("actions"), "Replace ERROR with FIXED").get("id").asText();
+        String id = find(
+                        l.code().actions(f, 1, null, null, null, "quickfix").get("actions"), "Replace ERROR with FIXED")
+                .get("id")
+                .asText();
         Files.writeString(f, "an ERROR here\nmore\n");
         var e = assertThrows(WorkspaceEdits.Refused.class, () -> l.code().action(id));
         assertTrue(e.getMessage().contains("stale"), e.getMessage());
@@ -217,7 +241,10 @@ class CodeEditsTest {
         LanguageServers l = servers("", true);
         step(l, "q.fake", "an ERROR here\n");
         Path f = ws.resolve("q.fake");
-        CodeEdits.Edit e = l.code().action(find(l.code().actions(f, 1, null, null, null, null).get("actions"), "Fix by command").get("id").asText());
+        CodeEdits.Edit e = l.code()
+                .action(find(l.code().actions(f, 1, null, null, null, null).get("actions"), "Fix by command")
+                        .get("id")
+                        .asText());
         List<WorkspaceEdits.Plan> plans = new ArrayList<>();
         CodeEdits.CommandResult r = l.code().runCommand(e, edit -> {
             try {
@@ -233,9 +260,14 @@ class CodeEditsTest {
         assertEquals("an ERROR here\n", Files.readString(f), "the handler decides; nothing was written");
 
         // A hostile command's edit outside the workspace is refused by the same plan checks.
-        Files.writeString(extra, "[{\"textDocument\": {\"uri\": \"file:///etc/passwd\", \"version\": null}, \"edits\": [{\"range\": "
-                + "{\"start\": {\"line\": 0, \"character\": 0}, \"end\": {\"line\": 0, \"character\": 0}}, \"newText\": \"x\"}]}]");
-        CodeEdits.Edit h = l.code().action(find(l.code().actions(f, 1, null, null, null, null).get("actions"), "Hostile command").get("id").asText());
+        Files.writeString(
+                extra,
+                "[{\"textDocument\": {\"uri\": \"file:///etc/passwd\", \"version\": null}, \"edits\": [{\"range\": "
+                        + "{\"start\": {\"line\": 0, \"character\": 0}, \"end\": {\"line\": 0, \"character\": 0}}, \"newText\": \"x\"}]}]");
+        CodeEdits.Edit h = l.code()
+                .action(find(l.code().actions(f, 1, null, null, null, null).get("actions"), "Hostile command")
+                        .get("id")
+                        .asText());
         List<String> why = new ArrayList<>();
         CodeEdits.CommandResult hr = l.code().runCommand(h, edit -> {
             try {
@@ -256,7 +288,10 @@ class CodeEditsTest {
         LanguageServers l = servers("", true, "--edit-on-open");
         String out = step(l, "q.fake", "keep me\n");
         Await.until("the refusal", () -> events.stream().anyMatch(e -> e.type().equals("code.refused")));
-        Event refused = events.stream().filter(e -> e.type().equals("code.refused")).findFirst().orElseThrow();
+        Event refused = events.stream()
+                .filter(e -> e.type().equals("code.refused"))
+                .findFirst()
+                .orElseThrow();
         assertEquals("applyEdit", refused.body().get("via").asText());
         assertEquals("fake", refused.body().get("server").asText());
         assertEquals("keep me\n", Files.readString(ws.resolve("q.fake")));
@@ -273,7 +308,9 @@ class CodeEditsTest {
         var e = assertThrows(WorkspaceEdits.Refused.class, () -> l.code().rename(a, 1, 1, null, "bar"));
         assertTrue(e.getMessage().contains("doesn't let a server delete"), e.getMessage());
         Files.writeString(extra, "[{\"kind\": \"create\", \"uri\": \"file:///tmp/jharness-180-evil.fake\"}]");
-        assertTrue(assertThrows(WorkspaceEdits.Refused.class, () -> l.code().rename(a, 1, 1, null, "bar")).getMessage().contains("outside the workspace"));
+        assertTrue(assertThrows(WorkspaceEdits.Refused.class, () -> l.code().rename(a, 1, 1, null, "bar"))
+                .getMessage()
+                .contains("outside the workspace"));
         assertEquals("foo\n", Files.readString(a));
     }
 
@@ -294,20 +331,31 @@ class CodeEditsTest {
         Path a = write("a.fake", "foo\n");
         Path txt = write("a.txt", "foo\n");
         LanguageServers l = servers("", true);
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(txt, 1, 1, null, "x")).getMessage()
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(txt, 1, 1, null, "x"))
+                .getMessage()
                 .contains("no language server checks a.txt"));
         LanguageServers u = servers("", false);
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> u.code().rename(a, 1, 1, null, "x")).getMessage().contains("untrusted project"));
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> u.code().rename(a, 1, 1, null, "x"))
+                .getMessage()
+                .contains("untrusted project"));
         l.turn(false, "user");
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 1, null, "x")).getMessage().contains("/lsp off"));
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 1, null, "x"))
+                .getMessage()
+                .contains("/lsp off"));
         LanguageServers bare = servers("", true, "--no-edits");
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> bare.code().rename(a, 1, 1, null, "x")).getMessage().contains("doesn't offer rename"));
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> bare.code().organizeImports(a)).getMessage().contains("doesn't offer code actions"));
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> bare.code().rename(a, 1, 1, null, "x"))
+                .getMessage()
+                .contains("doesn't offer rename"));
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> bare.code().organizeImports(a))
+                .getMessage()
+                .contains("doesn't offer code actions"));
         LanguageServers slow = servers(", \"request\": \"1s\"", true, "--slow-rename", "3");
         var t = assertThrows(CodeEdits.Failed.class, () -> slow.code().rename(a, 1, 1, null, "x"));
         assertTrue(t.getMessage().contains("took longer than 1 s (languageServers.fake.request)"), t.getMessage());
         LanguageServers starting = servers(", \"request\": \"1s\"", true, "--slow-init", "5");
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> starting.code().rename(a, 1, 1, null, "x")).getMessage().contains("still starting"));
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> starting.code().rename(a, 1, 1, null, "x"))
+                .getMessage()
+                .contains("still starting"));
     }
 
     private static JsonNode find(JsonNode actions, String title) {

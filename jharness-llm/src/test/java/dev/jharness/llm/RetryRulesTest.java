@@ -8,7 +8,6 @@ import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
-
 import org.junit.jupiter.api.Test;
 
 /** Spec 020: which failures are retried, how long to wait. */
@@ -30,14 +29,20 @@ class RetryRulesTest {
         assertTrue(HttpProvider.retryableIo(new HttpConnectTimeoutException("HTTP connect timed out")));
         assertTrue(HttpProvider.retryableIo(new IOException("Connection reset")));
         assertTrue(HttpProvider.retryableIo(new IOException("Tunnel failed, got: 502")));
-        assertFalse(HttpProvider.retryableIo(new HttpTimeoutException("request timed out")), "the response timeout is the profile's patience");
-        assertFalse(HttpProvider.retryableIo(new IOException("Tunnel failed, got: 403")), "the network rules refused it");
-        assertFalse(HttpProvider.retryableIo(new IOException("Unable to tunnel through proxy. Proxy returns \"HTTP/1.1 407\"")));
+        assertFalse(
+                HttpProvider.retryableIo(new HttpTimeoutException("request timed out")),
+                "the response timeout is the profile's patience");
+        assertFalse(
+                HttpProvider.retryableIo(new IOException("Tunnel failed, got: 403")), "the network rules refused it");
+        assertFalse(HttpProvider.retryableIo(
+                new IOException("Unable to tunnel through proxy. Proxy returns \"HTTP/1.1 407\"")));
     }
 
     @Test
     void theProxysUpstream502IsAnUnreachableServer() {
-        assertEquals("unreachable: Connection refused", HttpProvider.unreachable("jharness egress proxy: cannot reach 127.0.0.1:8080: Connection refused\n"));
+        assertEquals(
+                "unreachable: Connection refused",
+                HttpProvider.unreachable("jharness egress proxy: cannot reach 127.0.0.1:8080: Connection refused\n"));
         assertEquals("unreachable: connection failed", HttpProvider.unreachable(""));
     }
 

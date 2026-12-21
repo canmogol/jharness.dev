@@ -1,12 +1,11 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The {@code web} section (spec 100, D-133): how {@code /view} is reached from other devices through Tailscale Serve.
@@ -18,7 +17,8 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public record WebSettings(int port, String path, List<String> hosts) {
 
-    static final Pattern HOST = Pattern.compile("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+");
+    static final Pattern HOST =
+            Pattern.compile("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+");
     static final Pattern PATH = Pattern.compile("(/[A-Za-z0-9._~-]+){1,8}");
     /** The most host names. */
     static final int MAX_HOSTS = 8;
@@ -44,7 +44,10 @@ public record WebSettings(int port, String path, List<String> hosts) {
         if (path != null) {
             return path;
         }
-        String s = folderName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._~-]+", "-").replaceAll("^[-.]+|[-.]+$", "");
+        String s = folderName
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9._~-]+", "-")
+                .replaceAll("^[-.]+|[-.]+$", "");
         return "/" + (s.isEmpty() ? "jharness" : s.length() > 60 ? s.substring(0, 60) : s);
     }
 
@@ -63,32 +66,41 @@ public record WebSettings(int port, String path, List<String> hosts) {
             switch (e.getKey()) {
                 case "port" -> {
                     if (!v.isInt() || v.asInt() != 0 && (v.asInt() < 1024 || v.asInt() > 65535)) {
-                        throw new ConfigException(source + ": web.port=" + v + ": expected 0 (any free port) or 1024 to 65535");
+                        throw new ConfigException(
+                                source + ": web.port=" + v + ": expected 0 (any free port) or 1024 to 65535");
                     }
                     port = v.asInt();
                 }
                 case "path" -> {
                     if (!v.isTextual() || !PATH.matcher(v.asText()).matches()) {
-                        throw new ConfigException(source + ": web.path=" + v + ": expected a path such as \"/my-website\" (letters, digits, . _ ~ -;"
+                        throw new ConfigException(source + ": web.path=" + v
+                                + ": expected a path such as \"/my-website\" (letters, digits, . _ ~ -;"
                                 + " no trailing /)");
                     }
                     path = v.asText();
                 }
                 case "hosts" -> {
                     if (!v.isArray() || v.size() > MAX_HOSTS) {
-                        throw new ConfigException(source + ": web.hosts: expected a list of at most " + MAX_HOSTS + " host names");
+                        throw new ConfigException(
+                                source + ": web.hosts: expected a list of at most " + MAX_HOSTS + " host names");
                     }
                     for (JsonNode h : v) {
                         String n = h.isTextual() ? h.asText().toLowerCase(Locale.ROOT) : "";
-                        if (!HOST.matcher(n).matches() || n.length() > 253 || n.equals("localhost") || n.endsWith(".localhost")) {
-                            throw new ConfigException(source + ": web.hosts: " + h + " is not a host name such as \"mac-mini.tail1a2b3.ts.net\"");
+                        if (!HOST.matcher(n).matches()
+                                || n.length() > 253
+                                || n.equals("localhost")
+                                || n.endsWith(".localhost")) {
+                            throw new ConfigException(source + ": web.hosts: " + h
+                                    + " is not a host name such as \"mac-mini.tail1a2b3.ts.net\"");
                         }
                         if (!hosts.contains(n)) {
                             hosts.add(n);
                         }
                     }
                 }
-                default -> throw new ConfigException(source + ": web." + e.getKey() + " is not a known setting (known: port, path, hosts)");
+                default ->
+                    throw new ConfigException(
+                            source + ": web." + e.getKey() + " is not a known setting (known: port, path, hosts)");
             }
         }
         return new WebSettings(port, path, hosts);

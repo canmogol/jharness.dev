@@ -24,8 +24,7 @@ final class HelpLayout {
         List<String[]> actions();
     }
 
-    private HelpLayout() {
-    }
+    private HelpLayout() {}
 
     /** Sets the headings and the actions section on {@code cl} and every subcommand. */
     static void apply(CommandLine cl) {
@@ -51,7 +50,8 @@ final class HelpLayout {
         Help.ColorScheme scheme = help.colorScheme();
         int labelWidth = actions.stream().mapToInt(a -> a[0].length()).max().orElse(0);
         int width = help.commandSpec().usageMessage().width();
-        TextTable table = TextTable.forColumns(scheme,
+        TextTable table = TextTable.forColumns(
+                scheme,
                 new Column(labelWidth + 2, 2, Column.Overflow.SPAN),
                 new Column(width - labelWidth - 2, 2, Column.Overflow.WRAP));
         for (String[] a : actions) {

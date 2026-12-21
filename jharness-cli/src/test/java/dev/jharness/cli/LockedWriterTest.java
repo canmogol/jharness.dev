@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
-
 import org.jline.utils.FastBufferedOutputStream;
 import org.junit.jupiter.api.Test;
 
@@ -109,8 +108,16 @@ class LockedWriterTest {
     void theTuiWritesUnderTheReadersLock() throws Exception {
         var in = new java.io.PipedOutputStream();
         var pin = new java.io.PipedInputStream(in);
-        var t = new org.jline.terminal.impl.ExternalTerminal(null, "test", "xterm-256color", pin, new ByteArrayOutputStream(),
-                StandardCharsets.UTF_8, org.jline.terminal.Terminal.SignalHandler.SIG_DFL, false, new org.jline.terminal.Attributes(),
+        var t = new org.jline.terminal.impl.ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                pin,
+                new ByteArrayOutputStream(),
+                StandardCharsets.UTF_8,
+                org.jline.terminal.Terminal.SignalHandler.SIG_DFL,
+                false,
+                new org.jline.terminal.Attributes(),
                 org.jline.terminal.Size.of(80, 24));
         TuiReader r = new TuiReader(t, "test", java.util.Map.of());
         assertSame(r.outputLock(), r.outputLock());
@@ -126,7 +133,8 @@ class LockedWriterTest {
                     throw new AssertionError(e);
                 }
             });
-            dev.jharness.testing.Await.until("the write waits for the lock", () -> ((ReentrantLock) r.outputLock()).hasQueuedThread(writer));
+            dev.jharness.testing.Await.until(
+                    "the write waits for the lock", () -> ((ReentrantLock) r.outputLock()).hasQueuedThread(writer));
         } finally {
             r.outputLock().unlock();
         }

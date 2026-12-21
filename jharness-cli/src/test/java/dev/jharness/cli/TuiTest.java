@@ -2,6 +2,13 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.agent.Session;
+import dev.jharness.config.Settings;
+import dev.jharness.events.Json;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.security.Operation;
+import dev.jharness.security.Prompter;
+import dev.jharness.testing.Await;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -9,26 +16,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.jline.terminal.impl.ExternalTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import dev.jharness.agent.Session;
-import dev.jharness.config.Settings;
-import dev.jharness.events.Json;
-import dev.jharness.llm.ReplayProvider;
-import dev.jharness.security.Operation;
-import dev.jharness.security.Prompter;
-
-import dev.jharness.testing.Await;
-
 class TuiTest {
 
     @TempDir
     Path tmp;
+
     final ByteArrayOutputStream screen = new ByteArrayOutputStream();
 
     /**
@@ -37,8 +35,12 @@ class TuiTest {
      * by a background thread, so a test could read the screen before the question reached it.
      */
     private Terminal terminal(String input) throws Exception {
-        Terminal t = new DumbTerminal("test", "dumb", new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
-                screen, StandardCharsets.UTF_8);
+        Terminal t = new DumbTerminal(
+                "test",
+                "dumb",
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                screen,
+                StandardCharsets.UTF_8);
         t.setSize(org.jline.terminal.Size.of(200, 50));
         return t;
     }
@@ -52,8 +54,17 @@ class TuiTest {
     private Terminal xterm(java.io.InputStream input) throws Exception {
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
-        return new ExternalTerminal(null, "test", "xterm-256color", input,
-                screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(200, 50));
+        return new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                input,
+                screen,
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                raw,
+                org.jline.terminal.Size.of(200, 50));
     }
 
     /** A live TUI on an xterm: each message is sent after the previous turn ended, then /exit (spec 055). */
@@ -78,14 +89,23 @@ class TuiTest {
         Path home = tmp.resolve("home");
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("a.txt"), "old");
-        Settings s = Settings.parse("{\"models\":{\"local\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://127.0.0.1:1/v1\",\"model\":\"q\"},"
-                + "\"claude\":{\"provider\":\"anthropic\",\"model\":\"c\"}}}", "t");
+        Settings s = Settings.parse(
+                "{\"models\":{\"local\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://127.0.0.1:1/v1\",\"model\":\"q\"},"
+                        + "\"claude\":{\"provider\":\"anthropic\",\"model\":\"c\"}}}",
+                "t");
         // Line 1: a task; the approval asks once, gets "maybe" (asked again) then "y". Then /model, /help, /exit.
         Terminal t = terminal("fix a.txt\nmaybe\ny\n/diff\n/undo\n/model\n/help\n/unknown\n/exit\n");
         Path history = home.resolve(".jharness/history");
         Tui tui = new Tui(t, history);
-        try (Session session = Session.open(home, ws, s, Session.Access.prompter(tui.prompter()),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of("Writing it.\n```js\napi.writeFile('a.txt', 'new')\n```", "Done: a.txt says new."), bus, turns))) {
+        try (Session session = Session.open(
+                home,
+                ws,
+                s,
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of("Writing it.\n```js\napi.writeFile('a.txt', 'new')\n```", "Done: a.txt says new."),
+                        bus,
+                        turns))) {
             tui.run(session);
         }
         String sc = screen();
@@ -122,7 +142,10 @@ class TuiTest {
     /** Spec 069 AC-06: a command change shows the whole file and takes only yes or no. */
     @Test
     void aCommandChangeShowsTheFile() throws Exception {
-        Operation op = new Operation("saveCommand", Operation.Kind.CONFIG, "save /c-review (.jharness/commands/review.md)",
+        Operation op = new Operation(
+                "saveCommand",
+                Operation.Kind.CONFIG,
+                "save /c-review (.jharness/commands/review.md)",
                 Json.object().put("path", ".jharness/commands/review.md").put("text", "Review $ARGUMENTS.\n"));
         Tui tui = new Tui(terminal("a\ny\n"), null);
         TerminalPrompter p = tui.prompter();
@@ -151,7 +174,11 @@ class TuiTest {
     void ctrlDQuits() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws2"));
         Tui tui = new Tui(terminal(""), null);
-        try (Session session = Session.open(tmp.resolve("home2"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home2"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
@@ -171,12 +198,26 @@ class TuiTest {
         java.util.function.BooleanSupplier atPrompt = Keys.pause(300);
         java.util.function.BooleanSupplier ready = () -> atPrompt.getAsBoolean() && h[0] != null && h[0].reading();
         java.util.function.BooleanSupplier ready2 = () -> h[0] != null && h[0].reading();
-        Keys keys = new Keys(ready, "\u0003", Keys.pause(300), ready2, "typed\u0003", Keys.pause(300), ready2, "/exit\r");
-        Terminal t = new ExternalTerminal(null, "test", "xterm-256color", keys, screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL,
-                false, tty, org.jline.terminal.Size.of(200, 50));
+        Keys keys =
+                new Keys(ready, "\u0003", Keys.pause(300), ready2, "typed\u0003", Keys.pause(300), ready2, "/exit\r");
+        Terminal t = new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                keys,
+                screen,
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                tty,
+                org.jline.terminal.Size.of(200, 50));
         Tui tui = new Tui(t, null);
         h[0] = tui;
-        try (Session session = Session.open(tmp.resolve("home-ctrlc"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home-ctrlc"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
@@ -202,15 +243,39 @@ class TuiTest {
             h[0].terminal.raise(Terminal.Signal.INT);
             return true;
         };
-        Keys keys = new Keys(Keys.pause(300), ready, "draft words", Keys.pause(200), signal, Keys.pause(500), "\u0003", Keys.pause(500), ready,
+        Keys keys = new Keys(
+                Keys.pause(300),
+                ready,
+                "draft words",
+                Keys.pause(200),
+                signal,
+                Keys.pause(500),
+                "\u0003",
+                Keys.pause(500),
+                ready,
                 "/exit\r");
         var tty = new org.jline.terminal.Attributes();
         tty.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
         tty.setControlChar(org.jline.terminal.Attributes.ControlChar.VINTR, 3);
-        Tui tui = new Tui(new ExternalTerminal(null, "test", "xterm-256color", keys, screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL,
-                false, tty, org.jline.terminal.Size.of(200, 50)), null);
+        Tui tui = new Tui(
+                new ExternalTerminal(
+                        null,
+                        "test",
+                        "xterm-256color",
+                        keys,
+                        screen,
+                        StandardCharsets.UTF_8,
+                        Terminal.SignalHandler.SIG_DFL,
+                        false,
+                        tty,
+                        org.jline.terminal.Size.of(200, 50)),
+                null);
         h[0] = tui;
-        try (Session session = Session.open(tmp.resolve("home-ctrlc2"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home-ctrlc2"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
@@ -221,8 +286,13 @@ class TuiTest {
         assertTrue(shown.contains("> draft words ^C"), "the dropped line is marked: " + shown);
     }
 
-    private Session replaySession(Path home, Path ws, String settingsJson, Tui tui, String... replies) throws Exception {
-        return Session.open(home, ws, Settings.parse(settingsJson, "t"), Session.Access.prompter(tui.prompter()),
+    private Session replaySession(Path home, Path ws, String settingsJson, Tui tui, String... replies)
+            throws Exception {
+        return Session.open(
+                home,
+                ws,
+                Settings.parse(settingsJson, "t"),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(replies), bus, turns));
     }
 
@@ -231,7 +301,8 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws3"));
         Tui tui = new Tui(terminal("go\n/events\n/events loud\n/exit\n"), null);
         Path log;
-        try (Session session = replaySession(tmp.resolve("home3"), ws, "{}", tui, "```js\nconst a = 1;\nnull.x;\n```", "Sorry.")) {
+        try (Session session =
+                replaySession(tmp.resolve("home3"), ws, "{}", tui, "```js\nconst a = 1;\nnull.x;\n```", "Sorry.")) {
             log = session.logPath();
             tui.run(session);
         }
@@ -240,7 +311,9 @@ class TuiTest {
         assertTrue(sc.contains("▸ step 1: error"), sc);
         assertTrue(sc.contains("  line 2: ") && sc.contains("null"), sc);
         // Spec 186: command output wraps at words, so a long log path starts a line of its own.
-        assertTrue(sc.replaceAll("\\s+", " ").contains("Events: steps (none, steps, details, all). Session log: " + log), sc);
+        assertTrue(
+                sc.replaceAll("\\s+", " ").contains("Events: steps (none, steps, details, all). Session log: " + log),
+                sc);
         assertTrue(sc.contains("Usage: /events [none|steps|details|all]"), sc);
         assertFalse(sc.contains("\u001b["), "no color on a dumb terminal");
     }
@@ -249,21 +322,62 @@ class TuiTest {
     @Test
     void subagentLinesNameTheSubagent() throws Exception {
         Tui tui = new Tui(terminal(""), null);
-        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.started",
-                Json.object().put("task", "Find   the\nbug").put("customAgent", "reviewer").put("maxSteps", 30)));
-        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "sub-1", 1, "host", "loop.code",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e1",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "subagent.started",
+                Json.object()
+                        .put("task", "Find   the\nbug")
+                        .put("customAgent", "reviewer")
+                        .put("maxSteps", 30)));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e2",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "loop.code",
                 Json.object().put("step", 1).put("lines", 2)));
-        tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.completed",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e3",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "subagent.completed",
                 Json.object().put("stopReason", "done").put("steps", 1).put("durationMs", 5)));
         String sc = screen();
-        assertTrue(sc.contains("▸ [reviewer] started: Find the bug (/follow sub-1 to watch)"), "spec 152: a named one goes by its name: " + sc);
-        // Spec 141: the main view shows only main's own output; a foreground subagent's steps and end show when followed.
+        assertTrue(
+                sc.contains("▸ [reviewer] started: Find the bug (/follow sub-1 to watch)"),
+                "spec 152: a named one goes by its name: " + sc);
+        // Spec 141: the main view shows only main's own output; a foreground subagent's steps and end show when
+        // followed.
         assertFalse(sc.contains("step 1: running"), sc);
         assertFalse(sc.contains("done after"), sc);
         tui.following = "sub-1";
-        tui.onEvent(new dev.jharness.events.Event("e4", java.time.Instant.now(), "s", "sub-1", 1, "host", "loop.code",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e4",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "loop.code",
                 Json.object().put("step", 2).put("lines", 2)));
-        tui.onEvent(new dev.jharness.events.Event("e5", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.completed",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e5",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "subagent.completed",
                 Json.object().put("stopReason", "done").put("steps", 2).put("durationMs", 5)));
         sc = screen();
         assertTrue(sc.contains("▸ [sub-1] step 2: running 2 lines"), sc);
@@ -274,16 +388,41 @@ class TuiTest {
     @Test
     void aSubagentsDiffShowsOnlyWhenFollowed() throws Exception {
         Tui tui = new Tui(terminal(""), null);
-        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-1", 1, "host", "file.changed",
-                Json.object().put("path", "a.txt").put("diff", "--- a.txt\n+++ a.txt\n@@ -0,0 +1 @@\n+from the subagent\n")));
-        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "main", 1, "host", "file.changed",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e1",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "file.changed",
+                Json.object()
+                        .put("path", "a.txt")
+                        .put("diff", "--- a.txt\n+++ a.txt\n@@ -0,0 +1 @@\n+from the subagent\n")));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e2",
+                java.time.Instant.now(),
+                "s",
+                "main",
+                1,
+                "host",
+                "file.changed",
                 Json.object().put("path", "b.txt").put("diff", "--- b.txt\n+++ b.txt\n@@ -0,0 +1 @@\n+from main\n")));
         String sc = screen();
         assertFalse(sc.contains("from the subagent"), sc);
         assertTrue(sc.contains("+from main"), sc);
         tui.following = "sub-1";
-        tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-1", 1, "host", "file.changed",
-                Json.object().put("path", "c.txt").put("diff", "--- c.txt\n+++ c.txt\n@@ -0,0 +1 @@\n+followed change\n")));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e3",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "file.changed",
+                Json.object()
+                        .put("path", "c.txt")
+                        .put("diff", "--- c.txt\n+++ c.txt\n@@ -0,0 +1 @@\n+followed change\n")));
         assertTrue(screen().contains("+followed change"), screen());
     }
 
@@ -291,15 +430,53 @@ class TuiTest {
     @Test
     void aSubagentsQuestionsStillShowOnMain() throws Exception {
         Tui tui = new Tui(terminal(""), null);
-        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.started",
-                Json.object().put("task", "Save it").put("customAgent", "default").put("maxSteps", 30)));
-        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.waiting",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e1",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "subagent.started",
+                Json.object()
+                        .put("task", "Save it")
+                        .put("customAgent", "default")
+                        .put("maxSteps", 30)));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e2",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "subagent.waiting",
                 Json.object().put("api", "writeFile").put("summary", "write c.txt (5 bytes)")));
-        tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.wait_ended",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e3",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "subagent.wait_ended",
                 Json.object().put("api", "writeFile").put("outcome", "timeout")));
-        tui.onEvent(new dev.jharness.events.Event("e4", java.time.Instant.now(), "s", "sub-1", 1, "host", "git.credentials_needed",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e4",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "git.credentials_needed",
                 Json.object().put("notice", "git push to github.com/acme/x needs a token")));
-        tui.onEvent(new dev.jharness.events.Event("e5", java.time.Instant.now(), "s", "sub-1", 1, "host", "loop.result",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e5",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "loop.result",
                 Json.object().put("step", 1).put("status", "ok")));
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-1] is waiting for you: write c.txt (5 bytes) (/answer sub-1 to answer)"), sc);
@@ -312,10 +489,23 @@ class TuiTest {
     @Test
     void aMissingGitTokenShowsANotice() throws Exception {
         Tui tui = new Tui(terminal(""), null);
-        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "main", 1, "host", "git.credentials_needed",
-                Json.object().put("op", "push").put("target", "github.com/acme/x").put("refused", false)
-                        .put("notice", "git push to github.com/acme/x needs a token: add \"git\": {\"credentials\": {\"github.com/acme/x\": \"GITHUB_TOKEN\"}}"
-                                + " to ~/.jharness/settings.json, put GITHUB_TOKEN in ~/.jharness/secrets (0600) or the environment, and restart JHarness")));
+        tui.onEvent(
+                new dev.jharness.events.Event(
+                        "e1",
+                        java.time.Instant.now(),
+                        "s",
+                        "main",
+                        1,
+                        "host",
+                        "git.credentials_needed",
+                        Json.object()
+                                .put("op", "push")
+                                .put("target", "github.com/acme/x")
+                                .put("refused", false)
+                                .put(
+                                        "notice",
+                                        "git push to github.com/acme/x needs a token: add \"git\": {\"credentials\": {\"github.com/acme/x\": \"GITHUB_TOKEN\"}}"
+                                                + " to ~/.jharness/settings.json, put GITHUB_TOKEN in ~/.jharness/secrets (0600) or the environment, and restart JHarness")));
         String sc = screen().replaceAll("\\s+", " ");
         assertTrue(sc.contains("▸ git push to github.com/acme/x needs a token") && sc.contains("restart JHarness"), sc);
     }
@@ -324,11 +514,36 @@ class TuiTest {
     @Test
     void continuedSubagentsSaySo() throws Exception {
         Tui tui = new Tui(terminal(""), null);
-        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.continued",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e1",
+                java.time.Instant.now(),
+                "s",
+                "sub-1",
+                1,
+                "host",
+                "subagent.continued",
                 Json.object().put("message", "now count   its\nletters").put("background", false)));
-        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "sub-2", 1, "host", "subagent.started",
-                Json.object().put("task", "Scan").put("customAgent", "default").put("maxSteps", 30).put("background", true)));
-        tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-2", 2, "host", "subagent.continued",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e2",
+                java.time.Instant.now(),
+                "s",
+                "sub-2",
+                1,
+                "host",
+                "subagent.started",
+                Json.object()
+                        .put("task", "Scan")
+                        .put("customAgent", "default")
+                        .put("maxSteps", 30)
+                        .put("background", true)));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e3",
+                java.time.Instant.now(),
+                "s",
+                "sub-2",
+                2,
+                "host",
+                "subagent.continued",
                 Json.object().put("message", "scan again").put("background", true)));
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-1] continued: now count its letters"), sc);
@@ -339,20 +554,54 @@ class TuiTest {
     @Test
     void nudgedLine() throws Exception {
         Tui tui = new Tui(terminal(""), null);
-        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "main", 1, "host", "loop.nudged",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e1",
+                java.time.Instant.now(),
+                "s",
+                "main",
+                1,
+                "host",
+                "loop.nudged",
                 Json.object().put("reason", "code outside a code block")));
-        assertTrue(screen().contains("▸ that code didn't run (code outside a code block); asking for it in a js block"), screen());
+        assertTrue(
+                screen().contains("▸ that code didn't run (code outside a code block); asking for it in a js block"),
+                screen());
     }
 
     /** Spec 027 AC-07, spec 141: a background subagent shows only its start. */
     @Test
     void backgroundSubagentsShowOnlyStartAndEnd() throws Exception {
         Tui tui = new Tui(terminal(""), null);
-        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-2", 1, "host", "subagent.started",
-                Json.object().put("task", "Scan").put("customAgent", "default").put("maxSteps", 30).put("background", true)));
-        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "sub-2", 1, "host", "loop.code",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e1",
+                java.time.Instant.now(),
+                "s",
+                "sub-2",
+                1,
+                "host",
+                "subagent.started",
+                Json.object()
+                        .put("task", "Scan")
+                        .put("customAgent", "default")
+                        .put("maxSteps", 30)
+                        .put("background", true)));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e2",
+                java.time.Instant.now(),
+                "s",
+                "sub-2",
+                1,
+                "host",
+                "loop.code",
                 Json.object().put("step", 1).put("lines", 2)));
-        tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-2", 1, "host", "subagent.completed",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e3",
+                java.time.Instant.now(),
+                "s",
+                "sub-2",
+                1,
+                "host",
+                "subagent.completed",
                 Json.object().put("stopReason", "stopped").put("steps", 1).put("durationMs", 5)));
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-2] started in the background: Scan"), sc);
@@ -369,8 +618,20 @@ class TuiTest {
     void aBackgroundLineDoesNotCutTheMainReply() throws Exception {
         Tui tui = new Tui(terminal(""), null);
         tui.stream("Once sub-4 reports, I can");
-        Thread sub = Thread.ofPlatform().start(() -> tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-4", 1,
-                "host", "subagent.started", Json.object().put("task", "Scan").put("customAgent", "default").put("maxSteps", 30).put("background", true))));
+        Thread sub = Thread.ofPlatform()
+                .start(() -> tui.onEvent(new dev.jharness.events.Event(
+                        "e1",
+                        java.time.Instant.now(),
+                        "s",
+                        "sub-4",
+                        1,
+                        "host",
+                        "subagent.started",
+                        Json.object()
+                                .put("task", "Scan")
+                                .put("customAgent", "default")
+                                .put("maxSteps", 30)
+                                .put("background", true))));
         sub.join();
         tui.stream(" merge the results.\n");
         String sc = screen();
@@ -397,8 +658,16 @@ class TuiTest {
     void noBlankLineAfterAReplyWithoutANewline() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-blank"));
         Tui tui = new Tui(terminal("one\ntwo\n/events none\nthree\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home-blank"), ws, "{}", tui,
-                "The answer is here.", "Look:\n\n```js\n1 + 1\n```", "Two it is.", "```js\n2 + 2\n```", "Four.")) {
+        try (Session session = replaySession(
+                tmp.resolve("home-blank"),
+                ws,
+                "{}",
+                tui,
+                "The answer is here.",
+                "Look:\n\n```js\n1 + 1\n```",
+                "Two it is.",
+                "```js\n2 + 2\n```",
+                "Four.")) {
             tui.run(session);
         }
         String sc = screen().replace("\r", "");
@@ -416,7 +685,11 @@ class TuiTest {
     void aLiveTerminalStartsOnAClearedScreen() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("clearws"));
         Tui tui = live();
-        try (Session session = Session.open(tmp.resolve("home-cl"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home-cl"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
@@ -426,16 +699,32 @@ class TuiTest {
         assertTrue(clear < sc.indexOf("JHarness in "), "before the banner: " + sc);
         String after = sc.substring(clear + "\u001b[H\u001b[2J".length());
         int banner = after.indexOf("JHarness in ");
-        // The status line reserves the last row (a scroll region) on the empty screen, so the reserving scroll can't take
+        // The status line reserves the last row (a scroll region) on the empty screen, so the reserving scroll can't
+        // take
         // the banner's top line; then the banner is the first text, and the session log the next line.
-        assertTrue(after.substring(0, banner).contains("\u001b[1;49r"), "the status line's row was reserved first: " + after);
-        assertFalse(after.substring(0, banner).replaceAll("\u001b[78]|\u001b\\[[0-9;?]*[A-Za-z]", "").replace("\r\n", "")
-                .replaceAll("\\s+$", "").replaceAll("^\\s+", "").replaceFirst("^.*· clearws", "").contains("\n"), "no line before the banner: " + after);
-        assertTrue(after.indexOf("Session log: ") < after.indexOf("\n", after.indexOf("\n", banner) + 1), "the session log is the second: " + after);
+        assertTrue(
+                after.substring(0, banner).contains("\u001b[1;49r"),
+                "the status line's row was reserved first: " + after);
+        assertFalse(
+                after.substring(0, banner)
+                        .replaceAll("\u001b[78]|\u001b\\[[0-9;?]*[A-Za-z]", "")
+                        .replace("\r\n", "")
+                        .replaceAll("\\s+$", "")
+                        .replaceAll("^\\s+", "")
+                        .replaceFirst("^.*· clearws", "")
+                        .contains("\n"),
+                "no line before the banner: " + after);
+        assertTrue(
+                after.indexOf("Session log: ") < after.indexOf("\n", after.indexOf("\n", banner) + 1),
+                "the session log is the second: " + after);
 
         screen.reset();
         Tui dumb = new Tui(terminal("/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home-cl2"), ws, Settings.defaults(), Session.Access.prompter(dumb.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home-cl2"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(dumb.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             dumb.run(session);
         }
@@ -447,19 +736,33 @@ class TuiTest {
     void agentsAndStopCommands() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws27"));
         // Main spawns a background subagent and spins 2 s, so the subagent takes its reply (an endless loop) first.
-        Tui tui = new Tui(terminal("go\n/agents\n/agents sub-1\n/agents sub-9\n/undo\n/stop sub-9\n/stop all\n/stop all\n/agents\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home27"), ws, "{}", tui,
+        Tui tui = new Tui(
+                terminal(
+                        "go\n/agents\n/agents sub-1\n/agents sub-9\n/undo\n/stop sub-9\n/stop all\n/stop all\n/agents\n/exit\n"),
+                null);
+        try (Session session = replaySession(
+                tmp.resolve("home27"),
+                ws,
+                "{}",
+                tui,
                 "```js\napi.spawnAgent({task: 'spin   forever', background: true}); const t = Date.now(); while (Date.now() - t < 2000) {} 'running'\n```",
-                "```js\nwhile (true) {}\n```", "Started it.")) {
+                "```js\nwhile (true) {}\n```",
+                "Started it.")) {
             tui.run(session);
         }
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-1] started in the background: spin forever"), sc);
         assertTrue(sc.matches("(?s).*NAME +STATUS +OPEN +STEPS +MODE +AGENT +MODEL +TIME +TASK.*"), sc);
         assertTrue(sc.matches("(?s).*sub-1 +running +[01] +ask +default +replay .*spin forever.*"), sc);
-        assertTrue(sc.contains("events of sub-1 (jharness log --agent sub-1 shows all):") && sc.contains("[sub-1]  subagent.started"), sc);
+        assertTrue(
+                sc.contains("events of sub-1 (jharness log --agent sub-1 shows all):")
+                        && sc.contains("[sub-1]  subagent.started"),
+                sc);
         assertTrue(sc.contains("No subagent sub-9 in this session. Subagents: sub-1."), sc);
-        assertTrue(sc.contains("/undo waits for the background subagents to end: sub-1 still running. Stop them with /stop all."), sc);
+        assertTrue(
+                sc.contains(
+                        "/undo waits for the background subagents to end: sub-1 still running. Stop them with /stop all."),
+                sc);
         assertTrue(sc.contains("sub-9 isn't running. Running: sub-1"), sc);
         assertTrue(sc.contains("Stopped sub-1."), sc);
         assertTrue(sc.contains("No subagents are running."), sc);
@@ -470,12 +773,23 @@ class TuiTest {
     @Test
     void closeCommands() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws148"));
-        Tui tui = new Tui(terminal("go\n/close\n/close sub-1\n/close sub-1\n/close idle\n/close idle\n/agents\n/help\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home148"), ws, "{}", tui,
+        Tui tui = new Tui(
+                terminal("go\n/close\n/close sub-1\n/close sub-1\n/close idle\n/close idle\n/agents\n/help\n/exit\n"),
+                null);
+        try (Session session = replaySession(
+                tmp.resolve("home148"),
+                ws,
+                "{}",
+                tui,
                 "```js\nJSON.parse(api.spawnAgent('one')).reply + ' ' + JSON.parse(api.spawnAgent('two')).reply\n```",
-                "One done.", "Two done.", "Both done.")) {
+                "One done.",
+                "Two done.",
+                "Both done.")) {
             tui.run(session);
-            assertEquals(List.of("idle"), Completion.argChoices("/close", List.of(), session), "nothing idle is left to offer");
+            assertEquals(
+                    List.of("idle"),
+                    Completion.argChoices("/close", List.of(), session),
+                    "nothing idle is left to offer");
         }
         String sc = screen();
         assertTrue(sc.contains("Usage: /close NAME|idle. Idle: sub-1, sub-2"), sc);
@@ -493,9 +807,14 @@ class TuiTest {
     @Test
     void followShowsABackgroundSubagentLive() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws30"));
-        // Main starts sub-1 and waits until its first step runs, so sub-1 takes its reply (a 2 s block) before main's next.
+        // Main starts sub-1 and waits until its first step runs, so sub-1 takes its reply (a 2 s block) before main's
+        // next.
         Tui tui = new Tui(terminal("go\n/follow sub-9\n/follow\n/follow sub-1\n/agents\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home30"), ws, "{\"agent\": {\"autoTurns\": 0}}", tui,
+        try (Session session = replaySession(
+                tmp.resolve("home30"),
+                ws,
+                "{\"agent\": {\"autoTurns\": 0}}",
+                tui,
                 "```js\napi.spawnAgent({task: 'count to two', background: true});\n"
                         + "for (let i = 0; i < 200 && JSON.parse(api.agents())[0].steps < 1; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n'ok'\n```",
                 "```js\nconst t = Date.now(); while (Date.now() - t < 2000) {}\n'slept'\n```",
@@ -525,10 +844,21 @@ class TuiTest {
     void followWatchesAForegroundSubagent() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws141"));
         Tui[] ref = new Tui[1];
-        Tui tui = new Tui(xterm(new Keys("go\r", (java.util.function.BooleanSupplier) () -> screen().contains("[sub-1] started"),
-                "/follow sub-1\r", Keys.settled(() -> ref[0]), "/exit\r")), null, java.util.Map.of());
+        Tui tui = new Tui(
+                xterm(new Keys(
+                        "go\r",
+                        (java.util.function.BooleanSupplier) () -> screen().contains("[sub-1] started"),
+                        "/follow sub-1\r",
+                        Keys.settled(() -> ref[0]),
+                        "/exit\r")),
+                null,
+                java.util.Map.of());
         ref[0] = tui;
-        try (Session session = replaySession(tmp.resolve("home141"), ws, "{\"permissions\": {\"mode\": \"accept-edits\"}}", tui,
+        try (Session session = replaySession(
+                tmp.resolve("home141"),
+                ws,
+                "{\"permissions\": {\"mode\": \"accept-edits\"}}",
+                tui,
                 "```js\napi.spawnAgent({task: 'write a'})\n```",
                 "```js\nconst t = Date.now(); while (Date.now() - t < 3000) {}\n'slept'\n```",
                 "```js\napi.writeFile('a.txt', 'from sub\\n')\n```",
@@ -554,7 +884,11 @@ class TuiTest {
     void switchTalksToASubagent() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws32"));
         Tui tui = new Tui(terminal("go\n/switch sub-9\n/switch sub-1\nblue\ny\n/agents\n/switch main\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home32"), ws, "{\"agent\": {\"autoTurns\": 0}}", tui,
+        try (Session session = replaySession(
+                tmp.resolve("home32"),
+                ws,
+                "{\"agent\": {\"autoTurns\": 0}}",
+                tui,
                 "```js\napi.spawnAgent({task: 'pick a color', background: true});\n"
                         + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status === 'running'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n'started'\n```",
                 "Which color?",
@@ -565,7 +899,9 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("No subagent sub-9 in this session. Subagents: sub-1."), sc);
-        assertTrue(sc.contains("Talking to sub-1 (pick a color). Your messages go to it and its questions come to you"), sc);
+        assertTrue(
+                sc.contains("Talking to sub-1 (pick a color). Your messages go to it and its questions come to you"),
+                sc);
         assertTrue(sc.contains("sub-1> blue"), "the prompt names the subagent: " + sc);
         assertTrue(sc.contains("Allow writeFile: write c.txt"), "its question was asked: " + sc);
         assertTrue(sc.contains("▸ [sub-1] step 1: ok") && sc.contains("Saved blue."), sc);
@@ -578,15 +914,21 @@ class TuiTest {
     void aHeldQuestionIsAnsweredThroughSwitch() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws33"));
         Tui tui = new Tui(terminal("go\n/agents\n/switch sub-1\ny\n/switch main\n/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home33"), ws, Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
+        try (Session session = Session.open(
+                tmp.resolve("home33"),
+                ws,
+                Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
                 Session.Access.prompter(tui.prompter()).interactive(true),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of(
-                        "```js\napi.spawnAgent({task: 'save c', background: true});\n"
-                                + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
-                                + "JSON.parse(api.agents())[0].status\n```",
-                        "```js\napi.writeFile('c.txt', 'saved')\n```",
-                        "Started it.",
-                        "Saved c.txt."), bus, turns))) {
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\napi.spawnAgent({task: 'save c', background: true});\n"
+                                        + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+                                        + "JSON.parse(api.agents())[0].status\n```",
+                                "```js\napi.writeFile('c.txt', 'saved')\n```",
+                                "Started it.",
+                                "Saved c.txt."),
+                        bus,
+                        turns))) {
             tui.run(session);
         }
         String sc = screen();
@@ -603,15 +945,21 @@ class TuiTest {
     void answerAsksAHeldQuestionInPlace() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws54a"));
         Tui tui = new Tui(terminal("go\n/answer sub-9\n/answer\ny\n/agents\n/answer\n/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home54a"), ws, Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
+        try (Session session = Session.open(
+                tmp.resolve("home54a"),
+                ws,
+                Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
                 Session.Access.prompter(tui.prompter()).interactive(true),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of(
-                        "```js\napi.spawnAgent({task: 'save c', background: true});\n"
-                                + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
-                                + "JSON.parse(api.agents())[0].status\n```",
-                        "```js\napi.writeFile('c.txt', 'saved')\n```",
-                        "Started it.",
-                        "Saved c.txt."), bus, turns))) {
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\napi.spawnAgent({task: 'save c', background: true});\n"
+                                        + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+                                        + "JSON.parse(api.agents())[0].status\n```",
+                                "```js\napi.writeFile('c.txt', 'saved')\n```",
+                                "Started it.",
+                                "Saved c.txt."),
+                        bus,
+                        turns))) {
             tui.run(session);
         }
         String sc = screen();
@@ -630,13 +978,20 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws54b"));
         Tui tui = new Tui(terminal("go\n"), null);
         ReplayProvider[] replay = new ReplayProvider[1];
-        try (Session session = Session.open(tmp.resolve("home54b"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
-                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(
-                        "```js\napi.spawnAgent({task: 'count TODOs', background: true});\n"
-                                + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status === 'running'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n'started'\n```",
-                        "Found 3 TODOs.",
-                        "Started it.",
-                        "sub-1 found 3 TODOs."), bus, turns))) {
+        try (Session session = Session.open(
+                tmp.resolve("home54b"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\napi.spawnAgent({task: 'count TODOs', background: true});\n"
+                                        + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status === 'running'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n'started'\n```",
+                                "Found 3 TODOs.",
+                                "Started it.",
+                                "sub-1 found 3 TODOs."),
+                        bus,
+                        turns))) {
             tui.run(session);
         }
         String sc = screen();
@@ -644,7 +999,9 @@ class TuiTest {
         assertTrue(notice > sc.indexOf("Started it."), sc);
         assertTrue(sc.indexOf("sub-1 found 3 TODOs.") > notice, sc);
         String last = replay[0].requests().getLast().messages().getLast().content();
-        assertTrue(last.contains("sub-1 (done after 0 steps): Found 3 TODOs.") && last.endsWith(Session.AUTO_PROMPT), last);
+        assertTrue(
+                last.contains("sub-1 (done after 0 steps): Found 3 TODOs.") && last.endsWith(Session.AUTO_PROMPT),
+                last);
     }
 
     /** Spec 054 AC-02: the user sits at an empty prompt; a subagent that finishes then wakes it and the main agent goes on. */
@@ -656,15 +1013,22 @@ class TuiTest {
         Terminal t = new DumbTerminal("test", "dumb", in, screen, StandardCharsets.UTF_8);
         t.setSize(org.jline.terminal.Size.of(200, 50));
         Tui tui = new Tui(t, null);
-        try (Session session = Session.open(tmp.resolve("home54d"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of(
-                        "```js\napi.spawnAgent({task: 'slow job', background: true});\n"
-                                + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].steps < 1 && JSON.parse(api.agents())[0].status === 'running'; i++) {"
-                                + " const t = Date.now(); while (Date.now() - t < 20) {} }\n'started'\n```",
-                        "```js\nconst t = Date.now(); while (Date.now() - t < 1500) {}\n'slept'\n```",
-                        "Started it.",
-                        "The slow job is done.",
-                        "It finished."), bus, turns))) {
+        try (Session session = Session.open(
+                tmp.resolve("home54d"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\napi.spawnAgent({task: 'slow job', background: true});\n"
+                                        + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].steps < 1 && JSON.parse(api.agents())[0].status === 'running'; i++) {"
+                                        + " const t = Date.now(); while (Date.now() - t < 20) {} }\n'started'\n```",
+                                "```js\nconst t = Date.now(); while (Date.now() - t < 1500) {}\n'slept'\n```",
+                                "Started it.",
+                                "The slow job is done.",
+                                "It finished."),
+                        bus,
+                        turns))) {
             Thread run = new Thread(() -> tui.run(session));
             run.start();
             keys.write("go\n".getBytes(StandardCharsets.UTF_8));
@@ -676,7 +1040,9 @@ class TuiTest {
             assertFalse(run.isAlive(), "the TUI ended");
         }
         String sc = screen();
-        assertTrue(sc.indexOf("▸ the main agent goes on with the finished subagents' replies") > sc.indexOf("Started it."), sc);
+        assertTrue(
+                sc.indexOf("▸ the main agent goes on with the finished subagents' replies") > sc.indexOf("Started it."),
+                sc);
         assertTrue(sc.contains("It finished."), "the woken prompt ran the turn: " + sc);
         assertFalse(sc.contains("[interrupted]"), sc);
     }
@@ -689,20 +1055,35 @@ class TuiTest {
         String spawn = "```js\napi.spawnAgent({task: 'job', background: true});\n"
                 + "for (let i = 0; i < 400 && JSON.parse(api.agents()).some(a => a.status === 'running'); i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n'started'\n```";
         ReplayProvider[] replay = new ReplayProvider[1];
-        try (Session session = Session.open(tmp.resolve("home54c"), ws, Settings.parse("{\"agent\": {\"autoTurns\": 1}}", "t"),
+        try (Session session = Session.open(
+                tmp.resolve("home54c"),
+                ws,
+                Settings.parse("{\"agent\": {\"autoTurns\": 1}}", "t"),
                 Session.Access.prompter(tui.prompter()),
-                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(
-                        spawn, "first job done", "Started one.",
-                        spawn, "second job done", "Started another.",
-                        "Both are done."), bus, turns))) {
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(
+                        List.of(
+                                spawn,
+                                "first job done",
+                                "Started one.",
+                                spawn,
+                                "second job done",
+                                "Started another.",
+                                "Both are done."),
+                        bus,
+                        turns))) {
             tui.run(session);
         }
         String sc = screen();
         assertEquals(1, sc.split("the main agent goes on with", -1).length - 1, "one automatic turn: " + sc);
-        assertTrue(sc.contains("▸ the main agent went on by itself 1 time in a row (agent.autoTurns); the next replies wait for your message"), sc);
+        assertTrue(
+                sc.contains(
+                        "▸ the main agent went on by itself 1 time in a row (agent.autoTurns); the next replies wait for your message"),
+                sc);
         assertTrue(sc.contains("Both are done."), sc);
         String last = replay[0].requests().getLast().messages().getLast().content();
-        assertTrue(last.contains("sub-2 (done after 0 steps): second job done") && last.endsWith("thanks"), "it came with the message: " + last);
+        assertTrue(
+                last.contains("sub-2 (done after 0 steps): second job done") && last.endsWith("thanks"),
+                "it came with the message: " + last);
     }
 
     /**
@@ -727,7 +1108,9 @@ class TuiTest {
             n++;
         }
         assertEquals(43, n, "moved to row 48: " + sc.replace("\u001b", "<ESC>"));
-        var started = dev.jharness.events.SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("turn.started")).toList();
+        var started = dev.jharness.events.SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("turn.started"))
+                .toList();
         assertEquals("hello", started.getFirst().get("prompt").asText(), "keys around the answer were kept");
     }
 
@@ -738,8 +1121,17 @@ class TuiTest {
         var keys = new java.io.PipedOutputStream();
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
-        Terminal t = new ExternalTerminal(null, "test", "xterm-256color", new java.io.PipedInputStream(keys), screen, StandardCharsets.UTF_8,
-                Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(200, 50));
+        Terminal t = new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                new java.io.PipedInputStream(keys),
+                screen,
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                raw,
+                org.jline.terminal.Size.of(200, 50));
         Tui tui = new Tui(t, null, java.util.Map.of());
         try (Session session = replaySession(tmp.resolve("home58b"), ws, "{}", tui, "unused")) {
             Thread run = new Thread(() -> tui.run(session));
@@ -760,13 +1152,21 @@ class TuiTest {
     void clearEmptiesTheConversation() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws64"));
         Tui tui = new Tui(terminal("write it\n/mode plan\n/clear\n/clear\n/undo\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home64"), ws, "{\"permissions\": {\"mode\": \"auto\"}}", tui,
-                "```js\napi.writeFile('a.txt', 'kept')\n```", "Wrote it.")) {
+        try (Session session = replaySession(
+                tmp.resolve("home64"),
+                ws,
+                "{\"permissions\": {\"mode\": \"auto\"}}",
+                tui,
+                "```js\napi.writeFile('a.txt', 'kept')\n```",
+                "Wrote it.")) {
             tui.run(session);
             assertTrue(session.planMode(), "plan mode stays");
         }
         String sc = screen();
-        assertTrue(sc.contains("Cleared 4 messages from the conversation; the model starts fresh. Your files are unchanged,"), sc);
+        assertTrue(
+                sc.contains(
+                        "Cleared 4 messages from the conversation; the model starts fresh. Your files are unchanged,"),
+                sc);
         assertTrue(sc.contains("The conversation is already empty."), sc);
         assertTrue(sc.contains("Nothing to undo."), sc);
         assertEquals("kept", Files.readString(ws.resolve("a.txt")));
@@ -789,11 +1189,13 @@ class TuiTest {
                 tui.run(session);
             }
             String sc = screen();
-            boolean shown = sc.contains("This JHarness ships a tool you don't have in ~/.jharness/tools/: go. Add it with: jharness tools reset go");
+            boolean shown = sc.contains(
+                    "This JHarness ships a tool you don't have in ~/.jharness/tools/: go. Add it with: jharness tools reset go");
             assertEquals(i == 0, shown, "run " + i + ": " + sc);
             if (i == 0) {
-                assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("tools.updates")
-                        && e.get("missing").toString().equals("[\"go\"]")));
+                assertTrue(dev.jharness.events.SessionLog.read(log).stream()
+                        .anyMatch(e -> e.get("type").asText().equals("tools.updates")
+                                && e.get("missing").toString().equals("[\"go\"]")));
             }
         }
     }
@@ -805,12 +1207,18 @@ class TuiTest {
         Files.createDirectories(ws.resolve("build"));
         Files.writeString(ws.resolve("build/out.txt"), "x");
         Tui tui = new Tui(terminal("clean\ny\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home56"), ws, "{\"permissions\": {\"mode\": \"accept-edits\"}}", tui,
-                "```js\napi.deleteFolder('build')\n```", "Cleaned.")) {
+        try (Session session = replaySession(
+                tmp.resolve("home56"),
+                ws,
+                "{\"permissions\": {\"mode\": \"accept-edits\"}}",
+                tui,
+                "```js\napi.deleteFolder('build')\n```",
+                "Cleaned.")) {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("Allow deleteFolder: delete folder build/ and its 1 file (1 bytes): build/out.txt?"), sc);
+        assertTrue(
+                sc.contains("Allow deleteFolder: delete folder build/ and its 1 file (1 bytes): build/out.txt?"), sc);
         assertTrue(sc.contains("▸ deleted folder build/ (1 file)"), sc);
         assertFalse(Files.exists(ws.resolve("build")));
     }
@@ -821,17 +1229,26 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws35"));
         Path home = tmp.resolve("home35");
         Path c = Files.createDirectories(home.resolve(".jharness/commands"));
-        Files.writeString(c.resolve("greet.md"), "---\ndescription: say hello to someone\n---\nSay hello to $ARGUMENTS.\n");
-        Files.writeString(c.resolve("count.js"), "function run(args) { return {print: 'count: ' + args.split(' ').length}; }");
-        Tui tui = new Tui(terminal("/c-greet Bob\n/c-count a b c\n/extensions commands\n/help\n/greet\n/c-nope\n/exit\n"), null);
+        Files.writeString(
+                c.resolve("greet.md"), "---\ndescription: say hello to someone\n---\nSay hello to $ARGUMENTS.\n");
+        Files.writeString(
+                c.resolve("count.js"), "function run(args) { return {print: 'count: ' + args.split(' ').length}; }");
+        Tui tui = new Tui(
+                terminal("/c-greet Bob\n/c-count a b c\n/extensions commands\n/help\n/greet\n/c-nope\n/exit\n"), null);
         ReplayProvider[] replay = new ReplayProvider[1];
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("Hello Bob!"), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
         assertTrue(sc.contains("/c-greet → Say hello to Bob.") && sc.contains("Hello Bob!"), sc);
-        assertEquals("Say hello to Bob.", replay[0].requests().getFirst().messages().getFirst().content());
+        assertEquals(
+                "Say hello to Bob.",
+                replay[0].requests().getFirst().messages().getFirst().content());
         assertTrue(sc.contains("count: 3"), sc);
         assertTrue(sc.matches("(?s).*/c-greet +say hello to someone.*"), sc);
         assertTrue(sc.contains("Commands · type /c-NAME"), sc);
@@ -846,32 +1263,53 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws122"));
         Path home = tmp.resolve("home122");
         Path k = Files.createDirectories(home.resolve(".jharness/skills/review"));
-        Files.writeString(k.resolve("SKILL.md"), "---\nname: review\ndescription: review the uncommitted changes\n---\nLook for bugs.\n");
+        Files.writeString(
+                k.resolve("SKILL.md"),
+                "---\nname: review\ndescription: review the uncommitted changes\n---\nLook for bugs.\n");
         Files.createDirectories(ws.resolve(".jharness/skills/deploy"));
         Files.writeString(ws.resolve(".jharness/skills/deploy/SKILL.md"), "---\ndescription: d\n---\nb\n");
-        Tui tui = new Tui(terminal("y\n/s-review src only\n/extensions skills\n/extensions skills review\n/help\n/s-nope\n/exit\n"), null);
+        Tui tui = new Tui(
+                terminal(
+                        "y\n/s-review src only\n/extensions skills\n/extensions skills review\n/help\n/s-nope\n/exit\n"),
+                null);
         assertTrue(tui.askTrust(ws, List.of(), List.of(), dev.jharness.agent.Session.projectSkills(ws)));
         ReplayProvider[] replay = new ReplayProvider[1];
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("Reviewed."), bus, turns))) {
-            assertTrue(Completion.argChoices("/extensions", List.of("skills"), session).contains("review"));
+            assertTrue(Completion.argChoices("/extensions", List.of("skills"), session)
+                    .contains("review"));
             Session before = Completion.current;
             Completion.current = session;
             List<org.jline.reader.Candidate> tab = new java.util.ArrayList<>();
             Completion.completeCommand(null, new org.jline.reader.impl.DefaultParser().parse("/s-", 3), tab);
             Completion.current = before;
-            assertTrue(tab.stream().anyMatch(c -> c.value().equals("/s-review") && "review the uncommitted changes".equals(c.descr())), "Tab offers it");
+            assertTrue(
+                    tab.stream()
+                            .anyMatch(c -> c.value().equals("/s-review")
+                                    && "review the uncommitted changes".equals(c.descr())),
+                    "Tab offers it");
             tui.run(session);
         }
         String sc = screen();
         assertTrue(sc.contains("project's skills, instructions it may follow (.jharness/skills/): deploy"), sc);
         assertTrue(sc.contains("/s-review → Use the skill \"review\""), sc);
-        assertEquals("Use the skill \"review\": call api.skill(\"review\") and follow it.\n\nsrc only",
+        assertEquals(
+                "Use the skill \"review\": call api.skill(\"review\") and follow it.\n\nsrc only",
                 replay[0].requests().getFirst().messages().getFirst().content());
         assertTrue(sc.contains("Skills · the agent reads one with api.skill"), sc);
-        assertTrue(sc.matches("(?s).*\\| /s-review +\\| review the uncommitted changes +\\| ~/.jharness/skills/review/ +\\|.*"), sc);
+        assertTrue(
+                sc.matches(
+                        "(?s).*\\| /s-review +\\| review the uncommitted changes +\\| ~/.jharness/skills/review/ +\\|.*"),
+                sc);
         assertTrue(sc.contains("Look for bugs."), "one skill in full: " + sc);
-        assertTrue(sc.contains("Your skills (/s-NAME [ARGS] asks the agent to use one):") && sc.matches("(?s).*/s-review +review the uncommitted changes.*"), sc);
+        assertTrue(
+                sc.contains("Your skills (/s-NAME [ARGS] asks the agent to use one):")
+                        && sc.matches("(?s).*/s-review +review the uncommitted changes.*"),
+                sc);
         assertTrue(sc.contains("Unknown command /s-nope"), sc);
     }
 
@@ -880,7 +1318,11 @@ class TuiTest {
     void planModeAndTodos() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws36"));
         Tui tui = new Tui(terminal("/todos\n/mode plan\nplan the change\ny\n/todos\n/plan\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home36"), ws, "{}", tui,
+        try (Session session = replaySession(
+                tmp.resolve("home36"),
+                ws,
+                "{}",
+                tui,
                 "```js\napi.todos([{text: 'read the code', status: 'done'}, {text: 'write the plan', status: 'in_progress'}, 'carry it out']);\n"
                         + "JSON.parse(api.proposePlan('1. **Edit** a.txt\\n2. Run the tests')).approved\n```",
                 "Approved, carrying it out.")) {
@@ -893,7 +1335,12 @@ class TuiTest {
         assertTrue(sc.contains("\n> plan the change"), "spec 071: no [plan] in the prompt: " + sc);
         assertFalse(sc.contains("[plan]"), sc);
         assertTrue(sc.contains("Unknown command /plan"), "spec 071: /plan is gone: " + sc);
-        assertTrue(sc.contains("▸ todos (1/3 done)") && sc.contains("✓ read the code") && sc.contains("▸ write the plan") && sc.contains("☐ carry it out"), sc);
+        assertTrue(
+                sc.contains("▸ todos (1/3 done)")
+                        && sc.contains("✓ read the code")
+                        && sc.contains("▸ write the plan")
+                        && sc.contains("☐ carry it out"),
+                sc);
         assertTrue(sc.contains("▸ Plan:") && sc.contains("1. **Edit** a.txt") && sc.contains("2. Run the tests"), sc);
         assertTrue(sc.contains("Leave plan mode and carry out this plan? [y] yes  [n] no, keep planning: y"), sc);
         assertTrue(sc.contains("▸ plan mode off: the plan was approved"), sc);
@@ -904,12 +1351,16 @@ class TuiTest {
     @Test
     void processesCommand() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws92"));
-        Tui tui = new Tui(terminal("/processes\n/processes stop p9\n/processes stop all\n/processes nope\n/exit\n"), null);
+        Tui tui = new Tui(
+                terminal("/processes\n/processes stop p9\n/processes stop all\n/processes nope\n/exit\n"), null);
         try (Session session = replaySession(tmp.resolve("home92"), ws, "{}", tui)) {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("No background processes. The agent starts one with api.tool(NAME, {op, background: true})."), sc);
+        assertTrue(
+                sc.contains(
+                        "No background processes. The agent starts one with api.tool(NAME, {op, background: true})."),
+                sc);
         assertTrue(sc.contains("/processes: no background process p9"), sc);
         assertTrue(sc.contains("No background process is running."), sc);
         assertTrue(sc.contains("Usage: /processes [stop ID|all]"), sc);
@@ -920,25 +1371,40 @@ class TuiTest {
     @Test
     void aServedPortShowsItsUrl() throws Exception {
         Tui tui = new Tui(terminal(""), null);
-        var body = Json.object().put("executable", "mvn").put("process", "p1").put("background", true).put("serves", 8080);
+        var body = Json.object()
+                .put("executable", "mvn")
+                .put("process", "p1")
+                .put("background", true)
+                .put("serves", 8080);
         body.putArray("args").add("spring-boot:run");
-        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "main", 1, "host", "process.started", body));
-        assertTrue(screen().contains("▸ started p1 in the background: mvn spring-boot:run · open http://localhost:8080"), screen());
+        tui.onEvent(new dev.jharness.events.Event(
+                "e1", java.time.Instant.now(), "s", "main", 1, "host", "process.started", body));
+        assertTrue(
+                screen().contains("▸ started p1 in the background: mvn spring-boot:run · open http://localhost:8080"),
+                screen());
     }
 
     /** Spec 091: /todos adds, finishes and removes items, numbered, for main or a named agent. */
     @Test
     void todosChangeTheList() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws91"));
-        Tui tui = new Tui(terminal("/todos add read the code\n/todos main add fix it\n/todos done 1\n/todos remove 9\n/todos sub-9\n/todos\n/exit\n"), null);
+        Tui tui = new Tui(
+                terminal(
+                        "/todos add read the code\n/todos main add fix it\n/todos done 1\n/todos remove 9\n/todos sub-9\n/todos\n/exit\n"),
+                null);
         try (Session session = replaySession(tmp.resolve("home91"), ws, "{}", tui)) {
             tui.run(session);
-            assertEquals(List.of("done read the code", "pending fix it"), session.todos("main").stream().map(i -> i[0] + " " + i[1]).toList());
+            assertEquals(
+                    List.of("done read the code", "pending fix it"),
+                    session.todos("main").stream().map(i -> i[0] + " " + i[1]).toList());
         }
         String sc = screen();
         assertTrue(sc.contains("Changed main's todo list: added \"read the code\". The agent is told."), sc);
         assertTrue(sc.contains("Changed main's todo list: marked 1 \"read the code\" done."), sc);
-        assertTrue(sc.contains("/todos: no item 9; the list has 1 to 2. Usage: /todos [AGENT] [add TEXT | done N | remove N]"), sc);
+        assertTrue(
+                sc.contains(
+                        "/todos: no item 9; the list has 1 to 2. Usage: /todos [AGENT] [add TEXT | done N | remove N]"),
+                sc);
         assertTrue(sc.contains("/todos: no agent sub-9 in this session."), sc);
         assertTrue(sc.matches("(?s).*  1\\.  ✓ read the code\\R  2\\.  ☐ fix it.*"), sc);
     }
@@ -955,13 +1421,23 @@ class TuiTest {
                 function onAction(id, state) { return {display: {line: 'ran ' + id}}; }
                 """);
         ReplayProvider[] replay = new ReplayProvider[1];
-        Tui tui = new Tui(terminal("/plugins\n/plugins note\n/plugins note redo\n/plugins note ask\n\n/plugins off note\n/plugins nope\n/extensions plugins\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui.prompter()).plugins(true),
+        Tui tui = new Tui(
+                terminal(
+                        "/plugins\n/plugins note\n/plugins note redo\n/plugins note ask\n\n/plugins off note\n/plugins nope\n/extensions plugins\n/exit\n"),
+                null);
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.parse("{}", "t"),
+                Session.Access.prompter(tui.prompter()).plugins(true),
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("ok"), bus, turns))) {
             assertTrue(session.awaitPlugins(java.time.Duration.ofSeconds(30)), "init ran");
             tui.run(session);
             assertEquals("off", session.plugins().getFirst().status());
-            assertEquals("Summarize the notes", replay[0].requests().getFirst().messages().getLast().content(), "sent only when the user pressed Enter");
+            assertEquals(
+                    "Summarize the notes",
+                    replay[0].requests().getFirst().messages().getLast().content(),
+                    "sent only when the user pressed Enter");
         }
         String sc = screen();
         assertTrue(sc.contains("Plugins: note (/plugins)"), sc);
@@ -983,18 +1459,33 @@ class TuiTest {
     void aPluginAddedWhileRunningIsNamedAndReloadLoadsIt() throws Exception {
         Path home = tmp.resolve("home175");
         Path ws = Files.createDirectories(tmp.resolve("ws175"));
-        Tui tui = new Tui(terminal("/plugins changes\n/plugins\n/extensions plugins\n/plugins reload\n/plugins\n/plugins reload\n/plugins nope\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui.prompter()).trusted(true).plugins(true),
+        Tui tui = new Tui(
+                terminal(
+                        "/plugins changes\n/plugins\n/extensions plugins\n/plugins reload\n/plugins\n/plugins reload\n/plugins nope\n/exit\n"),
+                null);
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.parse("{}", "t"),
+                Session.Access.prompter(tui.prompter()).trusted(true).plugins(true),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("ok"), bus, turns))) {
             Path d = Files.createDirectories(ws.resolve(".jharness/plugins/changes"));
-            Files.writeString(d.resolve("plugin.json"), "{\"description\": \"changed files\", \"events\": [\"file.changed\"]}");
-            Files.writeString(d.resolve("plugin.js"), "function init() { return {display: {line: 'ready'}}; }\nfunction onEvents() { return {}; }");
+            Files.writeString(
+                    d.resolve("plugin.json"), "{\"description\": \"changed files\", \"events\": [\"file.changed\"]}");
+            Files.writeString(
+                    d.resolve("plugin.js"),
+                    "function init() { return {display: {line: 'ready'}}; }\nfunction onEvents() { return {}; }");
             tui.run(session);
-            assertEquals(List.of("changes"), session.plugins().stream().map(Session.Plugin::name).toList());
+            assertEquals(
+                    List.of("changes"),
+                    session.plugins().stream().map(Session.Plugin::name).toList());
         }
         String sc = screen();
         String hint = "New plugin changes (project) added after start, not loaded yet; /plugins reload loads it.";
-        assertEquals(3, sc.split(java.util.regex.Pattern.quote(hint), -1).length - 1, "/plugins changes, /plugins and /extensions plugins: " + sc);
+        assertEquals(
+                3,
+                sc.split(java.util.regex.Pattern.quote(hint), -1).length - 1,
+                "/plugins changes, /plugins and /extensions plugins: " + sc);
         assertTrue(sc.contains("No plugins loaded."), sc);
         assertFalse(sc.contains("No plugin changes."), sc);
         assertTrue(sc.contains("▸ new plugin changes (project), loaded"), sc);
@@ -1013,13 +1504,20 @@ class TuiTest {
         Files.writeString(d.resolve("plugin.json"), "{\"description\": \"d\", \"events\": [\"file.changed\"]}");
         Files.writeString(d.resolve("plugin.js"), "function onEvents() { return {}; }");
         Tui tui = new Tui(terminal("/plugins\n/plugins changes\n/plugins reload\n/extensions plugins\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui.prompter()).plugins(false),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.parse("{}", "t"),
+                Session.Access.prompter(tui.prompter()).plugins(false),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("ok"), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
         assertTrue(sc.contains("No plugins: plugins are off for this session (--no-plugins, or a -p run)."), sc);
-        assertTrue(sc.contains("Plugin changes (~/.jharness/plugins/changes/) isn't loaded: plugins are off for this session"), sc);
+        assertTrue(
+                sc.contains(
+                        "Plugin changes (~/.jharness/plugins/changes/) isn't loaded: plugins are off for this session"),
+                sc);
         assertTrue(sc.contains("Plugins are off for this session (--no-plugins, or a -p run); nothing loads."), sc);
     }
 
@@ -1029,7 +1527,11 @@ class TuiTest {
         Path home = tmp.resolve("home175x");
         Path ws = Files.createDirectories(tmp.resolve("ws175x"));
         Tui tui = new Tui(terminal("/extensions hooks\n/extensions\n/extensions reload\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui.prompter()).plugins(true),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.parse("{}", "t"),
+                Session.Access.prompter(tui.prompter()).plugins(true),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("ok"), bus, turns))) {
             Path h = Files.createDirectories(home.resolve(".jharness/hooks"));
             Files.writeString(h.resolve("guard.js"), "function preTool(c) { return null; }");
@@ -1037,21 +1539,35 @@ class TuiTest {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("Hook guard (user) changed since start; hooks load only at start, so restart jharness to use it."), sc);
+        assertTrue(
+                sc.contains(
+                        "Hook guard (user) changed since start; hooks load only at start, so restart jharness to use it."),
+                sc);
         assertTrue(sc.contains("Changed since start"), sc);
-        assertTrue(sc.contains("New instruction file AGENTS.md (project) added after start, not loaded yet; /extensions reload loads it."), sc);
-        assertTrue(sc.contains("▸ hook guard (user) changed; hooks load only at start: restart jharness to use it"), sc);
+        assertTrue(
+                sc.contains(
+                        "New instruction file AGENTS.md (project) added after start, not loaded yet; /extensions reload loads it."),
+                sc);
+        assertTrue(
+                sc.contains("▸ hook guard (user) changed; hooks load only at start: restart jharness to use it"), sc);
         assertTrue(sc.contains("MCP servers, tools and instruction files: reloading; a line says what changed."), sc);
         var now = java.time.Instant.now();
         var body = dev.jharness.events.Json.object().put("by", "terminal").put("prompt", true);
-        body.putArray("changes").addObject().put("kind", "instructions").put("name", "AGENTS.md").put("scope", "project").put("what", "added").put("detail", "");
+        body.putArray("changes")
+                .addObject()
+                .put("kind", "instructions")
+                .put("name", "AGENTS.md")
+                .put("scope", "project")
+                .put("what", "added")
+                .put("detail", "");
         tui.onEvent(new dev.jharness.events.Event("e1", now, "s", "main", 1, "host", "extensions.reloaded", body));
         var none = dev.jharness.events.Json.object().put("by", "terminal").put("prompt", false);
         none.putArray("changes");
         tui.onEvent(new dev.jharness.events.Event("e2", now, "s", "main", 1, "host", "extensions.reloaded", none));
         sc = screen();
         assertTrue(sc.contains("▸ new instruction file AGENTS.md (project), loaded"), sc);
-        assertTrue(sc.contains("▸ the system prompt was built again; the next request misses the prompt cache once"), sc);
+        assertTrue(
+                sc.contains("▸ the system prompt was built again; the next request misses the prompt cache once"), sc);
         assertTrue(sc.contains("▸ MCP servers, tools and instruction files: nothing changed since they loaded"), sc);
     }
 
@@ -1060,14 +1576,62 @@ class TuiTest {
     void pluginStepsAreQuiet() throws Exception {
         Tui tui = new Tui(terminal(""), null);
         var now = java.time.Instant.now();
-        tui.onEvent(new dev.jharness.events.Event("e1", now, "s", "plugin-p", 1, "host", "api.call",
-                dev.jharness.events.Json.object().put("api", "readFile").put("summary", "secret-step").put("kind", "read").put("status", "ok")));
-        tui.onEvent(new dev.jharness.events.Event("e2", now, "s", "plugin-p", 1, "host", "plugins.ran", dev.jharness.events.Json.object().put("plugin", "p")));
-        tui.onEvent(new dev.jharness.events.Event("e3", now, "s", "plugin-p", 1, "host", "plugins.failed",
-                dev.jharness.events.Json.object().put("plugin", "p").put("entry", "onEvents").put("reason", "error").put("error", "boom")));
-        tui.onEvent(new dev.jharness.events.Event("e4", now, "s", "plugin-p", 1, "host", "plugins.toggled",
-                dev.jharness.events.Json.object().put("plugin", "p").put("on", false).put("by", "host").put("reason", "3 runs failed")));
-        tui.onEvent(new dev.jharness.events.Event("e5", now, "s", "plugin-p", 1, "host", "plugins.limited",
+        tui.onEvent(new dev.jharness.events.Event(
+                "e1",
+                now,
+                "s",
+                "plugin-p",
+                1,
+                "host",
+                "api.call",
+                dev.jharness.events.Json.object()
+                        .put("api", "readFile")
+                        .put("summary", "secret-step")
+                        .put("kind", "read")
+                        .put("status", "ok")));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e2",
+                now,
+                "s",
+                "plugin-p",
+                1,
+                "host",
+                "plugins.ran",
+                dev.jharness.events.Json.object().put("plugin", "p")));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e3",
+                now,
+                "s",
+                "plugin-p",
+                1,
+                "host",
+                "plugins.failed",
+                dev.jharness.events.Json.object()
+                        .put("plugin", "p")
+                        .put("entry", "onEvents")
+                        .put("reason", "error")
+                        .put("error", "boom")));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e4",
+                now,
+                "s",
+                "plugin-p",
+                1,
+                "host",
+                "plugins.toggled",
+                dev.jharness.events.Json.object()
+                        .put("plugin", "p")
+                        .put("on", false)
+                        .put("by", "host")
+                        .put("reason", "3 runs failed")));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e5",
+                now,
+                "s",
+                "plugin-p",
+                1,
+                "host",
+                "plugins.limited",
                 dev.jharness.events.Json.object().put("plugin", "p").put("limit", "apiCallsPerRun")));
         String sc = screen();
         assertFalse(sc.contains("secret-step"), sc);
@@ -1080,16 +1644,52 @@ class TuiTest {
     @Test
     void modelRetriesShowAsSteps() throws Exception {
         Tui tui = new Tui(terminal(""), null);
-        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "main", 1, "host", "model.retry",
-                Json.object().put("provider", "anthropic").put("model", "m").put("profile", "sonnet").put("server", "api.anthropic.com")
-                        .put("attempt", 2).put("attempts", 5).put("waitMs", 6500).put("reason", "HTTP 429").put("fromServer", true)));
-        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "main", 1, "host", "model.retry",
-                Json.object().put("provider", "anthropic").put("model", "m").put("profile", "sonnet").put("server", "api.anthropic.com")
-                        .put("attempt", 3).put("attempts", 5).put("waitMs", 1200).put("reason", "HTTP 503")));
-        assertTrue(screen().contains("▸ sonnet at api.anthropic.com is rate limiting requests (HTTP 429); trying again in 7 s, as it asks"
-                + " (attempt 2 of 5) · Esc stops, /model NAME switches"), screen());
-        assertTrue(screen().contains("▸ sonnet at api.anthropic.com isn't answering properly (HTTP 503); trying again in 2 s (attempt 3 of 5)\n")
-                || screen().contains("(attempt 3 of 5)\r\n") || screen().contains("(attempt 3 of 5)\u001b"), screen());
+        tui.onEvent(new dev.jharness.events.Event(
+                "e1",
+                java.time.Instant.now(),
+                "s",
+                "main",
+                1,
+                "host",
+                "model.retry",
+                Json.object()
+                        .put("provider", "anthropic")
+                        .put("model", "m")
+                        .put("profile", "sonnet")
+                        .put("server", "api.anthropic.com")
+                        .put("attempt", 2)
+                        .put("attempts", 5)
+                        .put("waitMs", 6500)
+                        .put("reason", "HTTP 429")
+                        .put("fromServer", true)));
+        tui.onEvent(new dev.jharness.events.Event(
+                "e2",
+                java.time.Instant.now(),
+                "s",
+                "main",
+                1,
+                "host",
+                "model.retry",
+                Json.object()
+                        .put("provider", "anthropic")
+                        .put("model", "m")
+                        .put("profile", "sonnet")
+                        .put("server", "api.anthropic.com")
+                        .put("attempt", 3)
+                        .put("attempts", 5)
+                        .put("waitMs", 1200)
+                        .put("reason", "HTTP 503")));
+        assertTrue(
+                screen().contains(
+                                "▸ sonnet at api.anthropic.com is rate limiting requests (HTTP 429); trying again in 7 s, as it asks"
+                                        + " (attempt 2 of 5) · Esc stops, /model NAME switches"),
+                screen());
+        assertTrue(
+                screen().contains(
+                                        "▸ sonnet at api.anthropic.com isn't answering properly (HTTP 503); trying again in 2 s (attempt 3 of 5)\n")
+                        || screen().contains("(attempt 3 of 5)\r\n")
+                        || screen().contains("(attempt 3 of 5)\u001b"),
+                screen());
         assertFalse(screen().contains("from anthropic"), screen());
     }
 
@@ -1097,8 +1697,15 @@ class TuiTest {
     void eventLevels() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws4"));
         Tui tui = new Tui(terminal("one\n/events none\ntwo\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home4"), ws, "{\"ui\":{\"events\":\"all\"}}", tui,
-                "```js\nconst shown = 1;\n```", "first done", "Running it.\n\n```js\nconst hidden = 2;\nthrow new Error('hidden boom');\n```\n", "second done\n\n```json\n{\"kept\": true}\n```")) {
+        try (Session session = replaySession(
+                tmp.resolve("home4"),
+                ws,
+                "{\"ui\":{\"events\":\"all\"}}",
+                tui,
+                "```js\nconst shown = 1;\n```",
+                "first done",
+                "Running it.\n\n```js\nconst hidden = 2;\nthrow new Error('hidden boom');\n```\n",
+                "second done\n\n```json\n{\"kept\": true}\n```")) {
             tui.run(session);
             assertEquals(3, tui.codeBlocks(), "hidden blocks are still kept for /copy");
         }
@@ -1129,7 +1736,10 @@ class TuiTest {
     @Test
     void modeCommand() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws69"));
-        Tui tui = new Tui(terminal("/mode\n/mode accept-edits\n/mode accept-edits\n/mode auto\nn\n/mode auto\ny\n/mode x\n/mode\n/exit\n"), null);
+        Tui tui = new Tui(
+                terminal(
+                        "/mode\n/mode accept-edits\n/mode accept-edits\n/mode auto\nn\n/mode auto\ny\n/mode x\n/mode\n/exit\n"),
+                null);
         try (Session session = replaySession(tmp.resolve("home69"), ws, "{}", tui)) {
             tui.run(session);
             assertEquals("auto", session.permissionMode());
@@ -1162,21 +1772,40 @@ class TuiTest {
             }
             return screen().contains("everything") || System.nanoTime() > end[0];
         };
-        Tui tui = new Tui(xterm(new Keys("/a-jack\r/a-nobody look\r/a-jack check the build\r", replied, "/agents jack\r/help\r/exit\r")), null, java.util.Map.of());
+        Tui tui = new Tui(
+                xterm(new Keys(
+                        "/a-jack\r/a-nobody look\r/a-jack check the build\r", replied, "/agents jack\r/help\r/exit\r")),
+                null,
+                java.util.Map.of());
         ReplayProvider[] replay = new ReplayProvider[1];
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).interactive(true),
-                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("Jack checked **everything**."), bus, turns))) {
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()).interactive(true),
+                (bus, turns) ->
+                        replay[0] = ReplayProvider.ofReplies(List.of("Jack checked **everything**."), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
         assertTrue(sc.contains("Usage: /a-jack TASK"), sc);
         assertTrue(sc.contains("nobody"), "an unknown agent is named: " + sc);
-        assertTrue(sc.contains("▸ [jack] started in the background: check the build (/follow sub-1 to watch)"), "spec 152: " + sc);
-        assertTrue(sc.contains("/follow jack watches it, /switch jack talks to it, /stop jack stops it (or use sub-1)"), sc);
+        assertTrue(
+                sc.contains("▸ [jack] started in the background: check the build (/follow sub-1 to watch)"),
+                "spec 152: " + sc);
+        assertTrue(
+                sc.contains("/follow jack watches it, /switch jack talks to it, /stop jack stops it (or use sub-1)"),
+                sc);
         assertTrue(sc.contains("events of sub-1"), "/agents jack meant sub-1: " + sc);
-        assertTrue(sc.matches("(?s).*▸ \\[jack\\] done after \\d+ steps \\(/agents sub-1 shows its events\\).*Jack checked .*everything.*"), "the reply shows here: " + sc);
+        assertTrue(
+                sc.matches(
+                        "(?s).*▸ \\[jack\\] done after \\d+ steps \\(/agents sub-1 shows its events\\).*Jack checked .*everything.*"),
+                "the reply shows here: " + sc);
         assertEquals(1, replay[0].requests().size(), "the main agent took no turn with it");
-        assertTrue(sc.contains("Your agents (/a-NAME TASK starts one in the background):") && sc.matches("(?s).*/a-jack +checks things.*"), sc);
+        assertTrue(
+                sc.contains("Your agents (/a-NAME TASK starts one in the background):")
+                        && sc.matches("(?s).*/a-jack +checks things.*"),
+                sc);
     }
 
     /** Spec 152 AC-06: after /switch, the line about its last reply shows the end of the reply, not the subagent's status. */
@@ -1188,12 +1817,27 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws152r"));
         java.util.function.BooleanSupplier one = () -> screen().contains("done after");
         java.util.function.BooleanSupplier two = () -> screen().split("done after", -1).length > 2;
-        Tui tui = new Tui(xterm(new Keys("/a-tester Hi\r", one, "/switch tester\r/switch\r/follow all\r/switch main\r/a-tester again\r", two,
-                "/switch sub-2\r/exit\r")), null, java.util.Map.of());
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).interactive(true),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of(
-                        "Both parts build.\n\nTell me what to run: both parts, or only the backend.\n\n",
-                        "```js\n'no reply text'\n```", " "), bus, turns))) {
+        Tui tui = new Tui(
+                xterm(new Keys(
+                        "/a-tester Hi\r",
+                        one,
+                        "/switch tester\r/switch\r/follow all\r/switch main\r/a-tester again\r",
+                        two,
+                        "/switch sub-2\r/exit\r")),
+                null,
+                java.util.Map.of());
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()).interactive(true),
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of(
+                                "Both parts build.\n\nTell me what to run: both parts, or only the backend.\n\n",
+                                "```js\n'no reply text'\n```",
+                                " "),
+                        bus,
+                        turns))) {
             tui.run(session);
         }
         String sc = screen().replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>])", "");
@@ -1203,11 +1847,16 @@ class TuiTest {
         // AC-01 to AC-05: the named subagent goes by its name, name first.
         assertTrue(sc.contains("▸ [tester] started in the background: Hi (/follow sub-1 to watch)"), sc);
         assertTrue(sc.contains("▸ [tester] done after 0 steps (/agents sub-1 shows its events)"), sc);
-        assertTrue(sc.contains("Talking to tester (sub-1). Your messages go to it and its questions come to you; /switch main goes back."), sc);
+        assertTrue(
+                sc.contains(
+                        "Talking to tester (sub-1). Your messages go to it and its questions come to you; /switch main goes back."),
+                sc);
         assertFalse(sc.contains("Talking to sub-1 (Hi)"), "no task text for a named one: " + sc);
         assertTrue(sc.contains("tester (sub-1)> /switch main"), "the prompt: " + sc);
         // Spec 196: /switch main's line names it as the prompt did; the command to go back takes its sub-N.
-        assertTrue(sc.contains("Back to the main agent; tester (sub-1) keeps its conversation (/switch sub-1 to go on)."), sc);
+        assertTrue(
+                sc.contains("Back to the main agent; tester (sub-1) keeps its conversation (/switch sub-1 to go on)."),
+                sc);
         // Spec 196 review R2: /switch's usage line and /follow all's refusal name it the same way.
         assertTrue(sc.contains("Usage: /switch NAME or /switch main. Talking to tester (sub-1)."), sc);
         assertTrue(sc.contains("You are talking to tester (sub-1); /switch main first, then /follow all."), sc);
@@ -1223,8 +1872,12 @@ class TuiTest {
         assertNull(Talking.nameOf("sub-3"), "a name that is another subagent's");
         assertEquals("evil[2Jname", Talking.nameOf("evil\u001b[2J\nname\u202e"), "controls and bidi gone");
         assertEquals("a-very-long-agent-n…", Talking.nameOf("a-very-long-agent-name-for-tests"));
-        assertEquals(Talking.NAME_CAP, Talking.nameOf("a-very-long-agent-name-for-tests").length());
-        assertEquals("Its last reply ended with: Tell me what to run.", Talking.lastReplyLine("Done.\n\nTell me what to run.\n```\n", "done", 80));
+        assertEquals(
+                Talking.NAME_CAP,
+                Talking.nameOf("a-very-long-agent-name-for-tests").length());
+        assertEquals(
+                "Its last reply ended with: Tell me what to run.",
+                Talking.lastReplyLine("Done.\n\nTell me what to run.\n```\n", "done", 80));
         assertEquals("Its last turn ended: max steps.", Talking.lastReplyLine("  \n", "max_steps", 80));
         assertEquals("Its last turn ended: done.", Talking.lastReplyLine(null, "done", 80));
         String cut = Talking.lastReplyLine("x".repeat(300) + " the end\u001b[0m", "done", 80);
@@ -1241,10 +1894,15 @@ class TuiTest {
         var jack2 = new Session.Subagent("sub-3", "t", "jack", "m", true, "running", 1, 5, true, "ask");
         var plain = new Session.Subagent("sub-4", "t", "default", "m", true, "running", 1, 5, true, "ask");
         var odd = new Session.Subagent("sub-5", "t", "all", "m", true, "running", 1, 5, true, "ask");
-        assertEquals(List.of("code-reviewer", "sub-2", "sub-3", "sub-4", "sub-5"),
-                Tui.subagentChoices(List.of(reviewer, jack1, jack2, plain, odd)), "two jacks, a plain subagent, a name that means something else");
+        assertEquals(
+                List.of("code-reviewer", "sub-2", "sub-3", "sub-4", "sub-5"),
+                Tui.subagentChoices(List.of(reviewer, jack1, jack2, plain, odd)),
+                "two jacks, a plain subagent, a name that means something else");
         assertEquals(List.of(), Tui.subagentChoices(List.of()));
-        assertEquals("sub-1", Tui.subagentFor(List.of(reviewer), "code-reviewer", x -> {}), "the offered name still finds it");
+        assertEquals(
+                "sub-1",
+                Tui.subagentFor(List.of(reviewer), "code-reviewer", x -> {}),
+                "the offered name still finds it");
     }
 
     /** Spec 095: /answer and /todos offer the same names, and /todos takes a custom agent's name. */
@@ -1254,7 +1912,8 @@ class TuiTest {
         var jack1 = new Session.Subagent("sub-2", "t", "jack", "m", true, "waiting", 1, 5, true, "ask");
         var jack2 = new Session.Subagent("sub-3", "t", "jack", "m", true, "running", 1, 5, true, "ask");
         var all = List.of(reviewer, jack1, jack2);
-        assertEquals(List.of("sub-2", "code-reviewer"), Tui.offered(all, List.of("sub-2", "sub-1")), "held, oldest first");
+        assertEquals(
+                List.of("sub-2", "code-reviewer"), Tui.offered(all, List.of("sub-2", "sub-1")), "held, oldest first");
         assertEquals(List.of("sub-9"), Tui.offered(all, List.of("sub-9")), "an unknown name stays");
     }
 
@@ -1271,7 +1930,10 @@ class TuiTest {
         assertNull(Tui.subagentFor(List.of(jack2, jack3), "jack", said::add));
         assertEquals(List.of("jack is running as sub-2 and sub-3; name one of them."), said);
         assertEquals("sub-4", Tui.subagentFor(List.of(jack1), "sub-4", said::add), "sub-N as it is");
-        assertEquals("nobody", Tui.subagentFor(List.of(jack1), "nobody", said::add), "unknown names go on, for the usual message");
+        assertEquals(
+                "nobody",
+                Tui.subagentFor(List.of(jack1), "nobody", said::add),
+                "unknown names go on, for the usual message");
     }
 
     /** Spec 070 AC-01: Alt+Backspace stops at '/': a command loses its argument, its name, then the slash; a path one folder at a time. */
@@ -1279,16 +1941,23 @@ class TuiTest {
     void altBackspaceStopsAtSlash() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws70"));
         String del = "\u001b\u007f";
-        // "/mode ask" less "ask" and "mode" is "/", and "mode plan" makes "/mode plan"; the path loses "App.java" and "main/".
-        Tui tui = new Tui(xterm("/mode ask" + del + del + "mode plan\r@src/main/App.java" + del + del + "x\r/exit\r"), null, java.util.Map.of());
+        // "/mode ask" less "ask" and "mode" is "/", and "mode plan" makes "/mode plan"; the path loses "App.java" and
+        // "main/".
+        Tui tui = new Tui(
+                xterm("/mode ask" + del + del + "mode plan\r@src/main/App.java" + del + del + "x\r/exit\r"),
+                null,
+                java.util.Map.of());
         Path log;
         try (Session session = replaySession(tmp.resolve("home70"), ws, "{}", tui, "ok")) {
             log = session.logPath();
             tui.run(session);
             assertTrue(session.planMode(), "/mode plan ran: " + screen());
         }
-        assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("turn.started")
-                && e.get("prompt").asText().equals("@src/x")), "the path went back one folder at a time");
+        assertTrue(
+                dev.jharness.events.SessionLog.read(log).stream()
+                        .anyMatch(e -> e.get("type").asText().equals("turn.started")
+                                && e.get("prompt").asText().equals("@src/x")),
+                "the path went back one folder at a time");
         // In a session of its own: typed while a turn runs, the Esc of Alt+Backspace would stop the turn instead.
         screen.reset();
         Tui tui2 = new Tui(xterm("/mode ask" + del + del + del + "hello\r/exit\r"), null, java.util.Map.of());
@@ -1296,8 +1965,11 @@ class TuiTest {
             log = session.logPath();
             tui2.run(session);
         }
-        assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("turn.started")
-                && e.get("prompt").asText().equals("hello")), "a third Alt+Backspace took the slash too: " + screen());
+        assertTrue(
+                dev.jharness.events.SessionLog.read(log).stream()
+                        .anyMatch(e -> e.get("type").asText().equals("turn.started")
+                                && e.get("prompt").asText().equals("hello")),
+                "a third Alt+Backspace took the slash too: " + screen());
     }
 
     /** Spec 069 AC-03: Shift+Tab cycles the mode and keeps what is typed. */
@@ -1315,8 +1987,11 @@ class TuiTest {
         assertTrue(sc.contains("▸ mode accept-edits"), sc);
         assertTrue(sc.contains("▸ plan mode on"), sc);
         // The turn may still run when /exit stops it, so the sent prompt is read from the log, not the screen.
-        assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("turn.started")
-                && e.get("prompt").asText().equals("hello")), "what was typed stayed and was sent");
+        assertTrue(
+                dev.jharness.events.SessionLog.read(log).stream()
+                        .anyMatch(e -> e.get("type").asText().equals("turn.started")
+                                && e.get("prompt").asText().equals("hello")),
+                "what was typed stayed and was sent");
     }
 
     /** Spec 068 AC-04: /copy sends OSC 52 with the block or the reply as the model wrote it. */
@@ -1329,7 +2004,8 @@ class TuiTest {
             tui.run(session);
         }
         String sc = screen();
-        String code = java.util.Base64.getEncoder().encodeToString("int a = 1;\nint b = 2;\n".getBytes(StandardCharsets.UTF_8));
+        String code = java.util.Base64.getEncoder()
+                .encodeToString("int a = 1;\nint b = 2;\n".getBytes(StandardCharsets.UTF_8));
         assertTrue(sc.contains("\u001b]52;c;" + code + "\u0007"), sc);
         assertTrue(sc.contains("▸ copied code 1 (2 lines)"), sc);
         String all = java.util.Base64.getEncoder().encodeToString(reply.getBytes(StandardCharsets.UTF_8));
@@ -1344,21 +2020,43 @@ class TuiTest {
     @Test
     void eventLinesNameTheAgent() {
         var bus = new dev.jharness.events.EventBus("s");
-        var done = bus.publish(new dev.jharness.events.Origin("sub-1", 1), "model.completed", dev.jharness.events.Json.object()
-                .put("provider", "p").put("model", "m").put("stopReason", "stop").put("text", "hi").put("thinkingChars", 9).put("thinking", "The user "));
-        assertEquals("· [sub-1] model.completed {\"provider\":\"p\",\"model\":\"m\",\"stopReason\":\"stop\",\"text\":\"hi\",\"thinkingChars\":9}",
+        var done = bus.publish(
+                new dev.jharness.events.Origin("sub-1", 1),
+                "model.completed",
+                dev.jharness.events.Json.object()
+                        .put("provider", "p")
+                        .put("model", "m")
+                        .put("stopReason", "stop")
+                        .put("text", "hi")
+                        .put("thinkingChars", 9)
+                        .put("thinking", "The user "));
+        assertEquals(
+                "· [sub-1] model.completed {\"provider\":\"p\",\"model\":\"m\",\"stopReason\":\"stop\",\"text\":\"hi\",\"thinkingChars\":9}",
                 Tui.eventLine(done));
         assertTrue(done.body().has("thinking"), "the event itself keeps the text");
         // Spec 073: colored, each part escaped; a failure's type red.
-        assertEquals("\u001b[2m·\u001b[0m \u001b[36m[sub-1]\u001b[0m model.completed \u001b[2m{\"provider\":\"p\",\"model\":\"m\",\"stopReason\":\"stop\","
-                + "\"text\":\"hi\",\"thinkingChars\":9}\u001b[0m", Tui.eventLine(done, true));
-        var denied = bus.publish(new dev.jharness.events.Origin("main", 1), "api.call", dev.jharness.events.Json.object()
-                .put("api", "writeFile").put("status", "denied").put("summary", "x\u001b[2J"));
+        assertEquals(
+                "\u001b[2m·\u001b[0m \u001b[36m[sub-1]\u001b[0m model.completed \u001b[2m{\"provider\":\"p\",\"model\":\"m\",\"stopReason\":\"stop\","
+                        + "\"text\":\"hi\",\"thinkingChars\":9}\u001b[0m",
+                Tui.eventLine(done, true));
+        var denied = bus.publish(
+                new dev.jharness.events.Origin("main", 1),
+                "api.call",
+                dev.jharness.events.Json.object()
+                        .put("api", "writeFile")
+                        .put("status", "denied")
+                        .put("summary", "x\u001b[2J"));
         String line = Tui.eventLine(denied, true);
         assertTrue(line.contains("\u001b[31mapi.call\u001b[0m"), line);
         assertFalse(line.contains("\u001b[2J"), "the body is escaped: " + line);
-        assertTrue(Tui.streamed(bus.publish(new dev.jharness.events.Origin("sub-1", 1), "model.thinking_delta", dev.jharness.events.Json.object().put("text", "The"))));
-        assertTrue(Tui.streamed(bus.publish(new dev.jharness.events.Origin("main", 1), "model.delta", dev.jharness.events.Json.object().put("text", "a"))));
+        assertTrue(Tui.streamed(bus.publish(
+                new dev.jharness.events.Origin("sub-1", 1),
+                "model.thinking_delta",
+                dev.jharness.events.Json.object().put("text", "The"))));
+        assertTrue(Tui.streamed(bus.publish(
+                new dev.jharness.events.Origin("main", 1),
+                "model.delta",
+                dev.jharness.events.Json.object().put("text", "a"))));
         assertFalse(Tui.streamed(done));
     }
 
@@ -1371,7 +2069,9 @@ class TuiTest {
             log = session.logPath();
             tui.run(session);
         }
-        var started = dev.jharness.events.SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("turn.started")).toList();
+        var started = dev.jharness.events.SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("turn.started"))
+                .toList();
         assertEquals(1, started.size(), started + " screen: " + screen().replace("\u001b", "<ESC>"));
         assertEquals("first\nsecond\nthird", started.getFirst().get("prompt").asText());
         assertTrue(screen().contains("\u001b[1mthree\u001b[0m"), "colored reply: " + screen());
@@ -1387,16 +2087,22 @@ class TuiTest {
             log = session.logPath();
             tui.run(session);
         }
-        var started = dev.jharness.events.SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("turn.started")).toList();
+        var started = dev.jharness.events.SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("turn.started"))
+                .toList();
         assertEquals(1, started.size(), started + " screen: " + screen().replace("\u001b", "<ESC>"));
         assertEquals("a\nb\nc\nd", started.getFirst().get("prompt").asText());
         String sc = screen();
         int on = sc.indexOf(Tui.MODIFY_KEYS_ON);
         int off = sc.indexOf(Tui.MODIFY_KEYS_OFF);
         int reply = sc.indexOf("Four lines.");
-        assertTrue(on >= 0 && off > on && reply > off, "on, then off before the turn runs: " + sc.replace("\u001b", "<ESC>"));
-        assertEquals(sc.split(java.util.regex.Pattern.quote(Tui.MODIFY_KEYS_ON), -1).length,
-                sc.split(java.util.regex.Pattern.quote(Tui.MODIFY_KEYS_OFF), -1).length, "every on has an off");
+        assertTrue(
+                on >= 0 && off > on && reply > off,
+                "on, then off before the turn runs: " + sc.replace("\u001b", "<ESC>"));
+        assertEquals(
+                sc.split(java.util.regex.Pattern.quote(Tui.MODIFY_KEYS_ON), -1).length,
+                sc.split(java.util.regex.Pattern.quote(Tui.MODIFY_KEYS_OFF), -1).length,
+                "every on has an off");
     }
 
     @Test
@@ -1416,9 +2122,14 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws9"));
         Tui tui = new Tui(terminal("one\n/exit\n"), null);
         tui.debug();
-        List<com.fasterxml.jackson.databind.JsonNode> lines = List.of(Json.object().put("thinking", "an idea\n").put("reply", "Answer."));
-        try (Session session = Session.open(tmp.resolve("home9"), ws, Settings.defaults(),
-                Session.Access.prompter(tui.prompter()), (bus, turns) -> new ReplayProvider(lines, bus, turns))) {
+        List<com.fasterxml.jackson.databind.JsonNode> lines =
+                List.of(Json.object().put("thinking", "an idea\n").put("reply", "Answer."));
+        try (Session session = Session.open(
+                tmp.resolve("home9"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> new ReplayProvider(lines, bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
@@ -1429,12 +2140,48 @@ class TuiTest {
     /** Spec 024 AC-03: every command in the help is completed, each with its description. */
     @Test
     void commandsComeFromTheHelp() {
-        assertEquals(List.of("/agents", "/answer", "/checks", "/clear", "/close", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help", "/hook-from-rule", "/lsp",
-                "/mode", "/model", "/mount", "/network", "/plugins", "/processes", "/reviewer", "/rewind", "/stop", "/switch",
-                "/theme", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
+        assertEquals(
+                List.of(
+                        "/agents",
+                        "/answer",
+                        "/checks",
+                        "/clear",
+                        "/close",
+                        "/compact",
+                        "/context",
+                        "/copy",
+                        "/diff",
+                        "/events",
+                        "/exit",
+                        "/extensions",
+                        "/follow",
+                        "/help",
+                        "/hook-from-rule",
+                        "/lsp",
+                        "/mode",
+                        "/model",
+                        "/mount",
+                        "/network",
+                        "/plugins",
+                        "/processes",
+                        "/reviewer",
+                        "/rewind",
+                        "/stop",
+                        "/switch",
+                        "/theme",
+                        "/thinking",
+                        "/todos",
+                        "/undo",
+                        "/unmount",
+                        "/usage",
+                        "/view"),
+                List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
-        assertTrue(Tui.HELP.indexOf("Keys:") > Tui.HELP.indexOf("/view") && Tui.HELP.indexOf("@PATH") > Tui.HELP.indexOf("Keys:"), Tui.HELP);
+        assertTrue(
+                Tui.HELP.indexOf("Keys:") > Tui.HELP.indexOf("/view")
+                        && Tui.HELP.indexOf("@PATH") > Tui.HELP.indexOf("Keys:"),
+                Tui.HELP);
         assertEquals("list model profiles", Tui.COMMANDS.get("/model"));
         assertEquals("quit (also /quit, /q, or Ctrl-D)", Tui.COMMANDS.get("/exit"));
     }
@@ -1445,13 +2192,24 @@ class TuiTest {
         Path home = tmp.resolve("home121");
         Path ws = Files.createDirectories(tmp.resolve("ws121"));
         Path themes = Files.createDirectories(home.resolve(".jharness/themes"));
-        Files.writeString(themes.resolve("mine.json"), "{\"name\": \"mine\", \"kind\": \"dark\", \"colors\": {\"text\": \"#eeeeee\"}}");
-        Files.writeString(themes.resolve("faint.json"), "{\"name\": \"faint\", \"kind\": \"light\", \"colors\": {\"background\": \"#ffffff\", \"text\": \"#cccccc\"}}");
-        Files.writeString(themes.resolve("broken.json"), "{\"name\": \"broken\", \"kind\": \"dark\", \"colors\": {\"text\": \"red\"}}");
+        Files.writeString(
+                themes.resolve("mine.json"),
+                "{\"name\": \"mine\", \"kind\": \"dark\", \"colors\": {\"text\": \"#eeeeee\"}}");
+        Files.writeString(
+                themes.resolve("faint.json"),
+                "{\"name\": \"faint\", \"kind\": \"light\", \"colors\": {\"background\": \"#ffffff\", \"text\": \"#cccccc\"}}");
+        Files.writeString(
+                themes.resolve("broken.json"),
+                "{\"name\": \"broken\", \"kind\": \"dark\", \"colors\": {\"text\": \"red\"}}");
         Settings st = Settings.parse("{\"ui\": {\"theme\": \"broken\"}}", "t");
-        Tui tui = new Tui(terminal("/theme\n/theme nope\n/theme mine\n/theme faint\n/theme catppuccin-latte\n/exit\n"), null);
+        Tui tui = new Tui(
+                terminal("/theme\n/theme nope\n/theme mine\n/theme faint\n/theme catppuccin-latte\n/exit\n"), null);
         Path log;
-        try (Session session = Session.open(home, ws, st, Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                home,
+                ws,
+                st,
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             log = session.logPath();
             // Spec 198 AC-04: Tab offers every built-in theme, the added ones too, and the user's.
@@ -1461,27 +2219,54 @@ class TuiTest {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("Theme broken is unavailable, so the default is used: ") && sc.contains("colors.text must be a color"), sc);
-        assertTrue(sc.contains("* default") && sc.contains("dracula                built-in dark") && sc.contains("mine                   yours    dark"), sc);
-        assertTrue(sc.contains("faint                  yours    light · text 1.6:1 on its background, under WCAG AA's 4.5:1"), sc);
+        assertTrue(
+                sc.contains("Theme broken is unavailable, so the default is used: ")
+                        && sc.contains("colors.text must be a color"),
+                sc);
+        assertTrue(
+                sc.contains("* default")
+                        && sc.contains("dracula                built-in dark")
+                        && sc.contains("mine                   yours    dark"),
+                sc);
+        assertTrue(
+                sc.contains(
+                        "faint                  yours    light · text 1.6:1 on its background, under WCAG AA's 4.5:1"),
+                sc);
         // Spec 198 AC-04: the added themes are listed, the longest name in its column.
-        assertTrue(sc.contains("synthwave-84           built-in dark") && sc.contains("poimandres             built-in dark"), sc);
-        assertTrue(sc.contains("gruvbox-material-light built-in light") && sc.contains("firefox-light          built-in light"), sc);
+        assertTrue(
+                sc.contains("synthwave-84           built-in dark")
+                        && sc.contains("poimandres             built-in dark"),
+                sc);
+        assertTrue(
+                sc.contains("gruvbox-material-light built-in light")
+                        && sc.contains("firefox-light          built-in light"),
+                sc);
         assertTrue(sc.contains("Can't use " + themes.resolve("broken.json")), sc);
         assertTrue(sc.contains("Can't use theme nope: no theme nope"), sc);
-        assertTrue(sc.contains("Theme: mine (dark), saved in ~/.jharness/settings.json. The terminal keeps its own background: use a dark one."), sc);
+        assertTrue(
+                sc.contains(
+                        "Theme: mine (dark), saved in ~/.jharness/settings.json. The terminal keeps its own background: use a dark one."),
+                sc);
         assertTrue(sc.contains("Theme: catppuccin-latte (light), saved in"), sc);
         assertTrue(sc.contains("Colors are off"), "a dumb terminal: " + sc);
         assertEquals("catppuccin-latte", Settings.load(home).ui().theme());
         var events = dev.jharness.events.SessionLog.read(log);
-        var started = events.stream().filter(e -> e.get("type").asText().equals("session.started")).findFirst().orElseThrow();
+        var started = events.stream()
+                .filter(e -> e.get("type").asText().equals("session.started"))
+                .findFirst()
+                .orElseThrow();
         assertEquals("default", started.get("theme").asText());
         assertFalse(started.has("themeColors"));
-        var changes = events.stream().filter(e -> e.get("type").asText().equals("ui.theme")).toList();
-        assertEquals(List.of("mine", "faint", "catppuccin-latte"), changes.stream().map(e -> e.get("theme").asText()).toList());
+        var changes = events.stream()
+                .filter(e -> e.get("type").asText().equals("ui.theme"))
+                .toList();
+        assertEquals(
+                List.of("mine", "faint", "catppuccin-latte"),
+                changes.stream().map(e -> e.get("theme").asText()).toList());
         assertEquals("default", changes.getFirst().get("before").asText());
         assertEquals("#eeeeee", changes.getFirst().get("colors").get("text").asText());
-        assertEquals("#eff1f5", changes.getLast().get("colors").get("background").asText());
+        assertEquals(
+                "#eff1f5", changes.getLast().get("colors").get("background").asText());
     }
 
     /** Spec 039 AC-02, AC-05: /context shows the count and threshold; /compact summarizes between turns. */
@@ -1489,12 +2274,20 @@ class TuiTest {
     void contextAndCompact() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws39"));
         Tui tui = new Tui(terminal("/context\n/compact\nhello\n/compact\n/context\n/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home39"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home39"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("Hi there.", "They greeted me."), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("Context: about ") && sc.contains("of 32,768 tokens") && sc.contains("compacts at about 26,214"), sc);
+        assertTrue(
+                sc.contains("Context: about ")
+                        && sc.contains("of 32,768 tokens")
+                        && sc.contains("compacts at about 26,214"),
+                sc);
         assertTrue(sc.contains("Nothing to compact yet."), sc);
         assertTrue(sc.contains("Compacted the conversation: about "), sc);
         assertTrue(sc.contains("Turns up to 1 are kept as a summary."), sc);
@@ -1507,10 +2300,16 @@ class TuiTest {
         Files.writeString(ws.resolve("AGENTS.md"), "agents");
         Files.writeString(ws.resolve("JHARNESS.md"), "jharness");
         Files.writeString(ws.resolve("CLAUDE.md"), "claude");
-        Settings s = Settings.parse("{\"instructions\":[\"AGENTS.md\",\"GONE.md\",\"../up.md\"],\"models\":{"
-                + "\"opus\":{\"provider\":\"anthropic\",\"model\":\"c\",\"instructions\":[\"CLAUDE.md\"]}}}", "t");
+        Settings s = Settings.parse(
+                "{\"instructions\":[\"AGENTS.md\",\"GONE.md\",\"../up.md\"],\"models\":{"
+                        + "\"opus\":{\"provider\":\"anthropic\",\"model\":\"c\",\"instructions\":[\"CLAUDE.md\"]}}}",
+                "t");
         Tui tui = new Tui(terminal("/context\n/model opus\n/context\n/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home144"), ws, s, Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home144"),
+                ws,
+                s,
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
@@ -1519,7 +2318,10 @@ class TuiTest {
         assertTrue(sc.contains("Instructions: AGENTS.md, JHARNESS.md (missing: GONE.md) (not read: ../up.md)"), sc);
         assertTrue(sc.contains("instructions: AGENTS.md, GONE.md, ../up.md → CLAUDE.md"), sc);
         assertTrue(sc.contains("Model: opus"), sc);
-        assertTrue(sc.contains("Instructions: CLAUDE.md, JHARNESS.md\n") || sc.contains("Instructions: CLAUDE.md, JHARNESS.md\r"), sc);
+        assertTrue(
+                sc.contains("Instructions: CLAUDE.md, JHARNESS.md\n")
+                        || sc.contains("Instructions: CLAUDE.md, JHARNESS.md\r"),
+                sc);
     }
 
     /** Spec 165 AC-05, AC-06: a subfolder's files print one dim line when they load; /context lists them and the rule. */
@@ -1530,8 +2332,13 @@ class TuiTest {
         Files.writeString(ws.resolve("web/AGENTS.md"), "web notes");
         Files.writeString(ws.resolve("web/a.txt"), "a");
         Tui tui = new Tui(terminal("/context\nread it\n/context\n/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home165"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\napi.readFile('web/a.txt')\n```", "Read."), bus, turns))) {
+        try (Session session = Session.open(
+                tmp.resolve("home165"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of("```js\napi.readFile('web/a.txt')\n```", "Read."), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
@@ -1546,7 +2353,11 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws40"));
         Files.writeString(ws.resolve("README.md"), "# Shop\n");
         Tui tui = new Tui(terminal("Explain @README.md and @gone.txt\n/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home40"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home40"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("It is a shop."), bus, turns))) {
             tui.run(session);
         }
@@ -1557,11 +2368,16 @@ class TuiTest {
 
         screen.reset();
         Tui tui2 = new Tui(xterm("@REA\t\u0015/exit\r"), null, java.util.Map.of());
-        try (Session session = Session.open(tmp.resolve("home41"), ws, Settings.defaults(), Session.Access.prompter(tui2.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home41"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui2.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui2.run(session);
         }
-        // JLine 4 writes only the completed part (DME.md after @REA), so compare what the terminal shows, without escapes.
+        // JLine 4 writes only the completed part (DME.md after @REA), so compare what the terminal shows, without
+        // escapes.
         String shown = screen().replaceAll("\u001b\\[[0-9;?>=]*[A-Za-z]|\u001b[78=>]|\u001b[()][0-9A-B]", "");
         assertTrue(shown.contains("@README.md"), "Tab completed the path: " + shown);
     }
@@ -1576,23 +2392,35 @@ class TuiTest {
         Files.createDirectories(home.resolve("My Stuff/inner"));
         Files.createDirectories(home.resolve(".jharness"));
         Tui tui = new Tui(xterm("/mount ~/My\tin\t\r/.\t\u0015/exit\r"), null, java.util.Map.of());
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
-            assertEquals(List.of(home.resolve("My Stuff/inner").toRealPath()),
-                    session.mounts().list().stream().map(m -> m.path()).toList(), "Tab wrote the path, and the space in it: " + screen());
+            assertEquals(
+                    List.of(home.resolve("My Stuff/inner").toRealPath()),
+                    session.mounts().list().stream().map(m -> m.path()).toList(),
+                    "Tab wrote the path, and the space in it: " + screen());
         }
         String sc = screen();
         assertFalse(sc.contains("/agents"), "/. matches no command; Tab doesn't guess: " + sc);
 
         screen.reset();
         Tui tui2 = new Tui(xterm("/mount \t\u0015/exit\r"), null, java.util.Map.of());
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui2.prompter()),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui2.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui2.run(session);
         }
         sc = screen();
-        assertTrue(sc.contains(tmp.resolve("p89/alpha") + "/") && sc.contains("~/"), "the folders next to the workspace: " + sc);
+        assertTrue(
+                sc.contains(tmp.resolve("p89/alpha") + "/") && sc.contains("~/"),
+                "the folders next to the workspace: " + sc);
         assertFalse(sc.contains(".hidden") || sc.contains(ws + "/"), "no hidden folders, and not the workspace: " + sc);
     }
 
@@ -1603,7 +2431,11 @@ class TuiTest {
             screen.reset();
             Path ws = Files.createDirectories(tmp.resolve("ws-" + q.substring(1)));
             Tui tui = new Tui(terminal(q + "\nhello\n"), null);
-            try (Session session = Session.open(tmp.resolve("home-" + q.substring(1)), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+            try (Session session = Session.open(
+                    tmp.resolve("home-" + q.substring(1)),
+                    ws,
+                    Settings.defaults(),
+                    Session.Access.prompter(tui.prompter()),
                     (bus, turns) -> ReplayProvider.ofReplies(List.of("never sent"), bus, turns))) {
                 tui.run(session);
             }
@@ -1620,7 +2452,11 @@ class TuiTest {
         Files.writeString(home.resolve(".jharness/commands/q.md"), "Quick task");
         Path ws = Files.createDirectories(tmp.resolve("ws-clash"));
         Tui tui = new Tui(terminal("/c-q\n/q\nnever typed\n"), null);
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("quick done", "never sent"), bus, turns))) {
             tui.run(session);
         }
@@ -1637,15 +2473,22 @@ class TuiTest {
         Files.writeString(home.resolve(".jharness/network.rules"), "allow example.com\ndeny *.ads.example:443\n");
         Files.writeString(home.resolve(".jharness/commands/ship.md"), "---\nargs: patch, minor\n---\nShip $ARGUMENTS");
         Path ws = Files.createDirectories(tmp.resolve("ws-args"));
-        Settings st = Settings.parse("{\"models\":{\"local\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://127.0.0.1:1/v1\",\"model\":\"q\"},"
-                + "\"claude\":{\"provider\":\"anthropic\",\"model\":\"c\"}}}", "t");
-        try (Session s = Session.open(home, ws, st, Session.Access.prompter(op -> dev.jharness.security.Prompter.Answer.ONCE),
+        Settings st = Settings.parse(
+                "{\"models\":{\"local\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://127.0.0.1:1/v1\",\"model\":\"q\"},"
+                        + "\"claude\":{\"provider\":\"anthropic\",\"model\":\"c\"}}}",
+                "t");
+        try (Session s = Session.open(
+                home,
+                ws,
+                st,
+                Session.Access.prompter(op -> dev.jharness.security.Prompter.Answer.ONCE),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("one", "two"), bus, turns))) {
             s.turn("a", d -> {});
             s.turn("b", d -> {});
             assertEquals(List.of("none", "steps", "details", "all"), Tui.argChoices("/events", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/events", List.of("all"), s));
-            assertEquals(java.util.Set.of("local", "claude"), java.util.Set.copyOf(Tui.argChoices("/model", List.of(), s)));
+            assertEquals(
+                    java.util.Set.of("local", "claude"), java.util.Set.copyOf(Tui.argChoices("/model", List.of(), s)));
             assertEquals(List.of(), Tui.argChoices("/agents", List.of(), s), "no subagents yet");
             assertEquals(List.of("all"), Tui.argChoices("/stop", List.of(), s));
             assertEquals(List.of("main"), Tui.argChoices("/switch", List.of(), s));
@@ -1662,7 +2505,9 @@ class TuiTest {
             assertEquals(List.of(), Tui.argChoices("/c-ship", List.of("patch"), s));
             assertEquals(List.of(), Tui.argChoices("/ship", List.of(), s), "spec 069: only /c-NAME");
             assertEquals(List.of("ask", "accept-edits", "plan", "auto"), Tui.argChoices("/mode", List.of(), s));
-            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git", "reload"), Tui.argChoices("/extensions", List.of(), s));
+            assertEquals(
+                    List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git", "reload"),
+                    Tui.argChoices("/extensions", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/nope", List.of(), s));
         }
     }
@@ -1672,7 +2517,11 @@ class TuiTest {
     void tabCyclesThroughArgumentChoices() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-cycle"));
         Tui tui = new Tui(xterm("/events \t\t\t\r\r/exit\r"), null, java.util.Map.of());
-        try (Session session = Session.open(tmp.resolve("home-cycle"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home-cycle"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
@@ -1686,7 +2535,11 @@ class TuiTest {
     void statusLineOnRealTerminalsOnly() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("shopws"));
         Tui tui = live("hello\r");
-        try (Session session = Session.open(tmp.resolve("home-st"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home-st"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("Hi."), bus, turns))) {
             tui.run(session);
         }
@@ -1696,7 +2549,11 @@ class TuiTest {
 
         screen.reset();
         Tui dumb = new Tui(terminal("hello\n/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home-st2"), ws, Settings.defaults(), Session.Access.prompter(dumb.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home-st2"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(dumb.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("Hi."), bus, turns))) {
             dumb.run(session);
         }
@@ -1704,8 +2561,12 @@ class TuiTest {
 
         screen.reset();
         Tui off = live("hello\r");
-        try (Session session = Session.open(tmp.resolve("home-st3"), ws, Settings.parse("{\"ui\":{\"statusLine\":false}}", "t"),
-                Session.Access.prompter(off.prompter()), (bus, turns) -> ReplayProvider.ofReplies(List.of("Hi."), bus, turns))) {
+        try (Session session = Session.open(
+                tmp.resolve("home-st3"),
+                ws,
+                Settings.parse("{\"ui\":{\"statusLine\":false}}", "t"),
+                Session.Access.prompter(off.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("Hi."), bus, turns))) {
             off.run(session);
         }
         assertFalse(screen().contains("· shopws"), "ui.statusLine false: " + screen());
@@ -1713,14 +2574,22 @@ class TuiTest {
         screen.reset();
         Path home = tmp.resolve("home-st4");
         Files.createDirectories(home.resolve(".jharness"));
-        Path js = Files.writeString(home.resolve(".jharness/statusline.js"), "function status(s) { return 'custom turn ' + s.turn + ' in ' + s.workspace; }");
+        Path js = Files.writeString(
+                home.resolve(".jharness/statusline.js"),
+                "function status(s) { return 'custom turn ' + s.turn + ' in ' + s.workspace; }");
         Files.setPosixFilePermissions(js, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
         Tui scripted = live("hello\r");
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(scripted.prompter()),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(scripted.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("Hi."), bus, turns))) {
             scripted.run(session);
         }
-        assertTrue(screen().contains("custom turn 0 in shopws"), "the script's line (JLine redraws only what changes after): " + screen());
+        assertTrue(
+                screen().contains("custom turn 0 in shopws"),
+                "the script's line (JLine redraws only what changes after): " + screen());
     }
 
     /** Spec 042 AC-03: a broken script falls back to the default line, with an event and one notice. */
@@ -1729,11 +2598,16 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("brokenws"));
         Path home = tmp.resolve("home-sb");
         Files.createDirectories(home.resolve(".jharness"));
-        Path js = Files.writeString(home.resolve(".jharness/statusline.js"), "function status(s) { return {not: 'a string'}; }");
+        Path js = Files.writeString(
+                home.resolve(".jharness/statusline.js"), "function status(s) { return {not: 'a string'}; }");
         Files.setPosixFilePermissions(js, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
         Tui tui = live("hello\r");
         Path log;
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("Hi."), bus, turns))) {
             tui.run(session);
             log = session.logPath();
@@ -1741,8 +2615,9 @@ class TuiTest {
         String sc = screen();
         assertTrue(sc.contains("ask · turn 1 · brokenws"), sc);
         assertEquals(1, sc.split("Status line script failed \\(type\\)", -1).length - 1, "one notice: " + sc);
-        assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("statusline.failed")
-                && e.get("reason").asText().equals("type")));
+        assertTrue(dev.jharness.events.SessionLog.read(log).stream()
+                .anyMatch(e -> e.get("type").asText().equals("statusline.failed")
+                        && e.get("reason").asText().equals("type")));
     }
 
     /** Spec 043 AC-05: a resumed session says what it continues, and the model gets the earlier turns. */
@@ -1750,19 +2625,29 @@ class TuiTest {
     void resumeShowsWhereItLeftOff() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-res"));
         Path home = tmp.resolve("home-res");
-        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> dev.jharness.security.Prompter.Answer.ONCE),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(op -> dev.jharness.security.Prompter.Answer.ONCE),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("Planned the shop."), bus, turns))) {
             s.turn("plan the shop", d -> {});
         }
         var saved = dev.jharness.agent.SessionState.find(home, ws, null);
         Tui tui = new Tui(terminal("/rewind 0\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.defaults(),
-                Session.Access.prompter(tui.prompter()).resume(new dev.jharness.agent.SessionState.Resume(saved, false)),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter())
+                        .resume(new dev.jharness.agent.SessionState.Resume(saved, false)),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("Resumed " + saved.session() + ": 1 turn, 2 messages; it began with \"plan the shop\"."), sc);
+        assertTrue(
+                sc.contains("Resumed " + saved.session() + ": 1 turn, 2 messages; it began with \"plan the shop\"."),
+                sc);
         assertTrue(sc.contains("Last reply: Planned the shop."), sc);
         assertTrue(sc.contains("before the session was resumed"), sc);
     }
@@ -1772,12 +2657,17 @@ class TuiTest {
     void viewPrintsTheAddress() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-view"));
         Tui tui = new Tui(terminal("/view\n/view\n/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home-view"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home-view"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
-        var m = java.util.regex.Pattern.compile("Watch: +(http://127\\.0\\.0\\.1:\\d+/\\?t=[A-Za-z0-9_-]+)").matcher(sc);
+        var m = java.util.regex.Pattern.compile("Watch: +(http://127\\.0\\.0\\.1:\\d+/\\?t=[A-Za-z0-9_-]+)")
+                .matcher(sc);
         assertTrue(m.find(), sc);
         String first = m.group(1);
         assertTrue(m.find() && m.group(1).equals(first), "one viewer per session: " + sc);
@@ -1790,8 +2680,14 @@ class TuiTest {
     void usagePrintsTokensAndCost() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-usage"));
         Tui tui = new Tui(terminal("/usage\nhello\n/usage\n/exit\n"), null);
-        try (Session session = Session.open(tmp.resolve("home-usage"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
-                (bus, turns) -> new ReplayProvider(List.of(UsageTest.reply("Hi.", 1_000_000, 100_000, 400_000)), bus, turns).price(UsageTest.PRICE))) {
+        try (Session session = Session.open(
+                tmp.resolve("home-usage"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> new ReplayProvider(
+                                List.of(UsageTest.reply("Hi.", 1_000_000, 100_000, 400_000)), bus, turns)
+                        .price(UsageTest.PRICE))) {
             tui.run(session);
         }
         String sc = screen();
@@ -1812,11 +2708,16 @@ class TuiTest {
                  "operations": {"version": {"args": ["--version"]}, "bad": {"args": ["rev-parse", "--verify", "no-such-ref-164"]}}}
                 """);
         Tui tui = new Tui(terminal("/checks\ngo\n/checks\n/checks off\n/checks maybe\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.parse("""
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.parse("""
                 {"permissions": {"mode": "auto"}, "checks": {"afterEdit": [{"tool": "gitv", "op": "version", "paths": ["*.txt"]}],
                  "beforeDone": [{"tool": "gitv", "op": "bad", "label": "bad ref"}], "maxContinues": 0}}
-                """, "t"), Session.Access.prompter(tui.prompter()).trusted(true),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\napi.writeFile('a.txt', 'new')\n```", "Done."), bus, turns))) {
+                """, "t"),
+                Session.Access.prompter(tui.prompter()).trusted(true),
+                (bus, turns) -> ReplayProvider.ofReplies(
+                        List.of("```js\napi.writeFile('a.txt', 'new')\n```", "Done."), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
@@ -1824,7 +2725,11 @@ class TuiTest {
         assertTrue(sc.contains("▸ check gitv version: running"), sc);
         assertTrue(sc.contains("▸ check gitv version: passed ("), sc);
         assertTrue(sc.contains("▸ check bad ref: failed (exit "), sc);
-        assertTrue(java.util.regex.Pattern.compile("Done\\.\n\n?▸ check bad ref: running").matcher(sc).find(), "after the reply, on a line of its own: " + sc);
+        assertTrue(
+                java.util.regex.Pattern.compile("Done\\.\n\n?▸ check bad ref: running")
+                        .matcher(sc)
+                        .find(),
+                "after the reply, on a line of its own: " + sc);
         assertTrue(sc.contains("  fatal:"), "the first failing line: " + sc);
         assertTrue(sc.contains("▸ checks still fail: bad ref"), sc);
         assertTrue(sc.contains("  bad ref · failed in "), sc);
@@ -1857,12 +2762,19 @@ class TuiTest {
     void reviewerShowsItsStateAndReviews() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-rev"));
         Tui tui = new Tui(terminal("/reviewer\nwrite a\ny\n/reviewer\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home-rev"), ws, "{\"reviewer\": {\"enabled\": true, \"model\": \"local\"}}", tui,
-                "```js\napi.writeFile('a.txt', 'new')\n```", "Done.")) {
+        try (Session session = replaySession(
+                tmp.resolve("home-rev"),
+                ws,
+                "{\"reviewer\": {\"enabled\": true, \"model\": \"local\"}}",
+                tui,
+                "```js\napi.writeFile('a.txt', 'new')\n```",
+                "Done.")) {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("Action reviewer: Laya on this machine, not downloaded (run jharness models pull laya)"), sc);
+        assertTrue(
+                sc.contains("Action reviewer: Laya on this machine, not downloaded (run jharness models pull laya)"),
+                sc);
         assertTrue(sc.contains("asks below 0.60 (0.15 for build, write), denies below 0.02 · rule checks on"), sc);
         assertTrue(sc.contains("  timeoutMs 10000 · onError ask"), sc);
         assertTrue(sc.contains("Reviews: none yet"), sc);
@@ -1877,7 +2789,11 @@ class TuiTest {
     void slashTabPrintsTheHelpAndCompletesCommands() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws10"));
         Tui tui = new Tui(xterm("/\texit\r"), null, java.util.Map.of());
-        try (Session session = Session.open(tmp.resolve("home10"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home10"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
@@ -1887,7 +2803,11 @@ class TuiTest {
 
         screen.reset();
         Tui tui2 = new Tui(xterm("/mode\tl\t\r/thi\t\r/exit\r"), null, java.util.Map.of());
-        try (Session session = Session.open(tmp.resolve("home11"), ws, Settings.defaults(), Session.Access.prompter(tui2.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home11"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui2.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui2.run(session);
         }
@@ -1898,12 +2818,19 @@ class TuiTest {
 
         screen.reset();
         Tui tui3 = new Tui(xterm("/e\txit\r"), null, java.util.Map.of());
-        try (Session session = Session.open(tmp.resolve("home12"), ws, Settings.defaults(), Session.Access.prompter(tui3.prompter()),
+        try (Session session = Session.open(
+                tmp.resolve("home12"),
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui3.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui3.run(session);
         }
         sc = screen();
-        assertTrue(sc.contains("vents") && sc.contains("(show the event level and the session log file)") && sc.contains("(quit (also /quit, /q, or Ctrl-D))"),
+        assertTrue(
+                sc.contains("vents")
+                        && sc.contains("(show the event level and the session log file)")
+                        && sc.contains("(quit (also /quit, /q, or Ctrl-D))"),
                 "both matches listed with descriptions (JLine colors the typed /e): " + sc);
     }
 
@@ -1918,7 +2845,11 @@ class TuiTest {
         Files.writeString(t.resolve("agent.json"), "{\"description\":\"runs the tests\", \"model\": \"fast\"}");
         Tui tui = new Tui(terminal("/extensions agents\n/exit\n"), null);
         var reviewer = dev.jharness.agent.AgentDefinition.resolve(home, ws, false, "reviewer");
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).agent(reviewer),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()).agent(reviewer),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
@@ -1929,7 +2860,10 @@ class TuiTest {
         // Spec 088: the model column, and a blank line before the heading.
         assertTrue(sc.matches("(?s).*\\| Agent    \\| Description +\\| Model +\\| Where +\\|.*"), sc);
         assertTrue(sc.matches("(?s).*\\| tester   \\| runs the tests +\\| fast +\\| user +\\|.*"), sc);
-        assertTrue(sc.matches("(?s).*/extensions agents\r?\n\r?\nCustom agents · start one with jharness --agent NAME, or /a-NAME TASK\n\\| Agent .*"), sc);
+        assertTrue(
+                sc.matches(
+                        "(?s).*/extensions agents\r?\n\r?\nCustom agents · start one with jharness --agent NAME, or /a-NAME TASK\n\\| Agent .*"),
+                sc);
     }
 
     /** Spec 079, AC-06: /extensions functions lists the agent's functions and the files that didn't load. */
@@ -1938,17 +2872,26 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws-fn"));
         Path home = tmp.resolve("home-fn");
         Path d = Files.createDirectories(home.resolve(".jharness/functions"));
-        Files.writeString(d.resolve("files.js"), "// The files that match a glob.\nfunction files(glob) { return []; }\n");
+        Files.writeString(
+                d.resolve("files.js"), "// The files that match a glob.\nfunction files(glob) { return []; }\n");
         Files.writeString(d.resolve("bad.js"), "function bad() {}\n");
         Tui tui = new Tui(terminal("/extensions functions\n/extensions nope\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
         assertTrue(sc.contains("Functions · the agent's code calls fn.NAME"), sc);
-        assertTrue(sc.matches("(?s).*\\| Function       \\| Description +\\| File                           \\|.*"), sc);
-        assertTrue(sc.matches("(?s).*\\| fn.files\\(glob\\) \\| The files that match a glob. +\\| ~/.jharness/functions/files.js \\|.*"), sc);
+        assertTrue(
+                sc.matches("(?s).*\\| Function       \\| Description +\\| File                           \\|.*"), sc);
+        assertTrue(
+                sc.matches(
+                        "(?s).*\\| fn.files\\(glob\\) \\| The files that match a glob. +\\| ~/.jharness/functions/files.js \\|.*"),
+                sc);
         assertTrue(sc.contains("~/.jharness/functions/bad.js: the first line must be a // comment"), sc);
         assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|skills|hooks|plugins|mcp|git]"), sc);
         assertFalse(sc.contains("Hooks ·"), "one kind only: " + sc);
@@ -1960,25 +2903,42 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws-one"));
         Path home = tmp.resolve("home-one");
         Path fd = Files.createDirectories(home.resolve(".jharness/functions"));
-        String longText = "Numbered lines of a file as an array, 80 lines from line 1 by default; the last item says how to continue.";
-        Files.writeString(fd.resolve("show.js"), "// " + longText + "\nfunction show(path, from, to) {\n  return ['```', path];\n}\n");
+        String longText =
+                "Numbered lines of a file as an array, 80 lines from line 1 by default; the last item says how to continue.";
+        Files.writeString(
+                fd.resolve("show.js"),
+                "// " + longText + "\nfunction show(path, from, to) {\n  return ['```', path];\n}\n");
         Path ad = Files.createDirectories(home.resolve(".jharness/agents/reviewer"));
         Files.writeString(ad.resolve("agent.json"), "{\"description\":\"reviews\"}");
         Files.writeString(ad.resolve("prompt.md"), "Be strict.\n");
         Path cd = Files.createDirectories(home.resolve(".jharness/commands"));
         Files.writeString(cd.resolve("hi.md"), "Say hi to $ARGUMENTS.\n");
-        Tui tui = new Tui(terminal("/extensions functions fn.show\n/extensions agents reviewer\n/extensions commands /c-hi\n/extensions functions nope\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        Tui tui = new Tui(
+                terminal(
+                        "/extensions functions fn.show\n/extensions agents reviewer\n/extensions commands /c-hi\n/extensions functions nope\n/exit\n"),
+                null);
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             assertEquals(List.of("show"), Tui.argChoices("/extensions", List.of("functions"), session));
             assertEquals(List.of("reviewer"), Tui.argChoices("/extensions", List.of("agents"), session));
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("fn.show(path, from, to)\n" + longText + "\n~/.jharness/functions/show.js"), "the whole description: " + sc);
-        assertTrue(sc.contains("show.js:\n````js\n// " + longText + "\nfunction show(path, from, to) {\n  return ['```', path];\n}\n````"),
+        assertTrue(
+                sc.contains("fn.show(path, from, to)\n" + longText + "\n~/.jharness/functions/show.js"),
+                "the whole description: " + sc);
+        assertTrue(
+                sc.contains("show.js:\n````js\n// " + longText
+                        + "\nfunction show(path, from, to) {\n  return ['```', path];\n}\n````"),
                 "the file whole, in a fence its own backticks can't close: " + sc);
-        assertTrue(sc.contains("agent.json:\n```json\n{\"description\":\"reviews\"}\n```") && sc.contains("prompt.md:\n```markdown\nBe strict.\n```"), sc);
+        assertTrue(
+                sc.contains("agent.json:\n```json\n{\"description\":\"reviews\"}\n```")
+                        && sc.contains("prompt.md:\n```markdown\nBe strict.\n```"),
+                sc);
         assertTrue(sc.contains("/c-hi\n") && sc.contains("Say hi to $ARGUMENTS."), sc);
         assertTrue(sc.contains("No function nope. Known: show."), sc);
         assertEquals(4, tui.codeBlocks(), "each file is a numbered block for /copy");
@@ -1990,15 +2950,25 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws-m"));
         Path home = tmp.resolve("home-m");
         Path other = Files.createDirectories(tmp.resolve("lgateway"));
-        Tui tui = new Tui(terminal("/mount\n/mount " + other + "\n/mount\n/unmount " + other + "\n/mount relative\n/unmount\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+        Tui tui = new Tui(
+                terminal("/mount\n/mount " + other + "\n/mount\n/unmount " + other
+                        + "\n/mount relative\n/unmount\n/exit\n"),
+                null);
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
         String real = other.toRealPath().toString();
         assertTrue(sc.contains("No read-only mounts. /mount PATH adds one"), sc);
-        assertTrue(sc.contains("Mounted " + real + " read-only for this session.") && sc.contains("This project isn't trusted"), sc);
+        assertTrue(
+                sc.contains("Mounted " + real + " read-only for this session.")
+                        && sc.contains("This project isn't trusted"),
+                sc);
         assertTrue(sc.contains("| Mount") && sc.contains("| " + real) && sc.contains("this session only"), sc);
         assertTrue(sc.contains("Unmounted " + real + "."), sc);
         assertTrue(sc.contains("relative must be an absolute path"), sc);
@@ -2012,8 +2982,12 @@ class TuiTest {
         List<com.fasterxml.jackson.databind.JsonNode> lines = List.of(
                 Json.object().put("thinking", "first idea\n").put("reply", "Answer one."),
                 Json.object().put("thinking", "second idea\n").put("reply", "Answer two."));
-        try (Session session = Session.open(tmp.resolve("home6"), ws, Settings.parse("{\"ui\":{\"thinking\":\"show\"}}", "t"),
-                Session.Access.prompter(tui.prompter()), (bus, turns) -> new ReplayProvider(lines, bus, turns))) {
+        try (Session session = Session.open(
+                tmp.resolve("home6"),
+                ws,
+                Settings.parse("{\"ui\":{\"thinking\":\"show\"}}", "t"),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> new ReplayProvider(lines, bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
@@ -2030,15 +3004,29 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws7"));
         Files.createDirectories(home.resolve(".jharness"));
         Files.writeString(Session.generalNetworkRules(home), "default ask\n");
-        Tui tui = new Tui(terminal("/network\n/network allow API.example.com:443\n/network deny *.ads.example.com\n/network allow bad!\n"
-                + "/network deny x.example.com --project\n/network remove *.ads.example.com\n/network remove nothing.example.com\n"
-                + "/network reload\n/network list\n/network frob\n/exit\n"), null);
-        try (Session session = Session.open(home, ws, Settings.parse("{\"models\":{\"lan\":{\"provider\":\"openai-compatible\","
-                + "\"baseUrl\":\"http://192.168.68.140:1234/v1\",\"model\":\"q\"}}}", "t"), Session.Access.prompter(tui.prompter()),
+        Tui tui = new Tui(
+                terminal(
+                        "/network\n/network allow API.example.com:443\n/network deny *.ads.example.com\n/network allow bad!\n"
+                                + "/network deny x.example.com --project\n/network remove *.ads.example.com\n/network remove nothing.example.com\n"
+                                + "/network reload\n/network list\n/network frob\n/exit\n"),
+                null);
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.parse(
+                        "{\"models\":{\"lan\":{\"provider\":\"openai-compatible\","
+                                + "\"baseUrl\":\"http://192.168.68.140:1234/v1\",\"model\":\"q\"}}}",
+                        "t"),
+                Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui.run(session);
-            assertEquals(dev.jharness.net.Rule.Action.ALLOW, session.proxy().rules()
-                    .decide("api.example.com", 443, java.net.InetAddress.ofLiteral("93.184.216.34")).action(), "reloaded after the edit");
+            assertEquals(
+                    dev.jharness.net.Rule.Action.ALLOW,
+                    session.proxy()
+                            .rules()
+                            .decide("api.example.com", 443, java.net.InetAddress.ofLiteral("93.184.216.34"))
+                            .action(),
+                    "reloaded after the edit");
         }
         String sc = screen();
         assertTrue(sc.contains("General rules: " + Session.generalNetworkRules(home)), sc);
@@ -2059,7 +3047,10 @@ class TuiTest {
 
     @Test
     void networkQuestion() throws Exception {
-        Operation op = new Operation("network", Operation.Kind.NETWORK, "connect api.example.com:443",
+        Operation op = new Operation(
+                "network",
+                Operation.Kind.NETWORK,
+                "connect api.example.com:443",
                 Json.object().put("host", "api.example.com").put("port", 443));
         Tui tui = new Tui(terminal("a\n"), null);
         tui.prompter().idle = false;
@@ -2075,13 +3066,20 @@ class TuiTest {
             for (String line : wrapped.split("\n")) {
                 assertTrue(line.length() <= cols - 1, cols + " columns: " + line);
             }
-            assertEquals(java.util.Arrays.asList(Tui.HELP.trim().split("\\s+")), java.util.Arrays.asList(wrapped.trim().split("\\s+")),
+            assertEquals(
+                    java.util.Arrays.asList(Tui.HELP.trim().split("\\s+")),
+                    java.util.Arrays.asList(wrapped.trim().split("\\s+")),
                     "the same words in the same order at " + cols);
-            assertTrue(wrapped.lines().noneMatch(l -> !l.isEmpty() && !l.startsWith(" ") && !l.endsWith(":")), "continuations are indented");
+            assertTrue(
+                    wrapped.lines().noneMatch(l -> !l.isEmpty() && !l.startsWith(" ") && !l.endsWith(":")),
+                    "continuations are indented");
         }
         String at100 = Tui.wrapHelp(Tui.HELP, 100);
-        assertTrue(at100.contains("/answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main\n"
-                + "                  chat"), at100);
+        assertTrue(
+                at100.contains(
+                        "/answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main\n"
+                                + "                  chat"),
+                at100);
         assertEquals(Tui.HELP, Tui.wrapHelp(Tui.HELP, 0), "a dumb terminal gets it as it is");
         assertEquals(Tui.HELP, Tui.wrapHelp(Tui.HELP, 400));
     }
@@ -2089,11 +3087,15 @@ class TuiTest {
     /** Spec 123 (release test F-07): prose wraps at word boundaries, keeps its indent, and leaves a long word whole. */
     @Test
     void wrapTextKeepsWordsWhole() {
-        String text = "Trusting it lets its .jharness/settings.json loosen JHarness rules (permission mode, sandbox limits, mounts, models).";
+        String text =
+                "Trusting it lets its .jharness/settings.json loosen JHarness rules (permission mode, sandbox limits, mounts, models).";
         for (int cols : new int[] {30, 50, 60, 100}) {
             String wrapped = Tui.wrapText(text, cols);
             wrapped.lines().forEach(l -> assertTrue(l.length() <= cols - 1, cols + " columns: " + l));
-            assertEquals(java.util.Arrays.asList(text.split(" ")), java.util.Arrays.asList(wrapped.split("[ \n]")), "the same words at " + cols);
+            assertEquals(
+                    java.util.Arrays.asList(text.split(" ")),
+                    java.util.Arrays.asList(wrapped.split("[ \n]")),
+                    "the same words at " + cols);
         }
         assertEquals("  line 3: a b\n  c d", Tui.wrapText("  line 3: a b c d", 14), "a continuation keeps the indent");
         String path = "/home/someone/" + "x".repeat(80) + "/s.jsonl";
@@ -2148,8 +3150,17 @@ class TuiTest {
             }
         };
         var raw = new org.jline.terminal.Attributes();
-        Terminal t = new ExternalTerminal(null, "test", "xterm-256color", new ByteArrayInputStream(new byte[0]), tty, StandardCharsets.UTF_8,
-                Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(80, 24));
+        Terminal t = new ExternalTerminal(
+                null,
+                "test",
+                "xterm-256color",
+                new ByteArrayInputStream(new byte[0]),
+                tty,
+                StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL,
+                false,
+                raw,
+                org.jline.terminal.Size.of(80, 24));
         Tui tui = new Tui(t, null);
         tui.screen.status = org.jline.utils.Status.getStatus(t);
         tui.screen.status.update(List.of(new org.jline.utils.AttributedString("status")));
@@ -2183,9 +3194,16 @@ class TuiTest {
         }
         String plain = screen().replaceAll("\u001b\\[[0-9;?]*[a-zA-Z]", "").replace("\r", "");
         String joined = plain.replaceAll("\n +", " ").replace("\n", " ");
-        assertTrue(joined.contains("Mode: ask (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)"), plain);
+        assertTrue(
+                joined.contains(
+                        "Mode: ask (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)"),
+                plain);
         assertTrue(joined.contains("such as \"reviewer\": {\"enabled\": true, \"model\": \"local\"}"), plain);
-        assertFalse(plain.contains("accept-edits a\nnd") || plain.contains("\"re\nviewer\"") || plain.contains("re\nviewer"), "cut inside a word: " + plain);
+        assertFalse(
+                plain.contains("accept-edits a\nnd")
+                        || plain.contains("\"re\nviewer\"")
+                        || plain.contains("re\nviewer"),
+                "cut inside a word: " + plain);
         for (String line : plain.split("\n")) {
             if (line.startsWith("Mode: ") || line.contains("action reviewer") || line.startsWith("Built-in denies")) {
                 assertTrue(line.length() <= 79, "wider than the window: " + line);

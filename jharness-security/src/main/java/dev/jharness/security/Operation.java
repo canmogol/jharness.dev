@@ -1,8 +1,7 @@
 package dev.jharness.security;
 
-import java.util.Locale;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.Locale;
 
 /**
  * An {@code api} call waiting for a permission decision.
@@ -15,7 +14,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 public record Operation(String api, Kind kind, String summary, ObjectNode detail) {
 
     public enum Kind {
-        READ, WRITE, GIT_READ, GIT_WRITE, EMIT,
+        READ,
+        WRITE,
+        GIT_READ,
+        GIT_WRITE,
+        EMIT,
         /** A Maven, Gradle or npm run (spec 013): it runs the project's own build code. */
         BUILD,
         /** A connection through the egress proxy that no rule decided (spec 011); asked by the proxy itself. */
@@ -37,7 +40,13 @@ public record Operation(String api, Kind kind, String summary, ObjectNode detail
 
         /** True for kinds that change state and need approval by default (D-010). */
         public boolean changesState() {
-            return this == WRITE || this == GIT_WRITE || this == BUILD || this == HTTP_WRITE || this == MCP || this == DELETE || this == CONFIG;
+            return this == WRITE
+                    || this == GIT_WRITE
+                    || this == BUILD
+                    || this == HTTP_WRITE
+                    || this == MCP
+                    || this == DELETE
+                    || this == CONFIG;
         }
 
         public String wire() {
@@ -50,6 +59,8 @@ public record Operation(String api, Kind kind, String summary, ObjectNode detail
      * (spec 036), or a plugin's call (spec 128, D-167), whose saved rule would also allow the agent.
      */
     public boolean yesNoOnly() {
-        return kind == Kind.CONFIG || api.equals("proposePlan") || detail != null && detail.path("yesNoOnly").asBoolean(false);
+        return kind == Kind.CONFIG
+                || api.equals("proposePlan")
+                || detail != null && detail.path("yesNoOnly").asBoolean(false);
     }
 }

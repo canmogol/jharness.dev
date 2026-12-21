@@ -1,16 +1,14 @@
 package dev.jharness.net;
 
+import dev.jharness.testing.Tries;
+import dev.jharness.testing.Tries.Gen;
 import java.math.BigInteger;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.testing.Tries;
-import dev.jharness.testing.Tries.Gen;
 
 /**
  * Spec 103, AC-01: {@link Range#contains} agrees with a plain reference (the first {@code bits} bits are equal, and the
@@ -94,7 +92,8 @@ class RangePropertiesTest {
     @Test
     void containsAgreesWithTheReference() {
         Tries.forAll("containsAgreesWithTheReference", 5000, edges(), RangePropertiesTest::generate, c -> {
-            boolean got = Range.of(InetAddress.getByAddress(c.base()), c.bits()).contains(InetAddress.getByAddress(c.ip()));
+            boolean got =
+                    Range.of(InetAddress.getByAddress(c.base()), c.bits()).contains(InetAddress.getByAddress(c.ip()));
             boolean want = reference(c.base(), c.bits(), c.ip());
             if (got != want) {
                 throw new AssertionError("contains gave " + got + ", the reference " + want);

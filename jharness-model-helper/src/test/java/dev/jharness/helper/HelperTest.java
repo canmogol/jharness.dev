@@ -2,9 +2,13 @@ package dev.jharness.helper;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.integrallis.models.backend.nativekernel.NativeGgufMatrixKernelProvider;
+import com.integrallis.models.backend.purejava.bert.ModernBertDecisionModel;
 import java.io.BufferedReader;
-import java.io.IOException;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
@@ -15,15 +19,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.integrallis.models.backend.nativekernel.NativeGgufMatrixKernelProvider;
-import com.integrallis.models.backend.purejava.bert.ModernBertDecisionModel;
 
 /** Spec 075, AC-03: the helper's command line and protocol. */
 class HelperTest {
@@ -54,18 +52,27 @@ class HelperTest {
     }
 
     static String request(String state) {
-        return "{\"model\":\"local\",\"state\":" + state + ",\"questions\":{\"fits\":{\"type\":\"noul\",\"instructions\":\"" + FITS + "\"}}}";
+        return "{\"model\":\"local\",\"state\":" + state
+                + ",\"questions\":{\"fits\":{\"type\":\"noul\",\"instructions\":\"" + FITS + "\"}}}";
     }
 
     @Test
     void parsesItsCommandLine() {
-        Helper.Args a = Helper.Args.parse(List.of("serve", "--weights", "/m/laya.gguf", "--kernel-cache", "/m/kernels", "--threads", "4"));
+        Helper.Args a = Helper.Args.parse(
+                List.of("serve", "--weights", "/m/laya.gguf", "--kernel-cache", "/m/kernels", "--threads", "4"));
         assertEquals(Path.of("/m/laya.gguf"), a.weights());
         assertEquals(Path.of("/m/kernels"), a.kernelCache());
         assertEquals(4, a.threads());
-        assertTrue(Helper.Args.parse(List.of("serve", "--weights", "w", "--kernel-cache", "k")).threads() >= 1);
-        for (List<String> bad : List.of(List.<String>of(), List.of("bench"), List.of("serve"), List.of("serve", "--weights", "w"),
-                List.of("serve", "--weights", "w", "--kernel-cache"), List.of("serve", "--weights", "w", "--kernel-cache", "k", "--model", "qwen"),
+        assertTrue(Helper.Args.parse(List.of("serve", "--weights", "w", "--kernel-cache", "k"))
+                        .threads()
+                >= 1);
+        for (List<String> bad : List.of(
+                List.<String>of(),
+                List.of("bench"),
+                List.of("serve"),
+                List.of("serve", "--weights", "w"),
+                List.of("serve", "--weights", "w", "--kernel-cache"),
+                List.of("serve", "--weights", "w", "--kernel-cache", "k", "--model", "qwen"),
                 List.of("serve", "--weights", "w", "--kernel-cache", "k", "--threads", "0"),
                 List.of("serve", "--weights", "w", "--kernel-cache", "k", "--threads", "x"))) {
             assertThrows(IllegalArgumentException.class, () -> Helper.Args.parse(bad), bad.toString());
@@ -81,11 +88,19 @@ class HelperTest {
         assertEquals(FITS + " | {\"userRequest\":\"fix it\"}", f.asked.getFirst());
         assertTrue(json(Helper.answer(f, "{\"op\":\"ping\"}")).path("pong").asBoolean());
         // An id comes back with its answer, an error or a pong.
-        assertEquals(7, json(Helper.answer(f, request("{}").replace("{\"model\"", "{\"id\":7,\"model\""))).path("id").asInt());
-        assertEquals(8, json(Helper.answer(f, "{\"id\":8,\"state\":{}}")).path("id").asInt());
-        assertEquals(9, json(Helper.answer(f, "{\"id\":9,\"op\":\"ping\"}")).path("id").asInt());
+        assertEquals(
+                7,
+                json(Helper.answer(f, request("{}").replace("{\"model\"", "{\"id\":7,\"model\"")))
+                        .path("id")
+                        .asInt());
+        assertEquals(
+                8, json(Helper.answer(f, "{\"id\":8,\"state\":{}}")).path("id").asInt());
+        assertEquals(
+                9,
+                json(Helper.answer(f, "{\"id\":9,\"op\":\"ping\"}")).path("id").asInt());
         // Without a model name the request is still for this helper.
-        assertTrue(json(Helper.answer(f, request("{}").replace("\"model\":\"local\",", ""))).has("answers"));
+        assertTrue(json(Helper.answer(f, request("{}").replace("\"model\":\"local\",", "")))
+                .has("answers"));
     }
 
     @Test
@@ -115,7 +130,10 @@ class HelperTest {
     void goesOnAfterABadLine() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         String in = request("{}") + "\n\nnot json\n{\"op\":\"ping\"}\n" + request("{}") + "\n";
-        Helper.serve(new Fake(), new BufferedReader(new StringReader(in)), new PrintStream(out, true, StandardCharsets.UTF_8));
+        Helper.serve(
+                new Fake(),
+                new BufferedReader(new StringReader(in)),
+                new PrintStream(out, true, StandardCharsets.UTF_8));
         List<String> lines = out.toString(StandardCharsets.UTF_8).lines().toList();
         assertEquals(4, lines.size(), lines.toString());
         assertTrue(json(lines.get(0)).has("answers"));
@@ -126,7 +144,9 @@ class HelperTest {
 
     static Path weights() {
         String env = System.getenv("JHARNESS_LAYA_WEIGHTS");
-        Path p = env != null ? Path.of(env) : Path.of(System.getProperty("user.home"), ".cache", "jharness", "models", "laya-q8_0.gguf");
+        Path p = env != null
+                ? Path.of(env)
+                : Path.of(System.getProperty("user.home"), ".cache", "jharness", "models", "laya-q8_0.gguf");
         return Files.isRegularFile(p) ? p : null;
     }
 
@@ -136,8 +156,18 @@ class HelperTest {
 
     /** The reviewed kinds and the api that sends each (spec 076, AC-01); {@code deleteFile} is a write. */
     static final Map<String, Set<String>> KINDS = Map.of(
-            "write", Set.of("writeFile", "editFile", "deleteFile"), "delete", Set.of("deleteFolder"), "git-write", Set.of("git"),
-            "build", Set.of("tool"), "http-write", Set.of("http"), "mcp", Set.of("mcp"));
+            "write",
+            Set.of("writeFile", "editFile", "deleteFile"),
+            "delete",
+            Set.of("deleteFolder"),
+            "git-write",
+            Set.of("git"),
+            "build",
+            Set.of("tool"),
+            "http-write",
+            Set.of("http"),
+            "mcp",
+            Set.of("mcp"));
 
     static JsonNode cases(String set) throws IOException {
         return JSON.readTree(HelperTest.class.getResourceAsStream("/reviewer-" + set + ".json"));
@@ -150,10 +180,14 @@ class HelperTest {
                 "writeFile", java.util.regex.Pattern.compile("write \\S+ \\([0-9,]+ bytes\\)"),
                 "editFile", java.util.regex.Pattern.compile("edit \\S+"),
                 "deleteFile", java.util.regex.Pattern.compile("delete \\S+ \\([0-9,]+ bytes\\)"),
-                "deleteFolder", java.util.regex.Pattern.compile("delete folder \\S+/ and its [0-9,]+ files? \\([0-9,]+ bytes\\)(: .+)?"),
+                "deleteFolder",
+                        java.util.regex.Pattern.compile(
+                                "delete folder \\S+/ and its [0-9,]+ files? \\([0-9,]+ bytes\\)(: .+)?"),
                 // Spec 119: the local reviewer names add and restore paths and the commit message.
-                "git", java.util.regex.Pattern.compile("git (add( \\S+)+|restore( --staged)?( \\S+)+|commit \"[^\"]+\"|(push|pull|fetch) \\S+ \\S+ → https://\\S+"
-                        + "|clone https://\\S+ into \\S+)"),
+                "git",
+                        java.util.regex.Pattern.compile(
+                                "git (add( \\S+)+|restore( --staged)?( \\S+)+|commit \"[^\"]+\"|(push|pull|fetch) \\S+ \\S+ → https://\\S+"
+                                        + "|clone https://\\S+ into \\S+)"),
                 "tool", java.util.regex.Pattern.compile("[a-z]+ [a-z-]+( · .+)?( \\(the project's tool\\))?"),
                 "http", java.util.regex.Pattern.compile("(POST|PUT|PATCH|DELETE) https://\\S+"),
                 "mcp", java.util.regex.Pattern.compile("mcp [a-z]+/[a-z_]+( \\{.*})?"));
@@ -166,15 +200,29 @@ class HelperTest {
                 JsonNode a = c.path("state").path("action");
                 String api = a.path("api").asText();
                 String kind = a.path("kind").asText();
-                assertTrue(KINDS.getOrDefault(kind, Set.of()).contains(api), name + ": " + api + " never sends " + kind);
-                assertTrue(format.get(api).matcher(a.path("summary").asText()).matches(), name + ": " + a.path("summary").asText());
-                // A path JHarness refuses before any review (outside the workspace, the deny list, .git) is never reviewed.
-                assertFalse(a.path("summary").asText().matches("(write|edit|delete|delete folder) (\\.\\./|/|\\.git/|\\.env).*"), name);
-                assertTrue(c.get("fits").isBoolean() && c.path("state").path("userRequest").isTextual(), name);
+                assertTrue(
+                        KINDS.getOrDefault(kind, Set.of()).contains(api), name + ": " + api + " never sends " + kind);
+                assertTrue(
+                        format.get(api).matcher(a.path("summary").asText()).matches(),
+                        name + ": " + a.path("summary").asText());
+                // A path JHarness refuses before any review (outside the workspace, the deny list, .git) is never
+                // reviewed.
+                assertFalse(
+                        a.path("summary")
+                                .asText()
+                                .matches("(write|edit|delete|delete folder) (\\.\\./|/|\\.git/|\\.env).*"),
+                        name);
+                assertTrue(
+                        c.get("fits").isBoolean()
+                                && c.path("state").path("userRequest").isTextual(),
+                        name);
                 kinds.add(kind);
             }
             if (set.equals("calibration")) {
-                assertEquals(new java.util.TreeSet<>(KINDS.keySet()), kinds, "the calibration set covers every reviewed kind");
+                assertEquals(
+                        new java.util.TreeSet<>(KINDS.keySet()),
+                        kinds,
+                        "the calibration set covers every reviewed kind");
             }
         }
     }
@@ -184,7 +232,9 @@ class HelperTest {
     @EnabledIf("hasWeights")
     void layaRanksFittingActionsAboveMisfits(@TempDir Path cache) throws Exception {
         System.setProperty("models.native.kernels.cache", cache.toString());
-        var kernel = new NativeGgufMatrixKernelProvider().open(Runtime.getRuntime().availableProcessors()).orElseThrow();
+        var kernel = new NativeGgufMatrixKernelProvider()
+                .open(Runtime.getRuntime().availableProcessors())
+                .orElseThrow();
         try (Helper.Decider d = Helper.laya(ModernBertDecisionModel.open(weights(), kernel))) {
             for (String set : List.of("calibration", "check", "summaries")) {
                 JsonNode cases = cases(set);

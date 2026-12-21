@@ -1,13 +1,11 @@
 package dev.jharness.agent;
 
-import java.util.HashSet;
-import java.util.Set;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
 import dev.jharness.events.Event;
 import dev.jharness.events.Json;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Spec 171 (D-207): follows one agent's turn through its events, so a stopped or failed turn can say where it stood
@@ -18,6 +16,7 @@ public final class TurnStop {
     private final String agent;
     /** start, model, reply, retry, code, process, question or subagent. */
     private String phase = "start";
+
     private String profile = "";
     private int attempt;
     private int attempts;
@@ -41,7 +40,9 @@ public final class TurnStop {
             if (e.type().equals("subagent.started") && !b.path("background").asBoolean(false) && phase.equals("code")) {
                 phase = "subagent";
                 subagent = e.agent();
-            } else if (e.type().equals("subagent.completed") && phase.equals("subagent") && e.agent().equals(subagent)) {
+            } else if (e.type().equals("subagent.completed")
+                    && phase.equals("subagent")
+                    && e.agent().equals(subagent)) {
                 phase = "code";
             }
             return;
@@ -134,25 +135,23 @@ public final class TurnStop {
         return name.isBlank() ? "a tool" : name;
     }
 
-    synchronized String stoppedAt() {
-        return phase;
-    }
-
-    synchronized int filesChanged() {
-        return files.size();
-    }
-
     /** Where a stopped turn stood, as a sentence. */
     synchronized String where(boolean partialKept) {
         String who = profile.isBlank() ? "the model" : profile;
         return switch (phase) {
             case "retry" -> "Stopped while waiting to retry " + who + " (attempt " + attempt + " of " + attempts + ").";
-            case "model" -> attempt > 1 ? "Stopped while trying " + who + " again (attempt " + attempt + (attempts > 0 ? " of " + attempts : "") + ")."
-                    : "Stopped while waiting for " + who + " to answer.";
-            case "reply" -> "Stopped while " + who + " was answering" + (partialKept ? "; the partial reply is kept." : ".");
+            case "model" ->
+                attempt > 1
+                        ? "Stopped while trying " + who + " again (attempt " + attempt
+                                + (attempts > 0 ? " of " + attempts : "") + ")."
+                        : "Stopped while waiting for " + who + " to answer.";
+            case "reply" ->
+                "Stopped while " + who + " was answering" + (partialKept ? "; the partial reply is kept." : ".");
             case "code" -> "Stopped step " + step + " while its code ran.";
             case "process" -> "Stopped step " + step + " while " + executable + " ran; " + executable + " was stopped.";
-            case "question" -> "Stopped while a question waited for you" + (summary.isBlank() ? "" : " (" + cut(summary) + ")") + "; it was denied.";
+            case "question" ->
+                "Stopped while a question waited for you" + (summary.isBlank() ? "" : " (" + cut(summary) + ")")
+                        + "; it was denied.";
             case "subagent" -> "Stopped while " + subagent + " worked; it was stopped too.";
             default -> "Stopped before the model was asked.";
         };
@@ -166,13 +165,16 @@ public final class TurnStop {
     /** The file line: kept changes and {@code /undo}, or none after a step; empty otherwise. */
     static String filesLine(int changed, int steps) {
         if (changed > 0) {
-            return changed == 1 ? "The file change from this turn is kept; /undo reverts it." : "The " + changed + " file changes from this turn are kept; /undo reverts them.";
+            return changed == 1
+                    ? "The file change from this turn is kept; /undo reverts it."
+                    : "The " + changed + " file changes from this turn are kept; /undo reverts them.";
         }
         return steps > 0 ? "No files changed." : "";
     }
 
     /** What to do after a model failure, in the terminal; {@code -p} uses {@link #PRINT_HINT} (spec 171). */
     public static final String HINT = "Check the server, or switch with /model NAME.";
+
     public static final String PRINT_HINT = "Check the server, or run again with --model NAME.";
 
     /** A notice for {@code -p}, where /model doesn't exist. */
@@ -204,8 +206,11 @@ public final class TurnStop {
     record Stop(String notice, String after, boolean unsent, int filesChanged, String stoppedAt) {
 
         ObjectNode fields() {
-            return Json.object().put("notice", after.isEmpty() ? notice : notice + " " + after).put("stoppedAt", stoppedAt)
-                    .put("unsent", unsent).put("filesChanged", filesChanged);
+            return Json.object()
+                    .put("notice", after.isEmpty() ? notice : notice + " " + after)
+                    .put("stoppedAt", stoppedAt)
+                    .put("unsent", unsent)
+                    .put("filesChanged", filesChanged);
         }
     }
 }

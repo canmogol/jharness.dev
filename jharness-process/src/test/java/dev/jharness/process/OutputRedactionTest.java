@@ -2,6 +2,10 @@ package dev.jharness.process;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
+import dev.jharness.testing.Await;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -10,15 +14,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
-import dev.jharness.testing.Await;
 
 /**
  * Spec 193 (D-225, T-34): no part of a secret reaches a result, a read of a background process, a live process's stderr or
@@ -33,6 +31,7 @@ class OutputRedactionTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     EventBus bus;
     final List<Event> events = Collections.synchronizedList(new ArrayList<>());
@@ -51,7 +50,8 @@ class OutputRedactionTest {
     /** A sandbox whose proxy route's password is {@link #SECRET}: every kind of run hides it. */
     private ChildSandbox withPassword() throws Exception {
         Path net = Files.createDirectories(tmp.resolve("net"));
-        return TestSandboxes.in(ws).withProxy(new ChildSandbox.ProxyRoute(3128, net.resolve("proxy.sock"), "u", SECRET), List.of());
+        return TestSandboxes.in(ws)
+                .withProxy(new ChildSandbox.ProxyRoute(3128, net.resolve("proxy.sock"), "u", SECRET), List.of());
     }
 
     private Path script(String name, String body) throws Exception {
@@ -78,17 +78,27 @@ class OutputRedactionTest {
     }
 
     private String completedOutput() {
-        List<Event> done = events.stream().filter(e -> e.type().equals("process.completed")).toList();
+        List<Event> done = events.stream()
+                .filter(e -> e.type().equals("process.completed"))
+                .toList();
         assertEquals(1, done.size(), events.toString());
         return done.getFirst().body().get("output").asText();
     }
 
     @Test
     void aSecretAcrossTheFullOutputCutLeavesNoPrefix() throws Exception {
-        // The secret starts 2 characters before the 1 MiB cut: the old capture kept "SE" at the end of full; now its mask is cut.
+        // The secret starts 2 characters before the 1 MiB cut: the old capture kept "SE" at the end of full; now its
+        // mask is cut.
         String text = dots(ProcessRunner.FULL_OUTPUT_CHARS - 2) + SECRET + dots(100);
-        ProcessResult r = runner(TestSandboxes.in(ws)).run(printing("big", text), List.of(), ws, Duration.ofSeconds(30), Map.of(),
-                ChildSandbox.Grants.NONE, List.of(SECRET));
+        ProcessResult r = runner(TestSandboxes.in(ws))
+                .run(
+                        printing("big", text),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(30),
+                        Map.of(),
+                        ChildSandbox.Grants.NONE,
+                        List.of(SECRET));
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.fullTruncated());
         assertTrue(r.full().endsWith(".**"), r.full().substring(r.full().length() - 20));
@@ -101,8 +111,15 @@ class OutputRedactionTest {
     void aSecretAcrossTheTailCutLeavesNoSuffix() throws Exception {
         // The tail starts 5 characters before the secret's end: the old capture began the output with "GHIJ" and more.
         String text = dots(50_000) + SECRET + dots(TAIL - 5);
-        ProcessResult r = runner(TestSandboxes.in(ws)).run(printing("tail", text), List.of(), ws, Duration.ofSeconds(30), Map.of(),
-                ChildSandbox.Grants.NONE, List.of(SECRET));
+        ProcessResult r = runner(TestSandboxes.in(ws))
+                .run(
+                        printing("tail", text),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(30),
+                        Map.of(),
+                        ChildSandbox.Grants.NONE,
+                        List.of(SECRET));
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.truncated());
         noPiece("output", r.output());
@@ -112,10 +129,18 @@ class OutputRedactionTest {
 
     @Test
     void aSecretAcrossTheSlidingTailTrimLeavesNoSuffix() throws Exception {
-        // The tail buffer trims to its last TAIL characters once it holds twice that; a secret across that trim lost its start.
+        // The tail buffer trims to its last TAIL characters once it holds twice that; a secret across that trim lost
+        // its start.
         String text = dots(2 * TAIL - 10) + SECRET + dots(TAIL - 30);
-        ProcessResult r = runner(TestSandboxes.in(ws)).run(printing("trim", text), List.of(), ws, Duration.ofSeconds(30), Map.of(),
-                ChildSandbox.Grants.NONE, List.of(SECRET));
+        ProcessResult r = runner(TestSandboxes.in(ws))
+                .run(
+                        printing("trim", text),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(30),
+                        Map.of(),
+                        ChildSandbox.Grants.NONE,
+                        List.of(SECRET));
         noPiece("output", r.output());
         noPiece("process.completed", completedOutput());
     }
@@ -123,8 +148,11 @@ class OutputRedactionTest {
     @Test
     void aSecretSplitAcrossReadsIsReplacedWhole() throws Exception {
         String half = SECRET.substring(0, 13);
-        Executable exe = new Executable("fixture", script("split", "printf '...%s' '" + half + "'; sleep 0.5; printf '%s...\\n' '"
-                + SECRET.substring(13) + "'"));
+        Executable exe = new Executable(
+                "fixture",
+                script(
+                        "split",
+                        "printf '...%s' '" + half + "'; sleep 0.5; printf '%s...\\n' '" + SECRET.substring(13) + "'"));
         ProcessResult r = runner(withPassword()).run(exe, List.of(), ws, Duration.ofSeconds(30), Map.of());
         assertEquals("...***...", r.output().strip());
         noPiece("full", r.full());
@@ -133,11 +161,15 @@ class OutputRedactionTest {
 
     @Test
     void aBackgroundProcessHidesASecretSplitAcrossReadsAndCuts() throws Exception {
-        Executable exe = new Executable("fixture", script("bg", "printf '%s' '" + dots(990) + SECRET.substring(0, 20) + "'; sleep 0.5; printf '%s' '"
-                + SECRET.substring(20) + dots(40) + "'"));
+        Executable exe = new Executable(
+                "fixture",
+                script(
+                        "bg",
+                        "printf '%s' '" + dots(990) + SECRET.substring(0, 20) + "'; sleep 0.5; printf '%s' '"
+                                + SECRET.substring(20) + dots(40) + "'"));
         var done = new java.util.concurrent.CompletableFuture<ProcessRunner.Background>();
-        ProcessRunner.Background b = runner(withPassword()).startBackground("p1", exe, List.of(), ws, Map.of(), ChildSandbox.Grants.NONE,
-                1000, done::complete);
+        ProcessRunner.Background b = runner(withPassword())
+                .startBackground("p1", exe, List.of(), ws, Map.of(), ChildSandbox.Grants.NONE, 1000, done::complete);
         Await.until("the background process ends", Duration.ofSeconds(20), done::isDone);
         noPiece("read", b.read(0, 10_000));
         noPiece("tail", b.tail(30));
@@ -151,9 +183,14 @@ class OutputRedactionTest {
     @Test
     void aLiveProcessHidesTheProxyPasswordInItsStderr() throws Exception {
         // Spec 037's stderr tail ends up in an MCP or language server's start error; its proxy URL holds the password.
-        Executable exe = new Executable("fixture", script("live", "printf 'proxy http://u:%s' '" + SECRET.substring(0, 9) + "' >&2; sleep 0.3; "
-                + "printf '%s@127.0.0.1:3128\\n' '" + SECRET.substring(9) + "' >&2"));
-        try (ProcessRunner.Live l = runner(withPassword()).start(exe, List.of(), ws, Map.of(), ChildSandbox.Grants.NONE)) {
+        Executable exe = new Executable(
+                "fixture",
+                script(
+                        "live",
+                        "printf 'proxy http://u:%s' '" + SECRET.substring(0, 9) + "' >&2; sleep 0.3; "
+                                + "printf '%s@127.0.0.1:3128\\n' '" + SECRET.substring(9) + "' >&2"));
+        try (ProcessRunner.Live l =
+                runner(withPassword()).start(exe, List.of(), ws, Map.of(), ChildSandbox.Grants.NONE)) {
             assertNotEquals(-1, l.awaitExit(Duration.ofSeconds(20)));
             assertEquals("proxy http://u:***@127.0.0.1:3128", l.stderr().strip());
         }
@@ -162,9 +199,13 @@ class OutputRedactionTest {
     @Test
     void aLiveProcessStderrWindowCutsNoSecret() throws Exception {
         // The 4 KB window drops its oldest characters; a secret across that drop used to leave its end behind.
-        Executable exe = new Executable("fixture", script("live2", "printf '%s' '" + dots(3000) + SECRET + "' >&2; printf '%s\\n' '"
-                + dots(4096 - 10) + "' >&2"));
-        try (ProcessRunner.Live l = runner(withPassword()).start(exe, List.of(), ws, Map.of(), ChildSandbox.Grants.NONE)) {
+        Executable exe = new Executable(
+                "fixture",
+                script(
+                        "live2",
+                        "printf '%s' '" + dots(3000) + SECRET + "' >&2; printf '%s\\n' '" + dots(4096 - 10) + "' >&2"));
+        try (ProcessRunner.Live l =
+                runner(withPassword()).start(exe, List.of(), ws, Map.of(), ChildSandbox.Grants.NONE)) {
             assertNotEquals(-1, l.awaitExit(Duration.ofSeconds(20)));
             noPiece("stderr", l.stderr());
         }

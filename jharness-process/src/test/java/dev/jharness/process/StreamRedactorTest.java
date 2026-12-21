@@ -2,12 +2,10 @@ package dev.jharness.process;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.testing.Tries;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.testing.Tries;
 
 /** Spec 193 (D-225): {@link StreamRedactor} gives the same text however the output is split into reads. */
 class StreamRedactorTest {
@@ -61,7 +59,8 @@ class StreamRedactorTest {
     void examples() {
         assertEquals("a *** b", fed(List.of("tok-123"), List.of("a tok-123 b")));
         assertEquals("a *** b", fed(List.of("tok-123"), List.of("a to", "k-1", "23 b")));
-        // A shorter secret inside a longer one split across reads: the longer one's ends don't show around the shorter's mask.
+        // A shorter secret inside a longer one split across reads: the longer one's ends don't show around the
+        // shorter's mask.
         assertEquals("xx***yy", fed(List.of("abcdefgh", "cdef"), List.of("xxabcdef", "ghyy")));
         // Two secrets that overlap: no character of either shows.
         assertEquals("***", fed(List.of("xabc", "abcdefgh"), List.of("xabcdefgh")));
@@ -81,16 +80,22 @@ class StreamRedactorTest {
                 new Case(List.of("ababab", "baba"), List.of("ab", "ab", "ab", "ab")),
                 new Case(List.of("abbb", "bbbb"), List.of("a", "b", "b", "b", "b", "a")),
                 new Case(List.of("wxyz", "xyzz", "yzzz"), List.of("wxy", "zzz", "wxyz")));
-        Tries.forAll("any split gives the whole text's result", 5_000, edges, g -> {
-            List<String> secrets = g.list(1, 3, () -> g.stringOf("ab*", g.between(Redaction.MIN_SECRET - 1, 7)));
-            List<String> reads = g.list(0, 10, () -> g.stringOf("ab.*", 8));
-            return new Case(secrets, reads);
-        }, c -> {
-            String want = reference(c.text(), c.secrets());
-            assertEquals(want, fed(c.secrets(), c.reads()));
-            List<String> chars = new ArrayList<>();
-            c.text().chars().forEach(ch -> chars.add(String.valueOf((char) ch)));
-            assertEquals(want, fed(c.secrets(), chars), "one character per read");
-        });
+        Tries.forAll(
+                "any split gives the whole text's result",
+                5_000,
+                edges,
+                g -> {
+                    List<String> secrets =
+                            g.list(1, 3, () -> g.stringOf("ab*", g.between(Redaction.MIN_SECRET - 1, 7)));
+                    List<String> reads = g.list(0, 10, () -> g.stringOf("ab.*", 8));
+                    return new Case(secrets, reads);
+                },
+                c -> {
+                    String want = reference(c.text(), c.secrets());
+                    assertEquals(want, fed(c.secrets(), c.reads()));
+                    List<String> chars = new ArrayList<>();
+                    c.text().chars().forEach(ch -> chars.add(String.valueOf((char) ch)));
+                    assertEquals(want, fed(c.secrets(), chars), "one character per read");
+                });
     }
 }

@@ -53,10 +53,6 @@ final class Rss {
         return -1;
     }
 
-    static String method() {
-        return LINUX ? "/proc/self/status VmRSS" : MAC ? "proc_pid_rusage ri_resident_size" : "unsupported";
-    }
-
     // Calling into libc is what this method is for.
     @SuppressWarnings("restricted")
     private static long macResident() throws Throwable {
@@ -68,7 +64,8 @@ final class Rss {
         }
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment info = arena.allocate(RUSAGE_INFO_V0_SIZE, 8);
-            int rc = (int) procPidRusage.invokeExact((int) ProcessHandle.current().pid(), RUSAGE_INFO_V0, info);
+            int rc = (int)
+                    procPidRusage.invokeExact((int) ProcessHandle.current().pid(), RUSAGE_INFO_V0, info);
             return rc == 0 ? info.get(JAVA_LONG, RI_RESIDENT_SIZE_OFFSET) : -1;
         }
     }

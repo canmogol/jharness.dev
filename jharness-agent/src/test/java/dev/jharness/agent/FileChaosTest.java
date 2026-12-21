@@ -3,21 +3,18 @@ package dev.jharness.agent;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
-import java.util.List;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.sandbox.Checkpoints;
 import dev.jharness.security.Prompter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 163: the file system failing under the agent: a read-only workspace or file, files deleted between turns, a
@@ -28,6 +25,7 @@ class FileChaosTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     ReplayProvider replay;
@@ -35,7 +33,11 @@ class FileChaosTest {
     private Session open(String... replies) throws Exception {
         home = Files.createDirectories(tmp.resolve("home"));
         ws = Files.createDirectories(tmp.resolve("ws"));
-        return Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(true),
+        return Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(true),
                 (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(replies), bus, turns));
     }
 
@@ -52,7 +54,9 @@ class FileChaosTest {
     }
 
     private static List<JsonNode> of(Path log, String type) throws Exception {
-        return SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals(type)).toList();
+        return SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals(type))
+                .toList();
     }
 
     /** chmod can't stop root, so these checks mean nothing there. */
@@ -64,7 +68,8 @@ class FileChaosTest {
     void aReadOnlyWorkspaceRefusesTheWriteWithTheReason() throws Exception {
         assumeNotRoot();
         Path log;
-        try (Session s = open(attempt("api.writeFile('new.txt', 'x')"), "done", attempt("api.writeFile('new.txt', 'x')"), "done")) {
+        try (Session s = open(
+                attempt("api.writeFile('new.txt', 'x')"), "done", attempt("api.writeFile('new.txt', 'x')"), "done")) {
             Files.setPosixFilePermissions(ws, PosixFilePermissions.fromString("r-xr-xr-x"));
             try {
                 assertEquals("done", s.loop().turn("write", d -> {}).stopReason());
@@ -96,10 +101,13 @@ class FileChaosTest {
 
     @Test
     void filesDeletedBetweenTurnsGiveErrorsThatNameThem() throws Exception {
-        try (Session s = open(js("api.readFile('a.txt')"), "read",
-                js("const out = [];\nfor (const f of [() => api.readFile('a.txt'), () => api.editFile('a.txt', 'one', 'two'),"
-                        + " () => api.listFiles('src'), () => api.deleteFile('a.txt')]) {\n"
-                        + "  try { f(); out.push('no error'); } catch (e) { out.push(e.message); }\n}\nout.join('\\n')"),
+        try (Session s = open(
+                js("api.readFile('a.txt')"),
+                "read",
+                js(
+                        "const out = [];\nfor (const f of [() => api.readFile('a.txt'), () => api.editFile('a.txt', 'one', 'two'),"
+                                + " () => api.listFiles('src'), () => api.deleteFile('a.txt')]) {\n"
+                                + "  try { f(); out.push('no error'); } catch (e) { out.push(e.message); }\n}\nout.join('\\n')"),
                 "done")) {
             Files.writeString(ws.resolve("a.txt"), "one");
             Files.createDirectories(ws.resolve("src"));
@@ -139,7 +147,8 @@ class FileChaosTest {
         Path log;
         try (Session s = open("first", "second")) {
             // The state file's name is taken by a folder that isn't empty: the atomic move over it fails.
-            Path state = dev.jharness.agent.SessionState.pathFor(home, ws, s.bus().session());
+            Path state =
+                    dev.jharness.agent.SessionState.pathFor(home, ws, s.bus().session());
             Files.createDirectories(state.resolve("blocker"));
             assertEquals("first", s.loop().turn("one", d -> {}).reply());
             assertEquals("second", s.loop().turn("two", d -> {}).reply());

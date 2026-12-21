@@ -2,6 +2,10 @@ package dev.jharness.llm;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.sun.net.httpserver.HttpServer;
+import dev.jharness.config.ModelProfile;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
@@ -9,23 +13,17 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import com.sun.net.httpserver.HttpServer;
-
-import dev.jharness.config.ModelProfile;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 
 /** Spec 066: each kind of server reports the context it loaded, and the profile's contextWindow combines with it. */
 class ContextProbeTest {
 
     HttpServer server;
     final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
-    final HttpClient http = HttpClient.newBuilder().proxy(java.net.ProxySelector.of(null)).build();
+    final HttpClient http =
+            HttpClient.newBuilder().proxy(java.net.ProxySelector.of(null)).build();
 
     @BeforeEach
     void forget() {
@@ -58,9 +56,22 @@ class ContextProbeTest {
     }
 
     private static ModelProfile profile(String baseUrl, String model, Integer window) {
-        return new ModelProfile("local", "openai-compatible", baseUrl, model, null, 8192, null, 0, Duration.ofSeconds(1),
-                Duration.ofSeconds(5), window == null ? ModelProfile.DEFAULT_CONTEXT_WINDOW : window, false, null,
-                ModelProfile.DEFAULT_SUMMARY_TOKENS, window != null);
+        return new ModelProfile(
+                "local",
+                "openai-compatible",
+                baseUrl,
+                model,
+                null,
+                8192,
+                null,
+                0,
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(5),
+                window == null ? ModelProfile.DEFAULT_CONTEXT_WINDOW : window,
+                false,
+                null,
+                ModelProfile.DEFAULT_SUMMARY_TOKENS,
+                window != null);
     }
 
     private ContextProbe.Found probe(String base, String model) {
@@ -76,7 +87,9 @@ class ContextProbeTest {
 
     @Test
     void vllm() throws Exception {
-        String base = serve(Map.of("/v1/models", "{\"data\":[{\"id\":\"other\",\"max_model_len\":4096},{\"id\":\"q\",\"max_model_len\":131072}]}"));
+        String base = serve(Map.of(
+                "/v1/models",
+                "{\"data\":[{\"id\":\"other\",\"max_model_len\":4096},{\"id\":\"q\",\"max_model_len\":131072}]}"));
         assertEquals(new ContextProbe.Found("vLLM", 131072), probe(base, "q"));
     }
 
@@ -88,31 +101,43 @@ class ContextProbeTest {
 
     @Test
     void lmStudioUsesTheLoadedContext() throws Exception {
-        String base = serve(Map.of("/api/v0/models", "{\"data\":[{\"id\":\"qwen/qwen3.6-27b\",\"state\":\"loaded\","
-                + "\"max_context_length\":262144,\"loaded_context_length\":144000}]}"));
+        String base = serve(Map.of(
+                "/api/v0/models",
+                "{\"data\":[{\"id\":\"qwen/qwen3.6-27b\",\"state\":\"loaded\","
+                        + "\"max_context_length\":262144,\"loaded_context_length\":144000}]}"));
         assertEquals(new ContextProbe.Found("LM Studio", 144000), probe(base, "qwen/qwen3.6-27b"));
     }
 
     @Test
     void lmStudioV1UsesTheLoadedInstance() throws Exception {
-        String base = serve(Map.of("/api/v1/models", "{\"models\":[{\"key\":\"other\",\"loaded_instances\":[]},"
-                + "{\"key\":\"qwen/qwen3.6-27b\",\"max_context_length\":262144,"
-                + "\"loaded_instances\":[{\"id\":\"qwen/qwen3.6-27b\",\"config\":{\"context_length\":144000}}]}]}"));
+        String base = serve(
+                Map.of(
+                        "/api/v1/models",
+                        "{\"models\":[{\"key\":\"other\",\"loaded_instances\":[]},"
+                                + "{\"key\":\"qwen/qwen3.6-27b\",\"max_context_length\":262144,"
+                                + "\"loaded_instances\":[{\"id\":\"qwen/qwen3.6-27b\",\"config\":{\"context_length\":144000}}]}]}"));
         assertEquals(new ContextProbe.Found("LM Studio", 144000), probe(base, "qwen/qwen3.6-27b"));
     }
 
     @Test
     void lmStudioNotLoadedReportsNothing() throws Exception {
-        String base = serve(Map.of("/api/v1/models", "{\"models\":[{\"key\":\"q\",\"max_context_length\":262144,\"loaded_instances\":[]}]}"));
+        String base = serve(Map.of(
+                "/api/v1/models",
+                "{\"models\":[{\"key\":\"q\",\"max_context_length\":262144,\"loaded_instances\":[]}]}"));
         assertNull(probe(base, "q"), "the model's maximum isn't what the server would load");
     }
 
     @Test
     void ollamaRunningModelThenItsParameters() throws Exception {
-        String base = serve(Map.of("/api/ps", "{\"models\":[{\"name\":\"qwen2.5-coder:7b\",\"context_length\":16384}]}"));
+        String base =
+                serve(Map.of("/api/ps", "{\"models\":[{\"name\":\"qwen2.5-coder:7b\",\"context_length\":16384}]}"));
         assertEquals(new ContextProbe.Found("Ollama", 16384), probe(base, "qwen2.5-coder:7b"));
         server.stop(0);
-        base = serve(Map.of("/api/ps", "{\"models\":[]}", "/api/show", "{\"parameters\":\"stop \\\"<|im_end|>\\\"\\nnum_ctx 24576\"}"));
+        base = serve(Map.of(
+                "/api/ps",
+                "{\"models\":[]}",
+                "/api/show",
+                "{\"parameters\":\"stop \\\"<|im_end|>\\\"\\nnum_ctx 24576\"}"));
         assertEquals(new ContextProbe.Found("Ollama", 24576), probe(base, "qwen2.5-coder:7b"));
         assertTrue(asked.contains("POST /api/show"), asked.toString());
     }
@@ -184,7 +209,10 @@ class ContextProbeTest {
         var bigger = provider(profile(base, "q", 144_000));
         String warn = bigger.discoverContext();
         assertEquals(65536, bigger.contextWindow(), "the server loaded less than the profile says: the smaller");
-        assertTrue(warn.startsWith("llama.cpp loaded q with 65,536 tokens of context, less than profile local's contextWindow (144,000)"), warn);
+        assertTrue(
+                warn.startsWith(
+                        "llama.cpp loaded q with 65,536 tokens of context, less than profile local's contextWindow (144,000)"),
+                warn);
 
         var smaller = provider(profile(base, "q", 32_000));
         assertNull(smaller.discoverContext());

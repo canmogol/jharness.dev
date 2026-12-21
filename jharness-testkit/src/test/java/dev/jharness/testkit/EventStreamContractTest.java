@@ -2,6 +2,14 @@ package dev.jharness.testkit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.agent.Session;
+import dev.jharness.agent.TurnResult;
+import dev.jharness.config.Settings;
+import dev.jharness.security.PermissionGate;
+import dev.jharness.testing.Contracts;
+import dev.jharness.testing.EventContract;
+import dev.jharness.testing.LogCheck;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,19 +23,8 @@ import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
-import dev.jharness.agent.Session;
-import dev.jharness.agent.TurnResult;
-import dev.jharness.config.Settings;
-import dev.jharness.security.PermissionGate;
-import dev.jharness.testing.Contracts;
-import dev.jharness.testing.EventContract;
-import dev.jharness.testing.LogCheck;
 
 /**
  * Spec 168: the event stream's contract ({@code contracts/events/events.schema.json}) against the code: every type a
@@ -45,7 +42,8 @@ class EventStreamContractTest {
     record Publish(String type, List<String> fields, String where) {}
 
     static final Pattern TYPE = Pattern.compile("\"([a-z][a-z_]*(?:\\.[a-z_]+)+)\"");
-    static final Pattern PUT = Pattern.compile("\\.(?:put|putArray|putObject|set|putNull)\\(\\s*\"([A-Za-z_][A-Za-z0-9_]*)\"");
+    static final Pattern PUT =
+            Pattern.compile("\\.(?:put|putArray|putObject|set|putNull)\\(\\s*\"([A-Za-z_][A-Za-z0-9_]*)\"");
 
     /** Every {@code publish(…, "type", body)} with a literal type in the main sources of the root pom's modules. */
     static List<Publish> publishes() throws IOException {
@@ -67,7 +65,8 @@ class EventStreamContractTest {
                         if (!t.find()) {
                             continue; // the type is a parameter: its callers name it
                         }
-                        String line = root.relativize(f) + ":" + (code.substring(0, at).split("\n", -1).length);
+                        String line = root.relativize(f) + ":"
+                                + (code.substring(0, at).split("\n", -1).length);
                         // The body's own chain only: a lambda inside it builds something else.
                         String body = args.substring(t.end()).split("->")[0];
                         List<String> fields = new ArrayList<>();
@@ -112,9 +111,13 @@ class EventStreamContractTest {
     void everyTypeTheCodePublishesHasASchemaEntry() throws IOException {
         List<Publish> all = publishes();
         assertTrue(all.size() > 100, "found " + all.size() + " publish calls");
-        List<String> bad = all.stream().filter(p -> CONTRACT.type(p.type()).isMissingNode() && !CONTRACT.isGuestType(p.type()))
-                .map(p -> p.where() + " publishes " + p.type()).toList();
-        assertTrue(bad.isEmpty(), "types without an entry in contracts/events/events.schema.json:\n" + String.join("\n", bad));
+        List<String> bad = all.stream()
+                .filter(p -> CONTRACT.type(p.type()).isMissingNode() && !CONTRACT.isGuestType(p.type()))
+                .map(p -> p.where() + " publishes " + p.type())
+                .toList();
+        assertTrue(
+                bad.isEmpty(),
+                "types without an entry in contracts/events/events.schema.json:\n" + String.join("\n", bad));
     }
 
     @Test
@@ -128,7 +131,9 @@ class EventStreamContractTest {
                 }
             }
         }
-        assertTrue(bad.isEmpty(), "fields without an entry in contracts/events/events.schema.json:\n" + String.join("\n", bad));
+        assertTrue(
+                bad.isEmpty(),
+                "fields without an entry in contracts/events/events.schema.json:\n" + String.join("\n", bad));
     }
 
     /** Types the schema lists that no code publishes: kept on purpose, so a new one is a decision. */
@@ -141,7 +146,9 @@ class EventStreamContractTest {
     void everySchemaTypeIsPublishedSomewhere() throws IOException {
         Set<String> published = new LinkedHashSet<>();
         publishes().forEach(p -> published.add(p.type()));
-        List<String> unused = CONTRACT.hostTypes().stream().filter(t -> !published.contains(t) && !NOT_PUBLISHED_BY_NAME.contains(t)).toList();
+        List<String> unused = CONTRACT.hostTypes().stream()
+                .filter(t -> !published.contains(t) && !NOT_PUBLISHED_BY_NAME.contains(t))
+                .toList();
         assertTrue(unused.isEmpty(), "schema types no code publishes by name: " + unused);
     }
 
@@ -184,7 +191,10 @@ class EventStreamContractTest {
             Matcher f = FIELD.matcher(line);
             while (f.find()) {
                 if (!f.group(1).equals("type")) {
-                    out.add(new Read(switchDepth >= 0 && !current.isEmpty() ? Set.copyOf(current) : Set.of(), f.group(1), n + 1));
+                    out.add(new Read(
+                            switchDepth >= 0 && !current.isEmpty() ? Set.copyOf(current) : Set.of(),
+                            f.group(1),
+                            n + 1));
                 }
             }
             for (int i = 0; i < line.length(); i++) {
@@ -211,7 +221,8 @@ class EventStreamContractTest {
 
     @Test
     void theViewerReadsOnlyFieldsTheContractDefines() throws IOException {
-        String js = Files.readString(Contracts.root().resolve("jharness-web/src/main/resources/dev/jharness/web/app.js"));
+        String js =
+                Files.readString(Contracts.root().resolve("jharness-web/src/main/resources/dev/jharness/web/app.js"));
         List<Read> reads = viewerReads(js);
         assertTrue(reads.size() > 100, "found " + reads.size() + " reads");
         Set<String> any = new LinkedHashSet<>(EventContract.envelope());
@@ -233,7 +244,8 @@ class EventStreamContractTest {
                 if (CONTRACT.type(t).isMissingNode() && CONTRACT.record(t).isMissingNode()) {
                     bad.add("app.js:" + r.line() + " handles " + t + ", which isn't in the contract");
                 } else if (!fieldsOf(t).contains(r.field())) {
-                    bad.add("app.js:" + r.line() + " reads ev." + r.field() + " for " + t + ", which the contract doesn't define for it");
+                    bad.add("app.js:" + r.line() + " reads ev." + r.field() + " for " + t
+                            + ", which the contract doesn't define for it");
                 }
             }
         }
@@ -262,10 +274,17 @@ class EventStreamContractTest {
                 }
                 """;
         List<Read> r = viewerReads(js);
-        assertEquals(List.of(new Read(Set.of("turn.started", "turn.completed"), "prompt", 5),
-                new Read(Set.of("turn.started", "turn.completed"), "stopReason", 5), new Read(Set.of("model.retry"), "waitMs", 8),
-                new Read(Set.of(), "agent", 12), new Read(Set.of(), "notAField", 14)), r);
-        assertFalse(fieldsOf("turn.started").contains("stopReason"), "turn.started has no stopReason: the check would report it");
+        assertEquals(
+                List.of(
+                        new Read(Set.of("turn.started", "turn.completed"), "prompt", 5),
+                        new Read(Set.of("turn.started", "turn.completed"), "stopReason", 5),
+                        new Read(Set.of("model.retry"), "waitMs", 8),
+                        new Read(Set.of(), "agent", 12),
+                        new Read(Set.of(), "notAField", 14)),
+                r);
+        assertFalse(
+                fieldsOf("turn.started").contains("stopReason"),
+                "turn.started has no stopReason: the check would report it");
     }
 
     // ---- A whole session ----
@@ -278,12 +297,16 @@ class EventStreamContractTest {
         Path log;
         Map<String, Integer> seen = new LinkedHashMap<>();
         try (StubModelServer stub = new StubModelServer()) {
-            stub.enqueue(StubModelServer.Reply.sse(Streams.openAiReply("```js\nconst t = api.readFile('a.txt');\napi.writeFile('b.txt', t + 'two\\n');\n"
-                    + "api.todos([{text: 'copy', status: 'done'}]);\n```")));
+            stub.enqueue(StubModelServer.Reply.sse(Streams.openAiReply(
+                    "```js\nconst t = api.readFile('a.txt');\napi.writeFile('b.txt', t + 'two\\n');\n"
+                            + "api.todos([{text: 'copy', status: 'done'}]);\n```")));
             stub.enqueue(StubModelServer.Reply.sse(Streams.openAiReply("Done.")));
-            Settings settings = Settings.parse("{\"model\":\"o\",\"models\":{\"o\":{\"provider\":\"openai-compatible\",\"baseUrl\":\""
-                    + stub.baseUrl() + "/v1\",\"model\":\"m\",\"retries\":0}}}", "t");
-            try (Session s = Session.open(tmp.resolve("home"), ws, settings, null, Session.Access.gate(PermissionGate.allowAll()))) {
+            Settings settings = Settings.parse(
+                    "{\"model\":\"o\",\"models\":{\"o\":{\"provider\":\"openai-compatible\",\"baseUrl\":\""
+                            + stub.baseUrl() + "/v1\",\"model\":\"m\",\"retries\":0}}}",
+                    "t");
+            try (Session s = Session.open(
+                    tmp.resolve("home"), ws, settings, null, Session.Access.gate(PermissionGate.allowAll()))) {
                 TurnResult r = s.loop().turn("copy a.txt to b.txt", d -> {});
                 assertEquals("done", r.stopReason(), String.valueOf(r));
                 log = s.logPath();
@@ -291,8 +314,15 @@ class EventStreamContractTest {
         }
         List<JsonNode> events = LogCheck.valid(log); // each line checked against the contract
         events.forEach(e -> seen.merge(e.get("type").asText(), 1, Integer::sum));
-        for (String t : List.of("session.started", "turn.started", "model.request", "model.completed", "loop.code", "loop.result",
-                "file.changed", "turn.completed")) {
+        for (String t : List.of(
+                "session.started",
+                "turn.started",
+                "model.request",
+                "model.completed",
+                "loop.code",
+                "loop.result",
+                "file.changed",
+                "turn.completed")) {
             assertTrue(seen.containsKey(t), t + " in " + seen.keySet());
         }
     }

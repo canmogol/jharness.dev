@@ -51,8 +51,8 @@ public final class ChaosServer implements AutoCloseable {
     public record Reset() implements Fault {}
 
     /** Spec 066's context window probes: answered 404, like a server without them, and not counted as requests. */
-    static final java.util.Set<String> PROBES = java.util.Set.of("/v1/models", "/props", "/api/v0/models", "/api/v1/models", "/api/ps",
-            "/api/show");
+    static final java.util.Set<String> PROBES =
+            java.util.Set.of("/v1/models", "/props", "/api/v0/models", "/api/v1/models", "/api/ps", "/api/show");
 
     private final ServerSocket server;
     private final Deque<Fault> faults = new ArrayDeque<>();
@@ -69,6 +69,7 @@ public final class ChaosServer implements AutoCloseable {
 
     /** The ports {@link #refusedUrl} picks from: below the range the kernel hands out for port 0 (Linux 32768, macOS 49152). */
     static final int REFUSED_FROM = 20_000;
+
     static final int REFUSED_TO = 30_000;
 
     /**
@@ -159,7 +160,8 @@ public final class ChaosServer implements AutoCloseable {
         OutputStream out = c.getOutputStream();
         if (start.length == 3 && PROBES.contains(start[1].replaceFirst("\\?.*", ""))) {
             // Spec 066's context window probe: answered 404 like a server without them; the queue is kept for the call.
-            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .getBytes(StandardCharsets.ISO_8859_1));
             out.flush();
             return;
         }
@@ -172,8 +174,12 @@ public final class ChaosServer implements AutoCloseable {
             case null -> reset(c);
             case Reset r -> reset(c);
             case Respond r -> {
-                StringBuilder h = new StringBuilder("HTTP/1.1 ").append(r.status()).append(" Chaos\r\n")
-                        .append("Content-Type: ").append(r.contentType()).append("\r\n");
+                StringBuilder h = new StringBuilder("HTTP/1.1 ")
+                        .append(r.status())
+                        .append(" Chaos\r\n")
+                        .append("Content-Type: ")
+                        .append(r.contentType())
+                        .append("\r\n");
                 for (String x : r.headers()) {
                     h.append(x).append("\r\n");
                 }
@@ -214,7 +220,8 @@ public final class ChaosServer implements AutoCloseable {
 
     /** Headers without a length: the body runs until the connection ends, as a streamed reply does. */
     private static byte[] streamHead(String contentType) {
-        return ("HTTP/1.1 200 OK\r\nContent-Type: " + contentType + "\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+        return ("HTTP/1.1 200 OK\r\nContent-Type: " + contentType
+                        + "\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
                 .getBytes(StandardCharsets.ISO_8859_1);
     }
 

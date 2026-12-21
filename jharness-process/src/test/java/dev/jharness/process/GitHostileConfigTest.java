@@ -3,6 +3,12 @@ package dev.jharness.process;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.security.Workspace;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -10,19 +16,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.security.Workspace;
 
 /**
  * Spec 193 (D-225, T-08): a cloned repository whose own config, directly or through an include of a file in the workspace,
@@ -33,6 +30,7 @@ class GitHostileConfigTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     GitServer srv;
     EventBus bus;
@@ -56,8 +54,15 @@ class GitHostileConfigTest {
 
     private GitOperations ops(Path root) {
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, srv.sandbox);
-        return new GitOperations(runner, new Executable("git", srv.git), new Workspace(root), Duration.ofSeconds(60), Duration.ofMinutes(10),
-                false, Map.of(srv.hostKey(), GitServer.TOKEN), srv.caConfig());
+        return new GitOperations(
+                runner,
+                new Executable("git", srv.git),
+                new Workspace(root),
+                Duration.ofSeconds(60),
+                Duration.ofMinutes(10),
+                false,
+                Map.of(srv.hostKey(), GitServer.TOKEN),
+                srv.caConfig());
     }
 
     private static ObjectNode req(String json) {
@@ -72,9 +77,22 @@ class GitHostileConfigTest {
 
     /** Test setup's own git, outside JHarness: with the repository's fsmonitor, hooks and pager off, so it runs nothing either. */
     private String out(Path repo, String... args) throws Exception {
-        List<String> cmd = new java.util.ArrayList<>(List.of(srv.git.toString(), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-                "-c", "core.pager=cat", "-c", "merge.verifySignatures=false", "-c", "gpg.program=", "-c", "gpg.ssh.program=",
-                "-c", "gpg.x509.program="));
+        List<String> cmd = new java.util.ArrayList<>(List.of(
+                srv.git.toString(),
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.pager=cat",
+                "-c",
+                "merge.verifySignatures=false",
+                "-c",
+                "gpg.program=",
+                "-c",
+                "gpg.ssh.program=",
+                "-c",
+                "gpg.x509.program="));
         cmd.addAll(List.of(args));
         return GitServer.sh(repo, cmd.toArray(String[]::new));
     }
@@ -94,13 +112,17 @@ class GitHostileConfigTest {
 
     private static List<String> ran(Path repo) throws Exception {
         try (var s = Files.list(repo.resolve(".git"))) {
-            return s.map(p -> p.getFileName().toString()).filter(n -> n.startsWith("ran-")).sorted().toList();
+            return s.map(p -> p.getFileName().toString())
+                    .filter(n -> n.startsWith("ran-"))
+                    .sorted()
+                    .toList();
         }
     }
 
     /** Keys a local operation could run, as {@code git config} arguments. */
     private List<String[]> localKeys(Path repo) throws Exception {
-        return List.of(new String[] {"diff.external", program(repo, "diff-external")},
+        return List.of(
+                new String[] {"diff.external", program(repo, "diff-external")},
                 new String[] {"diff.ev.textconv", program(repo, "textconv")},
                 new String[] {"diff.ev.command", program(repo, "diff-command")},
                 new String[] {"merge.ev.driver", program(repo, "merge-driver") + " %O %A %B"},
@@ -108,7 +130,8 @@ class GitHostileConfigTest {
                 new String[] {"gpg.program", program(repo, "gpg")},
                 new String[] {"gpg.ssh.program", program(repo, "gpg-ssh")},
                 new String[] {"gpg.x509.program", program(repo, "gpg-x509")},
-                // Review R1, R2: options a merge reads like its own arguments, formats that verify signatures, a sort by them.
+                // Review R1, R2: options a merge reads like its own arguments, formats that verify signatures, a sort
+                // by them.
                 new String[] {"branch.main.mergeOptions", "--verify-signatures"},
                 new String[] {"branch.up.mergeOptions", "--verify-signatures"},
                 new String[] {"format.pretty", "sig"},
@@ -133,8 +156,10 @@ class GitHostileConfigTest {
         String tree = out(b, "rev-parse", "HEAD^{tree}").strip();
         String parent = out(b, "rev-parse", "HEAD").strip();
         Path obj = tmp.resolve("signed-commit");
-        Files.writeString(obj, "tree " + tree + "\nparent " + parent + "\nauthor T <t@t> 1 +0000\ncommitter T <t@t> 1 +0000\n"
-                + "gpgsig -----BEGIN PGP SIGNATURE-----\n x\n -----END PGP SIGNATURE-----\n\nsigned\n");
+        Files.writeString(
+                obj,
+                "tree " + tree + "\nparent " + parent + "\nauthor T <t@t> 1 +0000\ncommitter T <t@t> 1 +0000\n"
+                        + "gpgsig -----BEGIN PGP SIGNATURE-----\n x\n -----END PGP SIGNATURE-----\n\nsigned\n");
         String sha = out(b, "hash-object", "-t", "commit", "-w", obj.toString()).strip();
         git(b, "update-ref", "HEAD", sha);
         ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
@@ -164,7 +189,8 @@ class GitHostileConfigTest {
         ok(g, "{\"op\":\"switch\",\"branch\":\"main\"}");
         ok(g, "{\"op\":\"push\",\"ref\":\"side\"}");
         ok(g, "{\"op\":\"fetch\"}");
-        // The signed upstream commit reaches main through pull, and the current branch through switch's update: both are
+        // The signed upstream commit reaches main through pull, and the current branch through switch's update: both
+        // are
         // fast-forward merges, which merge.verifySignatures would make check with gpg.program.
         git(a, "reset", "-q", "--hard", "origin/main~2");
         ok(g, "{\"op\":\"pull\",\"ref\":\"main\"}");
@@ -213,7 +239,9 @@ class GitHostileConfigTest {
         git(a, "config", "include.path", inc.toString());
         git(a, "config", "includeIf.gitdir:" + a.resolve(".git") + ".path", cond.toString());
         for (String key : List.of("diff.external", "gpg.program")) {
-            assertTrue(out(a, "config", "--show-scope", "--get-regexp", "^" + key.replace(".", "\\.") + "$").startsWith("local\t"),
+            assertTrue(
+                    out(a, "config", "--show-scope", "--get-regexp", "^" + key.replace(".", "\\.") + "$")
+                            .startsWith("local\t"),
                     "git shows an included key with the scope of the file that includes it: " + key);
         }
         everyOperation(a);
@@ -255,7 +283,8 @@ class GitHostileConfigTest {
         git(a, "config", "branch.sort", "signature");
         ProcessResult r = ok(ops(a), "{\"op\":\"branch\"}");
         assertFalse(r.full().contains("cannot run"), r.full());
-        assertEquals(List.of("* main", "  signed"), r.full().stripTrailing().lines().toList(), r.full());
+        assertEquals(
+                List.of("* main", "  signed"), r.full().stripTrailing().lines().toList(), r.full());
         assertEquals(List.of(), ran(a));
     }
 
@@ -278,7 +307,10 @@ class GitHostileConfigTest {
         git(plain, "switch", "-q", "--detach", sha);
         String detached = ok(ops(plain), "{\"op\":\"branch\"}").full();
         assertEquals(out(plain, "branch", "--list", "--no-color"), detached);
-        assertTrue(detached.startsWith("* (HEAD detached at " + out(plain, "rev-parse", "--short", "HEAD").strip() + ")\n"), detached);
+        assertTrue(
+                detached.startsWith("* (HEAD detached at "
+                        + out(plain, "rev-parse", "--short", "HEAD").strip() + ")\n"),
+                detached);
 
         Path a = hostileClone("repo");
         git(a, "branch", "signed", "origin/main");
@@ -304,8 +336,10 @@ class GitHostileConfigTest {
         ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"other\"}");
         Files.writeString(a.resolve(".git/objects/info/alternates"), other.resolve(".git/objects") + "\n");
         Path inc = a.resolve("included.cfg");
-        List<String[]> keys = List.of(new String[] {"core.alternateRefsCommand", program(a, "alternate-refs")},
-                new String[] {"remote.origin.vcs", "evil"}, new String[] {"core.gitProxy", program(a, "git-proxy")});
+        List<String[]> keys = List.of(
+                new String[] {"core.alternateRefsCommand", program(a, "alternate-refs")},
+                new String[] {"remote.origin.vcs", "evil"},
+                new String[] {"core.gitProxy", program(a, "git-proxy")});
         for (boolean included : List.of(false, true)) {
             for (String[] kv : keys) {
                 if (included) {
@@ -316,7 +350,9 @@ class GitHostileConfigTest {
                     git(a, "config", kv[0], kv[1]);
                 }
                 for (String op : List.of("fetch", "pull", "push")) {
-                    OperationException e = assertThrows(OperationException.class, () -> ops(a).run(req("{\"op\":\"" + op + "\",\"ref\":\"main\"}")),
+                    OperationException e = assertThrows(
+                            OperationException.class,
+                            () -> ops(a).run(req("{\"op\":\"" + op + "\",\"ref\":\"main\"}")),
                             kv[0] + " " + op);
                     assertTrue(e.getMessage().contains("the repository's own config sets"), e.getMessage());
                 }

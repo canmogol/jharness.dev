@@ -54,7 +54,8 @@ class WriteHookTest {
         Path elsewhere = Files.createDirectory(tmp.resolve("elsewhere"));
         Path base = Files.createDirectory(tmp.resolve(".jharness"));
         Files.createSymbolicLink(base.resolve("hooks"), elsewhere);
-        IOException e = assertThrows(IOException.class, () -> Session.writeHook(base.resolve("hooks").resolve("h.js"), "x", true));
+        IOException e = assertThrows(
+                IOException.class, () -> Session.writeHook(base.resolve("hooks").resolve("h.js"), "x", true));
         assertTrue(e.getMessage().contains("is a link"), e.getMessage());
         try (var files = Files.list(elsewhere)) {
             assertFalse(files.findAny().isPresent(), "nothing written through the link");

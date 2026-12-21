@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -56,9 +55,14 @@ class SessionLogChaosTest {
             disk.full = true;
             bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "two"));
             bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "three"));
-            assertEquals(List.of("turn.started", "turn.started", "turn.started"), seen, "the log's failure doesn't stop the others");
+            assertEquals(
+                    List.of("turn.started", "turn.started", "turn.started"),
+                    seen,
+                    "the log's failure doesn't stop the others");
             assertEquals(1, notices.size(), "told once: " + notices);
-            assertTrue(notices.getFirst().startsWith("cannot write the session log " + file + ": No space left on device"), notices.toString());
+            assertTrue(
+                    notices.getFirst().startsWith("cannot write the session log " + file + ": No space left on device"),
+                    notices.toString());
             assertEquals(2, log.lost());
             disk.full = false;
             bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "four"));

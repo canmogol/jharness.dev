@@ -2,28 +2,27 @@ package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.process.Search;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.PermissionGate;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** The file policy through the api, with an allow-all gate, as in auto mode (AC-05, AC-06). */
 class FilePolicyApiTest {
 
     @TempDir
     Path tmp;
+
     Fixture fx;
     AgentIsolate iso;
     Path docs;
@@ -60,7 +59,8 @@ class FilePolicyApiTest {
         assertEquals("Use TODO markers.\n", run("api.readFile('" + guide + "')").value());
         var files = Json.parse(run("api.listFiles({path: '" + docs + "'})").value());
         assertEquals("[\"" + guide + "\"]", files.get("files").toString());
-        var hits = Json.parse(run("api.grep({pattern: 'TODO', path: '" + docs + "'})").value());
+        var hits = Json.parse(
+                run("api.grep({pattern: 'TODO', path: '" + docs + "'})").value());
         assertEquals(guide, hits.get("matches").get(0).get("path").asText());
         RunResult w = run("api.writeFile('" + guide + "', 'x')");
         assertTrue(w.error().contains("read-only"), w.error());
@@ -72,14 +72,23 @@ class FilePolicyApiTest {
 
     @Test
     void denyListBlocksReadsWritesAndResults() throws Exception {
-        for (String js : List.of("api.readFile('.env')", "api.readFile('keys/server.pem')", "api.readFile('secrets/db.txt')",
-                "api.writeFile('.env', 'x')", "api.editFile('.env', 'TODO', 'X')", "api.readFile('.git/config')",
-                "api.writeFile('.git/hooks/pre-commit', 'x')", "api.listFiles({path: 'secrets'})", "api.git({op: 'add', paths: ['.env']})")) {
+        for (String js : List.of(
+                "api.readFile('.env')",
+                "api.readFile('keys/server.pem')",
+                "api.readFile('secrets/db.txt')",
+                "api.writeFile('.env', 'x')",
+                "api.editFile('.env', 'TODO', 'X')",
+                "api.readFile('.git/config')",
+                "api.writeFile('.git/hooks/pre-commit', 'x')",
+                "api.listFiles({path: 'secrets'})",
+                "api.git({op: 'add', paths: ['.env']})")) {
             RunResult r = run(js);
             assertEquals("error", r.status(), js);
             assertTrue(r.error().contains("deny list"), js + " -> " + r.error());
         }
-        var hits = Json.parse(run("api.grep({pattern: 'TODO'})").value()).get("matches").toString();
+        var hits = Json.parse(run("api.grep({pattern: 'TODO'})").value())
+                .get("matches")
+                .toString();
         assertFalse(hits.contains(".env") || hits.contains("server.pem") || hits.contains("secrets"), hits);
         assertTrue(hits.contains("src/App.java"));
         var files = Json.parse(run("api.listFiles({})").value()).get("files").toString();

@@ -16,12 +16,14 @@ import java.util.regex.Pattern;
 public final class GitCredentials {
 
     /** A host name, with an optional port. */
-    static final Pattern HOST = Pattern.compile("[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*(:[0-9]{1,5})?");
+    static final Pattern HOST =
+            Pattern.compile("[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*(:[0-9]{1,5})?");
     /** An owner or repository name, as GitHub allows them. */
     static final Pattern NAME = Pattern.compile("[A-Za-z0-9_.-]{1,100}");
 
-    static final String EXPECTED = "expected a host name such as github.com, HOST/OWNER such as github.com/acme, or HOST/OWNER/REPO such as"
-            + " github.com/acme/menu.stream";
+    static final String EXPECTED =
+            "expected a host name such as github.com, HOST/OWNER such as github.com/acme, or HOST/OWNER/REPO such as"
+                    + " github.com/acme/menu.stream";
 
     private GitCredentials() {}
 
@@ -55,7 +57,9 @@ public final class GitCredentials {
                 throw new IllegalArgumentException("\"" + parts[0] + "\" isn't a host name; " + EXPECTED);
             }
             // Spec 173: a Bitbucket Data Center personal project, ~USER, is an owner; '~' only leads one.
-            String owner = parts.length > 1 ? parts[1].startsWith("~") ? "~" + name(parts[1].substring(1), "owner") : name(parts[1], "owner") : null;
+            String owner = parts.length > 1
+                    ? parts[1].startsWith("~") ? "~" + name(parts[1].substring(1), "owner") : name(parts[1], "owner")
+                    : null;
             String repo = parts.length > 2 ? name(parts[2], "repository") : null;
             if (repo != null && repo.toLowerCase(Locale.ROOT).endsWith(".git")) {
                 throw new IllegalArgumentException("leave out .git at the end; " + EXPECTED);
@@ -65,7 +69,8 @@ public final class GitCredentials {
 
         private static String name(String s, String what) {
             if (!NAME.matcher(s).matches() || s.equals(".") || s.equals("..")) {
-                throw new IllegalArgumentException("\"" + s + "\" isn't a valid " + what + " name (letters, digits, '.', '-' and '_'); " + EXPECTED);
+                throw new IllegalArgumentException("\"" + s + "\" isn't a valid " + what
+                        + " name (letters, digits, '.', '-' and '_'); " + EXPECTED);
             }
             return s;
         }
@@ -118,7 +123,8 @@ public final class GitCredentials {
             if (url.getRawUserInfo() != null) {
                 throw new IllegalArgumentException("the URL has a user name or password in it");
             }
-            String host = url.getHost().toLowerCase(Locale.ROOT) + (url.getPort() == -1 || url.getPort() == 443 ? "" : ":" + url.getPort());
+            String host = url.getHost().toLowerCase(Locale.ROOT)
+                    + (url.getPort() == -1 || url.getPort() == 443 ? "" : ":" + url.getPort());
             String path = url.getRawPath() == null ? "" : url.getRawPath();
             if (path.indexOf('%') >= 0) {
                 return new Target(host, null, null);
@@ -165,7 +171,8 @@ public final class GitCredentials {
     public static <V> Map.Entry<Key, V> best(Map<Key, V> byKey, Target t) {
         Map.Entry<Key, V> best = null;
         for (Map.Entry<Key, V> e : byKey.entrySet()) {
-            if (e.getKey().matches(t) && (best == null || e.getKey().rank() > best.getKey().rank())) {
+            if (e.getKey().matches(t)
+                    && (best == null || e.getKey().rank() > best.getKey().rank())) {
                 best = e;
             }
         }

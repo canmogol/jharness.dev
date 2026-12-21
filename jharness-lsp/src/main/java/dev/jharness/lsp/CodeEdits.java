@@ -1,5 +1,10 @@
 package dev.jharness.lsp;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.LanguageServerSettings;
+import dev.jharness.events.Json;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -7,13 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.LanguageServerSettings;
-import dev.jharness.events.Json;
 
 /**
  * Spec 180 (D-229): the requests behind {@code api.code}. Each finds the language server spec 166 runs for the file (started
@@ -34,6 +32,7 @@ public final class CodeEdits {
 
     /** The most actions one {@code actions} call lists, and the most ids kept. */
     static final int MAX_ACTIONS = 50;
+
     static final int MAX_IDS = 200;
     static final int MAX_NAME = 200;
 
@@ -49,7 +48,13 @@ public final class CodeEdits {
         final LspServer server;
         final LanguageServerSettings.Server config;
 
-        Edit(String op, String title, WorkspaceEdits.Plan plan, JsonNode command, LspServer server, LanguageServerSettings.Server config) {
+        Edit(
+                String op,
+                String title,
+                WorkspaceEdits.Plan plan,
+                JsonNode command,
+                LspServer server,
+                LanguageServerSettings.Server config) {
             this.op = op;
             this.title = title;
             this.plan = plan;
@@ -65,11 +70,6 @@ public final class CodeEdits {
         /** The server's name in settings, such as {@code typescript}. */
         public String server() {
             return config.name();
-        }
-
-        /** The server's program, such as {@code gopls}. */
-        public String program() {
-            return config.command();
         }
 
         public String title() {
@@ -92,7 +92,13 @@ public final class CodeEdits {
     }
 
     /** A listed action, kept until it is applied, its file changes or its server restarts. */
-    private record Stored(LspServer server, LanguageServerSettings.Server config, Path file, String text, JsonNode action, String title) {}
+    private record Stored(
+            LspServer server,
+            LanguageServerSettings.Server config,
+            Path file,
+            String text,
+            JsonNode action,
+            String title) {}
 
     private final LanguageServers servers;
     private final Path workspace;
@@ -109,8 +115,13 @@ public final class CodeEdits {
     /**
      * Renames the symbol at a position ({@code line} and {@code column} from 1) or the one named {@code symbol} in the file.
      */
-    public Edit rename(Path file, Integer line, Integer column, String symbol, String newName) throws Failed, WorkspaceEdits.Refused {
-        if (newName == null || newName.isBlank() || newName.length() > MAX_NAME || newName.contains("\n") || newName.contains("\r")) {
+    public Edit rename(Path file, Integer line, Integer column, String symbol, String newName)
+            throws Failed, WorkspaceEdits.Refused {
+        if (newName == null
+                || newName.isBlank()
+                || newName.length() > MAX_NAME
+                || newName.contains("\n")
+                || newName.contains("\r")) {
             throw new Failed("rename needs a newName of one line, at most " + MAX_NAME + " characters");
         }
         if (symbol == null && (line == null || column == null)) {
@@ -133,10 +144,17 @@ public final class CodeEdits {
         p.put("newName", newName);
         JsonNode r = ask(srv, at.config(), "textDocument/rename", p);
         if (r == null || r.isNull() || r.isMissingNode()) {
-            throw new Failed(LanguageServers.label(at.config()) + " found nothing to rename at " + at.rel() + ":" + (pos.get("line").asInt() + 1) + ":"
+            throw new Failed(LanguageServers.label(at.config()) + " found nothing to rename at " + at.rel() + ":"
+                    + (pos.get("line").asInt() + 1) + ":"
                     + (pos.get("character").asInt() + 1));
         }
-        return new Edit("rename", "rename " + (old.isEmpty() ? "the symbol" : old) + " to " + newName, plan(srv, at.config(), r), null, srv, at.config());
+        return new Edit(
+                "rename",
+                "rename " + (old.isEmpty() ? "the symbol" : old) + " to " + newName,
+                plan(srv, at.config(), r),
+                null,
+                srv,
+                at.config());
     }
 
     /** The position from a line and column from 1 (UTF-16 code units, as JavaScript counts), checked against the text. */
@@ -151,7 +169,8 @@ public final class CodeEdits {
             end--;
         }
         if (column < 1 || column > end - start + 1) {
-            throw new Failed("line " + line + " of " + rel + " has " + (end - start) + " characters; column " + column + " isn't on it");
+            throw new Failed("line " + line + " of " + rel + " has " + (end - start) + " characters; column " + column
+                    + " isn't on it");
         }
         return Json.object().put("line", line - 1).put("character", column - 1);
     }
@@ -180,9 +199,11 @@ public final class CodeEdits {
     }
 
     /** Where {@code symbol} is declared in the file, from the server's document symbols; exactly one must match. */
-    private ObjectNode symbolPosition(LspServer srv, LanguageServers.Located at, Path file, String text, String symbol) throws Failed {
+    private ObjectNode symbolPosition(LspServer srv, LanguageServers.Located at, Path file, String text, String symbol)
+            throws Failed {
         if (!truthy(srv.capabilities().get("documentSymbolProvider"))) {
-            throw new Failed(LanguageServers.label(at.config()) + " doesn't list a file's symbols (documentSymbolProvider); give line and column instead");
+            throw new Failed(LanguageServers.label(at.config())
+                    + " doesn't list a file's symbols (documentSymbolProvider); give line and column instead");
         }
         ObjectNode p = Json.object();
         p.putObject("textDocument").put("uri", LspServer.uri(file));
@@ -191,26 +212,39 @@ public final class CodeEdits {
         List<String> names = new ArrayList<>();
         collect(r, file, symbol, found, names);
         if (found.isEmpty()) {
-            throw new Failed("no symbol " + symbol + " in " + at.rel() + (names.isEmpty() ? "" : " (its symbols: "
-                    + String.join(", ", names.stream().distinct().limit(30).toList()) + ")") + "; give line and column instead");
+            throw new Failed("no symbol " + symbol + " in " + at.rel()
+                    + (names.isEmpty()
+                            ? ""
+                            : " (its symbols: "
+                                    + String.join(
+                                            ", ",
+                                            names.stream().distinct().limit(30).toList()) + ")")
+                    + "; give line and column instead");
         }
         if (found.size() > 1) {
-            throw new Failed(symbol + " names " + found.size() + " symbols in " + at.rel() + " (lines " + String.join(", ", found.stream()
-                    .map(n -> String.valueOf(n.path("line").asInt() + 1)).toList()) + "); give line and column instead");
+            throw new Failed(symbol + " names " + found.size() + " symbols in " + at.rel() + " (lines "
+                    + String.join(
+                            ", ",
+                            found.stream()
+                                    .map(n -> String.valueOf(n.path("line").asInt() + 1))
+                                    .toList()) + "); give line and column instead");
         }
         JsonNode start = found.getFirst();
         // The name itself, at or after the symbol's start on its line (a range may start at a keyword).
         int[] starts = WorkspaceEdits.lineStarts(text);
         int line = start.path("line").asInt();
         if (line < starts.length) {
-            int from = Math.min(text.length(), starts[line] + start.path("character").asInt());
+            int from = Math.min(
+                    text.length(), starts[line] + start.path("character").asInt());
             int end = line + 1 < starts.length ? starts[line + 1] : text.length();
             int i = text.indexOf(symbol, from);
             if (i >= 0 && i < end) {
                 return Json.object().put("line", line).put("character", i - starts[line]);
             }
         }
-        return Json.object().put("line", line).put("character", start.path("character").asInt());
+        return Json.object()
+                .put("line", line)
+                .put("character", start.path("character").asInt());
     }
 
     /** The start of every symbol named {@code name}: {@code DocumentSymbol} trees or {@code SymbolInformation} lists. */
@@ -245,7 +279,8 @@ public final class CodeEdits {
         need(srv, at.config(), "codeActionProvider", "code actions");
         JsonNode kinds = srv.capabilities().path("codeActionProvider").path("codeActionKinds");
         if (kinds.isArray() && kinds.size() > 0 && !anyKind(kinds, "source.organizeImports")) {
-            throw new Failed(LanguageServers.label(at.config()) + " doesn't offer source.organizeImports (its code action kinds: " + Json.write(kinds) + ")");
+            throw new Failed(LanguageServers.label(at.config())
+                    + " doesn't offer source.organizeImports (its code action kinds: " + Json.write(kinds) + ")");
         }
         LspServer.Sent sent = synced(srv, file, at.rel());
         ObjectNode p = actionParams(file, wholeRange(sent.text()), Json.array(), "source.organizeImports");
@@ -258,7 +293,8 @@ public final class CodeEdits {
                 }
             }
         }
-        return new Edit("organizeImports", "organize imports in " + at.rel(), WorkspaceEdits.Plan.NONE, null, srv, at.config());
+        return new Edit(
+                "organizeImports", "organize imports in " + at.rel(), WorkspaceEdits.Plan.NONE, null, srv, at.config());
     }
 
     private static boolean anyKind(JsonNode kinds, String want) {
@@ -277,7 +313,8 @@ public final class CodeEdits {
      * The code actions the server offers for a range of the file (lines and columns from 1; the whole line by default), with
      * the server's diagnostics there, each with an id for {@link #action}. {@code only} is quickfix, refactor or source.
      */
-    public ObjectNode actions(Path file, int line, Integer column, Integer endLine, Integer endColumn, String only) throws Failed {
+    public ObjectNode actions(Path file, int line, Integer column, Integer endLine, Integer endColumn, String only)
+            throws Failed {
         if (only != null && !Set.of("quickfix", "refactor", "source").contains(only)) {
             throw new Failed("only must be quickfix, refactor or source");
         }
@@ -302,14 +339,18 @@ public final class CodeEdits {
             end = e.put("character", x - s);
         }
         if (end.get("line").asInt() < start.get("line").asInt()
-                || end.get("line").asInt() == start.get("line").asInt() && end.get("character").asInt() < start.get("character").asInt()) {
+                || end.get("line").asInt() == start.get("line").asInt()
+                        && end.get("character").asInt() < start.get("character").asInt()) {
             throw new Failed("the range ends before it starts");
         }
         ObjectNode range = Json.object();
         range.set("start", start);
         range.set("end", end);
         // Its diagnostics for the text it has, after a short wait for them as after a step.
-        long deadline = System.nanoTime() + Math.min(at.config().maxWait().toNanos(), at.config().edits().request().toNanos());
+        long deadline = System.nanoTime()
+                + Math.min(
+                        at.config().maxWait().toNanos(),
+                        at.config().edits().request().toNanos());
         srv.await(Set.of(file), deadline, at.config().settle(), () -> false);
         ArrayNode inRange = Json.array();
         for (JsonNode d : srv.rawFor(file)) {
@@ -333,11 +374,15 @@ public final class CodeEdits {
                 boolean bare = a.path("command").isTextual();
                 String title = a.path("title").asText("(untitled)");
                 String id = keep(new Stored(srv, at.config(), file, text, a, title));
-                ObjectNode o = list.addObject().put("id", id).put("title", title).put("kind", bare ? "" : a.path("kind").asText(""))
+                ObjectNode o = list.addObject()
+                        .put("id", id)
+                        .put("title", title)
+                        .put("kind", bare ? "" : a.path("kind").asText(""))
                         .put("preferred", a.path("isPreferred").asBoolean(false));
                 ArrayNode ad = o.putArray("diagnostics");
                 a.path("diagnostics").forEach(d -> ad.add(diagnostic(d)));
-                o.put("edit", !bare && a.has("edit")).put("command", bare || a.path("command").isObject());
+                o.put("edit", !bare && a.has("edit"))
+                        .put("command", bare || a.path("command").isObject());
                 if (a.has("disabled")) {
                     o.put("disabled", a.path("disabled").path("reason").asText("disabled"));
                 }
@@ -383,11 +428,13 @@ public final class CodeEdits {
             s = id == null ? null : ids.get(id);
         }
         if (s == null) {
-            throw new Failed("no code action " + id + "; api.code({op: \"actions\", path, line}) lists them and their ids");
+            throw new Failed(
+                    "no code action " + id + "; api.code({op: \"actions\", path, line}) lists them and their ids");
         }
         if (!servers.current(s.server())) {
             forget(id);
-            throw new Failed(LanguageServers.label(s.config()) + " restarted since action " + id + " was listed; list the actions again");
+            throw new Failed(LanguageServers.label(s.config()) + " restarted since action " + id
+                    + " was listed; list the actions again");
         }
         String now;
         try {
@@ -397,11 +444,14 @@ public final class CodeEdits {
         }
         if (!s.text().equals(now)) {
             forget(id);
-            throw new WorkspaceEdits.Refused("action " + id + " is stale: " + servers.shown(s.file()) + " changed since it was listed; list the actions again",
+            throw new WorkspaceEdits.Refused(
+                    "action " + id + " is stale: " + servers.shown(s.file())
+                            + " changed since it was listed; list the actions again",
                     s.config().name());
         }
         if (s.action().has("disabled")) {
-            throw new Failed("action " + id + " is disabled: " + s.action().path("disabled").path("reason").asText(""));
+            throw new Failed("action " + id + " is disabled: "
+                    + s.action().path("disabled").path("reason").asText(""));
         }
         synced(s.server(), s.file(), servers.shown(s.file()));
         forget(id);
@@ -413,7 +463,8 @@ public final class CodeEdits {
     }
 
     /** A code action (or a bare command) as an edit: its {@code edit} planned, its {@code command} kept to run after. */
-    private Edit fromAction(String op, LspServer srv, LanguageServerSettings.Server config, JsonNode a) throws Failed, WorkspaceEdits.Refused {
+    private Edit fromAction(String op, LspServer srv, LanguageServerSettings.Server config, JsonNode a)
+            throws Failed, WorkspaceEdits.Refused {
         String title = a.path("title").asText(op);
         if (a.path("command").isTextual()) {
             return new Edit(op, title, WorkspaceEdits.Plan.NONE, commandOf(srv, config, a), srv, config);
@@ -431,7 +482,8 @@ public final class CodeEdits {
         }
         JsonNode p = srv.capabilities().get("executeCommandProvider");
         if (p == null || !p.isObject()) {
-            throw new Failed(LanguageServers.label(config) + " offered command " + name + " but doesn't run commands (executeCommandProvider)");
+            throw new Failed(LanguageServers.label(config) + " offered command " + name
+                    + " but doesn't run commands (executeCommandProvider)");
         }
         JsonNode list = p.path("commands");
         if (list.isArray()) {
@@ -440,7 +492,8 @@ public final class CodeEdits {
                 listed |= n.asText().equals(name);
             }
             if (!listed) {
-                throw new Failed(LanguageServers.label(config) + " offered command " + name + ", which isn't among the commands it runs");
+                throw new Failed(LanguageServers.label(config) + " offered command " + name
+                        + ", which isn't among the commands it runs");
             }
         }
         return c.deepCopy();
@@ -451,7 +504,10 @@ public final class CodeEdits {
         if (a.path("command").isTextual() || a.has("edit") || !a.has("data")) {
             return a;
         }
-        if (!srv.capabilities().path("codeActionProvider").path("resolveProvider").asBoolean(false)) {
+        if (!srv.capabilities()
+                .path("codeActionProvider")
+                .path("resolveProvider")
+                .asBoolean(false)) {
             return a;
         }
         JsonNode r = ask(srv, config, "codeAction/resolve", a);
@@ -497,8 +553,13 @@ public final class CodeEdits {
             throw new Failed(LanguageServers.label(e.config) + " stopped before its command ran");
         }
         try {
-            LspServer.CommandRun r = e.server.runCommand(e.command, e.config.edits().request(), params -> onEdit.apply(params.path("edit")));
-            String text = r.result() == null || r.result().isMissingNode() || r.result().isNull() ? "" : Json.write(r.result());
+            LspServer.CommandRun r = e.server.runCommand(
+                    e.command, e.config.edits().request(), params -> onEdit.apply(params.path("edit")));
+            String text = r.result() == null
+                            || r.result().isMissingNode()
+                            || r.result().isNull()
+                    ? ""
+                    : Json.write(r.result());
             return new CommandResult(r.applyEdits(), text.length() > 2000 ? text.substring(0, 2000) + "…" : text);
         } catch (LspConnection.LspException x) {
             throw new Failed(LanguageServers.label(e.config) + ": " + x.getMessage());
@@ -510,11 +571,19 @@ public final class CodeEdits {
         return plan(e.server, e.config, workspaceEdit);
     }
 
-    private WorkspaceEdits.Plan plan(LspServer srv, LanguageServerSettings.Server config, JsonNode edit) throws WorkspaceEdits.Refused {
+    private WorkspaceEdits.Plan plan(LspServer srv, LanguageServerSettings.Server config, JsonNode edit)
+            throws WorkspaceEdits.Refused {
         try {
-            return WorkspaceEdits.plan(edit, workspace, srv::sent, config.edits(), System.nanoTime() + config.edits().request().toNanos());
+            return WorkspaceEdits.plan(
+                    edit,
+                    workspace,
+                    srv::sent,
+                    config.edits(),
+                    System.nanoTime() + config.edits().request().toNanos());
         } catch (WorkspaceEdits.Refused r) {
-            throw new WorkspaceEdits.Refused(r.getMessage().replace("languageServers.NAME.", "languageServers." + config.name() + "."), config.name());
+            throw new WorkspaceEdits.Refused(
+                    r.getMessage().replace("languageServers.NAME.", "languageServers." + config.name() + "."),
+                    config.name());
         }
     }
 
@@ -534,7 +603,8 @@ public final class CodeEdits {
 
     // --- helpers ----------------------------------------------------------------------------------
 
-    private static void need(LspServer srv, LanguageServerSettings.Server config, String capability, String what) throws Failed {
+    private static void need(LspServer srv, LanguageServerSettings.Server config, String capability, String what)
+            throws Failed {
         if (!truthy(srv.capabilities().get(capability))) {
             throw new Failed(LanguageServers.label(config) + " doesn't offer " + what + " (" + capability + ")");
         }
@@ -548,7 +618,8 @@ public final class CodeEdits {
         try {
             LspServer.Sent s = srv.ensureSynced(file);
             if (s == null) {
-                throw new Failed(rel + " can't be opened in the server: it is missing, unreadable or over " + (LspServer.MAX_FILE >> 20) + " MB");
+                throw new Failed(rel + " can't be opened in the server: it is missing, unreadable or over "
+                        + (LspServer.MAX_FILE >> 20) + " MB");
             }
             return s;
         } catch (LspConnection.LspException e) {
@@ -556,12 +627,15 @@ public final class CodeEdits {
         }
     }
 
-    private static JsonNode ask(LspServer srv, LanguageServerSettings.Server config, String method, JsonNode params) throws Failed {
+    private static JsonNode ask(LspServer srv, LanguageServerSettings.Server config, String method, JsonNode params)
+            throws Failed {
         try {
             return srv.request(method, params, config.edits().request());
         } catch (LspConnection.LspException e) {
             throw new Failed(LanguageServers.label(config) + ": " + method + ": " + e.getMessage()
-                    + (e.getMessage().contains("took longer") ? " (languageServers." + config.name() + ".request)" : ""));
+                    + (e.getMessage().contains("took longer")
+                            ? " (languageServers." + config.name() + ".request)"
+                            : ""));
         }
     }
 }

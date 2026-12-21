@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,6 +12,7 @@ class WorkspaceTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path outside;
     Workspace w;
@@ -33,7 +33,8 @@ class WorkspaceTest {
         assertEquals(real.resolve("src/A.java"), w.resolve("src/A.java"));
         assertEquals(real.resolve("src/A.java"), w.resolve("./src/../src/A.java"));
         assertEquals(real.resolve("new/dir/B.java"), w.resolve("new/dir/B.java"));
-        assertEquals(real.resolve("src/A.java"), w.resolve(real.resolve("src/A.java").toString()));
+        assertEquals(
+                real.resolve("src/A.java"), w.resolve(real.resolve("src/A.java").toString()));
         assertEquals(real, w.resolve("."));
         assertEquals("src/A.java", w.relative(w.resolve("src/A.java")));
     }
@@ -41,7 +42,9 @@ class WorkspaceTest {
     @Test
     void rejectsAbsolutePathsOutside() {
         assertThrows(Workspace.PathException.class, () -> w.resolve("/etc/passwd"));
-        assertThrows(Workspace.PathException.class, () -> w.resolve(outside.resolve("secret.txt").toString()));
+        assertThrows(
+                Workspace.PathException.class,
+                () -> w.resolve(outside.resolve("secret.txt").toString()));
     }
 
     @Test
@@ -58,7 +61,8 @@ class WorkspaceTest {
         Files.createSymbolicLink(ws.resolve("dangling"), tmp.resolve("nope"));
         assertThrows(Workspace.PathException.class, () -> w.resolve("link-file"));
         assertThrows(Workspace.PathException.class, () -> w.resolve("link-dir/secret.txt"));
-        assertThrows(Workspace.PathException.class, () -> w.resolve("link-dir/new.txt"), "write through a symlinked folder");
+        assertThrows(
+                Workspace.PathException.class, () -> w.resolve("link-dir/new.txt"), "write through a symlinked folder");
         assertThrows(Workspace.PathException.class, () -> w.resolve("dangling"));
     }
 

@@ -1,13 +1,12 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 200: reading pull requests on Bitbucket Data Center. The read base is {@code https://HOST/rest}, on the git host
@@ -54,7 +53,9 @@ final class BitbucketDataCenterReader implements PullReader {
     }
 
     private static String when(JsonNode ms) {
-        return ms != null && ms.canConvertToLong() ? Instant.ofEpochMilli(ms.asLong()).toString() : "";
+        return ms != null && ms.canConvertToLong()
+                ? Instant.ofEpochMilli(ms.asLong()).toString()
+                : "";
     }
 
     private static String user(JsonNode u) {
@@ -63,9 +64,16 @@ final class BitbucketDataCenterReader implements PullReader {
     }
 
     private static PullView.Listed one(JsonNode pr) {
-        return new PullView.Listed(pr.path("id").asInt(0), PullView.text(pr.get("title")), PullView.text(pr.path("links").path("self").path(0).get("href")),
-                state(pr), pr.path("draft").asBoolean(false), PullView.text(pr.path("fromRef").get("displayId")),
-                PullView.text(pr.path("toRef").get("displayId")), user(pr.path("author").path("user")), when(pr.get("updatedDate")));
+        return new PullView.Listed(
+                pr.path("id").asInt(0),
+                PullView.text(pr.get("title")),
+                PullView.text(pr.path("links").path("self").path(0).get("href")),
+                state(pr),
+                pr.path("draft").asBoolean(false),
+                PullView.text(pr.path("fromRef").get("displayId")),
+                PullView.text(pr.path("toRef").get("displayId")),
+                user(pr.path("author").path("user")),
+                when(pr.get("updatedDate")));
     }
 
     @Override
@@ -87,11 +95,13 @@ final class BitbucketDataCenterReader implements PullReader {
         v.sha(PullView.text(pr.path("fromRef").get("latestCommit")));
         v.body = PullView.text(pr.get("description"));
         for (JsonNode r : pr.path("reviewers")) {
-            v.reviewer(user(r.path("user")), switch (r.path("status").asText("")) {
-                case "APPROVED" -> "approved";
-                case "NEEDS_WORK" -> "changes_requested";
-                default -> "pending";
-            });
+            v.reviewer(
+                    user(r.path("user")),
+                    switch (r.path("status").asText("")) {
+                        case "APPROVED" -> "approved";
+                        case "NEEDS_WORK" -> "changes_requested";
+                        default -> "pending";
+                    });
         }
     }
 
@@ -112,8 +122,11 @@ final class BitbucketDataCenterReader implements PullReader {
     @Override
     public void read(String call, JsonNode answer, PullView v) {
         switch (call) {
-            case "merge" -> v.mergeable = answer.path("outcome").asText("").equals("UNKNOWN") || !answer.path("conflicted").isBoolean() ? null
-                    : !answer.get("conflicted").asBoolean();
+            case "merge" ->
+                v.mergeable = answer.path("outcome").asText("").equals("UNKNOWN")
+                                || !answer.path("conflicted").isBoolean()
+                        ? null
+                        : !answer.get("conflicted").asBoolean();
             case "builds" -> {
                 for (JsonNode b : answer.path("values")) {
                     String st = switch (b.path("state").asText("")) {

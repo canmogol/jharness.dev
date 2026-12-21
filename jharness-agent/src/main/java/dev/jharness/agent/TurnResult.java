@@ -8,7 +8,8 @@ package dev.jharness.agent;
  * @param after spec 171: the line after the notice (the message kept, the file changes), possibly empty; else null
  * @param unsent spec 171: the user's message was taken back out of the conversation, so it can be sent again
  */
-public record TurnResult(String reply, String stopReason, int steps, String error, String notice, String after, boolean unsent) {
+public record TurnResult(
+        String reply, String stopReason, int steps, String error, String notice, String after, boolean unsent) {
 
     public TurnResult(String reply, String stopReason, int steps, String error) {
         this(reply, stopReason, steps, error, null, null, false);

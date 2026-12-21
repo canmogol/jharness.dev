@@ -8,7 +8,6 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 
 /** Spec 163: the event stream reader's line ends and its line limit. */
@@ -41,7 +40,8 @@ class SseTest {
     @Test
     void eventsAreReadAcrossLineEnds() throws Exception {
         List<String> got = new ArrayList<>();
-        InputStream in = new ByteArrayInputStream("event: a\r\ndata: 1\r\ndata: 2\r\n\r\n: comment\rdata:3\r\r".getBytes(StandardCharsets.UTF_8));
+        InputStream in = new ByteArrayInputStream(
+                "event: a\r\ndata: 1\r\ndata: 2\r\n\r\n: comment\rdata:3\r\r".getBytes(StandardCharsets.UTF_8));
         assertFalse(Sse.read(in, (e, d) -> got.add(e + "=" + d)));
         assertEquals(List.of("a=1\n2", "null=3"), got);
     }
@@ -69,9 +69,13 @@ class SseTest {
         };
         ModelException e = assertThrows(ModelException.class, () -> Sse.read(endless, (ev, d) -> true));
         assertEquals("the server sent an event longer than 4 MiB", e.getMessage());
-        ModelException data = assertThrows(ModelException.class, () -> Sse.read(new ByteArrayInputStream(
-                ("data: " + "z".repeat(Sse.MAX_LINE / 2) + "\ndata: " + "z".repeat(Sse.MAX_LINE / 2) + "\n\n").getBytes(StandardCharsets.UTF_8)),
-                (ev, d) -> true));
+        ModelException data = assertThrows(
+                ModelException.class,
+                () -> Sse.read(
+                        new ByteArrayInputStream(("data: " + "z".repeat(Sse.MAX_LINE / 2) + "\ndata: "
+                                        + "z".repeat(Sse.MAX_LINE / 2) + "\n\n")
+                                .getBytes(StandardCharsets.UTF_8)),
+                        (ev, d) -> true));
         assertTrue(data.getMessage().contains("longer than"), "an event's data lines add up to the limit too");
     }
 }

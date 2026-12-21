@@ -12,7 +12,8 @@ import java.util.List;
  * @param tiers spec 204 (D-233): higher prices for requests whose prompt passed a size, {@code above} strictly rising; empty for none
  * @param cacheWrite1h spec 205 (D-234): the price of prompt tokens written to the 1-hour cache
  */
-public record ModelPrice(double input, double output, double cacheRead, double cacheWrite, List<PriceTier> tiers, double cacheWrite1h) {
+public record ModelPrice(
+        double input, double output, double cacheRead, double cacheWrite, List<PriceTier> tiers, double cacheWrite1h) {
 
     /** The highest price per million tokens a setting may give. */
     public static final double MAX = 10_000;
@@ -67,22 +68,54 @@ public record ModelPrice(double input, double output, double cacheRead, double c
      * @param cacheWrite1hTokens the part of {@code cacheWriteTokens} written to the 1-hour cache, priced at
      *        {@code cacheWrite1h}; the rest is priced at {@code cacheWrite}
      */
-    public double cost(long inputTokens, long outputTokens, long cacheReadTokens, long cacheWriteTokens, long cacheWrite1hTokens) {
+    public double cost(
+            long inputTokens, long outputTokens, long cacheReadTokens, long cacheWriteTokens, long cacheWrite1hTokens) {
         int t = tier(inputTokens);
         if (t == 0) {
-            return cost(input, output, cacheRead, cacheWrite, cacheWrite1h, inputTokens, outputTokens, cacheReadTokens,
-                    cacheWriteTokens, cacheWrite1hTokens);
+            return cost(
+                    input,
+                    output,
+                    cacheRead,
+                    cacheWrite,
+                    cacheWrite1h,
+                    inputTokens,
+                    outputTokens,
+                    cacheReadTokens,
+                    cacheWriteTokens,
+                    cacheWrite1hTokens);
         }
         PriceTier p = tiers.get(t - 1);
-        return cost(p.input(), p.output(), p.cacheRead(), p.cacheWrite(), p.cacheWrite1h(), inputTokens, outputTokens,
-                cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens);
+        return cost(
+                p.input(),
+                p.output(),
+                p.cacheRead(),
+                p.cacheWrite(),
+                p.cacheWrite1h(),
+                inputTokens,
+                outputTokens,
+                cacheReadTokens,
+                cacheWriteTokens,
+                cacheWrite1hTokens);
     }
 
-    private static double cost(double in, double out, double read, double write, double write1h, long inputTokens,
-            long outputTokens, long cacheReadTokens, long cacheWriteTokens, long cacheWrite1hTokens) {
+    private static double cost(
+            double in,
+            double out,
+            double read,
+            double write,
+            double write1h,
+            long inputTokens,
+            long outputTokens,
+            long cacheReadTokens,
+            long cacheWriteTokens,
+            long cacheWrite1hTokens) {
         long fresh = Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens);
         long oneHour = Math.clamp(cacheWrite1hTokens, 0, Math.max(0, cacheWriteTokens));
-        return (fresh * in + cacheReadTokens * read + (cacheWriteTokens - oneHour) * write + oneHour * write1h
-                + outputTokens * out) / 1_000_000.0;
+        return (fresh * in
+                        + cacheReadTokens * read
+                        + (cacheWriteTokens - oneHour) * write
+                        + oneHour * write1h
+                        + outputTokens * out)
+                / 1_000_000.0;
     }
 }

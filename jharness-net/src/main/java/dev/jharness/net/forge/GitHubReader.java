@@ -1,11 +1,10 @@
 package dev.jharness.net.forge;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Spec 200: reading pull requests on GitHub and GitHub Enterprise Server. Checks are the head commit's check runs and
@@ -39,7 +38,8 @@ final class GitHubReader implements PullReader {
 
     /** List items have no {@code merged}, only {@code merged_at}; an open pull request is open whatever they say. */
     private static String state(JsonNode pr) {
-        return pr.path("state").asText("").equals("open") ? "open"
+        return pr.path("state").asText("").equals("open")
+                ? "open"
                 : pr.path("merged").asBoolean(false) || pr.path("merged_at").isTextual() ? "merged" : "closed";
     }
 
@@ -47,9 +47,16 @@ final class GitHubReader implements PullReader {
     public List<PullView.Listed> listed(JsonNode answer) {
         List<PullView.Listed> out = new ArrayList<>();
         for (JsonNode pr : answer) {
-            out.add(new PullView.Listed(pr.path("number").asInt(0), PullView.text(pr.get("title")), PullView.text(pr.get("html_url")), state(pr),
-                    pr.path("draft").asBoolean(false), PullView.text(pr.path("head").get("ref")), PullView.text(pr.path("base").get("ref")),
-                    PullView.text(pr.path("user").get("login")), PullView.text(pr.get("updated_at"))));
+            out.add(new PullView.Listed(
+                    pr.path("number").asInt(0),
+                    PullView.text(pr.get("title")),
+                    PullView.text(pr.get("html_url")),
+                    state(pr),
+                    pr.path("draft").asBoolean(false),
+                    PullView.text(pr.path("head").get("ref")),
+                    PullView.text(pr.path("base").get("ref")),
+                    PullView.text(pr.path("user").get("login")),
+                    PullView.text(pr.get("updated_at"))));
         }
         return out;
     }
@@ -61,9 +68,16 @@ final class GitHubReader implements PullReader {
 
     @Override
     public void viewed(JsonNode pr, PullView v) {
-        v.pull(pr.path("number").asInt(0), PullView.text(pr.get("title")), PullView.text(pr.get("html_url")), state(pr),
-                pr.path("draft").asBoolean(false), PullView.text(pr.path("head").get("ref")), PullView.text(pr.path("base").get("ref")),
-                PullView.text(pr.path("user").get("login")), PullView.text(pr.get("updated_at")));
+        v.pull(
+                pr.path("number").asInt(0),
+                PullView.text(pr.get("title")),
+                PullView.text(pr.get("html_url")),
+                state(pr),
+                pr.path("draft").asBoolean(false),
+                PullView.text(pr.path("head").get("ref")),
+                PullView.text(pr.path("base").get("ref")),
+                PullView.text(pr.path("user").get("login")),
+                PullView.text(pr.get("updated_at")));
         v.sha(PullView.text(pr.path("head").get("sha")));
         v.body = PullView.text(pr.get("body"));
         v.mergeable = pr.path("mergeable").isBoolean() ? pr.get("mergeable").asBoolean() : null;
@@ -93,13 +107,18 @@ final class GitHubReader implements PullReader {
         for (String part : link.split(",")) {
             int open = part.indexOf('<');
             int close = part.indexOf('>', open + 1);
-            if (open < 0 || close < 0 || !part.substring(close + 1).replace(" ", "").contains(";rel=\"last\"")) {
+            if (open < 0
+                    || close < 0
+                    || !part.substring(close + 1).replace(" ", "").contains(";rel=\"last\"")) {
                 continue;
             }
             String url = part.substring(open + 1, close);
             int q = url.indexOf('?');
             for (String kv : q < 0 ? new String[0] : url.substring(q + 1).split("&")) {
-                if (kv.startsWith("page=") && kv.length() > 5 && kv.length() <= 11 && kv.substring(5).chars().allMatch(Character::isDigit)) {
+                if (kv.startsWith("page=")
+                        && kv.length() > 5
+                        && kv.length() <= 11
+                        && kv.substring(5).chars().allMatch(Character::isDigit)) {
                     return Integer.parseInt(kv.substring(5));
                 }
             }
@@ -148,7 +167,8 @@ final class GitHubReader implements PullReader {
                 }
             }
             case "statuses" -> {
-                if (answer.path("total_count").asInt(0) > answer.path("statuses").size()) {
+                if (answer.path("total_count").asInt(0)
+                        > answer.path("statuses").size()) {
                     v.checksTruncated = true;
                 }
                 for (JsonNode s : answer.path("statuses")) {
@@ -168,11 +188,12 @@ final class GitHubReader implements PullReader {
                         case "CHANGES_REQUESTED" -> v.reviewer(who, "changes_requested");
                         case "DISMISSED" -> v.reviewer(who, "commented");
                         case "COMMENTED" -> {
-                            if (!v.reviewers.containsKey(who) || v.reviewers.get(who).equals("pending")) {
+                            if (!v.reviewers.containsKey(who)
+                                    || v.reviewers.get(who).equals("pending")) {
                                 v.reviewer(who, "commented");
                             }
                         }
-                        default -> { }
+                        default -> {}
                     }
                 }
             }

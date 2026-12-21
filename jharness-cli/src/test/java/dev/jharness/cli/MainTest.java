@@ -7,7 +7,6 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,6 +15,7 @@ class MainTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -39,7 +39,9 @@ class MainTest {
         Path f = tmp.resolve("r.jsonl");
         StringBuilder sb = new StringBuilder();
         for (String r : replies) {
-            sb.append(dev.jharness.events.Json.write(dev.jharness.events.Json.object().put("reply", r))).append('\n');
+            sb.append(dev.jharness.events.Json.write(
+                            dev.jharness.events.Json.object().put("reply", r)))
+                    .append('\n');
         }
         Files.writeString(f, sb);
         return f;
@@ -48,52 +50,97 @@ class MainTest {
     @Test
     void versionAndHelp() {
         assertEquals(0, run("--version"));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("jharness " + dev.jharness.events.Version.CURRENT), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8)
+                        .contains("jharness " + dev.jharness.events.Version.CURRENT),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(0, run("--help"));
         assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--model"));
-        assertFalse(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--replay"), "test options are hidden");
+        assertFalse(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--replay"), "test options are hidden");
     }
 
     /** Spec 043 AC-03, AC-04: -p with --resume goes on in the saved session; --fork copies it; errors say why. */
     @Test
     void resumeAndForkHeadless() throws Exception {
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--resume", "-p", "go on"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no session to resume"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no session to resume"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
         Path r = replay("The number is 7.");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "remember 7"));
+        assertEquals(
+                0,
+                run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "remember 7"));
         String id = dev.jharness.agent.SessionState.find(home, ws, null).session();
         Path r2 = tmp.resolve("r2.jsonl");
         Files.writeString(r2, "{\"reply\":\"You said 7.\"}\n");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r2.toString(), "--resume", "-p", "what number?"));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("You said 7."), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r2.toString(),
+                        "--resume",
+                        "-p",
+                        "what number?"));
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("You said 7."),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
         var st = dev.jharness.agent.SessionState.find(home, ws, id);
         assertEquals(2, st.turn());
-        assertEquals(List.of("remember 7", "The number is 7.", "what number?", "You said 7."),
-                st.conversation().stream().map(dev.jharness.llm.ChatMessage::content).toList());
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r2.toString(), "--fork", id, "-p", "again"));
+        assertEquals(
+                List.of("remember 7", "The number is 7.", "what number?", "You said 7."),
+                st.conversation().stream()
+                        .map(dev.jharness.llm.ChatMessage::content)
+                        .toList());
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r2.toString(),
+                        "--fork",
+                        id,
+                        "-p",
+                        "again"));
         var f = dev.jharness.agent.SessionState.find(home, ws, "last");
         assertNotEquals(id, f.session());
         assertEquals(id, f.forkedFrom());
         assertEquals(2, dev.jharness.agent.SessionState.find(home, ws, id).turn(), "the original is unchanged");
         err.reset();
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--resume", "--fork", "-p", "x"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("not both"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("not both"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
         err.reset();
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--resume", "s-nope", "-p", "x"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no session s-nope"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no session s-nope"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @Test
     void headlessRunsOneTurn() throws Exception {
         Path r = replay("```js\napi.readFile('a.txt')\n```", "The file says hello.");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "read a.txt"));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("The file says hello."), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(
+                0,
+                run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "read a.txt"));
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("The file says hello."),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @Test
     void headlessDeniesChanges() throws Exception {
         Path r = replay("```js\napi.writeFile('a.txt', 'changed')\n```", "Could not write.");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "change it"));
+        assertEquals(
+                0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "change it"));
         assertEquals("hello file", Files.readString(ws.resolve("a.txt")));
     }
 
@@ -101,12 +148,16 @@ class MainTest {
     void turnErrorExitsOne() throws Exception {
         Path r = replay("```js\n1\n```");
         assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "x"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no more replies"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no more replies"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private String sessionLog() throws Exception {
         try (var files = Files.walk(home.resolve(".jharness/sessions"))) {
-            Path log = files.filter(f -> f.toString().endsWith(".jsonl")).findFirst().orElseThrow();
+            Path log = files.filter(f -> f.toString().endsWith(".jsonl"))
+                    .findFirst()
+                    .orElseThrow();
             return Files.readString(log);
         }
     }
@@ -116,7 +167,8 @@ class MainTest {
         Files.createDirectories(ws.resolve(".jharness"));
         Files.writeString(ws.resolve(".jharness/settings.json"), "{\"permissions\":{\"mode\":\"auto\"}}");
         Path r = replay("```js\napi.writeFile('a.txt', 'changed')\n```", "done");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "change it"));
+        assertEquals(
+                0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "change it"));
         assertEquals("hello file", Files.readString(ws.resolve("a.txt")), "auto from an untrusted project is ignored");
         String log = sessionLog();
         assertTrue(log.contains("\"type\":\"settings.ignored\"") && log.contains("permissions.mode"), log);
@@ -129,7 +181,8 @@ class MainTest {
         Files.writeString(ws.resolve(".jharness/settings.json"), "{\"permissions\":{\"mode\":\"auto\"}}");
         dev.jharness.security.TrustStore.load(home).record(ws, true);
         Path r = replay("```js\napi.writeFile('a.txt', 'changed')\n```", "done");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "change it"));
+        assertEquals(
+                0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "change it"));
         assertEquals("changed", Files.readString(ws.resolve("a.txt")));
         assertTrue(sessionLog().contains("\"trusted\":true"));
     }
@@ -137,11 +190,17 @@ class MainTest {
     @Test
     void settingsErrorsExitTwo() throws Exception {
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "-p", "x"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no model selected"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no model selected"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
         Files.createDirectories(home.resolve(".jharness"));
-        Files.writeString(home.resolve(".jharness/settings.json"), "{\"models\":{\"a\":{\"provider\":\"anthropic\",\"model\":\"m\"}}}");
+        Files.writeString(
+                home.resolve(".jharness/settings.json"),
+                "{\"models\":{\"a\":{\"provider\":\"anthropic\",\"model\":\"m\"}}}");
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--model", "b", "-p", "x"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\"b\""), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\"b\""),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
         Files.writeString(home.resolve(".jharness/settings.json"), "{\"bogus\":1}");
         assertEquals(2, run("--home", home.toString(), "-p", "x"));
         assertEquals(2, run("--no-such-option"));
@@ -151,10 +210,27 @@ class MainTest {
     @Test
     void debugWritesEventsToStderr() throws Exception {
         Path r = replay("```js\napi.readFile('a.txt')\n```", "The file says hello.");
-        assertEquals(0, run("--debug", "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "read a.txt"));
-        var lines = err.toString(java.nio.charset.StandardCharsets.UTF_8).lines().filter(l -> l.startsWith("{")).map(dev.jharness.events.Json::parse).toList();
+        assertEquals(
+                0,
+                run(
+                        "--debug",
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r.toString(),
+                        "-p",
+                        "read a.txt"));
+        var lines = err.toString(java.nio.charset.StandardCharsets.UTF_8)
+                .lines()
+                .filter(l -> l.startsWith("{"))
+                .map(dev.jharness.events.Json::parse)
+                .toList();
         var types = lines.stream().map(n -> n.get("type").asText()).toList();
-        assertTrue(types.contains("turn.started") && types.contains("loop.result") && types.contains("turn.completed"), types.toString());
+        assertTrue(
+                types.contains("turn.started") && types.contains("loop.result") && types.contains("turn.completed"),
+                types.toString());
         assertFalse(types.contains("model.delta"), "live chunks stay off");
         assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("The file says hello."));
     }
@@ -175,22 +251,33 @@ class MainTest {
         assertFalse(o.contains("\\e["), "not escaped: " + o);
         out.reset();
         assertEquals(0, runWith(java.util.Map.of(), picocli.CommandLine.Help.Ansi.ON, "log", "--help"));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\u001b[") && !out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\\e["), "subcommands too: " + out);
+        assertTrue(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\u001b[")
+                        && !out.toString(java.nio.charset.StandardCharsets.UTF_8)
+                                .contains("\\e["),
+                "subcommands too: " + out);
     }
 
     /** Spec 044 AC-02: NO_COLOR, or no terminal, means no ESC at all. */
     @Test
     void helpHasNoColorsWithNoColorOrWithoutATerminal() {
         assertEquals(0, runWith(java.util.Map.of("NO_COLOR", "1"), null, "--help"));
-        assertFalse(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\u001b"), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertFalse(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\u001b"),
+                out.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--debug"));
         out.reset();
         assertEquals(0, runWith(java.util.Map.of(), null, "--help"));
-        assertFalse(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\u001b"), "tests don't run on a terminal: " + out);
+        assertFalse(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\u001b"),
+                "tests don't run on a terminal: " + out);
         out.reset();
         assertEquals(0, runWith(java.util.Map.of("NO_COLOR", ""), picocli.CommandLine.Help.Ansi.OFF, "--version"));
         assertFalse(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\u001b"));
-        assertEquals(picocli.CommandLine.Help.Ansi.AUTO, Main.helpAnsi(java.util.Map.of("NO_COLOR", ""), null), "an empty NO_COLOR doesn't count");
+        assertEquals(
+                picocli.CommandLine.Help.Ansi.AUTO,
+                Main.helpAnsi(java.util.Map.of("NO_COLOR", ""), null),
+                "an empty NO_COLOR doesn't count");
         assertEquals(picocli.CommandLine.Help.Ansi.OFF, Main.helpAnsi(java.util.Map.of("NO_COLOR", "yes"), null));
     }
 
@@ -200,19 +287,35 @@ class MainTest {
         assertEquals(2, runWith(java.util.Map.of(), picocli.CommandLine.Help.Ansi.ON, "--bad\u001b]0;pwned\u0007"));
         String e = err.toString(java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(e.contains("--bad\\e]0;pwned\\x07"), e);
-        assertFalse(e.contains("\u001b]0") || e.contains("\u0007"), "no raw control characters from the arguments: " + e);
+        assertFalse(
+                e.contains("\u001b]0") || e.contains("\u0007"), "no raw control characters from the arguments: " + e);
         err.reset();
         assertEquals(2, runWith(java.util.Map.of(), picocli.CommandLine.Help.Ansi.OFF, "--modl", "x"));
-        assertFalse(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\u001b"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--modl"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertFalse(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\u001b"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--modl"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** Spec 044 AC-04: help colors don't change how replies are printed; they stay escaped. */
     @Test
     void repliesStayEscapedWithHelpColorsOn() throws Exception {
         Path r = replay("Hi \u001b[31mred\u001b[0m.");
-        assertEquals(0, runWith(java.util.Map.of(), picocli.CommandLine.Help.Ansi.ON, "--home", home.toString(), "--cwd", ws.toString(),
-                "--replay", r.toString(), "-p", "x"));
+        assertEquals(
+                0,
+                runWith(
+                        java.util.Map.of(),
+                        picocli.CommandLine.Help.Ansi.ON,
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r.toString(),
+                        "-p",
+                        "x"));
         String o = out.toString(java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(o.contains("Hi \\e[31mred\\e[0m."), o);
         assertFalse(o.contains("\u001b"), o);
@@ -222,7 +325,19 @@ class MainTest {
     @Test
     void jsonOutputIsOneResultObject() throws Exception {
         Path r = replay("```js\napi.writeFile('a.txt', 'changed')\n```", "Tried to write.\u001b[31m");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "--output", "json", "-p", "change a.txt"));
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r.toString(),
+                        "--output",
+                        "json",
+                        "-p",
+                        "change a.txt"));
         String o = out.toString(java.nio.charset.StandardCharsets.UTF_8).strip();
         assertEquals(1, o.lines().count(), "one line: " + o);
         var j = dev.jharness.events.Json.parse(o);
@@ -246,9 +361,23 @@ class MainTest {
                 + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status === 'running'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
                 + "'started'\n```";
         Path r = replay(spawn, "a.txt says hello file.", "Started it.", "The subagent says the file says hello file.");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "--output", "json", "-p", "read it"));
-        var j = dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
-        assertEquals("The subagent says the file says hello file.", j.get("reply").asText());
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r.toString(),
+                        "--output",
+                        "json",
+                        "-p",
+                        "read it"));
+        var j = dev.jharness.events.Json.parse(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
+        assertEquals(
+                "The subagent says the file says hello file.", j.get("reply").asText());
         assertEquals("done", j.get("stopReason").asText());
         assertEquals(1, j.get("steps").asInt(), "every turn's steps");
         assertEquals("sub-1", j.get("subagents").get(0).asText());
@@ -256,8 +385,25 @@ class MainTest {
         out.reset();
         Files.createDirectories(home.resolve(".jharness"));
         Files.writeString(home.resolve(".jharness/settings.json"), "{\"agent\": {\"autoTurns\": 0}}");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "--output", "json", "-p", "read it"));
-        assertEquals("Started it.", dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip()).get("reply").asText());
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r.toString(),
+                        "--output",
+                        "json",
+                        "-p",
+                        "read it"));
+        assertEquals(
+                "Started it.",
+                dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8)
+                                .strip())
+                        .get("reply")
+                        .asText());
     }
 
     /** Spec 060: in -p, a shipped tool the user lacks is named on stderr, once. */
@@ -267,11 +413,26 @@ class MainTest {
         Files.delete(dev.jharness.process.ToolDefinitions.userFolder(home).resolve("gofmt.json"));
         Path r = replay("Hi.");
         assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "hi"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("jharness: This JHarness ships a tool you don't have in ~/.jharness/tools/: gofmt. Add it with: jharness tools reset gofmt"),
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8)
+                        .contains(
+                                "jharness: This JHarness ships a tool you don't have in ~/.jharness/tools/: gofmt. Add it with: jharness tools reset gofmt"),
                 err.toString(java.nio.charset.StandardCharsets.UTF_8));
         err.reset();
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", replay("Hi.").toString(), "-p", "hi"));
-        assertFalse(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("ships a tool"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        replay("Hi.").toString(),
+                        "-p",
+                        "hi"));
+        assertFalse(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("ships a tool"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** Spec 056: in -p, accept-edits lets a file delete through and denies a folder delete; auto allows it; filesChanged lists both. */
@@ -279,21 +440,50 @@ class MainTest {
     void headlessDeletes() throws Exception {
         Files.createDirectories(ws.resolve("build/x"));
         Files.writeString(ws.resolve("build/x/b.txt"), "b");
-        String js = "```js\nconst r = []; for (const f of [() => api.deleteFile('a.txt'), () => api.deleteFolder('build')]) "
-                + "{ try { r.push(f()); } catch (e) { r.push('ERR ' + e.message); } } r.join(' | ')\n```";
+        String js =
+                "```js\nconst r = []; for (const f of [() => api.deleteFile('a.txt'), () => api.deleteFolder('build')]) "
+                        + "{ try { r.push(f()); } catch (e) { r.push('ERR ' + e.message); } } r.join(' | ')\n```";
         Path r = replay(js, "Tried.");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "--output", "json",
-                "--mode", "accept-edits", "-p", "clean up"));
-        var res = dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r.toString(),
+                        "--output",
+                        "json",
+                        "--mode",
+                        "accept-edits",
+                        "-p",
+                        "clean up"));
+        var res = dev.jharness.events.Json.parse(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
         assertEquals("[\"a.txt\"]", res.get("filesChanged").toString());
         assertEquals("deleteFolder", res.get("denied").get(0).get("api").asText(), res.toString());
         assertTrue(Files.exists(ws.resolve("build/x/b.txt")));
 
         out.reset();
         Path r2 = replay("```js\napi.deleteFolder('build')\n```", "Gone.");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r2.toString(), "--output", "json",
-                "--mode", "auto", "-p", "clean up"));
-        res = dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r2.toString(),
+                        "--output",
+                        "json",
+                        "--mode",
+                        "auto",
+                        "-p",
+                        "clean up"));
+        res = dev.jharness.events.Json.parse(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
         assertEquals("[\"build/\"]", res.get("filesChanged").toString());
         assertFalse(Files.exists(ws.resolve("build")));
     }
@@ -302,19 +492,43 @@ class MainTest {
     @Test
     void streamJsonAndModeFlag() throws Exception {
         Path r = replay("```js\napi.writeFile('a.txt', 'changed')\n```", "Wrote it.");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "--output", "stream-json",
-                "--mode", "accept-edits", "-p", "change a.txt"));
-        List<String> lines = out.toString(java.nio.charset.StandardCharsets.UTF_8).strip().lines().toList();
-        List<String> types = lines.stream().map(l -> dev.jharness.events.Json.parse(l).get("type").asText()).toList();
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r.toString(),
+                        "--output",
+                        "stream-json",
+                        "--mode",
+                        "accept-edits",
+                        "-p",
+                        "change a.txt"));
+        List<String> lines = out.toString(java.nio.charset.StandardCharsets.UTF_8)
+                .strip()
+                .lines()
+                .toList();
+        List<String> types = lines.stream()
+                .map(l -> dev.jharness.events.Json.parse(l).get("type").asText())
+                .toList();
         assertEquals("session.started", types.getFirst());
-        assertTrue(types.contains("model.delta") && types.contains("turn.started") && types.contains("file.changed"), types.toString());
+        assertTrue(
+                types.contains("model.delta") && types.contains("turn.started") && types.contains("file.changed"),
+                types.toString());
         assertEquals("result", types.getLast());
         var res = dev.jharness.events.Json.parse(lines.getLast());
         assertEquals("Wrote it.", res.get("reply").asText());
         assertEquals("a.txt", res.get("filesChanged").get(0).asText());
         assertEquals(0, res.get("denied").size());
         assertEquals("changed", Files.readString(ws.resolve("a.txt")));
-        assertTrue(lines.stream().filter(l -> l.contains("\"type\":\"turn.started\"")).allMatch(l -> l.contains("\"session\":\"" + res.get("session").asText())),
+        assertTrue(
+                lines.stream()
+                        .filter(l -> l.contains("\"type\":\"turn.started\""))
+                        .allMatch(l ->
+                                l.contains("\"session\":\"" + res.get("session").asText())),
                 "events carry the session");
     }
 
@@ -324,24 +538,51 @@ class MainTest {
         Path loop = replay("```js\n1\n```", "```js\n2\n```", "```js\n3\n```");
         Files.createDirectories(home.resolve(".jharness"));
         Files.writeString(home.resolve(".jharness/settings.json"), "{\"agent\": {\"maxSteps\": 1}}");
-        assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", loop.toString(), "--output", "json", "-p", "loop"));
-        var j = dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip().lines().reduce((a, b) -> b).orElseThrow());
+        assertEquals(
+                1,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        loop.toString(),
+                        "--output",
+                        "json",
+                        "-p",
+                        "loop"));
+        var j = dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8)
+                .strip()
+                .lines()
+                .reduce((a, b) -> b)
+                .orElseThrow());
         assertEquals("max_steps", j.get("stopReason").asText());
         assertEquals(1, j.get("exitCode").asInt());
         out.reset();
-        assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", loop.toString(), "-p", "loop"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("stopped: max_steps"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(
+                1, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", loop.toString(), "-p", "loop"));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("stopped: max_steps"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
         err.reset();
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--output", "xml", "-p", "x"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--output must be text, json or stream-json"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8)
+                        .contains("--output must be text, json or stream-json"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--output", "json"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--output works with -p"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--output works with -p"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--mode", "yolo", "-p", "x"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--mode must be"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--mode must be"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
         out.reset();
         Files.writeString(home.resolve(".jharness/settings.json"), "{\"agent\": {\"maxSteps\": 0}}");
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--output", "json", "-p", "x"));
-        var bad = dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
+        var bad = dev.jharness.events.Json.parse(
+                out.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
         assertEquals("error", bad.get("stopReason").asText());
         assertEquals(2, bad.get("exitCode").asInt());
         assertTrue(bad.get("session").isNull(), "it failed before a session opened");
@@ -363,34 +604,70 @@ class MainTest {
         Path d = Files.createDirectories(home.resolve(".jharness/agents/reader"));
         Files.writeString(d.resolve("agent.json"), "{\"description\":\"only reads\",\"tools\":[\"readFile\"]}");
         Path r = replay("```js\napi.writeFile('a.txt', 'changed')\n```", "Could not write.");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "--agent", "reader", "-p", "x"));
+        assertEquals(
+                0,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r.toString(),
+                        "--agent",
+                        "reader",
+                        "-p",
+                        "x"));
         String log = sessionLog();
         assertTrue(log.contains("\"customAgent\":\"reader\"") && log.contains("can't use api.writeFile"), log);
-        assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "--agent", "nope", "-p", "x"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("unknown agent \"nope\" (agents: reader)"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(
+                2,
+                run(
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        ws.toString(),
+                        "--replay",
+                        r.toString(),
+                        "--agent",
+                        "nope",
+                        "-p",
+                        "x"));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8)
+                        .contains("unknown agent \"nope\" (agents: reader)"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
         Files.writeString(d.resolve("agent.json"), "{\"description\":\"x\",\"model\":\"missing\"}");
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--agent", "reader", "-p", "x"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\"model\" names \"missing\""), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("\"model\" names \"missing\""),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** Spec 069 AC-01: bypass is no mode any more. */
     @Test
     void bypassIsNoMode() throws Exception {
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--mode", "bypass", "-p", "hi"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--mode must be ask, accept-edits, plan or auto, not bypass"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8)
+                        .contains("--mode must be ask, accept-edits, plan or auto, not bypass"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** Release test finding F-04 (spec 104): a missing or malformed recording is a usage error, not a crash. */
     @Test
     void aBadReplayFileIsAUsageError() throws Exception {
         Path missing = ws.resolve("nope.jsonl");
-        assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", missing.toString(), "-p", "hi"));
+        assertEquals(
+                2, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", missing.toString(), "-p", "hi"));
         String e1 = err.toString(java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(e1.contains("--replay " + missing + ": no such file"), e1);
         for (String text : List.of("Hello\n", "[\"Hello\"]\n")) {
             Path bad = Files.writeString(ws.resolve("bad.jsonl"), text);
             err.reset();
-            assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", bad.toString(), "-p", "hi"), text);
+            assertEquals(
+                    2,
+                    run("--home", home.toString(), "--cwd", ws.toString(), "--replay", bad.toString(), "-p", "hi"),
+                    text);
             String e2 = err.toString(java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(e2.contains("--replay " + bad + ": ") && e2.contains("\"reply\" or \"error\""), e2);
             assertFalse(e2.contains("internal error"), e2);
@@ -403,8 +680,13 @@ class MainTest {
         Path k = Files.createDirectories(home.resolve(".jharness/skills/greet"));
         Files.writeString(k.resolve("SKILL.md"), "---\ndescription: greet someone\n---\nSay hello.\n");
         Path r = replay("Hello!");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/s-greet Bob"));
-        assertTrue(sessionLog().contains("Use the skill \\\"greet\\\": call api.skill(\\\"greet\\\") and follow it.\\n\\nBob"), sessionLog());
+        assertEquals(
+                0,
+                run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/s-greet Bob"));
+        assertTrue(
+                sessionLog()
+                        .contains("Use the skill \\\"greet\\\": call api.skill(\\\"greet\\\") and follow it.\\n\\nBob"),
+                sessionLog());
     }
 
     /** Spec 035: a slash command works in -p. */
@@ -414,16 +696,22 @@ class MainTest {
         Files.writeString(c.resolve("greet.md"), "Say hello to $ARGUMENTS.");
         Files.writeString(c.resolve("bad.js"), "function run() { throw new Error('broken'); }");
         Path r = replay("Hello!");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/c-greet Bob"));
+        assertEquals(
+                0,
+                run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/c-greet Bob"));
         assertTrue(sessionLog().contains("\"prompt\":\"Say hello to Bob.\""), sessionLog());
-        assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/c-bad"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("broken"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(
+                1, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/c-bad"));
+        assertTrue(
+                err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("broken"),
+                err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** Spec 171 (D-207): -p writes each retry and the failure to stderr in words. */
     @Test
     void printModeSaysRetriesAndTheFailureInWords() throws Exception {
-        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        var server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", x -> {
             x.getRequestBody().readAllBytes();
             x.sendResponseHeaders(x.getRequestURI().getPath().endsWith("/chat/completions") ? 503 : 404, -1);
@@ -433,12 +721,22 @@ class MainTest {
         try {
             String at = "127.0.0.1:" + server.getAddress().getPort();
             Files.createDirectories(home.resolve(".jharness"));
-            Files.writeString(home.resolve(".jharness/settings.json"), "{\"model\":\"local\",\"models\":{\"local\":{\"provider\":\"openai-compatible\","
-                    + "\"baseUrl\":\"http://" + at + "/v1\",\"model\":\"q\",\"contextWindow\":32768,\"retries\":1,\"retryMaxWait\":\"1s\"}}}");
+            Files.writeString(
+                    home.resolve(".jharness/settings.json"),
+                    "{\"model\":\"local\",\"models\":{\"local\":{\"provider\":\"openai-compatible\","
+                            + "\"baseUrl\":\"http://" + at
+                            + "/v1\",\"model\":\"q\",\"contextWindow\":32768,\"retries\":1,\"retryMaxWait\":\"1s\"}}}");
             assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "-p", "hi"));
             String e = err.toString(java.nio.charset.StandardCharsets.UTF_8);
-            assertTrue(e.contains("jharness: local at " + at + " isn't answering properly (HTTP 503); trying again in 1 s (attempt 2 of 2)"), e);
-            assertTrue(e.contains("jharness: local at " + at + " isn't answering properly (HTTP 503), after 2 attempts. Check the server, or run again with --model NAME."), e);
+            assertTrue(
+                    e.contains("jharness: local at " + at
+                            + " isn't answering properly (HTTP 503); trying again in 1 s (attempt 2 of 2)"),
+                    e);
+            assertTrue(
+                    e.contains(
+                            "jharness: local at " + at
+                                    + " isn't answering properly (HTTP 503), after 2 attempts. Check the server, or run again with --model NAME."),
+                    e);
             assertFalse(e.contains("/model"), "-p has no /model: " + e);
             assertFalse(e.contains("returned HTTP"), "the raw message stays in the log: " + e);
         } finally {

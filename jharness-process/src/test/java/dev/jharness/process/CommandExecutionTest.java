@@ -2,6 +2,11 @@ package dev.jharness.process;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.security.Workspace;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,16 +17,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Event;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-import dev.jharness.security.Workspace;
 
 /**
  * The command-execution checks in one place (spec 015, AC-08): no shell, pinned executables, the
@@ -33,6 +31,7 @@ class CommandExecutionTest {
 
     @TempDir
     Path tmp;
+
     Path ws;
     Path git;
     EventBus bus;
@@ -51,7 +50,10 @@ class CommandExecutionTest {
 
     /** Test setup only, outside ProcessRunner. */
     private void sh(String... cmd) throws Exception {
-        Process p = new ProcessBuilder(cmd).directory(ws.toFile()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(cmd)
+                .directory(ws.toFile())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertEquals(0, p.waitFor(), out);
     }
@@ -61,7 +63,8 @@ class CommandExecutionTest {
     }
 
     private GitOperations gitOps() {
-        return new GitOperations(runner(), Executables.resolve("git", ws).orElseThrow(), new Workspace(ws), Duration.ofSeconds(30));
+        return new GitOperations(
+                runner(), Executables.resolve("git", ws).orElseThrow(), new Workspace(ws), Duration.ofSeconds(30));
     }
 
     private Path script(String name, String body) throws Exception {
@@ -83,8 +86,12 @@ class CommandExecutionTest {
             assertThrows(IllegalArgumentException.class, () -> Executables.resolve(sh, "/bin:/usr/bin", ws), sh);
         }
         Path m = marker("shell");
-        ProcessResult r = runner().run(new Executable("fixture", script("echo-arg", "printf '%s' \"$1\"")),
-                List.of("$(touch " + m + "); touch " + m + " | `touch " + m + "`"), ws, Duration.ofSeconds(10), Map.of());
+        ProcessResult r = runner().run(
+                        new Executable("fixture", script("echo-arg", "printf '%s' \"$1\"")),
+                        List.of("$(touch " + m + "); touch " + m + " | `touch " + m + "`"),
+                        ws,
+                        Duration.ofSeconds(10),
+                        Map.of());
         assertEquals(0, r.exitCode(), r.full());
         assertTrue(r.output().startsWith("$(touch"), r.output());
         assertFalse(Files.exists(m));
@@ -96,16 +103,20 @@ class CommandExecutionTest {
     void aReplacedExecutableDoesNotRun() throws Exception {
         Path f = script("tool", "echo one");
         Executable exe = new Executable("fixture", f);
-        assertEquals(0, runner().run(exe, List.of(), ws, Duration.ofSeconds(10), Map.of()).exitCode());
+        assertEquals(
+                0,
+                runner().run(exe, List.of(), ws, Duration.ofSeconds(10), Map.of())
+                        .exitCode());
 
         // Same path, different file: replaced by rename, as an upgrade or an attacker would.
         Path other = script("tool.new", "echo two; echo longer than before");
         Files.move(other, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         events.clear();
-        OperationException e = assertThrows(OperationException.class,
-                () -> runner().run(exe, List.of(), ws, Duration.ofSeconds(10), Map.of()));
+        OperationException e = assertThrows(
+                OperationException.class, () -> runner().run(exe, List.of(), ws, Duration.ofSeconds(10), Map.of()));
         assertTrue(e.getMessage().contains("changed since it was resolved"), e.getMessage());
-        assertEquals(List.of("process.refused"), events.stream().map(Event::type).toList());
+        assertEquals(
+                List.of("process.refused"), events.stream().map(Event::type).toList());
         assertEquals("fixture", events.getFirst().body().get("executable").asText());
     }
 
@@ -114,7 +125,8 @@ class CommandExecutionTest {
         Path f = script("tool2", "echo one");
         Executable exe = new Executable("fixture", f);
         Files.writeString(f, "#!/bin/sh\necho rewritten, and longer\n");
-        assertThrows(OperationException.class, () -> runner().run(exe, List.of(), ws, Duration.ofSeconds(10), Map.of()));
+        assertThrows(
+                OperationException.class, () -> runner().run(exe, List.of(), ws, Duration.ofSeconds(10), Map.of()));
     }
 
     // --- o+w skip (AC-05) ---
@@ -128,7 +140,9 @@ class CommandExecutionTest {
         assertTrue(Executables.resolve("git", bin.toString(), ws).isEmpty(), "o+w file");
 
         Files.setPosixFilePermissions(tool, PosixFilePermissions.fromString("rwxr-xr-x"));
-        assertEquals(tool.toRealPath(), Executables.resolve("git", bin.toString(), ws).orElseThrow().path());
+        assertEquals(
+                tool.toRealPath(),
+                Executables.resolve("git", bin.toString(), ws).orElseThrow().path());
 
         Files.setPosixFilePermissions(bin, PosixFilePermissions.fromString("rwxrwxrwx"));
         assertTrue(Executables.resolve("git", bin.toString(), ws).isEmpty(), "o+w folder");
@@ -140,30 +154,58 @@ class CommandExecutionTest {
     @Test
     void onlyNamedVariablesReachTheChild() throws Exception {
         assertThrows(IllegalArgumentException.class, () -> ProcessRunner.checkEnv(Map.of("LD_PRELOAD", "/x.so")));
-        assertThrows(IllegalArgumentException.class, () -> ProcessRunner.checkEnv(Map.of("DYLD_INSERT_LIBRARIES", "/x")));
-        assertThrows(IllegalArgumentException.class, () -> ProcessRunner.checkEnv(Map.of("NODE_OPTIONS", "--require x")));
-        assertThrows(IllegalArgumentException.class, () -> ProcessRunner.checkEnv(Map.of("GIT_CONFIG_PARAMETERS", "'a.b=c'")));
+        assertThrows(
+                IllegalArgumentException.class, () -> ProcessRunner.checkEnv(Map.of("DYLD_INSERT_LIBRARIES", "/x")));
+        assertThrows(
+                IllegalArgumentException.class, () -> ProcessRunner.checkEnv(Map.of("NODE_OPTIONS", "--require x")));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ProcessRunner.checkEnv(Map.of("GIT_CONFIG_PARAMETERS", "'a.b=c'")));
         assertThrows(IllegalArgumentException.class, () -> ProcessRunner.checkEnv(Map.of("BASH_ENV", "/x")));
         Path never = marker("never");
-        assertThrows(IllegalArgumentException.class, () -> runner().run(new Executable("fixture", script("t", "touch " + never)),
-                List.of(), ws, Duration.ofSeconds(10), Map.of("LD_PRELOAD", "/x.so")));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> runner().run(
+                                new Executable("fixture", script("t", "touch " + never)),
+                                List.of(),
+                                ws,
+                                Duration.ofSeconds(10),
+                                Map.of("LD_PRELOAD", "/x.so")));
         assertFalse(Files.exists(never));
 
-        ProcessResult r = runner().run(new Executable("fixture", script("env", "/usr/bin/env")), List.of(), ws,
-                Duration.ofSeconds(10), Map.of("GIT_TERMINAL_PROMPT", "0"));
-        Set<String> allowed = Set.of("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "GIT_TERMINAL_PROMPT", "PWD", "SHLVL", "_", "OLDPWD");
+        ProcessResult r = runner().run(
+                        new Executable("fixture", script("env", "/usr/bin/env")),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(10),
+                        Map.of("GIT_TERMINAL_PROMPT", "0"));
+        Set<String> allowed = Set.of(
+                "PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "GIT_TERMINAL_PROMPT", "PWD", "SHLVL", "_", "OLDPWD");
         for (String line : r.output().lines().toList()) {
             assertTrue(allowed.contains(line.split("=", 2)[0]), line);
         }
-        String tmpdir = r.output().lines().filter(l -> l.startsWith("TMPDIR=")).findFirst().orElseThrow();
+        String tmpdir = r.output()
+                .lines()
+                .filter(l -> l.startsWith("TMPDIR="))
+                .findFirst()
+                .orElseThrow();
         assertNotEquals("TMPDIR=" + System.getenv("TMPDIR"), tmpdir, "the sandbox's temp folder, not ours");
     }
 
     @Test
     void buildToolEnvironmentsUseOnlyNamedVariables() {
         // What BuildOperations sets for npm (spec 013) must pass the allowlist.
-        for (String n : List.of("npm_config_proxy", "npm_config_https_proxy", "npm_config_update_notifier", "npm_config_fund",
-                "npm_config_audit", "npm_config_color", "npm_config_progress", "JAVA_HOME", "JAVA_TOOL_OPTIONS", "PATH")) {
+        for (String n : List.of(
+                "npm_config_proxy",
+                "npm_config_https_proxy",
+                "npm_config_update_notifier",
+                "npm_config_fund",
+                "npm_config_audit",
+                "npm_config_color",
+                "npm_config_progress",
+                "JAVA_HOME",
+                "JAVA_TOOL_OPTIONS",
+                "PATH")) {
             assertDoesNotThrow(() -> ProcessRunner.checkEnv(Map.of(n, "x")), n);
         }
     }
@@ -171,24 +213,44 @@ class CommandExecutionTest {
     @Test
     void gitNetworkEnvironmentUsesOnlyNamedVariables() {
         // Spec 017: the proxy and tokens reach git as GIT_CONFIG_* entries.
-        for (String n : List.of("GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_12",
+        for (String n : List.of(
+                "GIT_ASKPASS",
+                "GIT_CONFIG_COUNT",
+                "GIT_CONFIG_KEY_0",
+                "GIT_CONFIG_VALUE_0",
+                "GIT_CONFIG_KEY_12",
                 "npm_config_offline")) {
             assertDoesNotThrow(() -> ProcessRunner.checkEnv(Map.of(n, "x")), n);
         }
-        for (String n : List.of("GIT_CONFIG_KEY_", "GIT_CONFIG_KEY_123", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_SSH_COMMAND",
-                "GIT_SSL_NO_VERIFY", "GIT_TRACE")) {
+        for (String n : List.of(
+                "GIT_CONFIG_KEY_",
+                "GIT_CONFIG_KEY_123",
+                "GIT_CONFIG_GLOBAL",
+                "GIT_CONFIG_SYSTEM",
+                "GIT_SSH_COMMAND",
+                "GIT_SSL_NO_VERIFY",
+                "GIT_TRACE")) {
             assertThrows(IllegalArgumentException.class, () -> ProcessRunner.checkEnv(Map.of(n, "x")), n);
         }
     }
 
     @Test
     void secretsAreRedactedFromOutputAndEvents() throws Exception {
-        ProcessResult r = runner().run(new Executable("fixture", script("echo", "echo tok-123 and dG9rLTEyMw== and tok-1234")),
-                List.of(), ws, Duration.ofSeconds(10), Map.of(), ChildSandbox.Grants.NONE, List.of("tok-123", "dG9rLTEyMw==", "tok-1234"));
+        ProcessResult r = runner().run(
+                        new Executable("fixture", script("echo", "echo tok-123 and dG9rLTEyMw== and tok-1234")),
+                        List.of(),
+                        ws,
+                        Duration.ofSeconds(10),
+                        Map.of(),
+                        ChildSandbox.Grants.NONE,
+                        List.of("tok-123", "dG9rLTEyMw==", "tok-1234"));
         assertEquals("*** and *** and ***", r.output().strip());
         assertFalse(r.full().contains("tok-"), r.full());
         // Spec 193: the session log gets the same redacted output, and no event holds a secret.
-        Event done = events.stream().filter(e -> e.type().equals("process.completed")).findFirst().orElseThrow();
+        Event done = events.stream()
+                .filter(e -> e.type().equals("process.completed"))
+                .findFirst()
+                .orElseThrow();
         assertEquals("*** and *** and ***", done.body().get("output").asText().strip());
         for (Event e : events) {
             String body = Json.write(e.body());
@@ -201,13 +263,16 @@ class CommandExecutionTest {
     @Test
     void argumentLimits() {
         assertThrows(IllegalArgumentException.class, () -> ProcessRunner.checkArgs(List.of("a\0b")));
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> ProcessRunner.checkArgs(Collections.nCopies(ProcessRunner.MAX_ARGS + 1, "x")));
         assertDoesNotThrow(() -> ProcessRunner.checkArgs(Collections.nCopies(ProcessRunner.MAX_ARGS, "x")));
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> ProcessRunner.checkArgs(List.of("é".repeat(ProcessRunner.MAX_ARG_BYTES / 2 + 1))));
         assertDoesNotThrow(() -> ProcessRunner.checkArgs(List.of("x".repeat(ProcessRunner.MAX_ARG_BYTES))));
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> ProcessRunner.checkArgs(Collections.nCopies(9, "x".repeat(ProcessRunner.MAX_ARG_BYTES))));
     }
 
@@ -224,24 +289,48 @@ class CommandExecutionTest {
         Files.writeString(ws.resolve("a.txt"), "a\n");
         Files.writeString(ws.resolve("b.md"), "b\n");
         GitOperations ops = gitOps();
-        assertEquals(0, ops.run(Json.parseObject("{\"op\":\"add\",\"paths\":[\"a.txt\",\"b.md\",\".gitattributes\"]}")).exitCode());
-        assertEquals(0, ops.run(Json.parseObject("{\"op\":\"commit\",\"message\":\"c\"}")).exitCode());
+        assertEquals(
+                0,
+                ops.run(Json.parseObject("{\"op\":\"add\",\"paths\":[\"a.txt\",\"b.md\",\".gitattributes\"]}"))
+                        .exitCode());
+        assertEquals(
+                0,
+                ops.run(Json.parseObject("{\"op\":\"commit\",\"message\":\"c\"}"))
+                        .exitCode());
         Files.writeString(ws.resolve("a.txt"), "changed\n");
         ops.run(Json.parseObject("{\"op\":\"status\"}"));
         ops.run(Json.parseObject("{\"op\":\"diff\"}"));
-        assertEquals(0, ops.run(Json.parseObject("{\"op\":\"restore\",\"paths\":[\"a.txt\"]}")).exitCode());
+        assertEquals(
+                0,
+                ops.run(Json.parseObject("{\"op\":\"restore\",\"paths\":[\"a.txt\"]}"))
+                        .exitCode());
         assertEquals("a\n", Files.readString(ws.resolve("a.txt")));
         assertFalse(Files.exists(m), "a repo-defined filter driver ran");
     }
 
     @Test
     void repoFiltersAreFoundByScope() {
-        ProcessResult r = new ProcessResult(0, "", false,
-                "local\tfilter.evil.clean\nworktree\tfilter.a.b.smudge\nglobal\tfilter.lfs.clean\ncommand\tfilter.x.clean\n", false, false, 1);
+        ProcessResult r = new ProcessResult(
+                0,
+                "",
+                false,
+                "local\tfilter.evil.clean\nworktree\tfilter.a.b.smudge\nglobal\tfilter.lfs.clean\ncommand\tfilter.x.clean\n",
+                false,
+                false,
+                1);
         assertEquals(Set.of("evil", "a.b"), GitOperations.repoFilters(r));
         assertEquals(Set.of(), GitOperations.repoFilters(new ProcessResult(1, "", false, "", false, false, 1)));
-        assertEquals(List.of("-c", "filter.evil.clean=", "-c", "filter.evil.smudge=", "-c", "filter.evil.process=",
-                "-c", "filter.evil.required=false"), GitOperations.filterOverrides(Set.of("evil")));
+        assertEquals(
+                List.of(
+                        "-c",
+                        "filter.evil.clean=",
+                        "-c",
+                        "filter.evil.smudge=",
+                        "-c",
+                        "filter.evil.process=",
+                        "-c",
+                        "filter.evil.required=false"),
+                GitOperations.filterOverrides(Set.of("evil")));
     }
 
     @Test
@@ -265,7 +354,9 @@ class CommandExecutionTest {
         String sha = out(git.toString(), "hash-object", "-t", "commit", "-w", objFile.toString());
         sh(git.toString(), "update-ref", "HEAD", sha);
         assertEquals(0, ops.run(Json.parseObject("{\"op\":\"log\",\"max\":1}")).exitCode());
-        assertEquals(0, ops.run(Json.parseObject("{\"op\":\"show\",\"rev\":\"HEAD\"}")).exitCode());
+        assertEquals(
+                0,
+                ops.run(Json.parseObject("{\"op\":\"show\",\"rev\":\"HEAD\"}")).exitCode());
         assertFalse(Files.exists(m), "the repo's gpg.program ran");
     }
 
@@ -278,15 +369,26 @@ class CommandExecutionTest {
         ProcessResult st = gitOps().run(Json.parseObject("{\"op\":\"status\"}"));
         assertTrue(st.output().contains("in.txt"), st.output());
         assertFalse(st.output().contains("secret.txt"), st.output());
-        var started = events.stream().filter(e -> e.type().equals("process.started")).toList();
+        var started =
+                events.stream().filter(e -> e.type().equals("process.started")).toList();
         assertEquals(2, started.size(), "the filter lookup, then the operation");
     }
 
     @Test
     void hardeningPrefixHasTheNewFlags() {
-        for (String f : List.of("commit.gpgSign=false", "tag.gpgSign=false", "log.showSignature=false",
-                "submodule.recurse=false", "gc.auto=0", "maintenance.auto=false", "core.hooksPath=/dev/null", "merge.verifySignatures=false",
-                "push.gpgSign=false", "gpg.program=", "gpg.ssh.program=", "gpg.x509.program=")) {
+        for (String f : List.of(
+                "commit.gpgSign=false",
+                "tag.gpgSign=false",
+                "log.showSignature=false",
+                "submodule.recurse=false",
+                "gc.auto=0",
+                "maintenance.auto=false",
+                "core.hooksPath=/dev/null",
+                "merge.verifySignatures=false",
+                "push.gpgSign=false",
+                "gpg.program=",
+                "gpg.ssh.program=",
+                "gpg.x509.program=")) {
             assertTrue(GitOperations.HARDENING.contains(f), f);
         }
         assertEquals(GitOperations.HARDENING, GitOperations.FILTER_QUERY.subList(0, GitOperations.HARDENING.size()));

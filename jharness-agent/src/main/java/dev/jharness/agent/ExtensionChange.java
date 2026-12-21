@@ -40,12 +40,18 @@ public record ExtensionChange(String kind, String name, String scope, String wha
         String cmd = command(kind);
         return switch (what) {
             case "added" -> "New " + who() + " added after start, not loaded yet; " + cmd + " loads it.";
-            case "changed" -> "Changed " + who() + " since it loaded; " + cmd + (kind.equals("plugins") || kind.equals("mcp") ? " restarts it." : " loads it again.");
+            case "changed" ->
+                "Changed " + who() + " since it loaded; " + cmd
+                        + (kind.equals("plugins") || kind.equals("mcp") ? " restarts it." : " loads it again.");
             case "removed" -> "Removed " + who() + " from disk, still running; " + cmd + " stops it.";
             case "broken" -> capital(who()) + " can't load: " + detail + ". Fix it, then " + cmd + ".";
             case "untrusted" -> capital(who()) + " isn't loaded: this project isn't trusted.";
-            case "unconfirmed" -> capital(who()) + " is new or changed since you confirmed the project's tools; restart jharness here to review it.";
-            case "start-only" -> capital(who()) + " changed since start; " + singular(kind) + "s load only at start, so restart jharness to use it.";
+            case "unconfirmed" ->
+                capital(who())
+                        + " is new or changed since you confirmed the project's tools; restart jharness here to review it.";
+            case "start-only" ->
+                capital(who()) + " changed since start; " + singular(kind)
+                        + "s load only at start, so restart jharness to use it.";
             default -> capital(who()) + ": " + what + (detail.isEmpty() ? "" : " (" + detail + ")") + ".";
         };
     }
@@ -54,12 +60,16 @@ public record ExtensionChange(String kind, String name, String scope, String wha
     public String done() {
         return switch (what) {
             case "added" -> "new " + who() + ", loaded";
-            case "changed" -> "changed " + who() + (kind.equals("plugins") || kind.equals("mcp") ? ", restarted" : ", loaded again");
+            case "changed" ->
+                "changed " + who() + (kind.equals("plugins") || kind.equals("mcp") ? ", restarted" : ", loaded again");
             case "removed" -> "removed " + who() + ", stopped";
             case "broken" -> who() + " didn't load: " + detail;
             case "untrusted" -> who() + " not loaded: this project isn't trusted";
-            case "unconfirmed" -> who() + " not loaded: new or changed since you confirmed the project's tools; restart jharness here to review it";
-            case "start-only" -> who() + " changed; " + singular(kind) + "s load only at start: restart jharness to use it";
+            case "unconfirmed" ->
+                who()
+                        + " not loaded: new or changed since you confirmed the project's tools; restart jharness here to review it";
+            case "start-only" ->
+                who() + " changed; " + singular(kind) + "s load only at start: restart jharness to use it";
             default -> who() + ": " + what + (detail.isEmpty() ? "" : " (" + detail + ")");
         };
     }

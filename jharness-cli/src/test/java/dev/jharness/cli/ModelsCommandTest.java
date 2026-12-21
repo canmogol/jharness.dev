@@ -2,6 +2,11 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.sun.net.httpserver.HttpServer;
+import dev.jharness.events.SessionLog;
+import dev.jharness.events.SessionLogs;
+import dev.jharness.net.models.LocalModels;
+import dev.jharness.net.models.ModelStore;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -11,19 +16,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.sun.net.httpserver.HttpServer;
-
-import dev.jharness.events.SessionLog;
-import dev.jharness.events.SessionLogs;
-import dev.jharness.net.models.LocalModels;
-import dev.jharness.net.models.ModelStore;
 
 /** Spec 075, AC-02: {@code jharness models}. */
 class ModelsCommandTest {
@@ -51,7 +48,11 @@ class ModelsCommandTest {
     }
 
     private static Terminal terminal(String input) throws Exception {
-        return new DumbTerminal("test", "dumb", new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)), new ByteArrayOutputStream(),
+        return new DumbTerminal(
+                "test",
+                "dumb",
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                new ByteArrayOutputStream(),
                 StandardCharsets.UTF_8);
     }
 
@@ -112,18 +113,48 @@ class ModelsCommandTest {
             int port = server.getAddress().getPort();
             Path rules = Files.createDirectories(home.resolve(".jharness")).resolve("network.rules");
             Files.writeString(rules, "allow 127.0.0.1:" + port + "\n");
-            assertEquals(1, run(terminal("y\n"), "models", "pull", "laya", "--home", home.toString(), "--url",
-                    "http://127.0.0.1:" + port + "/laya.gguf"));
-            assertTrue(err().contains("laya was not downloaded: the download stopped at 8 of 449397600 bytes"), "ERR=" + err());
+            assertEquals(
+                    1,
+                    run(
+                            terminal("y\n"),
+                            "models",
+                            "pull",
+                            "laya",
+                            "--home",
+                            home.toString(),
+                            "--url",
+                            "http://127.0.0.1:" + port + "/laya.gguf"));
+            assertTrue(
+                    err().contains("laya was not downloaded: the download stopped at 8 of 449397600 bytes"),
+                    "ERR=" + err());
             String text = Files.readString(rules);
             assertTrue(text.contains("allow huggingface.co\n") && text.contains("allow *.hf.co\n"), text);
             ModelStore store = new ModelStore(ModelStore.folder(home));
             assertFalse(Files.exists(store.path(LocalModels.LAYA)));
             var logs = SessionLogs.project(home, store.folder());
-            List<String> types = SessionLog.read(logs.getFirst().file()).stream().map(e -> e.get("type").asText()).toList();
-            assertTrue(types.containsAll(List.of("network.rule_added", "network.allowed", "model.download.started", "model.download.failed")), types.toString());
+            List<String> types = SessionLog.read(logs.getFirst().file()).stream()
+                    .map(e -> e.get("type").asText())
+                    .toList();
+            assertTrue(
+                    types.containsAll(List.of(
+                            "network.rule_added",
+                            "network.allowed",
+                            "model.download.started",
+                            "model.download.failed")),
+                    types.toString());
             // The rules are there now: a second pull adds none.
-            assertEquals(1, run(null, "models", "pull", "laya", "--yes", "--home", home.toString(), "--url", "http://127.0.0.1:" + port + "/laya.gguf"));
+            assertEquals(
+                    1,
+                    run(
+                            null,
+                            "models",
+                            "pull",
+                            "laya",
+                            "--yes",
+                            "--home",
+                            home.toString(),
+                            "--url",
+                            "http://127.0.0.1:" + port + "/laya.gguf"));
             assertFalse(out().contains("This adds to"), out());
         } finally {
             server.stop(0);

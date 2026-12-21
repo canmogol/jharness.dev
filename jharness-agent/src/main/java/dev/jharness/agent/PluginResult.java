@@ -1,18 +1,16 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.EventException;
+import dev.jharness.events.Json;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.EventException;
-import dev.jharness.events.Json;
 
 /**
  * What one plugin run returned (spec 128, D-167): {@code {state, display, emit, actions}}, checked against the caps as a
@@ -26,7 +24,8 @@ import dev.jharness.events.Json;
  * @param emit the events to publish, each checked for this plugin's {@code plugin.NAME.*} type
  * @param actions the new actions, or null to keep the last ones
  */
-record PluginResult(boolean hasState, String state, boolean hasDisplay, ObjectNode display, List<String> emit, ArrayNode actions) {
+record PluginResult(
+        boolean hasState, String state, boolean hasDisplay, ObjectNode display, List<String> emit, ArrayNode actions) {
 
     static final int MAX_STATE_BYTES = 64 * 1024;
     static final int MAX_LINE = 200;
@@ -54,11 +53,13 @@ record PluginResult(boolean hasState, String state, boolean hasDisplay, ObjectNo
             return NOTHING;
         }
         if (!root.isObject()) {
-            throw new IllegalArgumentException("the result must be an object such as {display: {line: '...'}}, not " + root.getNodeType().name().toLowerCase(java.util.Locale.ROOT));
+            throw new IllegalArgumentException("the result must be an object such as {display: {line: '...'}}, not "
+                    + root.getNodeType().name().toLowerCase(java.util.Locale.ROOT));
         }
         for (var e : root.properties()) {
             if (!Set.of("state", "display", "emit", "actions").contains(e.getKey())) {
-                throw new IllegalArgumentException("unknown result field \"" + e.getKey() + "\" (known: state, display, emit, actions)");
+                throw new IllegalArgumentException(
+                        "unknown result field \"" + e.getKey() + "\" (known: state, display, emit, actions)");
             }
         }
         boolean hasState = root.has("state");
@@ -104,7 +105,8 @@ record PluginResult(boolean hasState, String state, boolean hasDisplay, ObjectNo
         }
         for (var e : d.properties()) {
             if (!Set.of("line", "badge", "rows").contains(e.getKey())) {
-                throw new IllegalArgumentException("unknown display field \"" + e.getKey() + "\" (known: line, badge, rows)");
+                throw new IllegalArgumentException(
+                        "unknown display field \"" + e.getKey() + "\" (known: line, badge, rows)");
             }
         }
         ObjectNode out = Json.object();
@@ -124,14 +126,16 @@ record PluginResult(boolean hasState, String state, boolean hasDisplay, ObjectNo
                 } else if (row.isObject()) {
                     for (var e : row.properties()) {
                         if (!Set.of("text", "tone").contains(e.getKey())) {
-                            throw new IllegalArgumentException("unknown row field \"" + e.getKey() + "\" (known: text, tone)");
+                            throw new IllegalArgumentException(
+                                    "unknown row field \"" + e.getKey() + "\" (known: text, tone)");
                         }
                     }
                     text = text(row.get("text"), MAX_ROW, "a row's text");
                     JsonNode t = row.get("tone");
                     if (t != null && !t.isNull()) {
                         if (!t.isTextual() || !TONES.contains(t.asText())) {
-                            throw new IllegalArgumentException("a row's tone is one of normal, dim, accent, ok, warn, error");
+                            throw new IllegalArgumentException(
+                                    "a row's tone is one of normal, dim, accent, ok, warn, error");
                         }
                         tone = t.asText();
                     }
@@ -152,16 +156,19 @@ record PluginResult(boolean hasState, String state, boolean hasDisplay, ObjectNo
         Set<String> ids = new HashSet<>();
         for (JsonNode a : ac) {
             if (!a.isObject()) {
-                throw new IllegalArgumentException("an action is {id, label} plus send for a message the user may send");
+                throw new IllegalArgumentException(
+                        "an action is {id, label} plus send for a message the user may send");
             }
             for (var e : a.properties()) {
                 if (!Set.of("id", "label", "send").contains(e.getKey())) {
-                    throw new IllegalArgumentException("unknown action field \"" + e.getKey() + "\" (known: id, label, send)");
+                    throw new IllegalArgumentException(
+                            "unknown action field \"" + e.getKey() + "\" (known: id, label, send)");
                 }
             }
             JsonNode id = a.get("id");
             if (id == null || !id.isTextual() || !ACTION_ID.matcher(id.asText()).matches() || !ids.add(id.asText())) {
-                throw new IllegalArgumentException("each action needs its own id of lower-case letters, digits and '-'");
+                throw new IllegalArgumentException(
+                        "each action needs its own id of lower-case letters, digits and '-'");
             }
             String label = text(a.get("label"), MAX_LABEL, "an action's label");
             if (label.isEmpty()) {
@@ -170,8 +177,11 @@ record PluginResult(boolean hasState, String state, boolean hasDisplay, ObjectNo
             ObjectNode o = out.addObject().put("id", id.asText()).put("label", label);
             JsonNode send = a.get("send");
             if (send != null && !send.isNull()) {
-                if (!send.isTextual() || send.asText().isBlank() || send.asText().length() > MAX_SEND) {
-                    throw new IllegalArgumentException("an action's send is a message of 1 to " + MAX_SEND + " characters");
+                if (!send.isTextual()
+                        || send.asText().isBlank()
+                        || send.asText().length() > MAX_SEND) {
+                    throw new IllegalArgumentException(
+                            "an action's send is a message of 1 to " + MAX_SEND + " characters");
                 }
                 o.put("kind", "send").put("send", send.asText());
             } else {
@@ -208,7 +218,11 @@ record PluginResult(boolean hasState, String state, boolean hasDisplay, ObjectNo
                 continue;
             }
             int t = Character.getType(c);
-            if (t == Character.CONTROL || t == Character.FORMAT || t == Character.UNASSIGNED || t == Character.PRIVATE_USE || t == Character.SURROGATE) {
+            if (t == Character.CONTROL
+                    || t == Character.FORMAT
+                    || t == Character.UNASSIGNED
+                    || t == Character.PRIVATE_USE
+                    || t == Character.SURROGATE) {
                 continue;
             }
             if (space) {

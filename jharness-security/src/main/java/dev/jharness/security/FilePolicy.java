@@ -18,6 +18,7 @@ public final class FilePolicy {
     private final Workspace workspace;
     /** Spec 082: replaced whole when the user adds or removes a mount during the session. */
     private volatile List<Workspace> mounts;
+
     private final DenyList deny;
 
     public FilePolicy(Workspace workspace, List<Path> mounts, List<String> extraDeny) {
@@ -89,7 +90,8 @@ public final class FilePolicy {
     public Target read(String path) {
         Optional<Workspace> mount = mountFor(path);
         if (mount.isEmpty()) {
-            // Spec 082: mounts are kept as real paths; a path through a link (macOS's /var is /private/var) still finds its mount.
+            // Spec 082: mounts are kept as real paths; a path through a link (macOS's /var is /private/var) still finds
+            // its mount.
             String r = realForm(path);
             if (r != null) {
                 mount = mountFor(r);
@@ -159,7 +161,8 @@ public final class FilePolicy {
         String rel = workspace.relative(real);
         check(rel, path);
         if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
-            throw new Workspace.PathException(path + " is JHarness project configuration, which the agent can't change" + saveHint(rel));
+            throw new Workspace.PathException(
+                    path + " is JHarness project configuration, which the agent can't change" + saveHint(rel));
         }
         return new Target(real, rel, rel, false);
     }
@@ -221,14 +224,19 @@ public final class FilePolicy {
     public boolean hidden(String resultPath) {
         Optional<Workspace> mount = mountFor(resultPath);
         if (mount.isPresent()) {
-            return deny.denied(mount.get().root().relativize(Path.of(resultPath).normalize()).toString().replace('\\', '/'));
+            return deny.denied(mount.get()
+                    .root()
+                    .relativize(Path.of(resultPath).normalize())
+                    .toString()
+                    .replace('\\', '/'));
         }
         return deny.denied(resultPath);
     }
 
     private void check(String rel, String asGiven) {
         if (deny.denied(rel)) {
-            throw new Workspace.PathException(asGiven + " is on the deny list (secrets, keys and .git internals are off limits)");
+            throw new Workspace.PathException(
+                    asGiven + " is on the deny list (secrets, keys and .git internals are off limits)");
         }
     }
 }

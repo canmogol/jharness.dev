@@ -2,6 +2,7 @@ package dev.jharness.events;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.URI;
@@ -14,11 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /** Spec 206 (D-235): the body log's redaction, file mode, links and caps. */
 class BodyLogTest {
@@ -50,27 +48,65 @@ class BodyLogTest {
     @Test
     void secretHeadersAreRedactedByName() throws Exception {
         try (BodyLog log = BodyLog.at(file(), BodyLog.MAX_FILE)) {
-            var ex = log.request("main", "p", 1, "POST", URI.create("https://api.example/v1/messages"), Map.of(
-                    "x-api-key", List.of(ANTHROPIC_KEY), "Authorization", List.of("Bearer " + OPENAI_KEY),
-                    "proxy-authorization", List.of("Basic dXNlcjpwYXNz"), "cookie", List.of("a=b"),
-                    "x-goog-api-key", List.of("g"), "x-auth-token", List.of("t"), "x-client-secret", List.of("s"),
-                    "content-type", List.of("application/json"), "x-echo", List.of("my key is " + ANTHROPIC_KEY)),
-                    "{}", List.of(ANTHROPIC_KEY, OPENAI_KEY));
-            ex.received(200, Map.of("set-cookie", List.of("sid=1"), "request-id", List.of("req_1"),
-                    "anthropic-ratelimit-tokens-remaining", List.of("9")));
+            var ex = log.request(
+                    "main",
+                    "p",
+                    1,
+                    "POST",
+                    URI.create("https://api.example/v1/messages"),
+                    Map.of(
+                            "x-api-key",
+                            List.of(ANTHROPIC_KEY),
+                            "Authorization",
+                            List.of("Bearer " + OPENAI_KEY),
+                            "proxy-authorization",
+                            List.of("Basic dXNlcjpwYXNz"),
+                            "cookie",
+                            List.of("a=b"),
+                            "x-goog-api-key",
+                            List.of("g"),
+                            "x-auth-token",
+                            List.of("t"),
+                            "x-client-secret",
+                            List.of("s"),
+                            "content-type",
+                            List.of("application/json"),
+                            "x-echo",
+                            List.of("my key is " + ANTHROPIC_KEY)),
+                    "{}",
+                    List.of(ANTHROPIC_KEY, OPENAI_KEY));
+            ex.received(
+                    200,
+                    Map.of(
+                            "set-cookie",
+                            List.of("sid=1"),
+                            "request-id",
+                            List.of("req_1"),
+                            "anthropic-ratelimit-tokens-remaining",
+                            List.of("9")));
             ex.ended(BodyLog.COMPLETE, null);
         }
         String text = Files.readString(file());
         assertFalse(text.contains(ANTHROPIC_KEY) || text.contains(OPENAI_KEY) || text.contains("dXNlcjpwYXNz"), text);
         var req = lines(file()).get(0).get("headers");
-        for (String h : List.of("x-api-key", "authorization", "proxy-authorization", "cookie", "x-goog-api-key", "x-auth-token", "x-client-secret")) {
+        for (String h : List.of(
+                "x-api-key",
+                "authorization",
+                "proxy-authorization",
+                "cookie",
+                "x-goog-api-key",
+                "x-auth-token",
+                "x-client-secret")) {
             assertEquals(BodyLog.REDACTED, req.get(h).asText(), h);
         }
         assertEquals("application/json", req.get("content-type").asText());
         assertEquals("my key is [redacted]", req.get("x-echo").asText());
         var resp = lines(file()).get(1).get("headers");
         assertEquals(BodyLog.REDACTED, resp.get("set-cookie").asText());
-        assertEquals(BodyLog.REDACTED, resp.get("anthropic-ratelimit-tokens-remaining").asText(), "a name holding token");
+        assertEquals(
+                BodyLog.REDACTED,
+                resp.get("anthropic-ratelimit-tokens-remaining").asText(),
+                "a name holding token");
         assertEquals("req_1", resp.get("request-id").asText());
     }
 
@@ -79,14 +115,18 @@ class BodyLogTest {
         for (String key : List.of(ANTHROPIC_KEY, OPENAI_KEY, ODD_KEY)) {
             Path f = tmp.resolve("k" + Integer.toHexString(key.hashCode()) + "/.jharness/s.bodies.jsonl");
             String escaped = Json.write(com.fasterxml.jackson.databind.node.TextNode.valueOf(key));
-            String body = "{\"messages\":[{\"role\":\"user\",\"content\":" + escaped + "}],\"note\":" + escaped.replace("/", "\\/") + "}";
+            String body = "{\"messages\":[{\"role\":\"user\",\"content\":" + escaped + "}],\"note\":"
+                    + escaped.replace("/", "\\/") + "}";
             String stream = "event: x\ndata: {\"echo\":" + escaped + ",\"raw\":\"" + key + "\"}\n\n";
-            URI url = URI.create("https://user:" + java.net.URLEncoder.encode(key, StandardCharsets.UTF_8) + "@h.example/v1/m?key="
-                    + java.net.URLEncoder.encode(key, StandardCharsets.UTF_8) + "&access_token=abc123&x_signature=zz&model=m&q="
-                    + java.net.URLEncoder.encode(key, StandardCharsets.UTF_8));
+            URI url = URI.create(
+                    "https://user:" + java.net.URLEncoder.encode(key, StandardCharsets.UTF_8) + "@h.example/v1/m?key="
+                            + java.net.URLEncoder.encode(key, StandardCharsets.UTF_8)
+                            + "&access_token=abc123&x_signature=zz&model=m&q="
+                            + java.net.URLEncoder.encode(key, StandardCharsets.UTF_8));
             try (BodyLog log = BodyLog.at(f, BodyLog.MAX_FILE)) {
                 var ex = log.request("sub-1", "p", 2, "POST", url, Map.of(), body, List.of(key));
-                assertEquals(stream, drain(ex.capture(new ByteArrayInputStream(stream.getBytes(StandardCharsets.UTF_8)))));
+                assertEquals(
+                        stream, drain(ex.capture(new ByteArrayInputStream(stream.getBytes(StandardCharsets.UTF_8)))));
                 ex.received(200, Map.of());
                 ex.ended(BodyLog.COMPLETE, null);
             }
@@ -98,9 +138,13 @@ class BodyLogTest {
             var req = lines(f).get(0);
             assertEquals("sub-1", req.get("agent").asText());
             assertEquals(2, req.get("attempt").asInt());
-            assertEquals("https://[redacted]@h.example/v1/m?key=[redacted]&access_token=[redacted]&x_signature=[redacted]&model=m&q=[redacted]",
+            assertEquals(
+                    "https://[redacted]@h.example/v1/m?key=[redacted]&access_token=[redacted]&x_signature=[redacted]&model=m&q=[redacted]",
                     req.get("url").asText());
-            assertEquals("[redacted]", req.get("body").get("messages").get(0).get("content").asText(), "the body stays JSON");
+            assertEquals(
+                    "[redacted]",
+                    req.get("body").get("messages").get(0).get("content").asText(),
+                    "the body stays JSON");
             assertTrue(lines(f).get(1).get("stream").asText().contains("\"raw\":\"[redacted]\""));
         }
     }
@@ -113,9 +157,11 @@ class BodyLogTest {
         int q = o.indexOf('"');
         List<String> streams = List.of(
                 // Anthropic: two text deltas.
-                anthropicDelta(0, "text_delta", "text", "here: " + k.substring(0, 20)) + anthropicDelta(0, "text_delta", "text", k.substring(20) + " done"),
+                anthropicDelta(0, "text_delta", "text", "here: " + k.substring(0, 20))
+                        + anthropicDelta(0, "text_delta", "text", k.substring(20) + " done"),
                 // Anthropic: three deltas, the middle one all key.
-                anthropicDelta(0, "text_delta", "text", "a " + k.substring(0, 6)) + anthropicDelta(0, "text_delta", "text", k.substring(6, 30))
+                anthropicDelta(0, "text_delta", "text", "a " + k.substring(0, 6))
+                        + anthropicDelta(0, "text_delta", "text", k.substring(6, 30))
                         + anthropicDelta(0, "text_delta", "text", k.substring(30) + " b"),
                 // Anthropic: thinking, and a tool's input JSON, with another block's delta between the pieces.
                 anthropicDelta(1, "input_json_delta", "partial_json", "{\"k\":\"" + k.substring(0, 15))
@@ -123,21 +169,33 @@ class BodyLogTest {
                         + anthropicDelta(1, "input_json_delta", "partial_json", k.substring(15) + "\"}")
                         + anthropicDelta(0, "thinking_delta", "thinking", k.substring(9)),
                 // Anthropic: split at an escape (the key's quote starts the second piece).
-                anthropicDelta(0, "text_delta", "text", "x " + o.substring(0, q)) + anthropicDelta(0, "text_delta", "text", o.substring(q) + " y"),
+                anthropicDelta(0, "text_delta", "text", "x " + o.substring(0, q))
+                        + anthropicDelta(0, "text_delta", "text", o.substring(q) + " y"),
                 // OpenAI-compatible: content, reasoning and a tool call's arguments.
-                openAiDelta("{\"content\":" + quoted(OPENAI_KEY.substring(0, 10)) + "}") + openAiDelta("{\"content\":" + quoted(OPENAI_KEY.substring(10, 20)) + "}")
+                openAiDelta("{\"content\":" + quoted(OPENAI_KEY.substring(0, 10)) + "}")
+                        + openAiDelta("{\"content\":" + quoted(OPENAI_KEY.substring(10, 20)) + "}")
                         + openAiDelta("{\"content\":" + quoted(OPENAI_KEY.substring(20)) + "}"),
                 openAiDelta("{\"reasoning_content\":" + quoted("r " + OPENAI_KEY.substring(0, 12)) + "}")
-                        + openAiDelta("{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":" + quoted(OPENAI_KEY.substring(0, 8)) + "}}]}")
+                        + openAiDelta("{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":"
+                                + quoted(OPENAI_KEY.substring(0, 8)) + "}}]}")
                         + openAiDelta("{\"reasoning_content\":" + quoted(OPENAI_KEY.substring(12)) + "}")
-                        + openAiDelta("{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":" + quoted(OPENAI_KEY.substring(8)) + "}}]}"),
+                        + openAiDelta("{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":"
+                                + quoted(OPENAI_KEY.substring(8)) + "}}]}"),
                 // Not JSON: the data lines are joined as they come.
                 "data: " + k.substring(0, 11) + "\n\ndata: " + k.substring(11) + "\n\n");
         int n = 0;
         for (String stream : streams) {
             Path f = tmp.resolve("split" + n++ + "/.jharness/s.bodies.jsonl");
             try (BodyLog log = BodyLog.at(f, BodyLog.MAX_FILE)) {
-                var ex = log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of(k, o, OPENAI_KEY));
+                var ex = log.request(
+                        "main",
+                        "p",
+                        1,
+                        "POST",
+                        URI.create("http://localhost:1/v1"),
+                        Map.of(),
+                        "{}",
+                        List.of(k, o, OPENAI_KEY));
                 drain(ex.capture(new ByteArrayInputStream(stream.getBytes(StandardCharsets.UTF_8))));
                 ex.ended(BodyLog.COMPLETE, null);
             }
@@ -153,7 +211,8 @@ class BodyLogTest {
     @Test
     void aFullStreamOfSplitKeysRedactsQuickly() throws Exception {
         String k = ANTHROPIC_KEY;
-        String unit = anthropicDelta(0, "text_delta", "text", "x " + k.substring(0, 20)) + anthropicDelta(0, "text_delta", "text", k.substring(20));
+        String unit = anthropicDelta(0, "text_delta", "text", "x " + k.substring(0, 20))
+                + anthropicDelta(0, "text_delta", "text", k.substring(20));
         StringBuilder b = new StringBuilder();
         while (b.length() < BodyLog.MAX_BODY) {
             b.append(unit);
@@ -181,7 +240,9 @@ class BodyLogTest {
         }
         for (int i = 0; i + BodyLog.MIN_SECRET <= key.length(); i++) {
             String piece = key.substring(i, i + BodyLog.MIN_SECRET);
-            assertFalse(decoded.toString().contains(piece), "\"" + piece + "\" of the key survived in " + logged + " from " + what);
+            assertFalse(
+                    decoded.toString().contains(piece),
+                    "\"" + piece + "\" of the key survived in " + logged + " from " + what);
         }
     }
 
@@ -197,8 +258,8 @@ class BodyLogTest {
     }
 
     private static String anthropicDelta(int index, String type, String field, String text) {
-        return "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":" + index + ",\"delta\":{\"type\":\"" + type
-                + "\",\"" + field + "\":" + quoted(text) + "}}\n\n";
+        return "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":" + index
+                + ",\"delta\":{\"type\":\"" + type + "\",\"" + field + "\":" + quoted(text) + "}}\n\n";
     }
 
     private static String openAiDelta(String delta) {
@@ -209,7 +270,15 @@ class BodyLogTest {
     void theSessionsSecretsAreRedactedInEveryExchange() throws Exception {
         try (BodyLog log = BodyLog.at(file(), BodyLog.MAX_FILE)) {
             log.secrets(List.of("ghp_sessionToken1234"));
-            log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{\"t\":\"ghp_sessionToken1234\"}", List.of())
+            log.request(
+                            "main",
+                            "p",
+                            1,
+                            "POST",
+                            URI.create("http://localhost:1/v1"),
+                            Map.of(),
+                            "{\"t\":\"ghp_sessionToken1234\"}",
+                            List.of())
                     .ended(BodyLog.ERROR, "boom ghp_sessionToken1234");
         }
         String text = Files.readString(file());
@@ -230,7 +299,8 @@ class BodyLogTest {
         }
         assertEquals('Q', b.charAt(captured - 1));
         try (BodyLog log = BodyLog.at(file(), BodyLog.MAX_FILE)) {
-            var ex = log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of(key));
+            var ex = log.request(
+                    "main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of(key));
             drain(ex.capture(new ByteArrayInputStream(b.toString().getBytes(StandardCharsets.UTF_8))));
             ex.ended(BodyLog.COMPLETE, null);
         }
@@ -245,8 +315,15 @@ class BodyLogTest {
     @Test
     void shortSecretValuesStayButTheirHeadersDont() throws Exception {
         try (BodyLog log = BodyLog.at(file(), BodyLog.MAX_FILE)) {
-            log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of("authorization", List.of("Bearer abc")),
-                    "{\"text\":\"abc\"}", List.of("abc"));
+            log.request(
+                    "main",
+                    "p",
+                    1,
+                    "POST",
+                    URI.create("http://localhost:1/v1"),
+                    Map.of("authorization", List.of("Bearer abc")),
+                    "{\"text\":\"abc\"}",
+                    List.of("abc"));
         }
         var req = lines(file()).get(0);
         assertEquals(BodyLog.REDACTED, req.get("headers").get("authorization").asText());
@@ -255,16 +332,26 @@ class BodyLogTest {
 
     @Test
     void theFileIsMadeOwnerOnlyInItsPrivateFolders() throws Exception {
-        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.FileSystems.getDefault()
+                .supportedFileAttributeViews()
+                .contains("posix"));
         Path home = tmp.resolve("home");
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         try (BodyLog log = BodyLog.open(home, ws, "s-2026-12-20T100000Z-abcd")) {
             assertFalse(log.exists(), "nothing is made until a body is logged");
             log.request("main", "p", 1, "GET", URI.create("http://localhost:1/v1/models"), Map.of(), null, List.of());
-            assertEquals(SessionLog.pathFor(home, ws, "s-2026-12-20T100000Z-abcd").resolveSibling("s-2026-12-20T100000Z-abcd.bodies.jsonl"), log.path());
+            assertEquals(
+                    SessionLog.pathFor(home, ws, "s-2026-12-20T100000Z-abcd")
+                            .resolveSibling("s-2026-12-20T100000Z-abcd.bodies.jsonl"),
+                    log.path());
             assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(log.path())));
-            assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(log.path().getParent())));
-            assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(home.resolve(".jharness"))));
+            assertEquals(
+                    "rwx------",
+                    PosixFilePermissions.toString(
+                            Files.getPosixFilePermissions(log.path().getParent())));
+            assertEquals(
+                    "rwx------",
+                    PosixFilePermissions.toString(Files.getPosixFilePermissions(home.resolve(".jharness"))));
         }
     }
 
@@ -278,7 +365,8 @@ class BodyLogTest {
         List<String> notices = new CopyOnWriteArrayList<>();
         try (BodyLog log = BodyLog.at(f, BodyLog.MAX_FILE)) {
             log.onNotice(notices::add);
-            var ex = log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{\"secret\":1}", List.of());
+            var ex = log.request(
+                    "main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{\"secret\":1}", List.of());
             assertNull(ex.id(), "nothing logged through a link");
             log.request("main", "p", 2, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of());
         }
@@ -292,14 +380,18 @@ class BodyLogTest {
         Path missing = tmp.resolve("made-by-us.txt");
         Files.createSymbolicLink(g, missing);
         try (BodyLog log = BodyLog.at(g, BodyLog.MAX_FILE)) {
-            assertNull(log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of()).id());
+            assertNull(
+                    log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of())
+                            .id());
         }
         assertFalse(Files.exists(missing, LinkOption.NOFOLLOW_LINKS));
     }
 
     @Test
     void anExistingFileOthersCanReadIsRefused() throws Exception {
-        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.FileSystems.getDefault()
+                .supportedFileAttributeViews()
+                .contains("posix"));
         Path f = file();
         Files.createDirectories(f.getParent());
         Files.writeString(f, "");
@@ -307,7 +399,9 @@ class BodyLogTest {
         List<String> notices = new CopyOnWriteArrayList<>();
         try (BodyLog log = BodyLog.at(f, BodyLog.MAX_FILE)) {
             log.onNotice(notices::add);
-            assertNull(log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of()).id());
+            assertNull(
+                    log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of())
+                            .id());
         }
         assertEquals(0, Files.size(f));
         assertTrue(notices.getFirst().contains("others may read it"), notices.toString());
@@ -317,12 +411,17 @@ class BodyLogTest {
     void aResumedSessionAppendsAfterATornLine() throws Exception {
         Path f = file();
         Files.createDirectories(f.getParent());
-        Files.writeString(f, "{\"kind\":\"request\",\"id\":\"old-1\"}\n{\"kind\":\"resp", java.nio.file.StandardOpenOption.CREATE);
+        Files.writeString(
+                f,
+                "{\"kind\":\"request\",\"id\":\"old-1\"}\n{\"kind\":\"resp",
+                java.nio.file.StandardOpenOption.CREATE);
         if (java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
             Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-------"));
         }
         try (BodyLog log = BodyLog.at(f, BodyLog.MAX_FILE)) {
-            assertNotNull(log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of()).id());
+            assertNotNull(
+                    log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of())
+                            .id());
         }
         List<String> l = Files.readAllLines(f);
         assertEquals(3, l.size());
@@ -354,8 +453,17 @@ class BodyLogTest {
             log.onNotice(notices::add);
             int logged = 0;
             for (int i = 0; i < 40; i++) {
-                if (log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{\"t\":\"" + "x".repeat(200) + "\"}",
-                        List.of()).id() != null) {
+                if (log.request(
+                                        "main",
+                                        "p",
+                                        1,
+                                        "POST",
+                                        URI.create("http://localhost:1/v1"),
+                                        Map.of(),
+                                        "{\"t\":\"" + "x".repeat(200) + "\"}",
+                                        List.of())
+                                .id()
+                        != null) {
                     logged++;
                 }
             }
@@ -363,8 +471,12 @@ class BodyLogTest {
         }
         List<JsonNode> l = lines(file());
         assertEquals("notice", l.getLast().get("kind").asText());
-        assertEquals("the model body log reached 4096 bytes; later bodies aren't logged", l.getLast().get("notice").asText());
-        assertEquals(1, l.stream().filter(n -> n.get("kind").asText().equals("notice")).count());
+        assertEquals(
+                "the model body log reached 4096 bytes; later bodies aren't logged",
+                l.getLast().get("notice").asText());
+        assertEquals(
+                1,
+                l.stream().filter(n -> n.get("kind").asText().equals("notice")).count());
         assertEquals(1, notices.size());
         assertTrue(Files.size(file()) <= 4096 + 200);
     }
@@ -382,10 +494,12 @@ class BodyLogTest {
         try (BodyLog log = BodyLog.at(blocker.resolve(".jharness/s.bodies.jsonl"), BodyLog.MAX_FILE)) {
             log.onNotice(notices::add);
             for (int i = 0; i < 3; i++) {
-                var ex = log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of());
+                var ex = log.request(
+                        "main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of());
                 assertNull(ex.id());
                 ex.ended(BodyLog.COMPLETE, null);
-                assertEquals("abc", drain(ex.capture(new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8)))));
+                assertEquals(
+                        "abc", drain(ex.capture(new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8)))));
             }
         }
         assertEquals(1, notices.size(), notices.toString());
@@ -395,11 +509,14 @@ class BodyLogTest {
     void anInterruptedCallerStillGetsItsLineWrittenAndKeepsTheInterrupt() throws Exception {
         try (BodyLog log = BodyLog.at(file(), BodyLog.MAX_FILE)) {
             Thread.currentThread().interrupt();
-            var ex = log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of());
+            var ex =
+                    log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of());
             assertTrue(Thread.interrupted(), "the interrupt is kept");
             assertNotNull(ex.id());
             ex.ended(BodyLog.CANCELLED, "interrupted");
-            assertNotNull(log.request("main", "p", 2, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of()).id(),
+            assertNotNull(
+                    log.request("main", "p", 2, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of())
+                            .id(),
                     "the interrupt didn't close the file");
         }
         List<JsonNode> l = lines(file());
@@ -411,7 +528,8 @@ class BodyLogTest {
     @Test
     void aResponseLineIsWrittenOnce() throws Exception {
         try (BodyLog log = BodyLog.at(file(), BodyLog.MAX_FILE)) {
-            var ex = log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of());
+            var ex =
+                    log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of());
             ex.ended(BodyLog.ERROR, "first");
             ex.ended(BodyLog.COMPLETE, null);
         }

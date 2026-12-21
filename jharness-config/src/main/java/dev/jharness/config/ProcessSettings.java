@@ -1,11 +1,10 @@
 package dev.jharness.config;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The {@code processes} section (spec 092): background processes, such as a dev server started with
@@ -37,7 +36,10 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
 
     /** {@link #readable} as absolute paths, {@code ~/} resolved against {@code home}. */
     public List<Path> readablePaths(Path home) {
-        return readable.stream().map(r -> r.startsWith("~/") ? home.resolve(r.substring(2)) : Path.of(r)).map(Path::normalize).toList();
+        return readable.stream()
+                .map(r -> r.startsWith("~/") ? home.resolve(r.substring(2)) : Path.of(r))
+                .map(Path::normalize)
+                .toList();
     }
 
     static ProcessSettings parse(JsonNode section, String source) throws ConfigException {
@@ -58,7 +60,8 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
                 case "max" -> max = whole(where, v, 0, MAX_RUNNING);
                 case "outputChars" -> chars = whole(where, v, 1_000, MAX_OUTPUT_CHARS);
                 case "readable" -> readable = readable(where, v);
-                default -> throw new ConfigException(where + " is not a known setting (known: max, outputChars, readable)");
+                default ->
+                    throw new ConfigException(where + " is not a known setting (known: max, outputChars, readable)");
             }
         }
         return new ProcessSettings(max, chars, readable);
@@ -79,7 +82,8 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
      */
     static List<String> readable(String where, JsonNode v, Path userHome) throws ConfigException {
         if (!v.isArray() || v.size() > MAX_READABLE) {
-            throw new ConfigException(where + " must be a list of at most " + MAX_READABLE + " folders, such as [\"~/.sdkman\", \"/data/sdk\"]");
+            throw new ConfigException(where + " must be a list of at most " + MAX_READABLE
+                    + " folders, such as [\"~/.sdkman\", \"/data/sdk\"]");
         }
         List<String> out = new ArrayList<>();
         for (JsonNode n : v) {
@@ -96,10 +100,12 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
             }
             String clean = rel.replaceAll("/+$", "");
             if (clean.isEmpty()) {
-                throw new ConfigException(where + ": " + s + (home ? " is the whole home" : " is the whole computer") + "; name the folders tools need");
+                throw new ConfigException(where + ": " + s + (home ? " is the whole home" : " is the whole computer")
+                        + "; name the folders tools need");
             }
             if (home && (clean.equals(".jharness") || clean.startsWith(".jharness/"))) {
-                throw new ConfigException(where + ": " + s + " holds JHarness's own settings and secrets; no process reads it");
+                throw new ConfigException(
+                        where + ": " + s + " holds JHarness's own settings and secrets; no process reads it");
             }
             String entry = home ? "~/" + clean : "/" + clean;
             if (userHome != null) {
@@ -116,10 +122,12 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
         for (Path x : List.of(p.toAbsolutePath().normalize(), real(p))) {
             for (Path h : homes) {
                 if (h.startsWith(x)) {
-                    throw new ConfigException(where + ": " + entry + " is your home or holds it; name the folders tools need");
+                    throw new ConfigException(
+                            where + ": " + entry + " is your home or holds it; name the folders tools need");
                 }
                 if (x.startsWith(h.resolve(".jharness"))) {
-                    throw new ConfigException(where + ": " + entry + " holds JHarness's own settings and secrets; no process reads it");
+                    throw new ConfigException(
+                            where + ": " + entry + " holds JHarness's own settings and secrets; no process reads it");
                 }
             }
         }
@@ -140,7 +148,8 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
 
     private static int whole(String where, JsonNode v, int min, int max) throws ConfigException {
         if (!v.isIntegralNumber() || v.asLong() < min || v.asLong() > max) {
-            throw new ConfigException(where + "=" + v.asText() + ": expected a whole number from " + min + " to " + max);
+            throw new ConfigException(
+                    where + "=" + v.asText() + ": expected a whole number from " + min + " to " + max);
         }
         return v.asInt();
     }

@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,14 +20,24 @@ class RootAllowlistTest {
 
     /** Outside /tmp, which the allowlist leaves to the private /tmp's own rule (spec 101). */
     Path base;
+
     Path home;
     Path sessionTmp;
 
     @BeforeEach
     void setUp() throws Exception {
-        // The allowlist builds bubblewrap's root, on Linux only; macOS's own folder layout (/etc a link) isn't its business.
-        assumeTrue(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux"), "Linux only");
-        base = Files.createTempDirectory(Files.createDirectories(Path.of("target", "allowlist-test")).toAbsolutePath(), "a-").toRealPath();
+        // The allowlist builds bubblewrap's root, on Linux only; macOS's own folder layout (/etc a link) isn't its
+        // business.
+        assumeTrue(
+                System.getProperty("os.name", "")
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .contains("linux"),
+                "Linux only");
+        base = Files.createTempDirectory(
+                        Files.createDirectories(Path.of("target", "allowlist-test"))
+                                .toAbsolutePath(),
+                        "a-")
+                .toRealPath();
         home = Files.createDirectories(base.resolve("home"));
         sessionTmp = Files.createDirectories(base.resolve("sess/tmp"));
     }
@@ -53,7 +62,11 @@ class RootAllowlistTest {
     void theSystemFoldersAndTheirLinks() {
         RootAllowlist r = of(List.of(), Map.of(), List.of());
         assertTrue(r.folders().contains(Path.of("/usr")) && r.folders().contains(Path.of("/etc")), r.toString());
-        assertFalse(r.folders().contains(Path.of("/")) || r.folders().contains(Path.of("/home")) || r.folders().contains(Path.of("/var")), r.toString());
+        assertFalse(
+                r.folders().contains(Path.of("/"))
+                        || r.folders().contains(Path.of("/home"))
+                        || r.folders().contains(Path.of("/var")),
+                r.toString());
         if (Files.isSymbolicLink(Path.of("/bin"))) {
             assertEquals("usr/bin", r.links().get(Path.of("/bin")), "merged /usr: /bin stays a link");
             assertFalse(r.folders().contains(Path.of("/usr/bin")), "inside /usr already");
@@ -67,7 +80,8 @@ class RootAllowlistTest {
     @Test
     void aProgramInABinFolderBringsItsPrefix() throws Exception {
         Path node = Files.createDirectories(base.resolve("nvm/versions/node/v26/bin"));
-        Path cli = Files.createDirectories(base.resolve("nvm/versions/node/v26/lib/node_modules/npm/bin")).resolve("npm-cli.js");
+        Path cli = Files.createDirectories(base.resolve("nvm/versions/node/v26/lib/node_modules/npm/bin"))
+                .resolve("npm-cli.js");
         Files.writeString(cli, "");
         Path npm = Files.createSymbolicLink(node.resolve("npm"), Path.of("../lib/node_modules/npm/bin/npm-cli.js"));
         RootAllowlist r = of(List.of(npm.toString(), "test"), Map.of(), List.of());
@@ -83,7 +97,15 @@ class RootAllowlistTest {
         Path current = Files.createSymbolicLink(base.resolve("sdkman/candidates/maven/current"), Path.of("3.9.9"));
         Path jdk = Files.createDirectories(base.resolve("jdks/25"));
         Path link = Files.createSymbolicLink(base.resolve("java-home"), jdk);
-        RootAllowlist r = of(List.of(), Map.of("PATH", current.resolve("bin") + ":/usr/bin", "JAVA_HOME", link.toString(), "HOME", home.toString()),
+        RootAllowlist r = of(
+                List.of(),
+                Map.of(
+                        "PATH",
+                        current.resolve("bin") + ":/usr/bin",
+                        "JAVA_HOME",
+                        link.toString(),
+                        "HOME",
+                        home.toString()),
                 List.of());
         assertTrue(r.folders().contains(base.resolve("sdkman/candidates/maven/3.9.9")), r.toString());
         assertEquals("3.9.9", r.links().get(current), r.toString());
@@ -102,8 +124,10 @@ class RootAllowlistTest {
         Files.writeString(bin.resolve("tool"), "");
         Path notes = Files.writeString(home.resolve("notes.txt"), "x");
         Path net = Files.writeString(base.resolve("sess/proxy-auth"), "x");
-        RootAllowlist r = of(List.of(bin.resolve("tool").toString(), notes.toString(), net.toString(), "/", "/tmp/x"),
-                Map.of("PATH", bin + ":/:/tmp"), List.of(home, Path.of("/")));
+        RootAllowlist r = of(
+                List.of(bin.resolve("tool").toString(), notes.toString(), net.toString(), "/", "/tmp/x"),
+                Map.of("PATH", bin + ":/:/tmp"),
+                List.of(home, Path.of("/")));
         assertTrue(r.folders().contains(bin), "~/bin itself, not the home above it: " + r);
         assertTrue(r.folders().contains(notes), "a file in the home alone: " + r);
         assertTrue(r.folders().contains(net), "a file beside the session's temp folder alone: " + r);
@@ -119,10 +143,13 @@ class RootAllowlistTest {
      */
     @Test
     void aScriptsInterpreterComesWithItsPrefixUnlessTheWorkspaceChoseIt() throws Exception {
-        Path python = Files.createDirectories(base.resolve("uv/python/cpython-3.12/bin")).resolve("python3.12");
+        Path python = Files.createDirectories(base.resolve("uv/python/cpython-3.12/bin"))
+                .resolve("python3.12");
         Files.writeString(python, "");
         Path ws = Files.createDirectories(base.resolve("ws"));
-        for (Path venv : List.of(Files.createDirectories(base.resolve("pipx/venvs/t/bin")), Files.createDirectories(ws.resolve(".venv/bin")))) {
+        for (Path venv : List.of(
+                Files.createDirectories(base.resolve("pipx/venvs/t/bin")),
+                Files.createDirectories(ws.resolve(".venv/bin")))) {
             Files.createSymbolicLink(venv.resolve("python"), python);
             Files.writeString(venv.resolve("pytest"), "#!" + venv.resolve("python") + " -I\nimport pytest\n");
         }
@@ -132,8 +159,15 @@ class RootAllowlistTest {
         assertEquals(base.resolve("pipx/venvs/t/bin/python").toString(), RootAllowlist.interpreter(pipx.toString()));
         assertNull(RootAllowlist.interpreter(python.toString()), "no #! line");
         assertNull(RootAllowlist.interpreter(base.resolve("missing").toString()));
-        RootAllowlist w = RootAllowlist.ofCommands(home, sessionTmp, List.of(), List.of(), List.of(List.of(ws.resolve(".venv/bin/pytest").toString())),
-                Map.of(), ws, ChildSandbox.Confined.NONE);
+        RootAllowlist w = RootAllowlist.ofCommands(
+                home,
+                sessionTmp,
+                List.of(),
+                List.of(),
+                List.of(List.of(ws.resolve(".venv/bin/pytest").toString())),
+                Map.of(),
+                ws,
+                ChildSandbox.Confined.NONE);
         assertFalse(HostSockets.underAny(base.resolve("uv"), w.folders()), w.toString());
     }
 
@@ -144,13 +178,22 @@ class RootAllowlistTest {
     @Test
     void confinedValuesBringNothingIn() throws Exception {
         Path app = Files.createDirectories(base.resolve("app"));
-        Path data = Files.writeString(Files.createDirectories(base.resolve("data")).resolve("d.txt"), "x");
+        Path data =
+                Files.writeString(Files.createDirectories(base.resolve("data")).resolve("d.txt"), "x");
         Path sdk = Files.createDirectories(base.resolve("sdk"));
         List<String> argv = List.of("/usr/bin/true", data.toString(), "--x");
         Map<String, String> env = Map.of("APP_DIR", app.toString(), "SDK", sdk.toString());
-        RootAllowlist open = RootAllowlist.ofCommands(home, sessionTmp, List.of(), List.of(), List.of(argv), env, null, ChildSandbox.Confined.NONE);
+        RootAllowlist open = RootAllowlist.ofCommands(
+                home, sessionTmp, List.of(), List.of(), List.of(argv), env, null, ChildSandbox.Confined.NONE);
         assertTrue(open.folders().containsAll(List.of(app, data.getParent(), sdk)), open.toString());
-        RootAllowlist c = RootAllowlist.ofCommands(home, sessionTmp, List.of(), List.of(), List.of(argv), env, null,
+        RootAllowlist c = RootAllowlist.ofCommands(
+                home,
+                sessionTmp,
+                List.of(),
+                List.of(),
+                List.of(argv),
+                env,
+                null,
                 new ChildSandbox.Confined(List.of(data.toString()), List.of("APP_DIR")));
         assertFalse(c.folders().contains(app) || c.folders().contains(data.getParent()), c.toString());
         assertTrue(c.folders().contains(sdk), "the host's value: " + c);
@@ -161,8 +204,14 @@ class RootAllowlistTest {
     void jharnesssOwnFolderIsNeverBound() throws Exception {
         Path jh = Files.createDirectories(home.resolve(".jharness/tools"));
         Path link = Files.createSymbolicLink(base.resolve("jh"), home.resolve(".jharness"));
-        RootAllowlist r = of(List.of("/usr/bin/true", jh.toString()), Map.of("J", link.toString()), List.of(home.resolve(".jharness"), link));
-        assertFalse(HostSockets.underAny(jh, r.folders()) || r.folders().stream().anyMatch(f -> f.startsWith(home.resolve(".jharness"))), r.toString());
+        RootAllowlist r = of(
+                List.of("/usr/bin/true", jh.toString()),
+                Map.of("J", link.toString()),
+                List.of(home.resolve(".jharness"), link));
+        assertFalse(
+                HostSockets.underAny(jh, r.folders())
+                        || r.folders().stream().anyMatch(f -> f.startsWith(home.resolve(".jharness"))),
+                r.toString());
     }
 
     @Test
@@ -172,10 +221,20 @@ class RootAllowlistTest {
         Path jars = Files.createDirectories(base.resolve("m2/org/x/1.0"));
         Path jar = Files.writeString(jars.resolve("x-1.0.jar"), "");
         Path classes = Files.createDirectories(base.resolve("proj/target/classes"));
-        RootAllowlist r = of(List.of("/usr/bin/java", "-cp", jar + ":" + classes, "--weights", w.toString(), base.resolve("missing").toString()),
-                Map.of(), List.of());
+        RootAllowlist r = of(
+                List.of(
+                        "/usr/bin/java",
+                        "-cp",
+                        jar + ":" + classes,
+                        "--weights",
+                        w.toString(),
+                        base.resolve("missing").toString()),
+                Map.of(),
+                List.of());
         assertTrue(r.folders().containsAll(List.of(models, jars, classes)), r.toString());
-        assertFalse(r.folders().contains(base.resolve("proj/target")) || r.folders().contains(base.resolve("missing")), r.toString());
+        assertFalse(
+                r.folders().contains(base.resolve("proj/target")) || r.folders().contains(base.resolve("missing")),
+                r.toString());
     }
 
     @Test
@@ -197,7 +256,11 @@ class RootAllowlistTest {
         Files.createDirectories(home.resolve(".config/git"));
         Files.writeString(home.resolve(".bashrc"), "");
         RootAllowlist r = of(List.of(), Map.of(), List.of());
-        assertTrue(r.folders().containsAll(List.of(home.resolve(".gitconfig"), home.resolve(".rustup"), home.resolve(".config/git"))), r.toString());
+        assertTrue(
+                r.folders()
+                        .containsAll(List.of(
+                                home.resolve(".gitconfig"), home.resolve(".rustup"), home.resolve(".config/git"))),
+                r.toString());
         assertFalse(r.shows(home.resolve(".bashrc")) || r.shows(home.resolve(".config/other")), r.toString());
     }
 }

@@ -2,17 +2,15 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.config.Settings;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.security.Prompter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.config.Settings;
-import dev.jharness.llm.ReplayProvider;
-import dev.jharness.security.Prompter;
 
 /** Spec 128 (D-167), AC-01 and AC-16: where plugins load from and which folders are refused. */
 class PluginLibraryTest {
@@ -48,14 +46,26 @@ class PluginLibraryTest {
     @Test
     void userAndTrustedProjectPluginsLoad() throws Exception {
         write(user(), "mine", OK, "function onEvents() {}");
-        write(project(), "theirs", "{\"description\": \"p\", \"events\": [\"file.*\"], \"tools\": [\"readFile\", \"tool:maven\"]}", "function onEvents() {}");
-        assertEquals(List.of("mine"), load(false).plugins().stream().map(PluginLibrary.Plugin::name).toList(), "untrusted: the user's only");
+        write(
+                project(),
+                "theirs",
+                "{\"description\": \"p\", \"events\": [\"file.*\"], \"tools\": [\"readFile\", \"tool:maven\"]}",
+                "function onEvents() {}");
+        assertEquals(
+                List.of("mine"),
+                load(false).plugins().stream().map(PluginLibrary.Plugin::name).toList(),
+                "untrusted: the user's only");
         var both = load(true).plugins();
-        assertEquals(List.of("mine", "theirs"), both.stream().map(PluginLibrary.Plugin::name).toList());
+        assertEquals(
+                List.of("mine", "theirs"),
+                both.stream().map(PluginLibrary.Plugin::name).toList());
         assertEquals("project", both.get(1).scope());
         assertTrue(both.get(1).manifest().wants("file.changed"));
         assertFalse(both.get(1).manifest().wants("turn.completed"));
-        assertEquals(List.of("theirs (api: readFile, tool:maven)"), PluginLibrary.projectPlugins(tmp.resolve("ws")), "the trust question names its api");
+        assertEquals(
+                List.of("theirs (api: readFile, tool:maven)"),
+                PluginLibrary.projectPlugins(tmp.resolve("ws")),
+                "the trust question names its api");
     }
 
     @Test
@@ -97,7 +107,10 @@ class PluginLibraryTest {
         Path u = user();
         Path p = write(u, "planted", OK, "function onEvents() {}");
         Files.setPosixFilePermissions(p.resolve("plugin.js"), PosixFilePermissions.fromString("rw-rw-r--"));
-        assertEquals(List.of("planted"), load(false).plugins().stream().map(x -> x.name()).toList(), "group write is allowed");
+        assertEquals(
+                List.of("planted"),
+                load(false).plugins().stream().map(x -> x.name()).toList(),
+                "group write is allowed");
         String me = Files.getOwner(p).getName();
         String was = System.getProperty("user.name");
         System.setProperty("user.name", "someone-else");
@@ -109,11 +122,16 @@ class PluginLibraryTest {
         }
         assertTrue(foreign.plugins().isEmpty(), foreign.plugins().toString());
         String e = foreign.errors().get("~/.jharness/plugins/planted/");
-        assertTrue(e != null && e.contains("belongs to " + me + ", not you") && e.contains("chown"), foreign.errors().toString());
+        assertTrue(
+                e != null && e.contains("belongs to " + me + ", not you") && e.contains("chown"),
+                foreign.errors().toString());
         Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwxrwxrwx"));
         var open = load(false);
         assertTrue(open.plugins().isEmpty(), open.plugins().toString());
-        assertTrue(open.errors().get("~/.jharness/plugins/planted/").contains("others can write it or its folder; run chmod o-w on them"),
+        assertTrue(
+                open.errors()
+                        .get("~/.jharness/plugins/planted/")
+                        .contains("others can write it or its folder; run chmod o-w on them"),
                 open.errors().toString());
     }
 
@@ -136,7 +154,8 @@ class PluginLibraryTest {
         assertEquals(PluginLibrary.MAX_PLUGINS, l.plugins().size());
         assertEquals(2, l.errors().size());
         var some = PluginLibrary.load(tmp.resolve("home"), tmp.resolve("ws"), false, List.of("p00", "p01"));
-        assertFalse(some.plugins().stream().anyMatch(p -> p.name().equals("p00") || p.name().equals("p01")));
+        assertFalse(some.plugins().stream()
+                .anyMatch(p -> p.name().equals("p00") || p.name().equals("p01")));
     }
 
     @Test
@@ -145,10 +164,16 @@ class PluginLibraryTest {
         write(user(), "nothing", OK, "function init() {}");
         Path home = tmp.resolve("home");
         Path ws = Files.createDirectories(tmp.resolve("ws"));
-        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).plugins(true),
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(op -> Prompter.Answer.ONCE).plugins(true),
                 (bus, tc) -> ReplayProvider.ofReplies(List.of("done"), bus, tc))) {
             assertTrue(s.plugins().isEmpty());
-            assertTrue(s.pluginErrors().get("~/.jharness/plugins/syntax/").contains("doesn't run"), s.pluginErrors().toString());
+            assertTrue(
+                    s.pluginErrors().get("~/.jharness/plugins/syntax/").contains("doesn't run"),
+                    s.pluginErrors().toString());
             assertTrue(s.pluginErrors().get("~/.jharness/plugins/nothing/").contains("neither onEvents nor onAction"));
             assertEquals(2, s.extensions("plugins").errors().size());
         }

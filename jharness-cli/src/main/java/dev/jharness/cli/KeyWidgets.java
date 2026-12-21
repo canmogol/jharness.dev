@@ -1,10 +1,10 @@
 package dev.jharness.cli;
 
+import dev.jharness.agent.Session;
 import org.jline.keymap.KeyMap;
 import org.jline.reader.Binding;
 import org.jline.reader.LineReader;
 import org.jline.reader.Reference;
-import dev.jharness.agent.Session;
 
 /** Part of {@link Tui} (spec 105). */
 final class KeyWidgets {
@@ -60,8 +60,10 @@ final class KeyWidgets {
                 return true;
             }
             if (FollowAll.ALL.equals(tui.following)) {
-                // Spec 176: while following all, Esc goes back to the main view; the next Esc stops a running turn. Not on
-                // this thread, as below: it holds JLine's lock, and the event printer holds the Tui's while printing above.
+                // Spec 176: while following all, Esc goes back to the main view; the next Esc stops a running turn. Not
+                // on
+                // this thread, as below: it holds JLine's lock, and the event printer holds the Tui's while printing
+                // above.
                 Thread.ofPlatform().daemon().name("esc").start(tui.talk::unfollowAll);
                 return true;
             }
@@ -107,7 +109,8 @@ final class KeyWidgets {
         tui.reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-mode"), "\u001b[Z");
     }
 
-    private final java.util.concurrent.atomic.AtomicReference<String> dictated = new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<String> dictated =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     /**
      * Spec 111: Ctrl+G starts and stops dictation; the text goes in at the cursor through {@code jharness-dictated}. Spec

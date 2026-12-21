@@ -1,5 +1,12 @@
 package dev.jharness.llm;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.ModelProfile;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -9,40 +16,48 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.ModelProfile;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-
 /** Streaming Chat Completions: Ollama, llama.cpp, vLLM and other OpenAI-compatible servers (D-013, D-035). */
 public final class OpenAiCompatibleProvider extends HttpProvider {
 
     /** Chunk fields that carry thinking text: llama.cpp, LM Studio and vLLM use {@code reasoning_content}; Ollama and others {@code reasoning}. */
     private static final java.util.List<String> REASONING_FIELDS = java.util.List.of("reasoning_content", "reasoning");
 
-    public OpenAiCompatibleProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin,
+    public OpenAiCompatibleProvider(
+            ModelProfile profile,
+            HttpClient http,
+            EventBus bus,
+            Supplier<Origin> origin,
             Function<String, String> env) {
         super(profile, http, bus, origin, env);
     }
 
     /** @param waiter waits before a retry (spec 020); null for the real wait */
-    public OpenAiCompatibleProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin,
-            Function<String, String> env, RetryWait waiter) {
+    public OpenAiCompatibleProvider(
+            ModelProfile profile,
+            HttpClient http,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Function<String, String> env,
+            RetryWait waiter) {
         super(profile, http, bus, origin, env, waiter);
     }
 
     /** @param bodies spec 206: the body log for this profile's exchanges, or null for none */
-    public OpenAiCompatibleProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin,
-            Function<String, String> env, RetryWait waiter, dev.jharness.events.BodyLog bodies) {
+    public OpenAiCompatibleProvider(
+            ModelProfile profile,
+            HttpClient http,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Function<String, String> env,
+            RetryWait waiter,
+            dev.jharness.events.BodyLog bodies) {
         super(profile, http, bus, origin, env, waiter, bodies);
     }
 
     /** Spec 066: what servers reported, by base URL and model, so subagents and /model don't ask again. */
-    private static final java.util.Map<String, ContextProbe.Found> REPORTED = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, ContextProbe.Found> REPORTED =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private static final ContextProbe.Found NONE = new ContextProbe.Found("none", 0);
 
     private String key() {
@@ -68,15 +83,27 @@ public final class OpenAiCompatibleProvider extends HttpProvider {
             } catch (ModelException e) {
                 k = null;
             }
-            f = ContextProbe.probe(http, profile, k, ContextProbe.DEADLINE, bodies == null ? null : new ContextProbe.Log(bodies, origin.get().agent(), k));
+            f = ContextProbe.probe(
+                    http,
+                    profile,
+                    k,
+                    ContextProbe.DEADLINE,
+                    bodies == null
+                            ? null
+                            : new ContextProbe.Log(bodies, origin.get().agent(), k));
             REPORTED.put(key(), f == null ? NONE : f);
             if (f == null) {
                 f = NONE;
             }
         }
         int window = contextWindow();
-        String source = f.tokens() > 0 && window == f.tokens() ? "server" : profile.contextWindowSet() ? "profile" : "default";
-        var ev = Json.object().put("profile", profile.name()).put("model", profile.model()).put("window", window).put("from", source);
+        String source =
+                f.tokens() > 0 && window == f.tokens() ? "server" : profile.contextWindowSet() ? "profile" : "default";
+        var ev = Json.object()
+                .put("profile", profile.name())
+                .put("model", profile.model())
+                .put("window", window)
+                .put("from", source);
         if (f.tokens() > 0) {
             ev.put("server", f.server()).put("reported", f.tokens());
         }
@@ -85,15 +112,19 @@ public final class OpenAiCompatibleProvider extends HttpProvider {
         }
         bus.publish(origin.get(), "model.context_window", ev);
         if (f.tokens() > 0 && profile.contextWindowSet() && f.tokens() < profile.contextWindow()) {
-            return String.format("%s loaded %s with %,d tokens of context, less than profile %s's contextWindow (%,d); using %,d.",
+            return String.format(
+                    "%s loaded %s with %,d tokens of context, less than profile %s's contextWindow (%,d); using %,d.",
                     f.server(), profile.model(), f.tokens(), profile.name(), profile.contextWindow(), f.tokens());
         }
         if (f.tokens() > 0 && !profile.contextWindowSet()) {
-            return String.format("Context window: %,d tokens, as %s reports for %s.", f.tokens(), f.server(), profile.model());
+            return String.format(
+                    "Context window: %,d tokens, as %s reports for %s.", f.tokens(), f.server(), profile.model());
         }
         if (!profile.contextWindowSet()) {
-            return String.format("The server didn't say how much context %s has, so JHarness assumes %,d tokens; set \"contextWindow\" in"
-                    + " profile %s to the context the server loads.", profile.model(), window, profile.name());
+            return String.format(
+                    "The server didn't say how much context %s has, so JHarness assumes %,d tokens; set \"contextWindow\" in"
+                            + " profile %s to the context the server loads.",
+                    profile.model(), window, profile.name());
         }
         return null;
     }
@@ -136,7 +167,8 @@ public final class OpenAiCompatibleProvider extends HttpProvider {
     }
 
     @Override
-    ChatReply parse(InputStream in, Consumer<String> delta, Consumer<String> thinkingDelta) throws IOException, ModelException {
+    ChatReply parse(InputStream in, Consumer<String> delta, Consumer<String> thinkingDelta)
+            throws IOException, ModelException {
         StringBuilder text = new StringBuilder();
         StringBuilder thinking = new StringBuilder();
         Consumer<String> think = t -> {
@@ -144,10 +176,12 @@ public final class OpenAiCompatibleProvider extends HttpProvider {
             thinkingDelta.accept(t);
         };
         // A leading <think>…</think> in the content is thinking, not reply (D-046).
-        ThinkSplitter split = new ThinkSplitter(t -> {
-            text.append(t);
-            delta.accept(t);
-        }, think);
+        ThinkSplitter split = new ThinkSplitter(
+                t -> {
+                    text.append(t);
+                    delta.accept(t);
+                },
+                think);
         String[] stop = {null};
         int[] usage = {0, 0, 0};
         boolean done = Sse.read(in, (event, data) -> {
@@ -179,16 +213,27 @@ public final class OpenAiCompatibleProvider extends HttpProvider {
                 usage[0] = j.get("usage").path("prompt_tokens").asInt();
                 usage[1] = j.get("usage").path("completion_tokens").asInt();
                 // Already part of prompt_tokens (OpenAI, vLLM, LM Studio report it; spec 040).
-                usage[2] = j.get("usage").path("prompt_tokens_details").path("cached_tokens").asInt();
+                usage[2] = j.get("usage")
+                        .path("prompt_tokens_details")
+                        .path("cached_tokens")
+                        .asInt();
             }
             return true;
         });
         split.finish();
         if (!done && stop[0] == null) {
             // Spec 163: retryable, so a stream that ended before any text is sent again; text the user saw never is.
-            throw new ModelException("the stream from " + profile.baseUrl() + " ended before the reply was complete", null, true);
+            throw new ModelException(
+                    "the stream from " + profile.baseUrl() + " ended before the reply was complete", null, true);
         }
-        return new ChatReply(text.toString(), thinking.toString(), stop[0] == null ? "stop" : stop[0], usage[0], usage[1], usage[2], 0);
+        return new ChatReply(
+                text.toString(),
+                thinking.toString(),
+                stop[0] == null ? "stop" : stop[0],
+                usage[0],
+                usage[1],
+                usage[2],
+                0);
     }
 
     @Override

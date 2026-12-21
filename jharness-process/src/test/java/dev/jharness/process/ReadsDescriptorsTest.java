@@ -9,7 +9,6 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,6 +18,7 @@ class ReadsDescriptorsTest {
 
     @TempDir
     Path tmp;
+
     Path dir;
 
     @BeforeEach
@@ -34,7 +34,8 @@ class ReadsDescriptorsTest {
     }
 
     private static String refusal(Path p) {
-        return assertThrows(OperationException.class, () -> ReadsDescriptors.open(p)).getMessage();
+        return assertThrows(OperationException.class, () -> ReadsDescriptors.open(p))
+                .getMessage();
     }
 
     @Test
@@ -72,7 +73,7 @@ class ReadsDescriptorsTest {
     void descriptorsAreHandedOnInOrderAndAPathTwiceIsOpenedTwice() throws Exception {
         Path f = Files.writeString(dir.resolve("f.txt"), "x");
         List<Runnable> opens = new java.util.ArrayList<>();
-        ReadsDescriptors fds = new ReadsDescriptors(() -> opens.add(() -> { }));
+        ReadsDescriptors fds = new ReadsDescriptors(() -> opens.add(() -> {}));
         try {
             assertTrue(fds.isEmpty());
             assertEquals(List.of("--ro-bind-fd", "3", dir.toString()), fds.bind(dir, dir));
@@ -80,7 +81,8 @@ class ReadsDescriptorsTest {
             assertEquals(List.of("--ro-bind-fd", "5", dir.toString()), fds.bind(dir, dir));
             int[] d = fds.descriptors();
             assertEquals(3, d.length);
-            assertEquals(3, java.util.Arrays.stream(d).distinct().count(), "bubblewrap closes each, so each is its own");
+            assertEquals(
+                    3, java.util.Arrays.stream(d).distinct().count(), "bubblewrap closes each, so each is its own");
             assertEquals(3, opens.size(), "the hook runs before each open");
         } finally {
             fds.close();

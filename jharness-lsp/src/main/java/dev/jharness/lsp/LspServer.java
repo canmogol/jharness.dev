@@ -1,5 +1,11 @@
 package dev.jharness.lsp;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.LanguageServerSettings;
+import dev.jharness.events.Json;
+import dev.jharness.process.ProcessRunner;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -18,14 +24,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.LanguageServerSettings;
-import dev.jharness.events.Json;
-import dev.jharness.process.ProcessRunner;
-
 /**
  * One running language server for one root folder (spec 166, D-202): its process, its connection, the documents it has
  * open and the diagnostics it last published for each file. {@link LanguageServers} starts, watches and stops it.
@@ -34,12 +32,22 @@ final class LspServer {
 
     /** Files larger than this aren't opened in the server. */
     static final long MAX_FILE = 4L << 20;
+
     static final Duration STOP_WAIT = Duration.ofMillis(500);
 
-    enum State { STARTING, READY, STOPPED }
+    enum State {
+        STARTING,
+        READY,
+        STOPPED
+    }
 
     /** What a wait for diagnostics found. */
-    enum Waited { SETTLED, PARTIAL, STARTING, STOPPED }
+    enum Waited {
+        SETTLED,
+        PARTIAL,
+        STARTING,
+        STOPPED
+    }
 
     /** One diagnostic, with its line and column counted from 1. */
     record Diagnostic(int line, int column, int severity, String message, String source, String code) {
@@ -94,11 +102,13 @@ final class LspServer {
     final LanguageServerSettings.Server config;
     /** The root's real path. */
     final Path root;
+
     private final Events events;
     private final Map<Path, Doc> docs = new LinkedHashMap<>();
     private final Map<Path, Published> published = new LinkedHashMap<>();
     /** Files to sync once the server is ready. */
     private final Set<Path> queued = new LinkedHashSet<>();
+
     private State state = State.STARTING;
     private volatile boolean stopping;
     private long lastPublishNanos;
@@ -145,25 +155,31 @@ final class LspServer {
         ArrayNode folders = Json.array();
         Path base = root.getFileName();
         folders.addObject().put("uri", uri(root)).put("name", base == null ? "root" : base.toString());
-        LspConnection c = new LspConnection(process.stdout(), process.stdin(), config.name(), new LspConnection.Listener() {
-            @Override
-            public void notification(String method, JsonNode params) {
-                if (method.equals("textDocument/publishDiagnostics")) {
-                    publish(params);
-                }
-            }
+        LspConnection c = new LspConnection(
+                process.stdout(),
+                process.stdin(),
+                config.name(),
+                new LspConnection.Listener() {
+                    @Override
+                    public void notification(String method, JsonNode params) {
+                        if (method.equals("textDocument/publishDiagnostics")) {
+                            publish(params);
+                        }
+                    }
 
-            @Override
-            public void closed(String why) {
-                ended(why);
-            }
+                    @Override
+                    public void closed(String why) {
+                        ended(why);
+                    }
 
-            @Override
-            public void applyEdit(LspConnection conn, JsonNode id, JsonNode params) {
-                editRequested(conn, id, params);
-            }
-        }, folders);
-        // Spec 202: stopped (the session closing, /lsp off) while its process was starting: nothing may outlive the stop.
+                    @Override
+                    public void applyEdit(LspConnection conn, JsonNode id, JsonNode params) {
+                        editRequested(conn, id, params);
+                    }
+                },
+                folders);
+        // Spec 202: stopped (the session closing, /lsp off) while its process was starting: nothing may outlive the
+        // stop.
         boolean stopped;
         synchronized (this) {
             stopped = stopping;
@@ -182,7 +198,8 @@ final class LspServer {
 
     private void handshake(LspConnection c, ArrayNode folders) {
         ObjectNode p = Json.object();
-        // No processId: inside the sandbox's process namespace this process's id names nothing, and servers that watch it
+        // No processId: inside the sandbox's process namespace this process's id names nothing, and servers that watch
+        // it
         // would exit at once.
         p.putNull("processId");
         p.putObject("clientInfo").put("name", "jharness").put("version", "0.1");
@@ -190,11 +207,15 @@ final class LspServer {
         p.set("workspaceFolders", folders);
         ObjectNode caps = p.putObject("capabilities");
         ObjectNode text = caps.putObject("textDocument");
-        text.putObject("synchronization").put("dynamicRegistration", false).put("didSave", true).put("willSave", false);
+        text.putObject("synchronization")
+                .put("dynamicRegistration", false)
+                .put("didSave", true)
+                .put("willSave", false);
         text.putObject("publishDiagnostics").put("relatedInformation", false).put("versionSupport", true);
         ObjectNode ws = caps.putObject("workspace");
         ws.put("configuration", true).put("workspaceFolders", true);
-        // Spec 180 (D-229): edits come back for the host to apply; only file creates and renames, and an edit fails whole.
+        // Spec 180 (D-229): edits come back for the host to apply; only file creates and renames, and an edit fails
+        // whole.
         ws.put("applyEdit", true);
         ObjectNode we = ws.putObject("workspaceEdit");
         we.put("documentChanges", true).put("failureHandling", "abort").put("normalizesLineEndings", false);
@@ -203,13 +224,25 @@ final class LspServer {
         text.putObject("rename").put("dynamicRegistration", false).put("prepareSupport", false);
         ObjectNode ca = text.putObject("codeAction");
         ca.put("dynamicRegistration", false).put("isPreferredSupport", true).put("dataSupport", true);
-        ArrayNode kinds = ca.putObject("codeActionLiteralSupport").putObject("codeActionKind").putArray("valueSet");
-        for (String k : List.of("", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source",
-                "source.organizeImports", "source.fixAll")) {
+        ArrayNode kinds = ca.putObject("codeActionLiteralSupport")
+                .putObject("codeActionKind")
+                .putArray("valueSet");
+        for (String k : List.of(
+                "",
+                "quickfix",
+                "refactor",
+                "refactor.extract",
+                "refactor.inline",
+                "refactor.rewrite",
+                "source",
+                "source.organizeImports",
+                "source.fixAll")) {
             kinds.add(k);
         }
         ca.putObject("resolveSupport").putArray("properties").add("edit");
-        text.putObject("documentSymbol").put("dynamicRegistration", false).put("hierarchicalDocumentSymbolSupport", true);
+        text.putObject("documentSymbol")
+                .put("dynamicRegistration", false)
+                .put("hierarchicalDocumentSymbolSupport", true);
         caps.putObject("general").putArray("positionEncodings").add("utf-16");
         caps.putObject("window").put("workDoneProgress", false);
         if (config.initializationOptions() != null) {
@@ -278,7 +311,8 @@ final class LspServer {
         ObjectNode id = Json.object().put("uri", uri(f));
         String method;
         ObjectNode params = Json.object();
-        // The message is built under the lock and sent outside it: a server blocked writing to us must not hold up our reader.
+        // The message is built under the lock and sent outside it: a server blocked writing to us must not hold up our
+        // reader.
         synchronized (this) {
             Doc d = docs.get(f);
             if (text == null) {
@@ -298,7 +332,12 @@ final class LspServer {
                 // A reopened file starts from version 1 again: what the server published before doesn't count.
                 published.remove(f);
                 method = "textDocument/didOpen";
-                params.set("textDocument", id.deepCopy().put("languageId", languageId(f)).put("version", d.version).put("text", text));
+                params.set(
+                        "textDocument",
+                        id.deepCopy()
+                                .put("languageId", languageId(f))
+                                .put("version", d.version)
+                                .put("text", text));
             } else {
                 d.version++;
                 d.syncedNanos = System.nanoTime();
@@ -409,14 +448,16 @@ final class LspServer {
         }
         int edits = 0;
         try {
-            ObjectNode params = Json.object().put("command", command.path("command").asText());
+            ObjectNode params =
+                    Json.object().put("command", command.path("command").asText());
             if (command.has("arguments")) {
                 params.set("arguments", command.get("arguments"));
             }
             LspConnection.Pending p = c.requestAsync("workspace/executeCommand", params);
             long deadline = System.nanoTime() + timeout.toNanos();
             while (true) {
-                // Read before polling: an edit the server sent before its answer is already queued when the answer is done.
+                // Read before polling: an edit the server sent before its answer is already queued when the answer is
+                // done.
                 boolean answered = p.answer().isDone();
                 EditRequest r;
                 try {
@@ -448,7 +489,8 @@ final class LspServer {
                     return new CommandRun(c.await(p, Duration.ofMillis(1)), Math.min(edits, MAX_APPLY_EDITS));
                 }
                 if (System.nanoTime() >= deadline) {
-                    throw new LspConnection.LspException("workspace/executeCommand took longer than " + Math.max(1, timeout.toSeconds()) + " s");
+                    throw new LspConnection.LspException(
+                            "workspace/executeCommand took longer than " + Math.max(1, timeout.toSeconds()) + " s");
                 }
             }
         } finally {
@@ -473,7 +515,8 @@ final class LspServer {
             q.add(new EditRequest(c, id, params));
             return;
         }
-        String why = "JHarness applies a language server's edits only for api.code, and only while a command it ran is running";
+        String why =
+                "JHarness applies a language server's edits only for api.code, and only while a command it ran is running";
         c.reply(id, LspConnection.refusedEdit(why));
         events.applyEditRefused(this, why);
     }
@@ -486,7 +529,11 @@ final class LspServer {
             }
             byte[] b = Files.readAllBytes(f);
             try {
-                return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(b)).toString();
+                return StandardCharsets.UTF_8
+                        .newDecoder()
+                        .onMalformedInput(CodingErrorAction.REPORT)
+                        .decode(ByteBuffer.wrap(b))
+                        .toString();
             } catch (CharacterCodingException e) {
                 return new String(b, StandardCharsets.ISO_8859_1);
             }
@@ -532,7 +579,9 @@ final class LspServer {
     static Path path(String uri) {
         try {
             URI u = URI.create(uri);
-            return u.getScheme() != null && u.getScheme().equals("file") ? Path.of(u).normalize() : null;
+            return u.getScheme() != null && u.getScheme().equals("file")
+                    ? Path.of(u).normalize()
+                    : null;
         } catch (RuntimeException e) {
             return null;
         }
@@ -546,9 +595,16 @@ final class LspServer {
         List<Diagnostic> list = new ArrayList<>();
         for (JsonNode d : params.path("diagnostics")) {
             JsonNode start = d.path("range").path("start");
-            String code = d.path("code").isMissingNode() || d.path("code").isNull() ? "" : d.path("code").asText();
-            list.add(new Diagnostic(start.path("line").asInt(0) + 1, start.path("character").asInt(0) + 1, d.path("severity").asInt(1),
-                    d.path("message").asText(""), d.path("source").asText(""), code));
+            String code = d.path("code").isMissingNode() || d.path("code").isNull()
+                    ? ""
+                    : d.path("code").asText();
+            list.add(new Diagnostic(
+                    start.path("line").asInt(0) + 1,
+                    start.path("character").asInt(0) + 1,
+                    d.path("severity").asInt(1),
+                    d.path("message").asText(""),
+                    d.path("source").asText(""),
+                    code));
         }
         Integer version = params.path("version").isInt() ? params.get("version").asInt() : null;
         synchronized (this) {
@@ -564,8 +620,15 @@ final class LspServer {
                 return;
             }
             long now = System.nanoTime();
-            published.put(f, new Published(List.copyOf(list), now, version, params.path("diagnostics").isArray()
-                    ? params.get("diagnostics").deepCopy() : Json.array()));
+            published.put(
+                    f,
+                    new Published(
+                            List.copyOf(list),
+                            now,
+                            version,
+                            params.path("diagnostics").isArray()
+                                    ? params.get("diagnostics").deepCopy()
+                                    : Json.array()));
             lastPublishNanos = now;
             notifyAll();
         }
@@ -631,7 +694,8 @@ final class LspServer {
     synchronized Map<Path, List<Diagnostic>> othersSince(long sinceNanos, Set<Path> except) {
         Map<Path, List<Diagnostic>> out = new LinkedHashMap<>();
         for (var e : published.entrySet()) {
-            if (!except.contains(e.getKey()) && e.getValue().atNanos() >= sinceNanos
+            if (!except.contains(e.getKey())
+                    && e.getValue().atNanos() >= sinceNanos
                     && e.getValue().diagnostics().stream().anyMatch(d -> d.error() || d.warning())) {
                 out.put(e.getKey(), e.getValue().diagnostics());
             }
@@ -728,9 +792,5 @@ final class LspServer {
             }
         }
         kill();
-    }
-
-    boolean stopping() {
-        return stopping;
     }
 }

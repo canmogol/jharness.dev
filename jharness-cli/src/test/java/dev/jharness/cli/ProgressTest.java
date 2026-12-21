@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
-
 import org.junit.jupiter.api.Test;
 
 /** Spec 087 AC-04: a download's progress. */
@@ -34,10 +33,22 @@ class ProgressTest {
 
     @Test
     void elsewhereALineEachTenth() {
-        assertEquals(String.join(System.lineSeparator(),
-                "  0 of 449 MB (0%)", "  44 of 449 MB (10%)", "  89 of 449 MB (20%)", "  134 of 449 MB (30%)",
-                "  179 of 449 MB (40%)", "  224 of 449 MB (50%)", "  269 of 449 MB (60%)", "  314 of 449 MB (70%)",
-                "  359 of 449 MB (80%)", "  404 of 449 MB (90%)", "  449 of 449 MB (100%)") + System.lineSeparator(), run(false));
+        assertEquals(
+                String.join(
+                                System.lineSeparator(),
+                                "  0 of 449 MB (0%)",
+                                "  44 of 449 MB (10%)",
+                                "  89 of 449 MB (20%)",
+                                "  134 of 449 MB (30%)",
+                                "  179 of 449 MB (40%)",
+                                "  224 of 449 MB (50%)",
+                                "  269 of 449 MB (60%)",
+                                "  314 of 449 MB (70%)",
+                                "  359 of 449 MB (80%)",
+                                "  404 of 449 MB (90%)",
+                                "  449 of 449 MB (100%)")
+                        + System.lineSeparator(),
+                run(false));
     }
 
     @Test
@@ -45,6 +56,7 @@ class ProgressTest {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         Progress p = new Progress(new PrintStream(b, true, StandardCharsets.UTF_8), true, 10);
         p.done();
-        assertEquals("", b.toString(StandardCharsets.UTF_8), "a download that failed before its first byte prints nothing");
+        assertEquals(
+                "", b.toString(StandardCharsets.UTF_8), "a download that failed before its first byte prints nothing");
     }
 }

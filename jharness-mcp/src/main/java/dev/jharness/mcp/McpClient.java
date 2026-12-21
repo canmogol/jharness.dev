@@ -1,5 +1,11 @@
 package dev.jharness.mcp;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
+import dev.jharness.events.Json;
+import dev.jharness.process.Redaction;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -17,14 +23,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
-
-import dev.jharness.events.Json;
-import dev.jharness.process.Redaction;
-
 /**
  * A small MCP client (spec 037, D-023, D-076): JSON-RPC 2.0 over a stdio server's pipes or a streamable
  * HTTP endpoint. It speaks {@code initialize}, {@code tools/list} and {@code tools/call}; it answers a
@@ -38,7 +36,8 @@ public final class McpClient implements AutoCloseable {
 
     /** One way to send messages to a server. */
     interface Transport extends AutoCloseable {
-        JsonNode request(ObjectNode message, Duration timeout) throws IOException, TimeoutException, InterruptedException;
+        JsonNode request(ObjectNode message, Duration timeout)
+                throws IOException, TimeoutException, InterruptedException;
 
         void notify(ObjectNode message) throws IOException, InterruptedException;
 
@@ -186,7 +185,8 @@ public final class McpClient implements AutoCloseable {
             }
             String plain = n.decimalValue().toPlainString();
             String p = Redaction.redact(plain, hidden);
-            if (!p.equals(plain) || !Redaction.redact(plain.replace(".", ""), hidden).equals(plain.replace(".", ""))) {
+            if (!p.equals(plain)
+                    || !Redaction.redact(plain.replace(".", ""), hidden).equals(plain.replace(".", ""))) {
                 return TextNode.valueOf(p.equals(plain) ? "***" : p);
             }
             return n;
@@ -224,7 +224,8 @@ public final class McpClient implements AutoCloseable {
         }
         if (r.has("error")) {
             JsonNode e = r.get("error");
-            throw new McpException("the server answered " + e.path("code").asInt() + ": " + e.path("message").asText());
+            throw new McpException("the server answered " + e.path("code").asInt() + ": "
+                    + e.path("message").asText());
         }
         return r.path("result");
     }
@@ -307,7 +308,12 @@ public final class McpClient implements AutoCloseable {
                     if (m.get("method").asText().equals("ping")) {
                         reply.putObject("result");
                     } else {
-                        reply.putObject("error").put("code", -32601).put("message", "JHarness doesn't offer " + m.get("method").asText());
+                        reply.putObject("error")
+                                .put("code", -32601)
+                                .put(
+                                        "message",
+                                        "JHarness doesn't offer "
+                                                + m.get("method").asText());
                     }
                     try {
                         send(reply);
@@ -331,7 +337,8 @@ public final class McpClient implements AutoCloseable {
         }
 
         @Override
-        public JsonNode request(ObjectNode message, Duration timeout) throws IOException, TimeoutException, InterruptedException {
+        public JsonNode request(ObjectNode message, Duration timeout)
+                throws IOException, TimeoutException, InterruptedException {
             if (closed != null) {
                 throw closed;
             }
@@ -385,8 +392,10 @@ public final class McpClient implements AutoCloseable {
         }
 
         private HttpRequest.Builder post(JsonNode m, Duration timeout) {
-            HttpRequest.Builder b = HttpRequest.newBuilder(url).timeout(timeout)
-                    .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
+            HttpRequest.Builder b = HttpRequest.newBuilder(url)
+                    .timeout(timeout)
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json, text/event-stream")
                     .POST(HttpRequest.BodyPublishers.ofString(Json.write(m)));
             if (token != null) {
                 b.header("Authorization", "Bearer " + token);
@@ -401,7 +410,8 @@ public final class McpClient implements AutoCloseable {
         }
 
         @Override
-        public JsonNode request(ObjectNode message, Duration timeout) throws IOException, TimeoutException, InterruptedException {
+        public JsonNode request(ObjectNode message, Duration timeout)
+                throws IOException, TimeoutException, InterruptedException {
             long deadline = System.nanoTime() + timeout.toNanos();
             HttpResponse<InputStream> r;
             try {
@@ -434,10 +444,12 @@ public final class McpClient implements AutoCloseable {
                 }
             });
             try (InputStream in = body) {
-                JsonNode answer = type.startsWith("text/event-stream") ? events(in, message.get("id").asLong())
+                JsonNode answer = type.startsWith("text/event-stream")
+                        ? events(in, message.get("id").asLong())
                         : parse(new String(in.readNBytes(MAX_MESSAGE), StandardCharsets.UTF_8));
                 if (message.path("method").asText().equals("initialize")) {
-                    // Spec 168: later requests carry the version the server answered (the transport's MCP-Protocol-Version).
+                    // Spec 168: later requests carry the version the server answered (the transport's
+                    // MCP-Protocol-Version).
                     JsonNode v = answer.path("result").path("protocolVersion");
                     version = v.isTextual() && !v.asText().isBlank() ? v.asText() : PROTOCOL;
                 }
@@ -457,7 +469,8 @@ public final class McpClient implements AutoCloseable {
                 return Json.parse(text);
             } catch (IllegalArgumentException e) {
                 // Review R1 (third round): quoted whole (up to 64 KiB); BadAnswer.shown replaces secrets, then cuts.
-                throw new BadAnswer("the server's answer is not JSON: ", text.length() > 65_536 ? text.substring(0, 65_536) : text);
+                throw new BadAnswer(
+                        "the server's answer is not JSON: ", text.length() > 65_536 ? text.substring(0, 65_536) : text);
             }
         }
 
@@ -491,7 +504,8 @@ public final class McpClient implements AutoCloseable {
 
         @Override
         public void notify(ObjectNode message) throws IOException, InterruptedException {
-            HttpResponse<Void> r = client.send(post(message, Duration.ofSeconds(30)).build(), HttpResponse.BodyHandlers.discarding());
+            HttpResponse<Void> r =
+                    client.send(post(message, Duration.ofSeconds(30)).build(), HttpResponse.BodyHandlers.discarding());
             if (r.statusCode() / 100 != 2) {
                 throw new BadAnswer("the server answered HTTP " + r.statusCode() + " (" + url + ")");
             }
@@ -502,7 +516,10 @@ public final class McpClient implements AutoCloseable {
             String s = session;
             if (s != null) {
                 try {
-                    HttpRequest.Builder b = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(5)).header("Mcp-Session-Id", s).DELETE();
+                    HttpRequest.Builder b = HttpRequest.newBuilder(url)
+                            .timeout(Duration.ofSeconds(5))
+                            .header("Mcp-Session-Id", s)
+                            .DELETE();
                     if (token != null) {
                         b.header("Authorization", "Bearer " + token);
                     }

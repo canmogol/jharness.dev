@@ -2,6 +2,9 @@ package dev.jharness.net;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
+import dev.jharness.security.Prompter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -15,14 +18,9 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.function.Consumer;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
-import dev.jharness.security.Prompter;
 
 /**
  * Spec 163: the egress proxy when the server behind it fails: refused, reset mid-answer, closed without an answer, or
@@ -33,6 +31,7 @@ class EgressProxyChaosTest {
 
     @TempDir
     Path tmp;
+
     final List<AutoCloseable> closing = new ArrayList<>();
     EgressProxy proxy;
 
@@ -51,14 +50,22 @@ class EgressProxyChaosTest {
         Path p = tmp.resolve("ws/.jharness/network.rules");
         Files.createDirectories(g.getParent());
         Files.writeString(g, "allow upstream.test\n");
-        proxy = EgressProxy.start(() -> new NetworkRules(RulesFile.load(g), RulesFile.load(p), true, List.of()), op -> Prompter.Answer.DENY,
-                new EventBus("s-chaos"), () -> Origin.main(1), p, EgressProxyTest::resolve);
+        proxy = EgressProxy.start(
+                () -> new NetworkRules(RulesFile.load(g), RulesFile.load(p), true, List.of()),
+                op -> Prompter.Answer.DENY,
+                new EventBus("s-chaos"),
+                () -> Origin.main(1),
+                p,
+                EgressProxyTest::resolve);
     }
 
     private String auth() {
         var c = proxy.credentials();
-        return "Proxy-Authorization: Basic " + Base64.getEncoder().encodeToString((c.getUserName() + ":" + new String(c.getPassword()))
-                .getBytes(StandardCharsets.UTF_8)) + "\r\n";
+        return "Proxy-Authorization: Basic "
+                + Base64.getEncoder()
+                        .encodeToString(
+                                (c.getUserName() + ":" + new String(c.getPassword())).getBytes(StandardCharsets.UTF_8))
+                + "\r\n";
     }
 
     /** Sends one request through the proxy and reads to the end of the connection. */
@@ -142,7 +149,8 @@ class EgressProxyChaosTest {
         String r = get(port);
         assertTrue(r.startsWith("HTTP/1.1 502 Bad Gateway\r\n"), r);
         assertTrue(r.contains("\r\nX-JHarness-Proxy: upstream\r\n"), r);
-        assertTrue(r.endsWith("jharness egress proxy: cannot reach upstream.test:" + port + ": Connection refused\n"), r);
+        assertTrue(
+                r.endsWith("jharness egress proxy: cannot reach upstream.test:" + port + ": Connection refused\n"), r);
         int at = r.indexOf("Content-Length: ") + "Content-Length: ".length();
         int length = Integer.parseInt(r.substring(at, r.indexOf("\r\n", at)));
         assertEquals(r.length() - r.indexOf("\r\n\r\n") - 4, length, "the length matches the body");
@@ -178,7 +186,10 @@ class EgressProxyChaosTest {
         });
         String r = get(port);
         assertTrue(r.startsWith("HTTP/1.1 502 Bad Gateway\r\n"), r);
-        assertTrue(r.contains("cannot reach upstream.test:" + port + ": the server closed the connection without an answer"), r);
+        assertTrue(
+                r.contains(
+                        "cannot reach upstream.test:" + port + ": the server closed the connection without an answer"),
+                r);
     }
 
     @Test
@@ -213,12 +224,18 @@ class EgressProxyChaosTest {
     void aBadGatewayNamesTheFailureOnOneLine() throws Exception {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         EgressProxy.badGateway(out, "h.test:1", new java.net.SocketException());
-        assertTrue(out.toString(StandardCharsets.UTF_8).endsWith("\r\n\r\njharness egress proxy: cannot reach h.test:1: SocketException\n"), out.toString(StandardCharsets.UTF_8));
+        assertTrue(
+                out.toString(StandardCharsets.UTF_8)
+                        .endsWith("\r\n\r\njharness egress proxy: cannot reach h.test:1: SocketException\n"),
+                out.toString(StandardCharsets.UTF_8));
         out.reset();
         EgressProxy.badGateway(out, "h.test:1", new IOException("two\r\nlines\nhere"));
         String r = out.toString(StandardCharsets.UTF_8);
         assertTrue(r.endsWith("cannot reach h.test:1: two lines here\n"), r);
-        assertTrue(r.contains("Content-Length: " + "jharness egress proxy: cannot reach h.test:1: two lines here\n".length() + "\r\n"), r);
+        assertTrue(
+                r.contains("Content-Length: "
+                        + "jharness egress proxy: cannot reach h.test:1: two lines here\n".length() + "\r\n"),
+                r);
     }
 
     @Test

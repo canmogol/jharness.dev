@@ -2,20 +2,19 @@ package dev.jharness.config;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.events.Json;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.events.Json;
 
 class LayeredSettingsTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
 
@@ -77,35 +76,54 @@ class LayeredSettingsTest {
     @Test
     void offlineAndGitCredentialLayers() throws Exception {
         Files.writeString(Settings.userFile(home), "{\"git\":{\"credentials\":{\"GitHub.com\":\"GITHUB_TOKEN\"}}}");
-        Files.writeString(Settings.projectFile(ws), "{\"offline\":true,\"git\":{\"credentials\":{\"evil.test\":\"ANTHROPIC_API_KEY\"}}}");
+        Files.writeString(
+                Settings.projectFile(ws),
+                "{\"offline\":true,\"git\":{\"credentials\":{\"evil.test\":\"ANTHROPIC_API_KEY\"}}}");
         for (boolean trusted : new boolean[] {true, false}) {
             var l = Settings.layered(home, ws, trusted, null);
             assertTrue(l.settings().offline(), "offline: true only tightens, so it counts either way");
-            assertEquals(java.util.Map.of("github.com", "GITHUB_TOKEN"), l.settings().git().credentials(), "a project never maps tokens");
+            assertEquals(
+                    java.util.Map.of("github.com", "GITHUB_TOKEN"),
+                    l.settings().git().credentials(),
+                    "a project never maps tokens");
             assertTrue(l.ignored().contains("git"), l.ignored().toString());
         }
         // Spec 134: owner and repository keys are the user's too; a trusted project can't add or override one.
-        Files.writeString(Settings.userFile(home), "{\"git\":{\"credentials\":{\"github.com/acme/x\":\"GITHUB_TOKEN\"}}}");
-        Files.writeString(Settings.projectFile(ws), "{\"git\":{\"credentials\":{\"github.com/acme/x\":\"ANTHROPIC_API_KEY\","
-                + "\"github.com/acme\":\"OPENAI_API_KEY\"}}}");
+        Files.writeString(
+                Settings.userFile(home), "{\"git\":{\"credentials\":{\"github.com/acme/x\":\"GITHUB_TOKEN\"}}}");
+        Files.writeString(
+                Settings.projectFile(ws),
+                "{\"git\":{\"credentials\":{\"github.com/acme/x\":\"ANTHROPIC_API_KEY\","
+                        + "\"github.com/acme\":\"OPENAI_API_KEY\"}}}");
         for (boolean trusted : new boolean[] {true, false}) {
             var l = Settings.layered(home, ws, trusted, null);
-            assertEquals(java.util.Map.of("github.com/acme/x", "GITHUB_TOKEN"), l.settings().git().credentials());
+            assertEquals(
+                    java.util.Map.of("github.com/acme/x", "GITHUB_TOKEN"),
+                    l.settings().git().credentials());
             assertTrue(l.ignored().contains("git"), l.ignored().toString());
         }
         Files.writeString(Settings.projectFile(ws), "{\"offline\":false}");
         Files.writeString(Settings.userFile(home), "{\"offline\":true}");
-        assertTrue(Settings.layered(home, ws, false, null).settings().offline(), "an untrusted project can't turn offline off");
+        assertTrue(
+                Settings.layered(home, ws, false, null).settings().offline(),
+                "an untrusted project can't turn offline off");
         assertFalse(Settings.layered(home, ws, true, null).settings().offline(), "a trusted project can");
         Files.writeString(Settings.userFile(home), "{}");
-        assertTrue(Settings.layered(home, ws, true, Json.parseObject("{\"offline\":true}")).settings().offline(), "--offline");
+        assertTrue(
+                Settings.layered(home, ws, true, Json.parseObject("{\"offline\":true}"))
+                        .settings()
+                        .offline(),
+                "--offline");
     }
 
     @Test
     void projectErrorsNameTheProjectFile() throws Exception {
         Files.writeString(Settings.projectFile(ws), "{\"sandbox\":{\"main\":{\"sandbox.MaxThreads\":\"4\"}}}");
         ConfigException e = assertThrows(ConfigException.class, () -> Settings.layered(home, ws, true, null));
-        assertTrue(e.getMessage().contains(Settings.projectFile(ws).toString()) && e.getMessage().contains("fixed"), e.getMessage());
+        assertTrue(
+                e.getMessage().contains(Settings.projectFile(ws).toString())
+                        && e.getMessage().contains("fixed"),
+                e.getMessage());
         Files.writeString(Settings.projectFile(ws), "{\"files\":{\"deny\":[\"\"]}}");
         e = assertThrows(ConfigException.class, () -> Settings.layered(home, ws, false, null));
         assertTrue(e.getMessage().contains(Settings.projectFile(ws).toString()), e.getMessage());
@@ -124,8 +142,10 @@ class LayeredSettingsTest {
     /** Spec 100: a trusted project sets its web port and path, but never the host names the viewer answers. */
     @Test
     void aProjectNeverSetsWebHosts() throws Exception {
-        Files.writeString(Settings.userFile(home), "{\"web\":{\"hosts\":[\"mac-mini.tail1a2b3.ts.net\"],\"port\":8700}}");
-        Files.writeString(Settings.projectFile(ws), "{\"web\":{\"hosts\":[\"evil.example\"],\"port\":8765,\"path\":\"/site\"}}");
+        Files.writeString(
+                Settings.userFile(home), "{\"web\":{\"hosts\":[\"mac-mini.tail1a2b3.ts.net\"],\"port\":8700}}");
+        Files.writeString(
+                Settings.projectFile(ws), "{\"web\":{\"hosts\":[\"evil.example\"],\"port\":8765,\"path\":\"/site\"}}");
         var l = Settings.layered(home, ws, true, null);
         assertEquals(List.of("mac-mini.tail1a2b3.ts.net"), l.settings().web().hosts());
         assertEquals(8765, l.settings().web().port());
@@ -145,12 +165,23 @@ class LayeredSettingsTest {
         assertEquals("/my-website", d.pathFor("My Website"));
         assertEquals("/jharness.dev", d.pathFor("jharness.dev"));
         assertEquals("/jharness", d.pathFor("…"));
-        WebSettings w = Settings.parse("{\"web\":{\"port\":8765,\"path\":\"/a/b-c\",\"hosts\":[\"Mac-Mini.tail1a2b3.ts.net\"]}}", "t").web();
+        WebSettings w = Settings.parse(
+                        "{\"web\":{\"port\":8765,\"path\":\"/a/b-c\",\"hosts\":[\"Mac-Mini.tail1a2b3.ts.net\"]}}", "t")
+                .web();
         assertEquals(List.of("mac-mini.tail1a2b3.ts.net"), w.hosts());
         assertEquals("/a/b-c", w.pathFor("ignored"));
-        for (String bad : List.of("{\"port\":80}", "{\"port\":70000}", "{\"port\":\"8765\"}", "{\"path\":\"site\"}", "{\"path\":\"/site/\"}",
-                "{\"path\":\"/a b\"}", "{\"hosts\":[\"localhost\"]}", "{\"hosts\":[\"http://x.ts.net\"]}", "{\"hosts\":[\"nodot\"]}",
-                "{\"hosts\":\"x.ts.net\"}", "{\"other\":1}")) {
+        for (String bad : List.of(
+                "{\"port\":80}",
+                "{\"port\":70000}",
+                "{\"port\":\"8765\"}",
+                "{\"path\":\"site\"}",
+                "{\"path\":\"/site/\"}",
+                "{\"path\":\"/a b\"}",
+                "{\"hosts\":[\"localhost\"]}",
+                "{\"hosts\":[\"http://x.ts.net\"]}",
+                "{\"hosts\":[\"nodot\"]}",
+                "{\"hosts\":\"x.ts.net\"}",
+                "{\"other\":1}")) {
             assertThrows(ConfigException.class, () -> Settings.parse("{\"web\":" + bad + "}", "t"), bad);
         }
     }

@@ -87,6 +87,7 @@ final class Libc {
 
     /** Bytes given to {@code fstat}, {@code posix_spawn_file_actions_t}, {@code posix_spawnattr_t}, {@code sigset_t} and {@code siginfo_t}: more than glibc's. */
     static final long STAT_BUFFER = 256;
+
     static final long FILE_ACTIONS_BUFFER = 256;
     static final long ATTR_BUFFER = 1024;
     static final long SIGSET_BUFFER = 256;
@@ -114,28 +115,39 @@ final class Libc {
 
     /** The handles, looked up on first use. */
     private static final class Calls {
-        static final MethodHandle OPENAT = capturing("openat", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
+        static final MethodHandle OPENAT =
+                capturing("openat", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
         static final MethodHandle FSTAT = capturing("fstat", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS));
         // fcntl(fd, cmd, ...): the third argument is variadic.
         @SuppressWarnings("restricted")
-        static final MethodHandle FCNTL = LINKER.downcallHandle(find("fcntl").orElseThrow(),
-                FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT), Linker.Option.firstVariadicArg(2),
+        static final MethodHandle FCNTL = LINKER.downcallHandle(
+                find("fcntl").orElseThrow(),
+                FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT),
+                Linker.Option.firstVariadicArg(2),
                 Linker.Option.captureCallState("errno"));
+
         static final MethodHandle CLOSE = plain("close", FunctionDescriptor.of(JAVA_INT, JAVA_INT));
-        static final MethodHandle GETRLIMIT = capturing("getrlimit", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS));
+        static final MethodHandle GETRLIMIT =
+                capturing("getrlimit", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS));
         static final MethodHandle PIPE2 = capturing("pipe2", P_INT);
         static final MethodHandle KILL = capturing("kill", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT));
-        static final MethodHandle WAITID = capturing("waitid", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
-        static final MethodHandle WAITPID = capturing("waitpid", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
-        static final MethodHandle SPAWN = plain("posix_spawn", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+        static final MethodHandle WAITID =
+                capturing("waitid", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
+        static final MethodHandle WAITPID =
+                capturing("waitpid", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
+        static final MethodHandle SPAWN = plain(
+                "posix_spawn", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
         static final MethodHandle FA_INIT = plain("posix_spawn_file_actions_init", P_I);
         static final MethodHandle FA_DESTROY = plain("posix_spawn_file_actions_destroy", P_I);
-        static final MethodHandle FA_DUP2 = plain("posix_spawn_file_actions_adddup2", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT));
-        static final MethodHandle FA_OPEN = plain("posix_spawn_file_actions_addopen",
+        static final MethodHandle FA_DUP2 =
+                plain("posix_spawn_file_actions_adddup2", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT));
+        static final MethodHandle FA_OPEN = plain(
+                "posix_spawn_file_actions_addopen",
                 FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT));
         static final MethodHandle ATTR_INIT = plain("posix_spawnattr_init", P_I);
         static final MethodHandle ATTR_DESTROY = plain("posix_spawnattr_destroy", P_I);
-        static final MethodHandle ATTR_FLAGS = plain("posix_spawnattr_setflags", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT));
+        static final MethodHandle ATTR_FLAGS =
+                plain("posix_spawnattr_setflags", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT));
         static final MethodHandle ATTR_SIGMASK = plain("posix_spawnattr_setsigmask", P_P);
         static final MethodHandle ATTR_SIGDEFAULT = plain("posix_spawnattr_setsigdefault", P_P);
         static final MethodHandle SIGEMPTYSET = plain("sigemptyset", P_I);
@@ -156,9 +168,14 @@ final class Libc {
     /** glibc 2.34's {@code posix_spawn_file_actions_addclosefrom_np} and 2.29's {@code addchdir_np}, when this libc has them. */
     private static final class Optional2 {
         @SuppressWarnings("restricted")
-        static final MethodHandle CLOSEFROM = find("posix_spawn_file_actions_addclosefrom_np").map(a -> LINKER.downcallHandle(a, P_INT)).orElse(null);
+        static final MethodHandle CLOSEFROM = find("posix_spawn_file_actions_addclosefrom_np")
+                .map(a -> LINKER.downcallHandle(a, P_INT))
+                .orElse(null);
+
         @SuppressWarnings("restricted")
-        static final MethodHandle CHDIR = find("posix_spawn_file_actions_addchdir_np").map(a -> LINKER.downcallHandle(a, P_P)).orElse(null);
+        static final MethodHandle CHDIR = find("posix_spawn_file_actions_addchdir_np")
+                .map(a -> LINKER.downcallHandle(a, P_P))
+                .orElse(null);
     }
 
     private static Optional<MemorySegment> find(String name) {
@@ -168,10 +185,12 @@ final class Libc {
     /** Why descriptors can't be handed to a child here, or empty when they can. */
     static Optional<String> unsupported() {
         if (PLATFORM == null) {
-            return Optional.of("binding by descriptor isn't supported on " + System.getProperty("os.name") + " " + System.getProperty("os.arch"));
+            return Optional.of("binding by descriptor isn't supported on " + System.getProperty("os.name") + " "
+                    + System.getProperty("os.arch"));
         }
         if (find("posix_spawn_file_actions_addclosefrom_np").isEmpty()) {
-            return Optional.of("this system's C library has no posix_spawn_file_actions_addclosefrom_np (glibc 2.34 or later)");
+            return Optional.of(
+                    "this system's C library has no posix_spawn_file_actions_addclosefrom_np (glibc 2.34 or later)");
         }
         return Optional.empty();
     }
@@ -383,7 +402,9 @@ final class Libc {
      *
      * @return the child's pid
      */
-    static int spawn(byte[] path, byte[][] argv, byte[][] envp, byte[] cwd, Stdin stdin, int stdout, int stderr, int[] inherited) throws IOException {
+    static int spawn(
+            byte[] path, byte[][] argv, byte[][] envp, byte[] cwd, Stdin stdin, int stdout, int stderr, int[] inherited)
+            throws IOException {
         platform();
         MethodHandle closeFrom = Optional2.CLOSEFROM;
         if (closeFrom == null) {
@@ -402,23 +423,34 @@ final class Libc {
                     check("sigfillset", (int) Calls.SIGFILLSET.invokeExact(all));
                     check("posix_spawnattr_setsigmask", (int) Calls.ATTR_SIGMASK.invokeExact(attr, none));
                     check("posix_spawnattr_setsigdefault", (int) Calls.ATTR_SIGDEFAULT.invokeExact(attr, all));
-                    check("posix_spawnattr_setflags", (int) Calls.ATTR_FLAGS.invokeExact(attr, (short) (POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)));
+                    check("posix_spawnattr_setflags", (int) Calls.ATTR_FLAGS.invokeExact(
+                            attr, (short) (POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)));
                     switch (stdin) {
-                        case NullStdin _ -> check("posix_spawn_file_actions_addopen",
-                                (int) Calls.FA_OPEN.invokeExact(fa, 0, cString(arena, "/dev/null".getBytes(StandardCharsets.US_ASCII)), O_RDONLY, 0));
-                        case PipeStdin p -> check("posix_spawn_file_actions_adddup2", (int) Calls.FA_DUP2.invokeExact(fa, p.fd(), 0));
+                        case NullStdin _ ->
+                            check("posix_spawn_file_actions_addopen", (int) Calls.FA_OPEN.invokeExact(
+                                    fa,
+                                    0,
+                                    cString(arena, "/dev/null".getBytes(StandardCharsets.US_ASCII)),
+                                    O_RDONLY,
+                                    0));
+                        case PipeStdin p ->
+                            check("posix_spawn_file_actions_adddup2", (int) Calls.FA_DUP2.invokeExact(fa, p.fd(), 0));
                     }
                     check("posix_spawn_file_actions_adddup2", (int) Calls.FA_DUP2.invokeExact(fa, stdout, 1));
                     check("posix_spawn_file_actions_adddup2", (int) Calls.FA_DUP2.invokeExact(fa, stderr, 2));
                     for (int i = 0; i < inherited.length; i++) {
-                        check("posix_spawn_file_actions_adddup2", (int) Calls.FA_DUP2.invokeExact(fa, inherited[i], 3 + i));
+                        check("posix_spawn_file_actions_adddup2", (int)
+                                Calls.FA_DUP2.invokeExact(fa, inherited[i], 3 + i));
                     }
-                    check("posix_spawn_file_actions_addclosefrom_np", (int) closeFrom.invokeExact(fa, 3 + inherited.length));
+                    check("posix_spawn_file_actions_addclosefrom_np", (int)
+                            closeFrom.invokeExact(fa, 3 + inherited.length));
                     if (Optional2.CHDIR != null) {
-                        check("posix_spawn_file_actions_addchdir_np", (int) Optional2.CHDIR.invokeExact(fa, cString(arena, cwd)));
+                        check("posix_spawn_file_actions_addchdir_np", (int)
+                                Optional2.CHDIR.invokeExact(fa, cString(arena, cwd)));
                     }
                     MemorySegment pid = arena.allocate(JAVA_INT);
-                    int rc = (int) Calls.SPAWN.invokeExact(pid, cString(arena, path), fa, attr, strings(arena, argv), strings(arena, envp));
+                    int rc = (int) Calls.SPAWN.invokeExact(
+                            pid, cString(arena, path), fa, attr, strings(arena, argv), strings(arena, envp));
                     check("posix_spawn", rc);
                     return pid.get(JAVA_INT, 0);
                 } finally {

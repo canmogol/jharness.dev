@@ -1,5 +1,7 @@
 package dev.jharness.web;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -17,9 +19,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 
 /**
  * The web session viewer (spec 048, D-053, D-083). The binary serves embedded static files and the event stream as
@@ -42,6 +41,7 @@ public final class SessionViewer implements AutoCloseable {
     public static final int MAX_CLIENTS = 8;
     /** Live lines a slow browser may fall behind (past the backlog it was sent) before it is disconnected. */
     static final int CLIENT_QUEUE = 20_000;
+
     static final long PING_SECONDS = 15;
     /** Spec 169: a write to a viewer stuck this long cuts it when the next line comes. */
     static final long WRITE_STALL_MS = 15_000;
@@ -53,29 +53,44 @@ public final class SessionViewer implements AutoCloseable {
     static final String REOPEN_JS = "/reopen.js";
 
     static final Map<String, String[]> FILES = Map.of(
-            "/", new String[] {"index.html", "text/html; charset=utf-8"},
-            "/app.js", new String[] {"app.js", "text/javascript; charset=utf-8"},
-            "/markdown.js", new String[] {"markdown.js", "text/javascript; charset=utf-8"},
-            "/highlight.js", new String[] {"highlight.js", "text/javascript; charset=utf-8"},
-            "/app.css", new String[] {"app.css", "text/css; charset=utf-8"},
-            "/dictation-worklet.js", new String[] {"dictation-worklet.js", "text/javascript; charset=utf-8"},
-            REOPEN_JS, new String[] {"reopen.js", "text/javascript; charset=utf-8"});
+            "/",
+            new String[] {"index.html", "text/html; charset=utf-8"},
+            "/app.js",
+            new String[] {"app.js", "text/javascript; charset=utf-8"},
+            "/markdown.js",
+            new String[] {"markdown.js", "text/javascript; charset=utf-8"},
+            "/highlight.js",
+            new String[] {"highlight.js", "text/javascript; charset=utf-8"},
+            "/app.css",
+            new String[] {"app.css", "text/css; charset=utf-8"},
+            "/dictation-worklet.js",
+            new String[] {"dictation-worklet.js", "text/javascript; charset=utf-8"},
+            REOPEN_JS,
+            new String[] {"reopen.js", "text/javascript; charset=utf-8"});
 
     /** Spec 097: what the control link may post. */
-    static final java.util.Set<String> CONTROL_POSTS = java.util.Set.of("/control/send", "/control/stop", "/control/answer", "/control/mode",
-            "/control/act", "/control/dictation", "/control/dictation/chunk");
+    static final java.util.Set<String> CONTROL_POSTS = java.util.Set.of(
+            "/control/send",
+            "/control/stop",
+            "/control/answer",
+            "/control/mode",
+            "/control/act",
+            "/control/dictation",
+            "/control/dictation/chunk");
     /** Spec 145: where the page posts recorded audio, as {@code application/octet-stream} with {@code ?id=&seq=}. */
     static final String DICTATION_CHUNK = "/control/dictation/chunk";
     /** Spec 145: the largest audio chunk: 3 seconds of 16 kHz mono 16-bit (the page sends one a second). */
     public static final int MAX_CHUNK = 96 * 1024;
+
     static final String CONTROL_STATE = "/control/state";
     /** The header that carries the control token on control requests. */
     static final String TOKEN_HEADER = "X-JHarness-Token";
     /** The largest control request body. */
     static final int MAX_BODY = 64 * 1024;
 
-    static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
-            + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    static final String CSP =
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
+                    + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     /** Spec 145: the microphone for this origin only (browser dictation); nothing else the page doesn't use. */
     static final String PERMISSIONS = "camera=(), geolocation=(), microphone=(self), payment=(), usb=()";
 
@@ -119,12 +134,14 @@ public final class SessionViewer implements AutoCloseable {
     static final int MAX_PAIRED = 8;
     /** Letters and digits that can't be mistaken for one another: 32 of them, so a code of 8 is 40 bits. */
     static final String PAIR_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
     private String pairCode;
     private long pairUntil;
     private int pairWrong;
     private final java.util.LinkedHashSet<String> paired = new java.util.LinkedHashSet<>();
 
-    private SessionViewer(HttpServer server, EventFeed feed, String token, Control control, ExecutorService pool, Remote remote) {
+    private SessionViewer(
+            HttpServer server, EventFeed feed, String token, Control control, ExecutorService pool, Remote remote) {
         this.server = server;
         this.feed = feed;
         this.token = token;
@@ -159,7 +176,8 @@ public final class SessionViewer implements AutoCloseable {
         // The listening socket the architecture test allows here (D-083); it binds to the loopback address only.
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 16);
         String token = newToken();
-        ExecutorService pool = Executors.newFixedThreadPool(MAX_CLIENTS + 4,
+        ExecutorService pool = Executors.newFixedThreadPool(
+                MAX_CLIENTS + 4,
                 Thread.ofPlatform().name("jharness-view-", 0).daemon(true).factory());
         SessionViewer v = new SessionViewer(server, feed, token, control, pool, remote);
         server.setExecutor(pool);
@@ -297,13 +315,20 @@ public final class SessionViewer implements AutoCloseable {
             control.paired(hostName(host), ok, voided);
         }
         if (!ok) {
-            send(x, 403, "text/plain; charset=utf-8", ("403 This pairing code is wrong, used or expired. Type /view in the terminal for a new one.")
-                    .getBytes(StandardCharsets.UTF_8));
+            send(
+                    x,
+                    403,
+                    "text/plain; charset=utf-8",
+                    ("403 This pairing code is wrong, used or expired. Type /view in the terminal for a new one.")
+                            .getBytes(StandardCharsets.UTF_8));
             return;
         }
         boolean remoteHost = remote != null && remote.hosts().contains(hostName(host));
-        x.getResponseHeaders().add("Set-Cookie", cookieName() + "=" + cookie + "; Path=" + (remoteHost ? remote.path() + "/" : "/")
-                + "; Max-Age=86400; HttpOnly; SameSite=Strict" + (remoteHost ? "; Secure" : ""));
+        x.getResponseHeaders()
+                .add(
+                        "Set-Cookie",
+                        cookieName() + "=" + cookie + "; Path=" + (remoteHost ? remote.path() + "/" : "/")
+                                + "; Max-Age=86400; HttpOnly; SameSite=Strict" + (remoteHost ? "; Secure" : ""));
         // Relative, so it lands on the page at the path Tailscale serves it under.
         x.getResponseHeaders().set("Location", "./");
         x.sendResponseHeaders(303, -1);
@@ -336,7 +361,8 @@ public final class SessionViewer implements AutoCloseable {
             return true;
         }
         String o = origin.toLowerCase(java.util.Locale.ROOT);
-        return remote != null && remote.hosts().stream().anyMatch(n -> o.equals("https://" + n) || o.equals("https://" + n + ":443"));
+        return remote != null
+                && remote.hosts().stream().anyMatch(n -> o.equals("https://" + n) || o.equals("https://" + n + ":443"));
     }
 
     String token() {
@@ -358,9 +384,12 @@ public final class SessionViewer implements AutoCloseable {
             h.set("Cross-Origin-Resource-Policy", "same-origin");
             h.set("Cache-Control", "no-store");
             String refused = refused(x);
-            if (refused != null && refused.startsWith("403 missing") && x.getRequestURI().getPath().equals("/")
+            if (refused != null
+                    && refused.startsWith("403 missing")
+                    && x.getRequestURI().getPath().equals("/")
                     && query(x.getRequestURI().getRawQuery(), "t") == null) {
-                // Spec 186: no token in the address, as after a reload of a page that dropped it; still a 403, with a page
+                // Spec 186: no token in the address, as after a reload of a page that dropped it; still a 403, with a
+                // page
                 // that reopens with the token this tab kept, or says which link to open.
                 try (InputStream in = SessionViewer.class.getResourceAsStream("reopen.html")) {
                     send(x, 403, "text/html; charset=utf-8", in.readAllBytes());
@@ -368,7 +397,11 @@ public final class SessionViewer implements AutoCloseable {
                 return;
             }
             if (refused != null) {
-                send(x, Integer.parseInt(refused.substring(0, 3)), "text/plain; charset=utf-8", refused.getBytes(StandardCharsets.UTF_8));
+                send(
+                        x,
+                        Integer.parseInt(refused.substring(0, 3)),
+                        "text/plain; charset=utf-8",
+                        refused.getBytes(StandardCharsets.UTF_8));
                 return;
             }
             String path = x.getRequestURI().getPath();
@@ -390,13 +423,19 @@ public final class SessionViewer implements AutoCloseable {
                 body = in.readAllBytes();
             }
             if (path.equals("/")) {
-                // The page's script and stylesheet need the token too (spec 050); it is base64url, safe in an attribute.
+                // The page's script and stylesheet need the token too (spec 050); it is base64url, safe in an
+                // attribute.
                 // Spec 097: the page keeps the token it was opened with, and shows controls only for the control token.
                 String t = query(x.getRequestURI().getRawQuery(), "t");
                 // Spec 100: a paired browser opens the control page without a token in the address.
-                boolean ctl = controlToken != null && (same(controlToken, t) || t == null && pairedCookie(x.getRequestHeaders().getFirst("Cookie")));
-                body = new String(body, StandardCharsets.UTF_8).replace("__TOKEN__", ctl ? controlToken : token)
-                        .replace("__CONTROL__", ctl ? "1" : "").getBytes(StandardCharsets.UTF_8);
+                boolean ctl = controlToken != null
+                        && (same(controlToken, t)
+                                || t == null
+                                        && pairedCookie(x.getRequestHeaders().getFirst("Cookie")));
+                body = new String(body, StandardCharsets.UTF_8)
+                        .replace("__TOKEN__", ctl ? controlToken : token)
+                        .replace("__CONTROL__", ctl ? "1" : "")
+                        .getBytes(StandardCharsets.UTF_8);
             }
             send(x, 200, f[1], body);
         }
@@ -404,8 +443,13 @@ public final class SessionViewer implements AutoCloseable {
 
     /** Why a request is refused, or null. */
     String refused(HttpExchange x) {
-        return refused(x.getRequestMethod(), x.getRequestHeaders().getFirst("Host"), x.getRequestHeaders().getFirst("Origin"),
-                x.getRequestURI(), x.getRequestHeaders().getFirst(TOKEN_HEADER), x.getRequestHeaders().getFirst("Content-Type"),
+        return refused(
+                x.getRequestMethod(),
+                x.getRequestHeaders().getFirst("Host"),
+                x.getRequestHeaders().getFirst("Origin"),
+                x.getRequestURI(),
+                x.getRequestHeaders().getFirst(TOKEN_HEADER),
+                x.getRequestHeaders().getFirst("Content-Type"),
                 x.getRequestHeaders().getFirst("Cookie"));
     }
 
@@ -418,10 +462,13 @@ public final class SessionViewer implements AutoCloseable {
     }
 
     private static boolean same(String a, String b) {
-        return a != null && b != null && MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
+        return a != null
+                && b != null
+                && MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
 
-    String refused(String method, String host, String origin, URI uri, String headerToken, String contentType, String cookie) {
+    String refused(
+            String method, String host, String origin, URI uri, String headerToken, String contentType, String cookie) {
         boolean post = method.equals("POST") && control != null;
         if (!method.equals("GET") && !post) {
             return control == null ? "405 only GET: the viewer is read-only" : "405 only GET and POST";
@@ -434,7 +481,8 @@ public final class SessionViewer implements AutoCloseable {
         }
         String path = uri.getPath();
         if (path.startsWith("/control/")) {
-            // Spec 097: the control token in a header, which a page on another site can't send without the browser asking
+            // Spec 097: the control token in a header, which a page on another site can't send without the browser
+            // asking
             // this server first (and it answers no such question); a POST also needs the Origin browsers send with it.
             if (control == null) {
                 return "404 not found";
@@ -449,8 +497,12 @@ public final class SessionViewer implements AutoCloseable {
                 return "403 missing Origin";
             }
             String type = contentType == null ? "" : contentType.toLowerCase(java.util.Locale.ROOT);
-            if (post && path.equals(DICTATION_CHUNK) ? !type.startsWith("application/octet-stream") : post && !type.startsWith("application/json")) {
-                return path.equals(DICTATION_CHUNK) ? "415 send the audio as application/octet-stream" : "415 send JSON";
+            if (post && path.equals(DICTATION_CHUNK)
+                    ? !type.startsWith("application/octet-stream")
+                    : post && !type.startsWith("application/json")) {
+                return path.equals(DICTATION_CHUNK)
+                        ? "415 send the audio as application/octet-stream"
+                        : "415 send JSON";
             }
             return null;
         }
@@ -465,7 +517,8 @@ public final class SessionViewer implements AutoCloseable {
             return null;
         }
         String t = query(uri.getRawQuery(), "t");
-        // Spec 100: a paired browser's cookie stands for the control token on GET; it never authorises a control request.
+        // Spec 100: a paired browser's cookie stands for the control token on GET; it never authorises a control
+        // request.
         if (!same(token, t) && !same(controlToken, t) && !(t == null && controlToken != null && pairedCookie(cookie))) {
             return "403 missing or wrong token";
         }
@@ -522,7 +575,9 @@ public final class SessionViewer implements AutoCloseable {
                 }
                 case "/control/act" -> control.act(text(req, "action"), req);
                 case "/control/dictation" -> {
-                    String said2 = control.dictation(text(req, "op"), req.path("id").isTextual() ? req.path("id").asText() : null,
+                    String said2 = control.dictation(
+                            text(req, "op"),
+                            req.path("id").isTextual() ? req.path("id").asText() : null,
                             req.path("reason").isTextual() ? req.path("reason").asText() : null);
                     send(x, 200, "application/json; charset=utf-8", said2.getBytes(StandardCharsets.UTF_8));
                     yield null;
@@ -556,7 +611,11 @@ public final class SessionViewer implements AutoCloseable {
             return;
         }
         try {
-            send(x, 200, "application/json; charset=utf-8", control.dictationChunk(id, Long.parseLong(seq), in).getBytes(StandardCharsets.UTF_8));
+            send(
+                    x,
+                    200,
+                    "application/json; charset=utf-8",
+                    control.dictationChunk(id, Long.parseLong(seq), in).getBytes(StandardCharsets.UTF_8));
         } catch (Control.Refused e) {
             reply(x, e.status(), e.getMessage());
         } catch (IllegalArgumentException e) {
@@ -575,7 +634,11 @@ public final class SessionViewer implements AutoCloseable {
 
     private static void reply(HttpExchange x, int status, String message) throws IOException {
         var o = dev.jharness.events.Json.object().put("ok", status == 200).put("message", String.valueOf(message));
-        send(x, status, "application/json; charset=utf-8", dev.jharness.events.Json.write(o).getBytes(StandardCharsets.UTF_8));
+        send(
+                x,
+                status,
+                "application/json; charset=utf-8",
+                dev.jharness.events.Json.write(o).getBytes(StandardCharsets.UTF_8));
     }
 
     private static void send(HttpExchange x, int status, String type, byte[] body) throws IOException {
@@ -589,12 +652,17 @@ public final class SessionViewer implements AutoCloseable {
     /** Server-Sent Events: the backlog, then live lines, with a ping so a closed tab is noticed. */
     private void events(HttpExchange x) throws IOException {
         if (!clients.tryAcquire()) {
-            send(x, 503, "text/plain; charset=utf-8", ("503 at most " + MAX_CLIENTS + " viewers at once").getBytes(StandardCharsets.UTF_8));
+            send(
+                    x,
+                    503,
+                    "text/plain; charset=utf-8",
+                    ("503 at most " + MAX_CLIENTS + " viewers at once").getBytes(StandardCharsets.UTF_8));
             return;
         }
         // Spec 169: room for the whole backlog as well as CLIENT_QUEUE live lines; with CLIENT_QUEUE alone, a viewer
         // opened after 20,000 lines was cut before it got any.
-        BlockingQueue<String> queue = new java.util.concurrent.LinkedBlockingQueue<>(EventFeed.MAX_BACKLOG + CLIENT_QUEUE);
+        BlockingQueue<String> queue =
+                new java.util.concurrent.LinkedBlockingQueue<>(EventFeed.MAX_BACKLOG + CLIENT_QUEUE);
         java.util.concurrent.atomic.AtomicBoolean overflow = new java.util.concurrent.atomic.AtomicBoolean();
         java.util.concurrent.atomic.AtomicLong writingSince = new java.util.concurrent.atomic.AtomicLong();
         Thread handler = Thread.currentThread();
@@ -627,10 +695,14 @@ public final class SessionViewer implements AutoCloseable {
                 } else {
                     StringBuilder b = new StringBuilder();
                     // JSON lines have no raw newlines; one data field each.
-                    b.append("data: ").append(line.replace("\r", "").replace("\n", "\\n")).append("\n\n");
+                    b.append("data: ")
+                            .append(line.replace("\r", "").replace("\n", "\\n"))
+                            .append("\n\n");
                     // Spec 169: the size first, then poll; polled first, the line that ended a full batch was lost.
                     while (b.length() < 256 * 1024 && (line = queue.poll()) != null) {
-                        b.append("data: ").append(line.replace("\r", "").replace("\n", "\\n")).append("\n\n");
+                        b.append("data: ")
+                                .append(line.replace("\r", "").replace("\n", "\\n"))
+                                .append("\n\n");
                     }
                     o.write(b.toString().getBytes(StandardCharsets.UTF_8));
                 }

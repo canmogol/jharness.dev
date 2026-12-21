@@ -36,7 +36,7 @@ final class AlsaRecorder implements Recorder {
     private volatile boolean stopping;
     private volatile boolean ended;
     private volatile DictationException failure;
-    private volatile java.util.function.Consumer<byte[]> blocks = b -> { };
+    private volatile java.util.function.Consumer<byte[]> blocks = b -> {};
 
     @Override
     public void listen(java.util.function.Consumer<byte[]> blocks) {
@@ -55,21 +55,31 @@ final class AlsaRecorder implements Recorder {
         try {
             lib = SymbolLookup.libraryLookup("libasound.so.2", arena);
         } catch (IllegalArgumentException e) {
-            throw new DictationException("no-device", "dictation needs ALSA's libasound.so.2 (the alsa-lib package), which isn't installed");
+            throw new DictationException(
+                    "no-device", "dictation needs ALSA's libasound.so.2 (the alsa-lib package), which isn't installed");
         } catch (RuntimeException | Error e) {
             throw new DictationException("no-device", "ALSA can't be loaded: " + e);
         }
         MethodHandle open;
         MethodHandle setParams;
         try {
-            open = linker.downcallHandle(lib.find("snd_pcm_open").orElseThrow(),
-                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT));
-            setParams = linker.downcallHandle(lib.find("snd_pcm_set_params").orElseThrow(),
-                FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT));
-            readi = linker.downcallHandle(lib.find("snd_pcm_readi").orElseThrow(), FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS, JAVA_LONG));
-            recover = linker.downcallHandle(lib.find("snd_pcm_recover").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT));
-            close = linker.downcallHandle(lib.find("snd_pcm_close").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS));
-            strerror = linker.downcallHandle(lib.find("snd_strerror").orElseThrow(), FunctionDescriptor.of(ADDRESS, JAVA_INT));
+            open = linker.downcallHandle(
+                    lib.find("snd_pcm_open").orElseThrow(),
+                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT));
+            setParams = linker.downcallHandle(
+                    lib.find("snd_pcm_set_params").orElseThrow(),
+                    FunctionDescriptor.of(
+                            JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT));
+            readi = linker.downcallHandle(
+                    lib.find("snd_pcm_readi").orElseThrow(),
+                    FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS, JAVA_LONG));
+            recover = linker.downcallHandle(
+                    lib.find("snd_pcm_recover").orElseThrow(),
+                    FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT));
+            close = linker.downcallHandle(
+                    lib.find("snd_pcm_close").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS));
+            strerror = linker.downcallHandle(
+                    lib.find("snd_strerror").orElseThrow(), FunctionDescriptor.of(ADDRESS, JAVA_INT));
         } catch (RuntimeException | Error e) {
             throw new DictationException("no-device", "ALSA's functions can't be called: " + e);
         }
@@ -77,13 +87,15 @@ final class AlsaRecorder implements Recorder {
             MemorySegment out = arena.allocate(ADDRESS);
             int rc = (int) open.invokeExact(out, arena.allocateFrom("default"), CAPTURE, 0);
             if (rc < 0) {
-                throw new DictationException("no-device", "no microphone: ALSA can't open the default capture device (" + error(rc) + ")");
+                throw new DictationException(
+                        "no-device", "no microphone: ALSA can't open the default capture device (" + error(rc) + ")");
             }
             handle = out.get(ADDRESS, 0);
             rc = (int) setParams.invokeExact(handle, FORMAT_S16_LE, ACCESS_RW_INTERLEAVED, CHANNELS, RATE, 1, 500_000);
             if (rc < 0) {
                 closeDevice();
-                throw new DictationException("no-device", "the microphone can't record 16 kHz mono (" + error(rc) + ")");
+                throw new DictationException(
+                        "no-device", "the microphone can't record 16 kHz mono (" + error(rc) + ")");
             }
         } catch (DictationException e) {
             throw e;
@@ -91,7 +103,8 @@ final class AlsaRecorder implements Recorder {
             closeDevice();
             throw new DictationException("no-device", "ALSA failed: " + t);
         }
-        reader = Thread.ofPlatform().name("jharness-dictation-alsa").daemon(true).start(this::read);
+        reader =
+                Thread.ofPlatform().name("jharness-dictation-alsa").daemon(true).start(this::read);
     }
 
     private void read() {

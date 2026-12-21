@@ -48,6 +48,9 @@
     <findsecbugs.version>1.14.0</findsecbugs.version>
     <dependency.check.version>13.0.0</dependency.check.version>
     <pitest.version>1.30.2</pitest.version>
+    <!-- Spec 182, D-218: one Java formatter, checked in CI (spotless:check); mvn spotless:apply formats. -->
+    <spotless.version>3.12.0</spotless.version>
+    <palantir.java.format.version>2.103.0</palantir.java.format.version>
     <pitest.junit5.version>1.2.3</pitest.junit5.version>
     <!-- Spec 103: JaCoCo's agent goes here under -Pcoverage; empty otherwise, so @{argLine} always resolves. -->
     <argLine></argLine>
@@ -214,6 +217,28 @@
               <version>${checkstyle.version}</version>
             </dependency>
           </dependencies>
+        </plugin>
+        <!-- Spec 182, D-218: palantir-java-format on the main and test sources of every module and on scripts/*.java.
+             CI runs com.diffplug.spotless:spotless-maven-plugin:check; to format, run the same with :apply. Javadoc is
+             left as written. -->
+        <plugin>
+          <groupId>com.diffplug.spotless</groupId>
+          <artifactId>spotless-maven-plugin</artifactId>
+          <version>${spotless.version}</version>
+          <configuration>
+            <java>
+              <includes>
+                <include>src/main/java/**/*.java</include>
+                <include>src/test/java/**/*.java</include>
+                <include>scripts/*.java</include>
+              </includes>
+              <palantirJavaFormat>
+                <version>${palantir.java.format.version}</version>
+                <style>PALANTIR</style>
+                <formatJavadoc>false</formatJavadoc>
+              </palantirJavaFormat>
+            </java>
+          </configuration>
         </plugin>
         <!-- Spec 107, D-141: SpotBugs with FindSecBugs. Spec 160, D-196: a gate (mvn -DskipTests package spotbugs:check), with
              the checked false positives in config/spotbugs-exclude.xml, one narrow entry and its reason each. -->

@@ -2,26 +2,25 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.TimeUnit;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Prompter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Spec 122: skills, instructions the agent reads when a task matches, with helpers and files of their own. */
 class SkillsTest {
 
     @TempDir
     Path tmp;
+
     Path home;
     Path ws;
     ReplayProvider replay;
@@ -31,10 +30,16 @@ class SkillsTest {
     private Session open(String settings, boolean trusted, String... replies) throws Exception {
         home = Files.createDirectories(tmp.resolve("home"));
         ws = Files.createDirectories(tmp.resolve("ws"));
-        return Session.open(home, ws, Settings.parse(settings, "t"), Session.Access.prompter(op -> {
-            asked.add(op);
-            return answer;
-        }).trusted(trusted), (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(replies), bus, turns));
+        return Session.open(
+                home,
+                ws,
+                Settings.parse(settings, "t"),
+                Session.Access.prompter(op -> {
+                            asked.add(op);
+                            return answer;
+                        })
+                        .trusted(trusted),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(replies), bus, turns));
     }
 
     private static String js(String code) {
@@ -76,7 +81,10 @@ class SkillsTest {
         Files.createSymbolicLink(user.resolve("linkmd/SKILL.md"), user.resolve("linkmd/real.md"));
 
         var lib = new SkillLibrary(home, ws, true, null, null);
-        assertEquals(List.of("deploy"), List.copyOf(lib.skills().keySet()), lib.errors().toString());
+        assertEquals(
+                List.of("deploy"),
+                List.copyOf(lib.skills().keySet()),
+                lib.errors().toString());
         assertEquals("project", lib.skills().get("deploy").scope());
         assertEquals("project deploy steps", lib.skills().get("deploy").description());
         var e = lib.errors();
@@ -96,11 +104,15 @@ class SkillsTest {
         assertEquals(List.of("deploy"), Session.projectSkills(ws));
 
         for (int i = 0; i < SkillLibrary.MAX_SKILLS + 2; i++) {
-            write(user.resolve(String.format("s%03d/SKILL.md", i)), skill(String.format("s%03d", i), "number " + i, "Body."));
+            write(
+                    user.resolve(String.format("s%03d/SKILL.md", i)),
+                    skill(String.format("s%03d", i), "number " + i, "Body."));
         }
         var many = new SkillLibrary(home, ws, true, null, null);
         assertEquals(SkillLibrary.MAX_SKILLS, many.skills().size());
-        assertTrue(many.errors().values().stream().anyMatch(x -> x.contains("more than 100 skills")), many.errors().toString());
+        assertTrue(
+                many.errors().values().stream().anyMatch(x -> x.contains("more than 100 skills")),
+                many.errors().toString());
     }
 
     /** AC-03: the prompt lists names and descriptions only, at most 20, each cut at 120 characters; past that it says where the rest are. */
@@ -111,7 +123,8 @@ class SkillsTest {
         assertEquals("", new SkillLibrary(home, ws, true, null, null).prompt(), "no section without skills");
         Path user = home.resolve(".jharness/skills");
         for (int i = 0; i < 25; i++) {
-            write(user.resolve(String.format("skill-%02d-%s/SKILL.md", i, "x".repeat(28))),
+            write(
+                    user.resolve(String.format("skill-%02d-%s/SKILL.md", i, "x".repeat(28))),
                     skill(String.format("skill-%02d-%s", i, "x".repeat(28)), "d".repeat(200), "SECRET BODY " + i));
         }
         String p = new SkillLibrary(home, ws, true, null, null).prompt();
@@ -124,7 +137,9 @@ class SkillsTest {
         assertTrue(p.contains("not permission"), "a skill approves nothing");
         // The whole section, at its largest, stays small next to the rest of the prompt.
         assertTrue(p.length() < 4_000, "the listing is capped: " + p.length());
-        assertTrue(SystemPrompt.build("{}").length() + p.length() < 29_000, "the prompt stays within its budget with the largest listing");
+        assertTrue(
+                SystemPrompt.build("{}").length() + p.length() < 29_000,
+                "the prompt stays within its budget with the largest listing");
     }
 
     /**
@@ -145,48 +160,85 @@ class SkillsTest {
         Files.createSymbolicLink(dir.resolve("leak.md"), tmp.resolve("secret.txt"));
         Files.createSymbolicLink(dir.resolve("out"), tmp);
         Path log;
-        try (Session s = open("{}", true,
+        try (Session s = open(
+                "{}",
+                true,
                 js("typeof hello"),
-                js("const k = JSON.parse(api.skill('greet'));\n[k.name, k.scope, k.body, k.files.join(','), k.helpers, typeof hello].join(' | ')"),
-                js("hello('Ada') + ' | ' + JSON.parse(api.skill('greet', {file: 'refs/style.md'})).text + ' | ' + JSON.parse(api.skill({name: 'greet', file: 'refs/style.md'})).file"),
-                js("const out = [];\nfor (const f of ['../../secret.txt', '/etc/passwd', 'leak.md', 'out/secret.txt', '.hidden', 'refs/../SKILL.md', 'big.txt', 'bin.dat', 'nope.md', '']) {\n"
-                        + "  try { api.skill('greet', {file: f}); out.push(f + ': read'); } catch (e) { out.push(f + ': ' + e.message); }\n}\nout.join('\\n')"),
-                js("const out = [];\nfor (const n of ['nope', '']) { try { api.skill(n); } catch (e) { out.push(e.message); } }\n"
-                        + "try { api.skill('greet', {path: 'x'}) } catch (e) { out.push(e.message); }\nout.join('\\n')"),
+                js(
+                        "const k = JSON.parse(api.skill('greet'));\n[k.name, k.scope, k.body, k.files.join(','), k.helpers, typeof hello].join(' | ')"),
+                js(
+                        "hello('Ada') + ' | ' + JSON.parse(api.skill('greet', {file: 'refs/style.md'})).text + ' | ' + JSON.parse(api.skill({name: 'greet', file: 'refs/style.md'})).file"),
+                js(
+                        "const out = [];\nfor (const f of ['../../secret.txt', '/etc/passwd', 'leak.md', 'out/secret.txt', '.hidden', 'refs/../SKILL.md', 'big.txt', 'bin.dat', 'nope.md', '']) {\n"
+                                + "  try { api.skill('greet', {file: f}); out.push(f + ': read'); } catch (e) { out.push(f + ': ' + e.message); }\n}\nout.join('\\n')"),
+                js(
+                        "const out = [];\nfor (const n of ['nope', '']) { try { api.skill(n); } catch (e) { out.push(e.message); } }\n"
+                                + "try { api.skill('greet', {path: 'x'}) } catch (e) { out.push(e.message); }\nout.join('\\n')"),
                 js("JSON.parse(api.skills()).skills.map(k => k.name + ' ' + k.helpers).join(',')"),
-                "done", js("typeof hello"), "done")) {
+                "done",
+                js("typeof hello"),
+                "done")) {
             s.loop().turn("go", d -> {});
             log = s.logPath();
             assertTrue(resultOf(1).contains("undefined"), "no helpers before the skill is loaded: " + resultOf(1));
-            assertTrue(resultOf(2).contains("greet | user | Greet with hello(name). | SKILL.md,big.txt,bin.dat,helpers.js,refs/style.md | true | undefined"),
-                    "the body, the files without links or hidden ones, the helpers from the next block: " + resultOf(2));
+            assertTrue(
+                    resultOf(2)
+                            .contains(
+                                    "greet | user | Greet with hello(name). | SKILL.md,big.txt,bin.dat,helpers.js,refs/style.md | true | undefined"),
+                    "the body, the files without links or hidden ones, the helpers from the next block: "
+                            + resultOf(2));
             assertTrue(resultOf(3).contains("hello Ada | Be warm.\n | refs/style.md"), resultOf(3));
             String bad = resultOf(4);
             assertFalse(bad.contains(": read"), bad);
             assertFalse(bad.contains("TOP SECRET"), bad);
-            for (String f : List.of("../../secret.txt", "/etc/passwd", "leak.md", "out/secret.txt", ".hidden", "refs/../SKILL.md", "big.txt", "bin.dat", "nope.md")) {
+            for (String f : List.of(
+                    "../../secret.txt",
+                    "/etc/passwd",
+                    "leak.md",
+                    "out/secret.txt",
+                    ".hidden",
+                    "refs/../SKILL.md",
+                    "big.txt",
+                    "bin.dat",
+                    "nope.md")) {
                 assertTrue(bad.contains(f + ": "), f + " is refused: " + bad);
             }
-            assertTrue(bad.contains("leak.md: leak.md is a link") && bad.contains("out/secret.txt: out/secret.txt is a link"), bad);
-            assertTrue(bad.contains("1048577 bytes") && bad.contains("not UTF-8") && bad.contains("has no file nope.md"), bad);
-            assertTrue(resultOf(5).contains("there is no skill nope (skills: greet)") && resultOf(5).contains("needs a skill's name")
-                    && resultOf(5).contains("unknown field \"path\""), resultOf(5));
+            assertTrue(
+                    bad.contains("leak.md: leak.md is a link")
+                            && bad.contains("out/secret.txt: out/secret.txt is a link"),
+                    bad);
+            assertTrue(
+                    bad.contains("1048577 bytes") && bad.contains("not UTF-8") && bad.contains("has no file nope.md"),
+                    bad);
+            assertTrue(
+                    resultOf(5).contains("there is no skill nope (skills: greet)")
+                            && resultOf(5).contains("needs a skill's name")
+                            && resultOf(5).contains("unknown field \"path\""),
+                    resultOf(5));
             assertTrue(resultOf(6).contains("greet true"), resultOf(6));
-            assertTrue(replay.requests().getFirst().system().contains("- greet: greets people politely"), "the prompt lists it");
+            assertTrue(
+                    replay.requests().getFirst().system().contains("- greet: greets people politely"),
+                    "the prompt lists it");
             assertTrue(asked.isEmpty(), "reading a skill is a read: " + asked);
             s.clear();
             s.loop().turn("again", d -> {});
             assertTrue(resultOf(8).contains("undefined"), "/clear forgets the helpers: " + resultOf(8));
         }
-        var loads = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("skill.loaded")).toList();
+        var loads = SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("skill.loaded"))
+                .toList();
         assertEquals(3, loads.size(), "failed reads emit nothing: " + loads);
         assertEquals("greet", loads.getFirst().get("name").asText());
         assertEquals("user", loads.getFirst().get("scope").asText());
         assertTrue(loads.getFirst().get("helpers").asBoolean());
         assertEquals("refs/style.md", loads.get(1).get("file").asText());
         assertEquals("main", loads.getFirst().get("agent").asText());
-        assertTrue(SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("api.call") && e.path("api").asText().equals("skill")
-                && e.path("summary").asText().equals("read the skill greet")), "the call is recorded like any other");
+        assertTrue(
+                SessionLog.read(log).stream()
+                        .anyMatch(e -> e.get("type").asText().equals("api.call")
+                                && e.path("api").asText().equals("skill")
+                                && e.path("summary").asText().equals("read the skill greet")),
+                "the call is recorded like any other");
     }
 
     /** AC-04: helpers that fail are named in the output and the block still runs; an untrusted project's skills don't load. */
@@ -197,13 +249,19 @@ class SkillsTest {
         write(home.resolve(".jharness/skills/bad/SKILL.md"), skill("bad", "has broken helpers", "Body."));
         write(home.resolve(".jharness/skills/bad/helpers.js"), "throw new Error('boom');\n");
         write(ws.resolve(".jharness/skills/proj/SKILL.md"), skill("proj", "a project skill", "Body."));
-        try (Session s = open("{}", false,
+        try (Session s = open(
+                "{}",
+                false,
                 js("JSON.parse(api.skill('bad')).helpers"),
                 js("1 + 1"),
                 js("try { api.skill('proj') } catch (e) { e.message }"),
                 "done")) {
             s.loop().turn("go", d -> {});
-            assertTrue(resultOf(2).contains("the skill bad's helpers.js failed") && resultOf(2).contains("boom") && resultOf(2).contains("2"), resultOf(2));
+            assertTrue(
+                    resultOf(2).contains("the skill bad's helpers.js failed")
+                            && resultOf(2).contains("boom")
+                            && resultOf(2).contains("2"),
+                    resultOf(2));
             assertTrue(resultOf(3).contains("there is no skill proj"), "untrusted: " + resultOf(3));
             assertFalse(replay.requests().getFirst().system().contains("- proj:"), "nor in the prompt");
         }
@@ -214,9 +272,13 @@ class SkillsTest {
     void savingAlwaysAsks() throws Exception {
         Path log;
         answer = Prompter.Answer.ALWAYS;
-        try (Session s = open("{\"permissions\":{\"mode\":\"auto\"}}", true,
-                js("api.saveSkill({name: 'notes', description: 'write release notes', body: '# Notes\\nList the changes.', helpers: 'function two() { return 2; }'})"),
-                js("api.saveSkill({name: 'notes', description: 'write release notes, v2', body: 'List them.', scope: 'project'})"),
+        try (Session s = open(
+                "{\"permissions\":{\"mode\":\"auto\"}}",
+                true,
+                js(
+                        "api.saveSkill({name: 'notes', description: 'write release notes', body: '# Notes\\nList the changes.', helpers: 'function two() { return 2; }'})"),
+                js(
+                        "api.saveSkill({name: 'notes', description: 'write release notes, v2', body: 'List them.', scope: 'project'})"),
                 js("JSON.parse(api.skill('notes')).helpers"),
                 "done")) {
             write(ws.resolve(".jharness/skills/notes/template.md"), "kept\n");
@@ -227,17 +289,31 @@ class SkillsTest {
             assertEquals(Operation.Kind.CONFIG, op.kind());
             assertEquals("save the skill notes (.jharness/skills/notes/)", op.summary());
             String text = op.detail().path("text").asText();
-            assertTrue(text.contains("SKILL.md:\n---\nname: notes\ndescription: write release notes\n---\n# Notes\nList the changes.")
-                    && text.contains("helpers.js:\nfunction two() { return 2; }"), "the question shows it whole: " + text);
-            assertEquals("replace the skill notes (.jharness/skills/notes/)", asked.get(1).summary());
-            assertTrue(asked.get(1).detail().path("text").asText().contains("helpers.js: removed"), asked.get(1).detail().toString());
-            assertTrue(resultOf(1).contains("\"change\":\"saved\"") && resultOf(2).contains("\"change\":\"replaced\""), resultOf(2));
-            assertEquals("---\nname: notes\ndescription: write release notes, v2\n---\nList them.\n", Files.readString(ws.resolve(".jharness/skills/notes/SKILL.md")));
+            assertTrue(
+                    text.contains(
+                                    "SKILL.md:\n---\nname: notes\ndescription: write release notes\n---\n# Notes\nList the changes.")
+                            && text.contains("helpers.js:\nfunction two() { return 2; }"),
+                    "the question shows it whole: " + text);
+            assertEquals(
+                    "replace the skill notes (.jharness/skills/notes/)",
+                    asked.get(1).summary());
+            assertTrue(
+                    asked.get(1).detail().path("text").asText().contains("helpers.js: removed"),
+                    asked.get(1).detail().toString());
+            assertTrue(
+                    resultOf(1).contains("\"change\":\"saved\"") && resultOf(2).contains("\"change\":\"replaced\""),
+                    resultOf(2));
+            assertEquals(
+                    "---\nname: notes\ndescription: write release notes, v2\n---\nList them.\n",
+                    Files.readString(ws.resolve(".jharness/skills/notes/SKILL.md")));
             assertFalse(Files.exists(ws.resolve(".jharness/skills/notes/helpers.js")), "a save is the whole skill");
-            assertEquals("kept\n", Files.readString(ws.resolve(".jharness/skills/notes/template.md")), "other files stay");
+            assertEquals(
+                    "kept\n", Files.readString(ws.resolve(".jharness/skills/notes/template.md")), "other files stay");
             assertTrue(resultOf(3).contains("false"), resultOf(3));
         }
-        var changes = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("skill.changed")).toList();
+        var changes = SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("skill.changed"))
+                .toList();
         assertEquals(2, changes.size());
         assertEquals("notes", changes.getFirst().get("name").asText());
         assertEquals("project", changes.getFirst().get("scope").asText());
@@ -246,9 +322,12 @@ class SkillsTest {
         // No means no file; a user save goes to ~/.jharness/skills/.
         asked.clear();
         answer = Prompter.Answer.DENY;
-        try (Session s = open("{}", true, js("api.saveSkill({name: 'mine', description: 'd', body: 'b', scope: 'user'})"), "done")) {
+        try (Session s = open(
+                "{}", true, js("api.saveSkill({name: 'mine', description: 'd', body: 'b', scope: 'user'})"), "done")) {
             s.loop().turn("go", d -> {});
-            assertEquals("save the skill mine (~/.jharness/skills/mine/)", asked.getFirst().summary());
+            assertEquals(
+                    "save the skill mine (~/.jharness/skills/mine/)",
+                    asked.getFirst().summary());
             assertTrue(resultOf(1).contains("denied"), resultOf(1));
             assertFalse(Files.exists(home.resolve(".jharness/skills/mine")));
         }
@@ -257,32 +336,50 @@ class SkillsTest {
     /** AC-08: bad requests never ask; an untrusted project can't save project skills; plan mode refuses; file calls can't write them. */
     @Test
     void refusedSaves() throws Exception {
-        try (Session s = open("{\"permissions\":{\"mode\":\"auto\"}}", true,
-                js("const out = [];\nfor (const q of [{name: 'Bad', description: 'd', body: 'b'},\n"
-                        + " {name: 'x', description: 'two\\nlines', body: 'b'},\n"
-                        + " {name: 'x', description: '', body: 'b'},\n"
-                        + " {name: 'x', description: 'd', body: '  '},\n"
-                        + " {name: 'x', description: 'd', body: 'b', scope: 'team'},\n"
-                        + " {name: 'x', description: 'd', body: 'b', extra: 1},\n"
-                        + " {name: 'x', description: 'd', body: 'b'.repeat(70000)},\n"
-                        + " {name: 'x', description: 'd', body: 'b', helpers: 'x'.repeat(40000)}]) {\n"
-                        + "  try { api.saveSkill(q); out.push('saved'); } catch (e) { out.push(e.message); }\n}\nout.join('\\n')"),
-                js("try { api.writeFile('.jharness/skills/x/SKILL.md', 'x') } catch (e) { e.message }"), "done")) {
+        try (Session s = open(
+                "{\"permissions\":{\"mode\":\"auto\"}}",
+                true,
+                js(
+                        "const out = [];\nfor (const q of [{name: 'Bad', description: 'd', body: 'b'},\n"
+                                + " {name: 'x', description: 'two\\nlines', body: 'b'},\n"
+                                + " {name: 'x', description: '', body: 'b'},\n"
+                                + " {name: 'x', description: 'd', body: '  '},\n"
+                                + " {name: 'x', description: 'd', body: 'b', scope: 'team'},\n"
+                                + " {name: 'x', description: 'd', body: 'b', extra: 1},\n"
+                                + " {name: 'x', description: 'd', body: 'b'.repeat(70000)},\n"
+                                + " {name: 'x', description: 'd', body: 'b', helpers: 'x'.repeat(40000)}]) {\n"
+                                + "  try { api.saveSkill(q); out.push('saved'); } catch (e) { out.push(e.message); }\n}\nout.join('\\n')"),
+                js("try { api.writeFile('.jharness/skills/x/SKILL.md', 'x') } catch (e) { e.message }"),
+                "done")) {
             s.loop().turn("go", d -> {});
             String bad = resultOf(1);
             assertFalse(bad.contains("saved"), bad);
-            assertTrue(bad.contains("lower-case letters") && bad.contains("one line of 1 to 200") && bad.contains("\"body\" holds")
-                    && bad.contains("project or user") && bad.contains("unknown field \"extra\"") && bad.contains("larger than 64 KB")
-                    && bad.contains("larger than 32 KB"), bad);
+            assertTrue(
+                    bad.contains("lower-case letters")
+                            && bad.contains("one line of 1 to 200")
+                            && bad.contains("\"body\" holds")
+                            && bad.contains("project or user")
+                            && bad.contains("unknown field \"extra\"")
+                            && bad.contains("larger than 64 KB")
+                            && bad.contains("larger than 32 KB"),
+                    bad);
             assertTrue(resultOf(2).contains("use api.saveSkill"), resultOf(2));
             assertTrue(asked.isEmpty(), "nothing asked for bad requests: " + asked);
         }
-        try (Session s = open("{}", false, js("try { api.saveSkill({name: 'a', description: 'd', body: 'b'}) } catch (e) { e.message }"), "done")) {
+        try (Session s = open(
+                "{}",
+                false,
+                js("try { api.saveSkill({name: 'a', description: 'd', body: 'b'}) } catch (e) { e.message }"),
+                "done")) {
             s.loop().turn("go", d -> {});
             assertTrue(resultOf(1).contains("isn't trusted"), resultOf(1));
             assertTrue(asked.isEmpty());
         }
-        try (Session s = open("{}", true, js("try { api.saveSkill({name: 'b', description: 'd', body: 'b'}) } catch (e) { e.message }"), "done")) {
+        try (Session s = open(
+                "{}",
+                true,
+                js("try { api.saveSkill({name: 'b', description: 'd', body: 'b'}) } catch (e) { e.message }"),
+                "done")) {
             s.togglePlanMode();
             asked.clear();
             s.loop().turn("plan", d -> {});
@@ -298,8 +395,12 @@ class SkillsTest {
         home = Files.createDirectories(tmp.resolve("home"));
         write(home.resolve(".jharness/skills/review/SKILL.md"), skill("review", "review a change", "Look for bugs."));
         try (Session s = open("{}", true, "done")) {
-            assertEquals("Use the skill \"review\": call api.skill(\"review\") and follow it.", s.skills().invoke("review", ""));
-            assertEquals("Use the skill \"review\": call api.skill(\"review\") and follow it.\n\nsrc/Main.java only", s.skills().invoke("review", " src/Main.java only "));
+            assertEquals(
+                    "Use the skill \"review\": call api.skill(\"review\") and follow it.",
+                    s.skills().invoke("review", ""));
+            assertEquals(
+                    "Use the skill \"review\": call api.skill(\"review\") and follow it.\n\nsrc/Main.java only",
+                    s.skills().invoke("review", " src/Main.java only "));
             assertThrows(IllegalArgumentException.class, () -> s.skills().invoke("nope", ""));
             var x = s.extensions("skills");
             assertEquals(List.of(List.of("/s-review", "review a change", "~/.jharness/skills/review/")), x.rows());
@@ -316,7 +417,9 @@ class SkillsTest {
         home = Files.createDirectories(tmp.resolve("home"));
         write(home.resolve(".jharness/skills/greet/SKILL.md"), skill("greet", "greets people", "Use hi(n)."));
         write(home.resolve(".jharness/skills/greet/helpers.js"), "function hi(n) { return 'hi ' + n; }\n");
-        try (Session s = open("{}", true,
+        try (Session s = open(
+                "{}",
+                true,
                 js("JSON.parse(api.spawnAgent({task: 'greet Bo'})).reply"),
                 js("JSON.parse(api.skill('greet')).helpers"),
                 js("hi('Bo')"),
@@ -338,11 +441,16 @@ class SkillsTest {
         for (String f : List.of("SKILL.md", "helpers.js", "template.md")) {
             write(home.resolve(".jharness/skills/release-notes/" + f), Files.readString(src.resolve(f)));
         }
-        try (Session s = open("{}", true,
+        try (Session s = open(
+                "{}",
+                true,
                 js("JSON.parse(api.skill('release-notes')).files.join(',')"),
-                js("commitsSince('v1').map(c => c.subject).join(',') + ' | ' + JSON.parse(api.skill('release-notes', {file: 'template.md'})).text.split('\\n')[0]"),
+                js(
+                        "commitsSince('v1').map(c => c.subject).join(',') + ' | ' + JSON.parse(api.skill('release-notes', {file: 'template.md'})).text.split('\\n')[0]"),
                 "done")) {
-            for (String[] c : new String[][] {{"init", "-q"}, {"config", "user.email", "t@example.com"}, {"config", "user.name", "T"}}) {
+            for (String[] c : new String[][] {
+                {"init", "-q"}, {"config", "user.email", "t@example.com"}, {"config", "user.name", "T"}
+            }) {
                 git(c);
             }
             write(ws.resolve("a.txt"), "a\n");
@@ -364,7 +472,10 @@ class SkillsTest {
         cmd.addAll(List.of(args));
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         assertTrue(p.waitFor(30, TimeUnit.SECONDS));
-        assertEquals(0, p.exitValue(), new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(
+                0,
+                p.exitValue(),
+                new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** Spec 177 AC-05, F-03: a user skill whose files or folders others can write isn't loaded; fixed, it loads again. */
@@ -380,14 +491,20 @@ class SkillsTest {
         var rw = java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-");
         Files.setPosixFilePermissions(skills.resolve("md/SKILL.md"), rw);
         Files.setPosixFilePermissions(skills.resolve("helpers/helpers.js"), rw);
-        Files.setPosixFilePermissions(skills.resolve("folder"), java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+        Files.setPosixFilePermissions(
+                skills.resolve("folder"), java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
         var lib = new SkillLibrary(home, ws, true, null, null);
-        assertEquals(java.util.Set.of("fine"), lib.skills().keySet(), lib.errors().toString());
+        assertEquals(
+                java.util.Set.of("fine"), lib.skills().keySet(), lib.errors().toString());
         for (String n : List.of("md", "helpers", "folder")) {
-            assertTrue(lib.errors().get("~/.jharness/skills/" + n + "/").contains("others can write it or its folder; run chmod o-w on them"),
+            assertTrue(
+                    lib.errors()
+                            .get("~/.jharness/skills/" + n + "/")
+                            .contains("others can write it or its folder; run chmod o-w on them"),
                     n + ": " + lib.errors());
         }
-        Files.setPosixFilePermissions(skills.resolve("md/SKILL.md"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        Files.setPosixFilePermissions(
+                skills.resolve("md/SKILL.md"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
         assertTrue(lib.skills().containsKey("md"), "a chmod reloads it: " + lib.errors());
         Files.setPosixFilePermissions(skills, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
         assertTrue(lib.skills().isEmpty(), "the skills folder counts too: " + lib.skills());
@@ -408,6 +525,7 @@ class SkillsTest {
         Files.setPosixFilePermissions(skills.resolve("shared"), rwx);
         Files.setPosixFilePermissions(skills, rwx);
         var lib = new SkillLibrary(home, ws, true, null, null);
-        assertEquals(java.util.Set.of("shared"), lib.skills().keySet(), lib.errors().toString());
+        assertEquals(
+                java.util.Set.of("shared"), lib.skills().keySet(), lib.errors().toString());
     }
 }

@@ -1,12 +1,5 @@
 package dev.jharness.sandbox;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-
 import dev.jharness.config.SandboxSettings;
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.Event;
@@ -20,6 +13,12 @@ import dev.jharness.process.Search;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.PermissionGate;
 import dev.jharness.security.Workspace;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 /** A workspace with a git repository, an event bus that records events, and api services. */
 final class Fixture {
@@ -36,7 +35,9 @@ final class Fixture {
         root = Files.createDirectories(tmp.resolve("ws"));
         bus.subscribe(events::add);
         Executable exe = Executables.resolve("git", root).orElseThrow();
-        for (List<String> c : List.of(List.of("init", "-q", "-b", "main"), List.of("config", "user.email", "t@example.invalid"),
+        for (List<String> c : List.of(
+                List.of("init", "-q", "-b", "main"),
+                List.of("config", "user.email", "t@example.invalid"),
                 List.of("config", "user.name", "T"))) {
             List<String> cmd = new ArrayList<>(List.of(exe.path().toString()));
             cmd.addAll(c);
@@ -46,10 +47,15 @@ final class Fixture {
             }
         }
         Files.createDirectories(root.resolve("src"));
-        Files.writeString(root.resolve("src/App.java"), "class App {\n  // TODO fix the bug\n  int answer() { return 41; }\n}\n");
+        Files.writeString(
+                root.resolve("src/App.java"), "class App {\n  // TODO fix the bug\n  int answer() { return 41; }\n}\n");
         ws = new Workspace(root);
-        runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, dev.jharness.process.ChildSandbox.detect(
-                dev.jharness.process.ChildSandbox.Policy.forSession(root, Files.createDirectories(tmp.resolve("child-tmp")), tmp.resolve("home"))));
+        runner = new ProcessRunner(
+                bus,
+                () -> Origin.main(1),
+                30_000,
+                dev.jharness.process.ChildSandbox.detect(dev.jharness.process.ChildSandbox.Policy.forSession(
+                        root, Files.createDirectories(tmp.resolve("child-tmp")), tmp.resolve("home"))));
         git = new GitOperations(runner, exe, ws, Duration.ofSeconds(30));
         search = Search.create(ws, runner, Timeouts.defaults());
     }

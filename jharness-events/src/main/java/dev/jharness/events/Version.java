@@ -10,8 +10,7 @@ public final class Version {
     /** Such as {@code 0.1.0} or {@code 0.2.0-SNAPSHOT}; {@code unknown} if the resource is missing. */
     public static final String CURRENT = read();
 
-    private Version() {
-    }
+    private Version() {}
 
     private static String read() {
         try (InputStream in = Version.class.getResourceAsStream("version.properties")) {

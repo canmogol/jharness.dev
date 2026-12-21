@@ -1,5 +1,11 @@
 package dev.jharness.agent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.ConfigException;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,14 +22,6 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import dev.jharness.config.ConfigException;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Json;
-import dev.jharness.events.Origin;
-
 /**
  * Spec 080: {@code api.customAgents}, {@code api.saveAgent} and {@code api.deleteAgent}. A request is checked as loading
  * would, on a staged copy, so the user is asked only about an agent that loads; every change is a {@code CONFIG} change,
@@ -32,7 +30,8 @@ import dev.jharness.events.Origin;
 final class AgentStore {
 
     static final List<String> FILES = List.of("agent.json", "prompt.md", "helpers.js");
-    static final Set<String> FIELDS = Set.of("name", "description", "prompt", "helpers", "model", "tools", "maxSteps", "mode", "scope");
+    static final Set<String> FIELDS =
+            Set.of("name", "description", "prompt", "helpers", "model", "tools", "maxSteps", "mode", "scope");
 
     /** A checked change: the folder, the new files (empty for a delete), the text the question shows and its summary. */
     record Change(Path dir, String name, String scope, Map<String, String> files, String text, String summary) {
@@ -46,7 +45,11 @@ final class AgentStore {
         }
 
         ObjectNode detail() {
-            return Json.object().put("path", shown()).put("name", name).put("scope", scope).put("text", text);
+            return Json.object()
+                    .put("path", shown())
+                    .put("name", name)
+                    .put("scope", scope)
+                    .put("text", text);
         }
     }
 
@@ -56,10 +59,17 @@ final class AgentStore {
     private final Predicate<String> knownModel;
     /** The {@code api} methods an agent may call, by agent name; null for all. */
     private final Function<String, Set<String>> toolsOf;
+
     private final EventBus bus;
     private final Supplier<Origin> origin;
 
-    AgentStore(Path home, Path workspace, boolean trusted, Predicate<String> knownModel, Function<String, Set<String>> toolsOf, EventBus bus,
+    AgentStore(
+            Path home,
+            Path workspace,
+            boolean trusted,
+            Predicate<String> knownModel,
+            Function<String, Set<String>> toolsOf,
+            EventBus bus,
             Supplier<Origin> origin) {
         this.home = home;
         this.workspace = workspace;
@@ -91,7 +101,10 @@ final class AgentStore {
             }
             try {
                 AgentDefinition d = AgentDefinition.read(f);
-                var x = a.addObject().put("name", d.name()).put("scope", d.source()).put("description", d.description());
+                var x = a.addObject()
+                        .put("name", d.name())
+                        .put("scope", d.source())
+                        .put("description", d.description());
                 if (d.model() == null) {
                     x.putNull("model");
                 } else {
@@ -133,22 +146,25 @@ final class AgentStore {
         if (!q.isObject()) {
             throw new IllegalArgumentException("expected an object such as " + example);
         }
-        for (var it = q.fieldNames(); it.hasNext();) {
+        for (var it = q.fieldNames(); it.hasNext(); ) {
             String k = it.next();
             if (!(delete ? Set.of("name", "scope") : FIELDS).contains(k)) {
-                throw new IllegalArgumentException("unknown field \"" + k + "\" (takes: " + String.join(", ", new TreeSet<>(delete ? Set.of("name", "scope") : FIELDS)) + ")");
+                throw new IllegalArgumentException("unknown field \"" + k + "\" (takes: "
+                        + String.join(", ", new TreeSet<>(delete ? Set.of("name", "scope") : FIELDS)) + ")");
             }
         }
         String name = q.path("name").asText("");
         if (!AgentDefinition.NAME.matcher(name).matches()) {
-            throw new IllegalArgumentException("\"name\" uses lower-case letters, digits and '-', at most 40 (it's the folder's name)");
+            throw new IllegalArgumentException(
+                    "\"name\" uses lower-case letters, digits and '-', at most 40 (it's the folder's name)");
         }
         String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
         if (scope.equals("project") && !trusted) {
-            throw new IllegalArgumentException("this project isn't trusted, so its agents don't load; use scope \"user\"");
+            throw new IllegalArgumentException(
+                    "this project isn't trusted, so its agents don't load; use scope \"user\"");
         }
         Path root = scope.equals("user") ? userFolder(home) : projectFolder(workspace);
         Path dir = root.resolve(name);
@@ -157,7 +173,8 @@ final class AgentStore {
         boolean exists = Files.isRegularFile(dir.resolve("agent.json"), LinkOption.NOFOLLOW_LINKS);
         if (delete) {
             if (!exists) {
-                throw new IllegalArgumentException("there is no " + (q.has("scope") ? scope + " " : "") + "agent " + name);
+                throw new IllegalArgumentException(
+                        "there is no " + (q.has("scope") ? scope + " " : "") + "agent " + name);
             }
             StringBuilder text = new StringBuilder();
             for (String f : FILES) {
@@ -166,27 +183,45 @@ final class AgentStore {
                     text.append(f).append(":\n").append(t.strip()).append("\n\n");
                 }
             }
-            return new Change(dir, name, scope, Map.of(), text.toString().strip(), "delete the agent " + name + " (" + shown + ")");
+            return new Change(
+                    dir,
+                    name,
+                    scope,
+                    Map.of(),
+                    text.toString().strip(),
+                    "delete the agent " + name + " (" + shown + ")");
         }
         Map<String, String> files = files(q);
         AgentDefinition def = stage(name, scope, files);
         if (def.model() != null && !knownModel.test(def.model())) {
-            throw new IllegalArgumentException("\"model\" " + def.model() + " isn't a model profile; api.models() lists them");
+            throw new IllegalArgumentException(
+                    "\"model\" " + def.model() + " isn't a model profile; api.models() lists them");
         }
         Set<String> mine = toolsOf.apply(caller);
         if (mine != null) {
             if (def.tools() == null) {
-                throw new IllegalArgumentException("you may use only some api methods, so the agent must list its \"tools\", within yours: "
-                        + String.join(", ", new TreeSet<>(mine)));
+                throw new IllegalArgumentException(
+                        "you may use only some api methods, so the agent must list its \"tools\", within yours: "
+                                + String.join(", ", new TreeSet<>(mine)));
             }
-            List<String> wider = def.tools().stream().filter(t -> !t.equals("readContext") && !t.equals("help") && !mine.contains(t)).sorted().toList();
+            List<String> wider = def.tools().stream()
+                    .filter(t -> !t.equals("readContext") && !t.equals("help") && !mine.contains(t))
+                    .sorted()
+                    .toList();
             if (!wider.isEmpty()) {
-                throw new IllegalArgumentException("an agent can't use api methods you can't: " + String.join(", ", wider));
+                throw new IllegalArgumentException(
+                        "an agent can't use api methods you can't: " + String.join(", ", wider));
             }
         }
         StringBuilder text = new StringBuilder();
         files.forEach((f, t) -> text.append(f).append(":\n").append(t.strip()).append("\n\n"));
-        return new Change(dir, name, scope, files, text.toString().strip(), (exists ? "replace" : "save") + " the agent " + name + " (" + shown + ")");
+        return new Change(
+                dir,
+                name,
+                scope,
+                files,
+                text.toString().strip(),
+                (exists ? "replace" : "save") + " the agent " + name + " (" + shown + ")");
     }
 
     /** The agent's files from the request: {@code agent.json} always, the others when given. */
@@ -247,7 +282,8 @@ final class AgentStore {
         } finally {
             if (tmp != null) {
                 try (var s = Files.walk(tmp)) {
-                    s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                    s.sorted(java.util.Comparator.reverseOrder())
+                            .forEach(p -> p.toFile().delete());
                 } catch (IOException e) {
                     // A temporary folder left behind.
                 }
@@ -282,8 +318,12 @@ final class AgentStore {
                 }
             }
         }
-        bus.publish(origin.get(), "agent.changed", Json.object().put("name", c.name()).put("scope", c.scope()).put("change", change));
-        return Json.write(Json.object().put("agent", c.name()).put("change", change).put("path", c.shown()));
+        bus.publish(
+                origin.get(),
+                "agent.changed",
+                Json.object().put("name", c.name()).put("scope", c.scope()).put("change", change));
+        return Json.write(
+                Json.object().put("agent", c.name()).put("change", change).put("path", c.shown()));
     }
 
     private static void write(Path f, String text) throws IOException {
@@ -306,7 +346,9 @@ final class AgentStore {
 
     /** A delete without a scope finds the agent: the project's first, as it hides the user's. */
     private String deleteScope(String name) {
-        if (trusted && Files.isRegularFile(projectFolder(workspace).resolve(name).resolve("agent.json"), LinkOption.NOFOLLOW_LINKS)) {
+        if (trusted
+                && Files.isRegularFile(
+                        projectFolder(workspace).resolve(name).resolve("agent.json"), LinkOption.NOFOLLOW_LINKS)) {
             return "project";
         }
         if (Files.isRegularFile(userFolder(home).resolve(name).resolve("agent.json"), LinkOption.NOFOLLOW_LINKS)) {

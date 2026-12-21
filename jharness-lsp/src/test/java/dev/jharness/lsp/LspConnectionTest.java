@@ -2,6 +2,9 @@ package dev.jharness.lsp;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Json;
+import dev.jharness.testing.Await;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,15 +15,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-
-import com.fasterxml.jackson.databind.JsonNode;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import dev.jharness.events.Json;
-import dev.jharness.testing.Await;
 
 /** Spec 166, AC-01: Content-Length framing, requests and their answers, the server's requests, timeouts and the end. */
 class LspConnectionTest {
@@ -39,17 +36,22 @@ class LspConnectionTest {
         fromClient = new PipedInputStream(clientOut, 1 << 16);
         var folders = Json.array();
         folders.addObject().put("uri", Path.of("/w").toUri().toString()).put("name", "w");
-        c = new LspConnection(clientIn, clientOut, "test", new LspConnection.Listener() {
-            @Override
-            public void notification(String method, JsonNode params) {
-                notes.add(method + " " + Json.write(params));
-            }
+        c = new LspConnection(
+                clientIn,
+                clientOut,
+                "test",
+                new LspConnection.Listener() {
+                    @Override
+                    public void notification(String method, JsonNode params) {
+                        notes.add(method + " " + Json.write(params));
+                    }
 
-            @Override
-            public void closed(String why) {
-                closed.add(why);
-            }
-        }, folders);
+                    @Override
+                    public void closed(String why) {
+                        closed.add(why);
+                    }
+                },
+                folders);
     }
 
     @AfterEach
@@ -73,25 +75,49 @@ class LspConnectionTest {
 
     @Test
     void framesReadAsTheSpecificationWritesThem() throws IOException {
-        assertEquals("{}", new String(LspConnection.readMessage(in("Content-Length: 2\r\n\r\n{}")), StandardCharsets.UTF_8));
-        assertEquals("{}", new String(LspConnection.readMessage(in("content-length:2\r\nContent-Type: application/vscode-jsonrpc\r\n\r\n{}")),
-                StandardCharsets.UTF_8), "any case, other headers");
-        assertEquals("{}", new String(LspConnection.readMessage(in("Content-Length: 2\n\n{}")), StandardCharsets.UTF_8), "a bare LF");
+        assertEquals(
+                "{}", new String(LspConnection.readMessage(in("Content-Length: 2\r\n\r\n{}")), StandardCharsets.UTF_8));
+        assertEquals(
+                "{}",
+                new String(
+                        LspConnection.readMessage(
+                                in("content-length:2\r\nContent-Type: application/vscode-jsonrpc\r\n\r\n{}")),
+                        StandardCharsets.UTF_8),
+                "any case, other headers");
+        assertEquals(
+                "{}",
+                new String(LspConnection.readMessage(in("Content-Length: 2\n\n{}")), StandardCharsets.UTF_8),
+                "a bare LF");
         String two = "{\"a\":\"é\"}";
         int bytes = two.getBytes(StandardCharsets.UTF_8).length;
-        assertEquals(two, new String(LspConnection.readMessage(in("Content-Length: " + bytes + "\r\n\r\n" + two)), StandardCharsets.UTF_8),
+        assertEquals(
+                two,
+                new String(
+                        LspConnection.readMessage(in("Content-Length: " + bytes + "\r\n\r\n" + two)),
+                        StandardCharsets.UTF_8),
                 "the length counts bytes, not characters");
         assertNull(LspConnection.readMessage(in("")), "the end before a message");
         assertThrows(IOException.class, () -> LspConnection.readMessage(in("Content-Type: x\r\n\r\n{}")), "no length");
-        assertThrows(IOException.class, () -> LspConnection.readMessage(in("Content-Length: x\r\n\r\n{}")), "a bad length");
-        assertThrows(IOException.class, () -> LspConnection.readMessage(in("Content-Length: 10\r\n\r\n{}")), "a cut body");
+        assertThrows(
+                IOException.class, () -> LspConnection.readMessage(in("Content-Length: x\r\n\r\n{}")), "a bad length");
+        assertThrows(
+                IOException.class, () -> LspConnection.readMessage(in("Content-Length: 10\r\n\r\n{}")), "a cut body");
         assertThrows(IOException.class, () -> LspConnection.readMessage(in("Content-Length: 2\r\n")), "a cut header");
-        assertThrows(IOException.class, () -> LspConnection.readMessage(in("Content-Length: " + (LspConnection.MAX_MESSAGE + 1) + "\r\n\r\n")),
+        assertThrows(
+                IOException.class,
+                () -> LspConnection.readMessage(in("Content-Length: " + (LspConnection.MAX_MESSAGE + 1) + "\r\n\r\n")),
                 "too large");
-        assertThrows(IOException.class, () -> LspConnection.readMessage(in("X".repeat(LspConnection.MAX_HEADER + 1) + "\r\n")), "a long header");
+        assertThrows(
+                IOException.class,
+                () -> LspConnection.readMessage(in("X".repeat(LspConnection.MAX_HEADER + 1) + "\r\n")),
+                "a long header");
         byte[] f = LspConnection.frame(Json.parse("{\"k\":\"é\"}"));
-        assertTrue(new String(f, StandardCharsets.UTF_8).startsWith("Content-Length: 10\r\n\r\n"), new String(f, StandardCharsets.UTF_8));
-        assertEquals("{\"k\":\"é\"}", new String(LspConnection.readMessage(new ByteArrayInputStream(f)), StandardCharsets.UTF_8));
+        assertTrue(
+                new String(f, StandardCharsets.UTF_8).startsWith("Content-Length: 10\r\n\r\n"),
+                new String(f, StandardCharsets.UTF_8));
+        assertEquals(
+                "{\"k\":\"é\"}",
+                new String(LspConnection.readMessage(new ByteArrayInputStream(f)), StandardCharsets.UTF_8));
     }
 
     @Test
@@ -115,7 +141,8 @@ class LspConnectionTest {
 
     @Test
     void theServersRequestsAreAnswered() throws Exception {
-        serverSends("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"workspace/configuration\",\"params\":{\"items\":[{},{}]}}");
+        serverSends(
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"workspace/configuration\",\"params\":{\"items\":[{},{}]}}");
         assertEquals("[null,null]", Json.write(serverReads().get("result")));
         serverSends("{\"jsonrpc\":\"2.0\",\"id\":\"s2\",\"method\":\"workspace/workspaceFolders\"}");
         JsonNode f = serverReads();
@@ -127,7 +154,8 @@ class LspConnectionTest {
         JsonNode refused = serverReads();
         // Spec 180: a listener that doesn't take edits says no; nothing is applied.
         assertEquals(4, refused.get("id").asInt());
-        assertFalse(refused.get("result").get("applied").asBoolean(), "JHarness never lets a server edit files by itself");
+        assertFalse(
+                refused.get("result").get("applied").asBoolean(), "JHarness never lets a server edit files by itself");
         assertTrue(refused.get("result").get("failureReason").asText().contains("api.code"));
         serverSends("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"workspace/executeCommand\",\"params\":{}}");
         assertEquals(-32601, serverReads().get("error").get("code").asInt(), "other requests are refused");
@@ -138,7 +166,8 @@ class LspConnectionTest {
         Thread server = Thread.ofPlatform().start(() -> {
             try {
                 JsonNode req = serverReads();
-                serverSends("{\"jsonrpc\":\"2.0\",\"id\":" + req.get("id") + ",\"error\":{\"code\":-32600,\"message\":\"no\"}}");
+                serverSends("{\"jsonrpc\":\"2.0\",\"id\":" + req.get("id")
+                        + ",\"error\":{\"code\":-32600,\"message\":\"no\"}}");
                 serverReads();
             } catch (IOException e) {
                 throw new IllegalStateException(e);
