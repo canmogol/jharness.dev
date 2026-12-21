@@ -29,7 +29,7 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 
 ## Group 5 — Checks
 - [x] T015 Module tests (`events`, `agent`, `cli`, `testkit`), ruff, actionlint, action pins, testing docs check (AC-01–AC-14)
-- [ ] T016 CI green
+- [x] T016 CI green
 - [ ] T017 After merge, by hand: the `live-eval` environment and secret (the user), then the first live run of each model (AC-10, AC-11)
 
 ## Traceability
