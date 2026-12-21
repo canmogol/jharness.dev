@@ -214,11 +214,11 @@ scripts/tui-tmux-check.py jharness-cli/target/jharness --only events
 
 ## The website in browsers
 
-Spec 207, D-236. The jharness.dev page in `website/` has no build: open `website/index.html` from disk. CI's `website check` keeps its facts, links, CSP and size in step; it can't see the layout. Check the page by hand after any change under `website/` and before each release, never in CI:
+Spec 207, D-236; spec 219, D-254. The jharness.dev page in `website/` has no build: serve the folder (`python3 -m http.server --directory website`), since `404.html` and the Copy buttons need a real address. CI's `website check` keeps its facts, links, CSP, preview tags and size in step; it can't see the layout. Check the page by hand after any change under `website/` and before each release, never in CI:
 
 1. Open it in Chrome, Firefox and Safari (or Playwright's Chromium, Firefox and WebKit), with the system set to light and then to dark.
-2. At 360, 768 and 1440 px wide: nothing runs off the side; "How a step runs" stacks its lanes below 1000 px and from 1000 px draws them as one diagram whose wires meet (the loop, the fork to the sandbox and the proxy, the binary's dotted box); the menu wraps on a phone and stays at the top.
-3. The first paint is in the system's theme; the sun or moon button switches it, its label says which way, and a reload keeps the choice. Each menu link scrolls to its section (instantly with reduced motion on). Copy says "Copied" and the clipboard holds the README's install command.
+2. At 360, 768 and 1440 px wide: nothing runs off the side; "How a step runs" stacks its lanes below 1000 px and from 1000 px draws them as one diagram whose wires meet (the loop, the fork to the sandbox and the proxy, the binary's dotted box); below 900 px the menu is its own row with GitHub and the toggle on the first, and under 640 px the header scrolls away; at 1440 px no install command is cut off; the themes leave no empty cell and no cut name; on a phone every link and button outside running text is at least 44 px tall.
+3. The first paint is in the system's theme; the sun or moon button switches it, its label says which way, and a reload keeps the choice. Each menu link scrolls to its section (instantly with reduced motion on). Copy says "Copied" and the clipboard holds the README's install command; each Install block's Copy holds its commands without the comment line. `/404.html` shows the not-found page in the same theme.
 4. Tab through the page: every link and button shows its focus.
 5. The browser's console has no error, and its network panel shows no request to another host.
 

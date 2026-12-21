@@ -1,4 +1,4 @@
-/* jharness.dev (spec 207, D-236): one black-and-white page, light and dark. */
+/* jharness.dev (spec 207, D-236; spec 219, D-254): one black-and-white page, light and dark. */
 
 @font-face {
   font-family: "Inter";
@@ -180,6 +180,12 @@ code {
   list-style: none;
 }
 
+.head-end {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
 .theme-toggle {
   width: 44px;
   height: 44px;
@@ -290,6 +296,21 @@ pre .c {
   font-size: 20px;
   color: var(--mute);
   max-width: 680px;
+}
+
+.hero .sub b,
+.hero .sub code {
+  color: var(--fg);
+}
+
+.hero .status {
+  margin-top: -12px;
+  font-size: 14px;
+  color: var(--mute);
+}
+
+.hero .status a {
+  color: var(--fg);
 }
 
 .actions {
@@ -1306,9 +1327,10 @@ pre .c {
   font-size: 15px;
 }
 
+/* 17 themes in rows of 6, 5 or 3 by width; the last row stretches, so no cell is empty and none is alone. */
 .themes {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin: 0;
   padding: 0;
@@ -1316,6 +1338,7 @@ pre .c {
 }
 
 .themes li {
+  flex: 1 1 calc((100% - 60px) / 6);
   border: 1px solid var(--line);
   border-radius: 8px;
   overflow: hidden;
@@ -1331,9 +1354,7 @@ pre .c {
   display: block;
   padding: 8px 10px;
   font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   border-top: 1px solid var(--line);
 }
 
@@ -1359,10 +1380,70 @@ pre .c {
   color: var(--fg);
 }
 
+.verify code {
+  white-space: nowrap;
+}
+
+.lead a {
+  color: var(--fg);
+}
+
+/* One block per command, each with its Copy button; from 900 px the model and run steps sit side by side. */
 .install {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+}
+
+/* The Copy button sits over the block's first line, the comment, which wraps short of it. */
+.code {
+  position: relative;
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.code pre {
+  height: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.code pre .c:first-child {
+  display: block;
+  min-height: 34px;
+  padding-right: 84px;
+  white-space: pre-wrap;
+}
+
+.code .btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  min-height: 36px;
+  min-width: 72px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+@media (min-width: 900px) {
+  .install {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .code.wide {
+    grid-column: 1 / -1;
+  }
+
+  .code.settings {
+    grid-row: span 2;
+  }
+}
+
+.threat {
+  margin-top: 28px;
 }
 
 /* Footer */
@@ -1386,20 +1467,92 @@ footer .brand {
   color: var(--fg);
 }
 
+/* Below 900 px the menu is its own row; GitHub and the toggle stay on the first, beside the name. */
+@media (max-width: 899px) {
+  .menu {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .head-end {
+    margin-left: auto;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 999px) {
+  .themes li {
+    flex-basis: calc((100% - 48px) / 5);
+  }
+}
+
+/* On a phone the header scrolls away with the page. */
+@media (max-width: 639px) {
+  html {
+    scroll-padding-top: 8px;
+  }
+
+  .site-head {
+    position: static;
+  }
+
+  .themes {
+    gap: 8px;
+  }
+
+  .themes li {
+    flex-basis: calc((100% - 16px) / 3);
+  }
+
+  .themes svg {
+    height: 56px;
+  }
+}
+
+/* Touch screens and phones: every link and button at least 44 px tall. */
+@media (max-width: 639px), (pointer: coarse) {
+  .nav a,
+  footer .inner a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  footer .inner {
+    gap: 0 24px;
+  }
+
+  .cmd .btn,
+  .code .btn,
+  .tabs [role="tab"] {
+    min-height: 44px;
+  }
+
+  .code .btn {
+    top: 8px;
+    right: 8px;
+  }
+
+  .code pre .c:first-child {
+    min-height: 40px;
+  }
+
+  .more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 600px) {
   .nav {
+    min-height: 52px;
     padding: 4px 16px;
     gap: 0 20px;
   }
 
   .menu {
-    order: 3;
-    flex-basis: 100%;
     gap: 0 16px;
-  }
-
-  .nav .gh {
-    margin-left: auto;
   }
 
   main {
@@ -1425,4 +1578,29 @@ footer .brand {
   footer .inner {
     padding: 28px 16px;
   }
+}
+
+/* 404.html */
+
+.notfound {
+  padding: 96px 24px;
+}
+
+.notfound .brand {
+  font-weight: 700;
+  font-size: 18px;
+  margin-bottom: 48px;
+}
+
+.notfound .brand a {
+  text-decoration: none;
+}
+
+.notfound h1 {
+  font-size: 48px;
+  letter-spacing: -0.03em;
+}
+
+.notfound .lead a {
+  color: var(--fg);
 }

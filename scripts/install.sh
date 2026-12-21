@@ -2,8 +2,8 @@
 # Installs jharness from a GitHub release and checks its SHA-256 first (spec 062), then its build attestation with
 # gh when gh is installed and logged in (spec 178).
 #
-#   curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh -s -- --require-attestation
+#   curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh -s -- --require-attestation
 #
 # JHARNESS_VERSION      a version such as 0.1.0 (default: the latest release)
 # JHARNESS_INSTALL_DIR  where the binary goes (default: ~/.local/bin; no sudo needed)

@@ -27,7 +27,7 @@ JHarness is a terminal coding agent in one native executable. The model never ru
 On Linux (x86-64, ARM64) or an Apple silicon Mac:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh
+curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
 ```
 
 It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness` and `jharness-model-helper` (the local reviewer's model process) in `~/.local/bin`, with no sudo. `JHARNESS_VERSION=0.0.1` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license and the third-party notices go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too.
@@ -41,7 +41,7 @@ The checksums come from the same release, so they only show the download is whol
 | Any, with `--require-attestation` or `JHARNESS_ATTESTATION=require` | Installs nothing unless the attestation passes |
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh -s -- --require-attestation
+curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh -s -- --require-attestation
 ```
 
 With Homebrew:

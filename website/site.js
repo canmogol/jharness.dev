@@ -1,5 +1,6 @@
-// jharness.dev (spec 207, D-236): the theme switch, the Copy button, the header's height for scrolling, and the demo
-// video tabs (spec 208, D-238). The inline script in <head> applies a stored theme before the first paint.
+// jharness.dev (spec 207, D-236; spec 219, D-254): the theme switch, the Copy buttons, the header's height for
+// scrolling, and the demo video tabs (spec 208, D-238). The inline script in <head> applies a stored theme before the
+// first paint.
 (function () {
   "use strict";
   var root = document.documentElement;
@@ -36,23 +37,43 @@
     toggle.hidden = false;
   }
 
-  // Copy the install command; without the Clipboard API the button stays hidden and the command stays selectable.
-  var copy = document.getElementById("copy");
-  var cmd = document.getElementById("install-cmd");
-  if (copy && cmd && navigator.clipboard && navigator.clipboard.writeText) {
+  // Copy buttons: the hero's copies the install command, each Install block's copies its commands without the comment
+  // lines. Without the Clipboard API the buttons stay hidden and the commands stay selectable.
+  var wire = function (button, text) {
     var timer = 0;
-    copy.addEventListener("click", function () {
-      navigator.clipboard.writeText(cmd.textContent.trim()).then(function () {
-        copy.textContent = "Copied";
+    button.addEventListener("click", function () {
+      navigator.clipboard.writeText(text()).then(function () {
+        button.textContent = "Copied";
         clearTimeout(timer);
         timer = setTimeout(function () {
-          copy.textContent = "Copy";
+          button.textContent = "Copy";
         }, 2000);
       }, function () {
-        copy.textContent = "Select and copy";
+        button.textContent = "Select and copy";
       });
     });
-    copy.hidden = false;
+    button.hidden = false;
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    var copy = document.getElementById("copy");
+    var cmd = document.getElementById("install-cmd");
+    if (copy && cmd) {
+      wire(copy, function () {
+        return cmd.textContent.trim();
+      });
+    }
+    Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (button) {
+      var pre = button.parentNode.querySelector("pre");
+      if (pre) {
+        wire(button, function () {
+          var c = pre.cloneNode(true);
+          Array.prototype.forEach.call(c.querySelectorAll(".c"), function (n) {
+            n.parentNode.removeChild(n);
+          });
+          return c.textContent.trim();
+        });
+      }
+    });
   }
 
   // Menu links land below the sticky header, whose height changes when it wraps on a phone.
@@ -85,6 +106,10 @@
           var v = panel.querySelector("video");
           if (v && !on) {
             v.pause();
+          }
+          // A hidden tab's poster loads only when the tab first opens.
+          if (v && on && !v.getAttribute("poster") && v.getAttribute("data-poster")) {
+            v.setAttribute("poster", v.getAttribute("data-poster"));
           }
         }
       });

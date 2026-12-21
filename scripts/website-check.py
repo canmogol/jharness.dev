@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keeps the jharness.dev page in website/ in step with the repository (spec 207, D-236; spec 211).
+"""Keeps the jharness.dev page in website/ in step with the repository (spec 207, D-236; spec 211; spec 219, D-254).
 
 Fails, naming the difference, when:
 - a `#id` link has no element with that id, or the menu lacks one of its sections;
@@ -25,9 +25,15 @@ Fails, naming the difference, when:
   sha256 hashes, names a directive twice (browsers obey the first), or a hash doesn't match an inline script;
 - the demo video slot (spec 208) is shown without its files, or hidden with them; once shown (D-238): each take's
   WebM and MP4 together are over 1.5 MB or its WebP poster over 60 KB; a tab's video isn't
-  `<video muted playsinline controls preload="none" poster="media/demo-TAKE.webp">` with the WebM source first, then
-  the MP4; a video autoplays; or the CSP's media-src isn't 'self';
-- the page is over 150 KB without fonts, or over 400 KB with them (website/media/ has spec 208's own limits).
+  `<video muted playsinline controls preload="none" poster="media/demo-TAKE.webp">` (or `data-poster`, set when its
+  tab opens) with the WebM source first, then the MP4; a video autoplays; or the CSP's media-src isn't 'self';
+- spec 219: the page lacks `<link rel="canonical" href="https://jharness.dev/">` (the one outside `href` a `<link>`
+  may have), `og:title`, `og:description`, `og:url` (the canonical URL), `og:image` (the canonical URL + og.png) or
+  `twitter:card`; website/og.png isn't a greyscale 1200 x 630 PNG of at most 40 KB; sitemap.xml doesn't list the
+  canonical URL or robots.txt doesn't name the sitemap; a Copy button (`data-copy`) has no `<pre>` beside it; or
+  404.html is missing, loads anything from another host, has a file that doesn't exist or fails the CSP rules above;
+- the page is over 150 KB without fonts, or over 400 KB with them (website/media/ has spec 208's own limits, og.png
+  its own, since the page never loads it).
 Run by the lint job: `python3 -I scripts/website-check.py [ROOT]`.
 """
 import base64
@@ -71,6 +77,10 @@ RULE_TARGET = re.compile(
     r"^(?:\*\.)?(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
     r"(?:/\d{1,3})?(?::\d{1,5})?$")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+CANONICAL = "https://jharness.dev/"
+OG_IMAGE = "og.png"
+OG_SIZE = (1200, 630)
+OG_LIMIT = 40 * 1024
 
 
 class Node:
@@ -359,7 +369,7 @@ def demo_problems(site, page, slot, doc):
             out.append(f"{page}:{v.line}: the {take} video autoplays; it plays only when clicked (D-238)")
         if v.attrs.get("preload") != "none":
             out.append(f"{page}:{v.line}: the {take} video needs preload=\"none\"")
-        if v.attrs.get("poster") != f"media/demo-{take}.webp":
+        if (v.attrs.get("poster") or v.attrs.get("data-poster")) != f"media/demo-{take}.webp":
             out.append(f"{page}:{v.line}: the {take} video's poster isn't media/demo-{take}.webp")
         sources = [(c.attrs.get("src"), c.attrs.get("type")) for c in v.walk() if c.tag == "source"]
         want = [(f"media/demo-{take}.webm", "video/webm"), (f"media/demo-{take}.mp4", "video/mp4")]
@@ -371,6 +381,116 @@ def demo_problems(site, page, slot, doc):
             media = next((d[1:] for d in parts if d[0] == "media-src"), None)
             if media != ["'self'"]:
                 out.append(f"{page}: the CSP's media-src must be 'self' alone for the demo videos, is {media}")
+    return out
+
+
+def load_problems(nodes, page):
+    """(problems, [(local path, line)]): nothing from another host, nothing inline but hashed scripts."""
+    out = []
+    local = []
+    for n in nodes:
+        if n.tag in ("iframe", "object", "embed", "form", "base", "style", "frame", "applet"):
+            out.append(f"{page}:{n.line}: <{n.tag}> isn't allowed")
+        if n.tag == "meta" and (n.attrs.get("http-equiv") or "").lower() == "refresh":
+            out.append(f"{page}:{n.line}: a meta refresh isn't allowed ({n.attrs.get('content')!r})")
+        for k, v in n.attrs.items():
+            v = v or ""
+            if k == "style":
+                out.append(f"{page}:{n.line}: inline style on <{n.tag}>; put it in style.css")
+            if k.startswith("on"):
+                out.append(f"{page}:{n.line}: inline handler {k} on <{n.tag}>; put it in site.js")
+            if n.tag == "link" and k == "href" and (n.attrs.get("rel") or "").lower() == "canonical":
+                continue
+            loads = (k in LOADS or (k in ("href", "xlink:href") and n.tag not in ("a", "area"))
+                     or (k == "imagesrcset" and n.tag == "link") or (k == "ping" and n.tag in ("a", "area")))
+            if loads and v.startswith("#"):
+                continue
+            if k in ("srcset", "imagesrcset"):
+                urls = [u.split()[0] for u in v.split(",") if u.split()]
+            elif k == "ping":
+                urls = v.split()
+            else:
+                urls = [v] if loads else []
+            for u in urls:
+                if OUTSIDE.match(u):
+                    out.append(f"{page}:{n.line}: <{n.tag} {k}=\"{u}\"> loads from another host")
+                elif u:
+                    local.append((u, n.line))
+    return out, local
+
+
+def local_file(site, url):
+    """Whether a page's local URL, relative or from the site's root, names a file in website/."""
+    path = url.split("#")[0].split("?")[0].lstrip("/")
+    return os.path.isfile(os.path.normpath(os.path.join(site, path)))
+
+
+def png_size(path):
+    """(width, height, color type) from a PNG's IHDR, or None when the file isn't a PNG."""
+    with open(path, "rb") as f:
+        head = f.read(26)
+    if len(head) < 26 or head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big"), head[25]
+
+
+def head_problems(site, nodes, page):
+    """Spec 219: the canonical URL, the link-preview tags and image, the sitemap and robots.txt."""
+    out = []
+    canon = [n for n in nodes if n.tag == "link" and (n.attrs.get("rel") or "").lower() == "canonical"]
+    if [n.attrs.get("href") for n in canon] != [CANONICAL]:
+        out.append(f"{page}: needs exactly one <link rel=\"canonical\" href=\"{CANONICAL}\">, "
+                   f"found {[n.attrs.get('href') for n in canon]}")
+    meta = {}
+    for n in nodes:
+        key = n.attrs.get("property") or n.attrs.get("name")
+        if n.tag == "meta" and key:
+            meta[key] = n.attrs.get("content") or ""
+    want = {"og:url": CANONICAL, "og:image": CANONICAL + OG_IMAGE, "twitter:card": "summary_large_image"}
+    for key, value in want.items():
+        if meta.get(key) != value:
+            out.append(f"{page}: <meta property=\"{key}\"> must be {value!r}, is {meta.get(key)!r}")
+    for key in ("og:title", "og:description"):
+        if not meta.get(key, "").strip():
+            out.append(f"{page}: <meta property=\"{key}\"> is missing or empty")
+    image = os.path.join(site, OG_IMAGE)
+    if not os.path.isfile(image):
+        out.append(f"{SITE}/{OG_IMAGE} is missing (the link-preview image)")
+    else:
+        info = png_size(image)
+        if info is None:
+            out.append(f"{SITE}/{OG_IMAGE} isn't a PNG")
+        else:
+            if info[:2] != OG_SIZE:
+                out.append(f"{SITE}/{OG_IMAGE} is {info[0]} x {info[1]}, not {OG_SIZE[0]} x {OG_SIZE[1]}")
+            if info[2] not in (0, 4):
+                out.append(f"{SITE}/{OG_IMAGE} isn't greyscale (PNG color type {info[2]}); the site is black and white")
+        if os.path.getsize(image) > OG_LIMIT:
+            out.append(f"{SITE}/{OG_IMAGE} is {os.path.getsize(image)} bytes, over {OG_LIMIT}")
+    for name, needle in (("sitemap.xml", f"<loc>{CANONICAL}</loc>"), ("robots.txt", f"Sitemap: {CANONICAL}sitemap.xml")):
+        path = os.path.join(site, name)
+        if not os.path.isfile(path):
+            out.append(f"{SITE}/{name} is missing")
+            continue
+        with open(path, encoding="utf-8") as f:
+            if needle not in f.read():
+                out.append(f"{SITE}/{name} doesn't say {needle!r}")
+    return out
+
+
+def not_found_problems(site):
+    """Spec 219: 404.html loads nothing from another host, its files exist, and its CSP holds."""
+    page = f"{SITE}/404.html"
+    path = os.path.join(site, "404.html")
+    if not os.path.isfile(path):
+        return [f"{page} is missing"]
+    with open(path, encoding="utf-8") as f:
+        doc = parse(f.read())
+    out, local = load_problems(list(doc.walk()), page)
+    out += csp_problems(doc, page)
+    for u, line in local:
+        if not local_file(site, u):
+            out.append(f"{page}:{line}: {u} doesn't exist in {SITE}/")
     return out
 
 
@@ -474,33 +594,8 @@ def page_problems(root):
     out += api_problems(root, nodes, page)
 
     # Nothing from another host, nothing inline but the hashed script.
-    local = []
-    for n in nodes:
-        if n.tag in ("iframe", "object", "embed", "form", "base", "style", "frame", "applet"):
-            out.append(f"{page}:{n.line}: <{n.tag}> isn't allowed")
-        if n.tag == "meta" and (n.attrs.get("http-equiv") or "").lower() == "refresh":
-            out.append(f"{page}:{n.line}: a meta refresh isn't allowed ({n.attrs.get('content')!r})")
-        for k, v in n.attrs.items():
-            v = v or ""
-            if k == "style":
-                out.append(f"{page}:{n.line}: inline style on <{n.tag}>; put it in style.css")
-            if k.startswith("on"):
-                out.append(f"{page}:{n.line}: inline handler {k} on <{n.tag}>; put it in site.js")
-            loads = (k in LOADS or (k in ("href", "xlink:href") and n.tag not in ("a", "area"))
-                     or (k == "imagesrcset" and n.tag == "link") or (k == "ping" and n.tag in ("a", "area")))
-            if loads and v.startswith("#"):
-                continue
-            if k in ("srcset", "imagesrcset"):
-                urls = [u.split()[0] for u in v.split(",") if u.split()]
-            elif k == "ping":
-                urls = v.split()
-            else:
-                urls = [v] if loads else []
-            for u in urls:
-                if OUTSIDE.match(u):
-                    out.append(f"{page}:{n.line}: <{n.tag} {k}=\"{u}\"> loads from another host")
-                elif u:
-                    local.append((u, n.line))
+    found, local = load_problems(nodes, page)
+    out += found
     out += csp_problems(doc, page)
 
     css_path = os.path.join(site, "style.css")
@@ -515,8 +610,7 @@ def page_problems(root):
             elif not u.startswith("data:"):
                 local.append((u, line))
     for u, line in local:
-        target = os.path.normpath(os.path.join(site, u.split("#")[0].split("?")[0]))
-        if not os.path.isfile(target):
+        if not local_file(site, u):
             out.append(f"{page}:{line}: {u} doesn't exist in {SITE}/")
 
     # The demo slot: shown exactly when its videos exist.
@@ -531,6 +625,12 @@ def page_problems(root):
     if demo and "hidden" not in demo[0].attrs:
         out += demo_problems(site, page, demo[0], doc)
 
+    out += head_problems(site, nodes, page)
+    for b in nodes:
+        if "data-copy" in b.attrs and not any(c.tag == "pre" for c in b.parent.walk()):
+            out.append(f"{page}:{b.line}: a Copy button (data-copy) has no <pre> beside it to copy")
+    out += not_found_problems(site)
+
     # Size.
     page_bytes = total = 0
     for dirpath, _, filenames in os.walk(site):
@@ -538,6 +638,8 @@ def page_problems(root):
         if rel == "media" or rel.startswith("media" + os.sep):
             continue
         for name in filenames:
+            if rel == "." and name == OG_IMAGE:
+                continue
             size = os.path.getsize(os.path.join(dirpath, name))
             total += size
             if not (rel == "fonts" or rel.startswith("fonts" + os.sep)):

@@ -260,6 +260,7 @@ Last updated: 2026-12-21
 | D-247 | Hidden files stay hidden (spec 210, gap F-15): inside a child, each folder on the way to a deny-listed workspace file is mounted onto itself on Linux and write-protected in Seatbelt on macOS, so it can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across its edge fails (`mv` copies); a folder the deny-list walk can't read is hidden whole | Accepted; amended by D-249 (its cost as measured; build folders exempt) |
 | D-248 | The agent never reads, lists, writes, stages, deletes or moves anything in the JHarness home folder (`~/.jharness`, the session's and the user's), whatever the workspace is, the home, a folder above it or `/` included (spec 212, gap F-22): the file policy refuses a path in it, through links and in any case, and a write, stage or delete of a folder holding it; mounts can't hold it; children see it empty and read-only (Linux) or denied (macOS) | Accepted |
 | D-249 | Build and dependency folders are out of the deny list's hiding (spec 213): what a real folder named exactly `node_modules` or `target` inside the workspace holds is neither hidden from children nor held in place, so builds rename, remove and remake those folders; the agent's calls still refuse such a file by name, but `deleteFolder` removes a build folder that holds one. Amends D-247's cost: on Linux the folders held refuse rename and removal (`EBUSY`), not `chmod`; on macOS rename, removal and `chmod` (`EPERM`); on macOS the workspace, temp and grant folders can't be renamed or removed either (F-21) | Accepted |
+| D-254 | Website fixes before the preview (spec 219), the user's answers to the website review of 2026-12-21: the quick start writes a model profile; the page says "Open source (MIT) · v0.0.4 preview · Linux and macOS" and merges at the 0.0.4 release; the installer comes from `releases/latest/download/install.sh` everywhere; six claims corrected; full-width install commands with Copy; "No shell. One typed `api`." in the hero; link previews, a canonical URL, a favicon fallback, a 404 page and a sitemap; phone and accessibility fixes; host settings stay with the owner, the live-site check comes after the preview | Accepted |
 
 ---
 
@@ -4629,6 +4630,28 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-20.
 
+## D-254 — Website fixes before the preview
+
+**Decision.** Spec 219 builds the website review's proposals 1, 2 and 4 to 7, as the user accepted them on 2026-12-21.
+
+| Part | Choice |
+| --- | --- |
+| Quick start (H1) | The Install section writes `~/.jharness/settings.json` with `"model": "claude"` and the user guide's `claude` profile before `jharness`; the Models snippet has `"model": "claude"` |
+| Release (H2, M4) | A visible line: "Open source (MIT) · v0.0.4 preview · Linux and macOS". The PR merges at the 0.0.4 release, cut from `master`, so everything the page shows is in it; no "arrives in 0.0.4" line |
+| Installer | `https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh` on the page, in the README, the user guide and `install.sh`'s usage lines, instead of the script on `master`: the visitor runs the installer of the release they install |
+| Copy (M5, M7) | "No shell. One typed `api`." opens the hero's sub; the threat model is linked under the step-flow diagram; six claims follow the docs (reloading, hooks, `/view`, offline, Ubuntu 24.04, the binary's box) |
+| Install section (M6) | One full-width block per command, each with Copy; `--require-attestation` never breaks; the Ubuntu 24.04 note links the guide |
+| Previews and search (M8, L12) | Open Graph and Twitter card tags, a greyscale 1200 × 630 `og.png` under 40 KB, `rel="canonical"`, `favicon.ico`, `404.html`, `sitemap.xml`, `robots.txt`; the website check pins them |
+| Phone and access (M9, L4, L5, L7, L8, L9, L11) | The header scrolls away under 640 px; the toggle stays on row one; themes in rows of 6, 5 or 3 with names that wrap; labelled videos and focusable `<pre>`s; 44 px targets on touch screens; "How it works" in the menu |
+| Speed (L1, L3) | Inter Regular preloaded; the Web UI tab's poster loads when the tab opens. Font subsetting and a phone-width demo take come later |
+| Not here | Host settings (analytics injection, HTTPS and HSTS, Range requests, caching, `www`): the owner changes them in Cloudflare. The live-site check and the deploy spec (proposal 8): after the preview |
+
+**Why.** The quick start failed on a fresh install, and the page described `master` without saying which release a visitor gets. Naming the version the page ships with, and installing from that release, keeps the two in step without a temporary "coming in 0.0.4" line.
+
+**Rejected.** A line listing what v0.0.3 lacks, removed at the release (the page merges at the release instead). Keeping the installer on `master` (a visitor could run a script newer than the release it installs). Wrapping long commands with `\` (the copied command would differ from the README's).
+
+**Source.** User, 2026-12-21, on the website review's proposals.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4892,6 +4915,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q258 | Close the deny-list gaps by pinning the folders on the way to hidden files, accepting that a child can't rename or `chmod` them and that a direct `rename(2)` across them fails on Linux? | Yes, the full fix | The user, 2026-12-19, after spec 210's measurements | D-247 |
 | Q259 | Must the agent stay out of `~/.jharness` whatever the workspace is, including the home itself, a folder above it and `/`? | Yes (option 1): it never reads, lists, writes, stages, deletes or moves anything there | The user, 2026-12-20 | D-248 |
 | Q260 | Should the deny list leave build and dependency folders (`node_modules/`, `target/`) alone, so children rename, remove and remake them, and D-247's cost be stated as measured? | Yes: "let the model do whatever it needs to those folders"; neither hidden nor pinned there | The user, 2026-12-20 | D-249 |
+| Q265 | Which of the website review's proposals are built before the preview, which version does the page name, and where does the installer come from? | Proposals 1, 2 and 4 to 7: the quick start, the release line naming v0.0.4 (the PR merges at that release), the six claims, the Install section, "No shell. One typed `api`.", link previews, search basics, phone and accessibility fixes; the installer from `releases/latest/download/install.sh`; host settings by the owner, the live-site check after the preview | The user, 2026-12-21, on the website review | D-254 |
 
 ---
 
