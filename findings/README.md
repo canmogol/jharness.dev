@@ -10,10 +10,13 @@ files; nobody files them as issues.
 
 ## A release test file
 
+The header names the model the tester used (spec 214, D-252): before a tag it is a real model, such as
+`Model: anthropic claude-sonnet-5-5`; a round with `Model: none` can't clear a tag.
+
 ```markdown
 # Findings: vX.Y.Z
 
-Candidate: CI run RUN_ID, commit SHA · Tester: a separate agent session (or a person) · Model: none | local | provider
+Candidate: CI run RUN_ID, commit SHA · Tester: a separate agent session (or a person) · Model: PROVIDER MODEL-ID (none only in a dry run)
 
 | Machine | OS | Arch | Ran |
 | --- | --- | --- | --- |

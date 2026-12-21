@@ -15,14 +15,14 @@ Without the secret a release still publishes; the workflow warns that the tap wa
 
 1. Check, by hand, on Linux and macOS:
    - the manual checks (D-086, [manual-checks.md](testing/manual-checks.md));
-   - the live Claude run (D-045);
-   - the evals ([evals.md](testing/evals.md)).
+   - the live Claude run (D-045): the live eval job's runs cover it (D-252).
 2. On a branch `release-vX.Y.Z`:
    1. Run `scripts/set-version.sh X.Y.Z`.
    2. Write the release notes in `docs/releases/vX.Y.Z.md`, from `CHANGELOG.md`.
    3. Open a PR and wait for CI to be green.
-   4. Release test (spec 104, D-137): a separate tester installs the candidate from that CI run on clean machines and writes `findings/vX.Y.Z.md`, as [release-test.md](testing/release-test.md) says. Triage each finding; fix the `high` ones on the branch, then test a new candidate.
-   5. Merge the PR, with the findings file.
+   4. Live eval (spec 214, D-252): the push to `release-vX.Y.Z` starts the live eval job on that CI run's candidate, with Sonnet 5.5 and Opus 5.5 ([evals.md](testing/evals.md#the-live-eval-job)). It must end green, or each regression it names must be fixed or explained in the release notes.
+   5. Release test (spec 104, D-137, D-252): a separate tester installs the candidate from that CI run on clean machines and writes `findings/vX.Y.Z.md`, as [release-test.md](testing/release-test.md) says, with a real model: a round with `Model: none` can't clear the tag. Triage each finding; fix the `high` ones on the branch, then test a new candidate.
+   6. Merge the PR, with the findings file.
 3. Tag the merge commit on `master` and push the tag:
    ```bash
    git checkout master && git pull

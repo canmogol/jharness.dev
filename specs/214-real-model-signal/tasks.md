@@ -1,0 +1,52 @@
+# Tasks 214 — A real-model signal
+
+Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-21
+
+Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
+The user answered the twelve questions on 2026-12-21 (D-252).
+
+## Group 1 — The spend limit in the binary
+- [x] T001 `MaxCostTest`: the limit, under it, subagents, no price, the flag's checks; fails on master (AC-06, AC-07)
+- [x] T002 `AgentLoop` request gate, shared with subagents; `Session.gateRequests` (AC-06)
+- [x] T003 `Main --max-cost`: checks, price check, `watchCost`, `max_cost`, no delivery turns after it; replay priced like the profile (AC-06, AC-07)
+- [x] T004 [P] `cost.limit_reached` in `EventTypes`, `EventLevel`, `LogFormat` and the events contract (AC-06)
+
+## Group 2 — The runner and the tasks
+- [x] T005 `scripts/eval.py`: tags, per-task homes, `settings`, `profile`, `trusted`, `expect`, `--max-cost`, `--reserve`, `--logs`, `--commit`, `--trigger`, `--list`, checks without keys (AC-03, AC-04, AC-06, AC-07)
+- [x] T006 18 new tasks with checks and replays; tags on the six (AC-01, AC-02, AC-03)
+- [x] T007 Every replay on the JVM build: 24/24 (AC-02, AC-03)
+
+## Group 3 — The live eval job
+- [x] T008 `scripts/live-eval.py`: `spent`, `budget`, `run`, `compare`, `scan` (AC-06–AC-09)
+- [x] T009 `scripts/live-eval-check.py` (AC-05)
+- [x] T010 `scripts/live-eval-test.py`: runner, tasks, budget, regression, summary, leak and guard cases with a stand-in binary (AC-01, AC-03–AC-09)
+- [x] T011 `.github/workflows/live-eval.yml` (`eval`, `record`), `evals/live-home/`; the lint job runs the guard and its cases (AC-05, AC-10)
+
+## Group 4 — Release test and docs
+- [x] T012 `release-test.md`, `findings/README.md`, `releasing.md`: a real model before a tag; the live eval step (AC-12)
+- [x] T013 [P] `evals.md` (tasks, options, the job, settings to create, a run by hand), `docs/testing/README.md`, `evals/README.md`, the user guide and the agent's guide (`--max-cost`), `README.md` synced (AC-11, AC-13)
+- [x] T014 D-252, Q263, D-045, D-085 and D-137 amended; the roadmap row (AC-14)
+
+## Group 5 — Checks
+- [x] T015 Module tests (`events`, `agent`, `cli`, `testkit`), ruff, actionlint, action pins, testing docs check (AC-01–AC-14)
+- [ ] T016 CI green
+- [ ] T017 After merge, by hand: the `live-eval` environment and secret (the user), then the first live run of each model (AC-10, AC-11)
+
+## Traceability
+
+| AC | Tasks |
+| --- | --- |
+| AC-01 | T006, T010 |
+| AC-02 | T006, T007 |
+| AC-03 | T005, T006, T007, T010 |
+| AC-04 | T005, T010 |
+| AC-05 | T009, T010, T011 |
+| AC-06 | T001, T002, T003, T004, T005, T008, T010 |
+| AC-07 | T001, T003, T005, T008, T010 |
+| AC-08 | T008, T010 |
+| AC-09 | T008, T010 |
+| AC-10 | T011, T017 |
+| AC-11 | T013, T017 |
+| AC-12 | T012 |
+| AC-13 | T013 |
+| AC-14 | T014 |

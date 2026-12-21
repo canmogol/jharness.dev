@@ -1,6 +1,6 @@
 # Release test on clean machines
 
-Spec 104, D-137, D-156. Before a release is tagged, a tester installs the release candidate on clean machines and uses it
+Spec 104, D-137, D-156, D-252. Before a release is tagged, a tester installs the release candidate on clean machines and uses it
 the way a new user would.
 
 When it runs (D-156):
@@ -51,7 +51,8 @@ Each machine has what users bring and JHarness doesn't install:
 
 Rules:
 - Never test in the developer's home folder or with their `~/.jharness`.
-- A model key is used only if one is provided for the run. Export it in the test shell; never write it to a file, print it or put it in a finding. Without a key, use a local OpenAI-compatible model if one is reachable, or `--replay`; the findings say which.
+- A real model is required before a tag (spec 214, D-252). The developer gives the tester an Anthropic key for the round, from a workspace with its own low spend limit (about $10). Export it in the test shell only (`export ANTHROPIC_API_KEY=…` typed or pasted there); never write it to a file, print it, put it in a finding or a settings file, or pass it on a command line. Set up a profile such as `"models": {"sonnet": {"provider": "anthropic", "model": "claude-sonnet-5-5"}}`. The findings' header names the model.
+- A dry run (`vX.Y.Z-SNAPSHOT-N`) may go without a key: then use a local OpenAI-compatible model if one is reachable, or `--replay`, and the header says `Model: none` or `local`. A round with `Model: none` can't clear a tag.
   - `--replay FILE` (for tests; not in `--help`) answers each model call with the next line of `FILE`, a JSON object:
     `{"reply": "..."}` is the model's reply, with any `js` blocks the agent should run, and `{"error": "..."}` a failed call.
     `"deltaMs": N` (at most 1000) streams the reply a line every N milliseconds, to watch it arrive.
@@ -108,7 +109,7 @@ Record the OS version, the architecture and the time. Then:
    ```
 4. **Build tools.** In a small Maven, Gradle, npm and Go project each:
    - `jharness tools` lists the tool;
-   - with a model, ask the agent to run the tests, then to fix a test you broke.
+   - with the model (required before a tag): ask the agent to run the tests, then to fix a test you broke. Note each project's outcome in the findings, as a finding when it fails.
 5. **Explore** for about 30 minutes, guided by the release notes and the user guide. Try what a user would get wrong:
    - a settings file with a typo, a missing tool, no network;
    - Esc and Ctrl-C mid-turn, resizing the window, a very long reply;
@@ -126,5 +127,7 @@ The release's developer, not the tester, goes through `findings/vX.Y.Z.md`. Each
 | `not a bug` | The finding says why. |
 | `later` | Real, but doesn't block this release. Goes on the roadmap. |
 
-The release is tagged only when no `high` finding is open. A fix that changes the binary needs a new candidate, and
+The release is tagged only when no `high` finding is open, the round used a real model (its header doesn't say
+`Model: none`), and the live eval job on the candidate is green or each regression it named is fixed or explained in
+the release notes ([evals.md](evals.md#the-live-eval-job)). A fix that changes the binary needs a new candidate, and
 the machines it affects are tested again.
