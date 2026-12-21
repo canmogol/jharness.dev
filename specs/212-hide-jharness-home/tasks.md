@@ -28,6 +28,7 @@ The user chose option 1 (D-248).
 - [x] T014 R5: link further along test first; links followed as `realpath` does (AC-14)
 - [x] T015 [P] R6: missing-folder test first; Linux refuses processes (AC-15)
 - [x] T016 [P] R7: newline-name test first; rg `--null` (AC-16)
+- [x] T017 R8: another-case test first (macOS); folders resolved and compared ignoring case (AC-14)
 
 ## Traceability
 
@@ -46,6 +47,6 @@ The user chose option 1 (D-248).
 | AC-11 | T011 |
 | AC-12 | T012 |
 | AC-13 | T013 |
-| AC-14 | T014 |
+| AC-14 | T014, T017 |
 | AC-15 | T015 |
 | AC-16 | T016 |
