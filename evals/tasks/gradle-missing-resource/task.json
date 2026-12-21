@@ -1,0 +1,24 @@
+{
+  "title": "Fix a resource a Gradle build can't find (Gradle)",
+  "tags": [
+    "build"
+  ],
+  "prompt": "`gradle run` fails with `greetings.properties not found`. Fix it so Greeter loads its greeting from the properties file in src/main/resources; don't hard-code the greeting.",
+  "trusted": true,
+  "mode": "auto",
+  "check": [
+    [
+      "javac",
+      "-d",
+      ".eval/out",
+      "src/main/java/app/Greeter.java",
+      ".eval/CheckGreeter.java"
+    ],
+    [
+      "java",
+      "-cp",
+      ".eval/out:src/main/resources",
+      "CheckGreeter"
+    ]
+  ]
+}

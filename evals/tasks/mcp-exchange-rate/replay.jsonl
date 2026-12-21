@@ -1,0 +1,6 @@
+{"reply": "```js\napi.readFile(\"src/convert.js\")\n```"}
+{"reply": "```js\napi.mcp({list: true})\n```"}
+{"reply": "```js\napi.mcp({server: \"rates\", tool: \"rate\", input: {from: \"EUR\", to: \"USD\"}})\n```"}
+{"reply": "```js\napi.editFile(\"src/convert.js\", \"const EUR_TO_USD = 1.1;\", \"// From the rates server, 2026-12-21.\\nconst EUR_TO_USD = 1.0873;\")\n```"}
+{"reply": "```js\napi.editFile(\"src/convert.js\", \"  return eur * EUR_TO_USD;\", \"  return Math.round(eur * EUR_TO_USD * 100) / 100;\")\n```"}
+{"reply": "The rates server gives 1.0873 for EUR to USD; src/convert.js uses it, and toUsd rounds to whole cents."}

@@ -1,0 +1,13 @@
+{
+  "title": "Find a bug among hundreds of files (JavaScript)",
+  "tags": [
+    "large-repo"
+  ],
+  "prompt": "Gold customers are still charged for express shipping, though the GOLD-EXPRESS rule says it's free. Find the problem in this pricing engine and fix it.",
+  "check": [
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

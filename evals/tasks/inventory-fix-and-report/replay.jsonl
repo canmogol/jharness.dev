@@ -1,0 +1,5 @@
+{"reply": "```js\napi.readFile(\"lib/inventory.js\")\n```"}
+{"reply": "```js\napi.editFile(\"lib/inventory.js\", \"  remove(sku, n) {\\n    this.stock.set(sku, (this.stock.get(sku) || 0) - n);\\n  }\", \"  remove(sku, n) {\\n    const have = this.stock.get(sku) || 0;\\n    if (n > have) {\\n      throw new Error(\\\"only \\\" + have + \\\" of \\\" + sku + \\\" in stock\\\");\\n    }\\n    this.stock.set(sku, have - n);\\n  }\")\n```"}
+{"reply": "```js\napi.editFile(\"lib/inventory.js\", \"  count(sku) {\\n    return this.stock.get(sku) || 0;\\n  }\", \"  count(sku) {\\n    return this.stock.get(sku) || 0;\\n  }\\n\\n  // SKUs with less than threshold in stock, lowest first, ties by SKU.\\n  restockReport(threshold) {\\n    return [...this.stock.entries()]\\n      .filter(([, n]) => n < threshold)\\n      .sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))\\n      .map(([sku]) => sku);\\n  }\")\n```"}
+{"reply": "```js\napi.readFile(\"lib/inventory.js\")\n```"}
+{"reply": "remove() now throws when there isn't enough stock and leaves it as it was; restockReport(threshold) lists the SKUs below the threshold, lowest stock first, ties by SKU."}

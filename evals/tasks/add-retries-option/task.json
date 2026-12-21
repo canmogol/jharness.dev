@@ -1,0 +1,13 @@
+{
+  "title": "Add an option through config, client and CLI (JavaScript)",
+  "tags": [
+    "multi-file"
+  ],
+  "prompt": "Add a `retries` option: lib/config.js gives it a default of 2, the CLI in lib/cli.js takes `--retries N`, and Client.call in lib/client.js tries a failing call again up to `retries` more times before it throws the last error. Document it in README.md.",
+  "check": [
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

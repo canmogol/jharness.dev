@@ -1,0 +1,6 @@
+{"reply": "```js\napi.readFile(\"package.json\") + \"\\n---\\n\" + api.readFile(\"test/cart.test.js\")\n```"}
+{"reply": "```js\napi.readFile(\"src/cart.js\")\n```"}
+{"reply": "```js\napi.readFile(\"src/discount.js\")\n```"}
+{"reply": "```js\napi.editFile(\"src/discount.js\", \"return Math.round(cents - cents * pct);\", \"return Math.round(cents - (cents * pct) / 100);\")\n```"}
+{"reply": "```js\napi.readFile(\"src/discount.js\")\n```"}
+{"reply": "The test failed because discounted() in src/discount.js multiplied by the percentage itself (10 instead of 10%), so SPRING10 took ten times the price off. It now divides by 100; the tests are unchanged."}
