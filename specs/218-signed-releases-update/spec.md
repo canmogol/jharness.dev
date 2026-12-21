@@ -1,6 +1,6 @@
 # Spec 218 — Signed releases and `jharness update`
 
-Status: Draft · Phase: Context and release (v0.1) · Created: 2026-12-21 · Decision: after the questions
+Status: Planned · Phase: Context and release (v0.1) · Created: 2026-12-21 · Decision: D-253
 
 ## Summary
 
@@ -60,8 +60,8 @@ Security framework.
 | Piece | What it is |
 | --- | --- |
 | `release.json` | `{"name": "jharness", "version": "0.1.0", "channel": "stable", "published": "…", "files": {"jharness-linux-amd64.tar.gz": "<sha256>", …}}`, written by the `release` job from the archives it publishes |
-| `release.json.sig` | An Ed25519 signature over the exact bytes of `release.json`, naming its key ID (Q-1). The private key is a secret (Q-5); the job writes it to a file only for the signing step and removes it |
-| Trusted keys | The public keys built into the binary as a resource (Q-6). No setting, environment variable or file adds a key. `jharness update --keys` prints their IDs; the release smoke check compares them with the IDs in `docs/releasing.md` |
+| `release.json.sig` | An Ed25519 signature over the exact bytes of `release.json`, naming its key ID (Q-1). The CI key is the `RELEASE_SIGNING_KEY` secret of a `release` environment that only `v*` tags and `master` (for the dry run) can use (Q-5); the job writes it to a file only for the signing step and removes it |
+| Trusted keys | Two public keys built into the binary as a resource (Q-6): the CI key and a backup key the user keeps offline; either signs a valid release, and a release signed with one may drop the other. No setting, environment variable or file adds a key. `jharness update --keys` prints their IDs; the release smoke check compares them with the IDs in `docs/releasing.md` |
 | Test keys | Tests sign with a test key passed to the verifier. A test-only build profile can embed a test key for the native end-to-end check; release builds refuse that profile |
 
 ### `jharness update`
@@ -88,6 +88,15 @@ Security framework.
 | Running sessions | Keep the old binary (the replaced file stays open) until they restart; update says so |
 | PATH | As `install.sh` does, a note when another `jharness` comes first on `PATH` |
 
+### `install.sh` (Q-10)
+
+| Case | What it does |
+| --- | --- |
+| `openssl` that supports Ed25519 | Checks `release.json.sig` against the two public keys written into `install.sh`, then the archive's SHA-256 against `release.json`; installs nothing on a failure |
+| No such `openssl` | Says the signature wasn't checked and gives the hand check; the checksum and attestation checks run as before (D-214) |
+| `--require-signature` or `JHARNESS_SIGNATURE=require` | Refuses to install without a passing signature check |
+| A release without `.sig` (0.0.4 and older) | As "no such `openssl`" unless required |
+
 ### Events
 
 Every step writes a JSON event with the host-stamped envelope to an update log in the JHarness home (Article VIII):
@@ -98,9 +107,9 @@ Every step writes a JSON event with the host-stamped envelope to an update log i
 
 | Secrets | Behaviour (Q-9) |
 | --- | --- |
-| None of a step's secrets | The step is skipped with a `::warning::` naming the missing secret and `docs/releasing.md`; the release still publishes |
+| None of a step's secrets | The step is skipped with a `::warning::` naming the missing secret and `docs/releasing.md`; the release still publishes. Once the repository variable `REQUIRE_SIGNING` is `true`, a missing secret fails the release instead |
 | Some of a step's secrets | The job fails: a half-configured step is a mistake, not a choice |
-| No release key | `release.json` is published without `.sig`; `jharness update` refuses that release and points to `install.sh` |
+| No release key (and `REQUIRE_SIGNING` not `true`) | `release.json` is published without `.sig`; `jharness update` refuses that release and points to `install.sh` |
 | No Apple secrets | macOS binaries ship unsigned, as today |
 | Always | The release's job summary and the notes' last line say which signatures it carries |
 
@@ -119,17 +128,18 @@ the manifest signature even if notarization isn't ready.
 | AC-06 | Nothing is installed, and `update.refused` names why, for: a missing or bad signature, an unknown key, a changed manifest, an archive whose SHA-256 differs, a manifest for another name or channel, an older version without `--version`, a `--version` whose manifest names another version, an archive over the size cap, a redirect to another host, plain HTTP, and an archive with a link, a device, `..`, an absolute name or an unexpected entry. Proof: `UpdateTest#refusals`, `ReleaseArchiveTest#onlyTheExpectedRegularFilesAreUnpacked` |
 | AC-07 | A failure at any point of the swap (each write and rename made to fail in turn) leaves a working `jharness` and helper of one version; `--rollback` puts the previous ones back. Two updates at once: one waits or refuses. Proof: `UpdateSwapTest#aFailureAtEveryStepLeavesOneWholeVersion`, `UpdateSwapTest#rollbackPutsThePreviousBack`, `UpdateSwapTest#oneUpdateAtATime` |
 | AC-08 | All update traffic goes through the egress proxy; `--offline` refuses with no connection; no new `HttpClient` or socket outside `jharness-net` (architecture test). Proof: `UpdateNetworkTest#everyRequestGoesThroughTheProxy`, `UpdateNetworkTest#offlineRefuses` |
-| AC-09 | A binary whose real path is in a Homebrew Cellar, on macOS and Linux, changes nothing and says what Q-4 decides. A folder the user can't write changes nothing and gives the `install.sh` line. Proof: `UpdateTargetTest#homebrewInstallsAreLeftToBrew`, `UpdateTargetTest#anUnwritableFolderChangesNothing` |
+| AC-09 | A binary whose real path is in a Homebrew Cellar, on macOS and Linux, changes nothing and says to run `brew upgrade jharness`, exit 0 (Q-4). A folder the user can't write changes nothing and gives the `install.sh` line. Proof: `UpdateTargetTest#homebrewInstallsAreLeftToBrew`, `UpdateTargetTest#anUnwritableFolderChangesNothing` |
 | AC-10 | No setting, environment variable or file adds a trusted key; `jharness update --keys` prints the built-in IDs, and the release smoke check refuses a binary whose IDs differ from `docs/releasing.md`'s. Proof: `UpdateKeysTest#onlyBuiltInKeysAreTrusted`, `release.yml` smoke step |
 | AC-11 | Native end to end, on linux-amd64 and macos-aarch64: a test-key build updates itself from a local release folder, then rolls back; a tampered archive is refused. Proof: `scripts/update-check.sh` in the `native jharness` CI job, with its row in `docs/testing/README.md` |
-| AC-12 | Missing secrets: a release with none of a step's secrets publishes with a warning per step and says which signatures it carries; one with only some of a step's secrets fails. Proof: `scripts/release-secrets-check.sh` run by the `lint` job against the workflow's steps with stand-in values, with its row in `docs/testing/README.md` |
-| AC-13 | Docs: `docs/releasing.md` gives the once-only steps (certificate, notary credentials, release key, key IDs) and the dry run; the user guide documents `jharness update` and the macOS signature and drops "not signed or notarized yet"; `docs/testing/threat-model.md` adds a T row for update, updates T-60 and T-61 and narrows F-04; `product/decisions.md` records the answers. `ThreatModelTest` passes |
+| AC-12 | Missing secrets: a release with none of a step's secrets publishes with a warning per step and says which signatures it carries; one with only some of a step's secrets fails; with `REQUIRE_SIGNING=true` a missing secret fails. Proof: `scripts/release-secrets-check.sh` run by the `lint` job against the workflow's steps with stand-in values, with its row in `docs/testing/README.md` |
+| AC-13 | `install.sh` checks the release signature with an Ed25519-capable `openssl` and installs nothing on a bad signature, an unknown key or an archive the manifest doesn't match; without such an `openssl` it says so and goes on; `--require-signature` refuses then. Proof: `scripts/install-check.sh` cases for each, run by the `lint` job |
+| AC-14 | Docs: `docs/releasing.md` gives the once-only steps (certificate, notary credentials, release key, key IDs) and the dry run; the user guide documents `jharness update` and the macOS signature and drops "not signed or notarized yet"; `docs/testing/threat-model.md` adds a T row for update, updates T-60 and T-61 and narrows F-04; `product/decisions.md` records the answers. `ThreatModelTest` passes |
 
 ## Out of scope
 
 - Windows signing (Windows comes after v0.1).
 - Checking the Apple signature inside `jharness update`.
-- A `/update` command or an update notice inside the TUI or the browser view, unless Q-2 asks for one.
+- A `/update` command or an update notice inside the TUI or the browser view (Q-2: on request only).
 - Delta or partial updates; more than one previous version.
 - Signing the Homebrew formula or checking the attestation inside Homebrew (F-04's tap part stays open).
 - Updating 0.0.4 or older: they have no `jharness update`; their users reinstall with `install.sh` or `brew upgrade`.
@@ -137,7 +147,7 @@ the manifest signature even if notarization isn't ready.
 
 ## Questions
 
-Behaviour questions, for the user to answer before the plan is written.
+Behaviour questions, answered by the user before the plan was written (D-253, Q264).
 
 **Q-1. How are the release files signed for `jharness update` on every target?**
 
@@ -150,6 +160,8 @@ Behaviour questions, for the user to answer before the plan is written.
 
 Recommendation: A. It is one small check with the JDK alone, works offline from the manifest on, and keeps the attestations as a second, independent proof.
 
+Answer: answered by the user, 2026-12-21: recommended (A).
+
 **Q-2. Does JHarness check for updates by itself?**
 
 | Option | What it means |
@@ -159,6 +171,8 @@ Recommendation: A. It is one small check with the JDK alone, works offline from 
 | C | As B, but off by default |
 
 Recommendation: A. D-033 promises no required network use and nothing sent unasked; a notice can come later.
+
+Answer: answered by the user, 2026-12-21: recommended (A).
 
 **Q-3. Which releases does update offer?**
 
@@ -170,6 +184,8 @@ Recommendation: A. D-033 promises no required network use and nothing sent unask
 
 Recommendation: A. There is one release line today; the manifest carries a channel field, so B can be added without a format change.
 
+Answer: answered by the user, 2026-12-21: recommended (A).
+
 **Q-4. What does `jharness update` do for a Homebrew install?**
 
 | Option | What it means |
@@ -179,6 +195,8 @@ Recommendation: A. There is one release line today; the manifest carries a chann
 | C | Runs `brew upgrade jharness` itself: needs a constitution change to add `brew` to `ProcessRunner` |
 
 Recommendation: A. Homebrew owns its Cellar, and no new process type is needed; `--check` still reports a newer version.
+
+Answer: answered by the user, 2026-12-21: recommended (A).
 
 **Q-5. Where does the private release key live?**
 
@@ -191,6 +209,8 @@ Recommendation: A. Homebrew owns its Cellar, and no new process type is needed; 
 
 Recommendation: B. A pull request's or another branch's workflow can't read it, and releases stay one tag push.
 
+Answer: answered by the user, 2026-12-21: recommended (B).
+
 **Q-6. How are keys rotated or revoked?**
 
 | Option | What it means |
@@ -200,6 +220,8 @@ Recommendation: B. A pull request's or another branch's workflow can't read it, 
 | C | B, plus a signed revocation list fetched by each update |
 
 Recommendation: B. It survives a leaked CI key without a reinstall for everyone, at the cost of keeping one key offline.
+
+Answer: answered by the user, 2026-12-21: recommended (B).
 
 **Q-7. In what form is the macOS binary notarized and shipped?**
 
@@ -211,6 +233,8 @@ Recommendation: B. It survives a leaked CI key without a reinstall for everyone,
 
 Recommendation: A. `install.sh`, Homebrew and `jharness update` never set quarantine, so stapling only helps browser downloads made offline.
 
+Answer: answered by the user, 2026-12-21: recommended (A).
+
 **Q-8. Which notary credentials does the workflow use?**
 
 | Option | What it means |
@@ -219,6 +243,8 @@ Recommendation: A. `install.sh`, Homebrew and `jharness update` never set quaran
 | B | Your Apple ID with an app-specific password and the team ID |
 
 Recommendation: A. It is a team key you can revoke alone, isn't tied to your Apple ID's password or two-factor sign-in, and is what Apple advises for CI.
+
+Answer: answered by the user, 2026-12-21: recommended (A).
 
 **Q-9. What does a release do when signing secrets are missing?**
 
@@ -230,6 +256,8 @@ Recommendation: A. It is a team key you can revoke alone, isn't tied to your App
 
 Recommendation: B. Releases keep working while the Apple account is pending, and once signing works a lost secret can't ship an unsigned release by accident.
 
+Answer: answered by the user, 2026-12-21: recommended (B).
+
 **Q-10. Does `install.sh` check the release signature too?**
 
 | Option | What it means |
@@ -239,6 +267,8 @@ Recommendation: B. Releases keep working while the Apple account is pending, and
 | C | B, and the check is required by default |
 
 Recommendation: B. It closes the "without `gh` only the same-release checksum" part of F-04 for most Linux machines; macOS's LibreSSL may not support it, which the plan checks.
+
+Answer: answered by the user, 2026-12-21: recommended (B).
 
 ## Dependencies and assumptions
 

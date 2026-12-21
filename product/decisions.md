@@ -260,6 +260,7 @@ Last updated: 2026-12-21
 | D-247 | Hidden files stay hidden (spec 210, gap F-15): inside a child, each folder on the way to a deny-listed workspace file is mounted onto itself on Linux and write-protected in Seatbelt on macOS, so it can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across its edge fails (`mv` copies); a folder the deny-list walk can't read is hidden whole | Accepted; amended by D-249 (its cost as measured; build folders exempt) |
 | D-248 | The agent never reads, lists, writes, stages, deletes or moves anything in the JHarness home folder (`~/.jharness`, the session's and the user's), whatever the workspace is, the home, a folder above it or `/` included (spec 212, gap F-22): the file policy refuses a path in it, through links and in any case, and a write, stage or delete of a folder holding it; mounts can't hold it; children see it empty and read-only (Linux) or denied (macOS) | Accepted |
 | D-249 | Build and dependency folders are out of the deny list's hiding (spec 213): what a real folder named exactly `node_modules` or `target` inside the workspace holds is neither hidden from children nor held in place, so builds rename, remove and remake those folders; the agent's calls still refuse such a file by name, but `deleteFolder` removes a build folder that holds one. Amends D-247's cost: on Linux the folders held refuse rename and removal (`EBUSY`), not `chmod`; on macOS rename, removal and `chmod` (`EPERM`); on macOS the workspace, temp and grant folders can't be renamed or removed either (F-21) | Accepted |
+| D-253 | Signed releases and `jharness update` (spec 218): macOS binaries signed with a Developer ID Application certificate (hardened runtime, timestamp) and notarized as a zip, not stapled; every target signed through `release.json`, an Ed25519-signed manifest of the archives' SHA-256, checked with two built-in public keys (a CI key in the `release` environment, an offline backup key); `jharness update` only on request, stable releases only, through the egress proxy, with a verified atomic swap, one `.previous` and `--rollback`; Homebrew installs left to `brew upgrade`; `install.sh` checks the signature when `openssl` can; signing steps skip with a warning until `REQUIRE_SIGNING` is `true` | Accepted |
 
 ---
 
@@ -4629,6 +4630,27 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-20.
 
+## D-253 — Signed releases and `jharness update`
+
+**Decision.** Spec 218. The user took every recommended answer (Q264).
+
+| Part | Choice |
+| --- | --- |
+| macOS | `jharness` and `jharness-model-helper` signed with a Developer ID Application certificate, hardened runtime, secure timestamp, and only the entitlements GraalJS needs; notarized with `notarytool` as a zip; nothing stapled (a bare Mach-O can't hold a ticket); the release keeps the tar.gz |
+| Notary credentials | An App Store Connect API key with the Developer role (`NOTARY_API_KEY_P8`, `NOTARY_API_KEY_ID`, `NOTARY_API_ISSUER_ID`) |
+| Every target | `release.json` names the version, channel and each archive's SHA-256; `release.json.sig` is an Ed25519 signature over it, verified with the JDK. ELF has no standard signature, so this is what "signed" means for Linux. Attestations stay |
+| Keys | Two public keys built into the binary and written into `install.sh`: the CI key (`RELEASE_SIGNING_KEY`, a secret of a `release` environment that only `v*` tags and `master` can use) and a backup key the user keeps offline. Either signs a valid release; one replaces the other in a release it signs. No setting, variable or file adds a key |
+| `jharness update` | Only on request (`update`, `--check`, `--version`, `--rollback`, `--keys`); stable releases only; through the egress proxy, refused offline; manifest verified before any download, archive hash before unpacking, unpacked in Java; atomic rename in the install folder, one `.previous` kept; no self-run of the new binary; never `sudo`; an `update.*` event per step |
+| Homebrew | A binary in a Homebrew Cellar changes nothing: update says to run `brew upgrade jharness` and exits 0 |
+| `install.sh` | Checks the signature when `openssl` supports Ed25519, says so when it can't; `--require-signature` refuses without it |
+| Missing secrets | A step with none of its secrets skips with a warning and the release says what it carries; a step with only some fails; once the repository variable `REQUIRE_SIGNING` is `true`, a missing secret fails the release |
+
+**Why.** The v0.1 gate asks for signed binaries on Linux and macOS. One Ed25519 check needs only the JDK, works without `gh` and keeps the attestations as a second proof. A backup key survives a leaked CI key without a reinstall for everyone. Checking only on request keeps D-033's promise of no network use unasked. `REQUIRE_SIGNING` lets releases go on while the Apple account is pending, and stops an unsigned release by accident afterwards.
+
+**Rejected.** minisign (BLAKE2b prehash the JDK lacks); Sigstore or attestations verified in the binary (a large verifier with no Native Image record); `gh` or `brew` run by update (constitution changes); a daily automatic check; preview or nightly channels; a reviewer click per release, or signing off GitHub; a single key; a revocation list; a stapled `.pkg` or `.dmg`; an Apple ID app-specific password; failing every release without secrets from 0.1.0.
+
+**Source.** User, 2026-12-21: the recommended option for each of spec 218's Q-1 to Q-10. Specifying 218-signed-releases-update.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4892,6 +4914,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q258 | Close the deny-list gaps by pinning the folders on the way to hidden files, accepting that a child can't rename or `chmod` them and that a direct `rename(2)` across them fails on Linux? | Yes, the full fix | The user, 2026-12-19, after spec 210's measurements | D-247 |
 | Q259 | Must the agent stay out of `~/.jharness` whatever the workspace is, including the home itself, a folder above it and `/`? | Yes (option 1): it never reads, lists, writes, stages, deletes or moves anything there | The user, 2026-12-20 | D-248 |
 | Q260 | Should the deny list leave build and dependency folders (`node_modules/`, `target/`) alone, so children rename, remove and remake them, and D-247's cost be stated as measured? | Yes: "let the model do whatever it needs to those folders"; neither hidden nor pinned there | The user, 2026-12-20 | D-249 |
+| Q264 | How are releases signed and updated (spec 218 Q-1 to Q-10): Linux signing, automatic checks, channels, Homebrew, key storage and rotation, notarization form and credentials, missing secrets, `install.sh`? | The recommended option for each: Ed25519 manifest; on request only; stable only; leave Homebrew to brew; `release` environment secret; two keys with an offline backup; zip notarization, no staple; App Store Connect API key; skip until `REQUIRE_SIGNING`; `install.sh` checks with `openssl` when it can | The user, 2026-12-21 | D-253 |
 
 ---
 
