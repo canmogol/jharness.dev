@@ -91,10 +91,6 @@ public final class BuildOperations {
         return m;
     }
 
-    public ToolDefinitions tools() {
-        return tools;
-    }
-
     /**
      * Spec 175: the definitions read again ({@code /extensions reload}), with their executables found on {@code PATH} outside
      * the workspace; a background process already running keeps its own.
@@ -957,11 +953,6 @@ public final class BuildOperations {
             }
         }
         return new ChildSandbox.Reads(h, w, false);
-    }
-
-    /** Result as the JSON string {@code api.tool} returns. */
-    public static String toJson(ProcessResult r) {
-        return GitOperations.toJson(r);
     }
 
     /** How a refused write reads in a tool's output: Linux's read-only binds, macOS's Seatbelt, a plain mode bit, or Gradle's own wording. */

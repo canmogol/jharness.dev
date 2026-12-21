@@ -50,9 +50,9 @@ NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD AP
 | A reference from another class: code, descriptors, signatures, annotations | Private members (Error Prone's `UnusedMethod` and `UnusedVariable` fail the compile on those) |
 | A call through a supertype or a subtype (dynamic dispatch, both ways); a bridge method's target | Synthetic and bridge members; anonymous and local classes |
 | An override of a JDK or library method (from `target/unused-code-classpath.txt`; without it, a class with an unknown supertype counts as overriding) | Enum constants, `values`, `valueOf`; record components and canonical constructors |
-| A class named in a resource file, a `pom.xml` or a string constant (all its members count) | No-arg and private constructors; serialization hooks |
+| From main code only (never test classes or test resources): a class named in a resource file or a string constant (the class, not its members); a Native Image file's (`reflect-config.json`, `reachability-metadata.json`) class, listed fields and methods, and constructors when asked (`allDeclaredMethods` keeps no method: picocli writes it for every command); a pom's `<mainClass>` (pitest globs and lists keep nothing) | No-arg and private constructors; serialization hooks |
 | A method looked up by a name string on a class the same class loads as a constant (`MethodHandles.lookup().findVirtual(C.class, "name", …)`) | `static final` constants: javac copies them into the classes that read them |
-| A runtime annotation on the member, a non-JDK runtime annotation on the class (Native Image substitutions); `main` | |
+| A runtime annotation on the member; a non-JDK runtime annotation on the class (picocli, Native Image substitutions) keeps the class and its constructors; `main` | |
 
 What it finds:
 

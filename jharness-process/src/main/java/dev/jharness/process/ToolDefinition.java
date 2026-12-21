@@ -59,10 +59,6 @@ public final class ToolDefinition {
             this.wire = wire;
         }
 
-        public String wire() {
-            return wire;
-        }
-
         static Proxy of(String s) {
             for (Proxy p : values()) {
                 if (p.wire.equals(s)) {
@@ -225,7 +221,6 @@ public final class ToolDefinition {
 
     private final String name;
     private final Source source;
-    private final String file;
     private final String hash;
     private final boolean disabled;
     private final String description;
@@ -252,7 +247,6 @@ public final class ToolDefinition {
     private ToolDefinition(Builder b) {
         this.name = b.name;
         this.source = b.source;
-        this.file = b.file;
         this.hash = b.hash;
         this.disabled = b.disabled;
         this.description = b.description;
@@ -280,7 +274,6 @@ public final class ToolDefinition {
     private static final class Builder {
         String name;
         Source source;
-        String file;
         String hash;
         boolean disabled;
         String description = "";
@@ -337,7 +330,6 @@ public final class ToolDefinition {
         Builder b = new Builder();
         b.name = name;
         b.source = source;
-        b.file = file;
         b.hash = hash;
         for (var it = root.fieldNames(); it.hasNext(); ) {
             String k = it.next();
@@ -1058,20 +1050,12 @@ public final class ToolDefinition {
         return source;
     }
 
-    public String file() {
-        return file;
-    }
-
     public String hash() {
         return hash;
     }
 
     public boolean disabled() {
         return disabled;
-    }
-
-    public String description() {
-        return description;
     }
 
     public String executable() {

@@ -192,6 +192,7 @@ public final class UnusedCodeTest {
                             "dev.jharness.fixture.J#n() UNUSED",
                             "dev.jharness.fixture.JImpl#n() UNUSED",
                             "dev.jharness.fixture.Recursive#onlyItself(int) UNUSED",
+                            "dev.jharness.fixture.Service#any() UNUSED",
                             "dev.jharness.fixture.Unused UNUSED",
                             "dev.jharness.fixture.Used#dead() UNUSED")),
                     got);
@@ -217,23 +218,167 @@ public final class UnusedCodeTest {
                     false,
                     out.stream().anyMatch(p -> p.startsWith("new: dev.jharness.fixture.Unused ")));
             check("test-only is no gate", false, out.stream().anyMatch(p -> p.contains("ForTests#hook()")));
-            check("problem count", 6, out.size()); // four new, one stale, one without a reason
+            check("problem count", 7, out.size()); // five new, one stale, one without a reason
             check(
                     "params",
                     "(String,int,long[],Entry[][])",
                     UnusedCode.params("(Ljava/lang/String;I[J[[Ljava/util/Map$Entry;)V"));
         } finally {
-            try (Stream<Path> files = Files.walk(root)) {
-                for (Path p : files.sorted((a, b) -> b.compareTo(a)).toList()) {
-                    Files.delete(p);
-                }
-            }
+            delete(root);
         }
+        named();
         if (failures > 0) {
             System.err.println("UnusedCodeTest: " + failures + " failed");
             System.exit(1);
         }
         System.out.println("UnusedCodeTest: all cases pass");
+    }
+
+    static final String NAMED = """
+            package dev.jharness.named;
+
+            final class Launcher {
+                public static void main(String[] args) throws Exception {
+                    Class.forName("dev.jharness.named.ByString");
+                    new Tooled();
+                }
+
+                static int launcherDead(int x) {
+                    return x;
+                }
+            }
+
+            final class ByString {
+                void stringDead() {
+                }
+            }
+
+            final class InTestString {
+                void any() {
+                }
+            }
+
+            final class InTestResource {
+                void any() {
+                }
+            }
+
+            final class Globbed {
+                void any() {
+                }
+            }
+
+            final class Reflected {
+                int bound;
+                int unbound;
+
+                Reflected(int x) {
+                }
+
+                void byName(String s) {
+                }
+
+                void byName(int i) {
+                }
+
+                void other() {
+                }
+            }
+
+            final class Metadata {
+                void listed() {
+                }
+
+                void notListed() {
+                }
+            }
+
+            @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+            @interface Command {
+            }
+
+            @Command
+            final class Tooled {
+                Tooled() {
+                }
+
+                Tooled(String s) {
+                }
+
+                static int toolDead(int x) {
+                    return x;
+                }
+            }
+            """;
+
+    static final String NAMED_TEST = """
+            package dev.jharness.named;
+
+            final class MainTest {
+                String name = "dev.jharness.named.InTestString";
+            }
+            """;
+
+    /**
+     * Names outside the class files keep only what they name, and only from main code (spec 182 review): a test's
+     * strings and resources keep nothing; a pom keeps its mainClass, not a pitest glob or list; a Native Image file keeps
+     * the members it lists, not every method for allDeclaredMethods; an annotated class keeps its constructors.
+     */
+    static void named() throws IOException {
+        Path root = Files.createTempDirectory("unused-code-named-");
+        try {
+            Files.writeString(root.resolve("pom.xml"), "<project><modules><module>m</module></modules></project>\n");
+            Files.createDirectories(root.resolve("m"));
+            Files.writeString(root.resolve("m/pom.xml"), """
+                    <project><build><plugins>
+                      <plugin><configuration><mainClass>dev.jharness.named.Launcher</mainClass></configuration></plugin>
+                      <plugin><configuration><targetClasses><param>dev.jharness.named.*</param>
+                        <param>dev.jharness.named.Globbed</param></targetClasses></configuration></plugin>
+                    </plugins></build></project>
+                    """);
+            Path classes = compile(root, "target/classes", NAMED, List.of());
+            Path tests = compile(root, "target/test-classes", NAMED_TEST, List.of(classes.toString()));
+            Files.writeString(tests.resolve("names.txt"), "dev.jharness.named.InTestResource\n");
+            Path ni = Files.createDirectories(classes.resolve("META-INF/native-image/picocli-generated/x"));
+            Files.writeString(ni.resolve("reflect-config.json"), """
+                    [{"name": "dev.jharness.named.Reflected", "allDeclaredConstructors": true,
+                      "allDeclaredMethods": true, "allPublicMethods": true,
+                      "fields": [{"name": "bound"}],
+                      "methods": [{"name": "byName", "parameterTypes": ["java.lang.String"]}]}]
+                    """);
+            Files.writeString(ni.resolve("reachability-metadata.json"), """
+                    {"reflection": [{"type": "dev.jharness.named.Metadata",
+                      "methods": [{"name": "listed", "parameterTypes": []}]}]}
+                    """);
+            TreeSet<String> got = new TreeSet<>();
+            UnusedCode.run(root).stream()
+                    .filter(f -> f.kind() == UnusedCode.Kind.UNUSED)
+                    .forEach(f -> got.add(f.key()));
+            check(
+                    "named outside the class files",
+                    new TreeSet<>(List.of(
+                            "dev.jharness.named.ByString#stringDead()",
+                            "dev.jharness.named.Globbed",
+                            "dev.jharness.named.InTestResource",
+                            "dev.jharness.named.InTestString",
+                            "dev.jharness.named.Launcher#launcherDead(int)",
+                            "dev.jharness.named.Metadata#notListed()",
+                            "dev.jharness.named.Reflected#byName(int)",
+                            "dev.jharness.named.Reflected#other()",
+                            "dev.jharness.named.Reflected#unbound",
+                            "dev.jharness.named.Tooled#toolDead(int)")),
+                    got);
+        } finally {
+            delete(root);
+        }
+    }
+
+    static void delete(Path root) throws IOException {
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path p : files.sorted((a, b) -> b.compareTo(a)).toList()) {
+                Files.delete(p);
+            }
+        }
     }
 
     static Path compile(Path root, String out, String source, List<String> classpath) throws IOException {

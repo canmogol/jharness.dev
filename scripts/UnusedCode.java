@@ -58,9 +58,14 @@ import java.util.stream.Stream;
  *
  * <p>What counts as a use: a reference from another class's code, descriptors, signatures or annotations; a call through
  * a supertype or subtype (dynamic dispatch, both ways); a method that overrides one outside the project (the JDK or a
- * library calls it); a class named in a resource file, a {@code pom.xml} or a string constant (reflection, services,
- * Native Image configuration), which keeps all its members; any member with a runtime-visible annotation; a
- * {@code main} method. Not reported: synthetic and bridge members (their targets are followed), anonymous and local
+ * library calls it); any member with a runtime-visible annotation; a {@code main} method. Names outside the class files
+ * keep only what they name, and only from main code: a class named in a main resource or a main string constant
+ * (reflection, services) is used, its members are still checked; a Native Image configuration file ({@code
+ * reflect-config.json}, {@code reachability-metadata.json}) keeps the class, the fields and methods it lists, and its
+ * constructors when it asks for them, but not every method for {@code allDeclaredMethods} (picocli writes that for each
+ * command class); a {@code pom.xml} keeps only its {@code <mainClass>}. A class with a runtime annotation from outside
+ * the JDK (picocli, a Native Image substitution) keeps the class and its constructors. Test classes and test resources
+ * never keep main code. Not reported: synthetic and bridge members (their targets are followed), anonymous and local
  * classes, enum constants and their {@code values}/{@code valueOf}, record components and canonical constructors, no-arg
  * and private constructors, {@code static final} constants (javac copies them into the code that reads them), and
  * serialization hooks.
@@ -81,6 +86,7 @@ public final class UnusedCode {
     static final Pattern DESCRIPTOR_CLASS = Pattern.compile("L([A-Za-z0-9_$/]+)[;<]");
     static final Pattern DOTTED_NAME = Pattern.compile("\\bdev\\.jharness(?:\\.[A-Za-z0-9_$]+)+");
     static final Pattern MODULE = Pattern.compile("<module>([^<]+)</module>");
+    static final Pattern MAIN_CLASS = Pattern.compile("<mainClass>\\s*([A-Za-z0-9_$.]+)\\s*</mainClass>");
     static final Pattern ANONYMOUS = Pattern.compile("\\$\\d");
     static final Set<String> SERIALIZATION =
             Set.of("writeObject", "readObject", "readObjectNoData", "readResolve", "writeReplace");
@@ -140,8 +146,10 @@ public final class UnusedCode {
     final Set<String> usedByMain = new HashSet<>();
 
     final Set<String> usedByTest = new HashSet<>();
-    /** Classes whose every member counts as used (named outside the class files). */
-    final Set<String> reflective = new HashSet<>();
+    /** Main resource files and {@code <mainClass>} names, read once every class is loaded. */
+    final List<Path> mainResources = new ArrayList<>();
+
+    final List<String> pomMainClasses = new ArrayList<>();
 
     final Map<String, String> bridgeTargets = new HashMap<>();
     /** The string and class constants of the class being walked. */
@@ -178,7 +186,13 @@ public final class UnusedCode {
                     addLibrary(entry.isBlank() ? null : Path.of(entry));
                 }
             }
-            scanText(dir.resolve("pom.xml"));
+            Path pom = dir.resolve("pom.xml");
+            if (Files.isRegularFile(pom)) {
+                Matcher m = MAIN_CLASS.matcher(Files.readString(pom));
+                while (m.find()) {
+                    pomMainClasses.add(m.group(1).replace('.', '/'));
+                }
+            }
         }
         if (project.isEmpty()) {
             throw new IllegalStateException(
@@ -199,22 +213,274 @@ public final class UnusedCode {
                     }
                     Type t = new Type(module, test, ClassFile.of().parse(Files.readAllBytes(f)));
                     project.putIfAbsent(t.name, t);
-                } else {
-                    scanText(f);
+                } else if (!test) {
+                    mainResources.add(f);
                 }
             }
         }
     }
 
-    /** Class names in a text file (resources, poms): reflection, services and Native Image configuration. */
-    void scanText(Path f) throws IOException {
+    /**
+     * Uses named in a main resource: a Native Image configuration file keeps what it lists ({@link #nativeConfig}); any
+     * other text file (services, properties) keeps the classes it names, not their members.
+     */
+    void resource(Path f) throws IOException {
         if (!Files.isRegularFile(f) || Files.size(f) > 4_000_000) {
             return;
         }
         String text = new String(Files.readAllBytes(f), StandardCharsets.ISO_8859_1);
+        String n = f.getFileName().toString();
+        if (n.endsWith(".json") && f.toString().replace('\\', '/').contains("META-INF/native-image/")) {
+            try {
+                nativeConfig(new Json(text).value());
+                return;
+            } catch (IllegalArgumentException e) {
+                // not JSON after all: read it as text
+            }
+        }
+        namedClasses(text).forEach(c -> use(c, false));
+    }
+
+    /** The project classes a text names by dotted name; {@code a.b.C.member} names {@code a.b.C}. */
+    List<String> namedClasses(String text) {
+        List<String> out = new ArrayList<>();
         Matcher m = DOTTED_NAME.matcher(text);
         while (m.find()) {
-            reflective.add(m.group().replace('.', '/'));
+            String n = m.group().replace('.', '/');
+            while (!project.containsKey(n) && n.lastIndexOf('/') > 0) {
+                n = n.substring(0, n.lastIndexOf('/'));
+            }
+            if (project.containsKey(n)) {
+                out.add(n);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A Native Image configuration tree: every object whose {@code type} or {@code name} is a project class keeps that
+     * class, the {@code fields} and {@code methods}/{@code queriedMethods} it lists (by name, and by parameter types
+     * when given), and the constructors when it lists {@code <init>} or asks for {@code all*Constructors}. The
+     * {@code all*Methods} flags keep no method; {@code all*Fields} keep the fields.
+     */
+    @SuppressWarnings("unchecked")
+    void nativeConfig(Object node) {
+        if (node instanceof List<?> list) {
+            list.forEach(this::nativeConfig);
+            return;
+        }
+        if (!(node instanceof Map<?, ?> raw)) {
+            if (node instanceof String str) {
+                String n = str.replace('.', '/');
+                if (project.containsKey(n)) {
+                    use(n, false);
+                }
+            }
+            return;
+        }
+        Map<String, Object> map = (Map<String, Object>) raw;
+        Object named = map.get("type") instanceof String ty ? ty : map.get("name");
+        Type t = named instanceof String str ? project.get(str.replace('.', '/')) : null;
+        if (t == null) {
+            map.values().forEach(this::nativeConfig);
+            return;
+        }
+        use(t.name, false);
+        boolean constructors = Boolean.TRUE.equals(map.get("allDeclaredConstructors"))
+                || Boolean.TRUE.equals(map.get("allPublicConstructors"));
+        for (String list : List.of("methods", "queriedMethods")) {
+            if (map.get(list) instanceof List<?> methods) {
+                for (Object o : methods) {
+                    if (o instanceof Map<?, ?> m && m.get("name") instanceof String name) {
+                        String prefix = m.get("parameterTypes") instanceof List<?> ps ? parameters(ps) : null;
+                        for (MethodModel mm : t.model.methods()) {
+                            if (mm.methodName().stringValue().equals(name)
+                                    && (prefix == null
+                                            || mm.methodType().stringValue().startsWith(prefix))) {
+                                use(key(t.name, mm), false);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (constructors) {
+            t.model.methods().stream()
+                    .filter(mm -> mm.methodName().stringValue().equals("<init>"))
+                    .forEach(mm -> use(key(t.name, mm), false));
+        }
+        boolean allFields =
+                Boolean.TRUE.equals(map.get("allDeclaredFields")) || Boolean.TRUE.equals(map.get("allPublicFields"));
+        for (FieldModel f : t.model.fields()) {
+            if (allFields) {
+                use(t.name + "." + f.fieldName().stringValue(), false);
+            }
+        }
+        if (map.get("fields") instanceof List<?> fields) {
+            for (Object o : fields) {
+                if (o instanceof Map<?, ?> f && f.get("name") instanceof String name && t.fields.containsKey(name)) {
+                    use(t.name + "." + name, false);
+                }
+            }
+        }
+    }
+
+    /** {@code ["java.lang.String", "int[]"]} as the descriptor prefix {@code (Ljava/lang/String;[I)}. */
+    static String parameters(List<?> types) {
+        StringBuilder b = new StringBuilder("(");
+        for (Object o : types) {
+            String n = String.valueOf(o);
+            if (n.startsWith("[")) {
+                b.append(n.replace('.', '/'));
+                continue;
+            }
+            while (n.endsWith("[]")) {
+                b.append('[');
+                n = n.substring(0, n.length() - 2);
+            }
+            b.append(
+                    switch (n) {
+                        case "boolean" -> "Z";
+                        case "byte" -> "B";
+                        case "char" -> "C";
+                        case "short" -> "S";
+                        case "int" -> "I";
+                        case "long" -> "J";
+                        case "float" -> "F";
+                        case "double" -> "D";
+                        default -> "L" + n.replace('.', '/') + ";";
+                    });
+        }
+        return b.append(')').toString();
+    }
+
+    /** Just enough JSON for Native Image configuration files: objects, arrays, strings, numbers, literals. */
+    static final class Json {
+        final String s;
+        int i;
+
+        Json(String s) {
+            this.s = s;
+        }
+
+        Object value() {
+            Object v = any();
+            space();
+            if (i != s.length()) {
+                throw new IllegalArgumentException("trailing text at " + i);
+            }
+            return v;
+        }
+
+        void space() {
+            while (i < s.length() && Character.isWhitespace(s.charAt(i))) {
+                i++;
+            }
+        }
+
+        Object any() {
+            space();
+            if (i >= s.length()) {
+                throw new IllegalArgumentException("end of input");
+            }
+            char c = s.charAt(i);
+            if (c == '{') {
+                Map<String, Object> m = new LinkedHashMap<>();
+                i++;
+                space();
+                if (s.charAt(i) == '}') {
+                    i++;
+                    return m;
+                }
+                while (true) {
+                    space();
+                    String k = string();
+                    space();
+                    expect(':');
+                    m.put(k, any());
+                    space();
+                    if (s.charAt(i++) == '}') {
+                        return m;
+                    }
+                    if (s.charAt(i - 1) != ',') {
+                        throw new IllegalArgumentException("expected , at " + (i - 1));
+                    }
+                }
+            }
+            if (c == '[') {
+                List<Object> l = new ArrayList<>();
+                i++;
+                space();
+                if (s.charAt(i) == ']') {
+                    i++;
+                    return l;
+                }
+                while (true) {
+                    l.add(any());
+                    space();
+                    if (s.charAt(i++) == ']') {
+                        return l;
+                    }
+                    if (s.charAt(i - 1) != ',') {
+                        throw new IllegalArgumentException("expected , at " + (i - 1));
+                    }
+                }
+            }
+            if (c == '"') {
+                return string();
+            }
+            for (String lit : List.of("true", "false", "null")) {
+                if (s.startsWith(lit, i)) {
+                    i += lit.length();
+                    return lit.equals("null") ? null : Boolean.valueOf(lit);
+                }
+            }
+            int start = i;
+            while (i < s.length() && "+-0123456789.eE".indexOf(s.charAt(i)) >= 0) {
+                i++;
+            }
+            if (start == i) {
+                throw new IllegalArgumentException("unexpected " + c + " at " + i);
+            }
+            return s.substring(start, i);
+        }
+
+        void expect(char c) {
+            if (i >= s.length() || s.charAt(i) != c) {
+                throw new IllegalArgumentException("expected " + c + " at " + i);
+            }
+            i++;
+        }
+
+        String string() {
+            expect('"');
+            StringBuilder b = new StringBuilder();
+            while (true) {
+                if (i >= s.length()) {
+                    throw new IllegalArgumentException("unterminated string");
+                }
+                char c = s.charAt(i++);
+                if (c == '"') {
+                    return b.toString();
+                }
+                if (c == '\\') {
+                    char e = s.charAt(i++);
+                    switch (e) {
+                        case 'n' -> b.append('\n');
+                        case 't' -> b.append('\t');
+                        case 'r' -> b.append('\r');
+                        case 'b' -> b.append('\b');
+                        case 'f' -> b.append('\f');
+                        case 'u' -> {
+                            b.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+                            i += 4;
+                        }
+                        default -> b.append(e);
+                    }
+                } else {
+                    b.append(c);
+                }
+            }
         }
     }
 
@@ -325,6 +591,27 @@ public final class UnusedCode {
         }
         for (Type t : project.values()) {
             walk(t);
+        }
+        for (Path f : mainResources) {
+            try {
+                resource(f);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }
+        for (String c : pomMainClasses) {
+            use(c, false);
+            use(key(c, "main", "([Ljava/lang/String;)V"), false);
+        }
+        // A tool that reads a class's annotations (picocli, Native Image) makes the class and builds it; its other
+        // members are checked like any others.
+        for (Type t : project.values()) {
+            if (!t.test && annotatedClass(t)) {
+                use(t.name, false);
+                t.model.methods().stream()
+                        .filter(m -> m.methodName().stringValue().equals("<init>"))
+                        .forEach(m -> use(key(t.name, m), false));
+            }
         }
         for (Type t : project.values()) {
             for (MethodModel m : t.model.methods()) {
@@ -529,10 +816,13 @@ public final class UnusedCode {
             }
             case StringEntry s -> {
                 strings.add(s.stringValue());
-                Matcher m = DOTTED_NAME.matcher(s.stringValue());
-                while (m.find()) {
-                    String n = m.group().replace('.', '/');
-                    reflective.add(n);
+                // Class.forName("dev.jharness..."): the class is used, and a method name in the same class's strings
+                // is a lookup on it. A test's strings keep nothing in main code.
+                if (!test) {
+                    for (String n : namedClasses(s.stringValue())) {
+                        classes.add(n);
+                        loadedClasses.add(n);
+                    }
                 }
             }
             case LoadableConstantEntry ignored -> {
@@ -623,9 +913,6 @@ public final class UnusedCode {
             if (t.test || skippedClass(t)) {
                 continue;
             }
-            if (reflected(t.name) || annotatedClass(t)) {
-                continue;
-            }
             Kind classKind = kind(t.name);
             if (classKind != null && !hasMain(t)) {
                 out.add(new Finding(t.module, display(t.name), classKind));
@@ -664,18 +951,6 @@ public final class UnusedCode {
             return null;
         }
         return usedByTest.contains(key) ? Kind.TEST_ONLY : Kind.UNUSED;
-    }
-
-    /** True if the class or one that encloses it is named outside the class files. */
-    boolean reflected(String name) {
-        for (String n = name; ; n = n.substring(0, n.lastIndexOf('$'))) {
-            if (reflective.contains(n)) {
-                return true;
-            }
-            if (n.lastIndexOf('$') < 0) {
-                return false;
-            }
-        }
     }
 
     static boolean skippedClass(Type t) {
