@@ -178,6 +178,14 @@ class AllowTest(unittest.TestCase):
         self.assertIsNone(diff.compare(stream([ev("a"), ev("view.event", data={"type": "process.retried"})]),
                                        stream([ev("a")]), allow))
 
+    def test_an_agent_filter_reads_the_agent_of_the_views_copy(self):
+        allow = self.allow([{"type": "sandbox.os", "agent": "main", "field": "mechanism", "pairs": ["os"], "reason": "main's"}])
+        def view(mech, agent="main"):
+            return [{"run": "view", "agent": "events", "n": 0,
+                     "event": {"type": "view.event", "data": {"type": "sandbox.os", "agent": agent, "mechanism": mech}}}]
+        self.assertIsNone(diff.compare(view("bubblewrap"), view("seatbelt"), allow))
+        self.assertIsNotNone(diff.compare(view("bubblewrap", "sub-1"), view("seatbelt", "sub-1"), allow))
+
     def test_a_star_field_drops_the_event_and_renumbers(self):
         entries = [{"type": "process.retried", "field": "*", "pairs": ["os"], "reason": "macOS only"}]
         a = stream([ev("a"), ev("process.retried"), ev("b", v=1)])
