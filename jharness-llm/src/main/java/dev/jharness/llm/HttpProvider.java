@@ -46,6 +46,11 @@ abstract class HttpProvider implements ModelProvider {
     private final RetryWait waiter;
     /** Spec 206: where this profile's requests and responses are logged, or null when they aren't. */
     final BodyLog bodies;
+    /**
+     * Spec 183 (D-219): what the retry back-off and a server's retry-after read; set by {@link ModelProviders} before the
+     * provider is used, the real clock but in tests.
+     */
+    volatile dev.jharness.events.HostClock clock = dev.jharness.events.HostClock.SYSTEM;
 
     @Override
     public int contextWindow() {
@@ -435,7 +440,7 @@ abstract class HttpProvider implements ModelProvider {
             var h = resp.headers();
             boolean retry = h.firstValue("x-should-retry").map(v -> v.equalsIgnoreCase("true")).orElse(retryableStatus(code));
             throw new Failure(provider() + " returned HTTP " + code + ": " + msg, null, retry,
-                    retryAfter(h.firstValue("retry-after-ms").orElse(null), h.firstValue("retry-after").orElse(null), Instant.now()),
+                    retryAfter(h.firstValue("retry-after-ms").orElse(null), h.firstValue("retry-after").orElse(null), Instant.ofEpochMilli(clock.millis())),
                     code == 502 && h.firstValue("x-jharness-proxy").orElse("").equals("upstream") ? unreachable(text) : "HTTP " + code);
         }
         boolean[] streamed = {false};
@@ -557,14 +562,15 @@ abstract class HttpProvider implements ModelProvider {
 
     /** Waits on {@link #waitLock}, so {@link #cancel} ends the wait at once. */
     private boolean defaultPause(Duration d) throws InterruptedException {
-        long end = System.nanoTime() + d.toNanos();
+        dev.jharness.events.HostClock c = clock;
+        long end = c.nanoTime() + d.toNanos();
         synchronized (waitLock) {
             while (!cancelled && !abandoned) {
-                long left = end - System.nanoTime();
+                long left = end - c.nanoTime();
                 if (left <= 0) {
                     return true;
                 }
-                waitLock.wait(Math.max(1, left / 1_000_000));
+                c.waitOn(waitLock, Math.max(1, left / 1_000_000) * 1_000_000L);
             }
         }
         return false;

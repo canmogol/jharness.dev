@@ -37,7 +37,7 @@ final class StatusState {
     long busySince;
     long waitingSince;
     /** The clock for the seconds shown; tests set it. */
-    java.util.function.LongSupplier clock = System::currentTimeMillis;
+    volatile java.util.function.LongSupplier clock = System::currentTimeMillis;
     int cacheRead;
     int cacheWrite;
     int inputTokens;

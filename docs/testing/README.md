@@ -40,6 +40,7 @@ linux-amd64, linux-aarch64 and macos-aarch64 on every pull request and push to `
 | P3 gate | The shipped custom agent and hook stop working | `scripts/p3-gate.sh` | `native jharness`, every target | `scripts/p3-gate.sh BIN` | roadmap P3 | [p3-gate.md](p3-gate.md) |
 | Chaos tests | Hangs, lost logs and swallowed errors when a model server, MCP server, proxy upstream, child, disk or subagent fails | `ChaosServer`, `LogCheck`, `*ChaosTest`, `scripts/chaos-check.py` | `JVM tests` and `native jharness`, every target | `mvn -pl jharness-cli,jharness-testkit -am test -Dtest='*ChaosTest' -Dsurefire.failIfNoSpecifiedTests=false`; `python3 -I scripts/chaos-check.py BIN` | 163; D-199 | [chaos.md](chaos.md) |
 | Model-based tests | The terminal UI and session leaving the allowed states of turns, questions, the queue, Esc and subagents for some sequence of steps | `SessionFlowModelTest` (seeded random steps against the live `Tui` and `Session`, `GatedModel`), `InterruptRaceTest` | `JVM tests`, every target | `mvn -B -ntp -pl jharness-cli -am test -Dtest=SessionFlowModelTest -Dsurefire.failIfNoSpecifiedTests=false`; one sequence: `-Djharness.flow.seed=S` | 181; D-217 | [model-based-tests.md](model-based-tests.md) |
+| Deterministic simulation | A timing bound or an order of events that a fast or slow machine changes: the Esc window, a pause's drain bound, retry waits, a plugin's display gap | `HostClock`, `SimClock`, `SimReader`; `EscWatcherSimTest` (seeded key scripts against a model of the Esc watcher), `SimClockTest`, `TuiModelErrorsTest`, `PluginRunnerTest` | `JVM tests`, every target | `mvn -B -ntp -pl jharness-cli -am test -Dtest='EscWatcherSimTest,SimClockTest' -Dsurefire.failIfNoSpecifiedTests=false`; one script: `-Djharness.sim.seed=S` | 183; D-219 | [deterministic-sim.md](deterministic-sim.md) |
 | TLA+ model | A design of the session flow that breaks an invariant (one turn at a time, a queued message never lost or sent twice, one outcome per question, Esc stops only its own turn) or a liveness property | TLC, `tla/SessionFlow.tla`, `scripts/tlc-check.sh` | `TLA+ model` | `scripts/tlc-check.sh` | 181; D-217 | [model-based-tests.md](model-based-tests.md) |
 | Contract tests | A request JHarness sends or a fake's answer that the published protocol (model providers, MCP, events, git forges) doesn't allow | `contracts/`, `*ContractTest`, `JsonSchema` | `JVM tests`, every target | `mvn -pl jharness-testkit,jharness-mcp,jharness-net -am test -Dtest='*ContractTest' -Dsurefire.failIfNoSpecifiedTests=false` | 168; D-204 | [contract-tests.md](contract-tests.md) |
 | Differential tests | An event that differs between the JVM build and the native binary, or between the Linux and macOS binaries, past `scripts/differential-allow.json`; an old session log read differently | `scripts/differential.py`, its cases `scripts/differential-test.py`; `SessionLogGoldenTest` | `native jharness`, every target; nightly `soak (…)` and `differential-os`; golden files in `JVM tests`; cases in `lint` | `python3 -I scripts/differential.py jvm-vs-native BIN` | 170; D-206 | [differential-tests.md](differential-tests.md) |
@@ -77,7 +78,7 @@ here or a row names one that is gone.
 | `ci-macos.yml` | `build` | build (macos-aarch64) | pull requests, `master` | `build.yml` for macOS |
 | `ci-macos.yml` | `watchdog` | macOS runner watchdog | pull requests | cancels a run no macOS runner takes in 5 minutes (`scripts/macos-watchdog.sh`) |
 | `ci-macos-rerun.yml` | `rerun` | rerun a macOS run that got no runner | after `ci-macos` | `scripts/macos-rerun.sh`, twice at most |
-| `build.yml` | `tests` | JVM tests | each target | unit, architecture, docs, property, fuzz seed, security suite, threat model, chaos, contract, model-based and session log golden tests; Ubuntu npm 9 on Linux; sandbox skips; coverage and its floors on linux-amd64; on a later attempt, the tests that failed before and pass now |
+| `build.yml` | `tests` | JVM tests | each target | unit, architecture, docs, property, fuzz seed, security suite, threat model, chaos, contract, model-based, deterministic simulation and session log golden tests; Ubuntu npm 9 on Linux; sandbox skips; coverage and its floors on linux-amd64; on a later attempt, the tests that failed before and pass now |
 | `build.yml` | `smoke` | native smoke | each target | native smoke, security suites in the binary, isolate benchmarks |
 | `build.yml` | `jharness` | native jharness | each target | benchmarks, native end-to-end runs, evals replay, P3 gate, TUI pseudo-terminal check, chaos check, JVM vs native differential |
 | `build.yml` | `helper` | native model helper | each target | local reviewer case sets |
@@ -114,6 +115,9 @@ failed in an earlier attempt and passed now: that list is the work. Spec 202's c
 | `ModelHelperTest.tellsHowLongAReviewWaitedForTheLoad` and the other timing checks | Bounds came from the fake's sleeps (786 ms measured for 800) | Bounds come from the fake's timestamps and the order of requests |
 | The differential sessions (spec 170) | See [differential-tests.md](differential-tests.md#timing-in-the-sessions-spec-202) | |
 
+A wait on time itself (a retry's back-off, a display gap, the Esc window) reads `HostClock`, and a test moves a
+simulated clock instead of sleeping (spec 183, [deterministic-sim.md](deterministic-sim.md)).
+
 Seen on CI and fixed before spec 202: `TuiEventLevelsTest.followAllShowsEveryAgentTagged`, `SessionChaosTest.refusedConnection`.
 Still open: the macOS benchmark's replayed turn (about 3.3× its baseline on some runners), the load test's typed-key
 echo bound on macOS, and the tests in spec 202's open questions.
@@ -147,7 +151,7 @@ A spec that adds a kind of test writes its doc into `docs/testing/` and its rows
 | 180 | Edits through language servers' syntax trees (rename, organize imports, quick fixes) | done |
 | 181 | Model-based tests of the turn, question, queue, Esc and subagent flow, and a TLA+ model checked by TLC in CI | done ([model-based-tests.md](model-based-tests.md)) |
 | 182 | An unused-code check, a formatter gate and golden tests for the event stream and TUI frames | planned |
-| 183 | Deterministic simulation: a controllable clock and scheduler for session and TUI tests | planned |
+| 183 | Deterministic simulation: a controllable clock for session and TUI tests | done ([deterministic-sim.md](deterministic-sim.md)) |
 | 184 | The macOS keychain blocked in the sandbox: tested first, then shipped | done |
 | 202 | Flaky tests fixed at the cause, not retried; a report of tests that failed and then passed in one run | done ([#flaky-tests](#flaky-tests)) |
 
