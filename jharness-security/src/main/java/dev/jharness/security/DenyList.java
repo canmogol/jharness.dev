@@ -1,6 +1,7 @@
 package dev.jharness.security;
 
 import java.nio.file.Path;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
@@ -10,7 +11,8 @@ import java.util.regex.PatternSyntaxException;
 /**
  * Globs for files the agent may never read or write (D-041). A glob without '/' matches the file or
  * folder name at any depth; a glob with '/' matches the path relative to the workspace or mount. A
- * folder glob {@code x/**} also matches the folder {@code x} itself.
+ * folder glob {@code x/**} also matches the folder {@code x} itself. Globs and names are both put in Unicode NFC before
+ * they are matched, so a name matches whatever its normalization (spec 216, review R4-F1 of PR #348).
  */
 public final class DenyList {
 
@@ -65,9 +67,13 @@ public final class DenyList {
      * A glob as the default file system's {@code glob:} matcher reads it on Linux and macOS, as a regular expression with
      * {@link Pattern#DOTALL}. Spec 216 (reviews F1 of round 2, R3-F1 of PR #348): the JDK's own matcher stops {@code **} at
      * a line break, so {@code vault/**} missed {@code vault/a\nb}; and paths are matched as strings, so no name needs to be
-     * encodable in the file name encoding ({@code LC_ALL=C}).
+     * encodable in the file name encoding ({@code LC_ALL=C}). Review R4-F1 of PR #348: the glob is put in NFC first and every
+     * name is put in NFC before it is matched ({@link #any}), so {@code données/**} denies {@code données} in decomposed form
+     * (NFD, as macOS and git can give it) and the other way round, the same on Linux and macOS. macOS's own matcher relies
+     * on {@link Pattern#CANON_EQ} instead, which has gaps.
      */
     static Pattern glob(String glob) {
+        glob = nfc(glob);
         StringBuilder regex = new StringBuilder("^");
         boolean inGroup = false;
         int i = 0;
@@ -194,7 +200,14 @@ public final class DenyList {
         return b.isEmpty() && p.startsWith("/") ? "/" : b.toString();
     }
 
-    private static boolean any(List<Pattern> patterns, String s) {
+    /** Spec 216 (review R4-F1): a glob or name in Unicode NFC. */
+    static String nfc(String s) {
+        return Normalizer.isNormalized(s, Normalizer.Form.NFC) ? s : Normalizer.normalize(s, Normalizer.Form.NFC);
+    }
+
+    /** Whether a pattern matches the name, put in NFC as the globs are; every match goes through here. */
+    private static boolean any(List<Pattern> patterns, String name) {
+        String s = nfc(name);
         for (Pattern m : patterns) {
             if (m.matcher(s).matches()) {
                 return true;

@@ -787,4 +787,66 @@ class HiddenGitOutputTest {
             clean(r, "vault", ".../", "d".repeat(40));
         }
     }
+
+    /**
+     * Review R4-F1 of PR #348: deny globs written composed (NFC), {@code données/**} and {@code *.clé}, hide files whose names
+     * git stores and prints decomposed (NFD), on disk and in commits. With {@code core.precomposeunicode=false} macOS's git
+     * prints the names as the file system holds them; Linux keeps the bytes Java wrote. The globs written decomposed hide
+     * composed names the same way.
+     */
+    @Test
+    void denyGlobsMatchNamesWhateverTheirUnicodeNormalization() throws Exception {
+        for (java.text.Normalizer.Form globForm : List.of(java.text.Normalizer.Form.NFC, java.text.Normalizer.Form.NFD)) {
+            java.text.Normalizer.Form nameForm = globForm == java.text.Normalizer.Form.NFC
+                    ? java.text.Normalizer.Form.NFD
+                    : java.text.Normalizer.Form.NFC;
+            Path repo = Files.createDirectories(tmp.resolve("repo-" + globForm));
+            open(repo, repo, Files.createDirectories(tmp.resolve("home-" + globForm)), List.of(
+                    java.text.Normalizer.normalize("données/**", globForm),
+                    java.text.Normalizer.normalize("*.clé", globForm)));
+            host("config", "core.precomposeunicode", "false");
+            String folder = java.text.Normalizer.normalize("données", nameForm);
+            String key = java.text.Normalizer.normalize("sub/a.clé", nameForm);
+            assertNotEquals(folder, java.text.Normalizer.normalize(folder, globForm));
+            write("a.txt", "A1\n");
+            write(folder + "/notes.txt", "SECRET-NFD-1\n");
+            write(key, "SECRET-KEY-1\n");
+            commitAll("one");
+            write("a.txt", "A2\n");
+            write(folder + "/notes.txt", "SECRET-NFD-2\n");
+            write(key, "SECRET-KEY-2\n");
+            commitAll("two");
+            write("a.txt", "A3\n");
+            write(folder + "/notes.txt", "SECRET-NFD-3\n");
+            write(key, "SECRET-KEY-3\n");
+            write(folder + "/new.txt", "SECRET-NFD-NEW\n");
+            assertTrue(policy.denied(folder + "/notes.txt"), folder);
+            assertTrue(policy.denied(key), key);
+            assertTrue(policy.hidden(folder + "/notes.txt"), folder);
+            for (String req : List.of(
+                    "{\"op\":\"status\"}",
+                    "{\"op\":\"diff\"}",
+                    "{\"op\":\"diff\",\"stat\":true}",
+                    "{\"op\":\"diff\",\"rev\":\"HEAD~1..HEAD\"}",
+                    "{\"op\":\"diff\",\"rev\":\"HEAD~1..HEAD\",\"stat\":true}",
+                    "{\"op\":\"show\",\"rev\":\"HEAD\"}",
+                    "{\"op\":\"show\",\"rev\":\"HEAD\",\"stat\":true}",
+                    "{\"op\":\"log\"}")) {
+                events.clear();
+                ProcessResult r = run(req);
+                assertEquals(0, r.exitCode(), req + ": " + r.output());
+                clean(r, "SECRET", "notes.txt", "new.txt", "a.cl");
+                if (!req.contains("log")) {
+                    assertTrue(r.output().contains("a.txt"), req + ": " + r.output());
+                }
+                noSecretInEvents();
+            }
+            events.clear();
+            OperationException e = assertThrows(
+                    OperationException.class,
+                    () -> run("{\"op\":\"show\",\"rev\":\"HEAD:" + folder + "/notes.txt\"}"));
+            assertFalse(e.getMessage().contains("SECRET"), e.getMessage());
+            noSecretInEvents();
+        }
+    }
 }
