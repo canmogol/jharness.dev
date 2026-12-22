@@ -112,6 +112,25 @@ class BuildFoldersPolicyTest {
         Path alias = Files.createSymbolicLink(t.resolve("alias"), w);
         FilePolicy p = new FilePolicy(new Workspace(w), List.of(), List.of(), null);
         assertDoesNotThrow(() -> p.read("real/target/a.key"));
+        // A search's folder, as given (review F5).
+        for (String dir : List.of(
+                "real/target", "./real//target/sub/", w.resolve("real/target").toString())) {
+            assertTrue(p.givenInBuildFolder(dir), dir);
+        }
+        for (String dir : List.of(
+                ".",
+                "",
+                "real",
+                "target",
+                "lnk/target",
+                "real/../real/target",
+                "real/target/..",
+                "real/Target",
+                alias.resolve("real/target").toString(),
+                outside.toString())) {
+            assertFalse(p.givenInBuildFolder(dir), dir);
+        }
+        assertFalse(p.givenInBuildFolder(null));
         for (String path : List.of(
                 "target/prod.key",
                 "lnk/target/a.key",

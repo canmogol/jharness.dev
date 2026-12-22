@@ -205,31 +205,79 @@ class BuildFoldersApiTest {
         assertFalse(fx.events.toString().contains("SECRET"), fx.events.toString());
     }
 
+    private String list(ApiServices api, String args) {
+        RunResult r = iso.run("JSON.stringify(JSON.parse(api.listFiles(" + args + ")).files)", api);
+        assertEquals("ok", r.status(), args + " -> " + r.error());
+        return r.value();
+    }
+
+    private String grep(ApiServices api, String args) {
+        RunResult r = iso.run("JSON.stringify(JSON.parse(api.grep(" + args + ")).matches.map(m => m.path))", api);
+        assertEquals("ok", r.status(), args + " -> " + r.error());
+        return r.value();
+    }
+
     /**
      * Spec 217 (AC-06): listings and searches at or in a build folder show its deny-listed files, with rg and without;
-     * from above it, and elsewhere, they stay out.
+     * from above it, and elsewhere, they stay out. The searches' own rules still apply there: a dotfile stays out, as
+     * everywhere, unless rg gets a glob that matches it.
      */
     @Test
     void searchesInABuildFolderShowItsDenyListedFiles() throws Exception {
         Files.writeString(ws.resolve("node_modules/pkg/index.js"), "// TEST-KEY\n");
+        Files.writeString(ws.resolve("app/target/classes/out.pem"), "BUILT-PEM\n");
         for (Search search : List.of(fx.search, new JavaSearch(fx.ws, policy.denyList()))) {
             ApiServices api = api(PermissionGate.allowAll(), search);
-            String e = search.engine() + ": ";
-            String listed = iso.run("JSON.stringify(api.listFiles({path: 'node_modules'}))", api)
-                    .value();
-            assertTrue(listed.contains("index.js") && listed.contains("server.key"), e + listed);
-            String found = iso.run("JSON.stringify(api.grep({pattern: 'KEY', path: 'node_modules/pkg'}))", api)
-                    .value();
-            assertTrue(found.contains("index.js") && found.contains("server.key"), e + found);
-            String env = iso.run("JSON.stringify(api.grep({pattern: 'BUILT', path: 'app/target'}))", api)
-                    .value();
-            assertFalse(env.contains("SECRET"), e + env);
-            String all =
-                    iso.run("JSON.stringify(api.grep({pattern: 'KEY'}))", api).value();
-            assertTrue(all.contains("index.js"), e + all);
-            assertFalse(all.contains("server.key") || all.contains("SECRET"), e + all);
-            String files = iso.run("JSON.stringify(api.listFiles({}))", api).value();
-            assertFalse(files.contains("server.key") || files.contains("prod.key"), e + files);
+            String e = search.engine();
+            boolean rg = e.equals("rg");
+            String pkg = "[\"node_modules/pkg/index.js\",\"node_modules/pkg/test/server.key\"]";
+            assertEquals(pkg, list(api, "{path: 'node_modules'}"), e);
+            assertEquals(pkg, grep(api, "{pattern: 'KEY', path: 'node_modules/pkg'}"), e);
+            // target/classes/.env is a dotfile: left out by both engines, though readFile opens it.
+            String pem = "[\"app/target/classes/out.pem\"]";
+            String env = "[\"app/target/classes/.env\"]";
+            assertEquals(pem, list(api, "{path: 'app/target'}"), e);
+            assertEquals(pem, grep(api, "{pattern: 'BUILT', path: 'app/target'}"), e);
+            assertEquals(rg ? env : "[]", list(api, "{path: 'app/target', glob: '.env'}"), e);
+            assertEquals(rg ? env : "[]", grep(api, "{pattern: 'BUILT', path: 'app/target', glob: '.env'}"), e);
+            assertEquals("[\"node_modules/pkg/index.js\"]", grep(api, "{pattern: 'KEY'}"), e);
+            assertEquals("[\"node_modules/pkg/index.js\",\"src/App.java\"]", list(api, "{}"), e);
+        }
+    }
+
+    /**
+     * Spec 217 (review F5, AC-06): a search's folder is judged as given too, as a call's path is: through a link, with
+     * {@code ..} or in another spelling it opens nothing, and the search leaves deny-listed files out as elsewhere.
+     */
+    @Test
+    void aSearchFolderThatOnlyLeadsToABuildFolderShowsNoDenyListedFile() throws Exception {
+        Files.writeString(ws.resolve("app/target/classes/s.key"), "BUILT-KEY\n");
+        Files.writeString(ws.resolve("app/target/classes/a.txt"), "BUILT-TXT\n");
+        Files.createSymbolicLink(ws.resolve("lnk"), ws.resolve("app/target"));
+        Files.createSymbolicLink(ws.resolve("app2"), ws.resolve("app"));
+        List<String> others = new java.util.ArrayList<>(
+                List.of("lnk", "lnk/classes", "app2/target", "conf/../app/target", "app/target/../target/classes"));
+        if (Files.exists(ws.resolve("app/TARGET"))) {
+            // A file system that ignores case (macOS's default).
+            others.add("app/TARGET");
+        }
+        String txt = "[\"app/target/classes/a.txt\"]";
+        String both = "[\"app/target/classes/a.txt\",\"app/target/classes/s.key\"]";
+        for (Search search : List.of(fx.search, new JavaSearch(fx.ws, policy.denyList()))) {
+            ApiServices api = api(PermissionGate.allowAll(), search);
+            for (String path : others) {
+                String e = search.engine() + " " + path;
+                assertEquals(txt, list(api, "{path: '" + path + "'}"), e);
+                assertEquals(txt, grep(api, "{pattern: 'BUILT', path: '" + path + "'}"), e);
+            }
+            for (String path : List.of(
+                    "app/target",
+                    "./app//target/",
+                    ws.resolve("app/target/classes").toString())) {
+                String e = search.engine() + " " + path;
+                assertEquals(both, list(api, "{path: '" + path + "'}"), e);
+                assertEquals(both, grep(api, "{pattern: 'BUILT', path: '" + path + "'}"), e);
+            }
         }
     }
 }

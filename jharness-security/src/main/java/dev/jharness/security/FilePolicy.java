@@ -518,6 +518,16 @@ public final class FilePolicy {
     }
 
     /**
+     * Spec 217 (review F5): whether a search's folder, as given, is a build folder or lies in one that the deny list leaves
+     * alone, by the given half of {@link #checkWorkspace}'s rule: {@code ..}, a link on the way or another spelling
+     * makes it none. The search checks the real folder itself.
+     */
+    public boolean givenInBuildFolder(String asGiven) {
+        String given = givenRelative(asGiven);
+        return given != null && deny.inBuildFolder(workspace.root(), given);
+    }
+
+    /**
      * A path as given, relative to the workspace and '/'-separated, without {@code .} and empty parts (which change
      * nothing), {@code ..} kept; null when it can't be read so or, absolute, doesn't name the workspace's root as it is.
      */

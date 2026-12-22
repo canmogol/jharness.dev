@@ -137,4 +137,41 @@ class BuildFoldersSearchTest {
         assertFalse(matched.contains("SECRET"), matched);
         assertFalse(listed.contains("SECRET"), listed);
     }
+
+    /**
+     * Known limit (review F2): the OS sandbox's walk hides a deny-listed link where it leads, a build folder included. With
+     * {@code certs/prod.key} a link to {@code node_modules/pkg/test/server.key}, the Java search finds that file and rg,
+     * which runs with the walk there, doesn't. This pins what happens today; nothing hidden shows either way.
+     */
+    @Test
+    void ripgrepMissesABuildFolderFileThatADenyListedLinkLeadsTo() throws Exception {
+        Files.createDirectories(ws.root().resolve("certs"));
+        Files.createSymbolicLink(
+                ws.root().resolve("certs/prod.key"), ws.root().resolve("node_modules/pkg/test/server.key"));
+        Path nm = ws.root().resolve("node_modules");
+        String java = found(new JavaSearch(ws, deny), nm);
+        assertTrue(java.contains("server.key") && java.contains("index.js"), java);
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        String rg = found(ripgrep(), nm);
+        assertTrue(rg.contains("index.js"), rg);
+        assertFalse(rg.contains("server.key"), rg);
+    }
+
+    /**
+     * Review F4: from above a build folder, rg takes a glob with a slash from the workspace's root only, while the deny
+     * list matches {@code vault/**} at any depth. So rg shows a file in {@code target/vault}, which is an ordinary file to
+     * the agent there; the same folder outside a build folder is left to the file policy's {@code hidden}.
+     */
+    @Test
+    void aFolderGlobFromAboveABuildFolderDiffersBetweenTheEngines() throws Exception {
+        Files.createDirectories(ws.root().resolve("app/target/keep"));
+        Files.writeString(ws.root().resolve("app/target/keep/v.txt"), "TEST-KEY\n");
+        deny = new DenyList(List.of("keep/**"));
+        String java = paths(new JavaSearch(ws, deny), ws.root());
+        assertFalse(java.contains("app/target/keep/v.txt"), java);
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        String rg = paths(ripgrep(), ws.root());
+        assertTrue(rg.contains("app/target/keep/v.txt"), rg);
+        assertFalse(rg.contains("server.key") || rg.contains("out.pem"), rg);
+    }
 }

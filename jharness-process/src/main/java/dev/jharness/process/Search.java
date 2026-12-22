@@ -22,10 +22,24 @@ public interface Search {
      * @param dir a real path inside the workspace
      * @param glob optional
      * @param max results
+     * @param givenInBuildFolder spec 217 (D-251): whether the folder as the caller gave it is a build folder or lies in one
+     *     ({@code FilePolicy.givenInBuildFolder}). Deny-listed files are shown only when this holds and {@code dir} is one
+     *     or lies in one when the search runs ({@link #inBuildFolder})
      */
-    ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max);
+    ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max, boolean givenInBuildFolder);
 
-    ObjectNode listFiles(Path dir, String glob, int max);
+    /** The parameters are {@link #grep(String, Path, String, boolean, int, boolean)}'s. */
+    ObjectNode listFiles(Path dir, String glob, int max, boolean givenInBuildFolder);
+
+    /** For a folder given by its real path. */
+    default ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max) {
+        return grep(pattern, dir, glob, ignoreCase, max, true);
+    }
+
+    /** For a folder given by its real path. */
+    default ObjectNode listFiles(Path dir, String glob, int max) {
+        return listFiles(dir, glob, max, true);
+    }
 
     /** Which implementation, for events and tests: {@code rg} or {@code java}. */
     String engine();
@@ -46,8 +60,8 @@ public interface Search {
 
     /**
      * Spec 217 (D-251): whether a search's folder (a real path) is a real build folder of the workspace or lies in one that
-     * the deny list leaves alone ({@link DenyList#inBuildFolder(Path, String)}): then nothing below it is left out, as no
-     * child is kept from it. A mounted folder never is.
+     * the deny list leaves alone ({@link DenyList#inBuildFolder(Path, String)}): then the deny list leaves nothing below it
+     * out, as no child is kept from it; the ordinary dotfile and ignore rules still apply. A mounted folder never is.
      */
     static boolean inBuildFolder(Workspace ws, DenyList deny, Path dir) {
         return dir.startsWith(ws.root()) && !dir.equals(ws.root()) && deny.inBuildFolder(ws.root(), ws.relative(dir));
