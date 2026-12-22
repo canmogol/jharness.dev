@@ -321,8 +321,10 @@ public final class DenyList {
      * Spec 213 (D-249): as {@link #denied(String)} for a workspace path, except below a build folder. When a folder named
      * exactly {@code node_modules} or {@code target} lies above the entry, and {@code buildFolder} says that path (relative,
      * '/'-separated, up to and including the folder) is a real folder of that name, the entry is denied only when that
-     * folder, or a folder above it, is. The first folder that is one counts. A path with {@code .} or {@code ..} in it gets no
-     * exemption.
+     * folder, or a folder above it, is. The first folder that is one counts. A path with {@code .}, {@code ..} or an empty
+     * part in it gets no exemption. Spec 217 (D-251): the file policy's calls, listings and searches use it too, and
+     * {@code buildFolder} is asked only when the answer can change: for a path that is denied as written, or below a denied
+     * folder.
      */
     public boolean deniedInWorkspace(String relative, Predicate<String> buildFolder) {
         if (relative == null || relative.isEmpty() || relative.equals(".")) {
@@ -334,26 +336,122 @@ public final class DenyList {
                 return denied(relative);
             }
         }
+        boolean plain = denied(relative);
+        if (!plain && !folderAboveDenied(parts, parts.length - 1)) {
+            return false;
+        }
+        int at = buildFolderAt(parts, parts.length - 1, buildFolder);
+        if (at < 0) {
+            return plain;
+        }
+        return folderAboveDenied(parts, at + 1);
+    }
+
+    /**
+     * Spec 217 (D-251): whether a workspace path is a build folder or lies in one that the deny list leaves alone: as
+     * {@link #deniedInWorkspace}, the first component named {@code node_modules} or {@code target}, the path itself
+     * included, that {@code buildFolder} confirms, with no folder from the top down to it denied. Everything below such a
+     * folder is exempt. A path with {@code .}, {@code ..} or an empty part is in none.
+     */
+    public boolean inBuildFolder(String relative, Predicate<String> buildFolder) {
+        if (relative == null || relative.isEmpty() || relative.equals(".")) {
+            return false;
+        }
+        String[] parts = relative.split("/", -1);
+        for (String part : parts) {
+            if (part.isEmpty() || part.equals(".") || part.equals("..")) {
+                return false;
+            }
+        }
+        int at = buildFolderAt(parts, parts.length, buildFolder);
+        return at >= 0 && !folderAboveDenied(parts, at + 1);
+    }
+
+    /** The index of the first of {@code parts[0..end)} named as a build folder that {@code buildFolder} confirms, or -1. */
+    private static int buildFolderAt(String[] parts, int end, Predicate<String> buildFolder) {
         StringBuilder prefix = new StringBuilder();
-        for (int i = 0; i < parts.length - 1; i++) {
+        for (int i = 0; i < end; i++) {
             if (i > 0) {
                 prefix.append('/');
             }
             prefix.append(parts[i]);
             if (BUILD_FOLDERS.contains(parts[i]) && buildFolder.test(prefix.toString())) {
-                StringBuilder up = new StringBuilder();
-                for (int j = 0; j <= i; j++) {
-                    if (j > 0) {
-                        up.append('/');
-                    }
-                    up.append(parts[j]);
-                    if (denied(up.toString())) {
-                        return true;
-                    }
-                }
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Whether one of the folders {@code parts[0..end)}, each with the ones above it, is denied. */
+    private boolean folderAboveDenied(String[] parts, int end) {
+        StringBuilder up = new StringBuilder();
+        for (int j = 0; j < end; j++) {
+            if (j > 0) {
+                up.append('/');
+            }
+            up.append(parts[j]);
+            if (denied(up.toString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Spec 217 (D-251): {@link #deniedInWorkspace(String, Predicate)} for the workspace at {@code root} (a real path). */
+    public boolean deniedInWorkspace(Path root, String relative) {
+        return deniedInWorkspace(relative, p -> buildFolder(root, p));
+    }
+
+    /** Spec 217 (D-251): {@link #inBuildFolder(String, Predicate)} for the workspace at {@code root} (a real path). */
+    public boolean inBuildFolder(Path root, String relative) {
+        return inBuildFolder(relative, p -> buildFolder(root, p));
+    }
+
+    /**
+     * Spec 213 (D-249): whether the workspace-relative {@code prefix} is a build folder as the OS sandbox's walk sees one: a
+     * real folder, through no link from the workspace's root ({@code root}, a real path), whose name in its parent folder
+     * is exactly the last name of {@code prefix}. A folder spelled in another case, on a file system that ignores case, is
+     * not one. Spec 217: moved here from {@code FilePolicy}, for the searches too.
+     */
+    public static boolean buildFolder(Path root, String prefix) {
+        Path d;
+        try {
+            d = root.resolve(prefix).normalize();
+        } catch (RuntimeException e) {
+            return false;
+        }
+        if (!d.startsWith(root) || d.equals(root)) {
+            return false;
+        }
+        // No link on the way from the workspace's root: the walk follows none.
+        Path cur = root;
+        for (Path part : root.relativize(d)) {
+            cur = cur.resolve(part);
+            if (java.nio.file.Files.isSymbolicLink(cur)
+                    || !java.nio.file.Files.exists(cur, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 return false;
             }
         }
-        return denied(relative);
+        if (!java.nio.file.Files.isDirectory(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        // On a file system that ignores case, exists() also finds another spelling; the folder's own listing tells them
+        // apart.
+        Path fileName = d.getFileName();
+        Path parent = d.getParent();
+        if (fileName == null || parent == null) {
+            return false;
+        }
+        String name = fileName.toString();
+        try (var entries = java.nio.file.Files.newDirectoryStream(parent)) {
+            for (Path e : entries) {
+                if (name.equals(String.valueOf(e.getFileName()))) {
+                    return true;
+                }
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            return false;
+        }
+        return false;
     }
 }

@@ -71,12 +71,15 @@ public final class JavaSearch implements Search {
     private List<Path> walk(Path dir, String glob) {
         PathMatcher matcher = glob(glob);
         Path base = dir.startsWith(ws.root()) ? ws.root() : dir;
+        // Spec 217 (D-251): a search at or in a real build folder leaves nothing below it out, as no child is kept from
+        // it.
+        boolean open = Search.inBuildFolder(ws, deny, dir);
         List<Path> out = new ArrayList<>();
         try {
             Files.walkFileTree(dir, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
-                    return !d.equals(dir) && (hidden(d) || deny.denied(rel(base, d)))
+                    return !d.equals(dir) && (hidden(d) || !open && deny.denied(rel(base, d)))
                             ? FileVisitResult.SKIP_SUBTREE
                             : FileVisitResult.CONTINUE;
                 }
@@ -85,7 +88,7 @@ public final class JavaSearch implements Search {
                 public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
                     if (a.isRegularFile()
                             && !hidden(f)
-                            && !deny.denied(rel(base, f))
+                            && (open || !deny.denied(rel(base, f)))
                             && matcher.matches(base.relativize(f))) {
                         out.add(f);
                     }

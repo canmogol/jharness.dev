@@ -44,6 +44,15 @@ public interface Search {
         return new JavaSearch(ws, deny);
     }
 
+    /**
+     * Spec 217 (D-251): whether a search's folder (a real path) is a real build folder of the workspace or lies in one that
+     * the deny list leaves alone ({@link DenyList#inBuildFolder(Path, String)}): then nothing below it is left out, as no
+     * child is kept from it. A mounted folder never is.
+     */
+    static boolean inBuildFolder(Workspace ws, DenyList deny, Path dir) {
+        return dir.startsWith(ws.root()) && !dir.equals(ws.root()) && deny.inBuildFolder(ws.root(), ws.relative(dir));
+    }
+
     /** Paths in results: workspace-relative inside the workspace, absolute elsewhere (mounted folders). */
     static String display(Workspace ws, Path p) {
         return p.startsWith(ws.root()) ? ws.relative(p) : p.toString();
