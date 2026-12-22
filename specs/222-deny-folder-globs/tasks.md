@@ -19,6 +19,15 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 macOS run (AC-03, AC-06)
 - [ ] T009 CI green
 
+## Group 4 — Review of 754fa063
+- [x] T010 One meaning per glob, tested over every mark, body and ending (F1; AC-01, AC-03, AC-07)
+- [x] T011 A workspace `reads` glob gives back no hidden home file (F2; AC-09)
+- [x] T012 Deny-listed links in a denied folder still hide their targets (F3; AC-10)
+- [x] T013 rg's `[!x]` in the list of engine differences (F4; AC-03)
+- [x] T014 A folder read back is read-only in every spelling (F5; AC-09)
+- [x] T015 Child visibility compared with c600665d over random cases (18,000 set-ups, 174,642 file checks per sandbox: none hidden before is visible, none read-only before is writable), a small fixed set kept as `WorkspaceHidesTest` (AC-04, AC-10)
+- [x] T016 Hidden and read-back paths inside each other checked with real children; a hidden home file `~/PATH` gives back is read-only with the home as the workspace (AC-09, AC-10)
+
 ## Traceability
 
 | AC | Tasks |
@@ -31,3 +40,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-06 | T008 |
 | AC-07 | T002, T003, T005, T007 |
 | AC-08 | T006, T007 |
+| AC-09 | T011, T014, T015, T016 |
+| AC-10 | T012, T015, T016 |

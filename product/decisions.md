@@ -4682,6 +4682,7 @@ The procedure is in `docs/adversarial-review.md`.
 
 | Part | Choice |
 | --- | --- |
+| One meaning | Each glob is a name at every level or from the top, whatever marks it is written with (`**/a/vault/`, `./**/a/*`); every pattern and rg's glob come from that |
 | Folders | A glob with a `/` is matched against the path and every folder above it, as a glob without one already was. `a/*` denies `a/x/y` too |
 | `vault/`, `a/vault/` | The trailing `/` is dropped, so a file of that name is denied too, where `.gitignore` takes folders only. `*/` and `**/` therefore deny everything, as `*` and `**` do |
 | `/vault`, `./vault` | From the top of the workspace or mount only |
@@ -4689,7 +4690,8 @@ The procedure is in `docs/adversarial-review.md`.
 | Nothing left (`/`, `./`, `.`, an empty glob) | Denies nothing. An empty glob made every rg search come back empty before |
 | rg | Gets the same meanings as `-g !GLOB`. A glob `x/**` still counts from the top only there, and the file policy drops what rg shows below nested folders (D-251's engine difference) |
 | Mounts | The globs count from the mount's root, in the Java search of a folder inside a mount too |
-| A tool file's `reads` | A list of what may be read back, so each glob matches only what it says as written: `a/vault` doesn't give back `a/vault/.env`. A folder denied only by the new reading and read back by its name stays as it was: open to that tool, its deny-listed files hidden |
+| A tool file's `reads` | A list of what may be read back, so each glob matches only what it says as written: `a/vault` doesn't give back `a/vault/.env`. What it names is read-only for the tool; in a folder only the new reading denies, deny-listed files stay hidden. It never gives back anything on the home's hidden list or in `~/.jharness`, which only `~/PATH` names, read-only there too (D-213; with the workspace at the home, on Linux it did before, and what `~/PATH` named was writable) |
+| Links in a denied folder | A link a glob matches by itself, not only through the folder's glob, still hides the file it leads to, so denying a folder never shows a file |
 | Build folders | Unchanged (D-249, D-251): `target/classes` hides nothing in a real `target`; a denied folder at or above a build folder keeps it denied |
 
 **Why.** `a/vault` denied the path and nothing in it: listings and the sandbox stopped at the folder, but `api.readFile("a/vault/x")` read the file, while the user guide says a folder `files.deny` names is denied. The four spellings denied nothing in calls by name, without a word.
