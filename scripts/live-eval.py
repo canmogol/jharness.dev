@@ -19,7 +19,13 @@
       a regression (D-252): a score at least 2 tasks below the median of the last 3 runs on the tasks all four ran, or
       a task that passed in each of the 3 runs before failing in the last two.
   live-eval.py sanitize IN OUT
-      Rewrites a results file with only the fields and types the comparison reads, for the eval-results branch.
+      Rewrites a results file with only the fields and types the comparison reads, for the eval-results branch; a
+      malformed file is dropped with its reason, never an error.
+  live-eval.py record-spend SPEND STORE --run ID --month M --stamp S [--eval-job R] [--eval-step O] [--download O]
+      Copies the keyed job's ledgers into STORE/spend/M. If the key's step may have run and they didn't arrive, writes
+      a ledger that counts the run at the full $45 handout and exits 1.
+  live-eval.py record-results RESULTS STORE --run ID --month M --stamp S --models M1,M2
+      Copies RESULTS/MODEL.json of each of the run's models, sanitized, into STORE/results/M; nothing else is read.
   live-eval.py scan NAME PATH...
       Exits 1 if a file under PATH holds the value of the environment variable NAME, raw or encoded; names the files,
       never the value.
@@ -30,6 +36,7 @@ import datetime
 import glob
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -222,33 +229,175 @@ def checks(args):
     return code
 
 
+class Malformed(Exception):
+    """A results file, or one of its fields, isn't what eval.py writes."""
+
+
+BIG = 10 ** 15
+
+
+def _str(v, what, n, none=True):
+    if v is None and none:
+        return ""
+    if not isinstance(v, str):
+        raise Malformed("%s isn't a string" % what)
+    return v[:n]
+
+
+def _num(v, what, whole=False, none=False):
+    if v is None and none:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or (whole and not isinstance(v, int)):
+        raise Malformed("%s isn't a %s" % (what, "whole number" if whole else "number"))
+    if not math.isfinite(v) or not 0 <= v < BIG:
+        raise Malformed("%s is out of range" % what)
+    return v
+
+
+def _strs(v, what, n, most):
+    if not isinstance(v, list) or len(v) > most or not all(isinstance(x, str) for x in v):
+        raise Malformed("%s isn't a list of at most %d strings" % (what, most))
+    return [x[:n] for x in v]
+
+
 def sanitize_doc(doc):
-    """Only what the comparison reads, with the types it expects: a check's code can't put anything else on the branch."""
-    def s(v, n=200):
-        return v[:n] if isinstance(v, str) else ""
-    def num(v):
-        return evalpy.number(v)
-    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
+    """Only what the comparison reads, checked field by field: a check's code can't put anything else on the branch,
+    nor a value the comparison or the record job would choke on (review R1 of PR #352). Raises Malformed."""
+    if not isinstance(doc, dict):
+        raise Malformed("not an object")
+    if doc.get("mode") != "live":
+        raise Malformed("mode isn't live")
+    summary = doc.get("summary")
+    if not isinstance(summary, dict):
+        raise Malformed("summary isn't an object")
+    raw_tasks = doc.get("tasks")
+    if not isinstance(raw_tasks, list) or len(raw_tasks) > 100:
+        raise Malformed("tasks isn't a list of at most 100")
     tasks = []
-    for t in doc.get("tasks", []) if isinstance(doc.get("tasks"), list) else []:
+    for i, t in enumerate(raw_tasks):
+        w = "tasks[%d]" % i
         if not isinstance(t, dict):
-            continue
-        e = {"task": s(t.get("task"), 80), "passed": t.get("passed") is True, "reason": s(t.get("reason"), 300),
-             "steps": int(num(t.get("steps"))), "tags": [s(g, 40) for g in t.get("tags", []) if isinstance(g, str)][:12]}
-        if t.get("skipped"):
-            e["skipped"] = s(t.get("skipped"), 20)
-        if isinstance(t.get("answeredBy"), list):
-            e["answeredBy"] = [s(m, 80) for m in t["answeredBy"] if isinstance(m, str)][:5]
+            raise Malformed(w + " isn't an object")
+        name = _str(t.get("task"), w + ".task", 80, none=False)
+        if not name:
+            raise Malformed(w + ".task is empty")
+        if not isinstance(t.get("passed"), bool):
+            raise Malformed(w + ".passed isn't true or false")
+        steps = _num(t.get("steps"), w + ".steps", whole=True, none=True)
+        e = {"task": name, "passed": t["passed"], "reason": _str(t.get("reason"), w + ".reason", 300),
+             "steps": steps or 0, "tags": _strs(t.get("tags", []), w + ".tags", 40, 12)}
+        if t.get("skipped") is not None and t.get("skipped") is not False:
+            e["skipped"] = _str(t.get("skipped"), w + ".skipped", 20, none=False) or "skipped"
+        if "answeredBy" in t:
+            e["answeredBy"] = _strs(t["answeredBy"], w + ".answeredBy", 80, 5)
         tasks.append(e)
-    keep = {k: num(summary.get(k)) for k in ("passed", "total", "score", "skipped", "steps", "seconds", "inputTokens",
-                                             "outputTokens", "cacheReadTokens", "costUsd") if k in summary}
-    if isinstance(summary.get("answeredBy"), list):
-        keep["answeredBy"] = [s(m, 80) for m in summary["answeredBy"] if isinstance(m, str)][:10]
-    keep["byTag"] = {s(g, 40): {"passed": int(num(v.get("passed"))), "total": int(num(v.get("total")))}
-                     for g, v in (summary.get("byTag") or {}).items() if isinstance(v, dict)} if isinstance(summary.get("byTag"), dict) else {}
-    return {"mode": "live", "label": s(doc.get("label"), 40), "version": s(doc.get("version"), 80), "model": s(doc.get("model"), 80),
-            "commit": s(doc.get("commit"), 40), "trigger": s(doc.get("trigger"), 20), "capUsd": num(doc.get("capUsd")),
-            "effort": None, "date": s(doc.get("date"), 30), "summary": keep, "tasks": tasks[:100]}
+    if len({t["task"] for t in tasks}) != len(tasks):
+        raise Malformed("a task is listed twice")
+    keep = {}
+    for k in ("passed", "total", "skipped", "steps", "inputTokens", "outputTokens", "cacheReadTokens"):
+        if k in summary:
+            keep[k] = _num(summary[k], "summary." + k, whole=True)
+    for k in ("score", "seconds", "costUsd"):
+        if k in summary:
+            keep[k] = _num(summary[k], "summary." + k)
+    for k in ("passed", "total"):
+        if k not in keep:
+            raise Malformed("summary.%s is missing" % k)
+    if "answeredBy" in summary:
+        keep["answeredBy"] = _strs(summary["answeredBy"], "summary.answeredBy", 80, 10)
+    by = summary.get("byTag", {})
+    if not isinstance(by, dict) or len(by) > 40:
+        raise Malformed("summary.byTag isn't an object of at most 40 tags")
+    keep["byTag"] = {}
+    for g, v in by.items():
+        if not isinstance(v, dict):
+            raise Malformed("summary.byTag.%s isn't an object" % g[:40])
+        keep["byTag"][g[:40]] = {"passed": _num(v.get("passed"), "summary.byTag.passed", whole=True),
+                                  "total": _num(v.get("total"), "summary.byTag.total", whole=True)}
+    return {"mode": "live", "label": _str(doc.get("label"), "label", 40), "version": _str(doc.get("version"), "version", 80),
+            "model": _str(doc.get("model"), "model", 80), "commit": _str(doc.get("commit"), "commit", 40),
+            "trigger": _str(doc.get("trigger"), "trigger", 20), "capUsd": _num(doc.get("capUsd"), "capUsd", none=True),
+            "effort": None, "date": _str(doc.get("date"), "date", 30), "summary": keep, "tasks": tasks}
+
+
+def _no_constant(name):
+    raise Malformed("holds " + name)
+
+
+def read_clean(path):
+    """(the file sanitized, None) or (None, why it was dropped). Never raises (review R1 of PR #352)."""
+    try:
+        if os.path.getsize(path) > 4 * 1024 * 1024:
+            return None, "larger than 4 MiB"
+        with open(path, encoding="utf-8") as f:
+            doc = json.loads(f.read(), parse_constant=_no_constant)
+        return sanitize_doc(doc), None
+    except Malformed as e:
+        return None, str(e)
+    except (OSError, UnicodeError, ValueError, RecursionError) as e:
+        return None, "not readable JSON (%s)" % type(e).__name__
+    except Exception as e:  # noqa: BLE001 - whatever a check wrote, the record job goes on
+        return None, "unreadable (%s)" % type(e).__name__
+
+
+def sanitize_file(src, dest):
+    """Writes src, sanitized, to dest; or writes nothing and returns why. Never raises."""
+    clean, why = read_clean(src)
+    if clean is None:
+        return why
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as f:
+            json.dump(clean, f, indent=2)
+    except OSError as e:
+        return "can't be written (%s)" % type(e).__name__
+    return None
+
+
+MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{0,79}$")
+
+
+def model_list(text):
+    """The run's models, from the keyed job's own output: the only results files read (review R1 of PR #352)."""
+    return [m for m in (text or "").split(",") if MODEL_NAME.match(m)]
+
+
+def record_results(args):
+    """Copies, sanitized, RESULTS/MODEL.json of each of the run's models into STORE/results/MONTH; any other file a
+    check left is never read. A malformed file is dropped with its reason. Never fails."""
+    for model in model_list(args.models):
+        src = os.path.join(args.results, model + ".json")
+        if not os.path.isfile(src):
+            continue
+        why = sanitize_file(src, os.path.join(args.store, "results", args.month, "%s-%s-%s.json" % (args.stamp, args.run, model)))
+        if why:
+            print("::warning title=live eval::%s.json dropped: %s" % (model, why))
+    return 0
+
+
+def record_spend(args):
+    """Copies the keyed job's ledgers into STORE/spend/MONTH. If the key's step may have run and its ledgers didn't
+    arrive, the run is counted at the full handout and this fails (review R4 of PR #352): spend that can't be read is
+    never taken as none. Only a keyed job, or its key step, known to be skipped needs no ledger."""
+    needed = args.eval_job != "skipped" and args.eval_step != "skipped"
+    dest = os.path.join(args.store, "spend", args.month)
+    marker = os.path.join(args.spend, "started")
+    ledgers = sorted(glob.glob(os.path.join(args.spend, "*.jsonl")))
+    arrived = args.download == "success" and os.path.isfile(marker)
+    if ledgers or (needed and not arrived):
+        os.makedirs(dest, exist_ok=True)
+    for path in ledgers:
+        shutil.copyfile(path, os.path.join(dest, "%s-%s-%s" % (args.stamp, args.run, os.path.basename(path))))
+    if needed and not arrived:
+        with open(os.path.join(dest, "%s-%s-missing.jsonl" % (args.stamp, args.run)), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"model": "unknown", "task": "spend-missing", "run": args.run, "event": "start",
+                                "limitUsd": HANDOUT, "at": evalpy.now()}) + "\n")
+        print("::error title=live eval::run %s's spend didn't arrive (download %s, eval job %s, key step %s); it is counted "
+              "at the full $%.0f handout. If it spent less, replace spend/%s/%s-%s-missing.jsonl on eval-results by hand"
+              % (args.run, args.download or "?", args.eval_job or "?", args.eval_step or "?", HANDOUT, args.month, args.stamp, args.run))
+        return 1
+    print("live-eval: %d ledger(s) recorded%s" % (len(ledgers), "" if needed else "; the key step didn't run"))
+    return 0
 
 
 def passed_on(doc, tasks):
@@ -344,8 +493,11 @@ def compare(args):
     text = []
     failed = False
     for path in args.current:
-        with open(path, encoding="utf-8") as f:
-            cur = json.load(f)
+        cur, why = read_clean(path)
+        if cur is None:
+            print("::error title=live eval::%s can't be compared: %s" % (os.path.basename(path), why))
+            failed = True
+            continue
         earlier = [h for h in history if h.get("model") == cur.get("model") and h.get("date", "") < cur.get("date", "")]
         md, found = report(cur, earlier)
         text.append(md)
@@ -392,6 +544,19 @@ def main(argv=None):
     p = sub.add_parser("sanitize")
     p.add_argument("src")
     p.add_argument("dest")
+    p = sub.add_parser("record-spend")
+    p.add_argument("spend")
+    p.add_argument("store")
+    for a in ("--run", "--month", "--stamp"):
+        p.add_argument(a, required=True)
+    p.add_argument("--eval-job", default="")
+    p.add_argument("--eval-step", default="")
+    p.add_argument("--download", default="")
+    p = sub.add_parser("record-results")
+    p.add_argument("results")
+    p.add_argument("store")
+    for a in ("--run", "--month", "--stamp", "--models"):
+        p.add_argument(a, required=True)
     p = sub.add_parser("compare")
     p.add_argument("history")
     p.add_argument("current", nargs="+")
@@ -412,11 +577,14 @@ def main(argv=None):
     if args.cmd == "checks":
         return checks(args)
     if args.cmd == "sanitize":
-        with open(args.src, encoding="utf-8") as f:
-            doc = json.load(f)
-        with open(args.dest, "w", encoding="utf-8") as f:
-            json.dump(sanitize_doc(doc if isinstance(doc, dict) else {}), f, indent=2)
+        why = sanitize_file(args.src, args.dest)
+        if why:
+            print("::warning title=live eval::%s dropped: %s" % (os.path.basename(args.src), why))
         return 0
+    if args.cmd == "record-spend":
+        return record_spend(args)
+    if args.cmd == "record-results":
+        return record_results(args)
     if args.cmd == "run":
         return run(args)
     if args.cmd == "compare":

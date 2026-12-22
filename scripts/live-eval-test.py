@@ -229,6 +229,10 @@ class EvalCap(Fixture):
         # The profiles send no thinking setting: 5.6 refuses a request that turns thinking off (a 400).
         self.assertFalse(any("thinking" in json.dumps(p) for p in live_home["models"].values()))
         self.assertEqual(2, evalpy.in_flight(live_home))
+        # Review R3 of PR #352: a subagent may pick any profile, so a Sonnet run keeps back what Opus could cost.
+        for model in ("claude-sonnet-5-6", "claude-opus-5-6"):
+            run = type("A", (), {"reserve": None, "model": model, "replay": False, "home": os.path.join(ROOT, "evals", "live-home")})
+            self.assertAlmostEqual(2.28, evalpy.reserve_for({"folder": self.tmp}, run), places=6)
         self.assertIsNone(evalpy.worst_request({"models": {"m": {"provider": "anthropic"}}}, "m"))
         # The computed reserve is what the runner keeps back.
         self.task("a")
@@ -236,6 +240,22 @@ class EvalCap(Fixture):
         self.evaluate(self.bin, "--home", self.home(settings), "--model", "m", "--max-cost", "5", env={"FAKE_LOG": log})
         args = json.loads(lines_of(log)[0])["args"]
         self.assertEqual("3.8600", args[args.index("--max-cost") + 1])
+
+    def test_a_dearer_profile_a_subagent_may_pick_sets_the_reserve(self):
+        """Review R3 of PR #352: the reserve is every request in flight at the worst of every reachable profile."""
+        settings = priced(contextWindow=100_000, maxTokens=16_000, running=1, names=("m", "dear"))
+        settings["models"]["dear"]["price"] = {"input": 4, "output": 20}
+        self.task("a")
+        log = os.path.join(self.tmp, "log.jsonl")
+        self.evaluate(self.bin, "--home", self.home(settings), "--model", "m", "--max-cost", "5", env={"FAKE_LOG": log})
+        args = json.loads(lines_of(log)[0])["args"]
+        self.assertEqual("2.7200", args[args.index("--max-cost") + 1])
+        # A reachable profile without a price can't be counted: the run is broken before any task starts.
+        del settings["models"]["dear"]["price"]
+        os.remove(log)
+        code, _ = self.evaluate(self.bin, "--home", self.home(settings), "--model", "m", "--max-cost", "5", env={"FAKE_LOG": log})
+        self.assertEqual(2, code)
+        self.assertFalse(os.path.exists(log))
 
     def test_a_profile_without_a_price_is_broken_and_its_spend_kept(self):
         self.task("t1")
@@ -255,7 +275,8 @@ class EvalCap(Fixture):
 class Ledger(Fixture):
     """Review F2 of PR #352: spend is on disk as each task ends, and what isn't known counts at the task's limit."""
 
-    def test_a_timed_out_task_counts_at_its_limit(self):
+    def test_a_timed_out_task_counts_at_its_limit_and_reserve(self):
+        """Review R4 of PR #352: the requests in flight when a task is killed still finish and are billed."""
         self.task("a")
         self.task("b")
         ledger = os.path.join(self.tmp, "spend.jsonl")
@@ -265,15 +286,16 @@ class Ledger(Fixture):
         ends = [e for e in entries if e["event"] == "end"]
         self.assertEqual(1, len(ends))
         self.assertFalse(ends[0]["known"])
-        self.assertEqual(2.75, ends[0]["countedUsd"])
-        self.assertEqual(2.75, evalpy.ledger_total(entries))
+        self.assertEqual(3.0, ends[0]["countedUsd"])
+        self.assertEqual(3.0, evalpy.ledger_total(entries))
+        self.assertEqual(0.25, entries[0]["reserveUsd"])
 
-    def test_a_task_that_never_ended_counts_at_its_limit_and_nothing_below_zero(self):
-        entries = [{"model": "m", "task": "a", "run": "r", "event": "start", "limitUsd": 1.5},
+    def test_a_task_that_never_ended_counts_at_its_limit_and_reserve_and_nothing_below_zero(self):
+        entries = [{"model": "m", "task": "a", "run": "r", "event": "start", "limitUsd": 1.5, "reserveUsd": 0.5},
                    {"model": "m", "task": "b", "run": "r", "event": "start", "limitUsd": 1.0},
                    {"model": "m", "task": "b", "run": "r", "event": "end", "countedUsd": -7},
-                   {"model": "m", "task": "c", "run": "r", "event": "start", "limitUsd": "lots"}]
-        self.assertEqual(1.5, evalpy.ledger_total(entries))
+                   {"model": "m", "task": "c", "run": "r", "event": "start", "limitUsd": "lots", "reserveUsd": -1}]
+        self.assertEqual(2.0, evalpy.ledger_total(entries))
 
     def test_spend_comes_from_the_ledgers_never_from_results(self):
         hist = os.path.join(self.tmp, "hist")
@@ -628,14 +650,139 @@ class LiveEval(unittest.TestCase):
         d = doc("m", "2026-12-02T00:00:00Z", {"a": "pass", "b": "fail"})
         d["tasks"][0]["reason"] = "x" * 5000
         d["tasks"][0]["usage"] = {"costUsd": -3}
-        d["summary"]["costUsd"] = "free"
+        d["tasks"][1]["steps"] = None
         d["extra"] = {"anything": True}
         s = live.sanitize_doc(d)
         self.assertNotIn("extra", s)
         self.assertNotIn("usage", s["tasks"][0])
         self.assertEqual(300, len(s["tasks"][0]["reason"]))
-        self.assertEqual(0.0, s["summary"]["costUsd"])
+        self.assertEqual(0, s["tasks"][1]["steps"])
         self.assertEqual([True, False], [t["passed"] for t in s["tasks"]])
+
+    def test_sanitize_drops_a_malformed_file_and_never_raises(self):
+        """Review R1 of PR #352: whatever a check writes, the record job goes on; a bad file is dropped with its reason."""
+        def bad(change):
+            d = doc("m", "2026-12-02T00:00:00Z", {"a": "pass"})
+            change(d)
+            return json.dumps(d)
+        cases = {
+            "steps 1e999": bad(lambda d: d["tasks"][0].update(steps=1)).replace('"steps": 1', '"steps": 1e999'),
+            "Infinity": bad(lambda d: d["summary"]["byTag"].update(x={"passed": 1, "total": 1})).replace('"passed": 1, "total": 1}', '"passed": Infinity, "total": 1}'),
+            "NaN cost": bad(lambda d: None).replace('"costUsd": 1.0', '"costUsd": NaN'),
+            "not JSON": "{",
+            "a list": "[1, 2]",
+            "tags 5": bad(lambda d: d["tasks"][0].update(tags=5)),
+            "passed a string": bad(lambda d: d["tasks"][0].update(passed="yes")),
+            "cost a string": bad(lambda d: d["summary"].update(costUsd="free")),
+            "negative": bad(lambda d: d["summary"].update(inputTokens=-1)),
+            "huge int": bad(lambda d: d["summary"].update(total=10 ** 30)),
+            "byTag a list": bad(lambda d: d["summary"].update(byTag=[1])),
+            "tasks an object": bad(lambda d: d.update(tasks={"a": 1})),
+            "deep": "[" * 100000 + "]" * 100000,
+            "not utf-8": b"\xff\xfe{".decode("latin-1"),
+            "not live": bad(lambda d: d.update(mode="replay")),
+            "twice": bad(lambda d: d["tasks"].append(dict(d["tasks"][0]))),
+        }
+        for name, text in cases.items():
+            src = os.path.join(self.tmp, "in.json")
+            with open(src, "w", encoding="latin-1" if name == "not utf-8" else "utf-8") as f:
+                f.write(text)
+            dest = os.path.join(self.tmp, "out", "x.json")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(0, live.main(["sanitize", src, dest]), name)
+            self.assertFalse(os.path.exists(dest), name)
+            self.assertIn("dropped", out.getvalue(), name)
+        src = os.path.join(self.tmp, "in.json")
+        with open(src, "w") as f:
+            json.dump(doc("m", "2026-12-02T00:00:00Z", {"a": "pass"}), f)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(0, live.main(["sanitize", src, os.path.join(self.tmp, "out", "x.json")]))
+        self.assertTrue(live.load_results(os.path.join(self.tmp, "out")))
+
+    def record(self, *args):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = live.main(list(args))
+        return code, out.getvalue()
+
+    def test_results_are_read_by_name_one_per_model(self):
+        """Review R1 of PR #352: a file a check adds to the results folder is never read, nor a malformed one kept."""
+        res = os.path.join(self.tmp, "results")
+        os.makedirs(res)
+        for name, d in (("claude-sonnet-5-6", doc("claude-sonnet-5-6", "2026-12-02T00:00:00Z", {"a": "pass"})),
+                        ("zz", doc("zz", "2026-12-02T00:00:00Z", {"a": "pass"}))):
+            with open(os.path.join(res, name + ".json"), "w") as f:
+                json.dump(d, f)
+        with open(os.path.join(res, "claude-opus-5-6.json"), "w") as f:
+            f.write('{"tasks": [{"steps": 1e999}]}')
+        store = os.path.join(self.tmp, "store")
+        code, out = self.record("record-results", res, store, "--run", "9", "--month", "2026-12", "--stamp", "S",
+                                "--models", "claude-sonnet-5-6,claude-opus-5-6,../zz")
+        self.assertEqual(0, code)
+        self.assertEqual(["S-9-claude-sonnet-5-6.json"], os.listdir(os.path.join(store, "results", "2026-12")))
+        self.assertIn("claude-opus-5-6.json dropped", out)
+        # The comparison reports a malformed file and fails, rather than crash.
+        code, out = self.record("compare", os.path.join(self.tmp, "nohist"), os.path.join(res, "claude-opus-5-6.json"),
+                                "--summary", os.path.join(self.tmp, "sum.md"))
+        self.assertEqual(1, code)
+        self.assertIn("can't be compared", out)
+
+    def spend_args(self, spend, store, **kw):
+        a = ["record-spend", spend, store, "--run", "7", "--month", "2026-12", "--stamp", "S"]
+        for k, v in kw.items():
+            a += ["--" + k.replace("_", "-"), v]
+        return a
+
+    def test_spend_is_recorded_or_the_run_counts_at_the_handout(self):
+        """Review R4 of PR #352: a spend download that fails, or lacks the key step's marker, is never taken as none."""
+        spend = os.path.join(self.tmp, "spend")
+        os.makedirs(spend)
+        with open(os.path.join(spend, "started"), "w") as f:
+            f.write("7\n")
+        with open(os.path.join(spend, "m.jsonl"), "w") as f:
+            f.write(json.dumps({"model": "m", "task": "a", "run": "r", "event": "start", "limitUsd": 4}) + "\n")
+            f.write(json.dumps({"model": "m", "task": "a", "run": "r", "event": "end", "countedUsd": 1.5}) + "\n")
+        store = os.path.join(self.tmp, "ok")
+        code, _ = self.record(*self.spend_args(spend, store, eval_job="success", eval_step="success", download="success"))
+        self.assertEqual(0, code)
+        self.assertEqual(1.5, live.spent(store, "2026-12"))
+        for kw in ({"eval_job": "failure", "eval_step": "failure", "download": "failure"},
+                   {"eval_job": "cancelled", "eval_step": "", "download": "failure"},
+                   {"eval_job": "failure", "eval_step": "cancelled", "download": "success"}):
+            store = os.path.join(self.tmp, "lost-" + kw["eval_job"] + kw["download"])
+            where = spend if kw["download"] == "success" else os.path.join(self.tmp, "nothing")
+            if kw["download"] == "success":
+                os.remove(os.path.join(spend, "started"))
+            code, out = self.record(*self.spend_args(where, store, **kw))
+            self.assertEqual(1, code, kw)
+            self.assertIn("::error", out)
+            self.assertGreaterEqual(live.spent(store, "2026-12"), 45.0, kw)
+            self.assertFalse(live.budget(store, "manual", "2026-12")["start"])
+        # The key step never ran: no spend is needed, and none is made up.
+        for kw in ({"eval_job": "skipped", "eval_step": "", "download": "failure"},
+                   {"eval_job": "failure", "eval_step": "skipped", "download": "failure"}):
+            store = os.path.join(self.tmp, "none-" + kw["eval_job"])
+            code, _ = self.record(*self.spend_args(os.path.join(self.tmp, "nothing"), store, **kw))
+            self.assertEqual(0, code, kw)
+            self.assertFalse(os.path.exists(store))
+
+    def test_the_workflow_records_spend_first_and_on_its_own(self):
+        """Review R1 and R4 of PR #352, in the workflow: the spend step runs first, always, with no results input; the
+        spend download's outcome reaches it; results are read by the run's model list."""
+        wf = lint.read_yaml(text_of(os.path.join(ROOT, ".github", "workflows", "live-eval.yml")))
+        steps = wf["jobs"]["record"]["steps"]
+        names = [st.get("name").raw if isinstance(st.get("name"), lint.Scalar) else "" for st in steps]
+        spend, results = steps[names.index("Spend")], steps[names.index("Results")]
+        self.assertLess(names.index("Spend"), names.index("Download results"))
+        self.assertEqual("always()", spend["if"].raw)
+        self.assertNotIn("continue-on-error", spend)
+        self.assertEqual("${{ steps.spend.outcome }}", spend["env"]["DOWNLOAD"].raw)
+        self.assertEqual("${{ needs.eval.outputs.eval }}", spend["env"]["EVAL_STEP"].raw)
+        self.assertEqual("${{ needs.eval.outputs.models }}", results["env"]["MODELS"].raw)
+        self.assertEqual("${{ steps.eval.outcome }}", wf["jobs"]["eval"]["outputs"]["eval"].raw)
+        checks = next(st for st in wf["jobs"]["check"]["steps"] if isinstance(st.get("name"), lint.Scalar) and st["name"].raw == "Checks")
+        self.assertEqual("${{ needs.eval.outputs.models }}", checks["env"]["MODELS"].raw)
 
     def test_a_score_drop_is_a_regression(self):
         """AC-09, Q-6 A: at least 2 tasks below the median of the last 3 runs."""
@@ -752,6 +899,45 @@ class WorkflowCheck(unittest.TestCase):
         other_secret = self.text.replace("          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n", 1)
         self.assertNotEqual(other_secret, self.text)
         self.assertTrue(self.problems(other_secret))
+
+    def test_the_environment_and_secrets_in_any_form_fail(self):
+        """Review R2 of PR #352: the environment is read as YAML, in its scalar and mapping forms, and secrets read in
+        any way but secrets.NAME is wide."""
+        head = "on: push\njobs:\n  x:\n    runs-on: ubuntu-24.04\n"
+        tail = "    steps:\n      - run: echo hi\n"
+        self.assertEqual([], self.problems(other=head + "    environment: staging\n" + tail))
+        self.assertEqual([], self.problems(other=head + "    environment:\n      name: staging\n      url: https://x\n" + tail))
+        for env in ("    environment:\n      name: live-eval\n",
+                    "    environment:\n      name: 'live-eval'\n",
+                    "    environment: live-${{ 'eval' }}\n",
+                    "    environment: ${{ inputs.where }}\n",
+                    "    environment:\n      name: ${{ format('live-{0}', 'eval') }}\n",
+                    "    environment: Live-Eval\n",
+                    "    environment: {name: live-eval}\n",
+                    '    environment: "live\\x2deval"\n',
+                    "    environment: &e live-eval\n",
+                    "    environment: >-\n      live-eval\n",
+                    "    environment:\n      name: x\n      other: live-eval\n"):
+            self.assertTrue(self.problems(other=head + env + tail), env)
+        # A job in flow form, or a file that can't be read, can't be checked, so it fails.
+        self.assertTrue(self.problems(other="on: push\njobs:\n  x: {runs-on: ubuntu-24.04, environment: live-eval}\n"))
+        self.assertTrue(self.problems(other="on: push\njobs:\n  x:\n    runs-on: a\n    runs-on: b\n"))
+        for expr in ("${{ join(secrets, ' ') }}", "${{ join(secrets.*, ' ') }}", "${{ secrets.* }}", "${{ toJson(secrets) }}",
+                     "${{ fromJSON(toJSON(secrets)).X }}", "${{ secrets['X'] }}", "${{ format('{0}', secrets) }}"):
+            other = head + "    steps:\n      - env:\n          A: " + expr + "\n        run: echo hi\n"
+            self.assertTrue(self.problems(other=other), expr)
+            mine = self.text.replace("      - name: Compare\n", "      - name: Compare\n        env:\n          A: " + expr + "\n", 1)
+            self.assertTrue(self.problems(mine), expr)
+        self.assertEqual([], self.problems(other=head + "    steps:\n      - env:\n          A: ${{ secrets.OTHER }}\n        run: echo hi\n"))
+        # In live-eval.yml: a second job in the environment's mapping form, and the key's job named by an expression.
+        second = self.text.replace("    name: live eval checks\n", "    name: live eval checks\n    environment:\n      name: live-eval\n", 1)
+        self.assertNotEqual(second, self.text)
+        self.assertTrue(self.problems(second))
+        built = self.text.replace("    environment: live-eval\n", "    environment: live-${{ 'eval' }}\n", 1)
+        self.assertNotEqual(built, self.text)
+        self.assertTrue(self.problems(built))
+        mapped = self.text.replace("    environment: live-eval\n", "    environment:\n      name: live-eval\n", 1)
+        self.assertEqual([], self.problems(mapped))
 
 
 if __name__ == "__main__":

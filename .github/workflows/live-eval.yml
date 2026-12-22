@@ -98,6 +98,9 @@ jobs:
       actions: read
     outputs:
       sessions: ${{ steps.eval.outputs.sessions }}
+      models: ${{ steps.budget.outputs.models }}
+      # Review R4 of PR #352: whether the key's step ran, so a missing spend download can't be taken for no spend.
+      eval: ${{ steps.eval.outcome }}
     defaults:
       run:
         shell: bash
@@ -190,6 +193,8 @@ jobs:
           TASKS: ${{ inputs.tasks }}
           REF: ${{ github.ref_name }}
         run: |
+          mkdir -p "$RUNNER_TEMP/live/spend"
+          echo "$GITHUB_RUN_ID" > "$RUNNER_TEMP/live/spend/started"
           label=""
           if [ "$TRIGGER" = release ]; then label=${REF#release-}; fi
           set +e
@@ -201,7 +206,8 @@ jobs:
           if ls "$RUNNER_TEMP"/live/sessions/*.tar.gz > /dev/null 2>&1; then echo "sessions=true" >> "$GITHUB_OUTPUT"; fi
           exit "$code"
 
-      # Review F2 of PR #352: the spend, as amounts only, on every exit: a key hit, a broken task, a timeout.
+      # Review F2 of PR #352: the spend, as amounts only, on every exit: a key hit, a broken task, a timeout. The started
+  # marker says the key's step began, so the record job can tell a lost download from a run that spent nothing.
       - name: Spend
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -244,11 +250,26 @@ jobs:
           name: live-eval-sessions
           path: ${{ runner.temp }}/sessions
 
+      # Review R1 of PR #352: the checks run model-written code, which can write anywhere this runner's user may. Only
+      # the results file of each of the run's models, by name, goes on; nothing else a check left is read.
       - name: Checks
         id: checks
+        env:
+          MODELS: ${{ needs.eval.outputs.models }}
         run: |
-          python3 -I scripts/live-eval.py checks "$RUNNER_TEMP/sessions" --out "$RUNNER_TEMP/results"
-          if ls "$RUNNER_TEMP"/results/*.json > /dev/null 2>&1; then echo "results=true" >> "$GITHUB_OUTPUT"; fi
+          set +e
+          python3 -I scripts/live-eval.py checks "$RUNNER_TEMP/sessions" --out "$RUNNER_TEMP/checks"
+          code=$?
+          set -e
+          mkdir -p "$RUNNER_TEMP/results"
+          for m in ${MODELS//,/ }; do
+            [[ "$m" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || continue
+            if [ -f "$RUNNER_TEMP/checks/$m.json" ]; then
+              cp "$RUNNER_TEMP/checks/$m.json" "$RUNNER_TEMP/results/$m.json"
+              echo "results=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
+          exit "$code"
 
       - name: History
         if: always() && steps.checks.outputs.results == 'true'
@@ -263,7 +284,14 @@ jobs:
 
       - name: Compare
         if: always() && steps.checks.outputs.results == 'true'
-        run: python3 -I scripts/live-eval.py compare "$RUNNER_TEMP/history/results" "$RUNNER_TEMP"/results/*.json --summary "$GITHUB_STEP_SUMMARY"
+        env:
+          MODELS: ${{ needs.eval.outputs.models }}
+        run: |
+          files=()
+          for m in ${MODELS//,/ }; do
+            [[ "$m" =~ ^[a-z0-9][a-z0-9.-]*$ ]] && [ -f "$RUNNER_TEMP/results/$m.json" ] && files+=("$RUNNER_TEMP/results/$m.json")
+          done
+          python3 -I scripts/live-eval.py compare "$RUNNER_TEMP/history/results" "${files[@]}" --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Results
         if: always() && steps.checks.outputs.results == 'true'
@@ -273,8 +301,21 @@ jobs:
           path: ${{ runner.temp }}/results/
           retention-days: 30
 
+      # The failed tasks' session logs, for people; the record job never reads them.
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-eval-logs
+          path: ${{ runner.temp }}/checks/logs/
+          retention-days: 30
+          if-no-files-found: ignore
+
   # Appends the spend (always) and the results (when there are any) to the eval-results branch. No key here; this job
-  # may write, the ones above may not. Results files are rewritten with only the fields the comparison reads.
+  # may write, the ones above may not. Review R1 and R4 of PR #352: the spend is its own step, first, and depends on
+  # nothing the checks wrote; a spend download that fails, or is missing when the key's step may have run, counts the
+  # run at the full $45 handout and fails the job. Results files are read by name, one per model, and rewritten with
+  # only the fields the comparison reads; a malformed one is dropped with its reason.
   record:
     name: record results
     needs: [eval, check]
@@ -296,26 +337,30 @@ jobs:
           path: code
           persist-credentials: false
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Stamp
+        id: stamp
+        run: |
+          echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+          echo "stamp=$(date -u +%Y-%m-%dT%H%M%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Download spend
+        id: spend
         continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: live-eval-spend
           path: ${{ runner.temp }}/spend
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
-        with:
-          name: live-eval-results
-          path: ${{ runner.temp }}/results
-
-      - name: Commit
+      - name: Spend
+        if: always()
         env:
           RUN_ID: ${{ github.run_id }}
+          MONTH: ${{ steps.stamp.outputs.month }}
+          STAMP: ${{ steps.stamp.outputs.stamp }}
+          EVAL_JOB: ${{ needs.eval.result }}
+          EVAL_STEP: ${{ needs.eval.outputs.eval }}
+          DOWNLOAD: ${{ steps.spend.outcome }}
         run: |
-          shopt -s nullglob
-          spend=("$RUNNER_TEMP"/spend/*.jsonl)
-          results=("$RUNNER_TEMP"/results/*.json)
-          if [ ${#spend[@]} = 0 ] && [ ${#results[@]} = 0 ]; then echo "Nothing to record."; exit 0; fi
           cd store
           if git ls-remote --exit-code --heads origin eval-results > /dev/null; then
             git fetch -q --depth 1 origin eval-results
@@ -324,17 +369,47 @@ jobs:
             git checkout -q --orphan eval-results
             git rm -rqf .
             printf '# eval-results\n\nLive eval spend and results (spec 214, D-252), written by the live eval workflow.\n' > README.md
+            git add README.md
           fi
-          month=$(date -u +%Y-%m)
-          stamp=$(date -u +%Y-%m-%dT%H%M%SZ)
-          mkdir -p "spend/$month" "results/$month"
-          for f in "${spend[@]}"; do
-            cp "$f" "spend/$month/$stamp-$RUN_ID-$(basename "$f")"
-          done
-          for f in "${results[@]}"; do
-            python3 -I ../code/scripts/live-eval.py sanitize "$f" "results/$month/$stamp-$RUN_ID-$(basename "$f")"
-          done
-          git add -A
+          set +e
+          python3 -I ../code/scripts/live-eval.py record-spend "$RUNNER_TEMP/spend" . --run "$RUN_ID" --month "$MONTH" \
+            --stamp "$STAMP" --eval-job "$EVAL_JOB" --eval-step "$EVAL_STEP" --download "$DOWNLOAD"
+          code=$?
+          set -e
+          if [ -d spend ]; then git add spend; fi
+          if ! git diff --cached --quiet -- spend; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Live eval spend, run $RUN_ID"
+            git push -q origin eval-results
+          fi
+          exit "$code"
+
+      - name: Download results
+        id: results
+        if: always() && needs.check.result != 'skipped'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-eval-results
+          path: ${{ runner.temp }}/results
+
+      - name: Results
+        if: always() && steps.results.outcome == 'success'
+        env:
+          RUN_ID: ${{ github.run_id }}
+          MONTH: ${{ steps.stamp.outputs.month }}
+          STAMP: ${{ steps.stamp.outputs.stamp }}
+          MODELS: ${{ needs.eval.outputs.models }}
+        run: |
+          cd store
+          git ls-remote --exit-code --heads origin eval-results > /dev/null || { echo "::error::no eval-results branch to add results to"; exit 1; }
+          git fetch -q --depth 1 origin eval-results
+          git checkout -q -f -B eval-results FETCH_HEAD
+          python3 -I ../code/scripts/live-eval.py record-results "$RUNNER_TEMP/results" . --run "$RUN_ID" --month "$MONTH" \
+            --stamp "$STAMP" --models "$MODELS"
+          mkdir -p results
+          git add results
+          if git diff --cached --quiet; then echo "No results to record."; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "Live eval spend and results, run $RUN_ID"
+            commit -q -m "Live eval results, run $RUN_ID"
           git push -q origin eval-results

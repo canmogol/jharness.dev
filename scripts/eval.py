@@ -193,13 +193,24 @@ def in_flight(settings):
     return 1 + int((settings.get("agent") or {}).get("subagentsRunning", DEFAULT_RUNNING))
 
 
+def reachable(settings, profile_name):
+    """The profiles a run's requests can use: its own, and every profile a subagent may pick (spawnAgent's model is any
+    of settings' models; review R3 of PR #352)."""
+    names = set((settings.get("models") or {}).keys())
+    names.add(profile_name or settings.get("model"))
+    return sorted(n for n in names if n)
+
+
 def reserve_for(t, args):
-    """What a task's limit keeps back from what is left of the cap: every request that can be in flight, at its worst."""
+    """What a task's limit keeps back from what is left of the cap: every request that can be in flight, each at the
+    worst of every profile the run can reach. None if one of them has no price."""
     if args.reserve is not None:
         return args.reserve
     settings = task_settings(t, args)
-    worst = worst_request(settings, args.model)
-    return None if worst is None else round(in_flight(settings) * worst, 4)
+    worst = [worst_request(settings, n) for n in reachable(settings, args.model)]
+    if not worst or any(w is None for w in worst):
+        return None
+    return round(in_flight(settings) * max(worst), 4)
 
 
 def check_env():
@@ -313,12 +324,12 @@ def number(v):
 
 def ledger_total(entries):
     """The dollars a ledger counts: each ended task's counted spend, and each task that started and never ended at its
-    full limit. No amount counts below zero."""
+    full limit and its reserve (review R4 of PR #352). No amount counts below zero."""
     started, ended = {}, {}
     for e in entries:
         key = (e.get("model"), e.get("task"), e.get("run"))
         if e.get("event") == "start":
-            started[key] = max(0.0, number(e.get("limitUsd")))
+            started[key] = max(0.0, number(e.get("limitUsd"))) + max(0.0, number(e.get("reserveUsd")))
         elif e.get("event") == "end":
             ended[key] = max(0.0, number(e.get("countedUsd")))
     return round(sum(ended.values()) + sum(v for k, v in started.items() if k not in ended), 6)
@@ -391,7 +402,8 @@ def sessions_phase(tasks, args, work):
             if args.max_cost is not None:
                 reserve = reserve_for(t, args)
                 if reserve is None:
-                    raise Broken("the model profile has no price, so --max-cost can't count the run")
+                    raise Broken("a model profile the run can reach (its own, or one a subagent may pick) has no price, "
+                                 "so --max-cost can't count the run")
                 limit = round(args.max_cost - spent - reserve, 4)
                 if limit <= 0:
                     records[t["id"]] = {"task": t["id"], "skipped": "cap"}
@@ -399,12 +411,14 @@ def sessions_phase(tasks, args, work):
                         t["id"], args.max_cost, spent, reserve), flush=True)
                     continue
             base = {"model": args.model, "task": t["id"], "run": run_id}
-            ledger_write(spend, dict(base, event="start", limitUsd=limit, at=now()))
+            ledger_write(spend, dict(base, event="start", limitUsd=limit, reserveUsd=reserve if limit is not None else None, at=now()))
             r = run_session(t, args, work, homes, limit)
             usage = r["result"].get("usage") if isinstance(r["result"].get("usage"), dict) else {}
             known = r["exitCode"] is not None and "costUsd" in usage
             cost = max(0.0, number(usage.get("costUsd")))
-            counted = cost if known else (limit if limit is not None else cost)
+            # Review R4 of PR #352: a task timed out or killed still has its requests in flight, which finish and are
+            # billed: it counts at its limit and the reserve kept back for them.
+            counted = cost if known else (round(limit + reserve, 6) if limit is not None else cost)
             ledger_write(spend, dict(base, event="end", costUsd=cost, known=known, countedUsd=counted, at=now()))
             spent += counted
             records[t["id"]] = r

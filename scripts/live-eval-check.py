@@ -117,9 +117,6 @@ def check_job(lines, problems):
     span = (i, block_end(lines, i))
     kind = child_indent(lines, i)
     keys = {k: (v, j) for k, v, j in blocks(lines, i + 1, kind)}
-    env = keys.get("environment", ("", 0))[0].strip("\"'")
-    if env != "live-eval":
-        problems.append(FILE + ": job %s holds the key outside the live-eval environment" % name)
     if "permissions" not in keys:
         problems.append(FILE + ": job %s holds the key without its own permissions" % name)
     else:
@@ -136,12 +133,15 @@ def check_job(lines, problems):
     steps = keys.get("steps")
     if steps is None or not (steps[1] < h):
         problems.append(FILE + ": %s must be in a step's env, not the job's" % KEY)
-    return span
+    return name, span
 
 
-ENV_LINE = re.compile(r"^\s*environment:\s*[\"']?live-eval[\"']?\s*(#.*)?$")
-# Any way a workflow reads secrets by a built name, or all of them.
-WIDE = re.compile(r"secrets\s*\[|toJSON\s*\(\s*secrets|secrets\s*:\s*inherit|\bsecrets\s*\)")
+# Any way a workflow reads secrets by a built name, or all of them (review R2 of PR #352 added the last three).
+WIDE = re.compile(r"secrets\s*\[|toJSON\s*\(\s*secrets|secrets\s*:\s*inherit|\bsecrets\s*\)|secrets\s*\.\s*\*"
+                  r"|join\s*\(\s*secrets|\bsecrets\s*,")
+EXPR = re.compile(r"\$\{\{(.*?)(?:\}\}|$)")
+# Inside an expression, secrets may only be read as secrets.NAME.
+NAMED = re.compile(r"\bsecrets\b(?!\s*\.\s*[A-Za-z_][A-Za-z0-9_-]*\b(?!\s*\*))")
 
 
 def code(line):
@@ -149,15 +149,260 @@ def code(line):
     return line.split(" #")[0] if not line.lstrip().startswith("#") else ""
 
 
+def wide(line):
+    c = code(line)
+    return bool(WIDE.search(c)) or any(NAMED.search(e) for e in EXPR.findall(c))
+
+
+# ---------------------------------------------------------------- a strict reader of the workflows' YAML (review R2)
+
+class Unreadable(Exception):
+    pass
+
+
+class Scalar:
+    """A scalar as written: raw (without its comment) and the line it starts on."""
+
+    def __init__(self, raw, line, block=False):
+        self.raw, self.line, self.block = raw, line, block
+
+    def plain(self):
+        """The value of a plain or simply quoted scalar, or None for anything else (escapes, block or flow forms)."""
+        r = self.raw
+        if self.block or not r:
+            return None
+        if r[0] == "'" and r[-1] == "'" and len(r) >= 2:
+            return r[1:-1].replace("''", "'")
+        if r[0] == '"' and r[-1] == '"' and len(r) >= 2:
+            return None if "\\" in r[1:-1] or '"' in r[1:-1] else r[1:-1]
+        if r[0] in "[{&*!|>%@`\"'" or ": " in r or " #" in r:
+            return None
+        return r
+
+
+KEY_RE = re.compile(r"""^("[^"\\]*"|'[^']*'|[^\s"'#?\-\[\]{},&*!|>%@`][^:]*?|-[^\s:][^:]*?)\s*:(?:\s+(.*))?$""")
+BLOCK = re.compile(r"^[|>][-+0-9]*$")
+
+
+def strip_comment(s):
+    """s without a trailing comment, for quotes that open at a token's start."""
+    q = None
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if q:
+            if q == '"' and c == "\\":
+                i += 2
+                continue
+            if c == q:
+                if q == "'" and s[i + 1:i + 2] == "'":
+                    i += 2
+                    continue
+                q = None
+        elif c in "\"'" and (i == 0 or s[i - 1] in " [{,:"):
+            q = c
+        elif c == "#" and (i == 0 or s[i - 1] in " \t"):
+            return s[:i].rstrip()
+        i += 1
+    return s.rstrip()
+
+
+def closed(v):
+    """Whether a scalar's quotes and brackets are closed on what is read so far."""
+    t = strip_comment(v)
+    if t[:1] in "\"'":
+        q = t[0]
+        body = t[1:]
+        if q == "'":
+            body = body.replace("''", "")
+        else:
+            body = re.sub(r"\\.", "", body)
+        return q in body
+    if t[:1] in "[{":
+        depth = 0
+        for c in re.sub(r'"[^"]*"|\'[^\']*\'', "", t):
+            depth += c in "[{"
+            depth -= c in "]}"
+        return depth <= 0
+    return True
+
+
+def read_yaml(text):
+    """The workflow as nested dicts, lists and Scalars. Raises Unreadable for anything outside block mappings, block
+    lists, one-line or continued scalars, block scalars and flow lists kept as text: anchors, aliases, tags, merge keys,
+    complex keys, tabs, several documents and repeated keys."""
+    lines = []
+    for n, raw in enumerate(text.split("\n"), 1):
+        body = raw.rstrip()
+        if not body.strip():
+            lines.append((n, -1, ""))
+            continue
+        ind = len(body) - len(body.lstrip(" "))
+        if body[ind] == "\t":
+            raise Unreadable("line %d: a tab in the indent" % n)
+        lines.append((n, ind, body[ind:]))
+    if lines and lines[0][2] == "---":
+        lines[0] = (lines[0][0], -1, "")
+    pos = [0]
+
+    def skip():
+        while pos[0] < len(lines) and (lines[pos[0]][1] < 0 or lines[pos[0]][2].startswith("#")):
+            pos[0] += 1
+
+    def peek():
+        skip()
+        return lines[pos[0]] if pos[0] < len(lines) else None
+
+    def scalar_after(v, n, ind):
+        """The scalar v that starts on line n of a node at indent ind, with its block or continuation lines."""
+        if v[:1] in "&*!" or v.startswith("<<"):
+            raise Unreadable("line %d: anchors, aliases and tags aren't read" % n)
+        if BLOCK.match(v):
+            while pos[0] < len(lines) and (lines[pos[0]][1] < 0 or lines[pos[0]][1] > ind):
+                pos[0] += 1
+            return Scalar(v, n, block=True)
+        parts = [v]
+        while True:
+            nxt = peek()
+            if nxt is None or nxt[1] <= ind:
+                break
+            parts.append(nxt[2])
+            pos[0] += 1
+        joined = strip_comment(" ".join(parts))
+        if not closed(joined):
+            raise Unreadable("line %d: a quote or bracket that doesn't close" % n)
+        return Scalar(joined, n)
+
+    def node(ind):
+        first = peek()
+        if first is None or first[1] < ind:
+            return None
+        if first[2] == "-" or first[2].startswith("- "):
+            return seq(first[1])
+        return mapping(first[1])
+
+    def mapping(ind):
+        out = {}
+        while True:
+            cur = peek()
+            if cur is None or cur[1] < ind:
+                return out
+            n, ci, t = cur
+            if ci > ind or t == "-" or t.startswith("- "):
+                if ci == ind:
+                    return out
+                raise Unreadable("line %d: indented where no value can start" % n)
+            m = KEY_RE.match(t)
+            if not m:
+                raise Unreadable("line %d: not a key: value line" % n)
+            key = m.group(1)
+            if key[:1] in "\"'":
+                key = key[1:-1]
+            if key == "<<":
+                raise Unreadable("line %d: merge keys aren't read" % n)
+            if key in out:
+                raise Unreadable("line %d: %s repeated" % (n, key))
+            pos[0] += 1
+            v = strip_comment(m.group(2) or "")
+            if v:
+                out[key] = scalar_after(v, n, ci)
+            else:
+                nxt = peek()
+                if nxt is not None and (nxt[1] > ci or (nxt[1] == ci and (nxt[2] == "-" or nxt[2].startswith("- ")))):
+                    out[key] = node(nxt[1])
+                else:
+                    out[key] = None
+
+    def seq(ind):
+        out = []
+        while True:
+            cur = peek()
+            if cur is None or cur[1] < ind:
+                return out
+            n, ci, t = cur
+            if ci > ind:
+                raise Unreadable("line %d: indented where no item can start" % n)
+            if not (t == "-" or t.startswith("- ")):
+                return out
+            rest = t[1:].lstrip()
+            if not rest:
+                pos[0] += 1
+                nxt = peek()
+                out.append(node(nxt[1]) if nxt is not None and nxt[1] > ci else None)
+                continue
+            inner = ci + len(t) - len(rest)
+            if KEY_RE.match(rest) and not rest.startswith(("'", '"')) or re.match(r"""^("[^"]*"|'[^']*')\s*:(\s|$)""", rest):
+                lines[pos[0]] = (n, inner, rest)
+                out.append(mapping(inner))
+            else:
+                pos[0] += 1
+                out.append(scalar_after(strip_comment(rest), n, ci))
+
+    doc = node(0)
+    if peek() is not None:
+        raise Unreadable("line %d: not read" % peek()[0])
+    if not isinstance(doc, dict):
+        raise Unreadable("not a mapping")
+    return doc
+
+
+def environment_of(value):
+    """(name, problem) of a job's environment: name: or its scalar, written plainly, with no expression."""
+    s = value
+    if isinstance(value, dict):
+        if set(value) - {"name", "url"}:
+            return None, "an environment mapping with keys other than name and url"
+        s = value.get("name")
+    if not isinstance(s, Scalar):
+        return None, "an environment that isn't a name, or a mapping with one"
+    if "${{" in s.raw:
+        return None, "an environment named by an expression (${{ }})"
+    name = s.plain()
+    if name is None or not re.fullmatch(r"[A-Za-z0-9_.\- ]+", name):
+        return None, "an environment name that isn't written plainly: " + s.raw
+    return name, None
+
+
+def environments(name, text, problems):
+    """{job: (environment, line)} of a workflow, or None if it can't be read; problems for unreadable values."""
+    try:
+        doc = read_yaml(text)
+    except Unreadable as e:
+        problems.append("%s: can't be read, so its environments can't be checked (%s)" % (name, e))
+        return None
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict):
+        problems.append("%s: jobs isn't a block mapping" % name)
+        return None
+    out = {}
+    for job, body in jobs.items():
+        if not isinstance(body, dict):
+            problems.append("%s: job %s isn't a block mapping" % (name, job))
+            continue
+        if "environment" in body:
+            env, why = environment_of(body["environment"])
+            v = body["environment"]
+            line = v.line if isinstance(v, Scalar) else (v.get("name").line if isinstance(v, dict) and isinstance(v.get("name"), Scalar) else 0)
+            if why:
+                problems.append("%s:%d: job %s has %s" % (name, line, job, why))
+            else:
+                out[job] = (env, line)
+    return out
+
+
 def check_others(name, lines, problems):
     for i, l in enumerate(lines):
         c = code(l)
         if KEY in c:
             problems.append("%s:%d: names %s; only %s may hold it" % (name, i + 1, KEY, FILE))
-        if WIDE.search(c):
+        if wide(l):
             problems.append("%s:%d: reads secrets by a built name or all at once" % (name, i + 1))
-        if ENV_LINE.match(c) or ("environment" in c and "live-eval" in c):
+        if "environment" in c and "live-eval" in c.lower():
             problems.append("%s:%d: uses the live-eval environment; only %s's eval job may" % (name, i + 1, FILE))
+    envs = environments(name, "\n".join(lines), problems) or {}
+    for job, (env, line) in envs.items():
+        if env.strip().lower() == "live-eval":
+            problems.append("%s:%d: job %s uses the live-eval environment; only %s's eval job may" % (name, line, job, FILE))
 
 
 def check(root):
@@ -180,16 +425,18 @@ def check(root):
     secret_lines = [i for i, l in enumerate(lines) if re.search(r"\bsecrets\b", code(l))]
     key_lines = [i for i, l in enumerate(lines) if KEY in code(l)]
     for i in secret_lines:
-        if i not in key_lines or WIDE.search(code(lines[i])):
+        if i not in key_lines or wide(lines[i]):
             problems.append("%s:%d: uses a secret other than the key's one line" % (FILE, i + 1))
-    envs = [i for i, l in enumerate(lines) if "environment" in code(l) and "live-eval" in code(l)]
+    envs = environments(FILE, "\n".join(lines), problems)
     check_triggers(lines, problems)
     job = check_job(lines, problems)
-    if job is not None:
-        start, end = job
-        for i in envs:
-            if not (start < i < end) or not ENV_LINE.match(code(lines[i])):
-                problems.append("%s:%d: names the live-eval environment outside the job that holds the key" % (FILE, i + 1))
+    if job is not None and envs is not None:
+        name, _ = job
+        if envs.get(name, ("", 0))[0] != "live-eval":
+            problems.append(FILE + ": job %s holds the key outside the live-eval environment" % name)
+        for other, (env, line) in sorted(envs.items()):
+            if other != name and env.strip().lower() == "live-eval":
+                problems.append("%s:%d: job %s names the live-eval environment; only the job that holds the key may" % (FILE, line, other))
     return problems
 
 
