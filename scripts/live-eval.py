@@ -21,9 +21,13 @@
   live-eval.py sanitize IN OUT
       Rewrites a results file with only the fields and types the comparison reads, for the eval-results branch; a
       malformed file is dropped with its reason, never an error.
-  live-eval.py record-spend SPEND STORE --run ID --month M --stamp S [--eval-job R] [--eval-step O] [--download O]
-      Copies the keyed job's ledgers into STORE/spend/M. If the key's step may have run and they didn't arrive, writes
-      a ledger that counts the run at the full $45 handout and exits 1.
+  live-eval.py reserve STORE --trigger T --run ID --month M --stamp S [--first-run]
+      The budget, as above, from STORE (the eval-results branch); if the run may start, also writes
+      STORE/spend/M/S-ID-pending.jsonl, which counts the run at all it is handed until record-spend replaces it.
+  live-eval.py record-spend SPEND STORE --run ID --month M --stamp S --artifact ID [--eval-job R] [--eval-step O]
+                            [--download O]
+      Replaces the run's pending file with the keyed job's ledgers from SPEND, or removes it if the key step was
+      skipped; anything missing or doubtful leaves it in place and exits 1.
   live-eval.py record-results RESULTS STORE --run ID --month M --stamp S --models M1,M2
       Copies RESULTS/MODEL.json of each of the run's models, sanitized, into STORE/results/M; nothing else is read.
   live-eval.py scan NAME PATH...
@@ -100,8 +104,40 @@ def budget(history, trigger, month, first_run=False):
         why = ("the month's planned $%.0f is spent ($%.2f); start a run by hand to go on, up to $%.0f" % (PLANNED, s, HANDOUT)
                if trigger == "schedule" and s < HANDOUT else
                "the month's $%.0f is handed out ($%.2f spent; the ceiling is $%.0f)" % (HANDOUT, s, CEILING))
+        held = pending_files(history, month)
+        if held:
+            why += ("; %d run(s) are still held at their full handout until their real spend is recorded or someone "
+                    "removes the file by hand: %s" % (len(held), ", ".join(held)))
         return {"start": False, "leftUsd": 0.0, "spentUsd": s, "reason": why}
     return {"start": True, "leftUsd": round(line - s, 4), "spentUsd": s, "reason": ""}
+
+
+PENDING = "-pending.jsonl"
+
+
+def pending_files(history, month):
+    """The month's pending reservations: runs whose real spend was never recorded (review S3 of PR #352)."""
+    return [os.path.relpath(p, history) for p in sorted(glob.glob(os.path.join(history, "spend", month, "*" + PENDING)))]
+
+
+def pending_name(stamp, run):
+    return "%s-%s%s" % (stamp, run, PENDING)
+
+
+def reserve(args):
+    """Review S1 and S3 of PR #352: before the key is used, the run is written down at all it may spend. Prints the
+    budget as JSON, with the pending file's path under STORE when the run may start; spent() counts that file at its
+    full value (a start line without an end) until record-spend replaces it with the real ledgers."""
+    b = budget(args.store, args.trigger, args.month, args.first_run)
+    if b["start"]:
+        rel = os.path.join("spend", args.month, pending_name(args.stamp, args.run))
+        os.makedirs(os.path.join(args.store, "spend", args.month), exist_ok=True)
+        with open(os.path.join(args.store, rel), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"model": "pending", "task": "run", "run": args.run, "event": "start",
+                                "limitUsd": b["leftUsd"], "at": evalpy.now()}) + "\n")
+        b["pending"] = rel
+    print(json.dumps(b))
+    return 0
 
 
 def files_under(paths):
@@ -376,27 +412,36 @@ def record_results(args):
 
 
 def record_spend(args):
-    """Copies the keyed job's ledgers into STORE/spend/MONTH. If the key's step may have run and its ledgers didn't
-    arrive, the run is counted at the full handout and this fails (review R4 of PR #352): spend that can't be read is
-    never taken as none. Only a keyed job, or its key step, known to be skipped needs no ledger."""
-    needed = args.eval_job != "skipped" and args.eval_step != "skipped"
-    dest = os.path.join(args.store, "spend", args.month)
-    marker = os.path.join(args.spend, "started")
-    ledgers = sorted(glob.glob(os.path.join(args.spend, "*.jsonl")))
-    arrived = args.download == "success" and os.path.isfile(marker)
-    if ledgers or (needed and not arrived):
-        os.makedirs(dest, exist_ok=True)
-    for path in ledgers:
-        shutil.copyfile(path, os.path.join(dest, "%s-%s-%s" % (args.stamp, args.run, os.path.basename(path))))
-    if needed and not arrived:
-        with open(os.path.join(dest, "%s-%s-missing.jsonl" % (args.stamp, args.run)), "w", encoding="utf-8") as f:
-            f.write(json.dumps({"model": "unknown", "task": "spend-missing", "run": args.run, "event": "start",
-                                "limitUsd": HANDOUT, "at": evalpy.now()}) + "\n")
-        print("::error title=live eval::run %s's spend didn't arrive (download %s, eval job %s, key step %s); it is counted "
-              "at the full $%.0f handout. If it spent less, replace spend/%s/%s-%s-missing.jsonl on eval-results by hand"
-              % (args.run, args.download or "?", args.eval_job or "?", args.eval_step or "?", HANDOUT, args.month, args.stamp, args.run))
+    """Replaces the run's pending reservation in STORE/spend/MONTH with the keyed job's own ledgers, or leaves it in
+    place (review S1, S3 of PR #352): spend that can't be read is never taken as less than the handout. The ledgers are
+    taken only when the download of the eval step's artifact, by its id, succeeded and holds that step's started
+    marker for this run. A keyed job, or a key step, known to be skipped spent nothing, and the reservation goes."""
+    pending = os.path.join(args.store, "spend", args.month, pending_name(args.stamp, args.run))
+    if not os.path.isfile(pending):
+        print("::error title=live eval::run %s has no pending reservation (%s) to replace" % (args.run, os.path.relpath(pending, args.store)))
         return 1
-    print("live-eval: %d ledger(s) recorded%s" % (len(ledgers), "" if needed else "; the key step didn't run"))
+    if args.eval_job == "skipped" or args.eval_step == "skipped":
+        os.remove(pending)
+        print("live-eval: the key step didn't run; the reservation is removed")
+        return 0
+    marker = os.path.join(args.spend, "started")
+    try:
+        with open(marker, encoding="utf-8") as f:
+            mark = f.read().strip()
+    except OSError:
+        mark = None
+    if args.download != "success" or not args.artifact or mark != args.run:
+        print("::error title=live eval::run %s's spend can't be trusted (download %s, artifact %s, marker %s, eval job %s, "
+              "key step %s); it stays counted at its full handout in %s. Replace that file with the run's ledgers by hand, "
+              "or remove it, once the run's spend is known (docs/testing/evals.md)"
+              % (args.run, args.download or "?", args.artifact or "none", "ok" if mark == args.run else "missing",
+                 args.eval_job or "?", args.eval_step or "?", os.path.relpath(pending, args.store)))
+        return 1
+    ledgers = sorted(glob.glob(os.path.join(args.spend, "*.jsonl")))
+    for path in ledgers:
+        shutil.copyfile(path, os.path.join(os.path.dirname(pending), "%s-%s-%s" % (args.stamp, args.run, os.path.basename(path))))
+    os.remove(pending)
+    print("live-eval: %d ledger(s) recorded in place of the reservation" % len(ledgers))
     return 0
 
 
@@ -544,11 +589,18 @@ def main(argv=None):
     p = sub.add_parser("sanitize")
     p.add_argument("src")
     p.add_argument("dest")
+    p = sub.add_parser("reserve")
+    p.add_argument("store")
+    p.add_argument("--trigger", required=True, choices=["schedule", "manual", "release"])
+    p.add_argument("--first-run", action="store_true")
+    for a in ("--run", "--month", "--stamp"):
+        p.add_argument(a, required=True)
     p = sub.add_parser("record-spend")
     p.add_argument("spend")
     p.add_argument("store")
     for a in ("--run", "--month", "--stamp"):
         p.add_argument(a, required=True)
+    p.add_argument("--artifact", default="")
     p.add_argument("--eval-job", default="")
     p.add_argument("--eval-step", default="")
     p.add_argument("--download", default="")
@@ -581,6 +633,8 @@ def main(argv=None):
         if why:
             print("::warning title=live eval::%s dropped: %s" % (os.path.basename(args.src), why))
         return 0
+    if args.cmd == "reserve":
+        return reserve(args)
     if args.cmd == "record-spend":
         return record_spend(args)
     if args.cmd == "record-results":

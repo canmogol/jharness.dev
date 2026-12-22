@@ -6,8 +6,9 @@
 Checks the workflows under ROOT/.github/workflows (default: this checkout):
   1. Only live-eval.yml names ANTHROPIC_API_KEY, and only once: in the env of one step. live-eval.yml uses no other
      secret at all (no `secrets.`, `secrets[`, `toJSON(secrets)` or `secrets: inherit`) outside that line.
-  2. No workflow reads secrets by a built name or all at once (`secrets[`, `toJSON(secrets)`), and no job but that one
-     names the live-eval environment.
+  2. No workflow reads secrets by a built name or all at once (`secrets[`, `toJSON(secrets)`), no job but that one
+     names the live-eval environment, in any form, and no job calls a workflow other than a local one in
+     .github/workflows, which is checked here too.
   3. live-eval.yml starts only on schedule, workflow_dispatch, or a push to release-* branches: never pull_request,
      pull_request_target, workflow_run or any other event, so code from a fork or a pull request never runs with it.
   4. The job holding the key runs in the live-eval environment and may only read the repository (contents: read,
@@ -363,7 +364,7 @@ def environment_of(value):
     return name, None
 
 
-def environments(name, text, problems):
+def environments(name, text, problems, folder=None):
     """{job: (environment, line)} of a workflow, or None if it can't be read; problems for unreadable values."""
     try:
         doc = read_yaml(text)
@@ -379,6 +380,15 @@ def environments(name, text, problems):
         if not isinstance(body, dict):
             problems.append("%s: job %s isn't a block mapping" % (name, job))
             continue
+        if "uses" in body:
+            # Review S2 of PR #352: a called workflow can name the environment where this check doesn't look. Only a
+            # local one, in this folder, is allowed: it is a workflow file here, so it is checked like the rest.
+            target = body["uses"].plain() if isinstance(body["uses"], Scalar) else None
+            local = re.fullmatch(r"\./\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)", target or "")
+            if not local or folder is None or not os.path.isfile(os.path.join(folder, local.group(1))):
+                v = body["uses"]
+                problems.append("%s:%d: job %s calls %s; only a workflow in .github/workflows, which this check reads, may be called"
+                                % (name, v.line if isinstance(v, Scalar) else 0, job, v.raw if isinstance(v, Scalar) else "a workflow"))
         if "environment" in body:
             env, why = environment_of(body["environment"])
             v = body["environment"]
@@ -390,7 +400,7 @@ def environments(name, text, problems):
     return out
 
 
-def check_others(name, lines, problems):
+def check_others(name, lines, problems, folder=None):
     for i, l in enumerate(lines):
         c = code(l)
         if KEY in c:
@@ -399,7 +409,7 @@ def check_others(name, lines, problems):
             problems.append("%s:%d: reads secrets by a built name or all at once" % (name, i + 1))
         if "environment" in c and "live-eval" in c.lower():
             problems.append("%s:%d: uses the live-eval environment; only %s's eval job may" % (name, i + 1, FILE))
-    envs = environments(name, "\n".join(lines), problems) or {}
+    envs = environments(name, "\n".join(lines), problems, folder) or {}
     for job, (env, line) in envs.items():
         if env.strip().lower() == "live-eval":
             problems.append("%s:%d: job %s uses the live-eval environment; only %s's eval job may" % (name, line, job, FILE))
@@ -412,7 +422,7 @@ def check(root):
         if not name.endswith((".yml", ".yaml")) or name == FILE:
             continue
         with open(os.path.join(folder, name), encoding="utf-8") as f:
-            check_others(name, f.read().split("\n"), problems)
+            check_others(name, f.read().split("\n"), problems, folder)
     path = os.path.join(folder, FILE)
     if not os.path.isfile(path):
         problems.append(FILE + ": missing")
@@ -427,7 +437,7 @@ def check(root):
     for i in secret_lines:
         if i not in key_lines or wide(lines[i]):
             problems.append("%s:%d: uses a secret other than the key's one line" % (FILE, i + 1))
-    envs = environments(FILE, "\n".join(lines), problems)
+    envs = environments(FILE, "\n".join(lines), problems, folder)
     check_triggers(lines, problems)
     job = check_job(lines, problems)
     if job is not None and envs is not None:

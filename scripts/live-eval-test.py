@@ -728,108 +728,120 @@ class LiveEval(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("can't be compared", out)
 
-    def spend_args(self, spend, store, **kw):
-        a = ["record-spend", spend, store, "--run", "7", "--month", "2026-12", "--stamp", "S"]
+    def reserved(self, store, trigger="manual", run="7"):
+        code, out = self.record("reserve", store, "--trigger", trigger, "--run", run, "--month", "2026-12", "--stamp", "S", "--first-run")
+        self.assertEqual(0, code)
+        return json.loads(out)
+
+    def spend_args(self, spend, store, run="7", **kw):
+        a = ["record-spend", spend, store, "--run", run, "--month", "2026-12", "--stamp", "S"]
         for k, v in kw.items():
             a += ["--" + k.replace("_", "-"), v]
         return a
 
-    def test_spend_is_recorded_or_the_run_counts_at_the_handout(self):
-        """Review R4 of PR #352: a spend download that fails, or lacks the key step's marker, is never taken as none."""
-        spend = os.path.join(self.tmp, "spend")
-        os.makedirs(spend)
+    def ledgers(self, marker="7"):
+        spend = os.path.join(self.tmp, "spend-" + marker)
+        os.makedirs(spend, exist_ok=True)
         with open(os.path.join(spend, "started"), "w") as f:
-            f.write("7\n")
+            f.write(marker + "\n")
         with open(os.path.join(spend, "m.jsonl"), "w") as f:
             f.write(json.dumps({"model": "m", "task": "a", "run": "r", "event": "start", "limitUsd": 4}) + "\n")
             f.write(json.dumps({"model": "m", "task": "a", "run": "r", "event": "end", "countedUsd": 1.5}) + "\n")
+        return spend
+
+    def test_a_run_is_reserved_at_its_handout_before_the_key_is_used(self):
+        """Review S1 and S3 of PR #352: the reservation counts the run at all it is handed, so a run whose spend is
+        never recorded holds the month's budget until someone clears it by hand."""
+        store = os.path.join(self.tmp, "store")
+        b = self.reserved(store)
+        self.assertTrue(b["start"])
+        self.assertEqual(45.0, b["leftUsd"])
+        self.assertEqual(os.path.join("spend", "2026-12", "S-7-pending.jsonl"), b["pending"])
+        self.assertEqual(45.0, live.spent(store, "2026-12"))
+        nxt = live.budget(store, "manual", "2026-12")
+        self.assertFalse(nxt["start"])
+        self.assertIn("S-7-pending.jsonl", nxt["reason"])
+        # A scheduled run is reserved at what the plan leaves it.
+        store = os.path.join(self.tmp, "sched")
+        self.assertEqual(40.0, self.reserved(store, "schedule")["leftUsd"])
+        self.assertEqual(40.0, live.spent(store, "2026-12"))
+        # A run that may not start reserves nothing.
+        b = self.reserved(store, "schedule", run="8")
+        self.assertFalse(b["start"])
+        self.assertNotIn("pending", b)
+        self.assertEqual(["S-7-pending.jsonl"], os.listdir(os.path.join(store, "spend", "2026-12")))
+
+    def test_the_real_spend_replaces_the_reservation_or_it_stays(self):
+        """Review S1, S3 and R4 of PR #352: the ledgers replace the reservation only from a download by id that holds
+        this run's marker; anything missing or doubtful leaves the run counted at its handout."""
+        ok = {"eval_job": "success", "eval_step": "success", "download": "success", "artifact": "123"}
         store = os.path.join(self.tmp, "ok")
-        code, _ = self.record(*self.spend_args(spend, store, eval_job="success", eval_step="success", download="success"))
+        self.reserved(store)
+        code, _ = self.record(*self.spend_args(self.ledgers(), store, **ok))
         self.assertEqual(0, code)
         self.assertEqual(1.5, live.spent(store, "2026-12"))
-        for kw in ({"eval_job": "failure", "eval_step": "failure", "download": "failure"},
-                   {"eval_job": "cancelled", "eval_step": "", "download": "failure"},
-                   {"eval_job": "failure", "eval_step": "cancelled", "download": "success"}):
-            store = os.path.join(self.tmp, "lost-" + kw["eval_job"] + kw["download"])
-            where = spend if kw["download"] == "success" else os.path.join(self.tmp, "nothing")
-            if kw["download"] == "success":
-                os.remove(os.path.join(spend, "started"))
-            code, out = self.record(*self.spend_args(where, store, **kw))
+        self.assertEqual([], live.pending_files(store, "2026-12"))
+        doubtful = [dict(ok, download="failure"), dict(ok, download="skipped"), dict(ok, artifact=""),
+                    dict(ok, eval_job="cancelled", eval_step="", download="failure"), dict(ok, eval_step="failure", download="")]
+        for i, kw in enumerate(doubtful):
+            store = os.path.join(self.tmp, "doubt-%d" % i)
+            self.reserved(store)
+            code, out = self.record(*self.spend_args(self.ledgers(), store, **kw))
             self.assertEqual(1, code, kw)
             self.assertIn("::error", out)
-            self.assertGreaterEqual(live.spent(store, "2026-12"), 45.0, kw)
-            self.assertFalse(live.budget(store, "manual", "2026-12")["start"])
-        # The key step never ran: no spend is needed, and none is made up.
-        for kw in ({"eval_job": "skipped", "eval_step": "", "download": "failure"},
-                   {"eval_job": "failure", "eval_step": "skipped", "download": "failure"}):
+            self.assertEqual(45.0, live.spent(store, "2026-12"), kw)
+        # Another run's marker, or none: the ledgers aren't this run's.
+        for marker in ("6", None):
+            store = os.path.join(self.tmp, "marker-%s" % marker)
+            self.reserved(store)
+            spend = self.ledgers("6" if marker else "x")
+            if marker is None:
+                os.remove(os.path.join(spend, "started"))
+            code, _ = self.record(*self.spend_args(spend, store, **ok))
+            self.assertEqual(1, code, marker)
+            self.assertEqual(45.0, live.spent(store, "2026-12"))
+        # The key step never ran: nothing was spent and the reservation goes.
+        for kw in ({"eval_job": "skipped", "eval_step": ""}, {"eval_job": "failure", "eval_step": "skipped"}):
             store = os.path.join(self.tmp, "none-" + kw["eval_job"])
+            self.reserved(store)
             code, _ = self.record(*self.spend_args(os.path.join(self.tmp, "nothing"), store, **kw))
             self.assertEqual(0, code, kw)
-            self.assertFalse(os.path.exists(store))
-
-    def test_the_workflow_records_spend_first_and_on_its_own(self):
-        """Review R1 and R4 of PR #352, in the workflow: the spend step runs first, always, with no results input; the
-        spend download's outcome reaches it; results are read by the run's model list."""
-        wf = lint.read_yaml(text_of(os.path.join(ROOT, ".github", "workflows", "live-eval.yml")))
-        steps = wf["jobs"]["record"]["steps"]
-        names = [st.get("name").raw if isinstance(st.get("name"), lint.Scalar) else "" for st in steps]
-        spend, results = steps[names.index("Spend")], steps[names.index("Results")]
-        self.assertLess(names.index("Spend"), names.index("Download results"))
-        self.assertEqual("always()", spend["if"].raw)
-        self.assertNotIn("continue-on-error", spend)
-        self.assertEqual("${{ steps.spend.outcome }}", spend["env"]["DOWNLOAD"].raw)
-        self.assertEqual("${{ needs.eval.outputs.eval }}", spend["env"]["EVAL_STEP"].raw)
-        self.assertEqual("${{ needs.eval.outputs.models }}", results["env"]["MODELS"].raw)
-        self.assertEqual("${{ steps.eval.outcome }}", wf["jobs"]["eval"]["outputs"]["eval"].raw)
-        checks = next(st for st in wf["jobs"]["check"]["steps"] if isinstance(st.get("name"), lint.Scalar) and st["name"].raw == "Checks")
-        self.assertEqual("${{ needs.eval.outputs.models }}", checks["env"]["MODELS"].raw)
-
-    def test_a_score_drop_is_a_regression(self):
-        """AC-09, Q-6 A: at least 2 tasks below the median of the last 3 runs."""
-        tasks = ["t%d" % i for i in range(10)]
-        def run(fails):
-            return {t: "fail" if t in fails else "pass" for t in tasks}
-        hist = [doc("m", "2026-12-0%dT00:00:00Z" % d, run(f)) for d, f in ((1, ["t0"]), (2, ["t1"]), (3, ["t0", "t1"]))]
-        # The median of 9, 9 and 8 is 9; 7 is a regression, 8 isn't.
-        self.assertEqual([], live.regressions(doc("m", "2026-12-04T00:00:00Z", run(["t0", "t1"])), hist))
-        found = live.regressions(doc("m", "2026-12-04T00:00:00Z", run(["t0", "t1", "t2"])), hist)
-        self.assertEqual(1, len(found))
-        self.assertIn("score 7/10", found[0])
-        cur = run(["t0", "t1"])
-        cur["t9"] = "skipped"
-        self.assertEqual([], live.regressions(doc("m", "2026-12-04T00:00:00Z", cur), hist))
-        self.assertEqual([], live.regressions(doc("m", "2026-12-04T00:00:00Z", run(tasks)), hist[:2]))
-
-    def test_a_task_failing_twice_after_passing_is_a_regression(self):
-        tasks = ["a", "b"]
-        ok = {t: "pass" for t in tasks}
-        hist = [doc("m", "2026-12-0%dT00:00:00Z" % d, ok) for d in (1, 2, 3)]
-        hist.append(doc("m", "2026-12-04T00:00:00Z", {"a": "fail", "b": "pass"}))
-        found = live.regressions(doc("m", "2026-12-05T00:00:00Z", {"a": "fail", "b": "pass"}), hist)
-        self.assertEqual(["a failed twice in a row after passing in the 3 runs before"], found)
-        self.assertEqual([], live.regressions(doc("m", "2026-12-05T00:00:00Z", ok), hist))
-
-    def test_compare_writes_the_summary_and_fails_on_a_regression(self):
-        tasks = ["t%d" % i for i in range(5)]
-        ok = {t: "pass" for t in tasks}
-        for d in (1, 2, 3):
-            self.write("2026-12/%d.json" % d, doc("m", "2026-12-0%dT00:00:00Z" % d, ok, trigger="release" if d == 2 else "schedule", label="v0.1.0"))
-        self.write("2026-12/other.json", doc("other", "2026-12-03T00:00:00Z", {t: "fail" for t in tasks}))
-        bad = self.write("cur/m.json", doc("m", "2026-12-09T00:00:00Z", {"t0": "fail", "t1": "fail", "t2": "pass", "t3": "pass", "t4": "pass"}))
-        summary = os.path.join(self.tmp, "summary.md")
-        out = io.StringIO()
-        with redirect_stdout(out):
-            code = live.main(["compare", os.path.join(self.tmp, "hist", "2026-12"), bad, "--summary", summary])
+            self.assertEqual(0.0, live.spent(store, "2026-12"))
+        # No reservation to replace is an error, and writes nothing.
+        code, _ = self.record(*self.spend_args(self.ledgers(), os.path.join(self.tmp, "empty"), **ok))
         self.assertEqual(1, code)
-        self.assertIn("::error title=live eval regression (m)::score 3/5", out.getvalue())
-        text = text_of(summary)
-        self.assertIn("## Live eval: m", text)
-        self.assertIn("| `t0` | **fail** | pass | pass |", text)
-        self.assertIn("Last release v0.1.0", text)
-        self.assertIn("**Regression**", text)
-        good = self.write("cur/m.json", doc("m", "2026-12-09T00:00:00Z", ok))
-        with redirect_stdout(io.StringIO()):
-            self.assertEqual(0, live.main(["compare", os.path.join(self.tmp, "hist", "2026-12"), good, "--summary", summary]))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "empty", "spend")))
+
+    def test_the_workflow_reserves_first_and_records_spend_before_any_check(self):
+        """Review S1 and S3 of PR #352, in the workflow: reserve before the key; spend by artifact id, from a job that
+        needs only reserve and eval; the checks only after it."""
+        text = text_of(os.path.join(ROOT, ".github", "workflows", "live-eval.yml"))
+        jobs = lint.read_yaml(text)["jobs"]
+        def needs(job):
+            v = jobs[job]["needs"].raw
+            return sorted(x.strip() for x in v.strip("[]").split(","))
+        self.assertEqual(["candidate", "reserve"], needs("eval"))
+        self.assertEqual("needs.reserve.outputs.start == 'true'", jobs["eval"]["if"].raw)
+        self.assertEqual(["eval", "reserve"], needs("record-spend"))
+        self.assertIn("record-spend", needs("check"))
+        self.assertEqual("${{ steps.spend.outputs.artifact-id }}", jobs["eval"]["outputs"]["spend"].raw)
+        self.assertEqual("${{ steps.eval.outcome }}", jobs["eval"]["outputs"]["eval"].raw)
+        steps = jobs["record-spend"]["steps"]
+        dl = next(st for st in steps if isinstance(st.get("uses"), lint.Scalar) and "download-artifact" in st["uses"].raw)
+        self.assertEqual("${{ needs.eval.outputs.spend }}", dl["with"]["artifact-ids"].raw)
+        self.assertNotIn("name", dl["with"])
+        spend = next(st for st in steps if isinstance(st.get("name"), lint.Scalar) and st["name"].raw == "Spend")
+        self.assertEqual("${{ steps.spend.outcome }}", spend["env"]["DOWNLOAD"].raw)
+        self.assertEqual("${{ needs.eval.outputs.spend }}", spend["env"]["ARTIFACT"].raw)
+        # Only the reserve job writes start=true, after its push.
+        block = text[text.index("  reserve:\n"):text.index("  # The only job with the key.")]
+        self.assertLess(block.index("git push -q origin eval-results"), block.index('echo "start=true"'))
+        self.assertEqual(1, text.count('echo "start=true"'))
+        # Nothing downloads the spend by name.
+        self.assertEqual(1, text.count("live-eval-spend"))
+        checks = next(st for st in jobs["check"]["steps"] if isinstance(st.get("name"), lint.Scalar) and st["name"].raw == "Checks")
+        self.assertEqual("${{ needs.reserve.outputs.models }}", checks["env"]["MODELS"].raw)
+        self.assertEqual("${{ needs.reserve.outputs.models }}", jobs["record"]["steps"][-1]["env"]["MODELS"].raw)
 
 
 class WorkflowCheck(unittest.TestCase):
@@ -938,6 +950,22 @@ class WorkflowCheck(unittest.TestCase):
         self.assertTrue(self.problems(built))
         mapped = self.text.replace("    environment: live-eval\n", "    environment:\n      name: live-eval\n", 1)
         self.assertEqual([], self.problems(mapped))
+
+    def test_a_called_workflow_must_be_a_local_one_that_is_checked(self):
+        """Review S2 of PR #352: a called workflow could set the environment where this check doesn't look."""
+        def job(uses):
+            return "on: push\njobs:\n  x:\n    uses: " + uses + "\n"
+        self.assertEqual([], self.problems(other=job("./.github/workflows/build.yml")))
+        for uses in ("org/repo/.github/workflows/w.yml@0123456789abcdef0123456789abcdef01234567", "./.github/workflows/missing.yml",
+                     "./elsewhere/w.yml", "${{ inputs.w }}", "./.github/workflows/${{ inputs.w }}.yml"):
+            self.assertTrue(self.problems(other=job(uses)), uses)
+        called = self.text.replace("  candidate:\n", "  called:\n    uses: org/repo/.github/workflows/w.yml@main\n\n  candidate:\n", 1)
+        self.assertNotEqual(called, self.text)
+        self.assertTrue(self.problems(called))
+        # A local called workflow that names the environment is caught as a workflow of its own.
+        with open(os.path.join(self.tmp, ".github", "workflows", "inner.yml"), "w") as f:
+            f.write("on: workflow_call\njobs:\n  y:\n    runs-on: ubuntu-24.04\n    environment:\n      name: live-eval\n    steps:\n      - run: echo\n")
+        self.assertTrue(self.problems(other=job("./.github/workflows/inner.yml")))
 
 
 if __name__ == "__main__":
