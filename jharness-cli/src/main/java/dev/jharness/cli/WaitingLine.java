@@ -197,7 +197,9 @@ final class WaitingLine {
      * Spec 171 (D-207): the retry wait in place of a line per retry, the longest form that fits: {@code ⠹ qwen at
      * localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 2s · Esc stops · /model switches}; narrower, without
      * the {@code /model} hint, then with the name and the status only ({@code qwen at localhost:1234 (HTTP 502)}), with and
-     * without the hint, then with the profile and the status.
+     * without the hint, then with the profile and the status. A window of about 50 columns gets {@code ⠹ flaky (HTTP 502) ·
+     * retry 2/5 in 3s · Esc stops}, then the status without the profile, then only the count, so that the count and "Esc
+     * stops" are the last to go.
      */
     private String retryLine(String spin, String sep, int max, boolean unicode) {
         long left = Math.max(0, (retryAt - clock.getAsLong() + 999) / 1000);
@@ -206,16 +208,20 @@ final class WaitingLine {
         String cause = dev.jharness.agent.ModelTrouble.cause(retry);
         String when = "retry " + n + " of " + of + " in " + left + "s";
         // Spec 186 (release test round 3 F-05): the narrower forms keep the server, "retry N of M" and the /model hint
-        // as long as they fit, dropping what happened in words first; the status stays in every form.
+        // as long as they fit, dropping what happened in words first; the status stays in every form but the last.
         String brief = dev.jharness.agent.ModelTrouble.shortCause(retry);
         String profile = retry.path("profile").asText("");
+        String status = dev.jharness.agent.ModelTrouble.status(retry);
+        String named = (profile.isBlank() ? "the model" : profile) + " (" + status + ")";
         String[] tries = {
             spin + " " + cause + sep + when + sep + "Esc stops" + sep + "/model switches",
             spin + " " + cause + sep + when + sep + "Esc stops",
             spin + " " + brief + sep + when + sep + "Esc stops" + sep + "/model switches",
             spin + " " + brief + sep + when + sep + "Esc stops",
-            spin + " " + (profile.isBlank() ? "the model" : profile) + " ("
-                    + dev.jharness.agent.ModelTrouble.status(retry) + ")" + sep + when + sep + "Esc stops",
+            spin + " " + named + sep + when + sep + "Esc stops",
+            spin + " " + named + sep + "retry " + n + "/" + of + " in " + left + "s" + sep + "Esc stops",
+            spin + " " + status + sep + when + sep + "Esc stops",
+            spin + " " + when + sep + "Esc stops",
         };
         for (String t : tries) {
             if (t.length() <= max) {

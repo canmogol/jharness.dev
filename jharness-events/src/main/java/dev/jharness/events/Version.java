@@ -4,7 +4,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Properties;
 
-/** JHarness's version, from the pom (spec 062): Maven fills {@code version.properties} in at build time. */
+/**
+ * JHarness's version, the root pom's {@code jharness.version} (spec 062): Maven fills {@code version.properties} in at
+ * build time.
+ */
 public final class Version {
 
     /** Such as {@code 0.1.0} or {@code 0.2.0-SNAPSHOT}; {@code unknown} if the resource is missing. */

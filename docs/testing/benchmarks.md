@@ -59,8 +59,8 @@ The job summary prints the same two commands with its run and target filled in. 
 To measure locally, build the binaries and run the steps' commands:
 
 ```sh
-NATIVE_IMAGE_OPTIONS=-Ob mvn -B -Pnative -pl jharness-testkit -am package -DskipTests
-NATIVE_IMAGE_OPTIONS=-Ob mvn -B -Pnative -pl jharness-cli -am package -DskipTests
+GRAALVM_QUICK_BUILD=true mvn -B -Pnative -pl jharness-testkit -am package -DskipTests
+GRAALVM_QUICK_BUILD=true mvn -B -Pnative -pl jharness-cli -am package -DskipTests
 python3 scripts/perf-bench.py measure-isolates jharness-testkit/target/jharness-smoke --out perf-isolates.json
 python3 scripts/perf-bench.py measure-cli jharness-cli/target/jharness --out perf-cli.json
 python3 scripts/perf-bench.py compare --baseline scripts/perf-baselines/linux-amd64.json perf-isolates.json perf-cli.json

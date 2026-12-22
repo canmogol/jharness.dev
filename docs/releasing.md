@@ -1,7 +1,8 @@
 # Releasing
 
-How a JHarness release is made (spec 062, D-095). The pom's version is the only place the version lives; the binary,
-the `User-Agent` and `jharness --version` read it from there.
+How a JHarness release is made (spec 062, D-095). `jharness.version` in the root `pom.xml` is the only place
+the version lives; the binary, its SBOM, the `User-Agent` and `jharness --version` read it from there. The modules' own
+Maven version is always `internal-SNAPSHOT` ([why](testing/static-analysis.md#the-release-version-and-the-pins)).
 
 ## Once
 
@@ -17,7 +18,7 @@ Without the secret a release still publishes; the workflow warns that the tap wa
    - the manual checks (D-086, [manual-checks.md](testing/manual-checks.md));
    - the live Claude run (D-045): the live eval job's runs cover it (D-252).
 2. On a branch `release-vX.Y.Z`:
-   1. Run `scripts/set-version.sh X.Y.Z`.
+   1. Run `scripts/set-version.sh X.Y.Z`. It changes one line of the root `pom.xml`.
    2. Write the release notes in `docs/releases/vX.Y.Z.md`, from `CHANGELOG.md`.
    3. Open a PR and wait for CI to be green.
    4. Live eval (spec 214, D-252): the push to `release-vX.Y.Z` starts the live eval job on that CI run's candidate, with Sonnet 5.6 and Opus 5.6 ([evals.md](testing/evals.md#the-live-eval-job)). It must end green, or each regression it names must be fixed or explained in the release notes. A run that ends with `no verdict` clears nothing: start another (or use "Re-run all jobs").
@@ -31,7 +32,7 @@ Without the secret a release still publishes; the workflow warns that the tap wa
    ```
 4. `.github/workflows/release.yml` then:
    1. refuses the tag unless it matches the pom and the notes exist;
-   2. builds the native binary on linux-amd64, linux-aarch64 and macos-aarch64 and smoke-checks each;
+   2. builds the native binary on linux-amd64, linux-aarch64 and macos-aarch64, checks that the SBOM in each names the version, and smoke-checks each;
    3. publishes the release with the archives, `SHA256SUMS`, `install.sh` and build attestations;
    4. commits `Formula/jharness.rb` to the tap.
 5. Open a PR that runs `scripts/set-version.sh X.Y+1.0-SNAPSHOT`.
