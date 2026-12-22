@@ -24,7 +24,7 @@ A side task: `scripts/viewer-check.mjs` can use a `safaridriver` that is already
 
 | Part | Choice |
 | --- | --- |
-| Generator | `scripts/third-party-notices.py update` and `check`, Python standard library only. Runs `mvn compile` and the dependency plugin's `list` goal in one run (so this project's modules come from the reactor, never from old snapshots in `~/.m2`) with `-DincludeScope=runtime -DoutputAbsoluteArtifactFilename=true` for `jharness-cli -am` with `-Djs.isolate.platform` set to each target (linux-amd64, linux-aarch64, darwin-aarch64) and for `jharness-model-helper -am`; `--offline` adds `-o` |
+| Generator | `scripts/third-party-notices.py update` and `check`, Python standard library only. Runs `mvn test-compile` and the dependency plugin's `list` goal in one run (so this project's modules come from the reactor, never from old snapshots in `~/.m2`) with `-DincludeScope=runtime -DoutputAbsoluteArtifactFilename=true` for `jharness-cli -am` with `-Djs.isolate.platform` set to each target (linux-amd64, linux-aarch64, darwin-aarch64) and for `jharness-model-helper -am`; `--offline` adds `-o` |
 | Artifacts | Every listed jar but `dev.jharness` modules and pom-only artifacts; one row per group:artifact:version with the binaries (and targets) it is in |
 | Licenses | POM `<licenses>`, following `<parent>` when none; the name maps to an SPDX id in `config/license-allowlist.json` (by URL when one name means several licenses); every id must be allowed |
 | Allowlist | Apache-2.0, MIT, BSD-3-Clause, UPL-1.0, GFTC (D-020), each with its text in `third-party-licenses/` |

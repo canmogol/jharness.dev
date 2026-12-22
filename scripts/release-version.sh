@@ -1,14 +1,14 @@
 #!/bin/sh
-# The version in the root pom.xml (spec 062).
+# JHarness's version, jharness.version in the root pom.xml (spec 062).
 # Usage: scripts/release-version.sh --current   prints it
 #        scripts/release-version.sh TAG         checks that TAG (such as v0.1.0) matches it, that it isn't a SNAPSHOT,
 #                                               and that docs/releases/TAG.md has the release notes; prints the version
 set -eu
-root=$(cd "$(dirname "$0")/.." && pwd)
-current=$(awk '/<artifactId>jharness-parent<\/artifactId>/ { found = 1; next }
-  found && /<version>/ { gsub(/.*<version>|<\/version>.*/, ""); print; exit }' "$root/pom.xml")
-[ -n "$current" ] || { echo "release-version.sh: no version in pom.xml" >&2; exit 1; }
 [ $# -eq 1 ] || { echo "usage: scripts/release-version.sh --current | TAG" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+current=$(sed -n 's|^ *<jharness\.version>\([^<]*\)</jharness\.version> *$|\1|p' "$root/pom.xml")
+[ -n "$current" ] && [ "$(echo "$current" | wc -l)" -eq 1 ] || {
+  echo "release-version.sh: pom.xml doesn't have one <jharness.version> line" >&2; exit 1; }
 if [ "$1" = --current ]; then
   echo "$current"
   exit 0

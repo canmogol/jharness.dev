@@ -91,6 +91,26 @@ After a dependency or plugin change (a Dependabot pull request, a new dependency
 
 `python3 -I scripts/maven-pins.py check` resolves CI's builds against the pins; `selftest` shows that a changed or missing pin fails a build. Old versions' lines stay until someone deletes them; they trust nothing the build uses. A one-off plugin that isn't in the build, such as `help:effective-pom`, has no pin: run it with `-Daether.artifactResolver.postProcessor.trustedChecksums=false`, never in CI. The spike (`spike/`) has its own empty `.mvn/maven.config` and isn't pinned.
 
+### The release version and the pins
+
+Maven Resolver's trusted checksums skip snapshots and want a pin for everything else, this build's own modules included. Those can't have one: a jar's checksum isn't known before it is built, and in a `compile` build a module is a folder. So the modules' Maven version is always `internal-SNAPSHOT`, and JHarness's version is `jharness.version` in the root pom, which `scripts/set-version.sh` sets. Don't give a module another version: at one that isn't a snapshot every build fails. Nothing in `dev.jharness` is ever pinned: `maven-pins.py` refuses to add such a line, and `check` refuses a file with one.
+
+What the pins cover, at every JHarness version:
+
+| Artifact | Checked |
+| --- | --- |
+| From outside, not a snapshot, one in `dev.jharness` included | Yes: a missing or wrong pin fails the build |
+| A snapshot in a remote repository | Never taken: Maven's own `central` and `.github/maven-settings.xml` turn snapshots off |
+| A snapshot already in `~/.m2` | No. No pom here asks for one from outside, but a build of some modules without `-am` takes the other modules from `~/.m2` (`mvn install` puts them there; CI's JVM test and nightly jobs do this), whoever wrote them, and one that stops before `test-compile` takes their test jars from there. The release's builds use `-am` and go further, so they take every module from the build itself |
+
+`python3 -I scripts/release-build-check.py [COMMIT]` (2 to 5 minutes) builds a copy of the commit at the release version, then shows at that version and its `-SNAPSHOT` that a missing pin, a wrong pin and an outside artifact claiming the group each fail the build. The `Maven pins` CI job runs it on every pull request.
+
+### The SBOM in the binaries
+
+Native Image embeds a CycloneDX SBOM in each binary. The native Maven plugin writes it from the Maven model to `target/base_sbom.json`, and `native-image` drops what the image doesn't reach and embeds the rest. Since the model has the modules at `internal-SNAPSHOT`, the native profiles of `jharness-cli` and `jharness-model-helper` make that file in a dry run first, put JHarness's version in it (the root pom's `sbom-version` step), and then build the image with it.
+
+`python3 -I scripts/sbom-check.py BIN MODULE [VERSION]` reads the SBOM out of a built binary and fails when a component of ours has another version, or `internal-SNAPSHOT` is anywhere in the file. Every native build in CI runs it, and the release does before it packs, attests or publishes anything. The two versions always differ, so a broken step shows on the pull request. A build with `NATIVE_IMAGE_OPTIONS` set fails it: the plugin then can't read `native-image`'s version and writes no SBOM. For a quick build set `GRAALVM_QUICK_BUILD=true` instead.
+
 ## Third-party notices (spec 199, D-230)
 
 `THIRD-PARTY-NOTICES.md` lists every library in the release binaries with its version, license and copyright, and carries each library's NOTICE file; `third-party-licenses/` holds the license texts and the license files the jars carry. `scripts/third-party-notices.py` writes the libraries part from the Maven build: `dependency:list` (runtime scope) for `jharness` on each release target and for `jharness-model-helper`, each POM's licenses (from its parents when it names none) and the jars' `META-INF` license and notice files. The `Maven pins` CI job runs `check`, which fails when the files are out of date or a library's license isn't in `config/license-allowlist.json`; a pull request that edits only `THIRD-PARTY-NOTICES.md` runs it too, and a release tag runs it before any build.

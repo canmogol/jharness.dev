@@ -7,7 +7,7 @@
 
   <groupId>dev.jharness</groupId>
   <artifactId>jharness-parent</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>internal-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>JHarness</name>
 
@@ -29,6 +29,11 @@
   </modules>
 
   <properties>
+    <!-- JHarness's version (scripts/set-version.sh): what the binary, its SBOM, the User-Agent and the release tag say.
+         The modules' own Maven version never changes. It is a snapshot because the trusted checksums in
+         .mvn/maven.config want a pin for every other artifact, which files this build makes can't have; and it isn't a
+         number so that nothing takes it for JHarness's version. -->
+    <jharness.version>0.1.0-SNAPSHOT</jharness.version>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- Spec 178, D-214: a fixed time in every jar entry, so two builds of one commit give the same bytes
@@ -241,6 +246,30 @@
               </palantirJavaFormat>
             </java>
           </configuration>
+          <executions>
+            <!-- For the modules with a published native image, which name this plugin in their native profile. The native
+                 plugin writes target/base_sbom.json from the Maven model, and native-image embeds what it finds there:
+                 this puts JHarness's version in it, in place of the modules' Maven version. The jars' paths in the same
+                 file keep theirs, since native-image reads the jars. scripts/sbom-check.py checks the binaries. -->
+            <execution>
+              <id>sbom-version</id>
+              <phase>prepare-package</phase>
+              <goals><goal>apply</goal></goals>
+              <configuration combine.self="override">
+                <upToDateChecking><enabled>false</enabled></upToDateChecking>
+                <formats>
+                  <format>
+                    <includes><include>target/base_sbom.json</include></includes>
+                    <replaceRegex>
+                      <name>version</name>
+                      <searchRegex>("version": "|@)internal-SNAPSHOT(?=["?])</searchRegex>
+                      <replacement>$1${jharness.version}</replacement>
+                    </replaceRegex>
+                  </format>
+                </formats>
+              </configuration>
+            </execution>
+          </executions>
         </plugin>
         <!-- Spec 107, D-141: SpotBugs with FindSecBugs. Spec 160, D-196: a gate (mvn -DskipTests package spotbugs:check), with
              the checked false positives in config/spotbugs-exclude.xml, one narrow entry and its reason each. -->

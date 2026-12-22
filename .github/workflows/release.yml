@@ -73,6 +73,14 @@ jobs:
       - name: Native binary
         run: mvn -B -ntp -Pnative -pl jharness-cli,jharness-model-helper -am package -DskipTests
 
+      # Before anything is packed, attested or published: the SBOM inside each binary names the released version.
+      - name: SBOMs
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          python3 -I scripts/sbom-check.py jharness-cli/target/jharness jharness-cli "$VERSION"
+          python3 -I scripts/sbom-check.py jharness-model-helper/target/jharness-model-helper jharness-model-helper "$VERSION"
+
       - name: Smoke check
         run: |
           bin=jharness-cli/target/jharness
