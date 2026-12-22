@@ -55,7 +55,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 10 — Sixth review fixes (PR #348)
 - [x] T032 R6-F1: full case fold on macOS and the real form on disk in `hidden` (AC-19)
-- [ ] T033 macOS run of the review classes (AC-19)
+- [x] T033 macOS run: HiddenGitOutputTest 21 (the case test ran, with paßwords and conﬁg), DenyListCaseTest 6, FilePolicyTest 15, ChildSandboxTest 63 (8 skipped), the other review classes, all passing; the case test fails there without the fix (AC-19)
 
 ## Traceability
 
