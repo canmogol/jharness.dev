@@ -266,6 +266,7 @@ Last updated: 2026-12-22
 | D-255 | A denied folder denies what it holds (spec 222): a `files.deny` glob with a `/` that names a folder (`a/vault`, `a/*`) counts for everything in it, for calls by name, both searches, the OS sandbox's walk and git output; `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore`, except that a trailing `/` denies a file of that name too; a tool file's `reads` globs still match only what they say as written | Accepted |
 | D-256 | Amends D-245 (spec 205): Opus 5.6 and Sonnet 5.6 also read the cache at 0.05 × input; a later version reads at 0.1 × until its price is checked | Accepted |
 | D-257 | A file that only a deny-listed link leads to: 0.0.4 documents the limit (name the real file in `files.deny`); the file-hiding redesign then hides a denied link's file from the agent and from processes alike | Accepted |
+| D-258 | Amends D-095, D-143 and D-214: JHarness's version is only in `jharness.version`; the modules' Maven version is always `internal-SNAPSHOT`, so the artifact pins skip them; each binary's SBOM names the real version | Accepted |
 
 ---
 
@@ -1808,7 +1809,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Decision.** A tag publishes a release (spec 062).
 
-- **Version.** The poms hold the version, and nothing else does. Maven writes it into `version.properties`, from which `jharness --version` and the `User-Agent` read it. `scripts/set-version.sh` sets it in every module. A release is a PR that sets `X.Y.Z` and adds the notes in `docs/releases/vX.Y.Z.md`; the maintainer then pushes the tag `vX.Y.Z`. The workflow refuses a tag that doesn't match the pom.
+- **Version** (amended by D-258). `jharness.version` in the root pom holds the version, and nothing else does. Maven writes it into `version.properties`, from which `jharness --version` and the `User-Agent` read it, and the native builds put it in the SBOM each binary embeds. `scripts/set-version.sh` sets it. The modules' own Maven version is always `internal-SNAPSHOT`. A release is a PR that sets `X.Y.Z` and adds the notes in `docs/releases/vX.Y.Z.md`; the maintainer then pushes the tag `vX.Y.Z`. The workflow refuses a tag that doesn't match the pom.
 - **Workflow.**
   1. `release.yml` builds the native binary on linux-amd64, linux-aarch64 and macos-aarch64, with a UTF-8 locale, and smoke-checks each.
   2. It packs `jharness-TARGET.tar.gz` and writes `SHA256SUMS`.
@@ -2680,7 +2681,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Decision.** Spec 108.
 
-- **`-Ob` on pull requests.** The smoke and `jharness` images build in quick build mode on pull requests, through `NATIVE_IMAGE_OPTIONS`. `master`, where release candidates come from (spec 104), and `release.yml` stay at `-O2` with ML-inferred PGO. The model helper always builds optimized: its reviewer cases have time limits.
+- **`-Ob` on pull requests.** The smoke and `jharness` images build in quick build mode on pull requests, through `GRAALVM_QUICK_BUILD` (D-258). `master`, where release candidates come from (spec 104), and `release.yml` stay at `-O2` with ML-inferred PGO. The model helper always builds optimized: its reviewer cases have time limits.
 - **Future defaults.** A nightly job builds both images with `--future-defaults=all` and runs the smoke binary and a headless session. A report only.
 - **Maven.** Every Maven job (ci, nightly, dependencies, release) uses `actions/cache` with a fallback key instead of `setup-graalvm`'s pom-keyed cache, and first runs `scripts/maven-resolve.sh`: `mvn validate`, retried after 30, 60 and 120 s.
 - **`-march`.** Left at the defaults (x86-64-v3, armv8.1-a); never `native` for shipped binaries.
@@ -4002,7 +4003,7 @@ The name drops control, format and space characters and is cut to 20 characters 
 | Install | After the SHA-256 check, `install.sh` runs `gh attestation verify` on the archive with `--repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml` (and `--source-ref refs/tags/vX.Y.Z` for a named version) and installs nothing if it fails |
 | Without a check | `gh` missing, older than 2.49 or not logged in: installs after the checksum and prints the reason and the hand check. `--require-attestation` or `JHARNESS_ATTESTATION=require` refuses instead |
 | Homebrew, macOS | The formula isn't changed (no cheap check inside Homebrew; the user guide gives the hand check of `brew --cache jharness`); macOS signing waits for the Apple Developer account. Both stay in F-04 |
-| Maven | Maven Resolver's trusted checksums from `.mvn/maven.config`: SHA-256, one summary file, `failIfMissing`; every artifact a build resolves, plugins and `~/.m2` included |
+| Maven | Maven Resolver's trusted checksums from `.mvn/maven.config`: SHA-256, one summary file, `failIfMissing`; every artifact a build resolves that isn't a snapshot, plugins and `~/.m2` included. This build's own modules are snapshots, at every JHarness version; no remote repository may serve one, and one already in `~/.m2` isn't checked (D-258) |
 | Refresh | `scripts/maven-pins.py update [--native]` records what CI's builds resolve into an empty folder and adds new pins; it never writes over a changed one |
 | CI | Every Maven build checks; the `Maven pins` job names each missing or changed artifact with the command, then shows a changed and a missing pin fail a build |
 | Reproducible jars | `project.build.outputTimestamp` in the root POM; the `Maven pins` job builds the jars twice from two copies of the commit and compares them byte for byte, naming each differing entry. Native images aren't byte-stable and aren't compared |
@@ -4766,6 +4767,24 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-22, on spec 224's draft.
 
+## D-258 — Building at a release version
+
+**Decision.** Amends D-095, D-143 and D-214, whose texts now say this.
+
+| Part | Choice |
+| --- | --- |
+| Version | JHarness's version is one property, `jharness.version` in the root pom. The modules' own Maven version is the constant `internal-SNAPSHOT`, in a release too |
+| Pins | Unchanged for everything from outside that isn't a snapshot. Our own modules are snapshots, which the resolver doesn't check |
+| Not checked | A snapshot already in `~/.m2`. A build without `-am` takes our other modules from there; `release.yml` builds with `-am` |
+| SBOM | The native builds put `jharness.version` in the SBOM before the image is built. `scripts/sbom-check.py` reads it back from the built binaries, on every pull request and in `release.yml` before anything is packed or attested |
+| Quick builds | `GRAALVM_QUICK_BUILD` instead of `NATIVE_IMAGE_OPTIONS`: with the latter set, the native plugin wrote no SBOM |
+
+**Why.** With pins required (D-214), Maven refused our own modules at any version that isn't a snapshot, so 0.0.4 couldn't be built. They can't be pinned: a jar's checksum isn't known before it is built.
+
+**Rejected.** Modules at `X.Y.Z-SNAPSHOT` (a second place for the version, and a break in the SBOM shows only at a release). Turning `failIfMissing` off (an unpinned artifact from outside would pass). A resolver extension of our own that knows our modules (a binary to trust before every build).
+
+**Source.** User, 2026-12-22, on PR #365's wording; adjusted to PR #367 after its deep reviews, as recommended.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -5035,6 +5054,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q266 | `vault/`, `a/vault/`, `/vault` and `./vault` in `files.deny` deny nothing in calls by name, and `**/vault` misses a `vault` at the top (spec 222 Q-1): should they work as in `.gitignore`? | Yes, with the fix that a folder named by its path is denied with everything in it, before 0.0.4 | The user, 2026-12-22 | D-255 |
 | Q267 | JHarness prices cache reads on Opus 5.6 and Sonnet 5.6 at 0.1 × input, Anthropic at 0.05 ×: add them to the default table? | Yes; later versions stay at 0.1 × until their price is checked | The user, 2026-12-22 | D-256 |
 | Q268 | A process can uncover a file that is hidden only through a deny-listed link by changing the link, and the agent can open that file by its own name: remember where links lead before 0.0.4, or document it and fix both in the redesign? | Document it for 0.0.4; the fix goes into the file-hiding redesign | The user, 2026-12-22 | D-257 |
+| Q269 | Maven's artifact pins refuse our own modules at a release version: may the modules keep a snapshot version, with JHarness's version in one property? | Yes | The user, 2026-12-22 | D-258 |
 
 ---
 
