@@ -1,6 +1,6 @@
 # Changelog
 
-<!-- last-commit: 22d90ff67aa9240cdc2fb71d9c1ace4108d380d2 -->
+<!-- last-commit: 9d24f9c57a148b822521709d48ca958f2ee26b49 -->
 
 ## 2026-12-22 · Upgrading from v0.0.3
 
@@ -9,6 +9,7 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Deny list, in processes.** Builds, tools and MCP servers no longer see deny-listed workspace files such as `.env` and `*.pem` (177). Give one back to a tool with `"reads": [".env"]` in its own file in `~/.jharness/tools/`. Git is excepted.
 - **Deny list, folders held in place.** While a process runs, it can't rename or remove a folder that holds a hidden file, or a folder above it in the workspace (210).
 - **Deny list, matching.** On macOS the globs ignore case, so `.ENV` is hidden too (216). `*.bodies.jsonl` is on the built-in list (206).
+- **Deny list, folders.** A folder that `files.deny` names by its path, such as `a/vault`, is denied with everything in it, and `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore` (222). Lists with such globs can hide more than before: `vault/` also denies a file named `vault`, and `*/` and `**/` deny everything.
 - **Build folders.** In a real `node_modules` or `target` folder, deny-listed files are ordinary files to the agent and to every process: the agent can read them, and what it reads goes to the model (213, 217). Elsewhere they stay hidden. To hide one of these folders, name the folder in `files.deny`; a glob that only reaches into it, such as `target/*.key`, hides nothing there.
 - **Git output.** `api.git` `status`, `diff` and `show` leave hidden files out without saying so, and refuse some revisions they took before, such as a file by its hash (216). `git add .` is refused when the workspace is your home folder (212).
 - **`~/.jharness`.** The agent can't read, list, stage or change anything there, also when the workspace is your home folder or a folder above it (212). On Linux, if `~/.jharness` is a link and the workspace holds that link, no process runs.
@@ -23,6 +24,18 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Instruction files and history.** The repository's `AGENTS.md` is read by default (144), and so are instruction files in subfolders (165). Prompt history is per project, and the old shared history isn't read (129).
 - **Language servers.** In a trusted project, the first edit of a file starts its language server when one is on `PATH`, for Java, TypeScript, Go and Python (166). `/lsp` turns it off.
 - **Extensions.** Agents, skills, functions, hooks, commands, plugins and tool definitions that others can write, or that another user owns, are refused (177, 179).
+
+## 2026-12-22 · 222 A denied folder denies what it holds
+
+- **Changed:** a folder that a `files.deny` path glob names (`a/vault`) is denied with everything in it. Before, the agent could read `a/vault/x` by its full path.
+- **Changed:** `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore`. Before, they denied nothing in calls by name. A trailing `/` denies a file of that name too.
+- **Changed:** `a**b` crosses folders, so it also denies `a/x/b` and what it holds.
+- A deny-listed link in a denied folder still hides the file it leads to.
+- A tool file's `reads` globs match what they did before, and what they give back is read-only. **Changed:** on Linux with the home folder as the workspace, they no longer give back the home's credential files; use a workspace below the home. A file inside a folder denied as `v/` isn't given back either, as with `v` before.
+- On macOS, a file that `reads` names now comes back when a deny-listed link leads to it, as on Linux.
+- Nothing runs when a folder's listing fails half-way, since what it missed would stay readable.
+- Fix: an empty glob in `files.deny` made every `rg` search come back empty. It now does nothing.
+- Decision: a denied folder denies what it holds (D-255, Q266).
 
 ## 2026-12-22 · 214 A real-model signal
 
