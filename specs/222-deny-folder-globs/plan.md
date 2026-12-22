@@ -12,10 +12,10 @@ Spec: `spec.md` · Status: Done (D-255) · Created: 2026-12-22
 
 | Piece | Where |
 | --- | --- |
-| Folders above the path | `DenyList.denied`: path globs against each prefix |
+| Folders above the path | `DenyList.denied`: one match of what a glob names and everything in it |
 | `reads` stays exact | `DenyList.only` (used by `ChildSandbox` as `readable`) keeps the whole-path match |
 | Spellings (Q-1) | Each glob gets one meaning in `DenyList`; `ripgrepGlobs()` gives rg the same |
-| The walk | `WorkspaceHides`, out of `ChildSandbox`; what is read back is bound before the hidden paths, so those inside it stay hidden |
+| The walk | `WorkspaceHides`, out of `ChildSandbox`; a folder read back that holds a hidden path is bound before the hidden ones, so those stay hidden; the rest after them |
 | Tests | `DenyListFolderTest`, `FilePolicyTest`, an agreement test in `jharness-process`, a `reads` case in `ChildSandboxTest` |
 | Docs | `product/decisions.md` (D-255, Q266), `docs/testing/threat-model.md` (T-10), `docs/user-guide.md`, `product/roadmap.md` |
 

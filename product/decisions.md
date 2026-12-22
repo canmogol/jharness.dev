@@ -4719,11 +4719,12 @@ The procedure is in `docs/adversarial-review.md`.
 | `vault/`, `a/vault/` | The trailing `/` is dropped, so a file of that name is denied too, where `.gitignore` takes folders only. `*/` and `**/` therefore deny everything, as `*` and `**` do |
 | `/vault`, `./vault` | From the top of the workspace or mount only |
 | `**/vault`, `**/vault/**` | At every level, the top included |
+| `a**b` | A `**` inside a name crosses folders, at every level: `a/x/b` and what it holds are denied |
 | Nothing left (`/`, `./`, `.`, an empty glob) | Denies nothing. An empty glob made every rg search come back empty before |
 | rg | Gets the same meanings as `-g !GLOB`. A glob `x/**` still counts from the top only there, and the file policy drops what rg shows below nested folders (D-251's engine difference) |
 | Mounts | The globs count from the mount's root, in the Java search of a folder inside a mount too |
-| A tool file's `reads` | A list of what may be read back, so each glob matches only what it says as written: `a/vault` doesn't give back `a/vault/.env`. What it names is read-only for the tool; in a folder only the new reading denies, deny-listed files stay hidden. It never gives back anything on the home's hidden list or in `~/.jharness`, which only `~/PATH` names, read-only there too (D-213; with the workspace at the home, on Linux it did before, and what `~/PATH` named was writable) |
-| Links in a denied folder | A link a glob matches by itself, not only through the folder's glob, still hides the file it leads to, so denying a folder never shows a file |
+| A tool file's `reads` | A list of what may be read back, so each glob matches only what it says as written: `a/vault` doesn't give back `a/vault/.env`. What it names is read-only for the tool; in a folder only the new reading denies, deny-listed files stay hidden. It never gives back anything on the home's hidden list or in `~/.jharness`, which only `~/PATH` names, and only outside the workspace (D-213), so with the home as the workspace a tool gets none of it: use a workspace below the home (on Linux a glob did give it back before) |
+| Links in a denied folder | A link a glob matches by itself, not only through the folder's glob, still hides the file it leads to, so denying a folder never shows a file; one that leads to a folder holding the denied one hides nothing more. A path `files.deny` names as written and `reads` gives back wins over a denied link to it |
 | Build folders | Unchanged (D-249, D-251): `target/classes` hides nothing in a real `target`; a denied folder at or above a build folder keeps it denied |
 
 **Why.** `a/vault` denied the path and nothing in it: listings and the sandbox stopped at the folder, but `api.readFile("a/vault/x")` read the file, while the user guide says a folder `files.deny` names is denied. The four spellings denied nothing in calls by name, without a word.

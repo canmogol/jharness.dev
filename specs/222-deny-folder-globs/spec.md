@@ -35,9 +35,11 @@ make four spellings that are silently not applied today work as in `.gitignore`.
 | `**/vault`, `**/vault/**` | At every level, the top included |
 | Where the spellings are read | In `DenyList`, once; rg's `-g` exclusions get globs that mean the same. Not for a tool file's `reads` |
 | One meaning per glob | A glob is read once as a name and where it counts (every level or the top), and every pattern and rg's glob come from that, so marks combine (`**/a/vault/`, `./**/a/*`) |
-| The home's hidden list | A workspace `reads` glob gives back nothing in it or in `~/.jharness` when the workspace reaches the home, whatever `files.deny` says; only `~/PATH` does (spec 177). On Linux `.npmrc` in both lists gave back `~/.npmrc` before this spec too. What `~/PATH` names is read-only with the home as the workspace too; before, `~/.npmrc` read back was writable there |
-| Links in a denied folder | A deny-listed link hides the file it leads to (spec 177). It still does when the folder it is in is denied, if a glob matches the link and no folder above it: denying `certs` must not show what `certs/prod.key` leads to. `vault/readme` in `vault/**` hides no README. Links in a denied build folder aren't looked at, as without the glob |
-| The walk | `WorkspaceHides` decides each entry in one place: open, left alone, hidden, given back |
+| The home's hidden list | A workspace `reads` glob gives back nothing in it or in `~/.jharness` when the workspace reaches the home, whatever `files.deny` says. On Linux `.npmrc` in both lists gave back `~/.npmrc` before this spec too. `~/PATH` gives one back only when it lies outside the workspace: a tool that names one inside isn't loaded (spec 177), so with the home as the workspace a tool gets no hidden home file; use a workspace below the home. Should such an entry reach the sandbox anyway, it is bound read-only (defence in depth) |
+| Links in a denied folder | A deny-listed link hides the file it leads to (spec 177). It still does when the folder it is in is denied, if a glob matches the link and no folder above it: denying `certs` must not show what `certs/prod.key` leads to. `vault/readme` in `vault/**` hides no README, and a link to a folder that holds the denied one (`vault/up.key -> ..`) doesn't hide that folder. Links in a denied build folder aren't looked at, as without the glob |
+| A link to what a tool reads back | A path `files.deny` names as written and `reads` gives back wins over a denied link to it (`apps/web/.env -> ../../.env`), as before, and in a folder such a link hides it comes back on macOS too, which refused it before. What only the wider reading denies stays hidden there, as it was |
+| The walk | `WorkspaceHides` decides each entry in one place: open, left alone, hidden, given back. A folder whose listing fails half-way refuses the run |
+| `**` inside a name | Crosses folders at every level: `**/a**b` and `a**b` deny `a/x/b` and what it holds |
 | Globs with nothing left | `/`, `./`, `.` and an empty glob deny nothing. rg gets none of them: an empty glob emptied every rg search before |
 | Absolute paths | One in the workspace is checked relative to it as well; one outside has no folders from the top, so `*/home` doesn't hide `/home/me/x` |
 | Mounts | The globs count from the mount's root. The Java search takes that root from the file policy, so `/vault` doesn't leave out `docs/b/vault` in a search of `docs/b` |
@@ -55,8 +57,9 @@ make four spellings that are silently not applied today work as in `.gitignore`.
 | AC-06 | On macOS another case or Unicode form of the folder (`A/Vault/x`) is refused; on Linux case counts |
 | AC-07 | Each spelling denies what the design table says and no more (`/vault` leaves `b/vault` open), also with wildcards and combined (`/a/vault/`, `./a/*`); it is in AC-03's table; a `reads` list with any of them gives back what it did before |
 | AC-08 | D-255, the threat model (T-10) and the user guide's deny list paragraph say it |
-| AC-09 | A tool's workspace `reads` glob shows nothing on the home's hidden list or in `~/.jharness`; what it gives back is read-only for the tool in every spelling, and so is a hidden file `~/PATH` gives back with the home as the workspace |
-| AC-10 | Adding a glob to `files.deny` never shows a child a file that was hidden without it, links included. One exception, as before this spec: a folder `files.deny` names as `a/vault` and a tool reads back as `a/vault` comes back whole |
+| AC-09 | A tool's workspace `reads` glob shows nothing on the home's hidden list or in `~/.jharness`; what it gives back is read-only for the tool in every spelling |
+| AC-10 | Adding a glob to `files.deny` never shows a child a file that was hidden without it, links included. Two exceptions: as before this spec, a folder `files.deny` names as `a/vault` and a tool reads back as `a/vault` comes back whole; and a link in the denied folder no longer hides a folder that holds it |
+| AC-11 | For every glob, what a denied folder holds is denied, and `denied`, the walk's check and the workspace's check agree, build folders included |
 
 ## Out of scope
 
@@ -69,6 +72,8 @@ What an engine finds and the file policy denies is dropped before the agent sees
 
 | Difference | Reader |
 | --- | --- |
+| A trailing space in a glob is trimmed; the deny list keeps it | rg |
+| A `**` inside a name (`a**b`) stays within one name; in the deny list it crosses folders | rg |
 | `x/**` counts from the top only (spec 217), and not a file `x` | rg |
 | Case and Unicode forms of a name aren't folded in `-g` globs | rg |
 | A glob with a `/` isn't applied in a mounted folder, whose paths rg sees as absolute | rg |
