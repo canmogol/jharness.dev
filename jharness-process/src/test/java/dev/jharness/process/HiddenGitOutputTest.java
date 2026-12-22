@@ -899,4 +899,81 @@ class HiddenGitOutputTest {
         }
         assertTrue(run("{\"op\":\"diff\"}").output().contains("+A3 *** again"));
     }
+
+    /**
+     * Review R5-F1 of PR #348: macOS's file system ignores case, so an index entry {@code .ENV} is the file {@code .env} there.
+     * Status, diff and show hide it, as they do {@code .env}, and the same for JHarness's folder and the home's credential
+     * files spelled in another case. macOS only: on Linux {@code .ENV} is a file of its own.
+     */
+    @Test
+    void anotherSpellingOfAHiddenFileStaysOutOnMacOs() throws Exception {
+        assumeTrue(
+                System.getProperty("os.name", "")
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .contains("mac"),
+                "macOS's file system ignores case; Linux's doesn't");
+        Path repo = Files.createDirectories(tmp.resolve("repo"));
+        open(repo, repo, Files.createDirectories(tmp.resolve("home")), List.of("vault/**"));
+        write("a.txt", "A1\n");
+        commitAll("one");
+        write(".env", "SECRET-DOTENV\n");
+        write("vault/notes.txt", "SECRET-VAULT\n");
+        write("a.txt", "A2\n");
+        String blob = hostOut("hash-object", "-w", ".env").strip();
+        host("update-index", "--add", "--cacheinfo", "100644," + blob + ",.ENV");
+        String vault = hostOut("hash-object", "-w", "vault/notes.txt").strip();
+        host("update-index", "--add", "--cacheinfo", "100644," + vault + ",VAULT/notes.txt");
+        assertTrue(policy.hidden(".ENV"));
+        assertTrue(policy.hidden("VAULT/notes.txt"));
+        String[] names = {".ENV", ".env", "VAULT", "vault", "SECRET"};
+        List<String> reqs = List.of(
+                "{\"op\":\"status\"}",
+                "{\"op\":\"diff\"}",
+                "{\"op\":\"diff\",\"staged\":true}",
+                "{\"op\":\"diff\",\"staged\":true,\"stat\":true}");
+        for (String req : reqs) {
+            events.clear();
+            ProcessResult r = run(req);
+            clean(r, names);
+            noSecretInEvents();
+        }
+        host("commit", "-q", "--no-verify", "-m", "two");
+        for (String req : List.of(
+                "{\"op\":\"show\",\"rev\":\"HEAD\"}",
+                "{\"op\":\"show\",\"rev\":\"HEAD\",\"stat\":true}",
+                "{\"op\":\"diff\",\"rev\":\"HEAD~1..HEAD\"}",
+                "{\"op\":\"status\"}")) {
+            events.clear();
+            ProcessResult r = run(req);
+            clean(r, names);
+            noSecretInEvents();
+        }
+        assertThrows(OperationException.class, () -> run("{\"op\":\"show\",\"rev\":\"HEAD:.ENV\"}"));
+
+        // A repository at the home: JHarness's folder and a credential file, as index entries in another case.
+        Path home = Files.createDirectories(tmp.resolve("home2"));
+        open(home, home, home, List.of());
+        write("notes.txt", "N1\n");
+        commitAll("one");
+        write(".jharness/settings.json", "{\"k\": \"SECRET-SETTINGS\"}\n");
+        write(".netrc", "SECRET-NETRC\n");
+        host(
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                "100644,"
+                        + hostOut("hash-object", "-w", ".jharness/settings.json")
+                                .strip() + ",.JHARNESS/settings.json");
+        host(
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                "100644," + hostOut("hash-object", "-w", ".netrc").strip() + ",.NETRC");
+        for (String req : reqs) {
+            events.clear();
+            ProcessResult r = run(req);
+            clean(r, ".JHARNESS", ".jharness", ".NETRC", ".netrc", "SECRET");
+            noSecretInEvents();
+        }
+    }
 }

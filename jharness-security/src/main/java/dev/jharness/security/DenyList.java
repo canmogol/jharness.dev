@@ -11,8 +11,9 @@ import java.util.regex.PatternSyntaxException;
 /**
  * Globs for files the agent may never read or write (D-041). A glob without '/' matches the file or
  * folder name at any depth; a glob with '/' matches the path relative to the workspace or mount. A
- * folder glob {@code x/**} also matches the folder {@code x} itself. Globs and names are both put in Unicode NFC before
- * they are matched, so a name matches whatever its normalization (spec 216, review R4-F1 of PR #348).
+ * folder glob {@code x/**} also matches the folder {@code x} itself. A name is denied when the glob as written or in Unicode
+ * NFC matches the name as given or in NFC, so it matches whatever its normalization (spec 216, reviews R4-F1 and R5-F2 of
+ * PR #348). On macOS matching ignores case, as its file system does (review R5-F1); on Linux it keeps case.
  */
 public final class DenyList {
 
@@ -39,22 +40,38 @@ public final class DenyList {
         return new DenyList(globs, false);
     }
 
+    /** Spec 216 (review R5-F1): whether matching ignores case on this system: on macOS, whose file system does. */
+    static final boolean IGNORE_CASE =
+            System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
+
+    /** For tests: the built-in globs and {@code extra}, ignoring case or not whatever the system. */
+    static DenyList withCase(List<String> extra, boolean ignoreCase) {
+        return new DenyList(extra, true, ignoreCase);
+    }
+
     private DenyList(List<String> extra, boolean builtIn) {
+        this(extra, builtIn, IGNORE_CASE);
+    }
+
+    private DenyList(List<String> extra, boolean builtIn, boolean ignoreCase) {
         List<String> all = new ArrayList<>(builtIn ? BUILT_IN : List.of());
         all.addAll(extra);
         this.globs = List.copyOf(all);
-        for (String g : globs) {
-            Pattern m = glob(g);
-            if (g.contains("/")) {
-                byPath.add(m);
-                if (g.endsWith("/**")) {
-                    byPath.add(glob(g.substring(0, g.length() - 3)));
-                    // A folder glob also applies below nested folders, e.g. sub/.git/config.
-                    byPath.add(glob("**/" + g));
-                    byPath.add(glob("**/" + g.substring(0, g.length() - 3)));
+        for (String written : globs) {
+            // Review R5-F2: the glob as written and in NFC, when that differs; a name matching either form is denied.
+            for (String g : new java.util.LinkedHashSet<>(List.of(written, nfc(written)))) {
+                Pattern m = glob(g, ignoreCase);
+                if (g.contains("/")) {
+                    byPath.add(m);
+                    if (g.endsWith("/**")) {
+                        byPath.add(glob(g.substring(0, g.length() - 3), ignoreCase));
+                        // A folder glob also applies below nested folders, e.g. sub/.git/config.
+                        byPath.add(glob("**/" + g, ignoreCase));
+                        byPath.add(glob("**/" + g.substring(0, g.length() - 3), ignoreCase));
+                    }
+                } else {
+                    byName.add(m);
                 }
-            } else {
-                byName.add(m);
             }
         }
     }
@@ -67,13 +84,17 @@ public final class DenyList {
      * A glob as the default file system's {@code glob:} matcher reads it on Linux and macOS, as a regular expression with
      * {@link Pattern#DOTALL}. Spec 216 (reviews F1 of round 2, R3-F1 of PR #348): the JDK's own matcher stops {@code **} at
      * a line break, so {@code vault/**} missed {@code vault/a\nb}; and paths are matched as strings, so no name needs to be
-     * encodable in the file name encoding ({@code LC_ALL=C}). Review R4-F1 of PR #348: the glob is put in NFC first and every
-     * name is put in NFC before it is matched ({@link #any}), so {@code données/**} denies {@code données} in decomposed form
-     * (NFD, as macOS and git can give it) and the other way round, the same on Linux and macOS. macOS's own matcher relies
-     * on {@link Pattern#CANON_EQ} instead, which has gaps.
+     * encodable in the file name encoding ({@code LC_ALL=C}). Case is kept; see {@link #glob(String, boolean)}.
      */
     static Pattern glob(String glob) {
-        glob = nfc(glob);
+        return glob(glob, false);
+    }
+
+    /**
+     * As {@link #glob(String)}, ignoring case (Unicode case) when {@code ignoreCase} is set: on macOS, whose file system
+     * takes {@code .ENV} for {@code .env} (review R5-F1 of PR #348).
+     */
+    static Pattern glob(String glob, boolean ignoreCase) {
         StringBuilder regex = new StringBuilder("^");
         boolean inGroup = false;
         int i = 0;
@@ -179,7 +200,9 @@ public final class DenyList {
         if (inGroup) {
             throw new PatternSyntaxException("Missing '}", glob, i - 1);
         }
-        return Pattern.compile(regex.append('$').toString(), Pattern.DOTALL);
+        return Pattern.compile(
+                regex.append('$').toString(),
+                Pattern.DOTALL | (ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0));
     }
 
     private static char next(String glob, int i) {
@@ -205,11 +228,18 @@ public final class DenyList {
         return Normalizer.isNormalized(s, Normalizer.Form.NFC) ? s : Normalizer.normalize(s, Normalizer.Form.NFC);
     }
 
-    /** Whether a pattern matches the name, put in NFC as the globs are; every match goes through here. */
+    /**
+     * Whether a pattern matches the name as given or in NFC; every match goes through here. Each glob is compiled as written
+     * and in NFC (review R4-F1 of PR #348: {@code données/**} denies {@code données} in decomposed form, NFD, as macOS and git
+     * can give it, and the other way round, the same on Linux and macOS; macOS's own matcher relies on
+     * {@link Pattern#CANON_EQ} instead, which has gaps). Both forms count, as NFC lengthens some characters (U+0958 becomes
+     * two), so a {@code ?} or a class written with one still matches the name as written (review R5-F2).
+     */
     private static boolean any(List<Pattern> patterns, String name) {
-        String s = nfc(name);
+        String composed = nfc(name);
         for (Pattern m : patterns) {
-            if (m.matcher(s).matches()) {
+            if (m.matcher(name).matches()
+                    || !composed.equals(name) && m.matcher(composed).matches()) {
                 return true;
             }
         }

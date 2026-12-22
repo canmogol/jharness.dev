@@ -86,4 +86,28 @@ class DenyListUnicodeTest {
         DenyList d = new DenyList(List.of(nfc("données/**")));
         assertTrue(d.deniedInWorkspace(nfd("données/target/x"), x -> true));
     }
+
+    /**
+     * Review R5-F2 of PR #348: NFC lengthens a composition exclusion (U+0958 becomes U+0915 U+093C), so a {@code ?} or a
+     * character class written with one matches the raw name, as the JDK's glob does; NFC never narrows what is denied.
+     */
+    @Test
+    void compositionExclusionsMatchAsWritten() {
+        for (String c : List.of("\u0958", "\u0344", "\uFB2A")) {
+            assertNotEquals(c, nfc(c), c);
+            DenyList d = new DenyList(List.of("secret-?.txt", "key[" + c + "]", "dir" + c + "/**"));
+            for (String p : List.of("secret-" + c + ".txt", "key" + c, "a/key" + c, "dir" + c + "/x", "dir" + c)) {
+                assertTrue(d.denied(p), p);
+                assertTrue(d.deniedEntry(Path.of(p)), p);
+                assertTrue(d.deniedInWorkspace(p, x -> false), p);
+                java.nio.file.PathMatcher jdk = java.nio.file.FileSystems.getDefault()
+                        .getPathMatcher("glob:" + (p.startsWith("secret") ? "secret-?.txt" : "key[" + c + "]"));
+                if (!p.startsWith("dir") && !p.contains("/")) {
+                    assertTrue(jdk.matches(Path.of(p)), "the JDK matches " + p);
+                }
+            }
+            // The NFC forms still match each other.
+            assertTrue(d.denied(nfc("dir" + c) + "/x"), c);
+        }
+    }
 }
