@@ -47,12 +47,12 @@ public final class DenyList {
     private final Reading reading;
 
     private final List<Pattern> byName = new ArrayList<>();
+    /** The globs with '/' as written, but for those that {@link #named} says too. */
     private final List<Pattern> byPath = new ArrayList<>();
-    /**
-     * Those of {@link #byPath} that a path's folders are matched against too. The built-in globs add none, so without
-     * {@code files.deny} no path's folders are looked at.
-     */
-    private final List<Pattern> byFolder = new ArrayList<>();
+    /** What the globs' meanings name, matched against the whole path. */
+    private final List<Pattern> named = new ArrayList<>();
+    /** The same, matching also everything in it: one match for a path and all its folders, none by itself. */
+    private final List<Pattern> namedWithContents = new ArrayList<>();
 
     public DenyList(List<String> extra) {
         this(extra, true, IGNORE_CASE, Reading.DENIED);
@@ -122,17 +122,16 @@ public final class DenyList {
             more.add(glob("**/" + g, ignoreCase));
             more.add(glob("**/" + g.substring(0, g.length() - 3), ignoreCase));
         }
-        if (g.contains("/")) {
+        Meaning meaning = Meaning.of(g);
+        boolean read = reading == Reading.DENIED && !meaning.name().isEmpty();
+        if (!g.contains("/")) {
+            byName.add(m);
+        } else if (!read || !meaning.says(g)) {
             byPath.add(m);
             byPath.addAll(more);
-        } else {
-            byName.add(m);
         }
-        if (reading == Reading.DENIED) {
-            Meaning meaning = Meaning.of(g);
-            if (!meaning.name().isEmpty()) {
-                compile(meaning, ignoreCase);
-            }
+        if (read) {
+            compile(meaning, ignoreCase);
         }
     }
 
@@ -140,14 +139,14 @@ public final class DenyList {
     private void compile(Meaning m, boolean ignoreCase) {
         if (m.everyLevel() && !m.name().contains("/")) {
             byName.add(glob(m.name(), ignoreCase));
-            return;
+            if (!m.name().contains("**")) {
+                return;
+            }
+            // A "**" inside a name crosses folders ("a**b" is a/x/b too), so one name at a time doesn't find it all.
         }
-        List<Pattern> paths = new ArrayList<>(List.of(glob(m.name(), ignoreCase)));
-        if (m.everyLevel()) {
-            paths.add(glob("**/" + m.name(), ignoreCase));
-        }
-        byPath.addAll(paths);
-        byFolder.addAll(paths);
+        String regex = (m.everyLevel() ? "(?:.*/)?" : "") + regex(m.name());
+        named.add(pattern(regex, ignoreCase));
+        namedWithContents.add(pattern(regex + "(?:/.*)?", ignoreCase));
     }
 
     /**
@@ -186,6 +185,11 @@ public final class DenyList {
                 g = g.substring(0, g.length() - 3);
             }
             return new Meaning(g.equals(".") ? "" : g, every || !top && (folder || !g.contains("/")), marked);
+        }
+
+        /** Whether this holds all that {@code written} matches as written, as it is the plain name or the name at every level. */
+        boolean says(String written) {
+            return written.equals(name) || everyLevel && written.equals("**/" + name);
         }
 
         /** {@code \/} is a '/' like any other; every other escape stays. */
@@ -257,7 +261,17 @@ public final class DenyList {
      * system takes {@code .ENV} for {@code .env}.
      */
     static Pattern glob(String glob, boolean ignoreCase) {
-        StringBuilder regex = new StringBuilder("^");
+        return pattern(regex(glob), ignoreCase);
+    }
+
+    private static Pattern pattern(String regex, boolean ignoreCase) {
+        return Pattern.compile(
+                "^" + regex + "$", Pattern.DOTALL | (ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0));
+    }
+
+    /** The regular expression of {@link #glob(String)}, without its ends. */
+    private static String regex(String glob) {
+        StringBuilder regex = new StringBuilder();
         boolean inGroup = false;
         int i = 0;
         while (i < glob.length()) {
@@ -362,9 +376,7 @@ public final class DenyList {
         if (inGroup) {
             throw new PatternSyntaxException("Missing '}", glob, i - 1);
         }
-        return Pattern.compile(
-                regex.append('$').toString(),
-                Pattern.DOTALL | (ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0));
+        return regex.toString();
     }
 
     private static char next(String glob, int i) {
@@ -391,20 +403,23 @@ public final class DenyList {
     }
 
     /**
-     * Whether a pattern matches the name as given or in NFC; every match goes through here. Each glob is compiled as
+     * The forms of a name or path that every pattern is matched against: as given and in NFC. Each glob is compiled as
      * written and in NFC ({@code données/**} denies {@code données} in decomposed form, NFD, as macOS and git can give
      * it, and the other way round, the same on Linux and macOS; macOS's own matcher relies on {@link Pattern#CANON_EQ}
      * instead, which has gaps). Both forms count, as NFC lengthens some characters (U+0958 becomes two), so a {@code ?}
      * or a class written with one still matches the name as written. When case is ignored, the folded forms of both
-     * count too.
+     * count too. No form joins anything across a '/', so a path's forms hold those of each name in it.
      */
-    private boolean any(List<Pattern> patterns, String name) {
-        java.util.Set<String> forms = new java.util.LinkedHashSet<>(List.of(name, nfc(name)));
-        if (ignoreCase) {
-            // And folded fully, as the globs are.
-            forms.add(fold(name));
-            forms.add(fold(nfc(name)));
+    private java.util.Collection<String> forms(String name) {
+        String nfc = nfc(name);
+        if (!ignoreCase) {
+            return nfc.equals(name) ? List.of(name) : List.of(name, nfc);
         }
+        // And folded fully, as the globs are.
+        return new java.util.LinkedHashSet<>(java.util.Arrays.asList(name, nfc, fold(name), fold(nfc)));
+    }
+
+    private static boolean any(List<Pattern> patterns, java.util.Collection<String> forms) {
         for (Pattern m : patterns) {
             for (String f : forms) {
                 if (m.matcher(f).matches()) {
@@ -424,7 +439,8 @@ public final class DenyList {
         if (name == null) {
             return false;
         }
-        return any(byName, name.toString()) || any(byPath, relative.toString());
+        var path = forms(relative.toString());
+        return any(byName, forms(name.toString())) || any(byPath, path) || any(named, path);
     }
 
     /** @param relative path relative to the workspace or mount root, '/'-separated */
@@ -437,25 +453,16 @@ public final class DenyList {
             return true;
         }
         String p = normal(relative);
-        if (any(byPath, p) || reading == Reading.DENIED && inDeniedFolder(p)) {
+        var forms = forms(p);
+        // An absolute path has no folders from the workspace's top, so only its whole form counts.
+        if (any(byPath, forms) || any(p.startsWith("/") ? named : namedWithContents, forms)) {
             return true;
         }
-        for (String part : p.split("/")) {
-            if (!part.isEmpty() && any(byName, part)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Whether a path glob names a folder above {@code p}. An absolute path has no folders from the workspace's top. */
-    private boolean inDeniedFolder(String p) {
-        if (byFolder.isEmpty() || p.startsWith("/")) {
-            return false;
-        }
-        for (int i = p.indexOf('/'); i >= 0; i = p.indexOf('/', i + 1)) {
-            if (any(byFolder, p.substring(0, i))) {
-                return true;
+        for (String form : forms) {
+            for (String part : form.split("/")) {
+                if (!part.isEmpty() && any(byName, List.of(part))) {
+                    return true;
+                }
             }
         }
         return false;

@@ -84,30 +84,51 @@ class DenyListFolderTest {
         }
     }
 
-    /** A body of {@link #everyCombination}: the alternatives it stands for, each a list of names, {@code *} any name. */
-    private static final java.util.Map<String, List<List<String>>> BODIES = java.util.Map.of(
-            "vault", List.of(List.of("vault")),
-            "a/vault", List.of(List.of("a", "vault")),
-            "a/*", List.of(List.of("a", "*")),
-            "{a,b}/x", List.of(List.of("a", "x"), List.of("b", "x")));
+    /** The bodies of {@link #everyCombination}: whether each says exactly these names, one below the other. */
+    private static final java.util.Map<String, java.util.function.Predicate<List<String>>> BODIES = java.util.Map.of(
+            "vault", n -> n.equals(List.of("vault")),
+            "a/vault", n -> n.equals(List.of("a", "vault")),
+            "a/*", n -> n.size() == 2 && n.get(0).equals("a"),
+            "{a,b}/x", n -> n.equals(List.of("a", "x")) || n.equals(List.of("b", "x")),
+            // A "**" inside a name crosses folders.
+            "a**b", n -> n.getFirst().startsWith("a") && n.getLast().endsWith("b") && !n.equals(List.of("a")),
+            "a/v**t",
+                    n -> n.size() > 1
+                            && n.get(0).equals("a")
+                            && n.get(1).startsWith("v")
+                            && n.getLast().endsWith("t"));
 
-    /** Whether {@code names} has the body at its top, or with {@code anywhere} at any level, worked out name by name. */
-    private static boolean holds(List<List<String>> body, List<String> names, boolean anywhere) {
+    /** Whether some folder or file on the way is what the body says, at the top or with {@code anywhere} at any level. */
+    private static boolean holds(
+            java.util.function.Predicate<List<String>> body, List<String> names, boolean anywhere) {
         for (int at = 0; at < (anywhere ? names.size() : 1); at++) {
-            for (List<String> b : body) {
-                if (at + b.size() > names.size()) {
-                    continue;
-                }
-                boolean all = true;
-                for (int i = 0; i < b.size(); i++) {
-                    all &= b.get(i).equals("*") || b.get(i).equals(names.get(at + i));
-                }
-                if (all) {
+            for (int end = at + 1; end <= names.size(); end++) {
+                if (body.test(names.subList(at, end))) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    /** What a deny list promises: a denied folder's contents are denied, and calls by name and the walk agree. */
+    private static void consistent(DenyList d, String p, String what) {
+        boolean above = false;
+        Path at = Path.of("");
+        boolean walked = false;
+        for (Path part : Path.of(p)) {
+            at = at.resolve(part);
+            walked |= d.deniedEntry(at);
+            above |= d.denied(at.toString());
+        }
+        assertEquals(above, d.denied(p), "a folder is denied and " + what + " isn't");
+        assertEquals(d.denied(p), walked, "walk: " + what);
+        assertEquals(d.denied(p), d.deniedInWorkspace(p, x -> false), "in the workspace: " + what);
+        // Below a build folder only what denies that folder, or one above it, counts.
+        List<String> names = List.of(p.split("/"));
+        int build = names.subList(0, names.size() - 1).indexOf("target");
+        boolean expected = build < 0 ? d.denied(p) : d.denied(String.join("/", names.subList(0, build + 1)));
+        assertEquals(expected, d.deniedInWorkspace(p, x -> true), "build folder: " + what);
     }
 
     /** Every mark before and after every kind of body, against {@link #holds}, which knows no globs. */
@@ -118,7 +139,7 @@ class DenyListFolderTest {
         for (int depth = 0; depth < 4; depth++) {
             List<String> next = new java.util.ArrayList<>();
             for (String up : level) {
-                for (String n : List.of("a", "b", "vault", "x", "k")) {
+                for (String n : List.of("a", "b", "ab", "vault", "x", "target")) {
                     next.add(up.isEmpty() ? n : up + "/" + n);
                 }
             }
@@ -129,12 +150,13 @@ class DenyListFolderTest {
             for (String prefix : List.of("", "/", "./", "**/", "/**/", "./**/", "**/**/")) {
                 for (String suffix : List.of("", "/", "/**", "/**/")) {
                     String glob = prefix + body + suffix;
-                    boolean anywhere = prefix.contains("**")
-                            || prefix.isEmpty() && (body.equals("vault") || suffix.contains("**"));
+                    boolean anywhere =
+                            prefix.contains("**") || prefix.isEmpty() && (!body.contains("/") || suffix.contains("**"));
                     DenyList d = new DenyList(List.of(glob));
                     for (String p : paths) {
                         assertEquals(
                                 holds(meaning, List.of(p.split("/")), anywhere), d.denied(p), "\"" + glob + "\" " + p);
+                        consistent(d, p, "\"" + glob + "\" " + p);
                     }
                 }
             }
@@ -185,6 +207,55 @@ class DenyListFolderTest {
         assertFalse(at.deniedInWorkspace("b/target/x", p -> true));
     }
 
+    /** What was denied in and below a real build folder before globs named folders (c600665d) still is. */
+    @Test
+    void buildFolderAnswersAsRecorded() {
+        java.util.Map<String, List<String>> recorded = java.util.Map.ofEntries(
+                java.util.Map.entry(
+                        "target",
+                        List.of(
+                                "target",
+                                "target/f",
+                                "target/classes/f",
+                                "a/target",
+                                "a/target/f",
+                                "a/x/target/f",
+                                "z/a/target/f",
+                                "z/ax/yb/target",
+                                "z/ax/yb/target/f",
+                                "a/vx/yt/target/f",
+                                "vault/target/f",
+                                "z/vault/target/f")),
+                java.util.Map.entry("a/target", List.of("a/target", "a/target/f")),
+                java.util.Map.entry("a/target/**", List.of("a/target", "a/target/f", "z/a/target/f")),
+                java.util.Map.entry(
+                        "**/target",
+                        List.of(
+                                "a/target",
+                                "a/target/f",
+                                "a/x/target/f",
+                                "z/a/target/f",
+                                "z/ax/yb/target",
+                                "z/ax/yb/target/f",
+                                "a/vx/yt/target/f",
+                                "vault/target/f",
+                                "z/vault/target/f")),
+                java.util.Map.entry("vault", List.of("vault/target/f", "z/vault/target/f")),
+                java.util.Map.entry("vault/**", List.of("vault/target/f", "z/vault/target/f")),
+                java.util.Map.entry(
+                        "a/**", List.of("a/target", "a/target/f", "a/x/target/f", "z/a/target/f", "a/vx/yt/target/f")),
+                java.util.Map.entry("**/a/*", List.of("z/a/target/f")),
+                java.util.Map.entry("**/a**b", List.of("z/ax/yb", "z/ax/yb/target/f")),
+                java.util.Map.entry("a/v**t", List.of("a/vx/yt/target/f")),
+                java.util.Map.entry("a**b/**", List.of("z/ax/yb", "z/ax/yb/target", "z/ax/yb/target/f")));
+        recorded.forEach((glob, denied) -> {
+            DenyList d = new DenyList(List.of(glob));
+            for (String p : denied) {
+                assertTrue(d.deniedInWorkspace(p, x -> true), glob + " " + p);
+            }
+        });
+    }
+
     @Test
     void foldersMatchInAnyCaseAndUnicodeFormAsPathsDo() {
         for (String g : List.of("a/vault", "/a/vault/", "**/a/vault")) {
@@ -205,9 +276,9 @@ class DenyListFolderTest {
      */
     @Test
     void theReadingNeverDeniesLessThanTheGlobAsWritten() {
-        List<String> pieces =
-                List.of("a", "b", "/", "/", "./", "**/", "/**", "*", "?", "{a,b}", "[ab]", "\\/", "..", ".");
-        List<String> parts = List.of("a", "b", "ab", "a.b", "..b");
+        List<String> pieces = List.of(
+                "a", "b", "/", "/", "./", "**/", "/**", "*", "?", "{a,b}", "[ab]", "\\/", "..", ".", "a**b", "**");
+        List<String> parts = List.of("a", "b", "ab", "a.b", "..b", "target");
         java.util.Random random = new java.util.Random(222);
         for (int n = 0; n < 20_000; n++) {
             StringBuilder g = new StringBuilder();
@@ -229,13 +300,10 @@ class DenyListFolderTest {
             DenyList list = new DenyList(List.of(glob));
             String what = "\"" + glob + "\" " + path;
             assertTrue(!written.denied(path) || list.denied(path), what);
-            boolean walked = false;
-            Path at = Path.of("");
-            for (Path part : Path.of(path)) {
-                at = at.resolve(part);
-                walked |= list.deniedEntry(at);
-            }
-            assertEquals(list.denied(path), walked, "walk: " + what);
+            assertTrue(
+                    !written.deniedInWorkspace(path, x -> true) || list.deniedInWorkspace(path, x -> true),
+                    "build folder: " + what);
+            consistent(list, path, what);
         }
     }
 
