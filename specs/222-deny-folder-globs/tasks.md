@@ -16,7 +16,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T006 D-255, Q266, threat model T-10, user guide, roadmap row (AC-08)
 - [x] T007 `mvn verify` on the four modules and the docs tests (AC-01–AC-05, AC-07, AC-08)
-- [ ] T008 macOS run (AC-03, AC-06)
+- [x] T008 macOS run (AC-03, AC-06)
 - [ ] T009 CI green
 
 ## Traceability
