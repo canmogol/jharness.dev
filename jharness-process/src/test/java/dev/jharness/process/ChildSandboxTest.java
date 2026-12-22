@@ -1483,6 +1483,29 @@ class ChildSandboxTest {
     }
 
     /**
+     * A folder read back is bound before the secret hidden in it, any other path read back after every hidden one: a file
+     * swapped for a link to a hidden file while the run starts then shows the child the file that was checked.
+     */
+    @Test
+    void onlyAFolderHoldingAHiddenPathIsReadBackBeforeTheHiddenOnes() throws Exception {
+        Files.createDirectories(ws.resolve("a/vault"));
+        Files.writeString(ws.resolve("a/vault/x.pem"), "SECRET\n");
+        Files.writeString(ws.resolve(".env"), "PUBLIC-ENV\n");
+        Files.writeString(ws.resolve("server.pem"), "SECRET-PEM\n");
+        ChildSandbox s = sandboxDenying(List.of("a/vault/"));
+        var g = ChildSandbox.Grants.NONE.withReads(
+                new ChildSandbox.Reads(List.of(), List.of("a/vault", ".env"), false));
+        String args = String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, g, null));
+        String empty = "--ro-bind " + ChildSandbox.emptyFile(s.policy()) + " ";
+        int folder = args.indexOf("--ro-bind " + ws.resolve("a/vault") + " ");
+        int inFolder = args.indexOf(empty + ws.resolve("a/vault/x.pem"));
+        int elsewhere = args.indexOf(empty + ws.resolve("server.pem"));
+        int file = args.indexOf("--ro-bind " + ws.resolve(".env") + " ");
+        assertTrue(0 < folder && folder < inFolder, args);
+        assertTrue(0 < elsewhere && elsewhere < file && inFolder < file, args);
+    }
+
+    /**
      * Hidden and read-back paths inside each other, with a real child: a secret in a folder read back and a file read back
      * in a hidden folder, a link in a denied folder, {@code ~/PATH}, and a denied build folder. The workspace is the home,
      * so both lists meet.

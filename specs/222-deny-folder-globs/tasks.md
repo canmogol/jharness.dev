@@ -25,8 +25,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T012 Deny-listed links in a denied folder still hide their targets (F3; AC-10)
 - [x] T013 rg's `[!x]` in the list of engine differences (F4; AC-03)
 - [x] T014 A folder read back is read-only in every spelling (F5; AC-09)
-- [x] T015 Child visibility compared with c600665d over random cases (18,000 set-ups, 174,642 file checks per sandbox: none hidden before is visible, none read-only before is writable), a small fixed set kept as `WorkspaceHidesTest` (AC-04, AC-10)
+- [x] T015 Child visibility compared with c600665d over random cases (18,000 set-ups, 174,618 file checks per sandbox: none hidden before is visible, none read-only before is writable), a small fixed set kept as `WorkspaceHidesTest` (AC-04, AC-10)
 - [x] T016 Hidden and read-back paths inside each other checked with real children; a hidden home file `~/PATH` gives back is read-only with the home as the workspace (AC-09, AC-10)
+- [x] T017 On Linux only a read-back path that meets a hidden one is bound before the hidden paths; the rest stay after them, as before (AC-04, AC-09)
 
 ## Traceability
 
@@ -40,5 +41,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-06 | T008 |
 | AC-07 | T002, T003, T005, T007 |
 | AC-08 | T006, T007 |
-| AC-09 | T011, T014, T015, T016 |
+| AC-09 | T011, T014, T015, T016, T017 |
 | AC-10 | T012, T015, T016 |

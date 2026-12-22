@@ -1111,6 +1111,26 @@ public final class ChildSandbox {
                     .map(w -> w.toAbsolutePath().normalize())
                     .anyMatch(w -> hn.startsWith(w) && !hn.equals(w));
         }
+
+        /** The {@link #readOnly} paths that are hidden too, lie in a hidden folder or hold a hidden path. */
+        java.util.Set<Path> readOnlyMeetingHidden() {
+            java.util.Set<Path> hiddenPaths = new java.util.HashSet<>(paths);
+            java.util.Set<Path> above = new java.util.HashSet<>();
+            for (Path h : paths) {
+                for (Path up = h.getParent(); up != null && above.add(up); up = up.getParent()) {}
+            }
+            java.util.Set<Path> out = new java.util.HashSet<>();
+            for (Path r : readOnly) {
+                boolean meets = above.contains(r);
+                for (Path up = r; up != null && !meets; up = up.getParent()) {
+                    meets = hiddenPaths.contains(up);
+                }
+                if (meets) {
+                    out.add(r);
+                }
+            }
+            return out;
+        }
     }
 
     static Hidden hidden(Policy p, Grants g, boolean hideWorkspace) {
@@ -1939,10 +1959,21 @@ public final class ChildSandbox {
                 a.addAll(List.of("--bind", d.toString(), d.toString()));
             }
         }
+        // Spec 177: what a tool reads back of the workspace is bound again read-only over it. A folder that holds a
+        // hidden
+        // path, or a path that is hidden too, comes before the hidden ones, so those stay hidden. The rest comes after
+        // them:
+        // when one is swapped for a link to a hidden file, some bubblewrap versions bind it where the link leads, and
+        // the
+        // child then sees the file that was checked.
+        List<Path> after = new ArrayList<>();
+        java.util.Set<Path> before = hidden.readOnlyMeetingHidden();
         for (Path r : hidden.readOnly()) {
-            // Spec 177: a deny-listed workspace file or folder the tool reads back, bound again read-only over the
-            // writable workspace. Before the hidden paths, so one inside such a folder stays hidden.
-            a.addAll(readOnly(r, fds));
+            if (before.contains(r)) {
+                a.addAll(readOnly(r, fds));
+            } else {
+                after.add(r);
+            }
         }
         for (Path h : hidden.paths()) {
             // Spec 197: a hidden path the root doesn't hold, nor anything inside it, is out of sight already.
@@ -1980,6 +2011,9 @@ public final class ChildSandbox {
                                 + " background processes (/processes) and stop it, or"
                                 + " make the folder readable again");
             }
+        }
+        for (Path r : after) {
+            a.addAll(readOnly(r, fds));
         }
         for (Path b : hidden.back()) {
             // Spec 177: a path inside a hidden folder that the user's own tool file gives back, read-only.
