@@ -37,6 +37,11 @@ class HiddenGitOutputTest {
 
     /** A repository at {@code repo}, the workspace at {@code workspace} (in it or the same), children hiding {@code home}'s files. */
     private void open(Path repo, Path workspace, Path home, List<String> deny) throws Exception {
+        open(repo, workspace, home, deny, null);
+    }
+
+    /** As above, with {@code password} as the sandbox's proxy password when it isn't null. */
+    private void open(Path repo, Path workspace, Path home, List<String> deny, String password) throws Exception {
         ws = workspace;
         exe = Executables.resolve("git", repo).orElseThrow();
         host(repo, "init", "-q", "-b", "main");
@@ -46,6 +51,11 @@ class HiddenGitOutputTest {
         bus.subscribe(events::add);
         ChildSandbox sandbox = TestSandboxes.in(workspace, home);
         assumeTrue(sandbox.available(), "no OS sandbox here: " + sandbox.reason());
+        if (password != null) {
+            Path net = Files.createDirectories(tmp.resolve("net"));
+            sandbox = sandbox.withProxy(
+                    new ChildSandbox.ProxyRoute(3128, net.resolve("proxy.sock"), "u", password), List.of());
+        }
         Workspace w = new Workspace(workspace);
         git = new GitOperations(
                 new ProcessRunner(bus, () -> Origin.main(1), 30_000, sandbox), exe, w, Duration.ofSeconds(30));
@@ -849,4 +859,41 @@ class HiddenGitOutputTest {
             noSecretInEvents();
         }
     }
+
+    /**
+     * Review R4-F2 of PR #348 (T-34, D-025): a filtered diff, show and status, whose standard output is read apart from the
+     * error stream, hide the proxy password as every other run does: a file holding it shows {@code ***}, and no event
+     * carries it.
+     */
+    @Test
+    void filteredOutputHidesTheProxyPassword() throws Exception {
+        String password = "PROXY-PASSWORD-0123456789-ABCDEF";
+        Path repo = Files.createDirectories(tmp.resolve("repo"));
+        open(repo, repo, Files.createDirectories(tmp.resolve("home")), List.of("vault/**"), password);
+        write("a.txt", "A1\n");
+        write("vault/notes.txt", "SECRET-VAULT-1\n");
+        commitAll("one");
+        write("a.txt", "A2 " + password + "\n");
+        write("vault/notes.txt", "SECRET-VAULT-2\n");
+        commitAll("two " + password);
+        write("a.txt", "A3 " + password + " again\n");
+        for (String req : List.of(
+                "{\"op\":\"diff\"}",
+                "{\"op\":\"diff\",\"rev\":\"HEAD~1..HEAD\"}",
+                "{\"op\":\"show\",\"rev\":\"HEAD\"}",
+                "{\"op\":\"show\",\"rev\":\"HEAD:a.txt\"}",
+                "{\"op\":\"log\"}")) {
+            events.clear();
+            ProcessResult r = run(req);
+            assertEquals(0, r.exitCode(), req + ": " + r.output());
+            clean(r, password, "vault", "SECRET");
+            assertTrue(r.output().contains("***"), req + ": " + r.output());
+            for (Event e : events) {
+                assertFalse(e.body().toString().contains(password), req + " " + e.type() + ": " + e.body());
+            }
+            noSecretInEvents();
+        }
+        assertTrue(run("{\"op\":\"diff\"}").output().contains("+A3 *** again"));
+    }
+
 }

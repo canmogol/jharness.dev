@@ -170,4 +170,68 @@ class ProcessRunnerSeparateTest {
                         ChildSandbox.Grants.NONE));
         assertTrue(events.stream().noneMatch(e -> e.type().equals("process.started")), "nothing ran");
     }
+
+    static final String SECRET = "SECRET-TOKEN-0123456789-ABCDEFGHIJ";
+
+    /** A runner whose sandbox's proxy route has the password {@link #SECRET}. */
+    private ProcessRunner runnerWithPassword() throws Exception {
+        ChildSandbox s = TestSandboxes.in(tmp);
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        Path net = Files.createDirectories(tmp.resolve("net"));
+        return new ProcessRunner(
+                bus,
+                () -> Origin.main(1),
+                30_000,
+                s.withProxy(new ChildSandbox.ProxyRoute(3128, net.resolve("proxy.sock"), "u", SECRET), List.of()));
+    }
+
+    /**
+     * Review R4-F2 of PR #348 (T-34, D-025): the proxy password never shows in standard output, as bytes or as text, nor
+     * in {@code process.completed}; split across writes, next to bytes that aren't UTF-8, and at the cap, as in run().
+     */
+    @Test
+    void theProxyPasswordIsRedactedFromStandardOutput() throws Exception {
+        String half = SECRET.substring(0, 10);
+        String rest = SECRET.substring(10);
+        ProcessRunner.Separate r = runnerWithPassword()
+                .runSeparate(
+                        fixture("printf 'a\\377 %s\\000' '" + SECRET + "'; printf '" + half + "'; sleep 0.2; printf '"
+                                + rest + " z'; echo '" + SECRET + "' >&2"),
+                        List.of(),
+                        tmp,
+                        Duration.ofSeconds(10),
+                        Map.of(),
+                        ChildSandbox.Grants.NONE);
+        assertEquals(0, r.exitCode());
+        byte[] want = "a\u00ff ***\u0000*** z".getBytes(StandardCharsets.ISO_8859_1);
+        assertArrayEquals(want, r.stdout(), new String(r.stdout(), StandardCharsets.ISO_8859_1));
+        assertFalse(r.text().contains(SECRET), r.text());
+        assertEquals("***\n", r.stderr());
+        for (Event e : events) {
+            assertFalse(e.body().toString().contains(SECRET), e.type() + ": " + e.body());
+            assertFalse(e.body().toString().contains(half), e.type() + ": " + e.body());
+        }
+        // At the cap: no piece of the password is left where the output is cut.
+        for (int at = -12; at <= 2; at += 7) {
+            events.clear();
+            int before = ProcessRunner.FULL_OUTPUT_CHARS + at;
+            ProcessRunner.Separate cut = runnerWithPassword()
+                    .runSeparate(
+                            fixture("head -c " + before + " /dev/zero | tr '\\000' .; printf '" + SECRET + "....'"),
+                            List.of(),
+                            tmp,
+                            Duration.ofSeconds(20),
+                            Map.of(),
+                            ChildSandbox.Grants.NONE);
+            String text = new String(cut.stdout(), StandardCharsets.ISO_8859_1);
+            assertEquals("", text.replaceAll("[.*]", ""), "a piece of the password at " + at);
+            for (Event e : events) {
+                assertEquals(
+                        "",
+                        e.body().path("output").asText().replaceAll("[.*]", ""),
+                        "a piece of the password in " + e.type() + " at " + at);
+            }
+        }
+    }
+
 }

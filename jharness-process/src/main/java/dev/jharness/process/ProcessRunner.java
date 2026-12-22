@@ -368,27 +368,32 @@ public final class ProcessRunner {
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }
+        ChildSandbox.ProxyRoute route = sandbox.route();
+        List<String> secrets = route == null ? List.of() : List.of(route.password());
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         boolean[] outCut = {false};
+        // Review R4-F2 of PR #348 (T-34, D-025): standard output is redacted as run()'s is, before the cap cuts it. It is
+        // read as bytes, so the redactor sees each byte as one ISO-8859-1 character and each secret as its UTF-8 bytes.
+        StreamRedactor outRedactor = new StreamRedactor(secrets.stream()
+                .map(x -> new String(x.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1))
+                .toList());
         Thread outReader = Thread.ofVirtual().name("jharness-process-stdout").start(() -> {
             byte[] buf = new byte[8192];
             try (var in = p.getInputStream()) {
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     synchronized (out) {
-                        int room = FULL_OUTPUT_CHARS - out.size();
-                        if (n > room) {
-                            outCut[0] = true;
-                        }
-                        out.write(buf, 0, Math.max(0, Math.min(room, n)));
+                        keepBytes(out, outCut, outRedactor.feed(new String(buf, 0, n, StandardCharsets.ISO_8859_1)));
                     }
                 }
             } catch (IOException ignored) {
                 // The stream closes when the process ends.
             }
+            synchronized (out) {
+                keepBytes(out, outCut, outRedactor.finish());
+            }
         });
-        ChildSandbox.ProxyRoute route = sandbox.route();
-        Capture err = new Capture(FULL_OUTPUT_CHARS, route == null ? List.of() : List.of(route.password()));
+        Capture err = new Capture(FULL_OUTPUT_CHARS, secrets);
         Thread errReader = Thread.ofVirtual().name("jharness-process-stderr").start(() -> {
             char[] buf = new char[8192];
             try (Reader r = new InputStreamReader(p.getErrorStream(), StandardCharsets.UTF_8)) {
@@ -455,6 +460,16 @@ public final class ProcessRunner {
                                 shown.length() > FULL_OUTPUT_CHARS ? shown.substring(0, FULL_OUTPUT_CHARS) : shown)
                         .put("outputTruncated", cut || shown.length() > FULL_OUTPUT_CHARS));
         return new Separate(code, bytes, cut, errText, timedOut, ms);
+    }
+
+    /** Spec 216: redacted standard output, one byte per ISO-8859-1 character, kept up to {@link #FULL_OUTPUT_CHARS} bytes. */
+    private static void keepBytes(java.io.ByteArrayOutputStream out, boolean[] cut, String redacted) {
+        byte[] b = redacted.getBytes(StandardCharsets.ISO_8859_1);
+        int room = FULL_OUTPUT_CHARS - out.size();
+        if (b.length > room) {
+            cut[0] = true;
+        }
+        out.write(b, 0, Math.max(0, Math.min(room, b.length)));
     }
 
     /** The clean environment every child starts with: a short {@code PATH}, the home, UTF-8, then the run's and the sandbox's. */
