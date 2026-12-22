@@ -46,7 +46,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 8 — Fourth review fixes (PR #348)
 - [x] T026 R4-F1: deny globs and names matched in Unicode NFC (AC-17)
 - [x] T027 R4-F2: proxy password redacted from `runSeparate`'s standard output (AC-17)
-- [ ] T028 macOS run of the review classes, the NFD case included (AC-17)
+- [x] T028 macOS run at a57c1bf1: HiddenGitOutputTest 20, ProcessRunnerSeparateTest 7, DenyListUnicodeTest 7, GitOutputFilterTest 14, ChildSandboxTest 63 (8 skipped), GitOperationsTest 10, the home and file policy tests, all passing; the NFD case fails there without the fix (AC-17)
 
 ## Traceability
 
