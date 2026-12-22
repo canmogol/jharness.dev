@@ -84,7 +84,7 @@ sys.exit(0 if stop == "done" else 1)
 
 CHECK_OK = [["python3", "-I", "-c", "import sys, os; sys.exit(0 if os.path.isfile('ok.txt') else 1)"]]
 
-# Review F1 of PR #352: a check that hunts for the key in every process's environment and every file it can reach
+# A check that hunts for the key in every process's environment and every file it can reach
 # from the run's folders, raw or as base64, and prints what it finds (so a leak would land in the task's reason).
 HUNTER = r'''
 import base64, glob, os, sys
@@ -198,7 +198,7 @@ class Fixture(unittest.TestCase):
 
 
 class EvalCap(Fixture):
-    """AC-06, review F6 of PR #352: tasks get what is left of the cap, less the worst requests that can be in flight."""
+    """Tasks get what is left of the cap, less the worst requests that can be in flight."""
 
     def test_each_task_gets_what_is_left(self):
         for n in range(1, 5):
@@ -229,7 +229,7 @@ class EvalCap(Fixture):
         # The profiles send no thinking setting: 5.6 refuses a request that turns thinking off (a 400).
         self.assertFalse(any("thinking" in json.dumps(p) for p in live_home["models"].values()))
         self.assertEqual(2, evalpy.in_flight(live_home))
-        # Review R3 of PR #352: a subagent may pick any profile, so a Sonnet run keeps back what Opus could cost.
+        # A subagent may pick any profile, so a Sonnet run keeps back what Opus could cost.
         for model in ("claude-sonnet-5-6", "claude-opus-5-6"):
             run = type("A", (), {"reserve": None, "model": model, "replay": False, "home": os.path.join(ROOT, "evals", "live-home")})
             self.assertAlmostEqual(2.28, evalpy.reserve_for({"folder": self.tmp}, run), places=6)
@@ -323,7 +323,7 @@ class EvalCap(Fixture):
         self.assertIn("2 task(s) are left out of the score, neither passed nor failed: 1 skipped, 1 capped", md)
 
     def test_a_dearer_profile_a_subagent_may_pick_sets_the_reserve(self):
-        """Review R3 of PR #352: the reserve is every request in flight at the worst of every reachable profile."""
+        """The reserve is every request in flight at the worst of every reachable profile."""
         settings = priced(contextWindow=100_000, maxTokens=16_000, running=1, names=("m", "dear"))
         settings["models"]["dear"]["price"] = {"input": 4, "output": 20}
         self.task("a")
@@ -354,10 +354,10 @@ class EvalCap(Fixture):
 
 
 class Ledger(Fixture):
-    """Review F2 of PR #352: spend is on disk as each task ends, and what isn't known counts at the task's limit."""
+    """Spend is on disk as each task ends, and what isn't known counts at the task's limit."""
 
     def test_a_timed_out_task_counts_at_its_limit_and_reserve(self):
-        """Review R4 of PR #352: the requests in flight when a task is killed still finish and are billed."""
+        """The requests in flight when a task is killed still finish and are billed."""
         self.task("a")
         self.task("b")
         ledger = os.path.join(self.tmp, "spend.jsonl")
@@ -390,7 +390,7 @@ class Ledger(Fixture):
         self.assertEqual(2.5, live.spent(hist, "2026-12"))
 
     def test_tasks_that_cant_finish_in_time_dont_start(self):
-        """Review F3 of PR #352."""
+        """A task the job would have to stop part way costs money and tells nothing."""
         self.task("a")
         self.task("b")
         work = os.path.join(self.tmp, "w")
@@ -401,7 +401,7 @@ class Ledger(Fixture):
 
 
 class Phases(Fixture):
-    """Review F1 of PR #352: the checks run apart from the key; nothing a check can reach holds it."""
+    """The checks run apart from the key; nothing a check can reach holds it."""
 
     def test_the_checks_get_nothing_of_the_key(self):
         self.task("hunt", check=[["python3", "-I", ".eval/hunt.py"]], files={"check/hunt.py": HUNTER, "check/hunt": KEY + "\n"})
@@ -483,7 +483,7 @@ class Phases(Fixture):
         return p, out
 
     def test_a_leak_removes_the_sessions_and_keeps_the_spend(self):
-        """AC-08, review F2 of PR #352."""
+        """What a run spent must be counted even when its sessions can't be kept."""
         self.task("a")
         p, out = self.run_live("m", 5, {"ANTHROPIC_API_KEY": KEY, "FAKE_ECHO_KEY": "1", "FAKE_COST": "0.02"})
         self.assertEqual(3, p.returncode, p.stdout + p.stderr)
@@ -622,7 +622,7 @@ class EvalTasks(Fixture):
 
 
 class TheTasks(unittest.TestCase):
-    """AC-01, AC-03: the committed tasks; review F8 of PR #352: their checks need the real behaviour."""
+    """The committed tasks: the set, and checks that a shortcut can't pass."""
 
     def test_the_set(self):
         ids = evalpy.task_ids()
@@ -694,7 +694,7 @@ class TheTasks(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JHARNESS_BIN"), "set JHARNESS_BIN to a jharness binary")
 class RealBinary(Fixture):
-    """Review F7 of PR #352: the cap with the real jharness, its --max-cost and its replies priced like the profile."""
+    """The cap with the real jharness, its --max-cost and its replies priced like the profile."""
 
     def test_a_real_run_stays_within_its_cap(self):
         step = json.dumps({"reply": "```js\n\"step\"\n```", "inputTokens": 10000, "outputTokens": 100})
@@ -747,7 +747,7 @@ class LiveEval(unittest.TestCase):
             f.write(json.dumps({"model": "m", "task": name, "run": "r", "event": "end", "countedUsd": cost}) + "\n")
 
     def test_budget_keeps_the_plan_and_the_handout(self):
-        """D-252: $40 a month planned for scheduled runs; review F6 of PR #352: no more than $45 of the $50 handed out."""
+        """D-252: $40 a month planned for scheduled runs, and no more than $45 of the $50 handed out."""
         h = os.path.join(self.tmp, "hist")
         self.spend("a", 20)
         self.spend("b", 18)
@@ -762,7 +762,7 @@ class LiveEval(unittest.TestCase):
         self.assertTrue(live.budget(h, "schedule", "2027-01")["start"])
 
     def test_an_unreadable_history_starts_no_run(self):
-        """Review F4 of PR #352."""
+        """A month that can't be read could already be spent."""
         missing = os.path.join(self.tmp, "nowhere")
         for t in ("schedule", "manual", "release"):
             self.assertFalse(live.budget(missing, t, "2026-12")["start"], t)
@@ -784,7 +784,7 @@ class LiveEval(unittest.TestCase):
         self.assertEqual([True, False], [t["passed"] for t in s["tasks"]])
 
     def test_sanitize_drops_a_malformed_file_and_never_raises(self):
-        """Review R1 of PR #352: whatever a check writes, the record job goes on; a bad file is dropped with its reason."""
+        """Whatever a check writes, the record job goes on; a bad file is dropped with its reason."""
         def bad(change):
             d = doc("m", "2026-12-02T00:00:00Z", {"a": "pass"})
             change(d)
@@ -831,7 +831,7 @@ class LiveEval(unittest.TestCase):
         return code, out.getvalue()
 
     def test_results_are_read_by_name_one_per_model(self):
-        """Review R1 of PR #352: a file a check adds to the results folder is never read, nor a malformed one kept."""
+        """A file a check adds to the results folder is never read, nor a malformed one kept."""
         res = os.path.join(self.tmp, "results")
         os.makedirs(res)
         for name, d in (("claude-sonnet-5-6", doc("claude-sonnet-5-6", "2026-12-02T00:00:00Z", {"a": "pass"})),
@@ -875,7 +875,7 @@ class LiveEval(unittest.TestCase):
         return spend
 
     def test_a_run_is_reserved_at_its_handout_before_the_key_is_used(self):
-        """Review S1 and S3 of PR #352: the reservation counts the run at all it is handed, so a run whose spend is
+        """The reservation counts the run at all it is handed, so a run whose spend is
         never recorded holds the month's budget until someone clears it by hand."""
         store = os.path.join(self.tmp, "store")
         b = self.reserved(store)
@@ -897,7 +897,7 @@ class LiveEval(unittest.TestCase):
         self.assertEqual(["S-7-1-pending.jsonl"], os.listdir(os.path.join(store, "spend", "2026-12")))
 
     def test_the_real_spend_replaces_the_reservation_or_it_stays(self):
-        """Review S1, S3 and R4 of PR #352: the ledgers replace the reservation only from a download by id that holds
+        """The ledgers replace the reservation only from a download by id that holds
         this run's marker; anything missing or doubtful leaves the run counted at its handout."""
         ok = {"eval_job": "success", "eval_step": "success", "download": "success", "artifact": "123"}
         store = os.path.join(self.tmp, "ok")
@@ -1090,7 +1090,7 @@ class LiveEval(unittest.TestCase):
         self.assertNotIn("exit 0", refused)
 
     def test_the_workflow_reserves_first_and_records_spend_before_any_check(self):
-        """Review S1 and S3 of PR #352, in the workflow: reserve before the key; spend by artifact id, from a job that
+        """In the workflow: reserve before the key; spend by artifact id, from a job that
         needs only reserve and eval; the checks only after it."""
         text = text_of(os.path.join(ROOT, ".github", "workflows", "live-eval.yml"))
         jobs = lint.read_yaml(text)["jobs"]
@@ -1191,7 +1191,7 @@ class WorkflowCheck(unittest.TestCase):
         self.assertTrue(self.problems(second))
 
     def test_the_reviewers_bypasses_fail(self):
-        """Review F5 of PR #352: every secret, or a secret by a built name, in another job or workflow."""
+        """Every secret, or a secret by a built name, in another job or workflow."""
         all_secrets = self.text.replace("      - name: Compare\n", "      - name: Compare\n        env:\n          ALL: ${{ toJSON(secrets) }}\n", 1)
         self.assertNotEqual(all_secrets, self.text)
         self.assertTrue(self.problems(all_secrets))
@@ -1206,7 +1206,7 @@ class WorkflowCheck(unittest.TestCase):
         self.assertTrue(self.problems(other_secret))
 
     def test_the_environment_and_secrets_in_any_form_fail(self):
-        """Review R2 of PR #352: the environment is read as YAML, in its scalar and mapping forms, and secrets read in
+        """The environment is read as YAML, in its scalar and mapping forms, and secrets read in
         any way but secrets.NAME is wide."""
         head = "on: push\njobs:\n  x:\n    runs-on: ubuntu-24.04\n"
         tail = "    steps:\n      - run: echo hi\n"
@@ -1274,7 +1274,7 @@ class WorkflowCheck(unittest.TestCase):
         self.assertEqual([], self.problems(other=called))
 
     def test_a_called_workflow_must_be_a_local_one_that_is_checked(self):
-        """Review S2 of PR #352: a called workflow could set the environment where this check doesn't look."""
+        """A called workflow could set the environment where this check doesn't look."""
         def job(uses):
             return "on: push\njobs:\n  x:\n    uses: " + uses + "\n"
         self.assertEqual([], self.problems(other=job("./.github/workflows/build.yml")))

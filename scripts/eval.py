@@ -2,7 +2,7 @@
 """Evals on real repo tasks (spec 051, D-085; spec 214, D-252).
 
 Runs each task in evals/tasks/ with a jharness binary in headless mode and scores it with the task's hidden check, in
-two phases that a live CI run keeps apart (review F1 of PR #352):
+two phases that a live CI run keeps apart, so that code the model wrote never runs where the key is:
 
   sessions  For each task: copy repo/ to a fresh workspace and commit it with git; make a fresh home (a live run
             copies settings.json, network.rules and secrets from --home, default your home; the task's settings are
@@ -52,7 +52,7 @@ TASKS = os.path.join(ROOT, "evals", "tasks")
 CHECK_TIMEOUT = 120
 TAGS = {"baseline", "multi-file", "build", "large-repo", "multi-step", "compaction", "subagents", "mcp", "question"}
 HOME_FILES = ("settings.json", "network.rules", "secrets")
-# jharness's defaults, for the worst request a profile can send (review F6 of PR #352).
+# jharness's defaults, for the worst request a profile can send.
 DEFAULT_WINDOW = 1_000_000
 DEFAULT_MAX_TOKENS = 8192
 SUMMARY_TOKENS = 4096
@@ -172,7 +172,7 @@ def make_home(t, args, homes, ws):
 
 
 def worst_request(settings, profile_name):
-    """Dollars of the dearest single request the profile can send, or None without a price (review F6 of PR #352).
+    """Dollars of the dearest single request the profile can send, or None without a price.
 
     The prompt is at most the profile's contextWindow (compaction keeps it there), every input token priced as the
     dearest of input and cache writes; the output at most twice maxTokens (a compaction's retry asks for that)."""
@@ -203,7 +203,7 @@ def in_flight(settings):
 
 def reachable(settings, profile_name):
     """The profiles a run's requests can use: its own, and every profile a subagent may pick (spawnAgent's model is any
-    of settings' models; review R3 of PR #352)."""
+    of settings' models)."""
     names = set((settings.get("models") or {}).keys())
     names.add(profile_name or settings.get("model"))
     return sorted(n for n in names if n)
@@ -298,7 +298,7 @@ def missed(t, result, sessions):
     return out
 
 
-# ---------------------------------------------------------------- the spend ledger (review F2 of PR #352)
+# ---------------------------------------------------------------- the spend ledger
 
 def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -332,7 +332,7 @@ def number(v):
 
 def ledger_total(entries):
     """The dollars a ledger counts: each ended task's counted spend, and each task that started and never ended at its
-    full limit and its reserve (review R4 of PR #352). No amount counts below zero."""
+    full limit and its reserve, since its last requests may still be billed. No amount counts below zero."""
     started, ended = {}, {}
     for e in entries:
         key = (e.get("model"), e.get("task"), e.get("run"))
@@ -425,7 +425,7 @@ def sessions_phase(tasks, args, work):
             usage = r["result"].get("usage") if isinstance(r["result"].get("usage"), dict) else {}
             known = r["exitCode"] is not None and "costUsd" in usage
             cost = max(0.0, number(usage.get("costUsd")))
-            # Review R4 of PR #352: a task timed out or killed still has its requests in flight, which finish and are
+            # A task timed out or killed still has its requests in flight, which finish and are
             # billed: it counts at its limit and the reserve kept back for them.
             counted = cost if known else (round(limit + reserve, 6) if limit is not None else cost)
             ledger_write(spend, dict(base, event="end", costUsd=cost, known=known, countedUsd=counted, at=now()))

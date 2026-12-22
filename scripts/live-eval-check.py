@@ -145,7 +145,7 @@ def check_job(lines, problems):
     return name, span
 
 
-# Any way a workflow reads secrets by a built name, or all of them (review R2 of PR #352 added the last three).
+# Any way a workflow reads secrets by a built name, or all of them.
 WIDE = re.compile(r"secrets\s*\[|toJSON\s*\(\s*secrets|\bsecrets\s*\)|secrets\s*\.\s*\*"
                   r"|join\s*\(\s*secrets|\bsecrets\s*,", re.I)
 EXPR = re.compile(r"\$\{\{(.*?)(?:\}\}|$)")
@@ -163,7 +163,7 @@ def wide(line):
     return bool(WIDE.search(c)) or any(NAMED.search(e) for e in EXPR.findall(c))
 
 
-# ---------------------------------------------------------------- a strict reader of the workflows' YAML (review R2)
+# ---------------------------------------------------------------- a strict reader of the workflows' YAML
 
 class Unreadable(Exception):
     pass
@@ -389,7 +389,7 @@ def environments(name, text, problems, folder=None):
             problems.append("%s: job %s isn't a block mapping" % (name, job))
             continue
         if "uses" in body:
-            # Review S2 of PR #352: a called workflow can name the environment where this check doesn't look. Only a
+            # A called workflow can name the environment where this check doesn't look. Only a
             # local one, in this folder, is allowed: it is a workflow file here, so it is checked like the rest.
             target = body["uses"].plain() if isinstance(body["uses"], Scalar) else None
             local = re.fullmatch(r"\./\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)", target or "")

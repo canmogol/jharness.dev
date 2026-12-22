@@ -6,9 +6,9 @@
 # a scheduled run starts only below the month's planned $40, and no run is handed more than $45 of the $50 ceiling.
 # The key lives in the live-eval environment, which only master and release-* may use; this workflow never runs for a
 # pull request or a fork (scripts/live-eval-check.py, in the lint job, keeps it so; the environment's branch rule is
-# the control that holds). Review F1 of PR #352: the job with the key runs only jharness sessions, whose children are
+# the control that holds). The job with the key runs only jharness sessions, whose children are
 # sandboxed and never see it; the checks, which run model-written code, run in another job on another runner, with no
-# key. Review S1 and S3: before the key is used, the run is written down on the eval-results branch at all it is
+# key. Before the key is used, the run is written down on the eval-results branch at all it is
 # handed; that stays until its real spend replaces it, which happens before any check runs. Results go to the
 # branch from a job with no key. A regression fails the run, and so does a run without a verdict: one that
 # didn't start, a model left out, or too few tasks to judge. A re-run needs "Re-run all jobs": the key's job starts
@@ -103,7 +103,7 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "Candidate: ci run $id, commit $commit"
 
-  # Review S1 and S3 of PR #352: the budget, from the eval-results branch, and the run written down there at all it is
+  # The budget, from the eval-results branch, and the run written down there at all it is
   # handed (spend/MONTH/STAMP-RUN-ATTEMPT-pending.jsonl), before the key is used. If that can't be pushed, nothing else runs.
   reserve:
     name: reserve spend
@@ -134,8 +134,8 @@ jobs:
           path: code
           persist-credentials: false
 
-      # Review F4 of PR #352: the month's spend must be readable, or no run starts. A branch that doesn't exist yet is
-      # the first run; any other failure to read it stops here.
+      # The month's spend must be readable, or no run starts: an unread month would count as nothing spent. A branch
+      # that doesn't exist yet is the first run; any other failure to read it stops here.
       - name: Reserve
         id: reserve
         env:
@@ -207,9 +207,9 @@ jobs:
       actions: read
     outputs:
       sessions: ${{ steps.eval.outputs.sessions }}
-      # Review R4 of PR #352: whether the key's step ran, so a missing spend download can't be taken for no spend.
+      # Whether the key's step ran, so a missing spend download can't be taken for no spend.
       eval: ${{ steps.eval.outcome }}
-      # Review S1: the spend is downloaded by this id, never by name.
+      # The spend is downloaded by this id, never by name: code the checks run could upload another file by that name.
       spend: ${{ steps.spend.outputs.artifact-id }}
     defaults:
       run:
@@ -266,7 +266,7 @@ jobs:
           if ls "$RUNNER_TEMP"/live/sessions/*.tar.gz > /dev/null 2>&1; then echo "sessions=true" >> "$GITHUB_OUTPUT"; fi
           exit "$code"
 
-      # Review F2 of PR #352: the spend, as amounts only, on every exit: a key hit, a broken task, a timeout. The started
+      # The spend, as amounts only, on every exit: a key hit, a broken task, a timeout. The started
       # marker says the key's step began for this run.
       - name: Spend
         id: spend
@@ -286,7 +286,7 @@ jobs:
           path: ${{ runner.temp }}/live/sessions/
           retention-days: 30
 
-  # Review S1 and S3 of PR #352: replaces the run's reservation with the keyed job's ledgers, downloaded by the upload
+  # Replaces the run's reservation with the keyed job's ledgers, downloaded by the upload
   # step's artifact id, before any check (model-written code) runs. Anything missing or doubtful leaves the
   # reservation, which counts the run at all it was handed, and fails the job. A key step known to be skipped spent
   # nothing, and the reservation goes. In a re-run whose reservation is an earlier attempt's, the keyed job is skipped:
@@ -350,7 +350,7 @@ jobs:
           exit "$code"
 
   # The hidden checks: the agent's code, run outside any sandbox, so in a job and on a runner that never had the key,
-  # and only once the spend is recorded (review S1 of PR #352).
+  # and only once the spend is recorded, so it can't change what is recorded.
   check:
     name: live eval checks
     needs: [candidate, reserve, eval, record-spend]
@@ -375,7 +375,7 @@ jobs:
           name: live-eval-sessions-${{ needs.reserve.outputs.attempt }}
           path: ${{ runner.temp }}/sessions
 
-      # Review R1 of PR #352: the checks run model-written code, which can write anywhere this runner's user may. Only
+      # The checks run model-written code, which can write anywhere this runner's user may. Only
       # the results file of each of the run's models, by name, goes on; nothing else a check left is read.
       - name: Checks
         id: checks
@@ -437,7 +437,7 @@ jobs:
           if-no-files-found: ignore
 
   # Appends the results to the eval-results branch; the spend is already there (record-spend). No key here; this job
-  # may write, the check job may not. Review R1 of PR #352: results files are read by name, one per model, and rewritten
+  # may write, the check job may not. Results files are read by name, one per model, and rewritten
   # with only the fields the comparison reads; a malformed one is dropped with its reason.
   record:
     name: record results

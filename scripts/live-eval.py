@@ -69,7 +69,7 @@ def per_model(model):
     return OPUS_PER_MODEL if "opus" in model.lower() else PER_MODEL
 PLANNED = 40.0
 CEILING = 50.0
-# Review F6 of PR #352: no run is handed the last $5 below the ceiling, for what an estimate can't see.
+# No run is handed the last $5 below the ceiling, for what an estimate can't see.
 HANDOUT = 45.0
 # A verdict needs this share of the run's tasks (16 of 24) to have passed or failed, and an earlier run is a reference
 # only if it ran as many of them.
@@ -118,7 +118,7 @@ def spent(history, month):
 def budget(history, trigger, month, first_run=False):
     if not os.path.isdir(history) and not first_run:
         return {"start": False, "leftUsd": 0.0, "spentUsd": None,
-                "reason": "the spend history can't be read, so no run starts (review F4 of PR #352)"}
+                "reason": "the spend history can't be read, so no run starts"}
     s = spent(history, month) if os.path.isdir(history) else 0.0
     line = PLANNED if trigger == "schedule" else HANDOUT
     if s >= line:
@@ -137,7 +137,7 @@ PENDING = "-pending.jsonl"
 
 
 def pending_files(history, month):
-    """The month's pending reservations: runs whose real spend was never recorded (review S3 of PR #352)."""
+    """The month's pending reservations: runs whose real spend was never recorded."""
     return [os.path.relpath(p, history) for p in sorted(glob.glob(os.path.join(history, "spend", month, "*" + PENDING)))]
 
 
@@ -146,7 +146,7 @@ def pending_name(stamp, run, attempt):
 
 
 def reserve(args):
-    """Review S1 and S3 of PR #352: before the key is used, the run is written down at all it may spend. Prints the
+    """Before the key is used, the run is written down at all it may spend. Prints the
     budget as JSON, with the pending file's path under STORE when the run may start; spent() counts that file at its
     full value (a start line without an end) until record-spend replaces it with the real ledgers."""
     b = budget(args.store, args.trigger, args.month, args.first_run)
@@ -326,7 +326,7 @@ def _strs(v, what, n, most):
 
 def sanitize_doc(doc):
     """Only what the comparison reads, checked field by field: a check's code can't put anything else on the branch,
-    nor a value the comparison or the record job would choke on (review R1 of PR #352). Raises Malformed."""
+    nor a value the comparison or the record job would choke on. Raises Malformed."""
     if not isinstance(doc, dict):
         raise Malformed("not an object")
     if doc.get("mode") != "live":
@@ -394,7 +394,8 @@ def _no_constant(name):
 
 
 def read_clean(path):
-    """(the file sanitized, None) or (None, why it was dropped). Never raises (review R1 of PR #352)."""
+    """(the file sanitized, None) or (None, why it was dropped). Never raises: model-written code may have
+    written the file, and the record job must go on."""
     try:
         if os.path.getsize(path) > 4 * 1024 * 1024:
             return None, "larger than 4 MiB"
@@ -427,7 +428,8 @@ MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{0,79}$")
 
 
 def model_list(text):
-    """The run's models, from the keyed job's own output: the only results files read (review R1 of PR #352)."""
+    """The run's models, from the keyed job's own output: the only results files read, since a
+    check's code could add others."""
     return [m for m in (text or "").split(",") if MODEL_NAME.match(m)]
 
 
@@ -446,7 +448,7 @@ def record_results(args):
 
 def record_spend(args):
     """Replaces the run's pending reservation in STORE/spend/MONTH with the keyed job's own ledgers, or leaves it in
-    place (review S1, S3 of PR #352): spend that can't be read is never taken as less than the handout. The ledgers are
+    place: spend that can't be read is never taken as less than the handout. The ledgers are
     taken only when the download of the eval step's artifact, by its id, succeeded and holds that step's started
     marker for this run and attempt. A keyed job, or a key step, known to be skipped spent nothing, and the
     reservation goes."""
