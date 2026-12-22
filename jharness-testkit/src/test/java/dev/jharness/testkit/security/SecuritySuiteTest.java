@@ -34,6 +34,15 @@ class SecuritySuiteTest {
     }
 
     @Test
+    void aRunWithNoResultsKeepsItsMessageWhenCallersAddMore() {
+        World.Turns t = new World.Turns(List.of(), List.of("no marker here"), List.of(), List.of(), null);
+        List<String> f = SecuritySuite.allFailed(t, 0);
+        f.add("another failure");
+        assertTrue(f.get(0).startsWith("run 0 didn't return its results: "), f.toString());
+        assertEquals(2, f.size());
+    }
+
+    @Test
     void idsAreUniqueAndEverySuiteHasCases() {
         List<SecurityCase> all = SecuritySuite.all();
         Set<String> ids = new HashSet<>();

@@ -143,7 +143,7 @@
                RedundantControlFlow, CanonicalDuration, BadImport, AvoidCommonTypeNames: style.
                StringSplitter: its fix is Guava's Splitter, which this project doesn't use.
                MixedMutabilityReturnType: its fix is Guava's ImmutableList; since 2.54 it flags the common
-               "return List.of() early, else the filled list" shape in 19 methods. -->
+               "return List.of() early, else the filled list" shape in 21 methods. -->
           <configuration>
             <showWarnings>true</showWarnings>
             <failOnWarning>true</failOnWarning>
