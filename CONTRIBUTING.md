@@ -27,7 +27,7 @@ Develop and run tests on the JVM. Native builds run in CI and before releases.
 ```sh
 mvn -B install                                     # every module, with its tests
 mvn -B -Pnative -pl jharness-cli -am package -DskipTests   # the jharness binary in jharness-cli/target/
-NATIVE_IMAGE_OPTIONS=-Ob mvn -B -Pnative -pl jharness-cli package -DskipTests   # quick build: about a third faster, slower binary
+GRAALVM_QUICK_BUILD=true mvn -B -Pnative -pl jharness-cli package -DskipTests   # quick build: about a third faster, slower binary
 ```
 
 CI runs in two workflows that call `build.yml` (spec 116, D-149): `ci` (lint, linux-amd64, linux-aarch64) and `ci-macos` (macos-aarch64). On a pull request, `ci-macos` is cancelled when no macOS runner takes the job within 5 minutes; the commit is then checked on a local macOS machine (`mvn verify`, plus a native build and `scripts/tui-pty-check.py` when the native build, its metadata or resources change), and may be merged with every other check green. A macOS job that ran and failed always blocks. Spec 138 (D-173): a run that got no macOS runner is started again by `ci-macos-rerun`, twice at most, before the local run is needed; the watchdog doesn't count time while this repository's other runs hold the five macOS slots GitHub allows at once.

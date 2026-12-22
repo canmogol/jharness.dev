@@ -109,7 +109,7 @@ What the pins cover, at every JHarness version:
 
 Native Image embeds a CycloneDX SBOM in each binary. The native Maven plugin writes it from the Maven model to `target/base_sbom.json`, and `native-image` drops what the image doesn't reach and embeds the rest. Since the model has the modules at `internal-SNAPSHOT`, the native profiles of `jharness-cli` and `jharness-model-helper` make that file in a dry run first, put JHarness's version in it (the root pom's `sbom-version` step), and then build the image with it.
 
-`python3 -I scripts/sbom-check.py BIN MODULE [VERSION]` reads the SBOM out of a built binary and fails when a component of ours has another version, or `internal-SNAPSHOT` is anywhere in the file. Every native build in CI runs it, and the release does before it packs, attests or publishes anything. The two versions always differ, so a broken step shows on the pull request.
+`python3 -I scripts/sbom-check.py BIN MODULE [VERSION]` reads the SBOM out of a built binary and fails when a component of ours has another version, or `internal-SNAPSHOT` is anywhere in the file. Every native build in CI runs it, and the release does before it packs, attests or publishes anything. The two versions always differ, so a broken step shows on the pull request. A build with `NATIVE_IMAGE_OPTIONS` set fails it: the plugin then can't read `native-image`'s version and writes no SBOM. For a quick build set `GRAALVM_QUICK_BUILD=true` instead.
 
 ## Third-party notices (spec 199, D-230)
 
