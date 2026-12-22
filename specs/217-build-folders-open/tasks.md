@@ -1,0 +1,39 @@
+# Tasks 217 — Build folders fully open to the agent
+
+Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-22
+
+Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
+The user decided the exemption (D-251).
+
+## Group 1 — Tests first
+- [ ] T001 `BuildFoldersPolicyTest`: calls by name, elsewhere, `..` and links, `.jharness` and credential files, spellings, Q-1, the rules (AC-01–AC-05, AC-10)
+- [ ] T002 [P] `BuildFoldersSearchTest`: both engines in and above a build folder, rg's arguments and grants, the swap before rg (AC-06, AC-07)
+- [ ] T003 [P] `HiddenGitOutputTest#denyListedFilesInBuildFoldersShow` (AC-08)
+- [ ] T004 [P] `BuildFoldersApiTest`: the calls, `deleteFolder` and `/undo`, elsewhere, the swap before a read or write, searches (AC-02, AC-03, AC-06, AC-07, AC-09)
+
+## Group 2 — The exemption
+- [ ] T005 `DenyList.inBuildFolder`, `buildFolder(root, prefix)`, the lazy `deniedInWorkspace` (AC-01, AC-10)
+- [ ] T006 `FilePolicy.checkWorkspace` in `read`, `write`, `stage`; `hidden` and `deniedOnDisk` (AC-01–AC-05, AC-08, AC-09)
+- [ ] T007 `Search.inBuildFolder`; `JavaSearch` and `RipgrepSearch` (exclusions, `IN_BUILD_FOLDER`) (AC-06, AC-07)
+
+## Group 3 — Docs and checks
+- [ ] T008 D-251, Q262, D-249 and D-250 amended; threat model (T-10, T-26, F-22, F-23, F-24); user guide; `docs/api.md`; roadmap row (AC-11)
+- [ ] T009 `mvn verify` on `jharness-security`, `jharness-process`, `jharness-sandbox`, `jharness-agent`; `ThreatModelTest`, `ApiReferenceTest`, `SystemPromptTest` (AC-01–AC-11)
+- [ ] T010 macOS run of the policy, api, search and git tests (AC-05, AC-06, AC-07, AC-08)
+- [ ] T011 CI green
+
+## Traceability
+
+| AC | Tasks |
+| --- | --- |
+| AC-01 | T001, T005, T006 |
+| AC-02 | T001, T004, T006 |
+| AC-03 | T001, T004, T006 |
+| AC-04 | T001, T006 |
+| AC-05 | T001, T006, T010 |
+| AC-06 | T002, T004, T007, T010 |
+| AC-07 | T002, T004, T007, T010 |
+| AC-08 | T003, T006, T010 |
+| AC-09 | T004, T006 |
+| AC-10 | T001, T005 |
+| AC-11 | T008, T009 |
