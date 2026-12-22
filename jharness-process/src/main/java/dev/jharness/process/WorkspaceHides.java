@@ -10,7 +10,6 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -59,7 +58,7 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
         return w.result();
     }
 
-    private static final class Walk extends SimpleFileVisitor<Path> {
+    static final class Walk extends SimpleFileVisitor<Path> {
 
         private final Path ws;
         private final Path tmp;
@@ -73,7 +72,7 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
 
         private final Set<Path> hide = new LinkedHashSet<>();
         private final Set<Path> readOnly = new LinkedHashSet<>();
-        /** Where the denied links in a folder hidden or given back whole lead. */
+        /** Where denied links lead: hidden only for that, not because the deny list names it itself. */
         private final Set<Path> linked = new LinkedHashSet<>();
         /** The folder hidden or given back whole that the walk is in, where it looks at links only; else null. */
         private Path whole;
@@ -137,6 +136,11 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
 
         @Override
         public FileVisitResult postVisitDirectory(Path dir, IOException e) {
+            if (e != null) {
+                // The listing stopped half-way: what it didn't reach would stay readable, and so would the targets of
+                // links in a denied folder.
+                throw unlisted(dir, e);
+            }
             if (dir.equals(whole)) {
                 whole = null;
             }
@@ -152,28 +156,23 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
             if (named(f, ".git") || !deny.deniedEntry(rel)) {
                 return FileVisitResult.CONTINUE;
             }
-            if (whole == null) {
-                file(f, attrs.isSymbolicLink());
-            } else if (deniedByItself(rel)) {
-                Path real = ChildSandbox.realOrAbsolute(f);
-                if (!real.startsWith(whole) && !nothingToHide(f, real, true)) {
+            Path real = ChildSandbox.realOrAbsolute(f);
+            if (nothingToHide(f, real, attrs.isSymbolicLink())) {
+                return FileVisitResult.CONTINUE;
+            }
+            if (whole != null) {
+                // Not a folder that holds this one, up to the workspace: denying a folder would hide all of it.
+                if (!real.startsWith(whole) && !whole.startsWith(real) && deniedByItself(rel)) {
                     linked.add(real);
                 }
-            }
-            return FileVisitResult.CONTINUE;
-        }
-
-        /** A denied file or link in an open folder: given back, or hidden where it really is. */
-        private void file(Path f, boolean link) {
-            Path real = ChildSandbox.realOrAbsolute(f);
-            if (nothingToHide(f, real, link)) {
-                return;
-            }
-            if (givenBack(f)) {
+            } else if (givenBack(f)) {
                 giveBack(f);
+            } else if (attrs.isSymbolicLink()) {
+                linked.add(real);
             } else {
                 hide(real);
             }
+            return FileVisitResult.CONTINUE;
         }
 
         /**
@@ -254,6 +253,12 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
             return FileVisitResult.CONTINUE;
         }
 
+        private OperationException unlisted(Path dir, IOException e) {
+            return new OperationException("cannot list all of " + dir + " for the workspace's deny-listed files ("
+                    + e.getMessage() + "), so nothing runs: what the listing missed would stay readable. Check that the"
+                    + " folder can be read, and that no background process (/processes) is changing it");
+        }
+
         private static boolean named(Path x, String name) {
             return name.equals(String.valueOf(x.getFileName()));
         }
@@ -277,17 +282,33 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
             }
         }
 
+        /**
+         * A path given back that {@code files.deny} names as written wins over a denied link to it. One that only the wider
+         * reading of a glob denies doesn't: before that reading such a link hid it from the tool.
+         */
         WorkspaceHides result() {
-            for (Path x : linked) {
-                boolean hidden = false;
-                for (Path up = x; up != null && !hidden; up = up.getParent()) {
-                    hidden = hide.contains(up);
+            Set<Path> named = new LinkedHashSet<>();
+            for (Path x : readOnly) {
+                if (asWritten.deniedEntry(ws.relativize(x))) {
+                    named.add(x);
                 }
-                if (!hidden) {
+            }
+            for (Path x : linked) {
+                if (!atOrUnder(x, named) && !atOrUnder(x, hide)) {
                     hide(x);
                 }
             }
-            return new WorkspaceHides(List.copyOf(hide), new ArrayList<>(readOnly));
+            readOnly.removeIf(x -> !named.contains(x) && atOrUnder(x, hide));
+            return new WorkspaceHides(List.copyOf(hide), List.copyOf(readOnly));
         }
+    }
+
+    static boolean atOrUnder(Path x, Set<Path> any) {
+        for (Path up = x; up != null; up = up.getParent()) {
+            if (any.contains(up)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

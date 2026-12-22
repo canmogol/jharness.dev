@@ -1112,25 +1112,18 @@ public final class ChildSandbox {
                     .anyMatch(w -> hn.startsWith(w) && !hn.equals(w));
         }
 
-        /** The {@link #readOnly} paths that are hidden too, lie in a hidden folder or hold a hidden path. */
-        java.util.Set<Path> readOnlyMeetingHidden() {
-            java.util.Set<Path> hiddenPaths = new java.util.HashSet<>(paths);
-            java.util.Set<Path> above = new java.util.HashSet<>();
-            for (Path h : paths) {
-                for (Path up = h.getParent(); up != null && above.add(up); up = up.getParent()) {}
-            }
-            java.util.Set<Path> out = new java.util.HashSet<>();
-            for (Path r : readOnly) {
-                boolean meets = above.contains(r);
-                for (Path up = r; up != null && !meets; up = up.getParent()) {
-                    meets = hiddenPaths.contains(up);
-                }
-                if (meets) {
-                    out.add(r);
-                }
-            }
-            return out;
+        /** The folders above the {@link #paths}: a {@link #readOnly} one is bound before them, so they stay hidden in it. */
+        java.util.Set<Path> above() {
+            return foldersAbove(paths);
         }
+    }
+
+    private static java.util.Set<Path> foldersAbove(java.util.Collection<Path> paths) {
+        java.util.Set<Path> above = new java.util.HashSet<>();
+        for (Path h : paths) {
+            for (Path up = h.getParent(); up != null && above.add(up); up = up.getParent()) {}
+        }
+        return above;
     }
 
     static Hidden hidden(Policy p, Grants g, boolean hideWorkspace) {
@@ -1162,14 +1155,23 @@ public final class ChildSandbox {
         if (!hideWorkspace && !g.reads().deniedFiles()) {
             WorkspaceHides h = WorkspaceHides.of(p, g.reads().workspace(), paths, back);
             paths.addAll(h.hide());
-            readOnly.addAll(h.readOnly());
+            java.util.Set<Path> hidden = new java.util.HashSet<>(paths);
+            java.util.Set<Path> above = foldersAbove(paths);
+            for (Path r : h.readOnly()) {
+                // In a folder that a denied link leads to: read back inside it, as a home file in a hidden folder is.
+                List<Path> to = WorkspaceHides.atOrUnder(r, hidden) && !above.contains(r) ? back : readOnly;
+                if (!to.contains(r)) {
+                    to.add(r);
+                }
+            }
         }
         if (!hideWorkspace && !g.noWorkspace()) {
-            // With the home as the workspace, a hidden home path read back would be writable with it.
+            // Tool definitions refuse a ~/PATH in the workspace. Should one get here, with the home as the
+            // workspace, it is still not writable.
             for (Path r : unhiding) {
                 Path real = realOrAbsolute(r);
                 if (p.hidden().contains(real)
-                        && !paths.contains(real)
+                        && paths.stream().noneMatch(real::startsWith)
                         && !readOnly.contains(real)
                         && real.startsWith(p.workspace())
                         && !real.equals(p.workspace())
@@ -1960,14 +1962,11 @@ public final class ChildSandbox {
             }
         }
         // Spec 177: what a tool reads back of the workspace is bound again read-only over it. A folder that holds a
-        // hidden
-        // path, or a path that is hidden too, comes before the hidden ones, so those stay hidden. The rest comes after
-        // them:
-        // when one is swapped for a link to a hidden file, some bubblewrap versions bind it where the link leads, and
-        // the
-        // child then sees the file that was checked.
+        // hidden path comes before the hidden ones, so those stay hidden. The rest comes after them: when one is
+        // swapped for a link to a hidden file, some bubblewrap versions bind it where the link leads, and the child
+        // then sees the file that was checked.
         List<Path> after = new ArrayList<>();
-        java.util.Set<Path> before = hidden.readOnlyMeetingHidden();
+        java.util.Set<Path> before = hidden.above();
         for (Path r : hidden.readOnly()) {
             if (before.contains(r)) {
                 a.addAll(readOnly(r, fds));

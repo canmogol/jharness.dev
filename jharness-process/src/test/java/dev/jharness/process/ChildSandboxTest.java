@@ -1483,6 +1483,107 @@ class ChildSandboxTest {
     }
 
     /**
+     * A file a tool reads back comes back although a deny-listed link leads to it or to the folder it is in. A link shows
+     * nothing the globs don't give back: not another target, a home credential, a deny-listed file in the folder read back,
+     * or a file only the wider reading of a glob names.
+     */
+    @Test
+    void aFileReadBackWinsOverADenyListedLinkToIt() throws Exception {
+        plantCredentials();
+        for (String d : List.of("apps/web", "conf", "a/vault", "w")) {
+            Files.createDirectories(home.resolve(d));
+        }
+        for (String f : List.of(
+                "conf/.env", "conf/other.txt", "a/vault/.env", "a/vault/plain.txt", "b.dat", ".env", "w/plain.txt")) {
+            Files.writeString(home.resolve(f), "IN-" + f + "\n");
+        }
+        Files.writeString(home.resolve(".env.local"), "IN-local\n");
+        record Case(String link, String target, List<String> deny, List<String> reads, String read, boolean seen) {}
+        for (Case c : List.of(
+                new Case("apps/web/.env", "../../.env", List.of(), List.of(".env"), ".env", true),
+                new Case("x.key", ".env.local", List.of(".env*"), List.of(".env*"), ".env.local", true),
+                new Case("x.key", "conf", List.of(), List.of("conf/.env"), "conf/.env", true),
+                new Case("x.key", "conf", List.of(), List.of("conf/.env"), "conf/other.txt", false),
+                new Case("x.key", "b.dat", List.of(), List.of(".env"), "b.dat", false),
+                new Case("x.key", ".npmrc", List.of(".npmrc"), List.of(".npmrc"), ".npmrc", false),
+                new Case(
+                        "x.key",
+                        "a/vault/plain.txt",
+                        List.of("a/vault"),
+                        List.of("a/vault"),
+                        "a/vault/plain.txt",
+                        true),
+                new Case("x.key", "a/vault/.env", List.of("a/vault/"), List.of("a/vault"), "a/vault/.env", false),
+                new Case("x.key", "w", List.of("w/"), List.of("w"), "w/plain.txt", false),
+                new Case("x.key", "a/vault", List.of("a/vault/"), List.of("a/vault"), "a/vault/plain.txt", false),
+                new Case(
+                        "x.key",
+                        "a/vault/plain.txt",
+                        List.of("a/vault/"),
+                        List.of("a/vault"),
+                        "a/vault/plain.txt",
+                        false))) {
+            Path link = Files.createSymbolicLink(home.resolve(c.link()), Path.of(c.target()));
+            ChildSandbox s =
+                    ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp.toRealPath(), home, c.deny()));
+            assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+            String before = Files.readString(home.resolve(c.read()));
+            String o = new ProcessRunner(new EventBus("s-222"), () -> Origin.main(1), 30_000, s)
+                    .run(
+                            script("cat " + c.read() + " 2>/dev/null; (echo NEW > " + c.read() + ") 2>/dev/null"),
+                            List.of(),
+                            home,
+                            Duration.ofSeconds(20),
+                            Map.of(),
+                            ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), c.reads(), false)))
+                    .output();
+            assertEquals(c.seen(), o.contains(before.strip()), c + ": " + o);
+            if (c.target().equals("conf")) {
+                // Inside a hidden folder, so macOS needs a rule of its own to show it.
+                var h = ChildSandbox.hidden(
+                        s.policy(),
+                        ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), c.reads(), false)),
+                        false);
+                assertEquals(List.of(home.resolve("conf/.env")), h.back());
+            }
+            assertEquals(before, Files.readString(home.resolve(c.read())), c.toString());
+            Files.delete(link);
+        }
+    }
+
+    /**
+     * A folder read back that holds a home credential, in a folder a denied link hides: showing it again would show the
+     * credential too, so it stays hidden.
+     */
+    @Test
+    void aFolderHoldingACredentialIsNotReadBackInsideAHiddenOne() throws Exception {
+        plantCredentials();
+        Path parent = home.getParent();
+        Files.createSymbolicLink(parent.resolve("x.key"), Path.of("home"));
+        var p = ChildSandbox.Policy.forSession(parent, childTmp.toRealPath(), home, List.of("home/.config"));
+        var h = ChildSandbox.hidden(
+                p,
+                ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), List.of("home/.config"), false)),
+                false);
+        assertTrue(h.paths().containsAll(List.of(home, home.resolve(".config/gh"))), h.toString());
+        assertEquals(List.of(), h.back());
+    }
+
+    /** A link in a denied folder to that folder, or to one above it, hides nothing more: the workspace stays usable. */
+    @Test
+    void aLinkInADeniedFolderNeverHidesTheFoldersAboveIt() throws Exception {
+        Path ws = this.ws.toRealPath();
+        Path v = Files.createDirectories(ws.resolve("d/v"));
+        Files.createSymbolicLink(v.resolve("up.key"), Path.of(".."));
+        Files.createSymbolicLink(v.resolve("top.key"), Path.of("../.."));
+        Files.createSymbolicLink(v.resolve("self.key"), Path.of("."));
+        for (String glob : List.of("v", "d/v/")) {
+            var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of(glob));
+            assertEquals(List.of(v), ChildSandbox.deniedInWorkspace(p, List.of()), glob);
+        }
+    }
+
+    /**
      * A folder read back is bound before the secret hidden in it, any other path read back after every hidden one: a file
      * swapped for a link to a hidden file while the run starts then shows the child the file that was checked.
      */
@@ -1614,6 +1715,16 @@ class ChildSandboxTest {
                             g)
                     .output();
             assertFalse(o.contains("SECRET-"), c + ": " + o);
+        }
+        // The globs give nothing of it back in the first place, whatever order the sandbox puts its rules in.
+        for (List<String> reads : List.of(List.of(".npmrc", ".ssh", ".config/gh", ".jharness"), List.of("*"))) {
+            var p = ChildSandbox.Policy.forSession(home, childTmp.toRealPath(), home, reads);
+            var given = ChildSandbox.hidden(
+                    p, ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), reads, false)), false);
+            for (Path back : java.util.stream.Stream.concat(given.readOnly().stream(), given.back().stream())
+                    .toList()) {
+                assertTrue(p.hidden().stream().noneMatch(back::startsWith), reads + " gives back " + back);
+            }
         }
         // Named as a home file it comes back, also when the deny list matches it and the glob names it too.
         ChildSandbox s = ChildSandbox.detect(

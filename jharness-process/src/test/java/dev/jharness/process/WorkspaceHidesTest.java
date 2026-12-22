@@ -67,6 +67,9 @@ class WorkspaceHidesTest {
                 Files.createDirectories(f.getParent());
                 if (r.nextInt(3) == 0) {
                     Path target = r.nextInt(3) == 0 && !to.getParent().equals(ws) ? to.getParent() : to;
+                    if (f.startsWith(target)) {
+                        continue; // Would hide the folder it is in, unless that is denied.
+                    }
                     Files.createSymbolicLink(f, f.getParent().relativize(target));
                 } else {
                     Files.writeString(f, "x");
@@ -108,9 +111,77 @@ class WorkspaceHidesTest {
         return ChildSandbox.Policy.forSession(ws, tmp.resolve("child-tmp"), ws, deny);
     }
 
-    /** What a child can't see now: a path given back is bound before the hidden ones, so a hidden one always counts. */
+    /** What a child can't see now: the hidden or given back path closest above a file decides. */
     private boolean hiddenNow(ChildSandbox.Hidden h, Path f) {
-        return under(f, h.paths());
+        int hidden = closest(f, h.paths());
+        return hidden > 0 && hidden >= Math.max(closest(f, h.back()), closest(f, h.readOnly()));
+    }
+
+    private static int closest(Path f, List<Path> any) {
+        return any.stream()
+                .filter(f::startsWith)
+                .mapToInt(Path::getNameCount)
+                .max()
+                .orElse(0);
+    }
+
+    private static boolean onlyNowDenied(ChildSandbox.Policy p, Path ws, Path f) {
+        DenyList before = DenyList.only(p.deny().globs());
+        for (Path x = f; !x.equals(ws); x = x.getParent()) {
+            if (p.deny().deniedEntry(ws.relativize(x)) && !before.deniedEntry(ws.relativize(x))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What a tool's globs gave back before still comes back, but for the home's credentials and folders denied only now. */
+    @Test
+    void nothingReadBackBeforeIsMissingNow() throws Exception {
+        int checked = 0;
+        for (int seed = 0; seed < 40; seed++) {
+            Path ws = tree(seed);
+            Random r = new Random(3000 + seed);
+            for (int n = 0; n < 15; n++) {
+                ChildSandbox.Policy p = policy(ws, globs(r, 3));
+                List<String> reads = new ArrayList<>(globs(r, 2));
+                reads.addAll(p.deny().globs());
+                reads.removeIf(g -> r.nextInt(3) == 0);
+                Before before = new Before(ws, p.deny().globs(), reads);
+                Files.walkFileTree(ws, before);
+                ChildSandbox.Hidden now = ChildSandbox.hidden(
+                        p, ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), reads, false)), false);
+                for (Path f : files) {
+                    if (under(f, before.back) && !under(f, p.hidden()) && !onlyNowDenied(p, ws, f)) {
+                        checked++;
+                        assertFalse(
+                                hiddenNow(now, f),
+                                "tree " + seed + ", deny " + p.deny().globs() + ", reads " + reads + ": " + f);
+                    }
+                }
+            }
+        }
+        assertTrue(checked > 100, "only " + checked);
+    }
+
+    /** A folder whose listing stops half-way may hold files the walk never saw: nothing runs, in a denied folder too. */
+    @Test
+    void aFolderWhoseListingFailsRefusesTheRun() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        for (String name : List.of("open", "denied", "back")) {
+            Path dir = Files.createDirectories(ws.resolve(name));
+            var walk = new WorkspaceHides.Walk(
+                    policy(ws, List.of("denied", "back")), List.of("back"), List.of(), List.of());
+            walk.preVisitDirectory(dir, Files.readAttributes(dir, BasicFileAttributes.class));
+            var e = assertThrows(
+                    OperationException.class,
+                    () -> walk.postVisitDirectory(dir, new IOException("Input/output error")),
+                    name);
+            assertTrue(
+                    e.getMessage().contains("Input/output error")
+                            && e.getMessage().contains("nothing runs"),
+                    e.getMessage());
+        }
     }
 
     @Test
