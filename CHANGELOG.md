@@ -1,6 +1,214 @@
 # Changelog
 
-<!-- last-commit: 76deb570e9b4032e3d3397888f1de344a610b62b -->
+<!-- last-commit: 2ff7fc574cfbf4ddefc83e9afb8922682e9c7297 -->
+
+## 2026-12-22 · Upgrading from v0.0.3
+
+Changes since v0.0.3 that can surprise someone who upgrades. The entries below, back to v0.0.3, have the details.
+
+- **Deny list, in processes.** Builds, tools and MCP servers no longer see deny-listed workspace files such as `.env` and `*.pem` (177). Give one back to a tool with `"reads": [".env"]` in its own file in `~/.jharness/tools/`. Git is excepted.
+- **Deny list, folders held in place.** While a process runs, it can't rename or remove a folder that holds a hidden file, or a folder above it in the workspace (210).
+- **Deny list, matching.** On macOS the globs ignore case, so `.ENV` is hidden too (216). `*.bodies.jsonl` is on the built-in list (206).
+- **Deny list, folders.** A folder that `files.deny` names by its path, such as `a/vault`, is denied with everything in it, and `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore` (222). Lists with such globs can hide more than before: `vault/` also denies a file named `vault`, and `*/` and `**/` deny everything.
+- **Build folders.** In a real `node_modules` or `target` folder, deny-listed files are ordinary files to the agent and to every process: the agent can read them, and what it reads goes to the model (213, 217). Elsewhere they stay hidden. To hide one of these folders, name the folder in `files.deny`; a glob that only reaches into it, such as `target/*.key`, hides nothing there.
+- **Git output.** `api.git` `status`, `diff` and `show` leave hidden files out without saying so, and refuse some revisions they took before, such as a file by its hash (216). `git add .` is refused when the workspace is your home folder (212).
+- **`~/.jharness`.** The agent can't read, list, stage or change anything there, also when the workspace is your home folder or a folder above it (212). On Linux, if `~/.jharness` is a link and the workspace holds that link, no process runs.
+- **Credential files in the home.** Processes can't read many more of them, such as `~/.npmrc`, `~/.git-credentials`, `~/.docker/config.json` and `~/.config/gh` (177). With the home as the workspace the agent can't either (216). Maven no longer reads `~/.m2/settings.xml`, so your mirrors, profiles and server passwords there don't apply unless you give the file back with `reads` (186).
+- **macOS keychain.** Processes can't read it, so a tool that keeps its token there fails (184).
+- **Linux: what a process sees.** Only the system folders, its toolchain, the workspace and a few named folders (197). Add others with `processes.readable`. Docker, the session bus and SSH agents outside the sandbox can't be reached (194), and `/tmp` is the process's own (101).
+- **Linux: bubblewrap 0.8 and glibc 2.34.** With older ones, such as Ubuntu 22.04's, a tool with `reads` doesn't run (201).
+- **Compaction.** Claude Opus 5.5 and Sonnet 5.5 get their 1,000,000-token window instead of 200,000, so compaction starts much later and late requests cost more (109). `contextWindow` or a profile's `compactAt` keeps it lower. A profile whose `price` lists tiers compacts below the first one (204).
+- **Prompt cache.** Requests don't change unless you set `promptCacheTtl`. The cost shown for cached tokens is lower on Opus and Sonnet 5.5 and 5.6, and on Fable and Mythos 5.1 and later, because the default read price was too high (205, D-256).
+- **File writes.** The agent's writes replace the file with a new one. A hard link's other names keep the old text, and extended attributes and ACLs are lost (212).
+- **Git tokens.** A token in `git.credentials` with a space, a control character or a non-ASCII character stops start-up (200). A remote URL with a user name or password in it is refused (134).
+- **Instruction files and history.** The repository's `AGENTS.md` is read by default (144), and so are instruction files in subfolders (165). Prompt history is per project, and the old shared history isn't read (129).
+- **Language servers.** In a trusted project, the first edit of a file starts its language server when one is on `PATH`, for Java, TypeScript, Go and Python (166). `/lsp` turns it off.
+- **Extensions.** Agents, skills, functions, hooks, commands, plugins and tool definitions that others can write, or that another user owns, are refused (177, 179).
+
+## 2026-12-22 · Cache-read price of the 5.6 models
+
+- Fix: cached reads on Claude Opus 5.6 and Sonnet 5.6 are priced at 0.05 times the input price by default, as Anthropic charges. They were priced at a tenth, so the cost shown was too high and `--max-cost` could stop a run too early. A profile that sets `cacheRead` isn't affected.
+- Decision: cache-read price of the 5.6 models (D-256, Q267).
+
+## 2026-12-22 · 222 A denied folder denies what it holds
+
+- **Changed:** a folder that a `files.deny` path glob names (`a/vault`) is denied with everything in it. Before, the agent could read `a/vault/x` by its full path.
+- **Changed:** `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore`. Before, they denied nothing in calls by name. A trailing `/` denies a file of that name too.
+- **Changed:** `a**b` crosses folders, so it also denies `a/x/b` and what it holds.
+- A deny-listed link in a denied folder still hides the file it leads to.
+- A tool file's `reads` globs match what they did before, and what they give back is read-only. **Changed:** on Linux with the home folder as the workspace, they no longer give back the home's credential files; use a workspace below the home. A file inside a folder denied as `v/` isn't given back either, as with `v` before.
+- On macOS, a file that `reads` names now comes back when a deny-listed link leads to it, as on Linux.
+- Nothing runs when a folder's listing fails half-way, since what it missed would stay readable.
+- Fix: an empty glob in `files.deny` made every `rg` search come back empty. It now does nothing.
+- Decision: a denied folder denies what it holds (D-255, Q266).
+
+## 2026-12-22 · 214 A real-model signal
+
+- `jharness -p ... --max-cost USD` stops a run once its model requests, subagents' too, have cost that much. The run ends with `stopReason` `max_cost`, exit code 1 and a `cost.limit_reached` event. Requests already under way still finish and count. The profile needs a `price`; without one the run doesn't start (exit 2).
+- The evals grow from 6 tasks to 24, each with a hidden check and a recorded replay.
+- A live eval workflow runs them with real Claude models weekly, on `release-*` branches and by hand, within a spend limit, and fails on a drop in score or when it can't reach a verdict. A release tag now needs a verdict from it, and a release test with a real model.
+- Decision: a real-model signal (D-252, Q263).
+
+## 2026-12-22 · 217 Build folders fully open to the agent
+
+- **Changed:** in a real `node_modules` or `target` folder in the workspace, the agent's own calls read, write, edit, move and delete deny-listed files, and git output shows them. Processes already could (213).
+- Listings and searches show them when their `path` is that folder or lies in it. From above, they may or may not.
+- A link with such a name, another spelling (`Target`) and a path with `..` don't count. `~/.jharness`, the home's credential files and any folder `files.deny` names stay hidden there too.
+- Decision: build folders fully open to the agent (D-251, Q262).
+
+## 2026-12-22 · 216 Git output keeps hidden files out
+
+- **Changed:** `api.git` `status`, `diff` and `show` leave out the names and text of files the agent can't read. Before, `show` of a commit that touched `.env` printed it. A rename shows only its visible side, a commit with only hidden changes keeps its header, and `commit`, `switch` and `pull` don't name hidden files. `log` is unchanged.
+- `rev` takes commits. `show` also takes `REV:PATH` when the path isn't hidden; a file or folder by its hash and a range between two files are refused. A call that git can't filter safely is refused.
+- **Changed:** with the home folder as the workspace, above it or mounted, the agent can't read, list, stage or change the home's credential files, such as `~/.aws`, `~/.netrc`, `~/.config/gh` and `~/.git-credentials`. A project's own `.netrc` is an ordinary file.
+- Deny globs now match names with line breaks and names in another Unicode form, and on macOS in any case.
+- A script the agent runs can still call git itself and read committed files (accepted risk F-25 in the threat model).
+- Decision: git output and the home's credential files (D-250, Q261).
+
+## 2026-12-22 · Dependencies
+
+- Jackson 2.23.1, from 2.23.0. The other updates are build and CI tools.
+
+## 2026-12-21 · 195 Colors in the slash commands' output
+
+- `/help`, `/context`, `/model`, `/events`, `/diff`, `/todos`, `/mode`, `/thinking`, `/clear`, `/compact`, `/undo`, `/rewind`, `/stop` and `/close` use the theme's colors. With `NO_COLOR` or a dumb terminal the text is as before.
+- `/context` shows the token count in the warning color from the point where automatic compaction starts for the window.
+
+## 2026-12-21 · Tests
+
+- The nightly comparison of Linux and macOS event streams no longer fails on the browser view's copies of events, which differ by OS as the events themselves do.
+
+## 2026-12-21 · 213 Build folders out of the deny list's hiding
+
+- **Changed:** deny-listed files in a real `node_modules` or `target` folder in the workspace are no longer hidden from processes, and those folders aren't held in place. With 210's rule, npm and pnpm failed to replace a package that holds a test key, and `mvn clean` left folders behind.
+- `api.deleteFolder` deletes such a folder with the deny-listed files in it, and `/undo` brings them back.
+- Hidden as before: deny-listed files elsewhere, and a folder `files.deny` names itself. A glob that only reaches into a build folder (`target/*.key`) hides nothing there.
+- Decision: build folders out of the deny list's hiding (D-249, Q260).
+
+## 2026-12-21 · 212 Keep the agent out of the JHarness home
+
+- **Changed:** the agent can't read, list, write, stage, delete, move or mount anything in `~/.jharness`, whatever the workspace is. Before, a workspace at the home folder or above it made your settings, keys and sessions ordinary files. A folder that holds `~/.jharness` can't be staged, deleted or moved either, so `git add .` at the home is refused.
+- On Linux, no process runs when `~/.jharness` is a link and the workspace holds that link, or when the folder is missing and a process could make it. The message says why.
+- The agent's file calls open the path they checked without following a link, so a folder swapped for a link in between is refused. A write replaces the file: a hard link's other names keep the old text.
+- Fix: on Linux, processes run with the home folder as the workspace; before, the sandbox reported itself unavailable.
+- Fix: a folder `rg` can't read no longer fails the whole listing; the listing is marked `truncated`.
+- Decision: the agent stays out of the JHarness home (D-248, Q259).
+
+## 2026-12-21 · 182 Unused code, a formatter and golden tests
+
+- CI fails on Java code that nothing uses, unless an allowlist gives the reason. 41 unused members are gone.
+- palantir-java-format formats all Java code, and CI checks it.
+- Golden tests compare the event stream of recorded runs and fixed terminal screens with checked-in files.
+- Decision: unused code, a formatter gate and golden tests (D-218, Q229).
+
+## 2026-12-21 · 183 Deterministic simulation
+
+- Timed waits in the session and the terminal UI read a clock that tests can hold still and move, so those tests don't depend on the machine's speed. No change in behaviour.
+- Decision: deterministic simulation (D-219, Q230).
+
+## 2026-12-21 · 181 Model-based tests
+
+- Seeded tests make random sequences of turns, questions, queued messages, Esc and subagents, and compare the real session with a small model of it. A TLA+ model of the same flow is checked in CI.
+- Fix: Esc on your turn no longer starts an automatic turn at once when a background subagent's reply waits.
+- Fix: Esc right after you answer a question stops the turn; it was dropped before.
+- Fix: a late Esc no longer fails the queued message's turn with an error.
+- Decision: model-based tests (D-217, Q228).
+
+## 2026-12-20 · 206 Logging model-call bodies
+
+- `"logBodies": true` in a model profile, or `jharness --log-model-bodies` for one run, writes each model request and its raw response to `<session>.bodies.jsonl` beside the session log. Off by default. Only your own settings or the flag turn it on, not a project's.
+- `jharness log SESSION --bodies` shows them under their events.
+- The file has mode 0600 and holds your prompts, the files the agent read and the replies, so delete it after debugging. Secret headers and known keys are redacted; part of a key that a reply repeats can remain. A body over 8 MiB is cut, and the file stops at 256 MiB.
+- The agent can't read it: `*.bodies.jsonl` joins the built-in deny list.
+- Decision: logging model-call bodies (D-235, Q246).
+
+## 2026-12-20 · 211 The website's step flow and API list
+
+- The page in `website/` shows how one step runs as six lanes, and lists every `api` method. CI keeps the list in step with `docs/api.md`.
+
+## 2026-12-20 · 210 Folders on the way to a hidden file stay in place
+
+- Security fix: a process could move or lock the folder of a deny-listed file, so that it, or a run starting at that moment, read the file.
+- **Changed:** a process can't rename or remove a folder between the workspace and a hidden file; on Linux it gets `Device or resource busy`. On macOS it can't `chmod` one either. Files inside still change as before, but on Linux a direct rename or hard link across such a folder's edge fails; `mv` copies instead.
+- A folder JHarness can't read is hidden from the process whole. More than 2,000 hidden files and held folders together refuse the run.
+- Decision: hidden files a child can't move out of sight (D-247, Q258).
+
+## 2026-12-20 · 205 One-hour prompt cache
+
+- A Claude profile's `"promptCacheTtl": "1h"` keeps the prompt cache for an hour instead of 5 minutes. A 1-hour write costs 2 times the input price against 1.25 times, so it pays off only with pauses over five minutes. `"5m"` stays the default, and those requests are unchanged.
+- **Changed:** the default price of cached reads, used when `price` has no `cacheRead`, is 0.05 times the input price on Opus 5.5 and Sonnet 5.5 and 0.025 times on Fable and Mythos 5.1 and later. It was a tenth for every model, so JHarness showed too high a cost.
+- `price` takes `cacheWrite1h`. The banner and `/model` show the 1-hour cache.
+- Decision: one-hour prompt cache (D-234, Q245), with its prices corrected (D-245, Q256).
+
+## 2026-12-19 · 201 Files given back to a tool are bound by descriptor
+
+- Security fix, Linux: a link swapped in as a process starts can't make a tool's `reads` entry or a `processes.readable` folder show a hidden file.
+- **Changed:** this needs bubblewrap 0.8 and glibc 2.34. With older ones, such as Ubuntu 22.04's, JHarness says so at start and a tool with `reads` doesn't run. `processes.readable` folders still work, without the protection.
+- Decision: spec 201's defaults (D-246, Q257).
+
+## 2026-12-19 · 200 Listing and viewing pull requests
+
+- `api.git({op: "prList"})` lists a repository's open pull requests. `api.git({op: "prView", number})` shows one with its state, checks and review status. Both work on GitHub, GitHub Enterprise Server, GitLab, Gitea, Forgejo, Bitbucket Cloud and Bitbucket Data Center.
+- They are reads: they never ask, plan mode allows them and offline mode refuses them. Without a mapped token they read public repositories only.
+- **Changed:** a token in `git.credentials` that has a space, a control character or a non-ASCII character inside it stops start-up, and the message names the secret.
+
+## 2026-12-18 · 204 Compaction below a price tier
+
+- A profile's `price` can list up to four `tiers` for models that charge more past a prompt size, such as Claude Haiku 5.5 past 100,000 input tokens. Each request is priced at the tier its prompt reached.
+- With tiers, automatic compaction keeps requests 5% below the first one. `"compactBelowTier": false` keeps the whole window. Profiles without tiers compact as before.
+- A profile can set its own `compactAt` (0.5 to 0.95). `/context` says where compaction starts and why.
+- Decision: compaction below a price tier (D-233, Q244) and its defaults (D-243, Q254).
+
+## 2026-12-18 · 203 Non-blocking file opens
+
+- A named pipe, device or socket swapped in for a file is refused at once in writes, `api.code` edits, `/undo` and `/diff`. With 180's timed opens, a process that kept doing this could block them until a restart.
+- On Linux these opens need `/proc`; without it they are refused.
+- Decision: non-blocking file opens (D-242, Q253).
+
+## 2026-12-18 · 202 Flaky tests fixed at the cause
+
+- Fix: the egress proxy no longer answers a connection while it closes.
+- Fix: stopping a served process frees its port before the stop returns.
+- Fix: a language server that is still starting no longer outlives the session.
+- Tests are never retried. CI names each test that failed and then passed when its job ran again.
+- Decision: tests are never retried (D-239, Q250).
+
+## 2026-12-18 · 207, 208 The jharness.dev website
+
+- `website/` holds a one-page static site with light and dark modes. CI checks its facts against the repository. Publishing it is a later step.
+- It shows two short videos of the same task in the terminal UI and the browser view. The scripts that record them are in `scripts/demo/`.
+- Decision: the website (D-236, Q247) and its videos (D-237, D-238, D-241; Q248, Q249, Q252).
+
+## 2026-12-18 · 162 Testing docs in one place
+
+- `docs/testing/` holds every testing doc, with an index of each kind of test, CI job and check script. A lint check keeps it complete.
+- The macOS queue watchdog reports a failed GitHub API call as unknown instead of failing.
+- Decision: testing docs in one place (D-198, Q209).
+
+## 2026-12-17 · 199 License notices for the release binaries
+
+- `THIRD-PARTY-NOTICES.md` lists every library in the binaries with its license and copyright, and `third-party-licenses/` holds the license files. CI fails when they don't match the build.
+- The archives carry them. `install.sh` puts them in `share/doc/jharness` beside the install folder (`JHARNESS_DOC_DIR` changes that), and Homebrew in its doc folder.
+- Decision: license notices (D-230, Q241).
+
+## 2026-12-17 · 180 Edits through the language servers
+
+- `api.code` renames a symbol in every file that uses it, organizes a file's imports, and lists and applies a server's quick-fixes and refactorings. It uses the language servers that already report diagnostics (166).
+- JHarness applies the edit, not the server: all of it or none, after the same path checks as the agent's own edits and one question with the whole diff. `/undo` brings the files back. A fix that runs a server command asks as a build does.
+- `/undo` says what to move away or clear first when it can't restore a file.
+- Fix: late diagnostics for an older version of a file no longer replace newer ones.
+- Decision: syntax-tree edits through the language servers (D-229, Q240), and finishing a partial undo (D-240, Q251).
+
+## 2026-12-16 · 197 A process sees only named folders on Linux
+
+- **Changed:** a sandboxed process on Linux no longer sees the whole disk read-only. It sees the system folders, its toolchain (from `PATH`, `JAVA_HOME` and the like), a few files of your home such as `~/.gitconfig`, its caches and the workspace. A Unix socket anywhere else can't be reached.
+- `"processes": {"readable": ["~/.sdkman"]}` in your own settings adds folders. When a run fails on a folder it doesn't see, the log has `process.unlisted` with the path, and a build's result has a hint.
+- Decision: a child's root from an allowlist (D-227, Q238).
+
+## 2026-12-16 · 173 Bitbucket pull requests
+
+- `api.git({op: "pr"})` opens pull requests on Bitbucket Cloud and on a Bitbucket Data Center named in `git.hosts`. App passwords aren't supported.
+- Decision: Bitbucket pull requests (D-228, Q239).
 
 ## 2026-12-16 · 198 Ten more themes
 
