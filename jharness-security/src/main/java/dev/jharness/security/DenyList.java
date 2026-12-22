@@ -64,7 +64,7 @@ public final class DenyList {
         for (String written : globs) {
             // Review R5-F2: the glob as written and in NFC, when that differs; a name matching either form is denied.
             for (String g : new java.util.LinkedHashSet<>(List.of(written, nfc(written)))) {
-                add(g, ignoreCase);
+                compile(g, ignoreCase);
             }
             if (ignoreCase) {
                 // Review R6-F1: also folded, as the names are, since APFS folds case fully (ß is ss). The fold keeps
@@ -72,7 +72,7 @@ public final class DenyList {
                 // syntax characters; a class range it puts out of order is left to the forms above.
                 for (String g : new java.util.LinkedHashSet<>(List.of(fold(written), fold(nfc(written))))) {
                     try {
-                        add(g, true);
+                        compile(g, true);
                     } catch (PatternSyntaxException e) {
                         // The written forms still apply.
                     }
@@ -81,7 +81,7 @@ public final class DenyList {
         }
     }
 
-    private void add(String g, boolean ignoreCase) {
+    private void compile(String g, boolean ignoreCase) {
         Pattern m = glob(g, ignoreCase);
         List<Pattern> more = new ArrayList<>();
         if (g.contains("/") && g.endsWith("/**")) {
