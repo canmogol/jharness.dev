@@ -66,6 +66,17 @@ new `MaxCostTest` cases on this branch's code with each change taken out).
 | F8 (low) shortcut checks | `gradle-missing-resource` copies the project's resources with another greeting; `npm-test-script` runs `npm test` and needs both tests run | `test_a_hard_coded_greeting_fails_the_gradle_task`, `test_npm_test_must_really_run_the_tests` |
 | F9 (low) threat model | B12 and T-71 in `docs/testing/threat-model.md` | `ThreatModelTest` |
 
+### Second deep review
+
+Reviewed at b4d5267c, depth deep. Each new case was run on b4d5267c's scripts first and failed there.
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| R1 (medium) a check's file blocks the spend | The `record` job saves the spend in a step of its own, first, `if: always()`, from the keyed job's ledgers alone; the results follow in a later step. `sanitize` checks every field it keeps (type, finite, not negative, below 10^15, no `NaN` or `Infinity`, at most 100 tasks, no task twice) and drops a malformed file with its reason, never an error; `compare` reports one and fails. The checks write to a folder of their own; only `MODEL.json` of each of the run's models (the keyed job's `models` output) is copied on, compared, uploaded and recorded | `test_sanitize_drops_a_malformed_file_and_never_raises`, `test_results_are_read_by_name_one_per_model`, `test_the_workflow_records_spend_first_and_on_its_own` |
+| R2 (medium) the guard's line regex | `live-eval-check.py` reads every workflow with a strict block-YAML reader (it fails on anchors, aliases, tags, merge keys, repeated keys, flow-form jobs and unclosed quotes); a job's `environment` is read in its scalar and mapping forms, case-insensitively; an environment built by `${{`, or written other than plainly, fails; secrets read any way but `secrets.NAME` inside an expression (`secrets.*`, `join(secrets…)`, `format(…, secrets)`) are wide | `test_the_environment_and_secrets_in_any_form_fail` |
+| R3 (low) a subagent on a dearer profile | `reserve_for` takes the worst request of every profile the run can reach (its own and every one in `models`), times the requests in flight; a reachable profile without a price stops the run. Chosen over trimming `evals/live-home` to the run's model: a task's own settings can add profiles, and the evals should keep measuring what a subagent's model choice does. The cost: a Sonnet run's tasks share $2.72 of the $5, as an Opus run's do | `test_a_dearer_profile_a_subagent_may_pick_sets_the_reserve`, `test_the_reserve_is_every_request_in_flight_at_its_worst` |
+| R4 (low) spend counted low | A task without a known cost, or one that never ended, counts at its limit plus its reserve (the ledger's `start` line carries `reserveUsd`). The keyed job's `Eval` step writes a `started` marker into the spend folder and the job reports the step's outcome; when that step wasn't skipped and the spend download fails or lacks the marker, the `record` job writes a ledger that counts the run at the full $45 handout and fails, so no further run starts that month until someone replaces it with the real ledgers (fail closed; documented in `evals.md`) | `test_a_timed_out_task_counts_at_its_limit_and_reserve`, `test_a_task_that_never_ended_counts_at_its_limit_and_reserve_and_nothing_below_zero`, `test_spend_is_recorded_or_the_run_counts_at_the_handout` |
+
 ## The 5.6 models
 
 The user, 2026-12-21: Claude Opus 5.6 and Sonnet 5.6 came out at the 5.5 prices and replace 5.5 in the live job; 5.5
