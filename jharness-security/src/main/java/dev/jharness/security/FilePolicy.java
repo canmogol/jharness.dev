@@ -439,7 +439,7 @@ public final class FilePolicy {
                     .toString()
                     .replace('\\', '/'));
         }
-        // Spec 217 (D-251): a workspace path in a build folder is hidden only as the OS sandbox's walk would hide it;
+        // A workspace path in a build folder is hidden only as the OS sandbox's walk would hide it;
         // an
         // absolute one gets no exemption.
         boolean given = isAbsolute(resultPath)
@@ -500,10 +500,11 @@ public final class FilePolicy {
     }
 
     /**
-     * Spec 217 (D-251): refuses a workspace path on the deny list, except one in a build folder, judged both where it really
-     * is ({@code rel}, links resolved, names as stored) and as given when that differs: a path that only looks as if it
-     * were in a build folder ({@code ..}, a link, another spelling) gets no exemption, and neither does one that reaches a
-     * build folder only through a link.
+     * Refuses a workspace path when either of its forms is on the deny list outside a build folder: where it really is
+     * ({@code rel}, links resolved, names as stored) or as given. A path given with {@code ..}, through a link or in
+     * another spelling counts as outside, so {@code lnk/s.key} is refused though {@code lnk} leads to {@code target}. A
+     * link whose own name the deny list doesn't match ({@code pub.txt} to {@code target/s.key}) opens the file, as its real
+     * form is an ordinary file.
      */
     private void checkWorkspace(String rel, String asGiven) {
         String given = givenRelative(asGiven);
@@ -515,6 +516,16 @@ public final class FilePolicy {
             throw new Workspace.PathException(
                     asGiven + " is on the deny list (secrets, keys and .git internals are off limits)");
         }
+    }
+
+    /**
+     * Whether a search's folder, as given, is a build folder or lies in one that the deny list leaves
+     * alone, by the given half of {@link #checkWorkspace}'s rule: {@code ..}, a link on the way or another spelling
+     * makes it none. The search checks the real folder itself.
+     */
+    public boolean givenInBuildFolder(String asGiven) {
+        String given = givenRelative(asGiven);
+        return given != null && deny.inBuildFolder(workspace.root(), given);
     }
 
     /**

@@ -47,7 +47,7 @@ class BuildFoldersPolicyTest {
     }
 
     /**
-     * Spec 217 (D-251, AC-01): the agent's own calls read, write, stage and delete a deny-listed file in a build folder by
+     * The agent's own calls read, write, stage and delete a deny-listed file in a build folder by
      * name, and listings and searches show it; it still matches the deny list as such ({@code denied}), and keeps no folder.
      */
     @Test
@@ -79,7 +79,7 @@ class BuildFoldersPolicyTest {
         assertDoesNotThrow(() -> policy.write("target/new/deeper/new.key"));
     }
 
-    /** Spec 217 (AC-02): deny-listed files elsewhere stay refused, by name and as a move's source or destination. */
+    /** Deny-listed files elsewhere stay refused, by name and as a move's source or destination. */
     @Test
     void deniedFilesElsewhereStayRefused() {
         for (String p : List.of(".env", "secrets/prod.key", "targets/x.key", "Target/x.key", "missing/target/x.key")) {
@@ -94,7 +94,7 @@ class BuildFoldersPolicyTest {
     }
 
     /**
-     * Spec 217 (AC-03): a path that only looks as if it were in a build folder gets no exemption: {@code ..} on the way,
+     * A path that only looks as if it were in a build folder gets no exemption: {@code ..} on the way,
      * whether or not it ends in one, a link on the way (named like one or leading to one), and an absolute path through a
      * link to the workspace.
      */
@@ -112,6 +112,25 @@ class BuildFoldersPolicyTest {
         Path alias = Files.createSymbolicLink(t.resolve("alias"), w);
         FilePolicy p = new FilePolicy(new Workspace(w), List.of(), List.of(), null);
         assertDoesNotThrow(() -> p.read("real/target/a.key"));
+        // A search's folder, as given.
+        for (String dir : List.of(
+                "real/target", "./real//target/sub/", w.resolve("real/target").toString())) {
+            assertTrue(p.givenInBuildFolder(dir), dir);
+        }
+        for (String dir : List.of(
+                ".",
+                "",
+                "real",
+                "target",
+                "lnk/target",
+                "real/../real/target",
+                "real/target/..",
+                "real/Target",
+                alias.resolve("real/target").toString(),
+                outside.toString())) {
+            assertFalse(p.givenInBuildFolder(dir), dir);
+        }
+        assertFalse(p.givenInBuildFolder(null));
         for (String path : List.of(
                 "target/prod.key",
                 "lnk/target/a.key",
@@ -133,7 +152,7 @@ class BuildFoldersPolicyTest {
     }
 
     /**
-     * Spec 217 (AC-04): JHarness's own folder and the home's credential files stay hidden in a build folder: here the
+     * JHarness's own folder and the home's credential files stay hidden in a build folder: here the
      * session's home lies in the workspace's {@code target}.
      */
     @Test
@@ -159,6 +178,24 @@ class BuildFoldersPolicyTest {
         assertDoesNotThrow(() -> p.read("target/home/server.key"));
         refused(() -> p.delete("target/home"), "a folder holding them");
         refused(() -> p.delete("target"), "a build folder holding them");
+    }
+
+    /**
+     * Each form of a path is matched on its own: a link with a harmless name opens a build folder's deny-listed file, which
+     * is an ordinary file under its plain name too; the same name leading to a hidden file elsewhere is refused, and so is
+     * a link whose own name is on the deny list.
+     */
+    @Test
+    void aLinkWithAHarmlessNameOpensABuildFoldersFile() throws Exception {
+        Files.createSymbolicLink(ws.resolve("pub.txt"), ws.resolve("app/target/out.pem"));
+        Files.createSymbolicLink(ws.resolve("other.txt"), ws.resolve("secrets/prod.key"));
+        Files.createSymbolicLink(ws.resolve("own.key"), ws.resolve("app/target/out.pem"));
+        assertEquals("app/target/out.pem", policy.read("pub.txt").display());
+        assertFalse(policy.hidden("pub.txt"));
+        for (String p : List.of("other.txt", "own.key")) {
+            refused(() -> policy.read(p), p);
+            assertTrue(policy.hidden(p), p);
+        }
     }
 
     @Test
@@ -225,7 +262,7 @@ class BuildFoldersPolicyTest {
             assertTrue(p.keepsFolder(path), path);
         }
         assertFalse(p.keepsFolder("target/a.txt"));
-        // Q-1: a glob through a build folder (target/*.key) hides nothing there; spec 217: the calls by name work too.
+        // A glob that reaches into a build folder (target/*.key) hides nothing there, and the calls by name work.
         assertDoesNotThrow(() -> p.read("target/b.key"));
         assertFalse(p.hidden("target/b.key"));
         assertFalse(p.keepsFolder("target/b.key"));
@@ -277,7 +314,7 @@ class BuildFoldersPolicyTest {
     }
 
     /**
-     * Spec 217 (AC-05): {@code TARGET} given for a real {@code target}, on a file system that ignores case, is the same
+     * {@code TARGET} given for a real {@code target}, on a file system that ignores case, is the same
      * folder, but another spelling of it gets no exemption: refused, as the walk's stored name decides; the stored
      * spelling works. Runs its case-insensitive part on macOS.
      */
@@ -333,7 +370,7 @@ class BuildFoldersPolicyTest {
         }));
         assertEquals(List.of("a/target", "a/target/b/node_modules"), asked, "a folder that isn't one is passed");
         assertEquals(List.of("node_modules", "target"), DenyList.BUILD_FOLDERS);
-        // Spec 217: the folder is asked about only when the answer can change.
+        // The folder is asked about only when the answer can change.
         asked.clear();
         assertFalse(d.deniedInWorkspace("target/App.class", x -> asked.add(x)));
         assertEquals(List.of(), asked, "nothing denied, nothing to ask");
@@ -341,7 +378,7 @@ class BuildFoldersPolicyTest {
                 new DenyList(List.of("a/vault")).deniedInWorkspace("a/vault/target/x", all), "a denied folder above");
     }
 
-    /** Spec 217 (D-251): whether a search's folder is a build folder or in one. */
+    /** Whether a search's folder is a build folder or in one. */
     @Test
     void theRuleForSearchFolders() {
         DenyList d = new DenyList(List.of("vault"));

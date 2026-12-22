@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 216 (D-250): {@code api.git} status, diff, show and log, through the file policy's {@code hidden} as the api passes
- * it, name and show nothing the file calls hide: deny-listed files (in build folders too), JHarness's own folder and the
+ * it, name and show nothing the file calls hide: deny-listed files (not those in a build folder, D-251), JHarness's own folder and the
  * home's credential files, renames and old commits included. Real git in the real OS sandbox; commits are made outside it.
  */
 class HiddenGitOutputTest {
@@ -283,7 +283,7 @@ class HiddenGitOutputTest {
     }
 
     /**
-     * Spec 217 (D-251, AC-08): deny-listed files in real build folders show in git output, as the file calls read them;
+     * Deny-listed files in real build folders show in git output, as the file calls read them;
      * deny-listed files beside them, in a folder the deny list names above a target, and behind a link named target stay
      * out.
      */

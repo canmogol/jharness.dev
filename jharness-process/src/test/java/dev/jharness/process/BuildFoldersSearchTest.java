@@ -17,10 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Spec 217 (D-251): a search or listing at or in a real {@code node_modules} or {@code target} folder shows the deny-listed
- * files there, with rg and the Java search; from above a build folder, and everywhere else, they stay out as before. An rg
- * search that leaves the exclusions off runs with the walk that hides deny-listed files elsewhere, so a folder swapped for a
- * link after the check shows nothing hidden.
+ * A search or listing at or in a real {@code node_modules} or {@code target} folder shows the deny-listed
+ * files there, with rg and the Java search; from above a build folder the deny list still applies,
+ * which each engine matches in its own way. An rg search that leaves the exclusions off runs with the walk that hides
+ * deny-listed files elsewhere, so a folder swapped for a link after the check shows nothing hidden.
  */
 class BuildFoldersSearchTest {
 
@@ -61,14 +61,14 @@ class BuildFoldersSearchTest {
     }
 
     private static String paths(Search s, Path dir) {
-        return s.listFiles(dir, null, 100).get("files").toString();
+        return s.listFiles(dir, null, 100, true).get("files").toString();
     }
 
     private static String found(Search s, Path dir) {
-        return s.grep("TEST-KEY", dir, null, false, 100).get("matches").toString();
+        return s.grep("TEST-KEY", dir, null, false, 100, true).get("matches").toString();
     }
 
-    /** AC-06: in a build folder both engines list and search its deny-listed files; elsewhere they stay out. */
+    /** In a build folder both engines list and search its deny-listed files; elsewhere they stay out. */
     @Test
     void aSearchInABuildFolderShowsItsDenyListedFiles() {
         List<Search> engines = new java.util.ArrayList<>(List.of(new JavaSearch(ws, deny)));
@@ -83,7 +83,7 @@ class BuildFoldersSearchTest {
             assertTrue(found(s, nm).contains("server.key"), e + found(s, nm));
             assertTrue(found(s, ws.root().resolve("app/target")).contains("out.pem"), e);
             assertTrue(found(s, ws.root().resolve("app/target/classes")).contains("out.pem"), e);
-            // From above a build folder the deny list still applies (one search, no second walk, D-215).
+            // From above a build folder the deny list still applies (one search, with no walk of the workspace).
             String all = paths(s, ws.root());
             assertTrue(all.contains("node_modules/pkg/index.js"), e + all);
             assertFalse(all.contains("server.key") || all.contains("out.pem") || all.contains("prod.key"), e + all);
@@ -100,7 +100,25 @@ class BuildFoldersSearchTest {
         }
     }
 
-    /** AC-06: rg in a build folder gets no exclusions and runs with the walk; elsewhere it keeps both as before. */
+    /** A caller that doesn't say how the folder was given gets the deny list, in a build folder too. */
+    @Test
+    void theShortCallsApplyTheDenyListInABuildFolder() {
+        List<Search> engines = new java.util.ArrayList<>(List.of(new JavaSearch(ws, deny)));
+        if (rg().isPresent()) {
+            engines.add(ripgrep());
+        }
+        Path pkg = ws.root().resolve("node_modules/pkg");
+        for (Search s : engines) {
+            assertEquals(
+                    "[\"node_modules/pkg/index.js\"]",
+                    s.listFiles(pkg, null, 100).get("files").toString(),
+                    s.engine());
+            String found = s.grep("TEST-KEY", pkg, null, false, 100).toString();
+            assertTrue(found.contains("index.js") && !found.contains("server.key"), s.engine() + found);
+        }
+    }
+
+    /** In a build folder rg gets no exclusions and runs with the walk; elsewhere it keeps both as before. */
     @Test
     void ripgrepInABuildFolderRunsWithoutExclusionsAndWithTheWalk() {
         assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
@@ -116,7 +134,7 @@ class BuildFoldersSearchTest {
     }
 
     /**
-     * AC-07: a folder checked as a build folder and swapped for a link to a hidden file's folder before rg runs: rg, given no
+     * A folder checked as a build folder and swapped for a link to a hidden file's folder before rg runs: rg, given no
      * exclusions, reads nothing hidden, since the OS sandbox hides what children may not read.
      */
     @Test
@@ -136,5 +154,42 @@ class BuildFoldersSearchTest {
         }
         assertFalse(matched.contains("SECRET"), matched);
         assertFalse(listed.contains("SECRET"), listed);
+    }
+
+    /**
+     * A known limit: the OS sandbox's walk hides a deny-listed link where it leads, a build folder included. With
+     * {@code certs/prod.key} a link to {@code node_modules/pkg/test/server.key}, the Java search finds that file and rg,
+     * which runs with the walk there, doesn't. This pins what happens today; nothing hidden shows either way.
+     */
+    @Test
+    void ripgrepMissesABuildFolderFileThatADenyListedLinkLeadsTo() throws Exception {
+        Files.createDirectories(ws.root().resolve("certs"));
+        Files.createSymbolicLink(
+                ws.root().resolve("certs/prod.key"), ws.root().resolve("node_modules/pkg/test/server.key"));
+        Path nm = ws.root().resolve("node_modules");
+        String java = found(new JavaSearch(ws, deny), nm);
+        assertTrue(java.contains("server.key") && java.contains("index.js"), java);
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        String rg = found(ripgrep(), nm);
+        assertTrue(rg.contains("index.js"), rg);
+        assertFalse(rg.contains("server.key"), rg);
+    }
+
+    /**
+     * From above a build folder, rg takes a glob with a slash from the workspace's root only, while the deny
+     * list matches {@code vault/**} at any depth. So rg shows a file in {@code target/vault}, which is an ordinary file to
+     * the agent there; the same folder outside a build folder is left to the file policy's {@code hidden}.
+     */
+    @Test
+    void aFolderGlobFromAboveABuildFolderDiffersBetweenTheEngines() throws Exception {
+        Files.createDirectories(ws.root().resolve("app/target/keep"));
+        Files.writeString(ws.root().resolve("app/target/keep/v.txt"), "TEST-KEY\n");
+        deny = new DenyList(List.of("keep/**"));
+        String java = paths(new JavaSearch(ws, deny), ws.root());
+        assertFalse(java.contains("app/target/keep/v.txt"), java);
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        String rg = paths(ripgrep(), ws.root());
+        assertTrue(rg.contains("app/target/keep/v.txt"), rg);
+        assertFalse(rg.contains("server.key") || rg.contains("out.pem"), rg);
     }
 }

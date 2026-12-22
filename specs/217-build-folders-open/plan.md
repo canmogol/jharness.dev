@@ -17,10 +17,10 @@ Spec: `spec.md` · Status: Done (D-251) · Created: 2026-12-22
 
 | Piece | Where |
 | --- | --- |
-| The rule | `DenyList.deniedInWorkspace` (asks about a build folder only when the answer can change), `inBuildFolder`, `buildFolder(root, prefix)` (moved from `FilePolicy`), `deniedInWorkspace(root, rel)` and `inBuildFolder(root, rel)` |
+| The rule | `DenyList.deniedInWorkspace` (asks about a build folder only when the answer can change), `inBuildFolder`, `buildFolder(root, prefix)` (moved from `FilePolicy`) and `inBuildFolder(root, rel)` |
 | Calls by name | `FilePolicy.checkWorkspace` in `read`, `write`, `stage` (and `delete` through `write`); `givenRelative`. Mounts keep `check` |
 | Results | `FilePolicy.hidden` and `deniedOnDisk` use `deniedInWorkspace` for workspace-relative paths |
-| Searches | `Search.inBuildFolder`; `JavaSearch.walk` skips no deny-listed name at or in a build folder; `RipgrepSearch` drops the exclusions there and runs with `IN_BUILD_FOLDER` (`Grants.NONE`), decided once per search |
+| Searches | `Search.inBuildFolder`; `JavaSearch.walk` skips no deny-listed name at or in a build folder; `RipgrepSearch` drops the exclusions there and runs with `IN_BUILD_FOLDER` (`Grants.NONE`), decided once per search. `HostApi` passes `FilePolicy.givenInBuildFolder(path)`, the same rule for the folder as given; the engine needs both (review F5) |
 | Git | No change: `GitOutputFilter` asks `hidden` |
 | Tests | `BuildFoldersPolicyTest`, `BuildFoldersApiTest`, `HiddenGitOutputTest#denyListedFilesInBuildFoldersShow` (rewritten from spec 213's and 216's), `BuildFoldersSearchTest` (new) |
 | Docs | `product/decisions.md` (D-251, Q262, D-249 and D-250 amended), `docs/testing/threat-model.md` (T-10, T-26, F-22, F-23, F-24), `docs/user-guide.md`, `product/roadmap.md` |
@@ -58,4 +58,5 @@ Spec: `spec.md` · Status: Done (D-251) · Created: 2026-12-22
 - [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-sandbox,jharness-agent -am verify`
 - [x] `ThreatModelTest`, `ApiReferenceTest`, `SystemPromptTest`, `SkillsTest`
 - [x] macOS: `BuildFoldersPolicyTest` 12, `BuildFoldersApiTest` 5, `BuildFoldersSearchTest` 3, `HiddenGitOutputTest` 21, `FilePolicyTest` 15, `DenyListCaseTest` 6, `SearchTest` 7, `BuildFoldersTest` 7, `HomeCredentialsApiTest` 2, `JharnessHomeApiTest` 3, `PathSwapApiTest` 1, all passing. The first run found that on macOS rg fails, rather than prints nothing, when the swapped link leads to a folder Seatbelt denies; the test accepts either
+- [x] Review fixes: the touched modules' tests on Linux, the touched tests on macOS
 - [x] CI green

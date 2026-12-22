@@ -14,7 +14,7 @@ import java.util.function.Predicate;
 
 /**
  * Spec 216 (D-250): {@code api.git} {@code status}, {@code diff} and {@code show} leave out what the file policy hides from
- * file calls: deny-listed files (in build folders too, D-249), JHarness's own folder (D-248) and the home's credential
+ * file calls: deny-listed files (not those in a build folder, D-251), JHarness's own folder (D-248) and the home's credential
  * files. git reads its own objects, not the files, so the paths come from git and each is checked with the file policy's
  * {@code hidden}. Every git run here reads standard output apart from git's own messages ({@link
  * ProcessRunner#runSeparate}); listings are parsed as bytes, token by token, and anything that can't be parsed or matched
