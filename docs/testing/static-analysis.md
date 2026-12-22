@@ -93,11 +93,23 @@ After a dependency or plugin change (a Dependabot pull request, a new dependency
 
 ### The release version and the pins
 
-Maven Resolver's trusted checksums skip snapshots and want a pin for everything else, this build's own modules included. Those can't have one: a jar's checksum isn't known before it is built, and in a `compile` build a module is a folder. So the modules' Maven version is always `X.Y.Z-SNAPSHOT`, and JHarness's version, `0.0.4` in a release, is `jharness.version` in the root pom. `scripts/set-version.sh` sets both; `scripts/release-version.sh` and `VersionTest` refuse poms where they don't match. Don't give a module a release version: every build of it fails. Nothing in `dev.jharness` is ever pinned: `maven-pins.py` refuses to add such a line, and `check` refuses a file with one.
+Maven Resolver's trusted checksums skip snapshots and want a pin for everything else, this build's own modules included. Those can't have one: a jar's checksum isn't known before it is built, and in a `compile` build a module is a folder. So the modules' Maven version is always `internal-SNAPSHOT`, and JHarness's version is `jharness.version` in the root pom, which `scripts/set-version.sh` sets. Don't give a module another version: at one that isn't a snapshot every build fails. Nothing in `dev.jharness` is ever pinned: `maven-pins.py` refuses to add such a line, and `check` refuses a file with one.
 
-Snapshots from outside can't take their place: no repository here serves snapshots (Maven's own `central` and `.github/maven-settings.xml` turn them off), and an artifact in `dev.jharness` at any other version needs a pin like the rest. As before, a snapshot already in `~/.m2` isn't checked.
+What the pins cover, at every JHarness version:
 
-`python3 -I scripts/release-build-check.py [COMMIT]` (about 4 minutes) builds a copy of the commit at the release version, then shows at both versions that a missing pin, a wrong pin and an outside artifact claiming the group each fail the build. The `Maven pins` CI job runs it on every pull request.
+| Artifact | Checked |
+| --- | --- |
+| From outside, not a snapshot, one in `dev.jharness` included | Yes: a missing or wrong pin fails the build |
+| A snapshot in a remote repository | Never taken: Maven's own `central` and `.github/maven-settings.xml` turn snapshots off |
+| A snapshot already in `~/.m2` | No. No pom here asks for one from outside, but a build of some modules without `-am` takes the other modules from `~/.m2` (`mvn install` puts them there; CI's JVM test and nightly jobs do this), whoever wrote them. Releases build with `-am`, which takes every module from the build itself |
+
+`python3 -I scripts/release-build-check.py [COMMIT]` (2 to 5 minutes) builds a copy of the commit at the release version, then shows at that version and its `-SNAPSHOT` that a missing pin, a wrong pin and an outside artifact claiming the group each fail the build. The `Maven pins` CI job runs it on every pull request.
+
+### The SBOM in the binaries
+
+Native Image embeds a CycloneDX SBOM in each binary. The native Maven plugin writes it from the Maven model to `target/base_sbom.json`, and `native-image` drops what the image doesn't reach and embeds the rest. Since the model has the modules at `internal-SNAPSHOT`, the native profiles of `jharness-cli` and `jharness-model-helper` make that file in a dry run first, put JHarness's version in it (the root pom's `sbom-version` step), and then build the image with it.
+
+`python3 -I scripts/sbom-check.py BIN MODULE [VERSION]` reads the SBOM out of a built binary and fails when a component of ours has another version, or `internal-SNAPSHOT` is anywhere in the file. Every native build in CI runs it, and the release does before it packs, attests or publishes anything. The two versions always differ, so a broken step shows on the pull request.
 
 ## Third-party notices (spec 199, D-230)
 

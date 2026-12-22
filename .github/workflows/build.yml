@@ -248,6 +248,11 @@ jobs:
           mvn -B -ntp -Pnative -pl jharness-cli -am package org.apache.maven.plugins:maven-dependency-plugin:build-classpath -DskipTests
           -Dmdep.includeScope=runtime -Dmdep.outputFile="$RUNNER_TEMP/cli-deps.txt"
 
+      # The embedded SBOM names JHarness's version, not the modules' Maven version. The two differ in every build, so a
+      # change that breaks this fails here and not first in a release.
+      - name: SBOM in jharness
+        run: python3 -I scripts/sbom-check.py jharness-cli/target/jharness jharness-cli
+
       # The binary this job checks is the one the package job archives (download-artifact checks its digest).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -533,6 +538,9 @@ jobs:
         env:
           NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && runner.os == 'macOS' && '-Ob' || '' }}
         run: mvn -B -ntp -Pnative -pl jharness-model-helper -am package -DskipTests
+
+      - name: SBOM in the model helper
+        run: python3 -I scripts/sbom-check.py jharness-model-helper/target/jharness-model-helper jharness-model-helper
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

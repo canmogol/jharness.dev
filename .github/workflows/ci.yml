@@ -107,6 +107,9 @@ jobs:
       - name: Release build check script check
         run: python3 -I scripts/release-build-check-test.py
 
+      - name: SBOM check script check
+        run: python3 -I scripts/sbom-check-test.py
+
       - name: Reproducible check script check
         run: python3 -I scripts/reproducible-check-test.py
 
@@ -166,8 +169,8 @@ jobs:
   # Spec 178, D-214: every Maven artifact is pinned by SHA-256 in .mvn/checksums/checksums.sha256, which
   # .mvn/maven.config makes every build check. This job resolves what the CI builds use and names any artifact that
   # isn't pinned or doesn't match, with the command that refreshes the pins (a Dependabot pull request needs it);
-  # then shows that a changed or missing pin fails a build, and that the project builds at a release version with the
-  # pins as strict. It also builds the jars twice from this commit and compares
+  # then shows that a changed or missing pin fails a build, and that the project builds at a release version and the pins
+  # hold there. It also builds the jars twice from this commit and compares
   # them byte for byte (about 4 minutes; the artifacts are already in the cache by then).
   maven-pins:
     name: Maven pins
@@ -209,10 +212,10 @@ jobs:
       - name: A changed or missing pin fails the build
         run: python3 -I scripts/maven-pins.py selftest
 
-      # The trusted checksums treat snapshots and releases differently, so a build that only works at X.Y.Z-SNAPSHOT
-      # breaks first in the release. This builds every module at the release version, and shows at both versions that an
+      # The trusted checksums treat snapshots and releases differently, so a build that needs JHarness's version to be a
+      # snapshot would break first in the release. This builds every module at the release version, and shows at both versions that an
       # artifact with a missing or wrong pin fails, one claiming this project's group included.
-      - name: The release version builds, with the pins as strict
+      - name: The release version builds, and the pins hold
         run: python3 -I scripts/release-build-check.py
 
       - name: Reproducible jars
