@@ -227,7 +227,10 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
                             || homeBack.stream().anyMatch(real::startsWith));
         }
 
-        /** What the walk can't read is hidden whole, so a child that makes a folder unreadable keeps nothing off the list. */
+        /**
+         * What the walk can't read is hidden whole, so a child that makes a folder unreadable shows nothing in it. The
+         * links in such a folder stay unseen, so the files outside it that they lead to are not hidden for them.
+         */
         @Override
         public FileVisitResult visitFileFailed(Path f, IOException e) {
             if (e instanceof NoSuchFileException) {
