@@ -20,7 +20,7 @@ Without the secret a release still publishes; the workflow warns that the tap wa
    1. Run `scripts/set-version.sh X.Y.Z`.
    2. Write the release notes in `docs/releases/vX.Y.Z.md`, from `CHANGELOG.md`.
    3. Open a PR and wait for CI to be green.
-   4. Live eval (spec 214, D-252): the push to `release-vX.Y.Z` starts the live eval job on that CI run's candidate, with Sonnet 5.6 and Opus 5.6 ([evals.md](testing/evals.md#the-live-eval-job)). It must end green, or each regression it names must be fixed or explained in the release notes.
+   4. Live eval (spec 214, D-252): the push to `release-vX.Y.Z` starts the live eval job on that CI run's candidate, with Sonnet 5.6 and Opus 5.6 ([evals.md](testing/evals.md#the-live-eval-job)). It must end green, or each regression it names must be fixed or explained in the release notes. A run that ends with `no verdict` clears nothing: start another (or use "Re-run all jobs").
    5. Release test (spec 104, D-137, D-252): a separate tester installs the candidate from that CI run on clean machines and writes `findings/vX.Y.Z.md`, as [release-test.md](testing/release-test.md) says, with a real model: a round with `Model: none` can't clear the tag. Triage each finding; fix the `high` ones on the branch, then test a new candidate.
    6. Merge the PR, with the findings file.
 3. Tag the merge commit on `master` and push the tag:

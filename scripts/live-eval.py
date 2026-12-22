@@ -8,27 +8,31 @@
       scheduled run starts only below the planned $40 a month; no run is handed more than $45 of the $50 ceiling. A
       missing HISTORY starts no run, unless --first-run says the branch is known not to exist yet.
   live-eval.py run BIN --home DIR --models M1,M2 --left USD --out DIR [--time-budget S] [--timeout S] [...]
-      The keyed phase: scripts/eval.py --sessions once per model, each with --max-cost min($5, $8 for Opus,
-      what the ledgers leave)
-      and its share of the time. Only jharness runs. Writes OUT/spend/MODEL.jsonl as tasks run, then searches
-      OUT/work for the key in any common encoding; if found, removes OUT/work (the ledgers stay) and exits 3. Otherwise
-      packs each model's sessions into OUT/sessions/MODEL.tar.gz.
+      The keyed phase: scripts/eval.py --sessions once per model, each with --max-cost min($5, or $8 for Opus; what
+      the ledgers leave) and its share of the time. A model left less than its reserve and one task's minimum is left
+      out, and the run then exits 4: it has no verdict on that model. Only jharness runs. Writes OUT/spend/MODEL.jsonl
+      as tasks run, then searches OUT/work for the key in any common encoding; if found, removes OUT/work (the ledgers
+      stay) and exits 3. Otherwise packs each model's sessions into OUT/sessions/MODEL.tar.gz.
   live-eval.py checks SESSIONS --out DIR
       The check phase, in a job without the key: unpacks each MODEL.tar.gz and runs scripts/eval.py --check on it.
   live-eval.py compare HISTORY CURRENT.json... [--summary FILE]
       Each current results file against the earlier live runs of its model: the step summary in Markdown, and exit 1 on
       a regression (D-252): a score at least 2 tasks below the median of the last 3 runs on the tasks all four ran, or
-      a task that passed in each of the 3 runs before failing in the last two.
+      a task that passed in each of the 3 runs before failing in the last two. Exit 1 too without a verdict: fewer than
+      two thirds of the run's tasks passed or failed, or could be compared. Earlier runs that ran fewer than two thirds
+      of this run's tasks are left out of the comparison.
   live-eval.py sanitize IN OUT
       Rewrites a results file with only the fields and types the comparison reads, for the eval-results branch; a
       malformed file is dropped with its reason, never an error.
-  live-eval.py reserve STORE --trigger T --run ID --month M --stamp S [--first-run]
+  live-eval.py reserve STORE --trigger T --run ID --attempt N --month M --stamp S [--first-run]
       The budget, as above, from STORE (the eval-results branch); if the run may start, also writes
-      STORE/spend/M/S-ID-pending.jsonl, which counts the run at all it is handed until record-spend replaces it.
-  live-eval.py record-spend SPEND STORE --run ID --month M --stamp S --artifact ID [--eval-job R] [--eval-step O]
-                            [--download O]
-      Replaces the run's pending file with the keyed job's ledgers from SPEND, or removes it if the key step was
-      skipped; anything missing or doubtful leaves it in place and exits 1.
+      STORE/spend/M/S-ID-N-pending.jsonl, which counts the run at all it is handed until record-spend replaces it. N is
+      the run attempt; an existing file is never overwritten.
+  live-eval.py record-spend SPEND STORE --run ID --attempt N --this-attempt N2 --month M --stamp S --artifact ID
+                            [--eval-job R] [--eval-step O] [--download O]
+      Replaces attempt N's pending file with the keyed job's ledgers from SPEND, or removes it if the key step was
+      skipped; anything missing or doubtful leaves it in place and exits 1. A keyed job skipped in a later attempt N2,
+      since N's reservation isn't its own, changes nothing and exits 1.
   live-eval.py record-results RESULTS STORE --run ID --month M --stamp S --models M1,M2
       Copies RESULTS/MODEL.json of each of the run's models, sanitized, into STORE/results/M; nothing else is read.
   live-eval.py scan NAME PATH...
@@ -67,13 +71,21 @@ PLANNED = 40.0
 CEILING = 50.0
 # Review F6 of PR #352: no run is handed the last $5 below the ceiling, for what an estimate can't see.
 HANDOUT = 45.0
-# Below this a model's run would end after a task or two; it is left out instead.
-MIN_RUN = 0.5
+# A verdict needs this share of the run's tasks (16 of 24) to have passed or failed, and an earlier run is a reference
+# only if it ran as many of them (review T2 of PR #352).
+VERDICT_SHARE = 2 / 3
 KEY = "ANTHROPIC_API_KEY"
 
 _spec = importlib.util.spec_from_file_location("evalpy", os.path.join(ROOT, "scripts", "eval.py"))
 evalpy = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(evalpy)
+
+
+def min_run(home, model):
+    """The least a model's run can start a task with: the task's reserve and eval.py's --min-task (review T5 of PR
+    #352). 0 when a reachable profile has no price: eval.py refuses that run itself."""
+    reserve = evalpy.reserve_for({"folder": ""}, argparse.Namespace(reserve=None, replay=False, home=home, model=model))
+    return 0.0 if reserve is None else round(reserve + evalpy.MIN_TASK, 4)
 
 
 def load_results(history):
@@ -129,8 +141,8 @@ def pending_files(history, month):
     return [os.path.relpath(p, history) for p in sorted(glob.glob(os.path.join(history, "spend", month, "*" + PENDING)))]
 
 
-def pending_name(stamp, run):
-    return "%s-%s%s" % (stamp, run, PENDING)
+def pending_name(stamp, run, attempt):
+    return "%s-%s-%s%s" % (stamp, run, attempt, PENDING)
 
 
 def reserve(args):
@@ -139,11 +151,15 @@ def reserve(args):
     full value (a start line without an end) until record-spend replaces it with the real ledgers."""
     b = budget(args.store, args.trigger, args.month, args.first_run)
     if b["start"]:
-        rel = os.path.join("spend", args.month, pending_name(args.stamp, args.run))
+        rel = os.path.join("spend", args.month, pending_name(args.stamp, args.run, args.attempt))
         os.makedirs(os.path.join(args.store, "spend", args.month), exist_ok=True)
-        with open(os.path.join(args.store, rel), "w", encoding="utf-8") as f:
-            f.write(json.dumps({"model": "pending", "task": "run", "run": args.run, "event": "start",
-                                "limitUsd": b["leftUsd"], "at": evalpy.now()}) + "\n")
+        try:
+            with open(os.path.join(args.store, rel), "x", encoding="utf-8") as f:
+                f.write(json.dumps({"model": "pending", "task": "run", "run": args.run, "event": "start",
+                                    "limitUsd": b["leftUsd"], "at": evalpy.now()}) + "\n")
+        except FileExistsError:
+            print("live-eval: %s is there already; a reservation is never overwritten" % rel, file=sys.stderr)
+            return 1
         b["pending"] = rel
     print(json.dumps(b))
     return 0
@@ -210,8 +226,11 @@ def run(args):
     deadline = None if args.time_budget is None else time_now() + args.time_budget
     for i, model in enumerate(models):
         cap = round(min(per_model(model), left), 4)
-        if cap < MIN_RUN:
-            print("live-eval: %s left out: $%.2f left this month" % (model, left), flush=True)
+        least = min_run(args.home, model)
+        if cap < least:
+            print("::error title=live eval, no verdict (%s)::%s left out: $%.2f left of the run's budget, under the $%.2f one task "
+                  "needs (its reserve and minimum)" % (model, model, left, least), flush=True)
+            code = code or 4
             continue
         ledger = os.path.join(args.out, "spend", model + ".jsonl")
         cmd = [sys.executable, "-I", os.path.join(ROOT, "scripts", "eval.py"), args.bin, "--home", args.home, "--model", model,
@@ -429,8 +448,16 @@ def record_spend(args):
     """Replaces the run's pending reservation in STORE/spend/MONTH with the keyed job's own ledgers, or leaves it in
     place (review S1, S3 of PR #352): spend that can't be read is never taken as less than the handout. The ledgers are
     taken only when the download of the eval step's artifact, by its id, succeeded and holds that step's started
-    marker for this run. A keyed job, or a key step, known to be skipped spent nothing, and the reservation goes."""
-    pending = os.path.join(args.store, "spend", args.month, pending_name(args.stamp, args.run))
+    marker for this run and attempt. A keyed job, or a key step, known to be skipped spent nothing, and the
+    reservation goes."""
+    if args.eval_job == "skipped" and args.attempt != args.this_attempt:
+        # Review T1 of PR #352: "Re-run failed jobs" keeps the old reservation's outputs, so the keyed job didn't start.
+        # Whether that reservation is settled is its own attempt's business.
+        print("::error title=live eval::nothing ran and the key wasn't used: this is attempt %s of run %s, but the budget was "
+              "reserved in attempt %s. Use \"Re-run all jobs\", or start a new run; \"Re-run failed jobs\" can't run the "
+              "live eval again" % (args.this_attempt, args.run, args.attempt))
+        return 1
+    pending = os.path.join(args.store, "spend", args.month, pending_name(args.stamp, args.run, args.attempt))
     if not os.path.isfile(pending):
         print("::error title=live eval::run %s has no pending reservation (%s) to replace" % (args.run, os.path.relpath(pending, args.store)))
         return 1
@@ -444,16 +471,18 @@ def record_spend(args):
             mark = f.read().strip()
     except OSError:
         mark = None
-    if args.download != "success" or not args.artifact or mark != args.run:
+    marked = mark == "%s-%s" % (args.run, args.attempt)
+    if args.download != "success" or not args.artifact or not marked:
         print("::error title=live eval::run %s's spend can't be trusted (download %s, artifact %s, marker %s, eval job %s, "
               "key step %s); it stays counted at its full handout in %s. Replace that file with the run's ledgers by hand, "
               "or remove it, once the run's spend is known (docs/testing/evals.md)"
-              % (args.run, args.download or "?", args.artifact or "none", "ok" if mark == args.run else "missing",
+              % (args.run, args.download or "?", args.artifact or "none", "ok" if marked else "missing",
                  args.eval_job or "?", args.eval_step or "?", os.path.relpath(pending, args.store)))
         return 1
     ledgers = sorted(glob.glob(os.path.join(args.spend, "*.jsonl")))
     for path in ledgers:
-        shutil.copyfile(path, os.path.join(os.path.dirname(pending), "%s-%s-%s" % (args.stamp, args.run, os.path.basename(path))))
+        shutil.copyfile(path, os.path.join(os.path.dirname(pending), "%s-%s-%s-%s" % (
+            args.stamp, args.run, args.attempt, os.path.basename(path))))
     os.remove(pending)
     print("live-eval: %d ledger(s) recorded in place of the reservation" % len(ledgers))
     return 0
@@ -479,15 +508,45 @@ def outcome(doc, task):
     return "pass" if t["passed"] else "fail"
 
 
+def enough(tasks, current):
+    """Whether tasks are enough of current's to judge it by (review T2 of PR #352)."""
+    return len(tasks) > 0 and len(tasks) >= VERDICT_SHARE * len(current["tasks"])
+
+
+def references(current, history):
+    """The earlier runs that ran enough of current's tasks to compare it with: a starved run, or one of a few chosen
+    tasks, would leave the rules nothing to compare."""
+    names = {t["task"] for t in current["tasks"]}
+    return [h for h in history if enough(ran(h) & names, current)]
+
+
+def common_tasks(current, last3):
+    common = ran(current)
+    for h in last3:
+        common &= ran(h)
+    return common
+
+
+def no_verdict(current, refs):
+    """Why current can't be judged, or None. refs is references(current, ...)."""
+    n = len(current["tasks"])
+    if not enough(ran(current), current):
+        s = [outcome(current, t["task"]) for t in current["tasks"]]
+        return ("only %d of %d tasks passed or failed (%d skipped, %d capped); a verdict needs two thirds. The run's budget or "
+                "time went to the tasks that ran" % (len(ran(current)), n, s.count("skipped"), s.count("capped")))
+    if len(refs) >= 3 and not enough(common_tasks(current, refs[-3:]), current):
+        return ("only %d of %d tasks also ran in each of the last 3 runs; a verdict needs two thirds"
+                % (len(common_tasks(current, refs[-3:])), n))
+    return None
+
+
 def regressions(current, history):
-    """What D-252 counts as a regression of current against the earlier runs of its model, as phrases."""
+    """What D-252 counts as a regression of current against history (references()), as phrases."""
     out = []
     last3 = history[-3:]
     if len(last3) == 3:
-        common = ran(current)
-        for h in last3:
-            common &= ran(h)
-        if common:
+        common = common_tasks(current, last3)
+        if enough(common, current):
             now = passed_on(current, common)
             med = statistics.median(passed_on(h, common) for h in last3)
             if now <= med - 2:
@@ -510,8 +569,9 @@ def money(s):
 
 
 def report(current, history):
-    """(markdown, regressions) for one model's run."""
+    """(markdown, problems) for one model's run; each problem is (kind, phrase), of kind "no verdict" or "regression"."""
     model = current.get("model") or "default"
+    history = references(current, history)
     prev = history[-1] if history else None
     releases = [h for h in history if h.get("trigger") == "release"]
     rel = releases[-1] if releases else None
@@ -536,21 +596,27 @@ def report(current, history):
         name = t["task"]
         lines.append("| `%s` | %s | %s | %s |" % (name, cell(outcome(current, name)),
                      cell(outcome(prev, name) if prev else None), cell(outcome(rel, name) if rel else None)))
-    if s.get("capped"):
-        lines += ["", "%d task(s) were stopped by their --max-cost limit (capped): neither passes nor fails, and left out of "
-                  "the score." % s["capped"]]
+    skips, caps = s.get("skipped", 0), s.get("capped", 0)
+    if skips or caps:
+        lines += ["", "%d task(s) are left out of the score, neither passed nor failed: %d skipped, %d capped (what was left of "
+                  "the run's budget or time was too little for them)." % (skips + caps, skips, caps)]
     if s.get("answeredBy"):
         lines += ["", "Some requests were answered by %s, not %s (the response named it, such as a safeguard's fallback)." % (
             ", ".join("`%s`" % m for m in s["answeredBy"]), model)]
     found = regressions(current, history)
+    why = no_verdict(current, history)
     lines.append("")
+    if why:
+        lines += ["**No verdict**: " + why + ".", ""]
     if found:
         lines.append("**Regression** (D-252): " + "; ".join(found) + ". The next tag needs it fixed or explained in the release notes.")
+    elif why:
+        lines.pop()
     elif len(history) < 3:
         lines.append("Not enough earlier runs of this model (%d of 3) to call a regression." % len(history))
     else:
         lines.append("No regression.")
-    return "\n".join(lines) + "\n", found
+    return "\n".join(lines) + "\n", ([("no verdict", why)] if why else []) + [("regression", f) for f in found]
 
 
 def compare(args):
@@ -566,8 +632,8 @@ def compare(args):
         earlier = [h for h in history if h.get("model") == cur.get("model") and h.get("date", "") < cur.get("date", "")]
         md, found = report(cur, earlier)
         text.append(md)
-        for r in found:
-            print("::error title=live eval regression (%s)::%s" % (cur.get("model"), r))
+        for kind, what in found:
+            print("::error title=live eval, %s (%s)::%s" % (kind, cur.get("model"), what))
             failed = True
     out = "\n".join(text) if text else "## Live eval\n\nNo results.\n"
     if args.summary:
@@ -613,12 +679,12 @@ def main(argv=None):
     p.add_argument("store")
     p.add_argument("--trigger", required=True, choices=["schedule", "manual", "release"])
     p.add_argument("--first-run", action="store_true")
-    for a in ("--run", "--month", "--stamp"):
+    for a in ("--run", "--attempt", "--month", "--stamp"):
         p.add_argument(a, required=True)
     p = sub.add_parser("record-spend")
     p.add_argument("spend")
     p.add_argument("store")
-    for a in ("--run", "--month", "--stamp"):
+    for a in ("--run", "--attempt", "--this-attempt", "--month", "--stamp"):
         p.add_argument(a, required=True)
     p.add_argument("--artifact", default="")
     p.add_argument("--eval-job", default="")

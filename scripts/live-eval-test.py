@@ -264,7 +264,7 @@ class EvalCap(Fixture):
         out = os.path.join(self.tmp, "r.json")
         code, text = self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25",
                                    "--out", out, env={"FAKE_COST": "2", "FAKE_SOLVE": "1"})
-        self.assertEqual(0, code, text)
+        self.assertEqual(1, code, text)
         self.assertIn("capped=1", text)
         doc = self.results(out)
         self.assertEqual([False, True], [bool(t.get("capped")) for t in doc["tasks"]])
@@ -278,12 +278,49 @@ class EvalCap(Fixture):
         self.assertEqual(1, clean["summary"]["capped"])
         md, _ = live.report(clean, [])
         self.assertIn("| `b` | capped |", md)
-        self.assertIn("1 task(s) were stopped by their --max-cost limit (capped)", md)
+        self.assertIn("1 task(s) are left out of the score, neither passed nor failed: 0 skipped, 1 capped", md)
         self.assertEqual({"a"}, live.ran(clean))
         bad = dict(doc, mode="live")
         bad["tasks"] = [dict(doc["tasks"][1], capped="yes")]
         with self.assertRaises(live.Malformed):
             live.sanitize_doc(bad)
+
+    def test_a_task_stopped_with_a_normal_budget_fails(self):
+        """Review T2 of PR #352: only a task starved by what the run had left is capped. One given $1 or more that still
+        reaches its limit is a fail, so an agent that loops can't drop out of the score and the regression rules."""
+        for n in ("a", "b", "c"):
+            self.task(n)
+        out = os.path.join(self.tmp, "r.json")
+        code, text = self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25",
+                                   "--out", out, env={"FAKE_COST": "50", "FAKE_SOLVE": "1"})
+        self.assertEqual(1, code, text)
+        doc = self.results(out)
+        self.assertNotIn("capped", doc["tasks"][0])
+        self.assertFalse(doc["tasks"][0]["passed"])
+        self.assertIn("--max-cost limit of $2.75", doc["tasks"][0]["reason"])
+        self.assertEqual(["cap", "cap"], [t["skipped"] for t in doc["tasks"][1:]])
+        self.assertEqual("fail", live.outcome(live.sanitize_doc(doc), "a"))
+        # The line between the two: $1.00 is a normal budget, a cent less is what was left.
+        self.assertEqual(1.0, evalpy.NORMAL_TASK)
+        for cost, capped in (("1.25", None), ("1.24", True)):
+            self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", cost, "--reserve", "0.25", "--tasks", "a",
+                          "--out", out, env={"FAKE_COST": "50", "FAKE_SOLVE": "1"})
+            self.assertEqual(capped, self.results(out)["tasks"][0].get("capped"), cost)
+
+    def test_starved_tasks_are_out_of_the_score_and_counted_apart(self):
+        """Review T3 of PR #352: a skipped task, like a capped one, is neither a pass nor a fail."""
+        for n, tags in (("a", ("baseline",)), ("b", ("build",)), ("c", ("build",))):
+            self.task(n, tags=tags)
+        out = os.path.join(self.tmp, "r.json")
+        code, text = self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25",
+                                   "--out", out, env={"FAKE_COST": "2", "FAKE_SOLVE": "1"})
+        self.assertEqual(1, code, text)
+        doc = self.results(out)
+        self.assertEqual({"passed": 1, "total": 1, "skipped": 1, "capped": 1, "score": 100.0},
+                         {k: doc["summary"][k] for k in ("passed", "total", "skipped", "capped", "score")})
+        self.assertEqual({"baseline": {"passed": 1, "total": 1}}, doc["summary"]["byTag"])
+        md, _ = live.report(live.sanitize_doc(doc), [])
+        self.assertIn("2 task(s) are left out of the score, neither passed nor failed: 1 skipped, 1 capped", md)
 
     def test_a_dearer_profile_a_subagent_may_pick_sets_the_reserve(self):
         """Review R3 of PR #352: the reserve is every request in flight at the worst of every reachable profile."""
@@ -459,7 +496,8 @@ class Phases(Fixture):
         self.task("a")
         log = os.path.join(self.tmp, "log.jsonl")
         p, out = self.run_live("a,b,c", 6, {"FAKE_COST": "4.5", "FAKE_LOG": log}, settings=priced(names=("a", "b", "c")))
-        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        # Review T2 of PR #352: c gets no verdict, so the run isn't green.
+        self.assertEqual(4, p.returncode, p.stdout + p.stderr)
         caps = [json.loads(l)["args"][json.loads(l)["args"].index("--max-cost") + 1] for l in lines_of(log)]
         # The reserve: 2 in flight × ($2.50 × 1,000 + $10 × 8,192) per million tokens = $0.1688.
         self.assertEqual(["4.8312", "1.3312"], caps)
@@ -474,6 +512,28 @@ class Phases(Fixture):
         with tarfile.open(os.path.join(out, "sessions", "a.tar.gz")) as tar:
             self.assertFalse(any(n.endswith("/secrets") or n.endswith("settings.json") for n in tar.getnames()))
 
+
+    def test_a_model_starts_only_with_enough_for_one_task(self):
+        """Review T5 of PR #352: the least a model starts with is its reserve and --min-task, from the same code."""
+        base = os.path.join(ROOT, "evals", "live-home")
+        for model in ("claude-sonnet-5-6", "claude-opus-5-6"):
+            self.assertAlmostEqual(2.28 + evalpy.MIN_TASK, live.min_run(base, model), places=6)
+        self.task("a")
+        log = os.path.join(self.tmp, "log.jsonl")
+        least = live.min_run(self.home(), "m")
+        p, out = self.run_live("m", round(least - 0.01, 4), {"FAKE_COST": "0.02", "FAKE_LOG": log})
+        self.assertEqual(4, p.returncode, p.stdout + p.stderr)
+        self.assertIn("m left out", p.stdout)
+        self.assertFalse(os.path.exists(log))
+        self.assertEqual([], os.listdir(os.path.join(out, "sessions")))
+        p, _ = self.run_live("m", least, {"FAKE_COST": "0.02", "FAKE_LOG": log})
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertEqual(1, len(lines_of(log)))
+        # A profile without a price has no least amount: eval.py refuses it.
+        settings = priced()
+        del settings["models"]["m"]["price"]
+        p, _ = self.run_live("m", 5, {}, settings=settings)
+        self.assertEqual(2, p.returncode, p.stdout + p.stderr)
 
     def test_an_opus_run_is_capped_at_8_and_others_at_5(self):
         """D-252, amended 2026-12-22: Opus runs get $8, Sonnet stays at $5; the handout still bounds both."""
@@ -657,7 +717,8 @@ class RealBinary(Fixture):
 
 
 def doc(model, date, outcomes, cost=1.0, trigger="schedule", label=""):
-    tasks = [{"task": t, "passed": o == "pass", **({"skipped": "cap"} if o == "skipped" else {})} for t, o in outcomes.items()]
+    tasks = [{"task": t, "passed": o == "pass", **({"skipped": "cap"} if o == "skipped" else {}),
+              **({"capped": True} if o == "capped" else {})} for t, o in outcomes.items()]
     return {"mode": "live", "model": model, "date": date, "trigger": trigger, "label": label, "commit": "c",
             "summary": {"passed": sum(1 for o in outcomes.values() if o == "pass"), "total": len(outcomes), "costUsd": cost,
                         "inputTokens": 1, "outputTokens": 1, "steps": 1, "skipped": 0, "byTag": {}},
@@ -791,18 +852,19 @@ class LiveEval(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("can't be compared", out)
 
-    def reserved(self, store, trigger="manual", run="7"):
-        code, out = self.record("reserve", store, "--trigger", trigger, "--run", run, "--month", "2026-12", "--stamp", "S", "--first-run")
+    def reserved(self, store, trigger="manual", run="7", attempt="1"):
+        code, out = self.record("reserve", store, "--trigger", trigger, "--run", run, "--attempt", attempt, "--month", "2026-12",
+                                "--stamp", "S", "--first-run")
         self.assertEqual(0, code)
         return json.loads(out)
 
-    def spend_args(self, spend, store, run="7", **kw):
-        a = ["record-spend", spend, store, "--run", run, "--month", "2026-12", "--stamp", "S"]
+    def spend_args(self, spend, store, run="7", attempt="1", this="1", **kw):
+        a = ["record-spend", spend, store, "--run", run, "--attempt", attempt, "--this-attempt", this, "--month", "2026-12", "--stamp", "S"]
         for k, v in kw.items():
             a += ["--" + k.replace("_", "-"), v]
         return a
 
-    def ledgers(self, marker="7"):
+    def ledgers(self, marker="7-1"):
         spend = os.path.join(self.tmp, "spend-" + marker)
         os.makedirs(spend, exist_ok=True)
         with open(os.path.join(spend, "started"), "w") as f:
@@ -819,11 +881,11 @@ class LiveEval(unittest.TestCase):
         b = self.reserved(store)
         self.assertTrue(b["start"])
         self.assertEqual(45.0, b["leftUsd"])
-        self.assertEqual(os.path.join("spend", "2026-12", "S-7-pending.jsonl"), b["pending"])
+        self.assertEqual(os.path.join("spend", "2026-12", "S-7-1-pending.jsonl"), b["pending"])
         self.assertEqual(45.0, live.spent(store, "2026-12"))
         nxt = live.budget(store, "manual", "2026-12")
         self.assertFalse(nxt["start"])
-        self.assertIn("S-7-pending.jsonl", nxt["reason"])
+        self.assertIn("S-7-1-pending.jsonl", nxt["reason"])
         # A scheduled run is reserved at what the plan leaves it.
         store = os.path.join(self.tmp, "sched")
         self.assertEqual(40.0, self.reserved(store, "schedule")["leftUsd"])
@@ -832,7 +894,7 @@ class LiveEval(unittest.TestCase):
         b = self.reserved(store, "schedule", run="8")
         self.assertFalse(b["start"])
         self.assertNotIn("pending", b)
-        self.assertEqual(["S-7-pending.jsonl"], os.listdir(os.path.join(store, "spend", "2026-12")))
+        self.assertEqual(["S-7-1-pending.jsonl"], os.listdir(os.path.join(store, "spend", "2026-12")))
 
     def test_the_real_spend_replaces_the_reservation_or_it_stays(self):
         """Review S1, S3 and R4 of PR #352: the ledgers replace the reservation only from a download by id that holds
@@ -854,10 +916,10 @@ class LiveEval(unittest.TestCase):
             self.assertIn("::error", out)
             self.assertEqual(45.0, live.spent(store, "2026-12"), kw)
         # Another run's marker, or none: the ledgers aren't this run's.
-        for marker in ("6", None):
+        for marker in ("6-1", "7-2", None):
             store = os.path.join(self.tmp, "marker-%s" % marker)
             self.reserved(store)
-            spend = self.ledgers("6" if marker else "x")
+            spend = self.ledgers(marker or "x")
             if marker is None:
                 os.remove(os.path.join(spend, "started"))
             code, _ = self.record(*self.spend_args(spend, store, **ok))
@@ -875,6 +937,158 @@ class LiveEval(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "empty", "spend")))
 
+    def test_a_rerun_never_touches_another_attempts_reservation(self):
+        """Review T1 of PR #352: "Re-run failed jobs" keeps the first attempt's reserve outputs. The key job is skipped
+        then, and the record job says what to do; it takes no reservation away, settled or not."""
+        skipped = {"eval_job": "skipped", "eval_step": "", "download": "skipped", "artifact": ""}
+        store = os.path.join(self.tmp, "held")
+        self.reserved(store)
+        code, out = self.record(*self.spend_args(os.path.join(self.tmp, "nothing"), store, this="2", **skipped))
+        self.assertEqual(1, code)
+        self.assertIn("Re-run all jobs", out)
+        self.assertEqual(45.0, live.spent(store, "2026-12"))
+        # The same when the first attempt's spend was recorded: nothing changes, and the message is the same.
+        ok = {"eval_job": "failure", "eval_step": "failure", "download": "success", "artifact": "123"}
+        store = os.path.join(self.tmp, "settled")
+        self.reserved(store)
+        self.assertEqual(0, self.record(*self.spend_args(self.ledgers(), store, **ok))[0])
+        code, out = self.record(*self.spend_args(os.path.join(self.tmp, "nothing"), store, this="2", **skipped))
+        self.assertEqual(1, code)
+        self.assertIn("Re-run all jobs", out)
+        self.assertEqual(1.5, live.spent(store, "2026-12"))
+        # The record job alone, run again after a failed download, still settles its own attempt's reservation.
+        store = os.path.join(self.tmp, "again")
+        self.reserved(store)
+        self.assertEqual(0, self.record(*self.spend_args(self.ledgers(), store, this="2", **ok))[0])
+        self.assertEqual(1.5, live.spent(store, "2026-12"))
+
+    def test_rerunning_all_jobs_reserves_anew(self):
+        """Review T1 of PR #352: a new attempt's reservation is a file of its own; the earlier one stays and counts."""
+        store = os.path.join(self.tmp, "store")
+        self.reserved(store, "schedule")
+        b = self.reserved(store, "manual", attempt="2")
+        self.assertEqual(5.0, b["leftUsd"])
+        folder = os.path.join(store, "spend", "2026-12")
+        self.assertEqual(["S-7-1-pending.jsonl", "S-7-2-pending.jsonl"], sorted(os.listdir(folder)))
+        ok = {"eval_job": "success", "eval_step": "success", "download": "success", "artifact": "9"}
+        self.assertEqual(0, self.record(*self.spend_args(self.ledgers("7-2"), store, attempt="2", this="2", **ok))[0])
+        self.assertEqual(["S-7-1-pending.jsonl", "S-7-2-m.jsonl"], sorted(os.listdir(folder)))
+        self.assertEqual(41.5, live.spent(store, "2026-12"))
+        # A reservation is never overwritten, not even by its own name.
+        before = text_of(os.path.join(folder, "S-7-1-pending.jsonl"))
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(1, live.main(["reserve", store, "--trigger", "manual", "--run", "7", "--attempt", "1", "--month", "2026-12", "--stamp", "S"]))
+        self.assertEqual(before, text_of(os.path.join(folder, "S-7-1-pending.jsonl")))
+
+    def test_an_agent_that_loops_gets_no_green_run(self):
+        """Review T2 of PR #352: one task takes the whole budget and the rest are skipped: no verdict, not green."""
+        names = ["t%02d" % i for i in range(24)]
+        for d in range(1, 4):
+            self.write("results/2026-12/%d.json" % d, doc("m", "2026-12-0%dT00:00:00Z" % d, {n: "pass" for n in names}))
+        cur = os.path.join(self.tmp, "cur.json")
+        def run(outcomes, date="2026-12-08T00:00:00Z"):
+            with open(cur, "w") as f:
+                json.dump(doc("m", date, outcomes), f)
+            summary = os.path.join(self.tmp, "sum.md")
+            if os.path.exists(summary):
+                os.remove(summary)
+            code, out = self.record("compare", os.path.join(self.tmp, "hist"), cur, "--summary", summary)
+            return code, out, text_of(summary)
+        for first in ("fail", "capped"):
+            code, out, md = run({n: first if n == names[0] else "skipped" for n in names})
+            self.assertEqual(1, code)
+            self.assertIn("::error title=live eval, no verdict (m)::", out)
+            self.assertIn("**No verdict**", md)
+            self.assertIn("%d of 24 tasks" % (first == "fail"), md)
+            self.assertNotIn("No regression.", md)
+        # Two thirds is enough, one fewer isn't.
+        code, _, md = run({n: "pass" if i < 16 else "skipped" for i, n in enumerate(names)})
+        self.assertEqual(0, code, md)
+        self.assertIn("No regression.", md)
+        self.assertEqual(1, run({n: "pass" if i < 15 else "skipped" for i, n in enumerate(names)})[0])
+        # Nor without any earlier run, and nor with no task at all.
+        with open(cur, "w") as f:
+            json.dump(doc("new", "2026-12-08T00:00:00Z", {n: "skipped" for n in names}), f)
+        self.assertEqual(1, self.record("compare", os.path.join(self.tmp, "hist"), cur)[0])
+        self.assertEqual(1, run({})[0])
+
+    def test_runs_without_a_verdict_are_no_reference(self):
+        """Review T2 of PR #352: the last 3 runs are the last 3 that ran enough of this run's tasks."""
+        names = ["t%02d" % i for i in range(24)]
+        full = [doc("m", "2026-12-0%dT00:00:00Z" % d, {n: "pass" for n in names}) for d in range(1, 4)]
+        starved = doc("m", "2026-12-05T00:00:00Z", {n: "fail" if n == names[0] else "skipped" for n in names})
+        few = doc("m", "2026-12-06T00:00:00Z", {n: "pass" for n in names[:2]})
+        drop = doc("m", "2026-12-08T00:00:00Z", {n: "fail" if i < 2 else "pass" for i, n in enumerate(names)})
+        for extra in ([], [starved], [few], [starved, few]):
+            _, found = live.report(drop, full + extra)
+            self.assertEqual(1, len(found), extra)
+            self.assertEqual("regression", found[0][0])
+            self.assertIn("score 22/24", found[0][1])
+        # A run of a few chosen tasks compares with full runs that ran them.
+        md, found = live.report(few, full)
+        self.assertEqual([], found, md)
+        self.assertIn("No regression.", md)
+        # References that ran enough each, but too few in common with this run: no verdict either.
+        apart = [doc("m", "2026-12-1%dT00:00:00Z" % k, {n: "skipped" if 8 * k <= i < 8 * k + 8 else "pass" for i, n in enumerate(names)})
+                 for k in range(3)]
+        md, found = live.report(doc("m", "2026-12-20T00:00:00Z", {n: "pass" for n in names}), apart)
+        self.assertIn("**No verdict**", md)
+        self.assertEqual(["no verdict"], [k for k, _ in found])
+
+    def test_the_regression_rules(self):
+        """AC-09, D-252: 2 below the median of the last 3 runs, or a task failing twice after passing 3 times."""
+        names = ["t%d" % i for i in range(6)]
+        def run(day, **changed):
+            return doc("m", "2026-12-%02dT00:00:00Z" % day, dict({n: "pass" for n in names}, **changed))
+        three = [run(1), run(2), run(3)]
+        self.assertEqual([], live.report(run(4, t0="fail"), three)[1])
+        found = live.report(run(4, t0="fail", t1="fail"), three)[1]
+        self.assertEqual(1, len(found))
+        self.assertIn("score 4/6", found[0][1])
+        found = live.report(run(5, t0="fail"), three + [run(4, t0="fail")])[1]
+        self.assertEqual([("regression", "t0 failed twice in a row after passing in the 3 runs before")], found)
+        self.assertEqual([], live.report(run(5, t0="capped"), three + [run(4, t0="fail")])[1])
+        md, found = live.report(run(3, t0="fail", t1="fail"), three[:2])
+        self.assertEqual([], found)
+        self.assertIn("Not enough earlier runs", md)
+
+    def step_script(self, name):
+        """The run block of the workflow's step called name."""
+        text = text_of(os.path.join(ROOT, ".github", "workflows", "live-eval.yml"))
+        block = text[text.index("      - name: " + name + "\n"):]
+        block = block[block.index("        run: |\n") + len("        run: |\n"):]
+        out = []
+        for line in block.split("\n"):
+            if line.strip() and not line.startswith("          "):
+                break
+            out.append(line[10:])
+        return "\n".join(out)
+
+    def test_a_branch_the_environment_refuses_stops_before_the_reservation(self):
+        """Review T4 of PR #352: the ref is checked in the first job's first step, which every other job waits for."""
+        jobs = lint.read_yaml(text_of(os.path.join(ROOT, ".github", "workflows", "live-eval.yml")))["jobs"]
+        first = jobs["candidate"]["steps"][0]
+        self.assertEqual("Ref", first["name"].raw)
+        self.assertEqual("${{ github.ref }}", first["env"]["REF"].raw)
+        self.assertNotIn("if", first)
+        self.assertEqual("candidate", jobs["reserve"]["needs"].raw)
+        self.assertNotIn("if", jobs["reserve"])
+        script = self.step_script("Ref")
+        for ref, ok in (("refs/heads/master", True), ("refs/heads/release-v0.0.4", True), ("refs/heads/214-x", False),
+                        ("refs/heads/my-release-1", False), ("refs/heads/release-a/b", False), ("refs/tags/release-1", False),
+                        ("refs/tags/master", False), ("", False)):
+            p = subprocess.run(["bash", "-e", "-c", script], env=dict(scrubbed(), REF=ref), capture_output=True, text=True, check=False)
+            self.assertEqual(ok, p.returncode == 0, ref + p.stdout + p.stderr)
+            self.assertEqual(not ok, "::error" in p.stdout, ref)
+
+    def test_a_run_that_may_not_start_is_not_green(self):
+        """Review T2 of PR #352: a run the budget refuses has no verdict either."""
+        script = self.step_script("Reserve")
+        refused = script[script.index('!= true ]; then'):script.index('git add "$(jq')]
+        self.assertIn("::error", refused)
+        self.assertIn("exit 1", refused)
+        self.assertNotIn("exit 0", refused)
+
     def test_the_workflow_reserves_first_and_records_spend_before_any_check(self):
         """Review S1 and S3 of PR #352, in the workflow: reserve before the key; spend by artifact id, from a job that
         needs only reserve and eval; the checks only after it."""
@@ -884,7 +1098,12 @@ class LiveEval(unittest.TestCase):
             v = jobs[job]["needs"].raw
             return sorted(x.strip() for x in v.strip("[]").split(","))
         self.assertEqual(["candidate", "reserve"], needs("eval"))
-        self.assertEqual("needs.reserve.outputs.start == 'true'", jobs["eval"]["if"].raw)
+        # Review T1 of PR #352: only with a reservation of this same run attempt, and each attempt's files by name.
+        self.assertEqual("needs.reserve.outputs.start == 'true' && needs.reserve.outputs.attempt == github.run_attempt",
+                         jobs["eval"]["if"].raw)
+        self.assertEqual("${{ github.run_attempt }}", jobs["reserve"]["outputs"]["attempt"].raw)
+        self.assertEqual("always() && needs.reserve.outputs.start == 'true'", jobs["record-spend"]["if"].raw)
+        self.assertIn('echo "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/live/spend/started"', text)
         self.assertEqual(["eval", "reserve"], needs("record-spend"))
         self.assertIn("record-spend", needs("check"))
         self.assertEqual("${{ steps.spend.outputs.artifact-id }}", jobs["eval"]["outputs"]["spend"].raw)
@@ -896,6 +1115,17 @@ class LiveEval(unittest.TestCase):
         spend = next(st for st in steps if isinstance(st.get("name"), lint.Scalar) and st["name"].raw == "Spend")
         self.assertEqual("${{ steps.spend.outcome }}", spend["env"]["DOWNLOAD"].raw)
         self.assertEqual("${{ needs.eval.outputs.spend }}", spend["env"]["ARTIFACT"].raw)
+        self.assertEqual("${{ needs.reserve.outputs.attempt }}", spend["env"]["ATTEMPT"].raw)
+        self.assertEqual("${{ github.run_attempt }}", spend["env"]["THIS_ATTEMPT"].raw)
+        for job, step, name in (("eval", "Spend", "live-eval-spend-${{ github.run_attempt }}"),
+                                ("eval", "Sessions", "live-eval-sessions-${{ github.run_attempt }}"),
+                                ("check", "Results", "live-eval-results-${{ github.run_attempt }}"),
+                                ("check", "Logs", "live-eval-logs-${{ github.run_attempt }}"),
+                                ("record", "Download results", "live-eval-results-${{ needs.check.outputs.attempt }}")):
+            found = [st for st in jobs[job]["steps"] if isinstance(st.get("name"), lint.Scalar) and st["name"].raw == step]
+            self.assertEqual([name], [st["with"]["name"].raw for st in found], step)
+        got = next(st for st in jobs["check"]["steps"] if isinstance(st.get("uses"), lint.Scalar) and "download-artifact" in st["uses"].raw)
+        self.assertEqual("live-eval-sessions-${{ needs.reserve.outputs.attempt }}", got["with"]["name"].raw)
         # Only the reserve job writes start=true, after its push.
         block = text[text.index("  reserve:\n"):text.index("  # The only job with the key.")]
         self.assertLess(block.index("git push -q origin eval-results"), block.index('echo "start=true"'))
@@ -1013,6 +1243,35 @@ class WorkflowCheck(unittest.TestCase):
         self.assertTrue(self.problems(built))
         mapped = self.text.replace("    environment: live-eval\n", "    environment:\n      name: live-eval\n", 1)
         self.assertEqual([], self.problems(mapped))
+
+    def test_the_key_job_needs_this_attempts_reservation(self):
+        """Review T1 of PR #352: the guard holds the condition that keeps a re-run from using the key unreserved."""
+        cond = "    if: needs.reserve.outputs.start == 'true' && needs.reserve.outputs.attempt == github.run_attempt\n"
+        out = "      attempt: ${{ github.run_attempt }}\n"
+        self.assertEqual(1, self.text.count(cond))
+        for bad in (self.text.replace(cond, ""),
+                    self.text.replace(cond, "    if: needs.reserve.outputs.start == 'true'\n"),
+                    self.text.replace(cond, cond.replace("&&", "||")),
+                    self.text.replace(cond, cond.replace("if: ", "if: always() || ")),
+                    self.text.replace(out, "", 1),
+                    self.text.replace(out, "      attempt: ${{ steps.reserve.outputs.attempt }}\n", 1),
+                    self.text.replace("    needs: [candidate, reserve]\n", "    needs: [candidate]\n", 1)):
+            self.assertNotEqual(bad, self.text)
+            self.assertTrue(any("attempt" in p for p in self.problems(bad)))
+
+    def test_secret_names_in_any_case_fail(self):
+        """Review T6 of PR #352: GitHub reads secrets, their names and contexts without regard to case."""
+        head = "on: push\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n        env:\n          A: "
+        for expr in ("${{ secrets.anthropic_api_key }}", "${{ Secrets.Anthropic_Api_Key }}", "${{ SECRETS['x'] }}", "${{ Secrets ['x'] }}",
+                     "${{ secrets['anthropic_api_key'] }}", "${{ tojson(Secrets) }}", "${{ JOIN(Secrets.*, ' ') }}", "${{ format('{0}', SECRETS) }}"):
+            self.assertTrue(self.problems(other=head + expr + "\n"), expr)
+            mine = self.text.replace("      - name: Compare\n", "      - name: Compare\n        env:\n          A: " + expr + "\n", 1)
+            self.assertTrue(self.problems(mine), expr)
+        for form in ("secrets: inherit", 'secrets: "inherit"', "secrets: 'inherit'", '"secrets": inherit', "secrets: Inherit",
+                     "secrets: >-\n      inherit", "secrets:\n      inherit"):
+            self.assertTrue(self.problems(other="on: push\njobs:\n  x:\n    uses: ./.github/workflows/build.yml\n    " + form + "\n"), form)
+        called = "on: push\njobs:\n  x:\n    uses: ./.github/workflows/build.yml\n    secrets:\n      T: ${{ secrets.OTHER }}\n"
+        self.assertEqual([], self.problems(other=called))
 
     def test_a_called_workflow_must_be_a_local_one_that_is_checked(self):
         """Review S2 of PR #352: a called workflow could set the environment where this check doesn't look."""

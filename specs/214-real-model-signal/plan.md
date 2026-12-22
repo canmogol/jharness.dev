@@ -97,6 +97,23 @@ after one request and was scored as a fail (23/24).
 
 The user, 2026-12-22: an Opus run is capped at $8 (D-252 amended), since the reserve over every reachable profile left a $5 Opus run about $2.72 for its tasks; Sonnet stays at $5, the $45 handout and $50 ceiling stay. `live-eval.py run` gives each model `min(per_model(model), what is left)`; `test_an_opus_run_is_capped_at_8_and_others_at_5`.
 
+### Fourth deep review
+
+Reviewed at 0fb341c7, depth deep. Each new case was run on 0fb341c7's scripts and workflow first and failed there.
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| T1 (medium) "Re-run failed jobs" uses the key without a reservation | `reserve` outputs its `github.run_attempt`, and `eval` starts only when that is the current one; the guard holds the condition. In such a re-run `record-spend` touches no reservation and fails with what to do. Reservation, ledger, marker and artifact names carry the attempt; a reservation file is created, never overwritten | `test_a_rerun_never_touches_another_attempts_reservation`, `test_rerunning_all_jobs_reserves_anew`, `test_the_key_job_needs_this_attempts_reservation`, `test_the_workflow_reserves_first_and_records_spend_before_any_check` |
+| T2 (medium) a looping agent's run is green | One threshold, two thirds of the run's tasks: a run with fewer passed or failed, or fewer in common with its 3 references, fails with "no verdict"; an earlier run is a reference only if it ran that many. A task stopped by its limit fails if it was given $1 or more. A run that didn't start, or left a model out, fails too: green always means a verdict | `test_an_agent_that_loops_gets_no_green_run`, `test_runs_without_a_verdict_are_no_reference`, `test_a_task_stopped_with_a_normal_budget_fails`, `test_the_regression_rules`, `test_a_run_that_may_not_start_is_not_green` |
+| T3 (low) `skipped: cap` in the score, `capped` out | Both are out of the total and the tags, and counted apart. `eval.py` exits 1 unless every task passed | `test_starved_tasks_are_out_of_the_score_and_counted_apart` |
+| T4 (low) a refused branch leaves a reservation | `candidate`'s first step refuses a ref other than `master` and `release-*`. An environment that refuses for another reason still leaves the reservation: the key's use is unknown | `test_a_branch_the_environment_refuses_stops_before_the_reservation` |
+| T5 (low) `MIN_RUN` $0.50 | Gone: `min_run` is the reserve from the profiles plus `eval.py`'s `MIN_TASK`, $2.53 today | `test_a_model_starts_only_with_enough_for_one_task` |
+| T6 (low) letter case and quotes in the guard | Secrets, the key's name and contexts are matched in any case; any job-level `secrets:` that isn't a mapping is refused, however `inherit` is written | `test_secret_names_in_any_case_fail` |
+| T7 (low) records | D-252, the roadmap row, `docs/testing/README.md` and AC-06 say $2.28 for both and $5 or $8; stale test names in AC-06, AC-07 and AC-09 corrected | — |
+
+Rejected: letting `record-spend` or a re-run reserve again for the failed jobs (more states in the reservation, for what
+"Re-run all jobs" already does); a separate job for the re-run message (`record-spend` always re-runs with `eval`).
+
 ## The 5.6 models
 
 The user, 2026-12-21: Claude Opus 5.6 and Sonnet 5.6 came out at the 5.5 prices and replace 5.5 in the live job; 5.5

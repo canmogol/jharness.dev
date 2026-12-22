@@ -61,6 +61,14 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 - [x] T037 Opus runs capped at $8, Sonnet at $5 (the user, 2026-12-22); D-252 amended (AC-06)
 - [x] T038 CI green after the third review's fixes
 
+## Group 10 — Fourth deep review (PR #352, at 0fb341c7)
+- [x] T039 T1: the key only with a reservation of the same run attempt, held by the guard; attempts in the names; a re-run's message (AC-05, AC-06)
+- [x] T040 T2, T3: no green run without a verdict; references with one; a task stopped with a normal budget fails; starved tasks out of the score (AC-09)
+- [x] T041 T4, T5: the ref checked before the reservation; the least a model starts with, computed (AC-06)
+- [x] T042 T6: the guard in any letter case and quoting (AC-05)
+- [x] T043 T7: D-252, the roadmap, the testing docs, the threat model and the spec match the code (AC-13, AC-14)
+- [ ] T044 CI green after the fourth review's fixes
+
 ## Traceability
 
 | AC | Tasks |
@@ -69,13 +77,13 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 | AC-02 | T006, T007 |
 | AC-03 | T005, T006, T007, T010 |
 | AC-04 | T005, T010 |
-| AC-05 | T009, T010, T011 |
-| AC-06 | T001, T002, T003, T004, T005, T008, T010 |
+| AC-05 | T009, T010, T011, T039, T042 |
+| AC-06 | T001, T002, T003, T004, T005, T008, T010, T039, T041 |
 | AC-07 | T001, T003, T005, T008, T010 |
 | AC-08 | T008, T010 |
-| AC-09 | T008, T010 |
+| AC-09 | T008, T010, T040 |
 | AC-10 | T011, T017 |
 | AC-11 | T013, T017 |
 | AC-12 | T012 |
-| AC-13 | T013 |
-| AC-14 | T014 |
+| AC-13 | T013, T043 |
+| AC-14 | T014, T043 |

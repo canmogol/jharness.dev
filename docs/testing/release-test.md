@@ -129,5 +129,5 @@ The release's developer, not the tester, goes through `findings/vX.Y.Z.md`. Each
 
 The release is tagged only when no `high` finding is open, the round used a real model (its header doesn't say
 `Model: none`), and the live eval job on the candidate is green or each regression it named is fixed or explained in
-the release notes ([evals.md](evals.md#the-live-eval-job)). A fix that changes the binary needs a new candidate, and
+the release notes ([evals.md](evals.md#the-live-eval-job)); a live eval with `no verdict` must be run again. A fix that changes the binary needs a new candidate, and
 the machines it affects are tested again.

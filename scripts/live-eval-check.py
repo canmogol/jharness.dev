@@ -13,6 +13,10 @@ Checks the workflows under ROOT/.github/workflows (default: this checkout):
      pull_request_target, workflow_run or any other event, so code from a fork or a pull request never runs with it.
   4. The job holding the key runs in the live-eval environment and may only read the repository (contents: read,
      actions: read).
+  5. That job starts only with a budget reservation made in the same run attempt, so "Re-run failed jobs", which keeps
+     the reserve job's old outputs, can't use the key without one (review T1 of PR #352).
+
+Secrets, their names and contexts are matched without regard to case, as GitHub reads them (review T6 of PR #352).
 
 This guards against honest mistakes. The control that holds against a hostile edit is the environment's branch rule
 (only master and release-* may use live-eval), which a pull request can't change. Reads the small subset of YAML the
@@ -25,6 +29,9 @@ import sys
 
 KEY = "ANTHROPIC_API_KEY"
 FILE = "live-eval.yml"
+# Rule 5: the key's job needs the reserve job, whose attempt output is the attempt it ran in.
+RESERVED = "needs.reserve.outputs.start == 'true' && needs.reserve.outputs.attempt == github.run_attempt"
+ATTEMPT = "${{ github.run_attempt }}"
 TRIGGERS = {"schedule", "workflow_dispatch", "push"}
 
 
@@ -94,7 +101,7 @@ def check_triggers(lines, problems):
 
 
 def check_job(lines, problems):
-    hits = [i for i, l in enumerate(lines) if KEY in l]
+    hits = [i for i, l in enumerate(lines) if KEY in l.upper()]
     if len(hits) != 1:
         problems.append(FILE + ": names %s %d times; it must be once, in one step's env" % (KEY, len(hits)))
         return
@@ -138,11 +145,11 @@ def check_job(lines, problems):
 
 
 # Any way a workflow reads secrets by a built name, or all of them (review R2 of PR #352 added the last three).
-WIDE = re.compile(r"secrets\s*\[|toJSON\s*\(\s*secrets|secrets\s*:\s*inherit|\bsecrets\s*\)|secrets\s*\.\s*\*"
-                  r"|join\s*\(\s*secrets|\bsecrets\s*,")
+WIDE = re.compile(r"secrets\s*\[|toJSON\s*\(\s*secrets|\bsecrets\s*\)|secrets\s*\.\s*\*"
+                  r"|join\s*\(\s*secrets|\bsecrets\s*,", re.I)
 EXPR = re.compile(r"\$\{\{(.*?)(?:\}\}|$)")
 # Inside an expression, secrets may only be read as secrets.NAME.
-NAMED = re.compile(r"\bsecrets\b(?!\s*\.\s*[A-Za-z_][A-Za-z0-9_-]*\b(?!\s*\*))")
+NAMED = re.compile(r"\bsecrets\b(?!\s*\.\s*[A-Za-z_][A-Za-z0-9_-]*\b(?!\s*\*))", re.I)
 
 
 def code(line):
@@ -389,6 +396,9 @@ def environments(name, text, problems, folder=None):
                 v = body["uses"]
                 problems.append("%s:%d: job %s calls %s; only a workflow in .github/workflows, which this check reads, may be called"
                                 % (name, v.line if isinstance(v, Scalar) else 0, job, v.raw if isinstance(v, Scalar) else "a workflow"))
+        # A mapping names each secret it passes, on a line read like any other; `inherit`, however written, passes all.
+        if "secrets" in body and not isinstance(body["secrets"], dict):
+            problems.append("%s: job %s passes every secret on (secrets: inherit); name each one" % (name, job))
         if "environment" in body:
             env, why = environment_of(body["environment"])
             v = body["environment"]
@@ -403,7 +413,7 @@ def environments(name, text, problems, folder=None):
 def check_others(name, lines, problems, folder=None):
     for i, l in enumerate(lines):
         c = code(l)
-        if KEY in c:
+        if KEY in c.upper():
             problems.append("%s:%d: names %s; only %s may hold it" % (name, i + 1, KEY, FILE))
         if wide(l):
             problems.append("%s:%d: reads secrets by a built name or all at once" % (name, i + 1))
@@ -413,6 +423,20 @@ def check_others(name, lines, problems, folder=None):
     for job, (env, line) in envs.items():
         if env.strip().lower() == "live-eval":
             problems.append("%s:%d: job %s uses the live-eval environment; only %s's eval job may" % (name, line, job, FILE))
+
+
+def check_reserved(job, text, problems):
+    """Rule 5, on a file environments() could read."""
+    jobs = read_yaml(text)["jobs"]
+    raw = lambda v: v.raw if isinstance(v, Scalar) else None
+    if raw(jobs[job].get("if")) != RESERVED:
+        problems.append("%s: job %s must start only if: %s (a reservation of the same run attempt)" % (FILE, job, RESERVED))
+    if "reserve" not in re.findall(r"[\w-]+", raw(jobs[job].get("needs")) or ""):
+        problems.append("%s: job %s must need the reserve job, whose attempt it compares" % (FILE, job))
+    reserve = jobs.get("reserve")
+    outputs = reserve.get("outputs") if isinstance(reserve, dict) else None
+    if not isinstance(outputs, dict) or raw(outputs.get("attempt")) != ATTEMPT:
+        problems.append("%s: the reserve job's attempt output must be %s" % (FILE, ATTEMPT))
 
 
 def check(root):
@@ -432,8 +456,8 @@ def check(root):
     for bad in ("pull_request", "workflow_run", "pull_request_target", "issue_comment"):
         if any(re.search(r"\b%s\b" % bad, code(l)) for l in lines):
             problems.append(FILE + ": mentions %s outside a comment" % bad)
-    secret_lines = [i for i, l in enumerate(lines) if re.search(r"\bsecrets\b", code(l))]
-    key_lines = [i for i, l in enumerate(lines) if KEY in code(l)]
+    secret_lines = [i for i, l in enumerate(lines) if re.search(r"\bsecrets\b", code(l), re.I)]
+    key_lines = [i for i, l in enumerate(lines) if KEY in code(l).upper()]
     for i in secret_lines:
         if i not in key_lines or wide(lines[i]):
             problems.append("%s:%d: uses a secret other than the key's one line" % (FILE, i + 1))
@@ -442,6 +466,8 @@ def check(root):
     job = check_job(lines, problems)
     if job is not None and envs is not None:
         name, _ = job
+        if name in envs:
+            check_reserved(name, "\n".join(lines), problems)
         if envs.get(name, ("", 0))[0] != "live-eval":
             problems.append(FILE + ": job %s holds the key outside the live-eval environment" % name)
         for other, (env, line) in sorted(envs.items()):

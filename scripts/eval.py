@@ -30,8 +30,10 @@ A task folder holds task.json, repo/, check/ and replay.jsonl. task.json:
       "expect": {"subagents": N, "events": {"context.compacted": N}}, what a replay must show (a live run reports a
       miss but is scored by its check only).
 
-Prints one line per task and a score (a task its --max-cost stopped is `capped`, left out of it); exits 1 if any task fails or is skipped, 2 for a broken task, a profile without a
-price under --max-cost, or bad arguments.
+Prints one line per task and a score, over the tasks that passed or failed. A task the run's budget starved is neither:
+`skipped` if it never started, `capped` if it started with less than a normal budget ($1) and its --max-cost stopped it.
+One stopped with a normal budget fails. Exits 1 unless every task passed, 2 for a broken task, a profile without a price
+under --max-cost, or bad arguments.
 """
 import argparse
 import datetime
@@ -58,6 +60,9 @@ DEFAULT_RUNNING = 4
 # Below this a task's own limit buys about two typical requests at most (a live task averages about $0.12): it is
 # skipped as `cap` rather than started and stopped at once (the local live run on 2940bec0 had one at $0.04).
 MIN_TASK = 0.25
+# A task given at least this much and still stopped by its limit failed: about eight times what a live task averages.
+# Below it, what the run had left starved the task, which says nothing about the model (review T2 of PR #352).
+NORMAL_TASK = 1.0
 # Seconds kept for a task's setup and its checks on top of its timeout, when deciding whether it can still start.
 TASK_MARGIN = 60
 
@@ -369,7 +374,8 @@ def run_session(t, args, work, homes, limit):
         result, code = {}, p.returncode
     if not isinstance(result, dict):
         result = {}
-    record = {"task": t["id"], "exitCode": code, "seconds": round(time.monotonic() - started, 1), "result": result}
+    record = {"task": t["id"], "exitCode": code, "seconds": round(time.monotonic() - started, 1),
+              "limitUsd": limit, "result": result}
     # Hand on the session logs only; the home's settings and any key file stay behind and are removed.
     src = os.path.join(home, ".jharness", "sessions")
     if os.path.isdir(src):
@@ -472,10 +478,12 @@ def check_task(t, record, folder, replay):
         notes = missed(t, result, os.path.join(folder, "sessions"))
         if notes and replay and passed:
             passed, reason = False, "the replay showed " + "; ".join(notes)
-    # The task's --max-cost stopped it: neither a pass nor a fail of the model (it is left out of the score).
-    capped = code is not None and result.get("stopReason") == "max_cost"
-    if capped:
-        passed, reason = False, "capped: stopped at its --max-cost limit"
+    # The task's --max-cost stopped it: a fail with a normal budget; with less, neither a pass nor a fail (capped).
+    capped = False
+    if code is not None and result.get("stopReason") == "max_cost":
+        limit = number(record.get("limitUsd"))
+        capped = limit < NORMAL_TASK
+        passed, reason = False, "%sstopped at its --max-cost limit of $%.2f" % ("capped: " if capped else "", limit)
     usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
     out = {
         "task": t["id"], "title": t["title"], "tags": t["tags"], "passed": passed, "reason": reason, "exitCode": code,
@@ -532,13 +540,15 @@ def checks_phase(tasks, work, logs=None, logs_all=False):
 
 def summary(results):
     passed = sum(1 for r in results if r["passed"])
-    # A capped task is neither a pass nor a fail: it is counted apart and left out of the total.
-    capped = sum(1 for r in results if r.get("capped"))
-    total = len(results) - capped
+    # A task the run's budget or time starved is neither a pass nor a fail, whether it never started (skipped) or was
+    # stopped (capped): each is counted apart and left out of the total and the tags (review T3 of PR #352).
+    scored = [r for r in results if not r.get("skipped") and not r.get("capped")]
+    total = len(scored)
     def add(key):
         return sum(number(r["usage"].get(key, 0)) for r in results)
     s = {"passed": passed, "total": total, "score": round(100.0 * passed / total, 1) if total else 0.0,
-         "skipped": sum(1 for r in results if r.get("skipped")), "capped": capped,
+         "skipped": sum(1 for r in results if r.get("skipped")),
+         "capped": sum(1 for r in results if r.get("capped")),
          "steps": sum(r["steps"] or 0 for r in results if isinstance(r["steps"], int)),
          "seconds": round(sum(number(r["seconds"]) for r in results), 1),
          "inputTokens": int(add("inputTokens")), "outputTokens": int(add("outputTokens")),
@@ -546,9 +556,7 @@ def summary(results):
     if any("costUsd" in r["usage"] for r in results):
         s["costUsd"] = round(add("costUsd"), 6)
     by_tag = {}
-    for r in results:
-        if r.get("capped"):
-            continue
+    for r in scored:
         for g in r.get("tags", []):
             e = by_tag.setdefault(g, {"passed": 0, "total": 0})
             e["total"] += 1
@@ -578,7 +586,7 @@ def report(meta, results, out):
         with open(out, "w", encoding="utf-8") as f:
             json.dump(doc, f, indent=2)
             f.write("\n")
-    return 0 if s["passed"] == s["total"] else 1
+    return 0 if s["passed"] == len(results) else 1
 
 
 def parse(argv):
