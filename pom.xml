@@ -141,7 +141,9 @@
                StringConcatToTextBlock, OperatorPrecedence, UnnecessaryParentheses, AssignmentExpression,
                RefactorSwitch, StatementSwitchToExpressionSwitch, UnnecessaryMethodReference,
                RedundantControlFlow, CanonicalDuration, BadImport, AvoidCommonTypeNames: style.
-               StringSplitter: its fix is Guava's Splitter, which this project doesn't use. -->
+               StringSplitter: its fix is Guava's Splitter, which this project doesn't use.
+               MixedMutabilityReturnType: its fix is Guava's ImmutableList; since 2.54 it flags the common
+               "return List.of() early, else the filled list" shape in 19 methods. -->
           <configuration>
             <showWarnings>true</showWarnings>
             <failOnWarning>true</failOnWarning>
@@ -149,7 +151,7 @@
               <arg>-Xlint:all,-serial,-processing</arg>
               <arg>-XDcompilePolicy=simple</arg>
               <arg>--should-stop=ifError=FLOW</arg>
-              <arg>-Xplugin:ErrorProne -Xep:MissingSummary:OFF -Xep:NotJavadoc:OFF -Xep:InvalidBlockTag:OFF -Xep:InvalidParam:OFF -Xep:StringConcatToTextBlock:OFF -Xep:OperatorPrecedence:OFF -Xep:UnnecessaryParentheses:OFF -Xep:AssignmentExpression:OFF -Xep:RefactorSwitch:OFF -Xep:StatementSwitchToExpressionSwitch:OFF -Xep:UnnecessaryMethodReference:OFF -Xep:RedundantControlFlow:OFF -Xep:CanonicalDuration:OFF -Xep:BadImport:OFF -Xep:AvoidCommonTypeNames:OFF -Xep:StringSplitter:OFF</arg>
+              <arg>-Xplugin:ErrorProne -Xep:MissingSummary:OFF -Xep:NotJavadoc:OFF -Xep:InvalidBlockTag:OFF -Xep:InvalidParam:OFF -Xep:StringConcatToTextBlock:OFF -Xep:OperatorPrecedence:OFF -Xep:UnnecessaryParentheses:OFF -Xep:AssignmentExpression:OFF -Xep:RefactorSwitch:OFF -Xep:StatementSwitchToExpressionSwitch:OFF -Xep:UnnecessaryMethodReference:OFF -Xep:RedundantControlFlow:OFF -Xep:CanonicalDuration:OFF -Xep:BadImport:OFF -Xep:AvoidCommonTypeNames:OFF -Xep:StringSplitter:OFF -Xep:MixedMutabilityReturnType:OFF</arg>
             </compilerArgs>
             <annotationProcessorPaths>
               <path>
