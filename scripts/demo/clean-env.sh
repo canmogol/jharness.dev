@@ -6,6 +6,8 @@
 #   scripts/demo/clean-env.sh CMD [ARG...]
 #
 # DEMO_ROOT (default /tmp/jharness-demo) holds the fresh HOME (DEMO_ROOT/demo) and the project copy (DEMO_ROOT/shop).
+# JHARNESS, if set, becomes a script that runs that binary with --home on the fresh HOME: the binary takes the home folder
+# from the system's user record, not from HOME, so without it a take would use the real user's ~/.jharness.
 # DEMO_BIN, if set, is a folder of links to the recording's tools (VHS, ttyd, Chromium) put first on PATH.
 set -euo pipefail
 
@@ -37,8 +39,17 @@ done
 export HOME="$root/demo" USER=demo LOGNAME=demo PATH="$path" TERM=xterm-256color COLORTERM=truecolor LANG="$keep_lang"
 export TMPDIR="$demo_tmp" PS1='$ ' HOSTNAME=demo SHELL=/bin/bash
 [ -n "$keep_key" ] && export ANTHROPIC_API_KEY="$keep_key"
-[ -n "$keep_jh" ] && export JHARNESS="$keep_jh"
 [ -n "$keep_java" ] && export JAVA_HOME="$keep_java"
 unset keep_key
 mkdir -p "$HOME" "$TMPDIR"
+if [ -n "$keep_jh" ]; then
+  export JHARNESS="$root/bin/jharness"
+  mkdir -p "$root/bin"
+  printf '#!/bin/bash\nexec %q --home %q "$@"\n' "$keep_jh" "$HOME" >"$JHARNESS"
+  chmod 755 "$JHARNESS"
+  # A caller that names the binary itself gets the script too.
+  if [ "${1:-}" = "$keep_jh" ]; then
+    set -- "$JHARNESS" "${@:2}"
+  fi
+fi
 exec "$@"

@@ -192,9 +192,10 @@ class WaitingLineTest {
                 "⠋ qwen3.5-9b-mlx at localhost:1234 (HTTP 502) · retry 3 of 5 in 3s · Esc stops",
                 line.render("opus", 0, true, 80));
         assertEquals("⠋ qwen3.5-9b-mlx (HTTP 502) · retry 3 of 5 in 3s · Esc stops", line.render("opus", 0, true, 65));
-        String narrow = line.render("opus", 0, true, 50);
-        assertEquals(49, narrow.length(), narrow);
-        assertTrue(narrow.endsWith("…"), narrow);
+        assertEquals(
+                "⠋ HTTP 502 · retry 3 of 5 in 3s · Esc stops",
+                line.render("opus", 0, true, 50),
+                "no room for the name");
         assertTrue(
                 line.onEvent(event("main", "model.retry", retry.deepCopy().put("attempt", 4))),
                 "the next retry changes it");
@@ -211,6 +212,33 @@ class WaitingLineTest {
                 "a switched model starts over");
         assertTrue(line.follows("main"));
         assertFalse(line.follows("sub-1"));
+    }
+
+    /** At 50 columns the attempt count and "Esc stops" stay whole: the name goes first, then the cause. */
+    @Test
+    void aNarrowRetryKeepsTheCountAndEsc() {
+        on("model.request");
+        ObjectNode retry = Json.object()
+                .put("profile", "flaky")
+                .put("server", "127.0.0.1:33531")
+                .put("reason", "HTTP 502")
+                .put("attempt", 2)
+                .put("attempts", 5)
+                .put("waitMs", 3000);
+        line.onEvent(event("main", "model.retry", retry));
+        assertEquals("⠋ flaky (HTTP 502) · retry 2 of 5 in 3s · Esc stops", line.render("flaky", 0, true, 52));
+        assertEquals("⠋ flaky (HTTP 502) · retry 2/5 in 3s · Esc stops", line.render("flaky", 0, true, 50));
+        assertEquals("⠋ HTTP 502 · retry 2 of 5 in 3s · Esc stops", line.render("flaky", 0, true, 46));
+        assertEquals("⠋ retry 2 of 5 in 3s · Esc stops", line.render("flaky", 0, true, 40));
+        assertEquals("| retry 2 of 5 in 3s - Esc stops", line.render("flaky", 0, false, 40));
+        String cut = line.render("flaky", 0, true, 20);
+        assertEquals(19, cut.length(), cut);
+        assertTrue(cut.startsWith("⠋ retry 2 of 5") && cut.endsWith("…"), cut);
+        line.onEvent(event("main", "model.retry", retry.deepCopy().put("reason", "unreachable: Connection refused")));
+        assertEquals(
+                "⠋ retry 2 of 5 in 3s · Esc stops",
+                line.render("flaky", 0, true, 50),
+                "a cause that doesn't fit is left out, not cut");
     }
 
     @Test

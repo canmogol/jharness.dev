@@ -773,10 +773,14 @@ def check_plugin_reload(args, w, h, tmp):
         def joined():
             return tmux("capture-pane", "-p", "-J", "-S", "-", "-t", target)
 
-        def wait(text, seconds=15):
+        def flat():
+            # JHarness wraps its own lines at words to the width, so the text is matched with every line break as a space.
+            return re.sub(r"\s+", " ", joined())
+
+        def wait(text, seconds=15, times=1):
             end = time.time() + seconds
             while time.time() < end:
-                if text in joined():
+                if flat().count(text) >= times:
                     return True
                 time.sleep(0.1)
             return False
@@ -792,11 +796,10 @@ def check_plugin_reload(args, w, h, tmp):
         hint = "New plugin changes (project) added after start, not loaded yet; /plugins reload loads it."
         if not wait(hint):
             fails.append("/plugins changes didn't say it was added after start: %r" % joined()[-400:])
-        if "No plugin changes." in joined():
+        if "No plugin changes." in flat():
             fails.append("/plugins changes still says \"No plugin changes.\"")
         tmux("send-keys", "-t", target, "/extensions plugins", "Enter")
-        time.sleep(0.5)
-        if joined().count(hint) < 2:
+        if not wait(hint, times=2):
             fails.append("/extensions plugins didn't give the hint: %r" % joined()[-400:])
         tmux("send-keys", "-t", target, "/plugins reload", "Enter")
         if not wait("new plugin changes (project), loaded"):

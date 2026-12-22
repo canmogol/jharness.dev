@@ -70,6 +70,20 @@ class CleanEnvTest(unittest.TestCase):
             self.assertEqual(got["ANTHROPIC_API_KEY"], FAKE_KEY)
             self.assertEqual([n for n, v in got.items() if FAKE_KEY in v], ["ANTHROPIC_API_KEY"])
 
+    def test_jharness_runs_with_the_fresh_home(self):
+        """The binary ignores HOME, so every start in the clean setting must name the home folder itself."""
+        with tempfile.TemporaryDirectory(prefix="demo root ") as root:
+            real = os.path.join(root, "real jharness")
+            with open(real, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+            os.chmod(real, 0o755)
+            # As the takes start it, and as make.sh's cost line does, with the binary's own path.
+            for start in (["sh", "-c", 'exec "$JHARNESS" "$@"', "sh"], [real]):
+                p = run([os.path.join(HERE, "clean-env.sh"), *start, "usage", "--json", "a b"],
+                        env={"PATH": "/usr/bin:/bin", "HOME": "/home/someone", "DEMO_ROOT": root, "JHARNESS": real})
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(p.stdout.splitlines(), ["--home", os.path.join(root, "demo"), "usage", "--json", "a b"])
+
     def test_the_default_root_is_neutral(self):
         with open(os.path.join(HERE, "clean-env.sh"), encoding="utf-8") as f:
             self.assertIn("root=${DEMO_ROOT:-/tmp/jharness-demo}", f.read())
