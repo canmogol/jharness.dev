@@ -98,7 +98,7 @@ class MavenPinsTest(unittest.TestCase):
                               "dev.jharness:jharness-events:pom:0.0.4\n")
         self.assertEqual(1, len(found))
         self.assertIn("dev.jharness:jharness-events:pom:0.0.4 isn't pinned, and never is", found[0])
-        self.assertIn("scripts/set-version.sh", found[0])
+        self.assertIn("internal-SNAPSHOT", found[0])
         self.assertNotIn("maven-pins.py update", found[0])
 
     def test_pins_in_this_projects_group_are_found(self):

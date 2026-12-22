@@ -2,15 +2,17 @@
 """Builds the project at a release version and shows that the Maven pins hold there (spec 178, D-214).
 
 Maven's trusted checksums (.mvn/maven.config) want a pin for every artifact that isn't a snapshot, this build's own
-modules included, so poms that give the modules a release version can't be built, and nothing shows it while the
-version is X.Y.Z-SNAPSHOT. In a copy of the commit, with the version set by scripts/set-version.sh, this script:
+modules included, so modules with a release version can't be built. They always have the version internal-SNAPSHOT;
+JHarness's own version is a property. In a copy of the commit, with the version set by scripts/set-version.sh, this:
 
-1. at the release version, packages every module as the native builds do (without the image build), with VersionTest
-   and the class paths the dependency plugin writes, checks that the jar reports the release version, and runs the
-   third-party notices check, whose builds stop at the compile phase;
+1. at the release version, packages every module as the native builds do, stopping before native-image, with
+   VersionTest and the class paths the dependency plugin writes; checks that the jar and the SBOMs prepared for the two
+   published binaries have the release version; and runs the third-party notices check, whose builds stop at the
+   compile phase;
 2. at both the release and the SNAPSHOT version, shows that a build fails, naming the artifact, when a library or a
    plugin has no pin or a wrong one, and when an artifact from outside claims this project's group: from the local
-   repository or a remote one with no pin, with a wrong pin, and as a snapshot, which no repository here may serve.
+   repository or a remote one with no pin, and with a wrong pin. A snapshot isn't taken from a remote repository. One
+   already in the local repository isn't checked, at any version, and this script doesn't claim it is.
 
   python3 -I scripts/release-build-check.py [COMMIT]     default: HEAD; MVN names the Maven to run
 
@@ -18,6 +20,7 @@ Nothing is installed: what a case plants goes into a temporary local repository 
 """
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -34,7 +37,7 @@ SPEC = importlib.util.spec_from_file_location("maven_pins", os.path.join(SCRIPTS
 pins = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(pins)
 
-PACKAGE = ["-Pnative", "-DskipNativeBuild=true", "-Dcheckstyle.skip", "-Dtest=VersionTest",
+PACKAGE = ["-Pnative", "-DnativeDryRun=true", "-Dcheckstyle.skip", "-Dtest=VersionTest",
            "-Dsurefire.failIfNoSpecifiedTests=false", "package",
            "org.apache.maven.plugins:maven-dependency-plugin:build-classpath", "-Dmdep.outputFile=target/classpath.txt"]
 # A small build where one module uses another (its jar and test-jar) and libraries.
@@ -42,6 +45,7 @@ SMALL = ["-pl", "jharness-config", "-am", "-DskipTests", "-Dcheckstyle.skip", "t
 SMALL_POM = os.path.join("jharness-config", "pom.xml")
 LIBRARY = "com.fasterxml.jackson.core:jackson-databind"
 PLUGIN = "org.apache.maven.plugins:maven-compiler-plugin"
+PUBLISHED = ("jharness-cli", "jharness-model-helper")
 GROUP, OUTSIDE = "dev.jharness", "jharness-outside"
 MISSING, CHANGED = "isn't pinned", "doesn't match its pin"
 WRONG = "0" * 64
@@ -140,11 +144,20 @@ def script(tree, *args):
 def reported(tree):
     """The version in the events module's jar, which `jharness --version` prints."""
     folder = os.path.join(tree, "jharness-events", "target")
-    built = [j for j in os.listdir(folder) if re.fullmatch(r"jharness-events-[0-9.]+(-SNAPSHOT)?\.jar", j)]
+    built = [j for j in os.listdir(folder) if re.fullmatch(r"jharness-events-\w+-SNAPSHOT\.jar", j)]
     if len(built) != 1:
         raise CheckError(f"jharness-events has {len(built)} jars: {built}")
     with zipfile.ZipFile(os.path.join(folder, built[0])) as z:
         return z.read("dev/jharness/events/version.properties").decode().strip().removeprefix("version=")
+
+
+def sbom_versions(tree, module):
+    """The versions of this project's components in the SBOM native-image would embed (scripts/sbom-check.py checks what
+    it did embed)."""
+    with open(os.path.join(tree, module, "target", "base_sbom.json"), encoding="utf-8") as f:
+        sbom = json.load(f)
+    return {(c.get("version"), c["purl"].partition("@")[2].partition("?")[0])
+            for c in [sbom["metadata"]["component"], *sbom["components"]] if c.get("group") == GROUP}
 
 
 def release_build(tree, release):
@@ -153,11 +166,14 @@ def release_build(tree, release):
         raise CheckError("the build failed: " + ("; ".join(pins.problems(out)) or out[-4000:]))
     if reported(tree) != release:
         raise CheckError(f"the jar reports {reported(tree)}, not {release}")
+    for module in PUBLISHED:
+        if sbom_versions(tree, module) != {(release, release)}:
+            raise CheckError(f"{module}'s SBOM has the versions {sbom_versions(tree, module)}, not {release}")
     p = subprocess.run([sys.executable, "-I", os.path.join(tree, "scripts", "third-party-notices.py"), "check"],
                        capture_output=True, text=True, check=False)
     if p.returncode != 0:
         raise CheckError(f"third-party-notices.py check failed: {(p.stdout + p.stderr)[-4000:]}")
-    print(f"release-build-check: {release}: every module builds and reports {release}, and the notices check passes", flush=True)
+    print(f"release-build-check: {release}: every module builds, the jar and the SBOMs say {release}, and the notices check passes", flush=True)
 
 
 def strictness(tree, work, version):

@@ -32,7 +32,7 @@ LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$")
 RECORD = "-Daether.artifactResolver.postProcessor.trustedChecksums.record=true"
 BASEDIR = "-Daether.trustedChecksumsSource.summaryFile.basedir="
 REFRESH = "python3 -I scripts/maven-pins.py update"
-# This project's group. Its modules are built here at X.Y.Z-SNAPSHOT, which needs no pin, so nothing in it is ever pinned.
+# This project's group. Its modules are built here at internal-SNAPSHOT, which needs no pin, so nothing in it is ever pinned.
 OWN = "dev.jharness"
 PLATFORMS = ("linux-amd64", "linux-aarch64", "darwin-aarch64")
 
@@ -109,9 +109,9 @@ def problems(output):
     for i, line in enumerate(lines):
         m = MISSING.search(line)
         if m and m.group(1).startswith(OWN + ":"):
-            found.append(f"{m.group(1)} isn't pinned, and never is: {OWN} is this project's group, whose modules are built "
-                         "here at a -SNAPSHOT version, in a release too. If the poms have another Maven version, set it "
-                         "with scripts/set-version.sh; if not, the artifact comes from outside: find out why")
+            found.append(f"{m.group(1)} isn't pinned, and never is: {OWN} is this project's group, whose modules have the "
+                         "Maven version internal-SNAPSHOT (JHarness's version is jharness.version in the root pom). If a "
+                         "pom has another one, put it back; if not, the artifact comes from outside: find out why")
             continue
         if m:
             found.append(f"{m.group(1)} isn't pinned in .mvn/checksums/checksums.sha256; run `{REFRESH}` and commit "
@@ -145,8 +145,8 @@ def own(pinned):
 
 
 def own_message(paths):
-    return (f"{', '.join(paths)}: nothing in this project's group {OWN} is pinned; its modules are built here at a "
-            "-SNAPSHOT version (scripts/set-version.sh)")
+    return (f"{', '.join(paths)}: nothing in this project's group {OWN} is pinned; its modules' Maven version is "
+            "internal-SNAPSHOT")
 
 
 def changed_message(artifact, pinned, got):

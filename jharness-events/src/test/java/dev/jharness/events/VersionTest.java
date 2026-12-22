@@ -17,12 +17,12 @@ class VersionTest {
         assertTrue(Version.CURRENT.matches("[0-9]+\\.[0-9]+\\.[0-9]+(-SNAPSHOT)?"), Version.CURRENT);
     }
 
-    /** At any other version Maven would want a pin for the modules themselves, and no build would pass. */
+    /** At a version that isn't a snapshot Maven would want a pin for the modules themselves, and no build would pass. */
     @Test
-    void theModulesStaySnapshotsOfIt() throws Exception {
+    void theModulesKeepTheirInternalVersion() throws Exception {
         String pom = Files.readString(Path.of("pom.xml"));
         String parent = pom.substring(pom.indexOf("<parent>"), pom.indexOf("</parent>"));
         String modules = parent.replaceAll("(?s).*<version>([^<]+)</version>.*", "$1");
-        assertEquals(Version.CURRENT.replace("-SNAPSHOT", "") + "-SNAPSHOT", modules);
+        assertEquals("internal-SNAPSHOT", modules);
     }
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Checks scripts/release-build-check.py's cases without Maven, and set-version.sh and release-version.sh on a copy of
-the poms (spec 178, spec 062). Run by the lint job: `python3 -I scripts/release-build-check-test.py`. The Maven side
+the root pom (spec 178, spec 062). Run by the lint job: `python3 -I scripts/release-build-check-test.py`. The Maven side
 runs in CI's Maven pins job."""
-import glob
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -74,16 +74,26 @@ class JudgeTest(unittest.TestCase):
             rb.judge("c", 1, MISSING_LINE, "org.example:lib", rb.CHANGED)
 
 
+class SbomTest(unittest.TestCase):
+    def test_the_versions_of_this_projects_components_are_read(self):
+        def part(group, version):
+            return {"group": group, "name": "x", "version": version, "purl": f"pkg:maven/{group}/x@{version}?type=jar"}
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "m", "target"))
+            with open(os.path.join(d, "m", "target", "base_sbom.json"), "w", encoding="utf-8") as f:
+                json.dump({"metadata": {"component": part("dev.jharness", "0.0.4")},
+                           "components": [part("dev.jharness", "internal-SNAPSHOT"), part("org.example", "1")]}, f)
+            self.assertEqual({("0.0.4", "0.0.4"), ("internal-SNAPSHOT", "internal-SNAPSHOT")}, rb.sbom_versions(d, "m"))
+
+
 class VersionScriptsTest(unittest.TestCase):
-    """set-version.sh and release-version.sh on a copy of the poms, set to 0.7.0-SNAPSHOT."""
+    """set-version.sh and release-version.sh on a copy of the root pom, set to 0.7.0-SNAPSHOT."""
 
     def setUp(self):
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root)
-        for pom in [os.path.join(ROOT, "pom.xml"), *glob.glob(os.path.join(ROOT, "jharness-*", "pom.xml"))]:
-            to = os.path.join(self.root, os.path.relpath(pom, ROOT))
-            os.makedirs(os.path.dirname(to), exist_ok=True)
-            shutil.copy(pom, to)
+        self.pom = os.path.join(self.root, "pom.xml")
+        shutil.copy(os.path.join(ROOT, "pom.xml"), self.pom)
         os.makedirs(os.path.join(self.root, "scripts"))
         for name in ("set-version.sh", "release-version.sh"):
             shutil.copy(os.path.join(SCRIPTS, name), os.path.join(self.root, "scripts"))
@@ -97,53 +107,44 @@ class VersionScriptsTest(unittest.TestCase):
         self.assertEqual(0, p.returncode, p.stderr)
         return p.stdout.strip()
 
-    def refused(self, name, arg, says):
+    def refused(self, name, arg, says, code=1):
         p = self.run_script(name, arg)
-        self.assertEqual(1, p.returncode, p.stdout)
+        self.assertEqual(code, p.returncode, p.stdout)
         self.assertIn(says, p.stderr)
 
-    def poms(self):
-        found = {}
-        for pom in [os.path.join(self.root, "pom.xml"), *glob.glob(os.path.join(self.root, "jharness-*", "pom.xml"))]:
-            with open(pom, encoding="utf-8") as f:
-                found[os.path.relpath(pom, self.root)] = f.read()
-        return found
+    def text(self):
+        with open(self.pom, encoding="utf-8") as f:
+            return f.read()
 
-    def edit(self, pom, old, new):
-        path = os.path.join(self.root, pom)
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-        self.assertIn(old, text)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text.replace(old, new))
-
-    def test_a_release_keeps_snapshot_modules(self):
+    def test_only_the_version_line_changes(self):
+        before = self.text()
         self.assertEqual("0.7.0-SNAPSHOT -> 0.8.1", self.ok("set-version.sh", "0.8.1"))
         self.assertEqual("0.8.1", self.ok("release-version.sh", "--current"))
-        poms = self.poms()
-        self.assertGreater(len(poms), 10)
-        for name, text in poms.items():
-            self.assertEqual(1, text.count("<version>0.8.1-SNAPSHOT</version>"), name)
-            self.assertNotIn("<version>0.8.1</version>", text, name)
-        self.assertEqual(1, poms["pom.xml"].count("<jharness.version>0.8.1</jharness.version>"))
+        self.assertEqual(before.replace("<jharness.version>0.7.0-SNAPSHOT<", "<jharness.version>0.8.1<"), self.text())
+        self.ok("set-version.sh", "0.7.0-SNAPSHOT")
+        self.assertEqual(before, self.text())
 
-    def test_there_and_back_changes_nothing_else(self):
-        before = self.poms()
-        for version in ("0.7.0", "0.8.0-SNAPSHOT", "0.7.0-SNAPSHOT"):
-            self.ok("set-version.sh", version)
-        self.assertEqual(before, self.poms())
+    def test_a_version_of_another_form_is_refused_and_leaves_nothing(self):
+        before = self.text()
+        for version in ("0.8", "v0.8.0", "0.8.0-rc1", "", "0.8.0\n0.9.0", "0.8.0\n", "0.8.0|e"):
+            self.refused("set-version.sh", version, "isn't X.Y.Z", code=2)
+        self.assertEqual(before, self.text())
+        self.assertEqual(["pom.xml", "scripts"], sorted(os.listdir(self.root)))
 
-    def test_a_module_with_another_maven_version_is_refused(self):
-        self.edit("jharness-cli/pom.xml", "<version>0.7.0-SNAPSHOT</version>", "<version>0.7.0</version>")
-        for name, arg in (("release-version.sh", "--current"), ("set-version.sh", "0.8.0")):
-            self.refused(name, arg, "jharness-cli/pom.xml has the Maven version '0.7.0', not 0.7.0-SNAPSHOT")
+    def test_a_malformed_version_in_the_pom_is_repaired(self):
+        text = self.text().replace(">0.7.0-SNAPSHOT<", ">0.7<")
+        with open(self.pom, "w", encoding="utf-8") as f:
+            f.write(text)
+        self.assertEqual("0.7 -> 0.7.1", self.ok("set-version.sh", "0.7.1"))
 
     def test_a_root_pom_with_no_version_or_two_is_refused(self):
-        line = "<jharness.version>0.7.0-SNAPSHOT</jharness.version>"
-        self.edit("pom.xml", line, line + "\n    " + line)
-        self.refused("release-version.sh", "--current", "doesn't have one <jharness.version>")
-        self.edit("pom.xml", line, "")
-        self.refused("release-version.sh", "--current", "doesn't have one <jharness.version>")
+        line, text = "    <jharness.version>0.7.0-SNAPSHOT</jharness.version>\n", self.text()
+        self.assertEqual(1, text.count(line))
+        for bad in ("", line * 2):
+            with open(self.pom, "w", encoding="utf-8") as f:
+                f.write(text.replace(line, bad))
+            self.refused("release-version.sh", "--current", "doesn't have one <jharness.version> line")
+            self.refused("set-version.sh", "0.8.0", "doesn't have one <jharness.version> line")
 
     def test_a_tag_needs_its_release_version_and_notes(self):
         self.refused("release-version.sh", "v0.7.0", "doesn't match the pom's version 0.7.0-SNAPSHOT")
