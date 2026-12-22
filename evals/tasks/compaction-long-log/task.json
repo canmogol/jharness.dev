@@ -1,0 +1,22 @@
+{
+  "title": "Fix a parser using a long log, through a compaction",
+  "tags": [
+    "compaction",
+    "multi-step"
+  ],
+  "prompt": "parseLog in src/parse.js loses some lines of logs/app.log: it should return one entry per line. Read the log to see which lines it drops and why, and fix parseLog. Read the whole log, not only the start.",
+  "expect": {
+    "events": {
+      "context.compacted": 1
+    }
+  },
+  "profile": {
+    "contextWindow": 60000
+  },
+  "check": [
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "title": "Add an implementation and register it (Java)",
+  "tags": [
+    "multi-step",
+    "multi-file"
+  ],
+  "prompt": "Add an `economy` shipping option in src/: it costs 300 cents plus 1 cent per started 10 grams, at most 900 cents. Register it in ShippingFactory, and make ShippingFactory.of throw an IllegalArgumentException that names the kind for an unknown kind, instead of returning null.",
+  "check": [
+    [
+      "javac",
+      "-d",
+      ".eval/out",
+      "-sourcepath",
+      "src",
+      ".eval/CheckShipping.java"
+    ],
+    [
+      "java",
+      "-cp",
+      ".eval/out",
+      "CheckShipping"
+    ]
+  ]
+}

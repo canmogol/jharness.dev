@@ -312,6 +312,17 @@ public final class AgentLoop {
         return stepsNow;
     }
 
+    /** Spec 214 (D-252): checked before each model request; true ends the turn with {@code stopped} instead. */
+    private volatile java.util.function.BooleanSupplier requestGate = () -> false;
+
+    void useRequestGate(java.util.function.BooleanSupplier gate) {
+        requestGate = gate;
+    }
+
+    java.util.function.BooleanSupplier requestGate() {
+        return requestGate;
+    }
+
     void useNotes(java.util.function.Supplier<String> n) {
         notes = n;
     }
@@ -479,6 +490,10 @@ public final class AgentLoop {
                         d -> {});
                 summary = r.text().strip();
                 if (!summary.isEmpty() || !ranOut(r) || attempts > 1 || retryLimit <= asked) {
+                    break;
+                }
+                if (requestGate.getAsBoolean()) {
+                    // Spec 214, review F6 of PR #352: no retry once the run's --max-cost is reached.
                     break;
                 }
                 asked = retryLimit;
@@ -945,6 +960,10 @@ public final class AgentLoop {
         tierTried = false;
         while (true) {
             ChatReply reply;
+            if (requestGate.getAsBoolean()) {
+                // Spec 214: a headless run's --max-cost was reached; no more requests, compactions included.
+                return end(new TurnResult(last, "stopped", steps, "the run's --max-cost was reached"));
+            }
             ContextUsage usage = context();
             int threshold = usage.windowThreshold();
             boolean compacted = false;
@@ -967,6 +986,10 @@ public final class AgentLoop {
             }
             if (compacted && interrupted) {
                 return end(new TurnResult(last, "interrupted", steps, null));
+            }
+            if (compacted && requestGate.getAsBoolean()) {
+                // Spec 214: the compaction's own request reached --max-cost.
+                return end(new TurnResult(last, "stopped", steps, "the run's --max-cost was reached"));
             }
             partial.setLength(0);
             try {

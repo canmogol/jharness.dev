@@ -1,0 +1,15 @@
+{
+  "title": "Answer a question about a large repository",
+  "tags": [
+    "large-repo",
+    "question"
+  ],
+  "prompt": "Which file holds the rule that makes express shipping free for gold customers, and which function in src/engine.js applies the rules in order? Don't change any file.",
+  "check": {
+    "replyContains": [
+      "r137.js",
+      "applyRules"
+    ],
+    "unchanged": true
+  }
+}

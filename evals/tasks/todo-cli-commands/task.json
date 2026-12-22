@@ -1,0 +1,14 @@
+{
+  "title": "Add commands to a small CLI (JavaScript)",
+  "tags": [
+    "multi-step",
+    "multi-file"
+  ],
+  "prompt": "The todo CLI in lib/ knows only `add TEXT` and `list`. Add `done N` (marks item N, counted from 1, as done; an unknown N is an error) and the filters `list --open` and `list --done`. `list` shows `[x]` for done items and `[ ]` for open ones, as `1 [ ] buy milk`.",
+  "check": [
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

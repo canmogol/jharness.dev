@@ -1,0 +1,24 @@
+{
+  "title": "Add a field through a record, a parser and a writer (Java)",
+  "tags": [
+    "multi-file"
+  ],
+  "prompt": "Contacts need an email address. Add it as the third field of the export format (name;phone;email) in src/: the Contact record gets email after phone, the parser reads it, and the writer writes it. Old exports have only two fields; their contacts get an empty email.",
+  "check": [
+    [
+      "javac",
+      "-d",
+      ".eval/out",
+      "src/Contact.java",
+      "src/ContactParser.java",
+      "src/ContactWriter.java",
+      ".eval/CheckContacts.java"
+    ],
+    [
+      "java",
+      "-cp",
+      ".eval/out",
+      "CheckContacts"
+    ]
+  ]
+}

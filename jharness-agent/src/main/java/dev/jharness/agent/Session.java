@@ -2793,6 +2793,14 @@ public final class Session implements AutoCloseable {
         }
     }
 
+    /**
+     * Spec 214 (D-252): no agent of this session sends another model request once {@code stop} says so; each turn
+     * ends with {@code stopped}. Subagents started after this call share it.
+     */
+    public void gateRequests(java.util.function.BooleanSupplier stop) {
+        loop().useRequestGate(stop);
+    }
+
     public AgentLoop loop() {
         return loop;
     }

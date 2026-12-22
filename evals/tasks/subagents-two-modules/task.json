@@ -1,0 +1,17 @@
+{
+  "title": "Fix two modules with a subagent each (JavaScript)",
+  "tags": [
+    "subagents",
+    "multi-file"
+  ],
+  "prompt": "Fix both bugs below, using one subagent for each module so each works on its own part, then check their work:\n1. lib/dates.js: isWeekend says Friday is a weekend day and Sunday isn't.\n2. lib/text.js: truncate(s, n) should keep at most n characters including the trailing \"\u2026\", but returns n+1.",
+  "expect": {
+    "subagents": 2
+  },
+  "check": [
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

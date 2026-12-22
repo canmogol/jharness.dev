@@ -1,0 +1,12 @@
+{"reply": "```js\napi.listFiles(\"services\")\n```"}
+{"reply": "```js\n[\"billing\", \"shipping\"].map((s) => api.spawnAgent({task: \"Which environment variable sets the port of the service in services/\" + s + \"/? Answer with its name.\", mode: \"plan\"}))\n```"}
+{"reply": "```js\napi.grep({pattern: \"process.env\", path: \"services/billing\"})\n```"}
+{"reply": "BILLING_HTTP_PORT"}
+{"reply": "```js\napi.readFile(\"services/shipping/server.js\")\n```"}
+{"reply": "SHIP_PORT (built from \"SHIP_\" + \"PORT\")"}
+{"reply": "```js\napi.spawnAgent({task: \"Which environment variable sets the port of the service in services/users/? Answer with its name.\", mode: \"plan\"})\n```"}
+{"reply": "```js\napi.readFile(\"services/users/server.js\")\n```"}
+{"reply": "USERS_LISTEN_PORT"}
+{"reply": "```js\napi.grep({pattern: \"PORT\", path: \"services\"})\n```"}
+{"reply": "```js\n\"checked\"\n```"}
+{"reply": "billing reads BILLING_HTTP_PORT, shipping reads SHIP_PORT (the name is built from two strings), and users reads USERS_LISTEN_PORT."}

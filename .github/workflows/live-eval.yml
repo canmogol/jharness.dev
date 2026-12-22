@@ -1,0 +1,491 @@
+# Spec 214, D-252: the evals against a real model, so a change that makes the agent worse with a real model shows up
+# while every replayed check stays green. Weekly with Sonnet 5.6, and with Opus 5.6 too on a release branch or by hand
+# (D-252, amended 2026-12-21; the 5.5 models stay selectable by hand, for a comparison run).
+# The candidate a green ci run built is what runs, on linux-amd64. Each model's run stops at $5, an Opus run at $8
+# (jharness --max-cost; D-252, amended 2026-12-22);
+# a scheduled run starts only below the month's planned $40, and no run is handed more than $45 of the $50 ceiling.
+# The key lives in the live-eval environment, which only master and release-* may use; this workflow never runs for a
+# pull request or a fork (scripts/live-eval-check.py, in the lint job, keeps it so; the environment's branch rule is
+# the control that holds). The job with the key runs only jharness sessions, whose children are
+# sandboxed and never see it; the checks, which run model-written code, run in another job on another runner, with no
+# key. Before the key is used, the run is written down on the eval-results branch at all it is
+# handed; that stays until its real spend replaces it, which happens before any check runs. Results go to the
+# branch from a job with no key. A regression fails the run, and so does a run without a verdict: one that
+# didn't start, a model left out, or too few tasks to judge. A re-run needs "Re-run all jobs": the key's job starts
+# only with a reservation of its own run attempt.
+name: live eval
+
+on:
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Models to run"
+        type: choice
+        options:
+          - claude-sonnet-5-6,claude-opus-5-6
+          - claude-sonnet-5-6
+          - claude-opus-5-6
+          - claude-sonnet-5-5,claude-opus-5-5
+          - claude-sonnet-5-6,claude-sonnet-5-5
+          - claude-opus-5-6,claude-opus-5-5
+        default: claude-sonnet-5-6,claude-opus-5-6
+      tasks:
+        description: "Task ids, comma-separated (empty: all)"
+        type: string
+        default: ""
+  push:
+    branches:
+      - "release-*"
+
+permissions:
+  contents: read
+
+# One run at a time, so each sees what the one before it spent this month.
+concurrency:
+  group: live-eval
+  cancel-in-progress: false
+
+jobs:
+  # The binary: a release branch's own commit once its ci run is green (waiting at most an hour), otherwise master's
+  # newest green push (ci runs on master pushes; a commit that changed only Markdown has no run of its own).
+  candidate:
+    name: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+      commit: ${{ steps.find.outputs.commit }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The live-eval environment refuses any other ref, but only after the budget is reserved, and that reservation
+      # would then stay until someone removes it by hand. So refuse it here, first.
+      - name: Ref
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/heads/release-*/*) ;;
+            refs/heads/master | refs/heads/release-*) exit 0 ;;
+          esac
+          echo "::error::the live eval runs only from master and release-* branches, not ${REF:-an unknown ref}"
+          exit 1
+
+      - name: Find
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [[ "$REF" == release-* ]]; then
+            for _ in $(seq 24); do
+              run=$(gh run list --workflow ci --commit "$SHA" --json databaseId,status,conclusion --jq 'map(select(.status == "completed"))[0] // empty | "\(.databaseId) \(.conclusion)"')
+              [ -n "$run" ] && break
+              sleep 150
+            done
+            [ -n "$run" ] || { echo "::error::no finished ci run for $SHA within an hour; start the live eval by hand once it is green"; exit 1; }
+            [ "${run#* }" = success ] || { echo "::error::ci run ${run% *} for $SHA ended ${run#* }"; exit 1; }
+            id=${run% *}
+            commit=$SHA
+          else
+            line=$(gh run list --workflow ci --branch master --event push --status success --limit 1 --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')
+            id=${line% *}
+            commit=${line#* }
+          fi
+          echo "run=$id" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Candidate: ci run $id, commit $commit"
+
+  # The budget, from the eval-results branch, and the run written down there at all it is
+  # handed (spend/MONTH/STAMP-RUN-ATTEMPT-pending.jsonl), before the key is used. If that can't be pushed, nothing else runs.
+  reserve:
+    name: reserve spend
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      start: ${{ steps.reserve.outputs.start }}
+      # "Re-run failed jobs" keeps these outputs, so the attempt says whose reservation this is.
+      attempt: ${{ github.run_attempt }}
+      left: ${{ steps.reserve.outputs.left }}
+      models: ${{ steps.reserve.outputs.models }}
+      trigger: ${{ steps.reserve.outputs.trigger }}
+      month: ${{ steps.reserve.outputs.month }}
+      stamp: ${{ steps.reserve.outputs.stamp }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: store
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: code
+          persist-credentials: false
+
+      # The month's spend must be readable, or no run starts: an unread month would count as nothing spent. A branch
+      # that doesn't exist yet is the first run; any other failure to read it stops here.
+      - name: Reserve
+        id: reserve
+        env:
+          EVENT: ${{ github.event_name }}
+          MODELS_IN: ${{ inputs.models }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          case "$EVENT" in
+            schedule) trigger=schedule; models=claude-sonnet-5-6 ;;
+            push) trigger=release; models=claude-sonnet-5-6,claude-opus-5-6 ;;
+            *) trigger=manual; models=${MODELS_IN:-claude-sonnet-5-6,claude-opus-5-6} ;;
+          esac
+          month=$(date -u +%Y-%m)
+          stamp=$(date -u +%Y-%m-%dT%H%M%SZ)
+          cd store
+          set +e
+          git ls-remote --exit-code --heads origin eval-results > /dev/null
+          code=$?
+          set -e
+          first=()
+          if [ "$code" = 2 ]; then
+            echo "No eval-results branch yet: the first run."
+            git checkout -q --orphan eval-results
+            git rm -rqf .
+            printf '# eval-results\n\nLive eval spend and results (spec 214, D-252), written by the live eval workflow.\n' > README.md
+            git add README.md
+            first=(--first-run)
+          elif [ "$code" = 0 ]; then
+            git fetch -q --depth 1 origin eval-results
+            git checkout -q -B eval-results FETCH_HEAD
+          else
+            echo "::error::the eval-results branch can't be read (git ls-remote exit $code); no run starts"
+            exit 1
+          fi
+          b=$(python3 -I ../code/scripts/live-eval.py reserve . --trigger "$trigger" --run "$RUN_ID" \
+            --attempt "$GITHUB_RUN_ATTEMPT" --month "$month" --stamp "$stamp" "${first[@]}")
+          echo "$b"
+          {
+            echo "trigger=$trigger"
+            echo "models=$models"
+            echo "month=$month"
+            echo "stamp=$stamp"
+            echo "left=$(jq -r .leftUsd <<<"$b")"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$(jq -r .start <<<"$b")" != true ]; then
+            echo "## Live eval: not started" >> "$GITHUB_STEP_SUMMARY"
+            jq -r .reason <<<"$b" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=live eval, no verdict::not started: $(jq -r .reason <<<"$b")"
+            exit 1
+          fi
+          git add "$(jq -r .pending <<<"$b")"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Live eval run $RUN_ID reserved"
+          git push -q origin eval-results
+          echo "start=true" >> "$GITHUB_OUTPUT"
+
+  # The only job with the key. It runs jharness sessions and nothing else that the model or a task wrote. It
+  # starts only with a reservation made in this same run attempt: "Re-run failed jobs" doesn't run reserve again, so the
+  # key would be used on a reservation already settled. scripts/live-eval-check.py keeps this condition in place.
+  eval:
+    name: live eval (linux-amd64)
+    needs: [candidate, reserve]
+    if: needs.reserve.outputs.start == 'true' && needs.reserve.outputs.attempt == github.run_attempt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 320
+    environment: live-eval
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sessions: ${{ steps.eval.outputs.sessions }}
+      # Whether the key's step ran, so a missing spend download can't be taken for no spend.
+      eval: ${{ steps.eval.outcome }}
+      # The spend is downloaded by this id, never by name: code the checks run could upload another file by that name.
+      spend: ${{ steps.spend.outputs.artifact-id }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.candidate.outputs.commit }}
+          persist-credentials: false
+
+      - name: Binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ needs.candidate.outputs.run }}
+        run: |
+          gh run download "$RUN" --name candidate-linux-amd64 --dir "$RUNNER_TEMP/candidate"
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/candidate/jharness-linux-amd64.tar.gz"
+          "$RUNNER_TEMP/jharness-linux-amd64/jharness" --version
+
+      # bubblewrap for the agent's builds and the MCP server, and the AppArmor switch Ubuntu 24.04 needs for it.
+      - name: Sandbox
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap ripgrep
+          if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      # The only step with the key: jharness sessions, 300 seconds a task at most, no task started that can't end
+      # before the step's own limit. live-eval.py searches all it wrote for the key, in any common encoding, before
+      # anything is kept.
+      - name: Eval
+        id: eval
+        timeout-minutes: 270
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODELS: ${{ needs.reserve.outputs.models }}
+          LEFT: ${{ needs.reserve.outputs.left }}
+          TRIGGER: ${{ needs.reserve.outputs.trigger }}
+          COMMIT: ${{ needs.candidate.outputs.commit }}
+          TASKS: ${{ inputs.tasks }}
+          REF: ${{ github.ref_name }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/live/spend"
+          echo "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/live/spend/started"
+          label=""
+          if [ "$TRIGGER" = release ]; then label=${REF#release-}; fi
+          set +e
+          python3 -I scripts/live-eval.py run "$RUNNER_TEMP/jharness-linux-amd64/jharness" --home evals/live-home \
+            --models "$MODELS" --left "$LEFT" --out "$RUNNER_TEMP/live" --trigger "$TRIGGER" --label "$label" \
+            --commit "$COMMIT" --tasks "$TASKS" --timeout 300 --time-budget 15600
+          code=$?
+          set -e
+          if ls "$RUNNER_TEMP"/live/sessions/*.tar.gz > /dev/null 2>&1; then echo "sessions=true" >> "$GITHUB_OUTPUT"; fi
+          exit "$code"
+
+      # The spend, as amounts only, on every exit: a key hit, a broken task, a timeout. The started
+      # marker says the key's step began for this run.
+      - name: Spend
+        id: spend
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-eval-spend-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/live/spend/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Sessions
+        if: always() && steps.eval.outputs.sessions == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-eval-sessions-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/live/sessions/
+          retention-days: 30
+
+  # Replaces the run's reservation with the keyed job's ledgers, downloaded by the upload
+  # step's artifact id, before any check (model-written code) runs. Anything missing or doubtful leaves the
+  # reservation, which counts the run at all it was handed, and fails the job. A key step known to be skipped spent
+  # nothing, and the reservation goes. In a re-run whose reservation is an earlier attempt's, the keyed job is skipped:
+  # this job touches nothing, says so and fails.
+  record-spend:
+    name: record spend
+    needs: [reserve, eval]
+    if: always() && needs.reserve.outputs.start == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: store
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Download spend
+        id: spend
+        if: needs.eval.outputs.spend != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.eval.outputs.spend }}
+          path: ${{ runner.temp }}/spend
+
+      - name: Spend
+        env:
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ needs.reserve.outputs.attempt }}
+          THIS_ATTEMPT: ${{ github.run_attempt }}
+          MONTH: ${{ needs.reserve.outputs.month }}
+          STAMP: ${{ needs.reserve.outputs.stamp }}
+          EVAL_JOB: ${{ needs.eval.result }}
+          EVAL_STEP: ${{ needs.eval.outputs.eval }}
+          ARTIFACT: ${{ needs.eval.outputs.spend }}
+          DOWNLOAD: ${{ steps.spend.outcome }}
+        run: |
+          cd store
+          git fetch -q --depth 1 origin eval-results
+          git checkout -q -B eval-results FETCH_HEAD
+          set +e
+          python3 -I ../code/scripts/live-eval.py record-spend "$RUNNER_TEMP/spend" . --run "$RUN_ID" \
+            --attempt "$ATTEMPT" --this-attempt "$THIS_ATTEMPT" --month "$MONTH" --stamp "$STAMP" --artifact "$ARTIFACT" --eval-job "$EVAL_JOB" --eval-step "$EVAL_STEP" --download "$DOWNLOAD"
+          code=$?
+          set -e
+          git add -A spend
+          if ! git diff --cached --quiet -- spend; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Live eval spend, run $RUN_ID"
+            git push -q origin eval-results
+          fi
+          exit "$code"
+
+  # The hidden checks: the agent's code, run outside any sandbox, so in a job and on a runner that never had the key,
+  # and only once the spend is recorded, so it can't change what is recorded.
+  check:
+    name: live eval checks
+    needs: [candidate, reserve, eval, record-spend]
+    if: always() && needs.eval.outputs.sessions == 'true' && (needs.record-spend.result == 'success' || needs.record-spend.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.candidate.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-eval-sessions-${{ needs.reserve.outputs.attempt }}
+          path: ${{ runner.temp }}/sessions
+
+      # The checks run model-written code, which can write anywhere this runner's user may. Only
+      # the results file of each of the run's models, by name, goes on; nothing else a check left is read.
+      - name: Checks
+        id: checks
+        env:
+          MODELS: ${{ needs.reserve.outputs.models }}
+        run: |
+          set +e
+          python3 -I scripts/live-eval.py checks "$RUNNER_TEMP/sessions" --out "$RUNNER_TEMP/checks"
+          code=$?
+          set -e
+          mkdir -p "$RUNNER_TEMP/results"
+          for m in ${MODELS//,/ }; do
+            [[ "$m" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || continue
+            if [ -f "$RUNNER_TEMP/checks/$m.json" ]; then
+              cp "$RUNNER_TEMP/checks/$m.json" "$RUNNER_TEMP/results/$m.json"
+              echo "results=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
+          exit "$code"
+
+      # The reserve job has just pushed this branch, so any failure to read it is an error, never a first run.
+      - name: History
+        if: always()
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          if ! git clone -q --depth 1 --branch eval-results "https://github.com/$REPO.git" "$RUNNER_TEMP/history-branch"; then
+            echo "::error::the eval-results branch can't be read, so this run can't be compared"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/history/results"
+          if [ -d "$RUNNER_TEMP/history-branch/results" ]; then
+            cp -R "$RUNNER_TEMP/history-branch/results/." "$RUNNER_TEMP/history/results/"
+          fi
+
+      # Whatever happened before it: a model without results, or a history that wasn't read, fails here by name.
+      - name: Compare
+        if: always()
+        env:
+          MODELS: ${{ needs.reserve.outputs.models }}
+        run: |
+          python3 -I scripts/live-eval.py compare "$RUNNER_TEMP/history/results" "$RUNNER_TEMP/results" --models "$MODELS" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Results
+        if: always() && steps.checks.outputs.results == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-eval-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results/
+          retention-days: 30
+
+      # The failed tasks' session logs, for people; the record job never reads them.
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-eval-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/checks/logs/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # Appends the results to the eval-results branch; the spend is already there (record-spend). No key here; this job
+  # may write, the check job may not. Results files are read by name, one per model, and rewritten
+  # with only the fields the comparison reads; a malformed one is dropped with its reason.
+  record:
+    name: record results
+    needs: [reserve, check]
+    if: always() && needs.check.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: store
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Download results
+        id: results
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-eval-results-${{ needs.check.outputs.attempt }}
+          path: ${{ runner.temp }}/results
+
+      - name: Results
+        if: steps.results.outcome == 'success'
+        env:
+          RUN_ID: ${{ github.run_id }}
+          MONTH: ${{ needs.reserve.outputs.month }}
+          STAMP: ${{ needs.reserve.outputs.stamp }}
+          MODELS: ${{ needs.reserve.outputs.models }}
+        run: |
+          cd store
+          git fetch -q --depth 1 origin eval-results
+          git checkout -q -B eval-results FETCH_HEAD
+          python3 -I ../code/scripts/live-eval.py record-results "$RUNNER_TEMP/results" . --run "$RUN_ID" --month "$MONTH" \
+            --stamp "$STAMP" --models "$MODELS"
+          mkdir -p results
+          git add results
+          if git diff --cached --quiet; then echo "No results to record."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Live eval results, run $RUN_ID"
+          git push -q origin eval-results

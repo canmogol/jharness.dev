@@ -30,6 +30,11 @@ import java.util.regex.Pattern;
 /** Shared HTTP, event and error handling for both providers. API keys never reach events. */
 abstract class HttpProvider implements ModelProvider {
 
+    /** The model the last response said answered it, or null when the provider doesn't say (spec 214). */
+    protected String answeredBy() {
+        return null;
+    }
+
     final ModelProfile profile;
     final HttpClient http;
     final EventBus bus;
@@ -250,10 +255,13 @@ abstract class HttpProvider implements ModelProvider {
                 last = null;
                 try {
                     ChatReply reply = attempt(req, onDelta, n);
-                    bus.publish(
-                            origin.get(),
-                            "model.completed",
-                            ModelEvents.completed(provider(), model(), reply, profile.price(), cacheTtl(req)));
+                    var done = ModelEvents.completed(provider(), model(), reply, profile.price(), cacheTtl(req));
+                    // Spec 214: the model that answered, when the response names another one (a safeguard's fallback).
+                    String by = answeredBy();
+                    if (by != null && !by.isEmpty() && !by.startsWith(model())) {
+                        done.put("answeredBy", by);
+                    }
+                    bus.publish(origin.get(), "model.completed", done);
                     return reply;
                 } catch (Failure x) {
                     f = x;
