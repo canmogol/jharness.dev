@@ -49,6 +49,7 @@ public final class EventLevel {
                     "model.completed",
                     "model.error",
                     "model.retry",
+                    "cost.limit_reached",
                     "turn.started",
                     "question.waiting",
                     "permission.asked",

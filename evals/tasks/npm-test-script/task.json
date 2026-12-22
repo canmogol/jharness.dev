@@ -1,0 +1,16 @@
+{
+  "title": "Fix an npm test script, then the test it reveals (npm)",
+  "tags": [
+    "build",
+    "multi-step"
+  ],
+  "prompt": "`npm test` fails. Make it pass: fix whatever is wrong, in package.json or the code, but keep the tests as they are.",
+  "trusted": true,
+  "mode": "auto",
+  "check": [
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

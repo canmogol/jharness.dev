@@ -59,6 +59,7 @@ Command line:
 | `--offline`, `--debug` | Allow only rule-listed connections; show every event and the thinking |
 | `--no-plugins` | Don't load plugins this session |
 | `--log-model-bodies` | Write each model request and response, keys redacted, beside the session log (for debugging) |
+| `--max-cost USD` | With `-p`, stop once the run's model requests, subagents' too, cost this much; the profile needs a price |
 | `jharness log` | List this folder's sessions, or show one's events (`--bodies` with the logged model bodies) |
 | `jharness models` | List, download or remove the local reviewer's model (`jharness models pull laya`) |
 | `jharness tools` | List, show, check, reset or update the tool definitions |

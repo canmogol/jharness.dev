@@ -22,10 +22,24 @@ public interface Search {
      * @param dir a real path inside the workspace
      * @param glob optional
      * @param max results
+     * @param givenInBuildFolder whether the folder as the caller gave it is a build folder or lies in one
+     *     ({@code FilePolicy.givenInBuildFolder}). Deny-listed files are shown only when this holds and {@code dir} is one
+     *     or lies in one when the search runs ({@link #inBuildFolder})
      */
-    ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max);
+    ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max, boolean givenInBuildFolder);
 
-    ObjectNode listFiles(Path dir, String glob, int max);
+    /** The parameters are {@link #grep(String, Path, String, boolean, int, boolean)}'s. */
+    ObjectNode listFiles(Path dir, String glob, int max, boolean givenInBuildFolder);
+
+    /** As a search outside a build folder: the deny list applies whatever {@code dir} is. */
+    default ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max) {
+        return grep(pattern, dir, glob, ignoreCase, max, false);
+    }
+
+    /** As a search outside a build folder: the deny list applies whatever {@code dir} is. */
+    default ObjectNode listFiles(Path dir, String glob, int max) {
+        return listFiles(dir, glob, max, false);
+    }
 
     /** Which implementation, for events and tests: {@code rg} or {@code java}. */
     String engine();
@@ -37,11 +51,30 @@ public interface Search {
 
     /** @param deny files left out of results ({@code rg -g '!glob'}, and the same globs in the Java walk) */
     static Search create(Workspace ws, ProcessRunner runner, Timeouts timeouts, DenyList deny) {
+        return create(ws, runner, timeouts, deny, java.util.List::of);
+    }
+
+    /** @param mounts the mounted folders' roots at the time of a search, where the deny list's paths count from in them */
+    static Search create(
+            Workspace ws,
+            ProcessRunner runner,
+            Timeouts timeouts,
+            DenyList deny,
+            java.util.function.Supplier<java.util.List<Path>> mounts) {
         Optional<Executable> rg = Executables.resolve("rg", ws.root());
         if (rg.isPresent() && runner.sandbox().available()) {
             return new RipgrepSearch(runner, rg.get(), ws, timeouts.rg(), deny);
         }
-        return new JavaSearch(ws, deny);
+        return new JavaSearch(ws, deny, mounts);
+    }
+
+    /**
+     * Whether a search's folder (a real path) is a real build folder of the workspace or lies in one that
+     * the deny list leaves alone ({@link DenyList#inBuildFolder(Path, String)}): then the deny list leaves nothing below it
+     * out, as no child is kept from it; the engine's own dotfile and ignore rules still apply. A mounted folder never is.
+     */
+    static boolean inBuildFolder(Workspace ws, DenyList deny, Path dir) {
+        return dir.startsWith(ws.root()) && !dir.equals(ws.root()) && deny.inBuildFolder(ws.root(), ws.relative(dir));
     }
 
     /** Paths in results: workspace-relative inside the workspace, absolute elsewhere (mounted folders). */

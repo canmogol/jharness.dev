@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ---
 
@@ -55,7 +55,7 @@ Last updated: 2026-12-21
 | D-042 | Secrets come from the environment, then `~/.jharness/secrets` (KEY=value, 0600 only) | Accepted |
 | D-043 | Trust answers in `~/.jharness/trusted.json`; settings layers user, project, session; untrusted projects only tighten | Accepted |
 | D-044 | Checkpoints hold file contents per turn; `/undo` and `/rewind` restore files and the conversation, not git history | Accepted |
-| D-045 | The P1 gate passes on a local model; the live Claude run moves to the v0.1 release checks | Accepted |
+| D-045 | The P1 gate passes on a local model; the live Claude run moves to the v0.1 release checks | Accepted; amended by D-252 |
 | D-046 | Streamed deltas stay off the session log; `model.completed` carries the reply and the thinking text, which is never run or sent back | Accepted |
 | D-047 | Phase 2 order: proxy and rules, then the OS sandbox, then build tools; in-house proxy in `jharness-net`; "always" network answers go to the project rules file | Accepted |
 | D-048 | Every child process runs in an OS sandbox (Seatbelt; bubblewrap on Linux): writes only to the workspace and a private temp folder, credential folders hidden, no network until spec 013; no sandbox, no process | Accepted; amended by D-134 (a private `/tmp` on Linux; the user's temp folder on macOS for `userTemp` operations) and D-213 (more credential files and the deny-listed workspace files hidden) |
@@ -96,7 +96,7 @@ Last updated: 2026-12-21
 | D-082 | Headless output: `-p --output text|json|stream-json`; json is one result object (reply, stop reason, usage, files changed, denied actions); stream-json is every event as a JSON line then the result; exit 0 done, 1 failed or stopped early, 2 bad input; `--mode` sets the permission mode | Accepted |
 | D-083 | Web viewer: `jharness-web` with the JDK `HttpServer` on `127.0.0.1`, a random token, `Host` and `Origin` checks, GET only and strict headers; Server-Sent Events of the stream-json lines; `jharness view [SESSION]` follows a log, `/view` serves the running session live; the architecture test allows its listening socket | Accepted |
 | D-084 | Usage tracking: a profile's `price` (US dollars per million tokens, set by the user; no shipped list) puts `costUsd` on each `model.completed`; `/usage`, `jharness usage`, the headless result and a `cost` status item add the logged events up, by agent and session | Accepted |
-| D-085 | Evals: small repository tasks with hidden checks in `evals/tasks/`, run by the maintainer script `scripts/eval.py` through headless `jharness -p --output json`; a check must fail before the run; CI runs recorded solutions; live scores per release in `docs/evals.md` | Accepted |
+| D-085 | Evals: small repository tasks with hidden checks in `evals/tasks/`, run by the maintainer script `scripts/eval.py` through headless `jharness -p --output json`; a check must fail before the run; CI runs recorded solutions; live scores per release in `docs/evals.md` | Accepted; amended by D-252 |
 | D-086 | Manual checks: `scripts/viewer-check.mjs` (the web viewer in Chromium, Firefox, WebKit with Playwright, and Safari through safaridriver) and `scripts/tui-tmux-check.py` (the TUI at several sizes in tmux); never in CI; run after viewer or terminal UI changes and before each release, on Linux and macOS | Accepted |
 | D-087 | Subagents never block the main chat: `api.waitAgent` is removed; a finished background subagent's reply starts a main turn by itself (at an empty prompt; `agent.autoTurns`, default 10 in a row); `-p` runs until no background subagent is left; held questions never interrupt and `/answer [NAME]` asks one in place | Accepted; automatic turns run behind a live prompt since D-088 |
 | D-088 | The main prompt never blocks: on terminals that aren't dumb, main turns run on a worker while the prompt reads; output prints above it a line at a time; messages sent during a turn are queued and go next as one; Esc on the prompt stops the turn; the main agent's questions are held as notices (`question.waiting`) and `/answer main` asks them; commands that change the conversation wait for the turn; dumb terminals keep foreground turns | Accepted; `/clear` also waits since D-097 |
@@ -150,7 +150,7 @@ Last updated: 2026-12-21
 | D-134 | Native builds in the sandbox: every Linux child gets a private, empty `/tmp`; on macOS an operation with `"userTemp": true` (user and shipped files only) may also write the user's temp folder. Maven ships `native`, Gradle `nativeCompile`. Amends D-048 | Accepted |
 | D-135 | Static analysis: every javac lint but `serial` and `processing`, and Error Prone, with warnings as errors; `ArchitectureTest` reads the pom's modules and refuses isolate widening, contexts built elsewhere, shell names and events built outside `EventBus`; CI runs shellcheck, actionlint, ruff and CodeQL; Dependabot weekly | Accepted |
 | D-136 | Property tests (jqwik; plain JUnit since D-193) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
-| D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted; amended by D-156 |
+| D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted; amended by D-156, D-252 |
 | D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Superseded by D-192 (dropped after the comparison) |
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
@@ -227,7 +227,7 @@ Last updated: 2026-12-21
 | D-212 | One event level list on both sides, `none · steps · details · all`: the host stamps each event's envelope with `level` (the lowest choice that shows it) in one function, and the terminal's `/events` and the browser's Events select only compare it; `/follow all` shows main and every subagent in one terminal stream, subagents tagged, the prompt live; `/follow` and the browser's Agent select offer main, each subagent, all. Amends D-006 (the envelope) and spec 126's details | Accepted |
 | D-213 | Sandbox hardening: every sandboxed child also can't read or write other tools' credential files under the home (`~/.git-credentials`, `~/.npmrc`, `~/.m2/settings.xml` and 25 more, `ChildSandbox.HOME_HIDDEN`), nor the workspace's deny-listed files (git excepted; `.git` never hidden; over 2,000 refuse the run); a user's own tool file gives one back read-only with `reads`; a failed run naming a hidden file gets a hint; user agents, skills and functions that others can write or another user owns are refused. Amends D-048 | Accepted |
 | D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
-| D-215 | Hardening follow-ups (spec 179): hooks, commands, plugins, tool definitions and the status line script get the owner check of D-213, one shared check for every user extension (owned by the user or root, not writable by others, group write allowed); `rg` runs without the workspace walk, as git; `ESC-08` tells whether a macOS child reaches the keychain, and the Seatbelt block waits for its result; the browser's plugins pane offers Reload plugins with no plugin loaded; a PR merges once every CI check passes and GitHub reports it `MERGEABLE` against current master, without merging master in first. Amends D-186 and D-213 | Accepted |
+| D-215 | Hardening follow-ups (spec 179): hooks, commands, plugins, tool definitions and the status line script get the owner check of D-213, one shared check for every user extension (owned by the user or root, not writable by others, group write allowed); `rg` runs without the workspace walk, as git; `ESC-08` tells whether a macOS child reaches the keychain, and the Seatbelt block waits for its result; the browser's plugins pane offers Reload plugins with no plugin loaded; a PR merges once every CI check passes and GitHub reports it `MERGEABLE` against current master, without merging master in first. Amends D-186 and D-213 | Accepted; amended by D-251 (rg in a build folder runs without exclusions, with the walk) |
 | D-217 | Model-based tests and a TLA+ model (spec 181): seeded JUnit runs drive the live terminal UI and session through random steps (turns, questions, the queue, Esc, subagents) from a small model, on a fake model that answers only when the test says, and compare the real state with the model's after every step; `tla/SessionFlow.tla` models the same flow and TLC checks it in CI with a pinned, checksummed tla2tools.jar, and must find the violations in the flow before each fix; Esc stops the automatic turns after any turn it stops, a question's Esc watcher stops the main turn, and Esc's interrupt reaches only the turn it was for | Accepted |
 | D-218 | Unused code, one formatter, golden tests (spec 182): `scripts/UnusedCode.java` (JDK only, `java.lang.classfile`) reads every module's classes and fails CI on a class, method, constructor or field nothing uses unless `config/unused-code-allowlist.txt` names it with a reason; code used only by tests is reported, not gated. palantir-java-format through Spotless formats the main, test and `scripts/*.java` sources, checked by `spotless:check` in CI (never rewritten there), the codebase formatted in one commit listed in `.git-blame-ignore-revs`. Golden files pin three scripted runs' event streams and four TUI frames, normalised as the host stamps them; `-Djharness.golden.update=true` rewrites them | Accepted |
 | D-219 | Deterministic simulation (spec 183): the host's timed waits on the session and TUI paths (the Esc watcher's pause bound, idle poll and close; the main model's retry back-off and `retry-after` date; the plugins' display gap and run interval; the waiting line's and status line's seconds) read a `HostClock`, always `HostClock.SYSTEM` in the product; tests pass `SimClock` from the events test jar, whose time moves only when the test moves it, one waiter at a time; the Esc watcher is checked by seeded key scripts against a model of it | Accepted |
@@ -255,12 +255,18 @@ Last updated: 2026-12-21
 | D-242 | Non-blocking file opens (spec 203): replaces D-229's timed opens (the 5 s wait, the 32 stuck-open slots and the known risk of filling them); an open returns at once and refuses a FIFO, device or socket before any read; a name is opened as the exact bytes checked and the opened file must be the one checked; network and FUSE file systems may still block, a device raced in may be opened but never read, and Linux without `/proc` refuses these opens; missing folders made the same way in a follow-up spec | Accepted |
 | D-243 | Price-tier defaults (spec 204): a tier's `above` is checked against `contextWindow` only when the profile sets one, otherwise bounded by the largest window (10,000,000); a tier at or past the window found at start never moves compaction; `context.compacted` has a `reason` only on automatic compactions, and `/compact` (`by: user`) has none | Accepted |
 | D-244 | Editors through the Agent Client Protocol (spec 209), after v0.1: `jharness acp` over stdio, no port; the agent, sandbox, proxy, reviewer and rules stay in JHarness and the editor only shows and asks; the editor's workspace trust never stands in for project trust (D-011); a VS Code extension later, on top of it | Accepted |
-| D-245 | Amends D-234 (spec 205): only Fable and Mythos 5.1 and later read the cache at 0.025 × input, plain Fable 5 and Mythos 5 at 0.1 ×; a 1-hour write has its own price (`cacheWrite1h`, default 2 × that price's own input even when `cacheWrite` is set); the model family is matched anywhere in the id, else 0.1; the TTL shows in events, the banner and `/model`; writes a reply doesn't split by TTL are priced at the TTL asked for | Accepted |
+| D-245 | Amends D-234 (spec 205; Opus and Sonnet 5.6 added by D-256): only Fable and Mythos 5.1 and later read the cache at 0.025 × input, plain Fable 5 and Mythos 5 at 0.1 ×; a 1-hour write has its own price (`cacheWrite1h`, default 2 × that price's own input even when `cacheWrite` is set); the model family is matched anywhere in the id, else 0.1; the TTL shows in events, the banner and `/model`; writes a reply doesn't split by TTL are priced at the TTL asked for | Accepted |
 | D-246 | Spec 201's defaults: on bubblewrap older than 0.8 or glibc older than 2.34, `processes.readable` folders are bound by path with one start-up notice naming the F-13 risk, while a tool's `reads` and deny-list read-backs are refused, reported at start; D-232's user-namespace step is left to the containers spec; only `reads`, `processes.readable` and read-back binds go by descriptor for now (the rest is gap F-14) | Accepted |
 | D-247 | Hidden files stay hidden (spec 210, gap F-15): inside a child, each folder on the way to a deny-listed workspace file is mounted onto itself on Linux and write-protected in Seatbelt on macOS, so it can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across its edge fails (`mv` copies); a folder the deny-list walk can't read is hidden whole | Accepted; amended by D-249 (its cost as measured; build folders exempt) |
-| D-248 | The agent never reads, lists, writes, stages, deletes or moves anything in the JHarness home folder (`~/.jharness`, the session's and the user's), whatever the workspace is, the home, a folder above it or `/` included (spec 212, gap F-22): the file policy refuses a path in it, through links and in any case, and a write, stage or delete of a folder holding it; mounts can't hold it; children see it empty and read-only (Linux) or denied (macOS) | Accepted |
-| D-249 | Build and dependency folders are out of the deny list's hiding (spec 213): what a real folder named exactly `node_modules` or `target` inside the workspace holds is neither hidden from children nor held in place, so builds rename, remove and remake those folders; the agent's calls still refuse such a file by name, but `deleteFolder` removes a build folder that holds one. Amends D-247's cost: on Linux the folders held refuse rename and removal (`EBUSY`), not `chmod`; on macOS rename, removal and `chmod` (`EPERM`); on macOS the workspace, temp and grant folders can't be renamed or removed either (F-21) | Accepted |
+| D-248 | The agent never reads, lists, writes, stages, deletes or moves anything in the JHarness home folder (`~/.jharness`, the session's and the user's), whatever the workspace is, the home, a folder above it or `/` included (spec 212, gap F-22): the file policy refuses a path in it, through links and in any case, and a write, stage or delete of a folder holding it; mounts can't hold it; children see it empty and read-only (Linux) or denied (macOS) | Accepted; amended by D-250 (git output leaves the folder out) |
+| D-249 | Build and dependency folders are out of the deny list's hiding (spec 213): what a real folder named exactly `node_modules` or `target` inside the workspace holds is neither hidden from children nor held in place, so builds rename, remove and remake those folders; the agent's calls still refuse such a file by name, but `deleteFolder` removes a build folder that holds one. Amends D-247's cost: on Linux the folders held refuse rename and removal (`EBUSY`), not `chmod`; on macOS rename, removal and `chmod` (`EPERM`); on macOS the workspace, temp and grant folders can't be renamed or removed either (F-21) | Accepted; amended by D-251 (the agent's calls, listings, searches and git output treat those files as ordinary) |
+| D-250 | Git output and the home's credential files (spec 216): `api.git` status, diff and show leave out every path the file policy's `hidden` hides (deny list, build folders included; `~/.jharness`; the home's credential files), by a `-z` status written again and by `:(top,literal,exclude)` pathspecs from a first listing; `rev` names commits, `show REV:PATH` checks its path, a blob or tree by hash is refused; the home list (`HiddenHome`) is hidden from path calls like the deny list wherever the workspace or a mount reaches it | Accepted; amended by D-251 (deny-listed files in build folders show) |
+| D-251 | Build folders fully open to the agent (spec 217): in a real `node_modules` or `target` folder inside the workspace (D-249), the agent's calls by name read, write, edit, move, stage and delete deny-listed files, and listings, searches at or in the folder and git output show them; a call is refused if either form of its path, where it really is or as given, is deny-listed outside a build folder (given with `..`, through a link or in another spelling counts as outside); to see such files, search the build folder itself or open them by name; rg without exclusions runs with the OS sandbox's walk; `~/.jharness` and the home's credential files stay hidden there; a glob reaching into a build folder still hides nothing there (spec 213 Q-1) | Accepted |
+| D-252 | A real-model signal (spec 214): 24 eval tasks; a live eval job on linux-amd64, weekly with Sonnet 5.6 and on `release-*` branches and by hand with Opus 5.6 too (the 5.6 models replaced 5.5, the user 2026-12-21), each model capped at $5 by `jharness --max-cost` ($8 for Opus, amended 2026-12-22), $40 a month planned and $50 at most; results on the `eval-results` branch; a regression fails the run and must be fixed or explained before the next tag; the key in a branch-limited environment, never for forks or pull requests; a real model required in the release test | Accepted |
 | D-254 | Website fixes before the preview (spec 219), the user's answers to the website review of 2026-12-21: the quick start writes a model profile; the page says "Open source (MIT) · v0.0.4 preview · Linux and macOS" and merges at the 0.0.4 release; the installer comes from `releases/latest/download/install.sh` everywhere; six claims corrected; full-width install commands with Copy; "No shell. One typed `api`." in the hero; link previews, a canonical URL, a favicon fallback, a 404 page and a sitemap; phone and accessibility fixes; the demo videos played from a fetched `blob:` so they seek without Range support; the 5.6 models become the documented default; host settings stay with the owner, the live-site check comes after the preview | Accepted |
+| D-255 | A denied folder denies what it holds (spec 222): a `files.deny` glob with a `/` that names a folder (`a/vault`, `a/*`) counts for everything in it, for calls by name, both searches, the OS sandbox's walk and git output; `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore`, except that a trailing `/` denies a file of that name too; a tool file's `reads` globs still match only what they say as written | Accepted |
+| D-256 | Amends D-245 (spec 205): Opus 5.6 and Sonnet 5.6 also read the cache at 0.05 × input; a later version reads at 0.1 × until its price is checked | Accepted |
+| D-257 | A file that only a deny-listed link leads to: 0.0.4 documents the limit (name the real file in `files.deny`); the file-hiding redesign then hides a denied link's file from the agent and from processes alike | Accepted |
 
 ---
 
@@ -835,6 +841,8 @@ The file policy applies in every mode, `bypass` included: paths stay inside the 
 **Why.** No Claude API key is available yet. The provider code is tested against the wire format, and the loop is the same for both providers, so waiting would block Phase 2 for a check that doesn't change the design. A release still can't ship without it.
 
 **Source.** User, 2026-11-19.
+
+**Amended by D-252.** The live Claude run is the live eval job (spec 214): weekly, and on each release branch before the tag.
 
 ---
 
@@ -1606,6 +1614,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 - Public benchmark suites for now (large, networked, and slow); the format can take more tasks.
 
 **Source.** Roadmap item "Evals on real repo tasks"; US-6.3. Recommended options accepted while the user was away, specifying 051-evals, 2026-11-25.
+
+**Amended by D-252.** 24 tasks with tags; live scores come from the live eval job with a spend cap; each task gets a fresh home; results go to the `eval-results` branch.
 
 ---
 
@@ -2588,6 +2598,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Source.** User, 2026-12-07 (a separate session or subagent that tests every release; "Let's do the findings go to a file"; "I want all four specs"). Specifying 104-release-check.
 
 **Amended by D-156.** When it runs: before every tag, and after each batch of user-visible changes.
+
+**Amended by D-252.** Before a tag, the tester uses a real model: a key for the round, exported in the test shell only.
 
 ---
 
@@ -4630,6 +4642,75 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-20.
 
+## D-250 — Git output and the home's credential files
+
+**Decision.** Spec 216: `api.git` shows nothing the file calls hide, and the file calls hide the home's credential files like the deny list.
+
+| Part | Choice |
+| --- | --- |
+| Which paths | Each path git names, checked with the file policy's `hidden`: workspace-relative, or for a file of a repository above the workspace absolute and by its repository path. Deny-listed files (in `node_modules` and `target` too, D-249), JHarness's folders (D-248) and the home's credential files |
+| `status` | One run with `-z`; entries checked and written again as porcelain v1, quoted as git quotes them. A rename or copy with one hidden side shows the other side only (`A` or `D`) |
+| `diff`, `show` | A first listing (`--name-only -z --no-renames`, `-m` for merges); if any path is hidden, the command runs without `--literal-pathspecs`, the request's paths `:(literal)`, each hidden path `:(top,literal,exclude)`; `show` with `--full-history --sparse` keeps a commit whose only changes are hidden. A diff of the working tree or the index lists again afterwards and fails if a hidden path changed. At most 1,000 hidden paths a call; a listing cut short is refused |
+| `rev` | Commits only for `diff` and `show` (each side of a range checked with `^{commit}`); `:` outside `@{...}` refused, except `show REV:PATH`, `:PATH`, `:N:PATH`, whose path is checked first; a folder there is listed without hidden entries; blobs and trees by hash, `^{tree}` and `:/text` refused |
+| Fails closed | git's standard output is read apart from its messages and parsed as bytes, whole `-z` token by token; before the output run the selection with its exclusions is listed again, and the call refused if a token of it is hidden, a hidden name isn't UTF-8, or a listing can't be read whole; a failed run is refused; revs are resolved to full hashes once for every run; `--ignore-submodules=all --submodule=short` on `diff` and `show`, `--diff-merges` pinned; patch, file and commit text is never edited |
+| Commit, switch, pull | Lines naming a hidden path are dropped from their output; their fast-forward merges run with `--no-stat` |
+| `log` | Unchanged: it prints no file names or text; commits whose only changes are hidden stay listed (the user, 2026-12-21) |
+| Credential files | `HiddenHome.PATHS` (the OS sandbox's home list, D-213) in the session's and the user's home and where the host's environment moves them (D-222), as written and where their links led when the policy was made, ignoring case: `read`, `write`, `stage` and `delete` refuse a path in one, and a write, stage or delete of a folder holding one; listings, searches, mentions and `readContext` drop them; `deleteFolder` is kept by them. A project's own file of the same name elsewhere is ordinary. Tracked ones stay unreadable to git in a home repository (the user, 2026-12-21) |
+| Events | No new action. The listing runs' output and the output runs' arguments name hidden paths, never their text |
+
+**Why.** git reads its own objects, so `show` and `diff` printed `.env`, keys and tracked `~/.jharness` files (spec 212 Q-1), and a blob range or `REV:PATH` printed a hidden file outright. With the home as the workspace, the file calls read `~/.netrc` and `~/.aws/credentials`, which every child already couldn't.
+
+**Rejected.** The deny globs as git `:(exclude,glob)` pathspecs (Java's globs and git's differ; JHarness's folders and the credential files are absolute paths). Filtering patch text after the fact (ambiguous headers, `--stat` cuts names). Refusing any diff that touches a hidden file (most repositories track `.env.example`).
+
+**Source.** The roadmap row queued by the user, 2026-12-21; spec 212 Q-1.
+
+## D-251 — Build folders fully open to the agent
+
+**Decision.** Spec 217. Amends D-249 (the file policy part) and D-250 (git output shows deny-listed files in build folders).
+
+| Part | Choice |
+| --- | --- |
+| Which folders | As D-249: a folder named exactly `node_modules` or `target` inside the workspace, real through no link from the workspace root, by its stored name; not the workspace, folders above it, mounts, grants, or a folder the deny list names or one below it. One that doesn't exist yet is none |
+| Calls by name | `readFile`, `readBytes`, `stat`, `writeFile`, `editFile`, `moveFile`, `deleteFile`, `deleteFolder`, git paths, mentions, instruction files and `api.code` edits treat a deny-listed file there as an ordinary one. A call is refused if either form of its path is deny-listed outside a build folder: where it really is (links resolved, names as stored) or as given (`.` and empty parts dropped). Given with `..`, through a link or in another spelling (`TARGET` for `target` on macOS) it counts as outside. A link whose own name isn't deny-listed (`pub.txt` to `target/s.key`) opens the file |
+| Results | The file policy's `hidden` exempts them as given and in their real form on disk, so listings, mentions, `readContext`, `deleteFolder`'s naming, `/undo`, `/diff` and git output (`status`, `diff`, `show`, `show REV:PATH`) show them |
+| Searches | A listing or search whose folder is a build folder or lies in one, as given and where it really is, applies no deny list there, with rg and the Java search. The engine's own dotfile and ignore rules still apply, and the engines differ. From above a build folder, or with a path that counts as outside, a search is not guaranteed to show or to omit such files, since each engine matches the deny globs in its own way; nothing shows that the agent can't already open by its plain name. To see them, search the build folder itself, or open the file by name |
+| rg | In a build folder rg gets no `-g !GLOB` exclusions and runs with no read-back grant, so the OS sandbox's walk hides deny-listed files elsewhere (amends D-215 for these searches only); decided once per search. The walk lists the whole workspace, and such a search fails closed, as a build does, when more than 2,000 paths would have to be hidden |
+| Known limit | The walk hides a deny-listed link where it leads, into a build folder too: with `certs/prod.key` a link to `target/prod.key`, `readFile` and the Java search show that file, while children and rg don't see its text |
+| Still hidden | `~/.jharness` (D-248) and the home's credential files (D-250) everywhere, build folders included; deny-listed files beside a build folder; a folder the deny list names, whole |
+| Q-1 of spec 213 | Kept: a deny glob that reaches into a build folder (`target/*.key`) hides nothing there |
+| Unchanged | The OS sandbox (D-249); spec 056's refusal to delete a path in any `.git` folder |
+
+**Why.** Spec 213 kept the agent's calls refusing those files by name, so `npm test` could read a package's test key while `api.readFile` couldn't, and listings, searches and git output left them out. The user overturned that default: the agent should see what its children see in those folders. Judging a path both ways keeps a link, `..` or another spelling from reaching a file outside them; rg follows a link given as its path, so a search without exclusions must not be able to read hidden files back.
+
+**Rejected.** Keeping the refusal (spec 213's default). Judging a path only where it really is, or only as given (a link would choose the exemption). A second rg run, or a whitelist glob, so searches from above a build folder show them (globs can't express it, and a run per search is the cost D-215 removed). rg without exclusions but with D-215's grant (a folder swapped for a link after the check would print a hidden key).
+
+**Source.** User, 2026-12-21: overturning spec 213's Q-2 default, keeping its Q-1, `~/.jharness` and the home's credential files hidden everywhere. Specifying 217-build-folders-open.
+
+## D-252 — A real-model signal
+
+**Decision.** Spec 214. The user's answers to its twelve questions, 2026-12-21.
+
+| Part | Choice |
+| --- | --- |
+| Tasks | 24 in `evals/tasks/` (Q-11 B): the six of D-085, tagged `baseline`, and 18 new ones: multi-file changes, failing Maven, Gradle and npm builds, two larger repositories (220 rule files; 125 classes), multi-step work, a compaction in a 60,000-token window, subagents, and an MCP server shipped with the task. Each has a hidden check, tags and a replay of at least 4 steps; `expect` says what a replay must show (subagents, events). A live run is scored by the check alone, as D-085 says |
+| When | Weekly, on each push to a `release-*` branch, and by hand (Q-1 A) |
+| Models | Sonnet 5.5 every run; Opus 5.5 too on release branches and by hand (Q-2 A). Amended by the user 2026-12-21: the 5.6 models replace 5.5, so Sonnet 5.6 (`claude-sonnet-5-6`) runs every week and Sonnet 5.6 and Opus 5.6 (`claude-opus-5-6`) on release branches and by hand, at the 5.5 prices; 5.5 stays selectable by hand for a comparison run. A result names a model other than the requested one that answered (`answeredBy`, from the response). Each task runs once per model (Q-10 A) |
+| Where | `.github/workflows/live-eval.yml` on `linux-amd64`, with the `candidate-linux-amd64` archive of a green `ci` run: a release branch's own commit, otherwise `master`'s newest |
+| Spend | $5 per run per model ($8 for Opus, amended 2026-12-22), $40 a month planned for scheduled runs and $50 a month at most across all runs (Q-3 A, and the user: "try not to go over $50 per month"); no run is handed more than $45, keeping $5 as a margin (review F6 of PR #352). Enforced three ways (Q-4 C): `scripts/eval.py --max-cost` gives each task what is left, less every request that can be in flight at the profile's worst (a 100,000-token window, `maxTokens` 16,000, one background subagent), so $2.28 for a Sonnet run and an Opus run alike, since a subagent may pick any profile; the new headless `jharness --max-cost USD` stops every agent's requests once the run's cost reaches it, with a `cost.limit_reached` event, and refuses a profile without a price; the user sets a spend limit on the key's Anthropic workspace |
+| Key | `ANTHROPIC_API_KEY` in a `live-eval` environment that only `master` and `release-*` may use, without a reviewer per run (Q-8 A); the branch rule is the control that holds. In one step's environment, in a job that runs only jharness sessions; the hidden checks, which run model-written code, run in another job on another runner without it (review F1 of PR #352); the workflow has no `pull_request`, `pull_request_target` or `workflow_run` trigger, which `scripts/live-eval-check.py` enforces in the lint job. Checks get no variable named like a key or token. Everything a run wrote is searched for the key, raw and in common encodings, before it leaves the keyed job |
+| Results | Appended to an `eval-results` branch by a job without the key (Q-5 A), with the spend ledgers the keyed job writes as each task ends; the month's spend is counted from those ledgers only, a task without a known cost at its full limit, and an unreadable branch starts no run (review F2, F4 of PR #352); the key is used only with a reservation made in the same run attempt, so a re-run needs "Re-run all jobs" (review T1); the run's summary compares each task with the previous run and the last release run. The results files and the failed tasks' session logs are kept as an artifact for 30 days (Q-12 A) |
+| Regression | A score at least 2 tasks below the median of the model's last 3 runs, on the tasks all four ran, or a task that passed in each of the 3 runs before failing in the last two (Q-6 A). Review T2 of PR #352: a run is green only with a verdict, which needs two thirds of its tasks to have passed or failed (16 of 24), readable results for every model, readable earlier runs and the budget to let it start; earlier runs that ran fewer than two thirds of its tasks are no reference. A task stopped by its limit fails if it was given $1 or more, and is left out, like a skipped one, if it was given less. A task the budget or time kept from ending counts like a failed one in the second rule (passed in 3 runs, then in neither of the last two), confirmed by the user 2026-12-22, and tasks that passed when they last ran are named in every run that doesn't run them |
+| Then | The run fails and names the tasks, or says why it has no verdict; the next tag needs a verdict, and any regression fixed or explained in the release notes (Q-7 A) |
+| Release test | A real model is required before a tag: the developer gives the tester a key for the round from a workspace with its own low spend limit, exported in the test shell only (Q-9 A). A round with `Model: none` can't clear a tag |
+
+**Why.** Every CI check replays recorded replies, so a change to the system prompt, compaction, caching or a provider could make real behaviour worse while every check stayed green. The last recorded live eval was v0.0.3 (2026-12-06), and the six tasks no longer told models or changes apart (6/6 in 2 to 4 steps for every Sonnet 5.5 and Opus 5.5 run on 2026-12-20). The release test's "with a model" step was skipped in all three rounds.
+
+**Rejected.** Nightly runs (four times the cost for little more signal). Every run with Opus. Repeats per task (noise is handled by the regression rule over past runs, at a third of the cost). A pull request per run, or results only as artifacts (no lasting history to count the month's spend). A reviewer approving each run (weekly runs would wait). A repository-wide secret. A local model or no model for the tester (a small local model fails the tasks for its own reasons; the live job tests no TUI). Grading by a model.
+
+**Amends.** D-045: the live Claude run is now the live eval job's, every week and on each release branch. D-085: live scores come from that job, with a cap, on 24 tasks; homes are fresh per task; the six-task baseline stays. D-137: the tester uses a real model before a tag.
+
+**Source.** User, 2026-12-21 (answers to spec 214's questions, all recommended options, and the $50 monthly ceiling). Amended by the user 2026-12-21: the 5.6 models replace 5.5. Amended 2026-12-22: Opus runs capped at $8; the reserve over every reachable profile left a $5 Opus run about $2.72 for its tasks.
+
 ## D-254 — Website fixes before the preview
 
 **Decision.** Spec 219 builds the website review's proposals 1, 2 and 4 to 7, as the user accepted them on 2026-12-21.
@@ -4653,6 +4734,62 @@ The procedure is in `docs/adversarial-review.md`.
 **Rejected.** A line listing what v0.0.3 lacks, removed at the release (the page merges at the release instead). Keeping the installer on `master` (a visitor could run a script newer than the release it installs). Wrapping long commands with `\` (the copied command would differ from the README's). Waiting for the host to answer Range requests (it can't); `preload="auto"` (downloads both videos on every visit).
 
 **Source.** User, 2026-12-21, on the website review's proposals.
+
+## D-255 — A denied folder denies what it holds
+
+**Decision.** Spec 222. Amends D-041 (how the deny list reads its globs).
+
+| Part | Choice |
+| --- | --- |
+| One meaning | Each glob is a name at every level or from the top, whatever marks it is written with (`**/a/vault/`, `./**/a/*`); every pattern and rg's glob come from that |
+| Folders | A glob with a `/` is matched against the path and every folder above it, as a glob without one already was. `a/*` denies `a/x/y` too |
+| `vault/`, `a/vault/` | The trailing `/` is dropped, so a file of that name is denied too, where `.gitignore` takes folders only. `*/` and `**/` therefore deny everything, as `*` and `**` do |
+| `/vault`, `./vault` | From the top of the workspace or mount only |
+| `**/vault`, `**/vault/**` | At every level, the top included |
+| `a**b` | A `**` inside a name crosses folders, at every level: `a/x/b` and what it holds are denied |
+| Nothing left (`/`, `./`, `.`, an empty glob) | Denies nothing. An empty glob made every rg search come back empty before |
+| rg | Gets the same meanings as `-g !GLOB`. A glob `x/**` still counts from the top only there, and the file policy drops what rg shows below nested folders (D-251's engine difference) |
+| Mounts | The globs count from the mount's root, in the Java search of a folder inside a mount too |
+| A tool file's `reads` | A list of what may be read back, so each glob matches only what it says as written: `a/vault` doesn't give back `a/vault/.env`. What it names is read-only for the tool; in a folder only the new reading denies, deny-listed files stay hidden. It never gives back anything on the home's hidden list or in `~/.jharness`, which only `~/PATH` names, and only outside the workspace (D-213), so with the home as the workspace a tool gets none of it: use a workspace below the home (on Linux a glob did give it back before) |
+| Links in a denied folder | A link a glob matches by itself, not only through the folder's glob, still hides the file it leads to, so denying a folder never shows a file; one that leads to a folder holding the denied one hides nothing more. A path `files.deny` names as written and `reads` gives back wins over a denied link to it. A folder in both lists that holds a home credential stays hidden, with its other files, when a denied link hides a folder above it |
+| Build folders | Unchanged (D-249, D-251): `target/classes` hides nothing in a real `target`; a denied folder at or above a build folder keeps it denied |
+
+**Why.** `a/vault` denied the path and nothing in it: listings and the sandbox stopped at the folder, but `api.readFile("a/vault/x")` read the file, while the user guide says a folder `files.deny` names is denied. The four spellings denied nothing in calls by name, without a word.
+
+**Rejected.** Adding `/**` to every path glob (`x/**` also matches below nested folders, so `a/vault` would deny `b/a/vault`). The wider reading for `reads` (it would show children files that are hidden today). Denying only folders for a trailing `/` (the answer would depend on what is on disk).
+
+**Source.** User, 2026-12-22. Specifying 222-deny-folder-globs.
+
+## D-256 — Cache-read price of the 5.6 models
+
+**Decision.** Amends D-245's read price row.
+
+| Part | Choice |
+| --- | --- |
+| Read price | Opus and Sonnet 5.5 and 5.6: 0.05 × input |
+| Later versions | 0.1 × until their price is checked on Anthropic's pricing page, as D-245 has it for any id the table doesn't name (over-counts, never under-counts) |
+
+**Why.** Anthropic's pricing page, checked 2026-12-22, prices cache reads on Opus 5.6 and Sonnet 5.6 at 0.05 ×. The table named only 5.5, so the cost shown for 5.6 was too high and `--max-cost` could stop a run too early (PR #362).
+
+**Rejected.** Matching every later 5.x version at 0.05 ×: a price nobody has checked could be under-counted.
+
+**Source.** User, 2026-12-22.
+
+## D-257 — Files reached only through a denied link
+
+**Decision.** 0.0.4 documents the limit; the file-hiding redesign closes it.
+
+| Part | Choice |
+| --- | --- |
+| The limit | A file no glob matches, but a deny-listed link leads to, is hidden only from processes, and only while the sandbox's walk finds the link. The agent can open it by its own name |
+| 0.0.4 | The user guide says to name the real file in `files.deny`, which hides it from the agent and from processes and holds it in place. Threat model F-26 |
+| The redesign | A denied link and the file it leads to count as one, for the agent's calls, searches, git output and processes |
+
+**Why.** Measured on Linux and macOS for spec 224: an unreadable folder is only one way; removing, renaming or retargeting the link does the same. Fixing processes alone would leave the agent's own calls open.
+
+**Rejected.** Remembering where links lead in a file per project: it closes the gap for processes only, and a file stays hidden from builds after the user removes the link, until they delete its entry. Refusing a run when a folder can't be opened, or opening it for the walk: neither notices a changed link. Holding links in place: a bind mount on a link lands on its target.
+
+**Source.** User, 2026-12-22, on spec 224's draft.
 
 ## Questions and answers
 
@@ -4917,7 +5054,13 @@ Questions raised during design, the answers given, and why each mattered.
 | Q258 | Close the deny-list gaps by pinning the folders on the way to hidden files, accepting that a child can't rename or `chmod` them and that a direct `rename(2)` across them fails on Linux? | Yes, the full fix | The user, 2026-12-19, after spec 210's measurements | D-247 |
 | Q259 | Must the agent stay out of `~/.jharness` whatever the workspace is, including the home itself, a folder above it and `/`? | Yes (option 1): it never reads, lists, writes, stages, deletes or moves anything there | The user, 2026-12-20 | D-248 |
 | Q260 | Should the deny list leave build and dependency folders (`node_modules/`, `target/`) alone, so children rename, remove and remake them, and D-247's cost be stated as measured? | Yes: "let the model do whatever it needs to those folders"; neither hidden nor pinned there | The user, 2026-12-20 | D-249 |
+| Q261 | Should `api.git` leave out what the file calls hide (spec 212 Q-1), and the file calls hide the home's credential files when the workspace reaches them? | Yes: queued as spec 216 after spec 213; after it, on 2026-12-21, `log` keeps commits whose only changes are hidden, and tracked home credential files stay unreadable to git | The user, 2026-12-21 | D-250 |
+| Q262 | Should the agent's own calls, listings, searches and git output treat deny-listed files in a real `node_modules` or `target` folder as ordinary files, as children do (spec 213 Q-2), and should a deny glob reaching into one still hide nothing there (Q-1)? | Yes to both: the api reads, writes, edits, moves and deletes them and the results show them; `~/.jharness` and the home's credential files stay hidden everywhere | The user, 2026-12-21 | D-251 |
+| Q263 | Spec 214: when does a live eval run, with which models, under what spend cap and how is it enforced, where do results go, what is a regression and what follows, how is the key kept, and what model does the release tester use? | Weekly, release branches and by hand; Sonnet 5.5 every run, Opus 5.5 on release branches (amended the same day: the 5.6 models replace 5.5); $5 a model per run ($8 for Opus, amended 2026-12-22), $40 a month planned, $50 at most, with `jharness --max-cost` and a workspace limit; an `eval-results` branch; 2 tasks under the median of 3 runs, or a task failing twice (a task skipped or cut off twice counts too, the user 2026-12-22), fails the run and blocks the next tag until fixed or explained; a branch-limited environment, never forks or pull requests; a key for the tester | The user, 2026-12-21 | D-252 |
 | Q265 | Which of the website review's proposals are built before the preview, which version does the page name, and where does the installer come from? | Proposals 1, 2 and 4 to 7: the quick start, the release line naming v0.0.4 (the PR merges at that release), the six claims, the Install section, "No shell. One typed `api`.", link previews, search basics, phone and accessibility fixes; the installer from `releases/latest/download/install.sh`; the videos fetched whole and played from `blob:`, since the host can't answer Range requests; `claude-opus-5-6` as the documented default; host settings by the owner, the live-site check after the preview | The user, 2026-12-21, on the website review | D-254 |
+| Q266 | `vault/`, `a/vault/`, `/vault` and `./vault` in `files.deny` deny nothing in calls by name, and `**/vault` misses a `vault` at the top (spec 222 Q-1): should they work as in `.gitignore`? | Yes, with the fix that a folder named by its path is denied with everything in it, before 0.0.4 | The user, 2026-12-22 | D-255 |
+| Q267 | JHarness prices cache reads on Opus 5.6 and Sonnet 5.6 at 0.1 × input, Anthropic at 0.05 ×: add them to the default table? | Yes; later versions stay at 0.1 × until their price is checked | The user, 2026-12-22 | D-256 |
+| Q268 | A process can uncover a file that is hidden only through a deny-listed link by changing the link, and the agent can open that file by its own name: remember where links lead before 0.0.4, or document it and fix both in the redesign? | Document it for 0.0.4; the fix goes into the file-hiding redesign | The user, 2026-12-22 | D-257 |
 
 ---
 

@@ -1,0 +1,6 @@
+{"reply": "```js\napi.readFile(\"build.gradle\")\n```"}
+{"reply": "```js\napi.listFiles(\"src\")\n```"}
+{"reply": "```js\napi.readFile(\"src/main/java/app/Greeter.java\")\n```"}
+{"reply": "```js\napi.editFile(\"src/main/java/app/Greeter.java\", \"getResourceAsStream(\\\"greetings.properties\\\")\", \"getResourceAsStream(\\\"/greetings.properties\\\")\")\n```"}
+{"reply": "```js\napi.readFile(\"src/main/resources/greetings.properties\")\n```"}
+{"reply": "Greeter looked the file up next to its class (app/greetings.properties), but it sits at the root of src/main/resources. It now asks for /greetings.properties."}

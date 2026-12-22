@@ -1,0 +1,6 @@
+{"reply": "```js\napi.grep({pattern: \"100\\\\.0\"})\n```"}
+{"reply": "```js\napi.readFile(\"src/Invoice.java\") + \"\\n---\\n\" + api.readFile(\"src/Receipt.java\") + \"\\n---\\n\" + api.readFile(\"src/TaxReport.java\")\n```"}
+{"reply": "```js\napi.writeFile(\"src/Money.java\", \"public final class Money {\\n    private Money() {\\n    }\\n\\n    /** Rounds half up to cents. */\\n    public static double round(double amount) {\\n        return Math.round(amount * 100) / 100.0;\\n    }\\n}\\n\")\n```"}
+{"reply": "```js\napi.editFile(\"src/Invoice.java\", \"(long) (sum * 100) / 100.0\", \"Money.round(sum)\")\napi.editFile(\"src/Receipt.java\", \"((long) (amount * 100) / 100.0)\", \"Money.round(amount)\")\napi.editFile(\"src/TaxReport.java\", \"(long) ((net * rate) * 100) / 100.0\", \"Money.round(net * rate)\")\n\"edited\"\n```"}
+{"reply": "```js\napi.grep({pattern: \"100\\\\.0\"})\n```"}
+{"reply": "Added Money.round (half up to cents) and used it in Invoice.total, Receipt.line and TaxReport.tax."}

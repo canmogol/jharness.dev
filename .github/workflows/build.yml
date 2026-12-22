@@ -431,6 +431,8 @@ jobs:
           test "$(cat "$tmp/ws/out.txt")" = "x" && rm "$tmp/ws/out.txt"
           # Evals (spec 051): each task's check fails on the untouched repo and passes with its recorded solution.
           python3 scripts/eval.py "$bin" --replay
+          # Spec 214 (review F7 of PR #352): eval.py's cap with this binary's --max-cost and its priced replies.
+          JHARNESS_BIN="$bin" python3 -I scripts/live-eval-test.py RealBinary
           # Web viewer (spec 048): jharness view serves the last session on 127.0.0.1 with a token; read-only.
           "$bin" view --home "$tmp/home" --cwd "$tmp/ws" > "$tmp/view.txt" 2>&1 &
           vw=$!

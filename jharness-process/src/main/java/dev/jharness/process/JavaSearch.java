@@ -20,6 +20,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -34,20 +35,32 @@ public final class JavaSearch implements Search {
 
     private final Workspace ws;
     private final DenyList deny;
+    /** The mounted folders' roots: the deny list's paths in one count from there, whichever folder in it is searched. */
+    private final Supplier<List<Path>> mounts;
 
     public JavaSearch(Workspace ws) {
         this(ws, new DenyList(List.of()));
     }
 
     public JavaSearch(Workspace ws, DenyList deny) {
-        this.ws = ws;
-        this.deny = deny;
+        this(ws, deny, List::of);
     }
 
-    /** Path relative to the root being searched, for deny matching. */
-    private String rel(Path root, Path p) {
-        Path base = p.startsWith(ws.root()) ? ws.root() : root;
-        return base.relativize(p).toString().replace('\\', '/');
+    public JavaSearch(Workspace ws, DenyList deny, Supplier<List<Path>> mounts) {
+        this.ws = ws;
+        this.deny = deny;
+        this.mounts = mounts;
+    }
+
+    /** The folder the deny list's paths count from in a search of {@code dir}: the workspace, or the mount that holds it. */
+    private Path denyRoot(Path dir) {
+        return dir.startsWith(ws.root())
+                ? ws.root()
+                : mounts.get().stream().filter(dir::startsWith).findFirst().orElse(dir);
+    }
+
+    private static String rel(Path root, Path p) {
+        return root.relativize(p).toString().replace('\\', '/');
     }
 
     @Override
@@ -68,15 +81,18 @@ public final class JavaSearch implements Search {
         return negate ? p -> !base.matches(p) : base;
     }
 
-    private List<Path> walk(Path dir, String glob) {
+    private List<Path> walk(Path dir, String glob, boolean givenInBuildFolder) {
         PathMatcher matcher = glob(glob);
         Path base = dir.startsWith(ws.root()) ? ws.root() : dir;
+        Path denyRoot = denyRoot(dir);
+        // The deny list leaves nothing out below a real build folder, as no child is kept from it.
+        boolean open = givenInBuildFolder && Search.inBuildFolder(ws, deny, dir);
         List<Path> out = new ArrayList<>();
         try {
             Files.walkFileTree(dir, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
-                    return !d.equals(dir) && (hidden(d) || deny.denied(rel(base, d)))
+                    return !d.equals(dir) && (hidden(d) || !open && deny.denied(rel(denyRoot, d)))
                             ? FileVisitResult.SKIP_SUBTREE
                             : FileVisitResult.CONTINUE;
                 }
@@ -85,7 +101,7 @@ public final class JavaSearch implements Search {
                 public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
                     if (a.isRegularFile()
                             && !hidden(f)
-                            && !deny.denied(rel(base, f))
+                            && (open || !deny.denied(rel(denyRoot, f)))
                             && matcher.matches(base.relativize(f))) {
                         out.add(f);
                     }
@@ -110,11 +126,11 @@ public final class JavaSearch implements Search {
     }
 
     @Override
-    public ObjectNode listFiles(Path dir, String glob, int max) {
+    public ObjectNode listFiles(Path dir, String glob, int max, boolean givenInBuildFolder) {
         ObjectNode out = Json.object();
         ArrayNode files = out.putArray("files");
         boolean truncated = false;
-        for (Path f : walk(dir, glob)) {
+        for (Path f : walk(dir, glob, givenInBuildFolder)) {
             if (files.size() >= max) {
                 truncated = true;
                 break;
@@ -126,7 +142,8 @@ public final class JavaSearch implements Search {
     }
 
     @Override
-    public ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max) {
+    public ObjectNode grep(
+            String pattern, Path dir, String glob, boolean ignoreCase, int max, boolean givenInBuildFolder) {
         Pattern p;
         try {
             p = Pattern.compile(pattern, ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0);
@@ -135,7 +152,7 @@ public final class JavaSearch implements Search {
         }
         ObjectNode out = Json.object();
         ArrayNode matches = out.putArray("matches");
-        List<Path> files = Files.isRegularFile(dir) ? List.of(dir) : walk(dir, glob);
+        List<Path> files = Files.isRegularFile(dir) ? List.of(dir) : walk(dir, glob, givenInBuildFolder);
         for (Path f : files) {
             try {
                 if (Files.size(f) > MAX_FILE_BYTES || binary(f)) {

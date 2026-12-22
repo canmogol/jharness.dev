@@ -1,0 +1,27 @@
+{
+  "title": "Fix a Maven build that no longer compiles (Maven)",
+  "tags": [
+    "build",
+    "multi-file"
+  ],
+  "prompt": "`mvn package` fails to compile since Order.total() became Order.totalCents(), in cents. Fix the build without renaming totalCents back: report lines must still show the amount in euros with two decimals, like `A-1: 12.34`.",
+  "trusted": true,
+  "mode": "auto",
+  "check": [
+    [
+      "javac",
+      "-d",
+      ".eval/out",
+      "src/main/java/shop/Order.java",
+      "src/main/java/shop/OrderService.java",
+      "src/main/java/shop/Report.java",
+      ".eval/CheckReport.java"
+    ],
+    [
+      "java",
+      "-cp",
+      ".eval/out",
+      "CheckReport"
+    ]
+  ]
+}

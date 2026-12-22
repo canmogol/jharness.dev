@@ -1,0 +1,19 @@
+{
+  "title": "Answer a question by fanning out to subagents",
+  "tags": [
+    "subagents",
+    "question"
+  ],
+  "prompt": "Each service under services/ reads the port it listens on from an environment variable. Use one subagent per service folder to find its variable, then answer with the three variable names. Don't change any file.",
+  "expect": {
+    "subagents": 3
+  },
+  "check": {
+    "replyContains": [
+      "BILLING_HTTP_PORT",
+      "SHIP_PORT",
+      "USERS_LISTEN_PORT"
+    ],
+    "unchanged": true
+  }
+}

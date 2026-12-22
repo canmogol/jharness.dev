@@ -146,6 +146,26 @@ class ProvidersTest {
         assertTrue(events.stream().noneMatch(e -> e.toJsonLine().contains("sk-ant-test")), "the key reached an event");
     }
 
+    /**
+     * Spec 214: a request a safeguard sends on to another model is answered by that model; the event names it, so a
+     * live eval says which model it measured. The requested model, or a dated form of it, is no news.
+     */
+    @Test
+    void anthropicNamesAnotherModelThatAnswered() throws Exception {
+        stub.enqueue(Reply.sse(Streams.ANTHROPIC_OK.replace("\"model\":\"claude-test\"", "\"model\":\"claude-older\"")))
+                .enqueue(Reply.sse(
+                        Streams.ANTHROPIC_OK.replace("\"model\":\"claude-test\"", "\"model\":\"m-1-20261221\"")));
+        ModelProvider p = provider("anthropic", Map.of("TEST_KEY", "k"));
+        p.stream(req(), t -> {});
+        assertEquals(
+                "claude-older",
+                completed().path("answeredBy").asText(),
+                completed().toString());
+        events.clear();
+        p.stream(req(), t -> {});
+        assertFalse(completed().has("answeredBy"), completed().toString());
+    }
+
     private static final String ANTHROPIC_CACHED = Streams.ANTHROPIC_OK.replace(
             "\"usage\":{\"input_tokens\":25,\"output_tokens\":1}",
             "\"usage\":{\"input_tokens\":25,\"cache_creation_input_tokens\":300,\"cache_read_input_tokens\":4000,\"output_tokens\":1}");

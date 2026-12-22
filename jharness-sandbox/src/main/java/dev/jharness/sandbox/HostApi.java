@@ -399,7 +399,7 @@ public final class HostApi {
             o.put("arch", System.getProperty("os.arch"));
             o.put("date", LocalDate.now(ZoneId.systemDefault()).toString());
             if (s.git() != null && Files.isDirectory(s.workspace().root().resolve(".git"))) {
-                ProcessResult st = s.git().run(Json.object().put("op", "status"));
+                ProcessResult st = s.git().run(Json.object().put("op", "status"), s.files()::hidden);
                 if (st.exitCode() == 0) {
                     String[] lines = st.output().split("\n");
                     String branch = lines.length > 0 && lines[0].startsWith("## ") ? lines[0].substring(3) : "";
@@ -857,7 +857,8 @@ public final class HostApi {
         long total = bytes;
         ObjectNode detail = Json.object().put("path", rel).put("files", count).put("bytes", total);
         var first = detail.putArray("first");
-        // Spec 213: deny-listed files a build folder holds go with it, counted but never named.
+        // A hidden file is counted but never named. Deny-listed files in a build folder aren't hidden (spec 217,
+        // D-251).
         List<String> named = files.stream()
                 .map(f -> s.workspace().relative(f))
                 .filter(f -> !s.files().hidden(f))
@@ -892,7 +893,7 @@ public final class HostApi {
 
     /** Saves a checkpoint, then deletes the file (spec 056). */
     private void remove(Path p, String rel) throws IOException {
-        // Spec 213 (review R1 of PR #345): a deny-listed file a deleted build folder holds is never named.
+        // A file the policy hides is never named. A deny-listed one in a build folder isn't hidden (spec 217, D-251).
         boolean hidden = s.files().hidden(rel);
         if (s.checkpoints() != null) {
             s.checkpoints().beforeChange(turn(), p, rel, hidden);
@@ -918,9 +919,12 @@ public final class HostApi {
         String rel;
         int max;
         String glob;
+        boolean given;
         try {
             a = args(json);
-            FilePolicy.Target t = s.files().read(a.has("path") ? optText(a, "path") : ".");
+            String path = a.has("path") ? optText(a, "path") : ".";
+            FilePolicy.Target t = s.files().read(path);
+            given = s.files().givenInBuildFolder(path);
             dir = t.path();
             rel = t.display();
             touch(t, true);
@@ -933,7 +937,7 @@ public final class HostApi {
             if (!Files.isDirectory(dir)) {
                 throw new IllegalArgumentException(rel + " is not a folder");
             }
-            ObjectNode r = s.search().listFiles(dir, glob, max);
+            ObjectNode r = s.search().listFiles(dir, glob, max, given);
             filter(r, "files", n -> n.asText());
             return Json.write(r);
         });
@@ -948,13 +952,16 @@ public final class HostApi {
         String glob;
         int max;
         boolean ignoreCase;
+        boolean given;
         try {
             a = args(json);
             pattern = optText(a, "pattern");
             if (pattern == null || pattern.isEmpty()) {
                 throw new IllegalArgumentException("grep needs a \"pattern\"");
             }
-            FilePolicy.Target t = s.files().read(a.has("path") ? optText(a, "path") : ".");
+            String path = a.has("path") ? optText(a, "path") : ".";
+            FilePolicy.Target t = s.files().read(path);
+            given = s.files().givenInBuildFolder(path);
             dir = t.path();
             rel = t.display();
             touch(t, Files.isDirectory(dir));
@@ -969,7 +976,7 @@ public final class HostApi {
             return reject("grep", e);
         }
         return call("grep", Operation.Kind.READ, "grep " + pattern + " in " + rel, a, () -> {
-            ObjectNode r = s.search().grep(pattern, dir, glob, ignoreCase, max);
+            ObjectNode r = s.search().grep(pattern, dir, glob, ignoreCase, max, given);
             filter(r, "matches", n -> n.path("path").asText());
             return Json.write(r);
         });
@@ -1056,7 +1063,8 @@ public final class HostApi {
                     }
                 }
             }
-            ProcessResult result = outsideRunClock(() -> s.git().run(a));
+            // Spec 216 (D-250): status, diff and show leave out what the file policy hides from file calls.
+            ProcessResult result = outsideRunClock(() -> s.git().run(a, s.files()::hidden));
             // Spec 134: a missing or refused token says how the user fixes it, to the agent and in the user's view.
             GitOperations.CredentialHint hint = result.exitCode() != 0 && GitOperations.network(a)
                     ? outsideRunClock(() -> s.git().credentialHint(a, result))

@@ -1,0 +1,6 @@
+{"reply": "```js\napi.listFiles(\"src\")\n```"}
+{"reply": "```js\napi.readFile(\"src/Contact.java\") + \"\\n---\\n\" + api.readFile(\"src/ContactParser.java\")\n```"}
+{"reply": "```js\napi.readFile(\"src/ContactWriter.java\") + \"\\n---\\n\" + api.readFile(\"README.md\")\n```"}
+{"reply": "```js\napi.editFile(\"src/Contact.java\", \"public record Contact(String name, String phone) {\", \"public record Contact(String name, String phone, String email) {\")\napi.editFile(\"src/ContactParser.java\", \"return new Contact(f[0].strip(), f[1].strip());\", \"return new Contact(f[0].strip(), f[1].strip(), f.length > 2 ? f[2].strip() : \\\"\\\");\")\napi.editFile(\"src/ContactWriter.java\", \"return c.name() + \\\";\\\" + c.phone();\", \"return c.name() + \\\";\\\" + c.phone() + \\\";\\\" + c.email();\")\napi.editFile(\"README.md\", \"`name;phone`.\", \"`name;phone;email`. Older exports without the email still read.\")\n\"edited\"\n```"}
+{"reply": "```js\napi.readFile(\"src/ContactParser.java\")\n```"}
+{"reply": "Contacts now carry an email as the third field: the record has `email`, the parser reads it (empty when an old export has only two fields) and the writer writes `name;phone;email`."}

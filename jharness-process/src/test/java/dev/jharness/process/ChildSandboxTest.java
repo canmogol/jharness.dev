@@ -669,16 +669,14 @@ class ChildSandboxTest {
             ".config/composer/auth.json",
             ".huggingface/token",
             ".cache/huggingface/token",
-            // Spec 186 (review R5 of PR #303): the XDG places of the same files: git's credential store, RubyGems'
-            // credentials,
-            // Podman's registry logins (Docker's config.json), pnpm's npmrc; and MySQL's login paths beside .my.cnf.
+            // Spec 186: the XDG places of the same files: git's credential store, RubyGems' credentials, Podman's
+            // registry logins (Docker's config.json), pnpm's npmrc; and MySQL's login paths beside .my.cnf.
             ".config/git/credentials",
             ".local/share/gem/credentials",
             ".config/containers/auth.json",
             ".config/pnpm/rc",
             ".mylogin.cnf",
-            // Spec 186 (review B4 of PR #303): pip (shipped), Poetry, Bundler, Terraform's CLI config, NuGet and Helm's
-            // registry logins.
+            // Spec 186: pip (shipped), Poetry, Bundler, Terraform's CLI config, NuGet and Helm's registry logins.
             ".config/pip/pip.conf",
             ".pip/pip.conf",
             ".config/pypoetry/auth.toml",
@@ -686,7 +684,7 @@ class ChildSandboxTest {
             ".terraformrc",
             ".nuget/NuGet/NuGet.Config",
             ".config/helm/registry/config.json",
-            // Spec 186 (review C1 of PR #303): where pip, Poetry, Helm, pnpm and glab keep the same files on macOS.
+            // Spec 186: where pip, Poetry, Helm, pnpm and glab keep the same files on macOS.
             "Library/Application Support/pip/pip.conf",
             "Library/Application Support/pypoetry/auth.toml",
             "Library/Preferences/helm/registry/config.json",
@@ -729,8 +727,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (D-222, release test round 3 F-06): a hidden file reads as empty on Linux, as the user guide says, and can't
-     * be written; on macOS Seatbelt refuses it. Before, Linux bound /dev/null, which bubblewrap's nodev binds refuse (EACCES).
+     * Spec 186 (D-222): a hidden file reads as empty on Linux, as the user guide says, and can't be written; on macOS
+     * Seatbelt refuses it. Before, Linux bound /dev/null, which bubblewrap's nodev binds refuse (EACCES).
      */
     @Test
     void aHiddenFileReadsAsEmptyOnLinuxAndIsRefusedOnMacOs() throws Exception {
@@ -761,8 +759,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review R1 of PR #303): the stand-in for hidden files is shared by every run, so no child may write it, even one
-     * whose writable folders hold it, as a workspace at the host's /tmp does: the stand-in's folder is hidden from that run.
+     * Spec 186: the stand-in for hidden files is shared by every run, so no child may write it, even one whose writable
+     * folders hold it, as a workspace at the host's /tmp does: the stand-in's folder is hidden from that run.
      */
     @Test
     void aRunThatCanWriteTheTempFolderCantFillTheStandIn() throws Exception {
@@ -809,8 +807,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review C3 of PR #303): a variable that names a link to a folder holding the workspace or the home hides
-     * neither; the check runs on the resolved paths.
+     * Spec 186: a variable that names a link to a folder holding the workspace or the home hides neither; the check
+     * runs on the resolved paths.
      */
     @Test
     void aVariableLinkingToTheWorkspacesParentHidesNothing() throws Exception {
@@ -830,8 +828,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review C4 of PR #303): {@code KUBECONFIG=<(...)} names {@code /dev/fd/N}, which bubblewrap can't bind over
-     * in its own {@code /dev}; entries there, or linking there, are skipped. A pipe elsewhere is still covered.
+     * Spec 186: {@code KUBECONFIG=<(...)} names {@code /dev/fd/N}, which bubblewrap can't bind over in its own
+     * {@code /dev}; entries there, or linking there, are skipped. A pipe elsewhere is still covered.
      */
     @Test
     void aVariableNamingDevFdOrAPipeLeavesTheSandboxWorking() throws Exception {
@@ -875,8 +873,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review C5 of PR #303): a session's stand-in lives in JHarness's own folder, which no child can write, not
-     * under the host's temp folder; when it is gone it is made there again, never where a running child could fill it.
+     * Spec 186: a session's stand-in lives in JHarness's own folder, which no child can write, not under the host's
+     * temp folder; when it is gone it is made there again, never where a running child could fill it.
      */
     @Test
     void aSessionsStandInLivesInJharnessesOwnFolder() throws Exception {
@@ -910,8 +908,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review B2 of PR #303): a run that hides no file of its own, only a folder, but can write the stand-in's temp
-     * folder, still can't change the stand-in that other runs bind over their hidden files.
+     * Spec 186: a run that hides no file of its own, only a folder, but can write the stand-in's temp folder, still
+     * can't change the stand-in that other runs bind over their hidden files.
      */
     @Test
     void aRunWithoutHiddenFilesCantFillTheStandInEither() throws Exception {
@@ -933,8 +931,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review B3 of PR #303): the host's XDG folders and the tools' own folder variables move the files; both the
-     * default place and the one the variable names are hidden. A relative or empty value is ignored.
+     * Spec 186: the host's XDG folders and the tools' own folder variables move the files; both the default place and
+     * the one the variable names are hidden. A relative or empty value is ignored.
      */
     @Test
     void theHostsXdgAndToolFoldersAreHiddenToo() throws Exception {
@@ -978,7 +976,7 @@ class ChildSandboxTest {
                 List.of(),
                 ChildSandbox.envHidden(
                         Map.of("XDG_CONFIG_HOME", "relative/cfg", "GH_CONFIG_DIR", "", "KUBECONFIG", "a:b")));
-        // Spec 186 (review C2 of PR #303): the tools' own variables for files and folders already on the list.
+        // Spec 186: the tools' own variables for files and folders already on the list.
         Map<String, String> more = new java.util.HashMap<>();
         for (String v : List.of(
                 "GNUPGHOME",
@@ -1241,7 +1239,7 @@ class ChildSandboxTest {
         assertTrue(e.getMessage().contains("folders on the way"), e.getMessage());
     }
 
-    /** Review F6 of PR #336: paths read back inside a hidden folder count toward the cap too. */
+    /** Paths read back inside a hidden folder count toward the cap too. */
     @Test
     void readBacksCountTowardTheCap() throws Exception {
         Path ws = this.ws.toRealPath();
@@ -1265,8 +1263,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review N2 of PR #336: a run refused because a folder can't be read says a running process may be changing it and
-     * points at the background processes; both the walk's refusal and the bind's.
+     * A run refused because a folder can't be read says a running process may be changing it and points at the
+     * background processes; both the walk's refusal and the bind's.
      */
     @Test
     void refusalsForAnUnreadableFolderPointAtRunningProcesses() throws Exception {
@@ -1423,6 +1421,392 @@ class ChildSandboxTest {
         assertFalse(o.contains("SECRET-.config/gh/other"));
     }
 
+    /**
+     * A tool's {@code reads} glob is a list of what it may read back, so it is matched as written: naming a folder gives
+     * back no secret in it, whatever the spelling, also when {@code files.deny} names that folder in one that used to deny
+     * nothing (D-255).
+     */
+    @Test
+    void readsOfAFolderGiveBackNoSecretInIt() throws Exception {
+        Files.createDirectories(ws.resolve("a/vault"));
+        Files.writeString(ws.resolve("a/vault/.env"), "SECRET-ENV\n");
+        Files.writeString(ws.resolve("a/vault/plain.txt"), "PLAIN\n");
+        for (String glob : List.of("a/vault", "a/vault/", "/a/vault", "./a/vault", "vault/", "/a/*", "a/*")) {
+            for (List<String> deny : List.of(
+                    List.<String>of(), List.of("a/vault/"), List.of("/a/vault"), List.of("vault/"), List.of("./a/*"))) {
+                ChildSandbox s =
+                        ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, deny));
+                assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+                var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), List.of(glob), false));
+                String o = run(s, "cat a/vault/.env a/vault/plain.txt 2>/dev/null", g)
+                        .output();
+                String what = "reads " + glob + ", files.deny " + deny + ": " + o;
+                assertFalse(o.contains("SECRET-ENV"), what);
+                boolean namesIt = glob.equals("a/vault") || glob.equals("a/*");
+                assertEquals(deny.isEmpty() || namesIt, o.contains("PLAIN"), what);
+            }
+        }
+    }
+
+    /**
+     * What a tool's {@code reads} names in a denied folder is read-only for it, however {@code files.deny} spells the
+     * folder, a build folder included; the files in it that are deny-listed themselves stay hidden.
+     */
+    @Test
+    void aFolderReadBackIsReadOnlyInEverySpelling() throws Exception {
+        Files.createDirectories(ws.resolve("a/vault"));
+        Files.createDirectories(ws.resolve("target"));
+        for (String deny : List.of("a/vault", "a/vault/", "/a/vault", "vault/", "**/a/vault/")) {
+            Files.writeString(ws.resolve("a/vault/plain.txt"), "PLAIN\n");
+            ChildSandbox s = sandboxDenying(List.of(deny));
+            var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), List.of("a/vault"), false));
+            String o = run(s, "cat a/vault/plain.txt; echo NEW > a/vault/plain.txt; echo NEW > a/vault/new.txt", g)
+                    .output();
+            assertTrue(o.contains("PLAIN"), deny + ": " + o);
+            assertEquals("PLAIN\n", Files.readString(ws.resolve("a/vault/plain.txt")), deny + ": " + o);
+            assertFalse(Files.exists(ws.resolve("a/vault/new.txt")), deny + ": " + o);
+        }
+        Files.writeString(ws.resolve("target/x.key"), "BUILT\n");
+        for (String deny : List.of("target", "target/")) {
+            ChildSandbox s = sandboxDenying(List.of(deny));
+            var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), List.of("target"), false));
+            String o = run(s, "cat target/x.key; echo NEW > target/x.key", g).output();
+            assertTrue(o.contains("BUILT"), deny + ": " + o);
+            assertEquals("BUILT\n", Files.readString(ws.resolve("target/x.key")), deny + ": " + o);
+        }
+    }
+
+    private ChildSandbox sandboxDenying(List<String> deny) throws Exception {
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, deny));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        return s;
+    }
+
+    /**
+     * A file a tool reads back comes back although a deny-listed link leads to it or to the folder it is in. A link shows
+     * nothing the globs don't give back: not another target, a home credential, a deny-listed file in the folder read back,
+     * or a file only the wider reading of a glob names.
+     */
+    @Test
+    void aFileReadBackWinsOverADenyListedLinkToIt() throws Exception {
+        plantCredentials();
+        for (String d : List.of("apps/web", "conf", "a/vault", "w")) {
+            Files.createDirectories(home.resolve(d));
+        }
+        for (String f : List.of(
+                "conf/.env", "conf/other.txt", "a/vault/.env", "a/vault/plain.txt", "b.dat", ".env", "w/plain.txt")) {
+            Files.writeString(home.resolve(f), "IN-" + f + "\n");
+        }
+        Files.writeString(home.resolve(".env.local"), "IN-local\n");
+        record Case(String link, String target, List<String> deny, List<String> reads, String read, boolean seen) {}
+        for (Case c : List.of(
+                new Case("apps/web/.env", "../../.env", List.of(), List.of(".env"), ".env", true),
+                new Case("x.key", ".env.local", List.of(".env*"), List.of(".env*"), ".env.local", true),
+                new Case("x.key", "conf", List.of(), List.of("conf/.env"), "conf/.env", true),
+                new Case("x.key", "conf", List.of(), List.of("conf/.env"), "conf/other.txt", false),
+                new Case("x.key", "b.dat", List.of(), List.of(".env"), "b.dat", false),
+                new Case("x.key", ".npmrc", List.of(".npmrc"), List.of(".npmrc"), ".npmrc", false),
+                new Case(
+                        "x.key",
+                        "a/vault/plain.txt",
+                        List.of("a/vault"),
+                        List.of("a/vault"),
+                        "a/vault/plain.txt",
+                        true),
+                new Case("x.key", "a/vault/.env", List.of("a/vault/"), List.of("a/vault"), "a/vault/.env", false),
+                new Case("x.key", "w", List.of("w/"), List.of("w"), "w/plain.txt", false),
+                new Case("x.key", "a/vault", List.of("a/vault/"), List.of("a/vault"), "a/vault/plain.txt", false),
+                new Case(
+                        "x.key",
+                        "a/vault/plain.txt",
+                        List.of("a/vault/"),
+                        List.of("a/vault"),
+                        "a/vault/plain.txt",
+                        false))) {
+            Path link = Files.createSymbolicLink(home.resolve(c.link()), Path.of(c.target()));
+            ChildSandbox s =
+                    ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp.toRealPath(), home, c.deny()));
+            assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+            String before = Files.readString(home.resolve(c.read()));
+            String o = new ProcessRunner(new EventBus("s-222"), () -> Origin.main(1), 30_000, s)
+                    .run(
+                            script("cat " + c.read() + " 2>/dev/null; (echo NEW > " + c.read() + ") 2>/dev/null"),
+                            List.of(),
+                            home,
+                            Duration.ofSeconds(20),
+                            Map.of(),
+                            ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), c.reads(), false)))
+                    .output();
+            assertEquals(c.seen(), o.contains(before.strip()), c + ": " + o);
+            if (c.target().equals("conf")) {
+                // Inside a hidden folder, so macOS needs a rule of its own to show it.
+                var h = ChildSandbox.hidden(
+                        s.policy(),
+                        ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), c.reads(), false)),
+                        false);
+                assertEquals(List.of(home.resolve("conf/.env")), h.back());
+            }
+            assertEquals(before, Files.readString(home.resolve(c.read())), c.toString());
+            Files.delete(link);
+        }
+    }
+
+    /**
+     * A folder read back that holds a home credential, in a folder a denied link hides: showing it again would show the
+     * credential too, so it stays hidden.
+     */
+    @Test
+    void aFolderHoldingACredentialIsNotReadBackInsideAHiddenOne() throws Exception {
+        plantCredentials();
+        Path parent = home.getParent();
+        Files.createSymbolicLink(parent.resolve("x.key"), Path.of("home"));
+        var p = ChildSandbox.Policy.forSession(parent, childTmp.toRealPath(), home, List.of("home/.config"));
+        var h = ChildSandbox.hidden(
+                p,
+                ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), List.of("home/.config"), false)),
+                false);
+        assertTrue(h.paths().containsAll(List.of(home, home.resolve(".config/gh"))), h.toString());
+        assertEquals(List.of(), h.back());
+    }
+
+    /** A link in a denied folder to that folder, or to one above it, hides nothing more: the workspace stays usable. */
+    @Test
+    void aLinkInADeniedFolderNeverHidesTheFoldersAboveIt() throws Exception {
+        Path ws = this.ws.toRealPath();
+        Path v = Files.createDirectories(ws.resolve("d/v"));
+        Files.createSymbolicLink(v.resolve("up.key"), Path.of(".."));
+        Files.createSymbolicLink(v.resolve("top.key"), Path.of("../.."));
+        Files.createSymbolicLink(v.resolve("self.key"), Path.of("."));
+        for (String glob : List.of("v", "d/v/")) {
+            var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of(glob));
+            assertEquals(List.of(v), ChildSandbox.deniedInWorkspace(p, List.of()), glob);
+        }
+    }
+
+    /**
+     * A folder read back is bound before the secret hidden in it, any other path read back after every hidden one: a file
+     * swapped for a link to a hidden file while the run starts then shows the child the file that was checked.
+     */
+    @Test
+    void onlyAFolderHoldingAHiddenPathIsReadBackBeforeTheHiddenOnes() throws Exception {
+        Files.createDirectories(ws.resolve("a/vault"));
+        Files.writeString(ws.resolve("a/vault/x.pem"), "SECRET\n");
+        Files.writeString(ws.resolve(".env"), "PUBLIC-ENV\n");
+        Files.writeString(ws.resolve("server.pem"), "SECRET-PEM\n");
+        ChildSandbox s = sandboxDenying(List.of("a/vault/"));
+        var g = ChildSandbox.Grants.NONE.withReads(
+                new ChildSandbox.Reads(List.of(), List.of("a/vault", ".env"), false));
+        String args = String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, g, null));
+        String empty = "--ro-bind " + ChildSandbox.emptyFile(s.policy()) + " ";
+        int folder = args.indexOf("--ro-bind " + ws.resolve("a/vault") + " ");
+        int inFolder = args.indexOf(empty + ws.resolve("a/vault/x.pem"));
+        int elsewhere = args.indexOf(empty + ws.resolve("server.pem"));
+        int file = args.indexOf("--ro-bind " + ws.resolve(".env") + " ");
+        assertTrue(0 < folder && folder < inFolder, args);
+        assertTrue(0 < elsewhere && elsewhere < file && inFolder < file, args);
+    }
+
+    /**
+     * Hidden and read-back paths inside each other, with a real child: a secret in a folder read back and a file read back
+     * in a hidden folder, a link in a denied folder, {@code ~/PATH}, and a denied build folder. The workspace is the home,
+     * so both lists meet.
+     */
+    @Test
+    void hiddenAndReadBackPathsInsideEachOther() throws Exception {
+        plantCredentials();
+        java.util.Map<String, String> files = new java.util.TreeMap<>(Map.of(
+                "a/vault/plain.txt", "SHOWN-VAULT",
+                "a/vault/.env", "SECRET-IN-READ-BACK",
+                "certs/other.txt", "SECRET-IN-DENIED",
+                "shared/real.dat", "SECRET-LINKED",
+                "README.md", "SHOWN-README",
+                "target/x.key", "SHOWN-BUILT",
+                "conf/keep.txt", "SHOWN-CONF",
+                ".config/other.txt", "SHOWN-CONFIG"));
+        for (var f : files.entrySet()) {
+            Files.createDirectories(home.resolve(f.getKey()).getParent());
+            Files.writeString(home.resolve(f.getKey()), f.getValue() + "\n");
+        }
+        Files.createSymbolicLink(home.resolve("certs/prod.key"), Path.of("../shared/real.dat"));
+        Files.createSymbolicLink(home.resolve("certs/readme"), Path.of("../README.md"));
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(
+                home, childTmp.toRealPath(), home, List.of("a/vault/", "certs", "target/", "/.config/", "conf")));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(
+                List.of(home.resolve(".npmrc"), home.resolve(".config/gh/hosts.yml")),
+                List.of("a/vault", "target", ".config", "conf"),
+                false));
+        // Each file is read by its name, and each write is tried after all the reads.
+        List<String> all = new java.util.ArrayList<>(files.keySet());
+        all.addAll(
+                List.of(".npmrc", ".config/gh/hosts.yml", ".pypirc", ".kube/config", "certs/prod.key", "certs/readme"));
+        String names = String.join(" ", all);
+        String o = new ProcessRunner(new EventBus("s-222"), () -> Origin.main(1), 30_000, s)
+                .run(
+                        script("for f in " + names + "; do cat $f 2>/dev/null; done\n"
+                                + "for f in a/vault/plain.txt a/vault/.env target/x.key conf/keep.txt .config/other.txt"
+                                + " .config/gh/hosts.yml .npmrc shared/real.dat; do"
+                                + " (echo CHANGED > $f) 2>/dev/null && echo wrote $f; done\n"
+                                + "mv a/vault a/moved 2>/dev/null && echo moved\n"
+                                + "(echo CHANGED > README.md) && echo wrote README.md"),
+                        List.of(),
+                        home,
+                        Duration.ofSeconds(20),
+                        Map.of(),
+                        g)
+                .output();
+        for (String shown : List.of(
+                "SHOWN-VAULT",
+                "SHOWN-README",
+                "SHOWN-BUILT",
+                "SHOWN-CONF",
+                "SHOWN-CONFIG",
+                "SECRET-.npmrc",
+                "SECRET-.config/gh/hosts.yml")) {
+            assertTrue(o.contains(shown), shown + " in " + o);
+        }
+        for (String hidden : List.of(
+                "SECRET-IN-READ-BACK", "SECRET-IN-DENIED", "SECRET-LINKED", "SECRET-.pypirc", "SECRET-.kube/config")) {
+            assertFalse(o.contains(hidden), hidden + " in " + o);
+        }
+        assertFalse(o.contains("moved"), o);
+        assertEquals(
+                List.of("wrote README.md"),
+                o.lines().filter(l -> l.startsWith("wrote")).toList(),
+                o);
+        for (var f : files.entrySet()) {
+            String now = f.getKey().equals("README.md") ? "CHANGED" : f.getValue();
+            assertEquals(now + "\n", Files.readString(home.resolve(f.getKey())), f.getKey());
+        }
+    }
+
+    /**
+     * With the home as the workspace, a tool's workspace glob gives back nothing the home's hidden list or JHarness's own
+     * folder holds, whatever {@code files.deny} says; only {@code ~/PATH} names such a file.
+     */
+    @Test
+    void aWorkspaceGlobGivesBackNoHomeCredential() throws Exception {
+        plantCredentials();
+        Files.createDirectories(home.resolve(".jharness"));
+        Files.writeString(home.resolve(".jharness/keys"), "SECRET-JHARNESS\n");
+        Files.createDirectories(home.resolve(".ssh"));
+        Files.writeString(home.resolve(".ssh/config"), "SECRET-SSH\n");
+        record Case(List<String> deny, List<String> reads) {}
+        for (Case c : List.of(
+                new Case(List.of("**/.npmrc"), List.of(".npmrc")),
+                new Case(List.of("/.npmrc"), List.of(".npmrc")),
+                new Case(List.of(".npmrc"), List.of(".npmrc")),
+                new Case(List.of("**/.ssh/config"), List.of("**/config", ".ssh/config")),
+                new Case(List.of(".config"), List.of(".config")),
+                new Case(List.of(".config/"), List.of(".config")),
+                new Case(List.of("*/"), List.of("*")),
+                new Case(List.of("*"), List.of("*")))) {
+            ChildSandbox s =
+                    ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp.toRealPath(), home, c.deny()));
+            assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+            var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), c.reads(), false));
+            String o = new ProcessRunner(new EventBus("s-222"), () -> Origin.main(1), 30_000, s)
+                    .run(
+                            script("cat .npmrc .ssh/config .jharness/keys .config/gh/hosts.yml 2>/dev/null"),
+                            List.of(),
+                            home,
+                            Duration.ofSeconds(20),
+                            Map.of(),
+                            g)
+                    .output();
+            assertFalse(o.contains("SECRET-"), c + ": " + o);
+        }
+        // The globs give nothing of it back in the first place, whatever order the sandbox puts its rules in.
+        for (List<String> reads : List.of(List.of(".npmrc", ".ssh", ".config/gh", ".jharness"), List.of("*"))) {
+            var p = ChildSandbox.Policy.forSession(home, childTmp.toRealPath(), home, reads);
+            var given = ChildSandbox.hidden(
+                    p, ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), reads, false)), false);
+            for (Path back : java.util.stream.Stream.concat(given.readOnly().stream(), given.back().stream())
+                    .toList()) {
+                assertTrue(p.hidden().stream().noneMatch(back::startsWith), reads + " gives back " + back);
+            }
+        }
+        // Named as a home file it comes back, also when the deny list matches it and the glob names it too.
+        ChildSandbox s = ChildSandbox.detect(
+                ChildSandbox.Policy.forSession(home, childTmp.toRealPath(), home, List.of(".npmrc")));
+        var g = ChildSandbox.Grants.NONE.withReads(
+                new ChildSandbox.Reads(List.of(home.resolve(".npmrc")), List.of(".npmrc"), false));
+        ChildSandbox.Hidden h = ChildSandbox.hidden(s.policy(), g, false);
+        assertTrue(h.readOnly().contains(home.resolve(".npmrc")) && !h.paths().contains(home.resolve(".npmrc")));
+    }
+
+    /**
+     * A deny-listed link hides the file it leads to; denying the folder the link is in, in any spelling, doesn't show that
+     * file. A link only the folder's own glob matches hides nothing, so {@code vault/readme} doesn't hide the README.
+     */
+    @Test
+    void aDenyListedLinkInADeniedFolderStillHidesItsTarget() throws Exception {
+        for (String d : List.of("shared", "certs/sub", "certs/target")) {
+            Files.createDirectories(ws.resolve(d));
+        }
+        Path ws = this.ws.toRealPath();
+        Path real = Files.writeString(ws.resolve("shared/real.dat"), "SECRET-LINKED");
+        Path deep = Files.writeString(ws.resolve("shared/deep.dat"), "SECRET-DEEP");
+        Path readme = Files.writeString(ws.resolve("README.md"), "OPEN");
+        Path built = Files.writeString(ws.resolve("shared/built.dat"), "OPEN");
+        Files.createSymbolicLink(ws.resolve("certs/prod.key"), Path.of("../shared/real.dat"));
+        Files.createSymbolicLink(ws.resolve("certs/sub/deep.key"), Path.of("../../shared/deep.dat"));
+        Files.createSymbolicLink(ws.resolve("certs/readme"), Path.of("../README.md"));
+        Files.createSymbolicLink(ws.resolve("certs/own.key"), Path.of("sub/own.dat"));
+        Files.writeString(ws.resolve("certs/sub/own.dat"), "x");
+        // In a build folder a link was never looked at.
+        Files.createSymbolicLink(ws.resolve("certs/target/b.key"), Path.of("../../shared/built.dat"));
+        Path certs = ws.resolve("certs");
+        assertEquals(
+                java.util.Set.of(real, deep, ws.resolve("certs/sub/own.dat")),
+                java.util.Set.copyOf(ChildSandbox.deniedInWorkspace(
+                        ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of()), List.of())));
+        for (String glob : List.of("certs", "certs/", "/certs", "certs/**", "./certs/", "**/certs/")) {
+            var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of(glob));
+            List<Path> hidden = ChildSandbox.deniedInWorkspace(p, List.of());
+            assertEquals(List.of(certs, deep, real), hidden.stream().sorted().toList(), glob);
+            // The same when a tool reads the folder back.
+            List<Path> back = new java.util.ArrayList<>();
+            hidden = ChildSandbox.deniedInWorkspace(p, List.of("certs"), back);
+            assertTrue(back.contains(certs), glob + back);
+            assertTrue(hidden.containsAll(List.of(real, deep)), glob + hidden);
+            assertFalse(hidden.contains(readme) || hidden.contains(built), glob + hidden);
+        }
+        // A second glob that names the link itself counts on its own.
+        var both = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of("certs/", "certs/re*"));
+        assertTrue(ChildSandbox.deniedInWorkspace(both, List.of()).contains(readme));
+    }
+
+    /** Links in a denied folder that lead nowhere new don't count toward the limit. */
+    @Test
+    void manyLinksInADeniedFolderDontRefuseTheRun() throws Exception {
+        Path ws = this.ws.toRealPath();
+        Path certs = Files.createDirectories(ws.resolve("certs"));
+        Files.writeString(ws.resolve("shared.dat"), "x");
+        Files.writeString(certs.resolve("own.dat"), "x");
+        for (int i = 0; i <= ChildSandbox.MAX_HIDDEN_FILES; i++) {
+            Files.createSymbolicLink(certs.resolve(i + ".key"), Path.of(i % 2 == 0 ? "own.dat" : "../shared.dat"));
+        }
+        var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of("certs"));
+        assertEquals(
+                List.of(certs, ws.resolve("shared.dat")),
+                ChildSandbox.deniedInWorkspace(p, List.of()).stream().sorted().toList());
+    }
+
+    /** A folder denied before and read back is given back whole, as before. */
+    @Test
+    void aDeniedFolderReadBackIsWhole() throws Exception {
+        Files.createDirectories(ws.resolve("a/vault/d"));
+        Files.writeString(ws.resolve("a/vault/d/x"), "x");
+        for (String deny : List.of("a/vault", "a/vault/**", "**/vault")) {
+            List<Path> back = new java.util.ArrayList<>();
+            var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of(deny));
+            List<Path> hidden = ChildSandbox.deniedInWorkspace(p, List.of("a/vault"), back);
+            assertEquals(List.of(ws.resolve("a/vault")), back, deny);
+            assertTrue(hidden.stream().noneMatch(h -> h.startsWith(ws.resolve("a"))), deny + hidden);
+        }
+    }
+
     /** Spec 177 AC-01, AC-02, AC-03 on macOS: the profile denies reads and writes of every hidden path and allows reads back. */
     @Test
     void theSeatbeltProfileHidesTheListAndDeniedFiles() throws Exception {
@@ -1525,9 +1909,9 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review A3 of PR #308: a failed run's output chooses which strings the host tests for existence, so the model's hint
-     * names no path (it would learn which exist outside the root), and the user's event never names the home, a folder
-     * above it, a hidden path or anything in ~/.jharness, which the setting refuses anyway.
+     * A failed run's output chooses which strings the host tests for existence, so the model's hint names no path (it
+     * would learn which exist outside the root), and the user's event never names the home, a folder above it, a hidden
+     * path or anything in ~/.jharness, which the setting refuses anyway.
      */
     @Test
     void aFailedRunsHintNamesNoPathAndItsEventNoPrivateOne() throws Exception {
@@ -1558,8 +1942,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review A2 of PR #308: a user tool's {@code reads} entry un-hides a hidden path only as written, inside it, through no
-     * link. A link a build plants in a writable cache ({@code ~/.npm/extra -> ~/.ssh}) un-hides nothing, on Linux and macOS.
+     * A user tool's {@code reads} entry un-hides a hidden path only as written, inside it, through no link. A link a
+     * build plants in a writable cache ({@code ~/.npm/extra -> ~/.ssh}) un-hides nothing, on Linux and macOS.
      */
     @Test
     void aLinkInAReadsEntryUnhidesNothing() throws Exception {
@@ -1598,9 +1982,9 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review S1 of PR #308: a deny-listed workspace file a user tool reads back ({@code reads: [".env"]}) that is a link,
-     * committed or made by a build, gives back nothing: its target (a key in the home, a file outside the root) stays
-     * hidden, on Linux and macOS. A real file is still read back.
+     * A deny-listed workspace file a user tool reads back ({@code reads: [".env"]}) that is a link, committed or made
+     * by a build, gives back nothing: its target (a key in the home, a file outside the root) stays hidden, on Linux
+     * and macOS. A real file is still read back.
      */
     @Test
     void aReadBackWorkspaceFileThatIsALinkGivesNothingBack() throws Exception {
@@ -1641,9 +2025,9 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R1 of PR #308: a path under /tmp or a runtime folder that a project's tool file or the model names gets no bind
-     * back into the run (a Kerberos ticket in /tmp, a registry login in /run/user/UID); one the user's own tool file names
-     * still does, as spec 101 binds what the host names there.
+     * A path under /tmp or a runtime folder that a project's tool file or the model names gets no bind back into the
+     * run (a Kerberos ticket in /tmp, a registry login in /run/user/UID); one the user's own tool file names still
+     * does, as spec 101 binds what the host names there.
      */
     @Test
     void aProjectsValuesGetNoBindBackUnderTmpOrARuntimeFolder() throws Exception {
@@ -1703,8 +2087,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review A5 of PR #308: a system folder in the root that holds a daemon's socket folder, as /nix holds
-     * /nix/var/nix/daemon-socket, gets that folder empty, unless the user's processes.readable names it.
+     * A system folder in the root that holds a daemon's socket folder, as /nix holds /nix/var/nix/daemon-socket, gets
+     * that folder empty, unless the user's processes.readable names it.
      */
     @Test
     void aSystemSocketFolderIsEmptiedUnlessTheUserReadsIt() throws Exception {
@@ -1758,7 +2142,7 @@ class ChildSandboxTest {
                 ev.getFirst().body().get("paths").get(0).asText());
         assertEquals("processes.readable", ev.getFirst().body().get("setting").asText());
         String hint = BuildOperations.unlistedHint("maven", r);
-        // Review A3 of PR #308: the model's hint names no path; the paths are the user's, in the event.
+        // The model's hint names no path; the paths are the user's, in the event.
         assertTrue(!hint.contains(sdk.toString()) && hint.contains("processes.readable"), hint);
         // A run that succeeds, or one whose output names only what it sees, names nothing.
         ProcessResult ok = runner.run(
@@ -1796,8 +2180,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Security review of spec 128: a run started for another caller (a plugin, a subagent) gets that caller's proxy password,
-     * never main's, and sees only its own caller's Maven settings, never another's.
+     * A run started for another caller (a plugin, a subagent) gets that caller's proxy password, never main's, and sees
+     * only its own caller's Maven settings, never another's.
      */
     @Test
     void eachCallerGetsOnlyItsOwnProxyCredentials() throws Exception {
@@ -1845,8 +2229,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Security review of spec 128: wrap(), which every run goes through, builds the sandbox from the caller's route, so a
-     * plugin's run sees its own settings folder and never main's (bubblewrap binds, the Seatbelt profile).
+     * {@code wrap()}, which every run goes through, builds the sandbox from the caller's route, so a plugin's run sees
+     * its own settings folder and never main's (bubblewrap binds, the Seatbelt profile).
      */
     @Test
     void wrapUsesTheCallersRoute() throws Exception {
@@ -1891,8 +2275,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Security review of spec 128: Seatbelt matches resolved paths, so with the socket's folder reached through a link (macOS's
-     * /var is /private/var) the deny and the allow name the resolved folder too.
+     * Seatbelt matches resolved paths, so with the socket's folder reached through a link (macOS's /var is
+     * /private/var) the deny and the allow name the resolved folder too.
      */
     @Test
     void theSeatbeltRulesNameTheResolvedCallersFolder() throws Exception {
@@ -1994,9 +2378,9 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 212 AC-07: the workspace is the home and its .jharness a link to a folder there, as dotfile managers make it. On
-     * Linux nothing runs (review R1 of PR #343: bubblewrap can't mount over the link, which a child could replace); with
-     * Seatbelt the folder it leads to is out of reach.
+     * Spec 212 AC-07: the workspace is the home and its .jharness a link to a folder there, as dotfile managers make
+     * it. On Linux nothing runs (bubblewrap can't mount over the link, which a child could replace); with Seatbelt the
+     * folder it leads to is out of reach.
      */
     @Test
     void aChildCantReachALinkedJharnessFolderInAHomeWorkspace() throws Exception {
@@ -2027,7 +2411,7 @@ class ChildSandboxTest {
         assertFalse(Files.exists(target.resolve("new")));
     }
 
-    /** Review R1 of PR #343: under bubblewrap a linked JHarness folder in a writable folder means no process runs, and says why. */
+    /** Under bubblewrap a linked JHarness folder in a writable folder means no process runs, and says why. */
     private static void assertLinkedFailsClosedOnLinux(boolean plain, ChildSandbox s) {
         if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
             assertFalse(s.available(), "a replaceable link must keep processes from running");
@@ -2036,10 +2420,10 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R1 of PR #343: {@code ~/.jharness} is a link to {@code ~/dotfiles/jh}, tracked as a link by a git repository at
-     * {@code repo}, whose branch other has a real .jharness folder with settings. A child in a workspace at {@code repo} that
-     * removes or moves the link, makes a folder in its place and plants settings there, or checks out the other branch,
-     * leaves the link and the folder it leads to as they were.
+     * {@code ~/.jharness} is a link to {@code ~/dotfiles/jh}, tracked as a link by a git repository at {@code repo},
+     * whose branch other has a real .jharness folder with settings. A child in a workspace at {@code repo} that removes
+     * or moves the link, makes a folder in its place and plants settings there, or checks out the other branch, leaves
+     * the link and the folder it leads to as they were.
      */
     private void assertLinkedJharnessCantBeReplaced(Path repo) throws Exception {
         Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
@@ -2092,7 +2476,7 @@ class ChildSandboxTest {
         assertLinkedJharnessCantBeReplaced(base);
     }
 
-    /** Review R1 of PR #343: Seatbelt denies removing or renaming the link itself, by the path given and its folder's real one. */
+    /** Seatbelt denies removing or renaming the link itself, by the path given and its folder's real one. */
     @Test
     void theSeatbeltRulesKeepALinkedJharnessFolderInPlace() throws Exception {
         Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
@@ -2102,10 +2486,10 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R5 of PR #343: the link a child could replace is further along where {@code ~/.jharness} leads, not on its
-     * path as written: {@code ~/.jharness -> ~/proj/lnk/jh}, {@code ~/proj/lnk -> ~/proj/real}, the workspace {@code
-     * ~/proj}. Linux runs no process; Seatbelt denies removing {@code lnk}, and a child that swaps it for a link to a
-     * folder of its own leaves it as it was.
+     * The link a child could replace is further along where {@code ~/.jharness} leads, not on its path as written:
+     * {@code ~/.jharness -> ~/proj/lnk/jh}, {@code ~/proj/lnk -> ~/proj/real}, the workspace {@code ~/proj}. Linux runs
+     * no process; Seatbelt denies removing {@code lnk}, and a child that swaps it for a link to a folder of its own
+     * leaves it as it was.
      */
     @Test
     void aLinkFurtherAlongALinkedJharnessFolderCantBeReplaced() throws Exception {
@@ -2139,8 +2523,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R8 of PR #343: as R5, with {@code ~/.jharness -> ~/PROJ/lnk/jh} on a file system that ignores case (macOS):
-     * the link {@code lnk} is still found in the workspace {@code ~/proj}, and Seatbelt denies removing it.
+     * As the test above, with {@code ~/.jharness -> ~/PROJ/lnk/jh} on a file system that ignores case (macOS): the link
+     * {@code lnk} is still found in the workspace {@code ~/proj}, and Seatbelt denies removing it.
      */
     @Test
     void aLinkReachedInAnotherCaseIsFound() throws Exception {
@@ -2159,8 +2543,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R6 of PR #343: with another home (--home), the real user's ~/.jharness is missing and the workspace holds
-     * where it would be. Linux runs no process; Seatbelt denies making it. Either way nothing is made there.
+     * With another home (--home), the real user's ~/.jharness is missing and the workspace holds where it would be.
+     * Linux runs no process; Seatbelt denies making it. Either way nothing is made there.
      */
     @Test
     void aMissingUsersJharnessFolderCantBeMade() throws Exception {
@@ -2208,5 +2592,93 @@ class ChildSandboxTest {
         assertTrue(p.hidden().contains(home.resolve(".jharness")), p.hidden().toString());
         assertTrue(p.hidden().contains(user), p.hidden().toString());
         assertTrue(ChildSandbox.jharnessFolder(p, user) && ChildSandbox.jharnessFolder(p, home.resolve(".jharness")));
+    }
+
+    /** Spec 216 (D-250): the home's credential files, as the user keeps them, for the home-workspace tests. */
+    private void plantHomeCredentials() throws Exception {
+        Files.createDirectories(home.resolve(".aws"));
+        Files.writeString(home.resolve(".aws/credentials"), "aws_secret_access_key = SECRET-AWS\n");
+        Files.createDirectories(home.resolve(".config/gh"));
+        Files.writeString(home.resolve(".config/gh/hosts.yml"), "oauth_token: SECRET-GH\n");
+        Files.writeString(home.resolve(".config/other.txt"), "VISIBLE-CONFIG\n");
+        Files.writeString(home.resolve(".git-credentials"), "https://u:SECRET-GITCRED@example.invalid\n");
+    }
+
+    /**
+     * Spec 216 AC-08: with the home as the workspace, a child reads none of the home's credential files (the four named in
+     * the roadmap among them), and can't rename, remove or replace their folders to bring them into sight of a later run.
+     */
+    @Test
+    void aChildCantReachTheHomesCredentialFilesWhenTheWorkspaceIsTheHome() throws Exception {
+        plantHomeCredentials();
+        ws = home;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        String o = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "cat .aws/credentials .netrc .config/gh/hosts.yml .git-credentials 2>/dev/null",
+                                "cat .config/other.txt",
+                                "mv .config moved 2>/dev/null && echo moved-config",
+                                "mv .config/gh .config/gh2 2>/dev/null && echo moved-gh",
+                                // Whatever rm reports (on macOS it can exit 0 on a folder it may not list), the files
+                                // stay: checked below.
+                                "rm -rf .aws 2>/dev/null",
+                                "echo done"))
+                .output();
+        assertTrue(o.contains("done") && o.contains("VISIBLE-CONFIG"), o);
+        assertFalse(o.contains("SECRET") || o.contains("moved-"), o);
+        String later = run(
+                        s,
+                        "cat .aws/credentials .config/gh/hosts.yml moved/gh/hosts.yml .config/gh2/hosts.yml 2>/dev/null; echo done")
+                .output();
+        assertFalse(later.contains("SECRET"), later);
+        assertEquals("oauth_token: SECRET-GH\n", Files.readString(home.resolve(".config/gh/hosts.yml")));
+        assertEquals("aws_secret_access_key = SECRET-AWS\n", Files.readString(home.resolve(".aws/credentials")));
+    }
+
+    /**
+     * Spec 216 AC-09: {@code ~/.aws} is a link to {@code ~/dotfiles/aws}, as dotfile managers make it, and the workspace is
+     * the home. A child that removes the link and makes a folder in its place leaves {@code dotfiles/aws} hidden from the
+     * next runs: the sandbox hides where the link led when the session started (its policy is made real then).
+     */
+    @Test
+    void aReplacedCredentialLinkLeavesWhatItLedToHidden() throws Exception {
+        Path target = Files.createDirectories(home.resolve("dotfiles/aws"));
+        Files.writeString(target.resolve("credentials"), "aws_secret_access_key = SECRET-LINKED\n");
+        Files.createSymbolicLink(home.resolve(".aws"), target);
+        ws = home;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        String first = run(
+                        s,
+                        String.join(
+                                "\n",
+                                "cat .aws/credentials dotfiles/aws/credentials 2>/dev/null",
+                                "rm .aws 2>/dev/null && mkdir .aws 2>/dev/null && echo replaced",
+                                "mv dotfiles elsewhere 2>/dev/null && echo moved-dotfiles",
+                                "echo done"))
+                .output();
+        assertTrue(first.contains("done"), first);
+        assertFalse(first.contains("SECRET") || first.contains("moved-"), first);
+        String next = run(
+                        s,
+                        "cat dotfiles/aws/credentials elsewhere/aws/credentials .aws/credentials 2>/dev/null; echo done")
+                .output();
+        assertTrue(next.contains("done"), next);
+        assertFalse(next.contains("SECRET"), next);
+    }
+
+    /** Spec 216: a deny-listed name with a line break in it is hidden from children too. */
+    @Test
+    void aDenyListedNameWithALineBreakIsHidden() throws Exception {
+        Files.createDirectories(ws.resolve("keys"));
+        Files.writeString(ws.resolve("keys/a\n.key"), "SECRET-LINEBREAK\n");
+        Files.writeString(ws.resolve("keys/plain.txt"), "VISIBLE\n");
+        ChildSandbox s = sandbox();
+        String o = run(s, "cat keys/* 2>/dev/null; echo done").output();
+        assertTrue(o.contains("VISIBLE") && o.contains("done"), o);
+        assertFalse(o.contains("SECRET"), o);
     }
 }

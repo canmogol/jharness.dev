@@ -1,6 +1,7 @@
 package dev.jharness.process;
 
 import dev.jharness.security.DenyList;
+import dev.jharness.security.HiddenHome;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -27,146 +28,23 @@ public final class ChildSandbox {
     static final Path BWRAP = Path.of("/usr/bin/bwrap");
     static final Path TRUE = Path.of("/usr/bin/true");
     static final Path TOUCH = Path.of("/usr/bin/touch");
-
     /**
-     * What every child can't read under the home, relative to it: D-048's credential folders, and since spec 177 (D-213,
-     * F-06) the credential files and folders other tools keep there. A user's own tool definition may give one back
-     * read-only ({@link Reads}), never {@code .jharness}.
+     * What every child can't read under the home, relative to it (D-048, D-213); since spec 216 (D-250) kept in
+     * {@link HiddenHome}, which the file policy hides too.
      */
-    public static final List<String> HOME_HIDDEN = List.of(
-            ".jharness",
-            ".ssh",
-            ".aws",
-            ".gnupg",
-            ".config/gcloud",
-            ".netrc",
-            ".git-credentials",
-            ".config/gh",
-            ".config/hub",
-            ".config/glab-cli",
-            ".docker/config.json",
-            ".kube/config",
-            ".npmrc",
-            ".yarnrc.yml",
-            ".m2/settings.xml",
-            ".m2/settings-security.xml",
-            ".gradle/gradle.properties",
-            ".cargo/credentials",
-            ".cargo/credentials.toml",
-            ".pypirc",
-            ".gem/credentials",
-            ".terraform.d/credentials.tfrc.json",
-            ".azure",
-            ".config/op",
-            ".vault-token",
-            ".pgpass",
-            ".my.cnf",
-            ".s3cfg",
-            ".boto",
-            ".oci",
-            ".composer/auth.json",
-            ".config/composer/auth.json",
-            ".huggingface/token",
-            ".cache/huggingface/token",
-            // Spec 186 (review R5 of PR #303): the XDG places of files above, and MySQL's login paths.
-            ".config/git/credentials",
-            ".local/share/gem/credentials",
-            ".config/containers/auth.json",
-            ".config/pnpm/rc",
-            ".mylogin.cnf",
-            // Spec 186 (review B4 of PR #303): pip (shipped) and Poetry index credentials, Bundler's, Terraform's CLI
-            // config,
-            // NuGet's and Helm's registry logins.
-            ".config/pip/pip.conf",
-            ".pip/pip.conf",
-            ".config/pypoetry/auth.toml",
-            ".bundle/config",
-            ".terraformrc",
-            ".nuget/NuGet/NuGet.Config",
-            ".config/helm/registry/config.json",
-            // Spec 186 (review C1 of PR #303): where pip, Poetry, Helm, pnpm and glab keep the same files on macOS.
-            "Library/Application Support/pip/pip.conf",
-            "Library/Application Support/pypoetry/auth.toml",
-            "Library/Preferences/helm/registry/config.json",
-            "Library/Preferences/pnpm/rc",
-            "Library/Application Support/glab-cli");
+    public static final List<String> HOME_HIDDEN = HiddenHome.PATHS;
 
-    /**
-     * Spec 186 (reviews B3 and C2 of PR #303): where the host's environment moves files and folders of {@link #HOME_HIDDEN}.
-     * Exactly these variables are read: {@code XDG_CONFIG_HOME}, {@code XDG_DATA_HOME} and {@code XDG_CACHE_HOME} (the
-     * list's {@code .config/}, {@code .local/share/} and {@code .cache/} entries under them); the folders {@code GH_CONFIG_DIR},
-     * {@code GNUPGHOME}, {@code CLOUDSDK_CONFIG} and {@code AZURE_CONFIG_DIR}; {@code config.json} in {@code DOCKER_CONFIG},
-     * {@code credentials} and {@code credentials.toml} in {@code CARGO_HOME}, {@code gradle.properties} in
-     * {@code GRADLE_USER_HOME}, {@code token} in {@code HF_HOME}; the files {@code AWS_SHARED_CREDENTIALS_FILE},
-     * {@code AWS_CONFIG_FILE}, {@code NETRC}, {@code NPM_CONFIG_USERCONFIG} (either case), {@code PGPASSFILE},
-     * {@code HF_TOKEN_PATH}, {@code PIP_CONFIG_FILE}, {@code TF_CLI_CONFIG_FILE}, {@code HELM_REGISTRY_CONFIG}; and every
-     * file {@code KUBECONFIG} lists. Hidden besides the default places. A relative or empty value is ignored, as the tools
-     * treat it as unset or relative to a folder they would change to.
-     */
+    /** Spec 186: where {@code env} moves the files and folders of {@link #HOME_HIDDEN} ({@link HiddenHome#envHidden}). */
     static List<Path> envHidden(Map<String, String> env) {
-        List<Path> out = new ArrayList<>();
-        for (String[] xdg : new String[][] {
-            {"XDG_CONFIG_HOME", ".config/"}, {"XDG_DATA_HOME", ".local/share/"}, {"XDG_CACHE_HOME", ".cache/"}
-        }) {
-            Path base = absolute(env.get(xdg[0]));
-            if (base != null) {
-                for (String h : HOME_HIDDEN) {
-                    if (h.startsWith(xdg[1])) {
-                        out.add(base.resolve(h.substring(xdg[1].length())));
-                    }
-                }
-            }
-        }
-        for (String v : List.of(
-                "GH_CONFIG_DIR",
-                "GNUPGHOME",
-                "CLOUDSDK_CONFIG",
-                "AZURE_CONFIG_DIR",
-                "AWS_SHARED_CREDENTIALS_FILE",
-                "AWS_CONFIG_FILE",
-                "NETRC",
-                "NPM_CONFIG_USERCONFIG",
-                "npm_config_userconfig",
-                "PGPASSFILE",
-                "HF_TOKEN_PATH",
-                "PIP_CONFIG_FILE",
-                "TF_CLI_CONFIG_FILE",
-                "HELM_REGISTRY_CONFIG")) {
-            Path p = absolute(env.get(v));
-            if (p != null) {
-                out.add(p);
-            }
-        }
-        for (String[] in : new String[][] {
-            {"DOCKER_CONFIG", "config.json"},
-            {"CARGO_HOME", "credentials"},
-            {"CARGO_HOME", "credentials.toml"},
-            {"GRADLE_USER_HOME", "gradle.properties"},
-            {"HF_HOME", "token"}
-        }) {
-            Path base = absolute(env.get(in[0]));
-            if (base != null) {
-                out.add(base.resolve(in[1]));
-            }
-        }
-        String kube = env.get("KUBECONFIG");
-        if (kube != null) {
-            for (String k : kube.split(java.io.File.pathSeparator)) {
-                Path f = absolute(k);
-                if (f != null) {
-                    out.add(f);
-                }
-            }
-        }
-        return out.stream().distinct().toList();
+        return HiddenHome.envHidden(env);
     }
 
     /**
-     * Spec 186 (reviews C3 and C4 of PR #303): whether a path the environment names can be hidden. Not when it, with its
-     * links resolved, is or holds the home or the workspace (those resolved too): hiding them would refuse every run. Not
-     * when it, or what it links to, lies in what bubblewrap replaces ({@code /dev/fd/N} from {@code KUBECONFIG=<(...)}):
-     * the sandbox can't make the bind target there, and the child sees its own {@code /dev} and {@code /proc} anyway. A
-     * pipe or socket elsewhere stays hidden: bubblewrap binds the stand-in over it, and skipping it would leave it readable.
+     * Spec 186: whether a path the environment names can be hidden. Not when it, with its links resolved, is or holds
+     * the home or the workspace (those resolved too): hiding them would refuse every run. Not when it, or what it links
+     * to, lies in what bubblewrap replaces ({@code /dev/fd/N} from {@code KUBECONFIG=<(...)}): the sandbox can't make
+     * the bind target there, and the child sees its own {@code /dev} and {@code /proc} anyway. A pipe or socket
+     * elsewhere stays hidden: bubblewrap binds the stand-in over it, and skipping it would leave it readable.
      */
     static boolean hideable(Path e, Path home, Path workspace) {
         if (e.getNameCount() == 0 || underReplaced(e)) {
@@ -193,20 +71,8 @@ public final class ChildSandbox {
         return REPLACED.stream().anyMatch(a::startsWith);
     }
 
-    private static Path absolute(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        try {
-            Path p = Path.of(value);
-            return p.isAbsolute() ? p.normalize() : null;
-        } catch (java.nio.file.InvalidPathException e) {
-            return null;
-        }
-    }
-
     /** Spec 186: {@link #envHidden} of this host, read once when JHarness starts. */
-    static final List<Path> HOST_ENV_HIDDEN = envHidden(dev.jharness.config.Environment.all());
+    static final List<Path> HOST_ENV_HIDDEN = HiddenHome.HOST_ENV;
 
     /** Spec 177: a run with more deny-listed workspace files than this is refused rather than run with some of them readable. */
     static final int MAX_HIDDEN_FILES = 2000;
@@ -216,9 +82,9 @@ public final class ChildSandbox {
      * @param tmp a private temp folder; writable, passed as {@code TMPDIR}
      * @param hidden folders and files children can't read
      * @param deny the session's deny list (spec 177, F-02): the workspace files it matches are hidden from children too
-     * @param state JHarness's own folder ({@code ~/.jharness}), hidden from every child and never writable to one, where
-     *     the Linux stand-in for hidden files lives (spec 186, review C5 of PR #303); null for a policy that isn't a
-     *     session's, whose stand-in is made once under the host's temp folder and never made again there
+     * @param state JHarness's own folder ({@code ~/.jharness}), hidden from every child and never writable to one,
+     *     where the Linux stand-in for hidden files lives (spec 186); null for a policy that isn't a session's, whose
+     *     stand-in is made once under the host's temp folder and never made again there
      * @param readable folders and files every child may read besides the allowlist's own (spec 197, {@code processes.readable});
      *     on Linux only, where a child's root holds nothing else ({@link RootAllowlist})
      */
@@ -260,8 +126,8 @@ public final class ChildSandbox {
         }
 
         /**
-         * Spec 186 (review B3 of PR #303): also where {@code env} moves those files ({@link ChildSandbox#envHidden}); null
-         * is this host's environment, as JHarness read it at start.
+         * Spec 186: also where {@code env} moves those files ({@link ChildSandbox#envHidden}); null is this host's
+         * environment, as JHarness read it at start.
          */
         static Policy forSession(Path workspace, Path tmp, Path home, List<String> deny, Map<String, String> env) {
             List<Path> hidden =
@@ -279,15 +145,15 @@ public final class ChildSandbox {
                     hidden.add(e);
                 }
             }
-            // Spec 186 (review C5 of PR #303): the stand-in for hidden files lives in JHarness's own folder.
+            // Spec 186: the stand-in for hidden files lives in JHarness's own folder.
             return new Policy(workspace, tmp, List.copyOf(hidden), new DenyList(deny), home.resolve(".jharness"));
         }
     }
 
     /**
-     * Review A1 of PR #308 (D-227): the values of a run that a trusted project's tool file or the model chose, not the host or
-     * the user. They bring no folder into a Linux child's root ({@link RootAllowlist}); one inside the workspace, a grant or a
-     * folder already there is seen anyway.
+     * D-227: the values of a run that a trusted project's tool file or the model chose, not the host or the user. They
+     * bring no folder into a Linux child's root ({@link RootAllowlist}); one inside the workspace, a grant or a folder
+     * already there is seen anyway.
      *
      * @param args argv entries, as passed
      * @param env names of environment variables
@@ -335,8 +201,8 @@ public final class ChildSandbox {
         }
 
         /**
-         * Maven's proxy settings for this route's caller, next to the socket: each caller's own file, holding only its own
-         * credentials (security review of spec 128).
+         * Maven's proxy settings for this route's caller, next to the socket: each caller's own file, holding only its
+         * own credentials.
          */
         public Path settingsFile() {
             return callerDir().resolve("maven-settings.xml");
@@ -500,7 +366,7 @@ public final class ChildSandbox {
                     writable, network, loopback, semaphores, serves, serveSocket, userTemp, noWorkspace, r, confined);
         }
 
-        /** The same grants, with these values of the run confined (review A1 of PR #308). */
+        /** The same grants, with these values of the run confined. */
         public Grants withConfined(Confined c) {
             return new Grants(
                     writable, network, loopback, semaphores, serves, serveSocket, userTemp, noWorkspace, reads, c);
@@ -526,7 +392,7 @@ public final class ChildSandbox {
     private final String reason;
     private final ProxyRoute route;
     private final List<String> bridge;
-    /** Security review of spec 128: the proxy password for a caller other than main, so its processes' questions name it. */
+    /** The proxy password for a caller other than main, so its processes' questions name it. */
     private final java.util.function.Function<String, String> callers;
 
     private ChildSandbox(Policy policy, Mechanism mechanism, String reason) {
@@ -666,7 +532,7 @@ public final class ChildSandbox {
                 real.workspace(),
                 Duration.ofSeconds(15));
         if (m == Mechanism.BUBBLEWRAP) {
-            // Spec 201 (review F2): checked once, at start, so the session can say what it means.
+            // Spec 201: checked once, at start, so the session can say what it means.
             var _ = descriptorBindsUnsupported();
         }
         if (w.exitCode() == 0 || Files.exists(outside)) {
@@ -723,7 +589,7 @@ public final class ChildSandbox {
         return java.util.Optional.of(t);
     }
 
-    private static Path realOrAbsolute(Path p) {
+    static Path realOrAbsolute(Path p) {
         try {
             return p.toRealPath();
         } catch (IOException e) {
@@ -826,7 +692,7 @@ public final class ChildSandbox {
     }
 
     /**
-     * Spec 201 (review F2): why this host can't bind by descriptor (bubblewrap before 0.8, a C library without
+     * Spec 201: why this host can't bind by descriptor (bubblewrap before 0.8, a C library without
      * {@code addclosefrom_np}), checked once, at the first sandbox's detection; empty when it can. Where it can't,
      * {@code processes.readable} folders are bound by path (F-13's risk, said in a start-up notice) and a run with a
      * tool's {@code reads} or a read-back workspace file is refused.
@@ -848,8 +714,8 @@ public final class ChildSandbox {
     }
 
     /**
-     * Spec 201 (review F2): the start-up notice when this bubblewrap sandbox can't bind by descriptor, naming why and
-     * F-13's risk; empty otherwise.
+     * Spec 201: the start-up notice when this bubblewrap sandbox can't bind by descriptor, naming why and F-13's risk;
+     * empty otherwise.
      */
     public java.util.Optional<String> descriptorBindNotice() {
         if (mechanism != Mechanism.BUBBLEWRAP || reason != null) {
@@ -881,8 +747,7 @@ public final class ChildSandbox {
 
     private List<String> wrap(List<String> argv, Path cwd, Grants g, Map<String, String> env, ReadsDescriptors fds) {
         // The caller's route, taken once: the binds, the profile and the bridge all follow the caller on this thread,
-        // as
-        // the run's environment and Maven settings do (security review of spec 128).
+        // as the run's environment and Maven settings do.
         ProxyRoute route = route();
         if (g.network() && route == null) {
             throw new OperationException("this run needs the network, but the session has no egress proxy");
@@ -1001,10 +866,10 @@ public final class ChildSandbox {
     }
 
     /**
-     * Review R1 of PR #343 (spec 212, D-248): the links on the way to JHarness's folders (the workspace's {@code .jharness},
-     * the session's, the real user's {@code ~/.jharness}, and any folder above them) that lie in one of {@code writable}.
-     * A child may remove or rename such a link there, make a real folder in its place and plant settings that the next start
-     * reads as the user's; a mount can't be put over a link, so bubblewrap can't stop it.
+     * Spec 212 (D-248): the links on the way to JHarness's folders (the workspace's {@code .jharness}, the session's,
+     * the real user's {@code ~/.jharness}, and any folder above them) that lie in one of {@code writable}. A child may
+     * remove or rename such a link there, make a real folder in its place and plant settings that the next start reads
+     * as the user's; a mount can't be put over a link, so bubblewrap can't stop it.
      */
     static List<Path> replaceableLinks(Policy p, List<Path> writable) {
         List<Path> roots = writable.stream().map(ChildSandbox::realOrAbsolute).toList();
@@ -1015,8 +880,8 @@ public final class ChildSandbox {
             if (cur == null) {
                 continue;
             }
-            // Review R5 of PR #343: resolved as realpath(3) does, a name at a time, so every link on the way counts,
-            // those where a link leads included; each is checked in the real folder that holds it.
+            // Resolved as realpath(3) does, a name at a time, so every link on the way counts, those where a link leads
+            // included; each is checked in the real folder that holds it.
             java.util.ArrayDeque<String> rest = new java.util.ArrayDeque<>();
             abs.forEach(n -> rest.addLast(n.toString()));
             int hops = 0;
@@ -1032,8 +897,8 @@ public final class ChildSandbox {
                 }
                 Path q = cur.resolve(n);
                 if (!Files.isSymbolicLink(q)) {
-                    // Review R8 of PR #343: as the file system has it (on macOS a name written in another case is the
-                    // same folder), so the folder a later link is in compares with the real writable folders.
+                    // As the file system has it (on macOS a name written in another case is the same folder), so the
+                    // folder a later link is in compares with the real writable folders.
                     cur = Files.exists(q, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? realOrAbsolute(q) : q;
                     continue;
                 }
@@ -1064,7 +929,7 @@ public final class ChildSandbox {
         return List.copyOf(out);
     }
 
-    /** Review R8 of PR #343: the link {@code q} itself, not followed, with its name in the case the file system keeps. */
+    /** The link {@code q} itself, not followed, with its name in the case the file system keeps. */
     private static Path linkAsNamed(Path q) {
         try {
             return q.toRealPath(java.nio.file.LinkOption.NOFOLLOW_LINKS);
@@ -1073,7 +938,7 @@ public final class ChildSandbox {
         }
     }
 
-    /** Review R5 of PR #343: links followed at most this often on one path, as the kernel's 40 (ELOOP). */
+    /** Links followed at most this often on one path, as the kernel's 40 (ELOOP). */
     static final int MAX_LINK_HOPS = 40;
 
     /** Spec 212: the workspace's {@code .jharness}, the session's JHarness folder and the real user's, as written. */
@@ -1090,9 +955,9 @@ public final class ChildSandbox {
     }
 
     /**
-     * Review R6 of PR #343: the session's or the real user's JHarness folder when it doesn't exist and the folder it
-     * would be made in lies in one of {@code writable} (the user's, with the test option {@code --home}): a child could
-     * make it there with settings of its own. Empty if none.
+     * The session's or the real user's JHarness folder when it doesn't exist and the folder it would be made in lies in
+     * one of {@code writable} (the user's, with the test option {@code --home}): a child could make it there with
+     * settings of its own. Empty if none.
      */
     static java.util.Optional<Path> makeableJharnessFolder(Policy p, List<Path> writable) {
         List<Path> roots = writable.stream().map(ChildSandbox::realOrAbsolute).toList();
@@ -1121,8 +986,8 @@ public final class ChildSandbox {
     }
 
     /**
-     * Review A5 of PR #308: daemons' socket folders inside the system folders a child's root holds, which the host's listing
-     * alone would cover: the Nix daemon's, through which a child could have builds run outside the sandbox.
+     * Daemons' socket folders inside the system folders a child's root holds, which the host's listing alone would
+     * cover: the Nix daemon's, through which a child could have builds run outside the sandbox.
      */
     static final List<Path> SOCKET_FOLDERS = List.of(Path.of("/nix/var/nix/daemon-socket"));
 
@@ -1167,8 +1032,7 @@ public final class ChildSandbox {
         List<Path> own = new ArrayList<>(RootAllowlist.OWN);
         own.add(HostSockets.RUN);
         own.addAll(runtime);
-        // Review A3 of PR #308: never the home or a folder above it, nor JHarness's own folder: the setting refuses
-        // them.
+        // Never the home or a folder above it, nor JHarness's own folder: the setting refuses them.
         List<Path> homes = new ArrayList<>();
         for (Path h : java.util.Arrays.asList(
                 policy.state() == null ? null : policy.state().getParent(), userHome())) {
@@ -1235,7 +1099,7 @@ public final class ChildSandbox {
     /**
      * Spec 177: what one run can't read. {@code paths}: the home list without what the run reads back, and the deny-listed
      * workspace files; {@code back}: paths the run reads back inside a hidden folder, bound or allowed again read-only;
-     * {@code readOnly}: deny-listed workspace files the run reads back, which it still can't write; {@code pins} (spec 210,
+     * {@code readOnly}: deny-listed workspace files and folders, and hidden home paths in the workspace, that the run reads back and still can't write; {@code pins} (spec 210,
      * D-247): the folders between a folder the run may write and each of those paths, which the run can't rename, remove
      * or change, so it can't move a hidden file out of its own or another run's sight.
      */
@@ -1247,13 +1111,24 @@ public final class ChildSandbox {
                     .map(w -> w.toAbsolutePath().normalize())
                     .anyMatch(w -> hn.startsWith(w) && !hn.equals(w));
         }
+
+        /** The folders above the {@link #paths}: a {@link #readOnly} one is bound before them, so they stay hidden in it. */
+        java.util.Set<Path> above() {
+            return foldersAbove(paths);
+        }
+    }
+
+    private static java.util.Set<Path> foldersAbove(java.util.Collection<Path> paths) {
+        java.util.Set<Path> above = new java.util.HashSet<>();
+        for (Path h : paths) {
+            for (Path up = h.getParent(); up != null && above.add(up); up = up.getParent()) {}
+        }
+        return above;
     }
 
     static Hidden hidden(Policy p, Grants g, boolean hideWorkspace) {
-        // Review A2 of PR #308: an entry un-hides only as written, through no link below the home; a link a build
-        // planted
-        // (~/.npm/extra -> ~/.ssh) would otherwise choose what it un-hides. Other entries only add to a Linux child's
-        // root.
+        // An entry un-hides only as written, through no link below the home; a link a build planted (~/.npm/extra ->
+        // ~/.ssh) would otherwise choose what it un-hides. Other entries only add to a Linux child's root.
         Path home = p.state() != null ? p.state().getParent() : userHome();
         List<Path> unhiding = g.reads().home().stream()
                 .filter(r -> home != null && linkFreeBelow(r, home))
@@ -1278,7 +1153,34 @@ public final class ChildSandbox {
         }
         List<Path> readOnly = new ArrayList<>();
         if (!hideWorkspace && !g.reads().deniedFiles()) {
-            paths.addAll(deniedInWorkspace(p, g.reads().workspace(), readOnly));
+            WorkspaceHides h = WorkspaceHides.of(p, g.reads().workspace(), paths, back);
+            paths.addAll(h.hide());
+            java.util.Set<Path> hidden = new java.util.HashSet<>(paths);
+            java.util.Set<Path> above = foldersAbove(paths);
+            for (Path r : h.readOnly()) {
+                // In a folder that a denied link leads to: read back inside it, as a home file in a hidden folder is.
+                List<Path> to = WorkspaceHides.atOrUnder(r, hidden) && !above.contains(r) ? back : readOnly;
+                if (!to.contains(r)) {
+                    to.add(r);
+                }
+            }
+        }
+        if (!hideWorkspace && !g.noWorkspace()) {
+            // Tool definitions refuse a ~/PATH in the workspace. Should one get here, with the home as the
+            // workspace, it is still not writable.
+            for (Path r : unhiding) {
+                Path real = realOrAbsolute(r);
+                if (p.hidden().contains(real)
+                        && paths.stream().noneMatch(real::startsWith)
+                        && !readOnly.contains(real)
+                        && real.startsWith(p.workspace())
+                        && !real.equals(p.workspace())
+                        && Files.exists(real)
+                        && g.writable().stream()
+                                .noneMatch(w -> realOrAbsolute(w).startsWith(real))) {
+                    readOnly.add(real);
+                }
+            }
         }
         List<Path> writable = new ArrayList<>();
         if (!hideWorkspace && !g.noWorkspace()) {
@@ -1290,7 +1192,7 @@ public final class ChildSandbox {
         all.addAll(back);
         all.addAll(readOnly);
         List<Path> pins = pins(all, writable, p.workspace().resolve(".jharness"));
-        // Review F6 of PR #336: every bind counts, the paths read back inside hidden folders too.
+        // Every bind counts, the paths read back inside hidden folders too.
         if (paths.size() + back.size() + readOnly.size() + pins.size() > MAX_HIDDEN_FILES) {
             throw new OperationException("this run would hide or read back "
                     + (paths.size() + back.size() + readOnly.size()) + " paths and keep " + pins.size()
@@ -1342,132 +1244,16 @@ public final class ChildSandbox {
         return true;
     }
 
-    /**
-     * Spec 177, F-02: the workspace's files and folders on the deny list, except {@code keep}, {@code .git} (which builds
-     * and git read) and, since spec 213 (D-249), what a real {@code node_modules} or {@code target} folder holds.
-     * Links are not followed; a folder on the list is one entry. More than {@link #MAX_HIDDEN_FILES} fail closed.
-     */
+    /** What {@link WorkspaceHides} hides of the workspace from a run that reads {@code keep} back. */
     static List<Path> deniedInWorkspace(Policy p, List<String> keep) {
         return deniedInWorkspace(p, keep, new ArrayList<>());
     }
 
-    /** As above; the deny-listed files that {@code keep} leaves readable go to {@code kept}. */
+    /** As above; the deny-listed files and folders that {@code keep} leaves readable go to {@code kept}. */
     static List<Path> deniedInWorkspace(Policy p, List<String> keep, List<Path> kept) {
-        DenyList readable = DenyList.only(keep);
-        Path ws = p.workspace();
-        List<Path> out = new ArrayList<>();
-        try {
-            Files.walkFileTree(ws, new java.nio.file.SimpleFileVisitor<>() {
-                @Override
-                public java.nio.file.FileVisitResult preVisitDirectory(
-                        Path dir, java.nio.file.attribute.BasicFileAttributes attrs) {
-                    if (dir.equals(ws)) {
-                        return java.nio.file.FileVisitResult.CONTINUE;
-                    }
-                    if (".git".equals(String.valueOf(dir.getFileName()))) {
-                        return java.nio.file.FileVisitResult.SKIP_SUBTREE;
-                    }
-                    if (denied(dir)) {
-                        add(dir, false);
-                        return java.nio.file.FileVisitResult.SKIP_SUBTREE;
-                    }
-                    if (buildFolder(dir)) {
-                        // Spec 213 (D-249): what a build folder holds is neither hidden nor held in place, so
-                        // builds and package managers remove and remake it. A real folder only: no link is followed.
-                        return java.nio.file.FileVisitResult.SKIP_SUBTREE;
-                    }
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public java.nio.file.FileVisitResult visitFile(
-                        Path f, java.nio.file.attribute.BasicFileAttributes attrs) {
-                    if (!".git".equals(String.valueOf(f.getFileName())) && denied(f)) {
-                        add(f, attrs.isSymbolicLink());
-                    }
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public java.nio.file.FileVisitResult visitFileFailed(Path f, IOException e) {
-                    if (e instanceof java.nio.file.NoSuchFileException) {
-                        // Gone: nothing to hide there. A child can't move a hidden file's folders (D-247), so this
-                        // isn't one.
-                        return java.nio.file.FileVisitResult.CONTINUE;
-                    }
-                    // Spec 210 (D-247, W-3): what the walk can't read is hidden whole, so a child that makes a folder
-                    // unreadable
-                    // while another run lists the workspace can't keep a deny-listed file in it out of the list.
-                    Path folder = Files.isDirectory(f, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? f : f.getParent();
-                    if (f.equals(folder) && buildFolder(f) && !denied(f)) {
-                        // Spec 213 (D-249): an unreadable build folder holds nothing to hide either.
-                        return java.nio.file.FileVisitResult.CONTINUE;
-                    }
-                    if (folder == null || folder.equals(ws) || !folder.startsWith(ws)) {
-                        throw new OperationException(
-                                "cannot list " + ws + " for its deny-listed files (" + e.getMessage() + "), and the OS"
-                                        + " sandbox can't hide the workspace itself, so nothing runs. A running process may be"
-                                        + " changing the folder's permissions: check your background processes (/processes) and stop it, or"
-                                        + " make it readable again");
-                    }
-                    if (!out.contains(folder)) {
-                        out.add(folder);
-                    }
-                    if (out.size() + kept.size() > MAX_HIDDEN_FILES) {
-                        throw new OperationException("the workspace has more than " + MAX_HIDDEN_FILES
-                                + " files on the deny list (files.deny and"
-                                + " the built-in globs such as *.pem) or folders it can't read; the OS sandbox can't hide them all, so nothing"
-                                + " runs. Narrow files.deny, or move them out of the workspace");
-                    }
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-
-                private boolean denied(Path x) {
-                    return p.deny().deniedEntry(ws.relativize(x));
-                }
-
-                /** Spec 213 (D-249): a folder inside the workspace named exactly as a build folder, as listed. */
-                private boolean buildFolder(Path dir) {
-                    return !dir.equals(ws)
-                            && dir.startsWith(ws)
-                            && DenyList.BUILD_FOLDERS.contains(String.valueOf(dir.getFileName()));
-                }
-
-                private boolean isKept(Path x) {
-                    return readable.denied(ws.relativize(x).toString().replace('\\', '/'));
-                }
-
-                private void add(Path x, boolean link) {
-                    // A link is hidden where it leads, as the child would open it; one that leads nowhere has nothing
-                    // to hide.
-                    // Spec 210 (W-3): anything else is kept even when it can't be checked again, since a child may have
-                    // just made
-                    // its folder unreadable.
-                    Path real = realOrAbsolute(x);
-                    if (link && !Files.exists(real)
-                            || !real.equals(x)
-                                    && real.startsWith(TMP)
-                                    && !real.startsWith(ws)
-                                    && !real.startsWith(p.tmp())) {
-                        return;
-                    }
-                    // Review S1 of PR #308: only a file the workspace really holds, through no link below it, is read
-                    // back; a
-                    // link (committed or made by a build) stays hidden where it leads, so its target never gets a bind.
-                    boolean back = isKept(x) && real.equals(x) && linkFreeBelow(x, ws);
-                    (back ? kept : out).add(real);
-                    if (out.size() + kept.size() > MAX_HIDDEN_FILES) {
-                        throw new OperationException("the workspace has more than " + MAX_HIDDEN_FILES
-                                + " files on the deny list (files.deny and the"
-                                + " built-in globs such as *.pem); the OS sandbox can't hide them all, so nothing runs. Narrow files.deny, or"
-                                + " move them out of the workspace");
-                    }
-                }
-            });
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot list " + ws + " for its deny-listed files: " + e.getMessage(), e);
-        }
-        return out;
+        WorkspaceHides h = WorkspaceHides.of(p, keep, p.hidden(), List.of());
+        kept.addAll(h.readOnly());
+        return h.hide();
     }
 
     /** Seatbelt matches resolved paths: each path, and where it leads when that differs. */
@@ -1584,15 +1370,11 @@ public final class ChildSandbox {
         }
         sb.append(")\n");
         {
-            // Review N1 of PR #336: the folders the run may write can't be renamed themselves either, or a child could
-            // move
-            // the workspace (or a grant) to a new path, read its hidden files there and write into its .jharness, as
-            // Linux
-            // already refuses (EBUSY). Files inside them are still created, written and moved. Only the rename and
-            // removal
+            // The folders the run may write can't be renamed themselves either, or a child could move the workspace (or
+            // a grant) to a new path, read its hidden files there and write into its .jharness, as Linux already
+            // refuses (EBUSY). Files inside them are still created, written and moved. Only the rename and removal
             // (file-write-unlink): a deny of file-write* would make access(W_OK) on them fail, and Gradle refuses a
-            // project
-            // folder it thinks it can't write.
+            // project folder it thinks it can't write.
             List<Path> roots = new ArrayList<>();
             if (!g.noWorkspace()) {
                 roots.add(p.workspace());
@@ -1607,12 +1389,10 @@ public final class ChildSandbox {
             sb.append(")\n");
         }
         {
-            // Review R1 of PR #343 (spec 212): a link on the way to a JHarness folder, in a folder the run may write (a
-            // dotfile manager's ~/.jharness with the workspace at the home or above it), can't be removed or renamed,
-            // so no
-            // child puts a folder of its own in its place. By the path given and with its folder resolved (Seatbelt
-            // matches
-            // the link itself, under its folder's real path).
+            // Spec 212: a link on the way to a JHarness folder, in a folder the run may write (a dotfile manager's
+            // ~/.jharness with the workspace at the home or above it), can't be removed or renamed, so no child puts a
+            // folder of its own in its place. By the path given and with its folder resolved (Seatbelt matches the link
+            // itself, under its folder's real path).
             List<Path> roots = new ArrayList<>(g.writable());
             if (!g.noWorkspace()) {
                 roots.add(p.workspace());
@@ -1650,10 +1430,8 @@ public final class ChildSandbox {
             sb.append(")\n");
         }
         if (!hidden.paths().isEmpty()) {
-            // Review F2 of PR #336: clonefile(2) of a folder copies everything below it under a new path, which no rule
-            // above
-            // names. No hidden path, and no folder above one (the pins, the workspace, a grant, the home, up to /), is
-            // cloned.
+            // clonefile(2) of a folder copies everything below it under a new path, which no rule above names. No
+            // hidden path, and no folder above one (the pins, the workspace, a grant, the home, up to /), is cloned.
             java.util.LinkedHashSet<Path> above = new java.util.LinkedHashSet<>();
             for (Path h : hidden.paths()) {
                 for (Path d = h.toAbsolutePath().normalize().getParent(); d != null; d = d.getParent()) {
@@ -1803,11 +1581,10 @@ public final class ChildSandbox {
     private static Path empty;
 
     /**
-     * Spec 186 (D-222; review C5 of PR #303): the empty, read-only regular file bound over each hidden file on Linux. A
-     * session's lives in JHarness's own folder ({@code ~/.jharness/sandbox/empty}), which every child sees as an empty
-     * folder and none gets writable, so no child can ever change it or watch for a new one; when it is gone, filled, made
-     * writable or linked elsewhere it is made again there, in one rename. A policy that isn't a session's gets the
-     * fallback below.
+     * Spec 186 (D-222): the empty, read-only regular file bound over each hidden file on Linux. A session's lives in
+     * JHarness's own folder ({@code ~/.jharness/sandbox/empty}), which every child sees as an empty folder and none
+     * gets writable, so no child can ever change it or watch for a new one; when it is gone, filled, made writable or
+     * linked elsewhere it is made again there, in one rename. A policy that isn't a session's gets the fallback below.
      */
     static Path emptyFile(Policy p) {
         return p.state() == null ? emptyFile() : emptyFile(p.state());
@@ -1903,9 +1680,9 @@ public final class ChildSandbox {
     }
 
     /**
-     * As above, but never for the entries in {@code confined} (review R1 of PR #308): a value a project's tool file or the
-     * model chose gets no bind back, so it can't bring {@code /tmp/krb5cc_UID} or a file in {@code /run/user/UID} into a run
-     * of project code. Only what the host or the user named is bound back.
+     * As above, but never for the entries in {@code confined}: a value a project's tool file or the model chose gets no
+     * bind back, so it can't bring {@code /tmp/krb5cc_UID} or a file in {@code /run/user/UID} into a run of project
+     * code. Only what the host or the user named is bound back.
      */
     static List<Path> namedUnder(List<String> argv, List<Path> emptied, List<String> confined) {
         List<Path> roots = new ArrayList<>(List.of(TMP));
@@ -2054,8 +1831,7 @@ public final class ChildSandbox {
         String ws = p.workspace().toString();
         String jh = p.workspace().resolve(".jharness").toString();
         {
-            // Review R1 of PR #343 (spec 212): fail closed on a JHarness folder reached through a link the run could
-            // replace.
+            // Spec 212: fail closed on a JHarness folder reached through a link the run could replace.
             List<Path> writable = new ArrayList<>(g.writable());
             writable.add(p.tmp());
             if (!hideWorkspace && !g.noWorkspace()) {
@@ -2088,8 +1864,7 @@ public final class ChildSandbox {
         // Spec 197, D-227: bubblewrap's own empty root, holding only the allowlist, in place of a read-only view of /.
         List<String> a =
                 new ArrayList<>(List.of(BWRAP.toString(), "--die-with-parent", "--new-session", "--unshare-all"));
-        // Review F2: where bubblewrap can't take descriptors, processes.readable alone is bound by path; a tool's reads
-        // never is.
+        // Where bubblewrap can't take descriptors, processes.readable alone is bound by path; a tool's reads never is.
         java.util.function.Predicate<Path> byDescriptor = f -> fds != null
                 && root.readable().contains(f)
                 && (root.reads().contains(f) || descriptorBindsUnsupported().isEmpty());
@@ -2153,15 +1928,12 @@ public final class ChildSandbox {
         }
         Hidden hidden = hidden(p, g, hideWorkspace);
         {
-            // Spec 186 (reviews R1, B2 and C5 of PR #303): a session's stand-in is in ~/.jharness, which no child gets
-            // writable; a policy that isn't a session's has it under the host's temp folder, made once before any child
-            // and never again. Either way a folder bound writable above may hold the stand-in's (a workspace or a grant
-            // at
-            // the host's /tmp, a grant of ~/.jharness); it is then an empty folder here, whether or not this run hides
-            // a
-            // file itself, so the run can't change the file other runs bind over their hidden files. The binds below
-            // still
-            // take the host's file: bubblewrap reads a bind's source outside the sandbox.
+            // Spec 186: a session's stand-in is in ~/.jharness, which no child gets writable; a policy that isn't a
+            // session's has it under the host's temp folder, made once before any child and never again. Either way a
+            // folder bound writable above may hold the stand-in's (a workspace or a grant at the host's /tmp, a grant
+            // of ~/.jharness); it is then an empty folder here, whether or not this run hides a file itself, so the run
+            // can't change the file other runs bind over their hidden files. The binds below still take the host's
+            // file: bubblewrap reads a bind's source outside the sandbox.
             Path standIn = realOrAbsolute(emptyFile(p).getParent());
             List<Path> writable = new ArrayList<>(g.writable());
             writable.add(p.tmp());
@@ -2189,15 +1961,27 @@ public final class ChildSandbox {
                 a.addAll(List.of("--bind", d.toString(), d.toString()));
             }
         }
+        // Spec 177: what a tool reads back of the workspace is bound again read-only over it. A folder that holds a
+        // hidden path comes before the hidden ones, so those stay hidden. The rest comes after them: when one is
+        // swapped for a link to a hidden file, some bubblewrap versions bind it where the link leads, and the child
+        // then sees the file that was checked.
+        List<Path> after = new ArrayList<>();
+        java.util.Set<Path> before = hidden.above();
+        for (Path r : hidden.readOnly()) {
+            if (before.contains(r)) {
+                a.addAll(readOnly(r, fds));
+            } else {
+                after.add(r);
+            }
+        }
         for (Path h : hidden.paths()) {
             // Spec 197: a hidden path the root doesn't hold, nor anything inside it, is out of sight already.
             if (!HostSockets.underAny(h, inRoot) && inRoot.stream().noneMatch(b -> b.startsWith(h))) {
                 continue;
             }
             if (underReplaced(h) || underReplaced(realOrAbsolute(h))) {
-                // Spec 186 (review C4 of PR #303): bubblewrap's own /dev, /proc and /sys have no such path to bind
-                // over,
-                // and the child doesn't see the host's there anyway.
+                // Spec 186: bubblewrap's own /dev, /proc and /sys have no such path to bind over, and the child doesn't
+                // see the host's there anyway.
                 continue;
             }
             if (Files.isDirectory(h)) {
@@ -2218,9 +2002,8 @@ public final class ChildSandbox {
                 // folder is hidden whole.
                 a.addAll(List.of("--tmpfs", h.getParent().toString()));
             } else if (hidden.inWritable(h)) {
-                // Review F1 of PR #336: directly in a folder the run may write, whose mode a child can flip; it must
-                // not go
-                // unhidden, so the run is refused.
+                // Directly in a folder the run may write, whose mode a child can flip; it must not go unhidden, so the
+                // run is refused.
                 throw new OperationException(
                         "cannot hide " + h + " from this run: it can't be looked at now (its folder was made"
                                 + " unreadable), so nothing runs. A running process may be changing the folder's permissions: check your"
@@ -2228,16 +2011,14 @@ public final class ChildSandbox {
                                 + " make the folder readable again");
             }
         }
+        for (Path r : after) {
+            a.addAll(readOnly(r, fds));
+        }
         for (Path b : hidden.back()) {
             // Spec 177: a path inside a hidden folder that the user's own tool file gives back, read-only.
             if (Files.exists(b)) {
                 a.addAll(readOnly(b, fds));
             }
-        }
-        for (Path r : hidden.readOnly()) {
-            // Spec 177: a deny-listed workspace file the tool reads back, bound again read-only over the writable
-            // workspace.
-            a.addAll(readOnly(r, fds));
         }
         // Spec 194, D-226: every socket bound outside the sandbox that this child would still see, the workspace
         // included,

@@ -1,0 +1,6 @@
+{"reply": "```js\napi.readFile(\"src/com/acme/report/ReportBuilder.java\")\n```"}
+{"reply": "```js\napi.readFile(\"src/com/acme/report/CityFormatter.java\")\n```"}
+{"reply": "```js\napi.readFile(\"src/com/acme/model/Customer.java\")\n```"}
+{"reply": "```js\napi.editFile(\"src/com/acme/report/CityFormatter.java\", \"        return c.address().city().toUpperCase(java.util.Locale.ROOT);\", \"        if (c.address() == null) {\\n            return \\\"walk-in\\\";\\n        }\\n        return c.address().city().toUpperCase(java.util.Locale.ROOT);\")\n```"}
+{"reply": "```js\napi.readFile(\"src/com/acme/report/CityFormatter.java\")\n```"}
+{"reply": "The stack trace points at ReportBuilder.line, but the null is read in CityFormatter.city: walk-in customers have no address. It now returns `walk-in` for them."}

@@ -1,0 +1,5 @@
+{"reply": "```js\napi.readFile(\"lib/cli.js\") + \"\\n---\\n\" + api.readFile(\"lib/store.js\")\n```"}
+{"reply": "```js\napi.editFile(\"lib/store.js\", \"  all() {\", \"  done(n) {\\n    const it = this.items[n - 1];\\n    if (!Number.isInteger(n) || !it) {\\n      throw new Error(\\\"no item \\\" + n);\\n    }\\n    it.done = true;\\n  }\\n\\n  all() {\")\n```"}
+{"reply": "```js\napi.editFile(\"lib/cli.js\", \"  if (cmd === \\\"list\\\") {\\n    return store.all().map((it) => it.n + \\\" \\\" + it.text);\\n  }\", \"  if (cmd === \\\"done\\\") {\\n    store.done(Number(rest[0]));\\n    return [\\\"done \\\" + rest[0]];\\n  }\\n  if (cmd === \\\"list\\\") {\\n    const filter = rest[0];\\n    return store\\n      .all()\\n      .filter((it) => (filter === \\\"--done\\\" ? it.done : filter === \\\"--open\\\" ? !it.done : true))\\n      .map((it) => it.n + \\\" \\\" + (it.done ? \\\"[x]\\\" : \\\"[ ]\\\") + \\\" \\\" + it.text);\\n  }\")\n```"}
+{"reply": "```js\napi.readFile(\"lib/cli.js\")\n```"}
+{"reply": "Added `done N` (Store.done throws for an unknown N), `[x]`/`[ ]` marks in `list`, and the `--open` and `--done` filters."}

@@ -11,7 +11,10 @@ import java.util.Optional;
  * The file policy (D-041): the workspace is read-write, mounted folders are read-only, deny-list
  * files can't be read or written, and {@code .jharness/**} can't be written. It applies in every
  * permission mode. Since spec 212 (D-248) no path call reaches JHarness's own folder ({@code ~/.jharness}), whatever the
- * workspace or mounts hold.
+ * workspace or mounts hold. Since spec 216 (D-250) the credential files and folders other tools keep in the home
+ * ({@link HiddenHome}) are hidden like the deny list wherever the workspace or a mount reaches them. Since spec 217 (D-251)
+ * a deny-listed file in a real {@code node_modules} or {@code target} folder of the workspace is an ordinary file to the
+ * agent, as it is to children (D-249); JHarness's folder and the credential files stay hidden there too.
  */
 public final class FilePolicy {
 
@@ -25,6 +28,14 @@ public final class FilePolicy {
     private final DenyList deny;
     /** Spec 212 (D-248): the homes whose {@code .jharness} no path call reaches: the session's and the real user's. */
     private final List<Path> homes;
+    /**
+     * Spec 216 (D-250): {@link HiddenHome#PATHS} in each home (not {@code .jharness}, which {@link #guard} keeps) and where the
+     * host's environment moves them, each as written and with its links resolved as they were when the policy was made.
+     */
+    private final List<Credential> credentials;
+
+    /** A hidden credential file or folder: as shown in messages, and lower case for matching. */
+    private record Credential(Path shown, Path lower) {}
 
     /**
      * @param home the session's home (another than the user's only with the hidden test option {@code --home}), or null; the
@@ -41,12 +52,51 @@ public final class FilePolicy {
             h.add(Path.of(user).toAbsolutePath().normalize());
         }
         this.homes = List.copyOf(h);
+        this.credentials = credentials(workspace, homes);
         List<Workspace> m = new ArrayList<>();
         for (Path p : mounts) {
             m.add(new Workspace(p));
         }
         this.mounts = List.copyOf(m);
         this.deny = new DenyList(extraDeny);
+    }
+
+    /**
+     * Spec 216: the credential places, skipping one the environment names that is or holds the workspace or a home (as the
+     * OS sandbox skips it, {@code ChildSandbox.hideable}): hiding it would hide everything.
+     */
+    private static List<Credential> credentials(Workspace workspace, List<Path> homes) {
+        LinkedHashSet<Path> places = new LinkedHashSet<>();
+        for (Path h : homes) {
+            for (String e : HiddenHome.PATHS) {
+                if (!e.equals(".jharness")) {
+                    places.add(h.resolve(e).normalize());
+                }
+            }
+        }
+        List<Path> keep = new ArrayList<>(homes);
+        keep.add(workspace.root());
+        for (Path e : HiddenHome.HOST_ENV) {
+            Path n = e.toAbsolutePath().normalize();
+            String r = realForm(n.toString());
+            boolean holds = keep.stream().anyMatch(k -> under(k, n) || r != null && under(k, Path.of(r)));
+            if (!holds && n.getNameCount() > 0) {
+                places.add(n);
+            }
+        }
+        LinkedHashSet<Path> all = new LinkedHashSet<>();
+        for (Path p : places) {
+            all.add(p);
+            String r = realForm(p.toString());
+            if (r != null) {
+                all.add(Path.of(r));
+            }
+        }
+        List<Credential> out = new ArrayList<>();
+        for (Path p : all) {
+            out.add(new Credential(p, Path.of(p.toString().toLowerCase(Locale.ROOT))));
+        }
+        return List.copyOf(out);
     }
 
     public static FilePolicy workspaceOnly(Workspace ws) {
@@ -143,7 +193,7 @@ public final class FilePolicy {
             throw e;
         }
         String rel = workspace.relative(real);
-        check(rel, path);
+        checkWorkspace(rel, path);
         guard(real, path, false);
         return new Target(real, rel, rel, false);
     }
@@ -191,7 +241,37 @@ public final class FilePolicy {
         return pl.startsWith(dl);
     }
 
-    /** Spec 212: refuses {@code real} when it is in JHarness's own folder, or with {@code holding} when it holds it. */
+    /**
+     * Spec 216 (D-250): the hidden credential file or folder that {@code p} (absolute) lies in, or with {@code holding} also one
+     * it holds, compared as written and with its links resolved, ignoring case; empty if none.
+     */
+    public Optional<Path> credential(Path p, boolean holding) {
+        return credential(forms(p), holding);
+    }
+
+    private Optional<Path> credential(List<Path> forms, boolean holding) {
+        for (Path x : forms) {
+            Path xl = Path.of(x.toString().toLowerCase(Locale.ROOT));
+            for (Credential c : credentials) {
+                if (xl.startsWith(c.lower()) || holding && c.lower().startsWith(xl)) {
+                    return Optional.of(c.shown());
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** {@code p} absolute and normalized, and with its links resolved when that differs. */
+    private static List<Path> forms(Path p) {
+        Path a = p.toAbsolutePath().normalize();
+        String r = realForm(a.toString());
+        return r == null ? List.of(a) : List.of(a, Path.of(r));
+    }
+
+    /**
+     * Spec 212: refuses {@code real} when it is in JHarness's own folder, or with {@code holding} when it holds it. Spec 216:
+     * the same for the home's credential files and folders.
+     */
     private void guard(Path real, String asGiven, boolean holding) {
         Optional<Path> j = jharnessFolder(real, false);
         if (j.isPresent()) {
@@ -202,6 +282,17 @@ public final class FilePolicy {
         if (j.isPresent()) {
             throw new Workspace.PathException(asGiven + " holds JHarness's own folder " + j.get()
                     + ", which the agent can't change; name the files or folders beside it instead");
+        }
+        // Spec 216 (D-250): the home's credential files and folders, like the deny list.
+        Optional<Path> c = credential(real, false);
+        if (c.isPresent()) {
+            throw new Workspace.PathException(asGiven + " is in " + c.get()
+                    + ", a credential file or folder JHarness hides from the agent and every process");
+        }
+        c = holding ? credential(real, true) : Optional.empty();
+        if (c.isPresent()) {
+            throw new Workspace.PathException(asGiven + " holds " + c.get()
+                    + ", a credential file or folder JHarness hides; name the files or folders beside it instead");
         }
     }
 
@@ -236,7 +327,7 @@ public final class FilePolicy {
         }
         Path real = workspace.resolve(path);
         String rel = workspace.relative(real);
-        check(rel, path);
+        checkWorkspace(rel, path);
         guard(real, path, true);
         if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
             throw new Workspace.PathException(
@@ -256,7 +347,7 @@ public final class FilePolicy {
         }
         Path real = workspace.resolve(path);
         String rel = workspace.relative(real);
-        check(rel, path);
+        checkWorkspace(rel, path);
         guard(real, path, true);
         return new Target(real, rel, rel, false);
     }
@@ -303,68 +394,37 @@ public final class FilePolicy {
      * Spec 056: whether a file or folder inside a folder to delete keeps the folder from being deleted, because it is on the
      * deny list. Since spec 213 (D-249) not one below a build folder ({@link DenyList#BUILD_FOLDERS}), unless that folder or
      * one above it is: builds and package managers make and remove those folders with whatever they hold, and so may the
-     * agent. Reading, writing, moving, staging or deleting such a file by name is still refused.
+     * agent. Since spec 217 (D-251) the agent's calls by name, listings and searches treat such a file as an ordinary one
+     * too.
      */
     public boolean keepsFolder(String relative) {
-        return deny.deniedInWorkspace(relative, this::buildFolder);
+        if (deny.deniedInWorkspace(relative, this::buildFolder)) {
+            return true;
+        }
+        try {
+            return credential(workspace.root().resolve(relative), false).isPresent();
+        } catch (RuntimeException e) {
+            return true;
+        }
     }
 
     /**
-     * Spec 213 (D-249): whether the workspace-relative {@code prefix} is a build folder as the OS sandbox's walk sees one: a
-     * real folder, through no link from the workspace's root, whose name in its parent folder is exactly the last name of
-     * {@code prefix}. A folder spelled in another case, on a file system that ignores case, is not one.
+     * Spec 213 (D-249): whether the workspace-relative {@code prefix} is a build folder as the OS sandbox's walk sees one
+     * ({@link DenyList#buildFolder}).
      */
     boolean buildFolder(String prefix) {
-        Path d;
-        try {
-            d = workspace.root().resolve(prefix).normalize();
-        } catch (RuntimeException e) {
-            return false;
-        }
-        if (!d.startsWith(workspace.root()) || d.equals(workspace.root())) {
-            return false;
-        }
-        // No link on the way from the workspace's root: the walk follows none.
-        Path cur = workspace.root();
-        for (Path part : workspace.root().relativize(d)) {
-            cur = cur.resolve(part);
-            if (java.nio.file.Files.isSymbolicLink(cur)
-                    || !java.nio.file.Files.exists(cur, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                return false;
-            }
-        }
-        if (!java.nio.file.Files.isDirectory(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            return false;
-        }
-        // On a file system that ignores case, exists() also finds another spelling; the folder's own listing tells them
-        // apart.
-        Path fileName = d.getFileName();
-        Path parent = d.getParent();
-        if (fileName == null || parent == null) {
-            return false;
-        }
-        String name = fileName.toString();
-        try (var entries = java.nio.file.Files.newDirectoryStream(parent)) {
-            for (Path e : entries) {
-                if (name.equals(String.valueOf(e.getFileName()))) {
-                    return true;
-                }
-            }
-        } catch (java.io.IOException | RuntimeException e) {
-            return false;
-        }
-        return false;
+        return DenyList.buildFolder(workspace.root(), prefix);
     }
 
     /**
      * Whether a result path (workspace-relative, or absolute in a mount) is hidden by the deny list, or (spec 212) lies in
-     * JHarness's own folder.
+     * JHarness's own folder, or (spec 216) in one of the home's credential files and folders.
      */
     public boolean hidden(String resultPath) {
         try {
             Path p = Path.of(resultPath);
-            if (jharnessFolder(p.isAbsolute() ? p : workspace.root().resolve(p), false)
-                    .isPresent()) {
+            Path a = p.isAbsolute() ? p : workspace.root().resolve(p);
+            if (jharnessFolder(a, false).isPresent() || credential(a, false).isPresent()) {
                 return true;
             }
         } catch (RuntimeException e) {
@@ -379,7 +439,134 @@ public final class FilePolicy {
                     .toString()
                     .replace('\\', '/'));
         }
-        return deny.denied(resultPath);
+        // A workspace path in a build folder is hidden only as the OS sandbox's walk would hide it; an absolute one
+        // gets
+        // no exemption.
+        boolean given = isAbsolute(resultPath)
+                ? deny.denied(resultPath) || deny.denied(inWorkspace(resultPath))
+                : deny.deniedInWorkspace(resultPath, this::buildFolder);
+        return given || deniedOnDisk(resultPath);
+    }
+
+    /** An absolute path in the workspace relative to it, so the globs that count from its top apply; else as it is. */
+    private String inWorkspace(String absolute) {
+        Path p = Path.of(absolute).normalize();
+        return p.startsWith(workspace.root())
+                ? workspace.root().relativize(p).toString().replace('\\', '/')
+                : absolute;
+    }
+
+    private static boolean isAbsolute(String p) {
+        try {
+            return Path.of(p).isAbsolute();
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    /**
+     * Spec 216: whether the workspace path's real form on disk is denied: the deepest part of it that exists, with its
+     * links resolved and its names as the file system holds them, then the rest as given. On macOS
+     * {@code paßwords/x.txt} is the file {@code passwords/x.txt}. A path whose real form can't be read for another
+     * reason than that it doesn't exist is hidden. A real form outside the workspace isn't checked against the deny
+     * list here.
+     */
+    private boolean deniedOnDisk(String relative) {
+        Path root = workspace.root();
+        Path a;
+        try {
+            a = root.resolve(relative).normalize();
+        } catch (RuntimeException e) {
+            return true;
+        }
+        if (!a.startsWith(root) || a.equals(root)) {
+            return false;
+        }
+        Path existing = a;
+        while (existing != null
+                && !existing.equals(root)
+                && !java.nio.file.Files.exists(existing, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            existing = existing.getParent();
+        }
+        if (existing == null || existing.equals(root)) {
+            return false;
+        }
+        Path real;
+        Path realRoot;
+        try {
+            real = existing.toRealPath().resolve(existing.relativize(a)).normalize();
+            realRoot = root.toRealPath();
+        } catch (java.nio.file.NoSuchFileException e) {
+            return false;
+        } catch (java.io.IOException | RuntimeException e) {
+            return true;
+        }
+        if (!real.startsWith(realRoot) || real.equals(realRoot)) {
+            return false;
+        }
+        String rel = realRoot.relativize(real).toString().replace('\\', '/');
+        return !rel.equals(relative) && deny.deniedInWorkspace(rel, this::buildFolder);
+    }
+
+    /**
+     * Refuses a workspace path when either of its forms is on the deny list outside a build folder: where it really is
+     * ({@code rel}, links resolved, names as stored) or as given. A path given with {@code ..}, through a link or in
+     * another spelling counts as outside, so {@code lnk/s.key} is refused though {@code lnk} leads to {@code target}. A
+     * link whose own name the deny list doesn't match ({@code pub.txt} to {@code target/s.key}) opens the file, as its real
+     * form is an ordinary file.
+     */
+    private void checkWorkspace(String rel, String asGiven) {
+        String given = givenRelative(asGiven);
+        boolean denied = given == null
+                ? deny.denied(rel)
+                : deny.deniedInWorkspace(rel, this::buildFolder)
+                        || !given.equals(rel) && deny.deniedInWorkspace(given, this::buildFolder);
+        if (denied) {
+            throw new Workspace.PathException(
+                    asGiven + " is on the deny list (secrets, keys and .git internals are off limits)");
+        }
+    }
+
+    /**
+     * Whether a search's folder, as given, is a build folder or lies in one that the deny list leaves
+     * alone, by the given half of {@link #checkWorkspace}'s rule: {@code ..}, a link on the way or another spelling
+     * makes it none. The search checks the real folder itself.
+     */
+    public boolean givenInBuildFolder(String asGiven) {
+        String given = givenRelative(asGiven);
+        return given != null && deny.inBuildFolder(workspace.root(), given);
+    }
+
+    /**
+     * A path as given, relative to the workspace and '/'-separated, without {@code .} and empty parts (which change
+     * nothing), {@code ..} kept; null when it can't be read so or, absolute, doesn't name the workspace's root as it is.
+     */
+    private String givenRelative(String asGiven) {
+        if (asGiven == null) {
+            return null;
+        }
+        String s = asGiven;
+        String root = workspace.root().toString();
+        if (s.startsWith("/")) {
+            if (s.equals(root)) {
+                return ".";
+            }
+            if (!s.startsWith(root.endsWith("/") ? root : root + "/")) {
+                return null;
+            }
+            s = s.substring(root.length());
+        }
+        StringBuilder b = new StringBuilder();
+        for (String part : s.split("/", -1)) {
+            if (part.isEmpty() || part.equals(".")) {
+                continue;
+            }
+            if (!b.isEmpty()) {
+                b.append('/');
+            }
+            b.append(part);
+        }
+        return b.isEmpty() ? "." : b.toString();
     }
 
     private void check(String rel, String asGiven) {
