@@ -142,6 +142,46 @@ class DenyListFolderTest {
         assertTrue(new DenyList(List.of("./" + nfd + "/")).denied(nfc + "/x"));
     }
 
+    /**
+     * The wider reading only adds: over many globs and paths, whatever a glob matches as written stays denied, a glob that
+     * can be read as written can be read here, and the walk's check agrees with the whole path's.
+     */
+    @Test
+    void theReadingNeverDeniesLessThanTheGlobAsWritten() {
+        List<String> pieces =
+                List.of("a", "b", "/", "/", "./", "**/", "/**", "*", "?", "{a,b}", "[ab]", "\\/", "..", ".");
+        List<String> parts = List.of("a", "b", "ab", "a.b", "..b");
+        java.util.Random random = new java.util.Random(222);
+        for (int n = 0; n < 20_000; n++) {
+            StringBuilder g = new StringBuilder();
+            for (int i = random.nextInt(5); i >= 0; i--) {
+                g.append(pieces.get(random.nextInt(pieces.size())));
+            }
+            StringBuilder p = new StringBuilder(parts.get(random.nextInt(parts.size())));
+            for (int i = random.nextInt(4); i > 0; i--) {
+                p.append('/').append(parts.get(random.nextInt(parts.size())));
+            }
+            String glob = g.toString();
+            String path = p.toString();
+            DenyList written;
+            try {
+                written = DenyList.only(List.of(glob));
+            } catch (java.util.regex.PatternSyntaxException e) {
+                continue;
+            }
+            DenyList list = new DenyList(List.of(glob));
+            String what = "\"" + glob + "\" " + path;
+            assertTrue(!written.denied(path) || list.denied(path), what);
+            boolean walked = false;
+            Path at = Path.of("");
+            for (Path part : Path.of(path)) {
+                at = at.resolve(part);
+                walked |= list.deniedEntry(at);
+            }
+            assertEquals(list.denied(path), walked, "walk: " + what);
+        }
+    }
+
     /** What a tool may read back: exactly the globs as written, or a file next to the one named would show. */
     @Test
     void aReadBackListIsNotWidened() {
