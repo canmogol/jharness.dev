@@ -43,6 +43,11 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T024 R3-F3: `ProcessRunnerSeparateTest` (AC-16)
 - [x] T025 macOS run at 88d09743 by the lead: HiddenGitOutputTest 17, GitOutputFilterTest 14, ChildSandboxTest 63 (8 skipped), DenyListLineBreakTest 1, HomeCredentialsPolicyTest, HomeCredentialsApiTest and JharnessHomeApiTest, all passing; the reviewer's Mac run agrees (AC-01–AC-15)
 
+## Group 8 — Fourth review fixes (PR #348)
+- [x] T026 R4-F1: deny globs and names matched in Unicode NFC (AC-17)
+- [x] T027 R4-F2: proxy password redacted from `runSeparate`'s standard output (AC-17)
+- [ ] T028 macOS run of the review classes, the NFD case included (AC-17)
+
 ## Traceability
 
 | AC | Tasks |
@@ -63,3 +68,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-14 | T013, T014, T015, T016 |
 | AC-15 | T018, T019, T020, T025 |
 | AC-16 | T022, T023, T024 |
+| AC-17 | T026, T027, T028 |

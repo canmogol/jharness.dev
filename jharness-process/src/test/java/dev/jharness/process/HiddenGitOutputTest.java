@@ -806,14 +806,19 @@ class HiddenGitOutputTest {
      */
     @Test
     void denyGlobsMatchNamesWhateverTheirUnicodeNormalization() throws Exception {
-        for (java.text.Normalizer.Form globForm : List.of(java.text.Normalizer.Form.NFC, java.text.Normalizer.Form.NFD)) {
+        for (java.text.Normalizer.Form globForm :
+                List.of(java.text.Normalizer.Form.NFC, java.text.Normalizer.Form.NFD)) {
             java.text.Normalizer.Form nameForm = globForm == java.text.Normalizer.Form.NFC
                     ? java.text.Normalizer.Form.NFD
                     : java.text.Normalizer.Form.NFC;
             Path repo = Files.createDirectories(tmp.resolve("repo-" + globForm));
-            open(repo, repo, Files.createDirectories(tmp.resolve("home-" + globForm)), List.of(
-                    java.text.Normalizer.normalize("données/**", globForm),
-                    java.text.Normalizer.normalize("*.clé", globForm)));
+            open(
+                    repo,
+                    repo,
+                    Files.createDirectories(tmp.resolve("home-" + globForm)),
+                    List.of(
+                            java.text.Normalizer.normalize("données/**", globForm),
+                            java.text.Normalizer.normalize("*.clé", globForm)));
             host("config", "core.precomposeunicode", "false");
             String folder = java.text.Normalizer.normalize("données", nameForm);
             String key = java.text.Normalizer.normalize("sub/a.clé", nameForm);
@@ -853,8 +858,7 @@ class HiddenGitOutputTest {
             }
             events.clear();
             OperationException e = assertThrows(
-                    OperationException.class,
-                    () -> run("{\"op\":\"show\",\"rev\":\"HEAD:" + folder + "/notes.txt\"}"));
+                    OperationException.class, () -> run("{\"op\":\"show\",\"rev\":\"HEAD:" + folder + "/notes.txt\"}"));
             assertFalse(e.getMessage().contains("SECRET"), e.getMessage());
             noSecretInEvents();
         }
@@ -895,5 +899,4 @@ class HiddenGitOutputTest {
         }
         assertTrue(run("{\"op\":\"diff\"}").output().contains("+A3 *** again"));
     }
-
 }

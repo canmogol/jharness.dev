@@ -73,6 +73,13 @@ Third review, at `88d09743`:
 | R3-F2 | `--stat=4096,4096` on diff and show; shortened names dropped from commit, switch and pull output | `HiddenGitOutputTest#aStatNeverShortensANamePastADenyGlob`, `GitOutputFilterTest#commitSwitchAndPullLinesNamingHiddenFilesAreFound`, `GitOperationsTest#everyCallCarriesTheHardeningPrefix` |
 | R3-F3 | Direct tests of `runSeparate` | `ProcessRunnerSeparateTest` (new code under test, so they pass on it; each covers one listed behaviour) |
 
+Fourth review, at `f0a5fc69`:
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| R4-F1 | `DenyList` puts each glob and each name in Unicode NFC before matching, in every match it makes | `DenyListUnicodeTest` (NFC globs against NFD names and the reverse, folder and name globs), `HiddenGitOutputTest#denyGlobsMatchNamesWhateverTheirUnicodeNormalization` |
+| R4-F2 | `runSeparate` redacts the proxy password from standard output as it arrives, before the cap, as `run()` does | `ProcessRunnerSeparateTest#theProxyPasswordIsRedactedFromStandardOutput`, `HiddenGitOutputTest#filteredOutputHidesTheProxyPassword` |
+
 ## Constitution check
 
 | Article | Answer | Pass |

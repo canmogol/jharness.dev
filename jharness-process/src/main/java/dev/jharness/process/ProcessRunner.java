@@ -372,7 +372,8 @@ public final class ProcessRunner {
         List<String> secrets = route == null ? List.of() : List.of(route.password());
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         boolean[] outCut = {false};
-        // Review R4-F2 of PR #348 (T-34, D-025): standard output is redacted as run()'s is, before the cap cuts it. It is
+        // Review R4-F2 of PR #348 (T-34, D-025): standard output is redacted as run()'s is, before the cap cuts it. It
+        // is
         // read as bytes, so the redactor sees each byte as one ISO-8859-1 character and each secret as its UTF-8 bytes.
         StreamRedactor outRedactor = new StreamRedactor(secrets.stream()
                 .map(x -> new String(x.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1))
