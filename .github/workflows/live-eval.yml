@@ -10,9 +10,9 @@
 # sandboxed and never see it; the checks, which run model-written code, run in another job on another runner, with no
 # key. Review S1 and S3: before the key is used, the run is written down on the eval-results branch at all it is
 # handed; that stays until its real spend replaces it, which happens before any check runs. Results go to the
-# branch from a job with no key. A regression fails the run, and so does a run without a verdict (review T2): one that
+# branch from a job with no key. A regression fails the run, and so does a run without a verdict: one that
 # didn't start, a model left out, or too few tasks to judge. A re-run needs "Re-run all jobs": the key's job starts
-# only with a reservation of its own run attempt (review T1).
+# only with a reservation of its own run attempt.
 name: live eval
 
 on:
@@ -63,7 +63,8 @@ jobs:
       run:
         shell: bash
     steps:
-      # Review T4 of PR #352: the live-eval environment refuses any other ref, but only after the budget was reserved.
+      # The live-eval environment refuses any other ref, but only after the budget is reserved, and that reservation
+      # would then stay until someone removes it by hand. So refuse it here, first.
       - name: Ref
         env:
           REF: ${{ github.ref }}
@@ -113,7 +114,7 @@ jobs:
       contents: write
     outputs:
       start: ${{ steps.reserve.outputs.start }}
-      # Review T1 of PR #352: "Re-run failed jobs" keeps these outputs, so the attempt says whose reservation this is.
+      # "Re-run failed jobs" keeps these outputs, so the attempt says whose reservation this is.
       attempt: ${{ github.run_attempt }}
       left: ${{ steps.reserve.outputs.left }}
       models: ${{ steps.reserve.outputs.models }}
@@ -191,8 +192,9 @@ jobs:
           git push -q origin eval-results
           echo "start=true" >> "$GITHUB_OUTPUT"
 
-  # The only job with the key. It runs jharness sessions and nothing else that the model or a task wrote. Review T1 of
-  # PR #352: it starts only with a reservation made in this same run attempt (scripts/live-eval-check.py holds this if).
+  # The only job with the key. It runs jharness sessions and nothing else that the model or a task wrote. It
+  # starts only with a reservation made in this same run attempt: "Re-run failed jobs" doesn't run reserve again, so the
+  # key would be used on a reservation already settled. scripts/live-eval-check.py keeps this condition in place.
   eval:
     name: live eval (linux-amd64)
     needs: [candidate, reserve]
@@ -288,7 +290,7 @@ jobs:
   # step's artifact id, before any check (model-written code) runs. Anything missing or doubtful leaves the
   # reservation, which counts the run at all it was handed, and fails the job. A key step known to be skipped spent
   # nothing, and the reservation goes. In a re-run whose reservation is an earlier attempt's, the keyed job is skipped:
-  # this job touches nothing, says so and fails (review T1).
+  # this job touches nothing, says so and fails.
   record-spend:
     name: record spend
     needs: [reserve, eval]

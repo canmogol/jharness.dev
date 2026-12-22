@@ -61,7 +61,7 @@ DEFAULT_RUNNING = 4
 # skipped as `cap` rather than started and stopped at once (the local live run on 2940bec0 had one at $0.04).
 MIN_TASK = 0.25
 # A task given at least this much and still stopped by its limit failed: about eight times what a live task averages.
-# Below it, what the run had left starved the task, which says nothing about the model (review T2 of PR #352).
+# Below it, what the run had left starved the task, which says nothing about the model.
 NORMAL_TASK = 1.0
 # Seconds kept for a task's setup and its checks on top of its timeout, when deciding whether it can still start.
 TASK_MARGIN = 60
@@ -541,7 +541,7 @@ def checks_phase(tasks, work, logs=None, logs_all=False):
 def summary(results):
     passed = sum(1 for r in results if r["passed"])
     # A task the run's budget or time starved is neither a pass nor a fail, whether it never started (skipped) or was
-    # stopped (capped): each is counted apart and left out of the total and the tags (review T3 of PR #352).
+    # stopped (capped): each is counted apart and left out of the total and the tags.
     scored = [r for r in results if not r.get("skipped") and not r.get("capped")]
     total = len(scored)
     def add(key):

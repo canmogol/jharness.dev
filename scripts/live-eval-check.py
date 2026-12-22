@@ -14,9 +14,9 @@ Checks the workflows under ROOT/.github/workflows (default: this checkout):
   4. The job holding the key runs in the live-eval environment and may only read the repository (contents: read,
      actions: read).
   5. That job starts only with a budget reservation made in the same run attempt, so "Re-run failed jobs", which keeps
-     the reserve job's old outputs, can't use the key without one (review T1 of PR #352).
+     the reserve job's old outputs, can't use the key without one.
 
-Secrets, their names and contexts are matched without regard to case, as GitHub reads them (review T6 of PR #352).
+Secrets, their names and contexts are matched without regard to case, as GitHub reads them.
 
 This guards against honest mistakes. The control that holds against a hostile edit is the environment's branch rule
 (only master and release-* may use live-eval), which a pull request can't change. Reads the small subset of YAML the
@@ -29,7 +29,8 @@ import sys
 
 KEY = "ANTHROPIC_API_KEY"
 FILE = "live-eval.yml"
-# Rule 5: the key's job needs the reserve job, whose attempt output is the attempt it ran in.
+# The condition the key's job must have, and the reserve job's attempt output it compares: a re-run of failed jobs keeps
+# the reserve job's old outputs, and would otherwise use the key with no money set aside for it.
 RESERVED = "needs.reserve.outputs.start == 'true' && needs.reserve.outputs.attempt == github.run_attempt"
 ATTEMPT = "${{ github.run_attempt }}"
 TRIGGERS = {"schedule", "workflow_dispatch", "push"}
@@ -426,7 +427,7 @@ def check_others(name, lines, problems, folder=None):
 
 
 def check_reserved(job, text, problems):
-    """Rule 5, on a file environments() could read."""
+    """The key's job starts only with a reservation of its own run attempt. text must be readable by read_yaml()."""
     jobs = read_yaml(text)["jobs"]
     raw = lambda v: v.raw if isinstance(v, Scalar) else None
     if raw(jobs[job].get("if")) != RESERVED:

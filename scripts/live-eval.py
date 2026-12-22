@@ -72,7 +72,7 @@ CEILING = 50.0
 # Review F6 of PR #352: no run is handed the last $5 below the ceiling, for what an estimate can't see.
 HANDOUT = 45.0
 # A verdict needs this share of the run's tasks (16 of 24) to have passed or failed, and an earlier run is a reference
-# only if it ran as many of them (review T2 of PR #352).
+# only if it ran as many of them.
 VERDICT_SHARE = 2 / 3
 KEY = "ANTHROPIC_API_KEY"
 
@@ -82,8 +82,8 @@ _spec.loader.exec_module(evalpy)
 
 
 def min_run(home, model):
-    """The least a model's run can start a task with: the task's reserve and eval.py's --min-task (review T5 of PR
-    #352). 0 when a reachable profile has no price: eval.py refuses that run itself."""
+    """The least a model's run can start a task with: the task's reserve and eval.py's --min-task. 0 when a
+    reachable profile has no price: eval.py refuses that run itself."""
     reserve = evalpy.reserve_for({"folder": ""}, argparse.Namespace(reserve=None, replay=False, home=home, model=model))
     return 0.0 if reserve is None else round(reserve + evalpy.MIN_TASK, 4)
 
@@ -451,7 +451,7 @@ def record_spend(args):
     marker for this run and attempt. A keyed job, or a key step, known to be skipped spent nothing, and the
     reservation goes."""
     if args.eval_job == "skipped" and args.attempt != args.this_attempt:
-        # Review T1 of PR #352: "Re-run failed jobs" keeps the old reservation's outputs, so the keyed job didn't start.
+        # "Re-run failed jobs" keeps the old reservation's outputs, so the keyed job didn't start.
         # Whether that reservation is settled is its own attempt's business.
         print("::error title=live eval::nothing ran and the key wasn't used: this is attempt %s of run %s, but the budget was "
               "reserved in attempt %s. Use \"Re-run all jobs\", or start a new run; \"Re-run failed jobs\" can't run the "
@@ -509,7 +509,7 @@ def outcome(doc, task):
 
 
 def enough(tasks, current):
-    """Whether tasks are enough of current's to judge it by (review T2 of PR #352)."""
+    """Whether tasks are enough of current's to judge it by."""
     return len(tasks) > 0 and len(tasks) >= VERDICT_SHARE * len(current["tasks"])
 
 
