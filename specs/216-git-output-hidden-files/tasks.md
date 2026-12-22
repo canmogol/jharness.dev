@@ -51,7 +51,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 9 — Fifth review fixes (PR #348)
 - [x] T029 R5-F1: deny globs ignore case on macOS (AC-18)
 - [x] T030 R5-F2: globs matched as written and in NFC (AC-18)
-- [ ] T031 macOS run of the review classes, the case test included (AC-18)
+- [x] T031 macOS run: HiddenGitOutputTest 21 (the case test ran), DenyListCaseTest 4, DenyListUnicodeTest 8, ChildSandboxTest 63 (8 skipped), GitOutputFilterTest 14, ProcessRunnerSeparateTest 7, the policy, home and redaction tests, all passing; the case test fails there without the fix (AC-18)
 
 ## Traceability
 

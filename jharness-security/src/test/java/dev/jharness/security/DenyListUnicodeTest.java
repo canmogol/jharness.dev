@@ -102,7 +102,9 @@ class DenyListUnicodeTest {
                 assertTrue(d.deniedInWorkspace(p, x -> false), p);
                 java.nio.file.PathMatcher jdk = java.nio.file.FileSystems.getDefault()
                         .getPathMatcher("glob:" + (p.startsWith("secret") ? "secret-?.txt" : "key[" + c + "]"));
-                if (!p.startsWith("dir") && !p.contains("/")) {
+                // The JDK's Linux matcher agrees; its macOS one (CANON_EQ) misses the class, one of the gaps R4-F1
+                // names.
+                if (!p.startsWith("dir") && !p.contains("/") && !DenyList.IGNORE_CASE) {
                     assertTrue(jdk.matches(Path.of(p)), "the JDK matches " + p);
                 }
             }
