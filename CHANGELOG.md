@@ -1,6 +1,6 @@
 # Changelog
 
-<!-- last-commit: 9d24f9c57a148b822521709d48ca958f2ee26b49 -->
+<!-- last-commit: 2ff7fc574cfbf4ddefc83e9afb8922682e9c7297 -->
 
 ## 2026-12-22 · Upgrading from v0.0.3
 
@@ -18,12 +18,17 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Linux: what a process sees.** Only the system folders, its toolchain, the workspace and a few named folders (197). Add others with `processes.readable`. Docker, the session bus and SSH agents outside the sandbox can't be reached (194), and `/tmp` is the process's own (101).
 - **Linux: bubblewrap 0.8 and glibc 2.34.** With older ones, such as Ubuntu 22.04's, a tool with `reads` doesn't run (201).
 - **Compaction.** Claude Opus 5.5 and Sonnet 5.5 get their 1,000,000-token window instead of 200,000, so compaction starts much later and late requests cost more (109). `contextWindow` or a profile's `compactAt` keeps it lower. A profile whose `price` lists tiers compacts below the first one (204).
-- **Prompt cache.** Requests don't change unless you set `promptCacheTtl`. The cost shown for cached tokens is lower on Opus 5.5, Sonnet 5.5, and Fable and Mythos 5.1 and later, because the default read price was too high (205).
+- **Prompt cache.** Requests don't change unless you set `promptCacheTtl`. The cost shown for cached tokens is lower on Opus and Sonnet 5.5 and 5.6, and on Fable and Mythos 5.1 and later, because the default read price was too high (205, D-256).
 - **File writes.** The agent's writes replace the file with a new one. A hard link's other names keep the old text, and extended attributes and ACLs are lost (212).
 - **Git tokens.** A token in `git.credentials` with a space, a control character or a non-ASCII character stops start-up (200). A remote URL with a user name or password in it is refused (134).
 - **Instruction files and history.** The repository's `AGENTS.md` is read by default (144), and so are instruction files in subfolders (165). Prompt history is per project, and the old shared history isn't read (129).
 - **Language servers.** In a trusted project, the first edit of a file starts its language server when one is on `PATH`, for Java, TypeScript, Go and Python (166). `/lsp` turns it off.
 - **Extensions.** Agents, skills, functions, hooks, commands, plugins and tool definitions that others can write, or that another user owns, are refused (177, 179).
+
+## 2026-12-22 · Cache-read price of the 5.6 models
+
+- Fix: cached reads on Claude Opus 5.6 and Sonnet 5.6 are priced at 0.05 times the input price by default, as Anthropic charges. They were priced at a tenth, so the cost shown was too high and `--max-cost` could stop a run too early. A profile that sets `cacheRead` isn't affected.
+- Decision: cache-read price of the 5.6 models (D-256, Q267).
 
 ## 2026-12-22 · 222 A denied folder denies what it holds
 
