@@ -58,4 +58,4 @@ Spec: `spec.md` · Status: Done (D-251) · Created: 2026-12-22
 - [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-sandbox,jharness-agent -am verify`
 - [x] `ThreatModelTest`, `ApiReferenceTest`, `SystemPromptTest`, `SkillsTest`
 - [x] macOS: `BuildFoldersPolicyTest` 12, `BuildFoldersApiTest` 5, `BuildFoldersSearchTest` 3, `HiddenGitOutputTest` 21, `FilePolicyTest` 15, `DenyListCaseTest` 6, `SearchTest` 7, `BuildFoldersTest` 7, `HomeCredentialsApiTest` 2, `JharnessHomeApiTest` 3, `PathSwapApiTest` 1, all passing. The first run found that on macOS rg fails, rather than prints nothing, when the swapped link leads to a folder Seatbelt denies; the test accepts either
-- [ ] CI green
+- [x] CI green

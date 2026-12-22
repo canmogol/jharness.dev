@@ -20,7 +20,7 @@ The user decided the exemption (D-251).
 - [x] T008 D-251, Q262, D-249 and D-250 amended; threat model (T-10, T-26, F-22, F-23, F-24); user guide; `docs/api.md`; roadmap row; `api.d.ts` unchanged (prompt budget) (AC-11)
 - [x] T009 `mvn verify` on `jharness-security`, `jharness-process`, `jharness-sandbox`, `jharness-agent`; `ThreatModelTest`, `ApiReferenceTest`, `SystemPromptTest`, `SkillsTest` (AC-01–AC-11)
 - [x] T010 macOS run of the policy, api, search and git tests (AC-05, AC-06, AC-07, AC-08)
-- [ ] T011 CI green
+- [x] T011 CI green
 
 ## Traceability
 
