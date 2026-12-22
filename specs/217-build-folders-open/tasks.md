@@ -30,18 +30,23 @@ The user decided the exemption (D-251).
 - [x] T016 F6: stale Javadoc, comments, T008 and the plan's removed overload (AC-11)
 - [x] T017 The touched tests on Linux and macOS, `ThreatModelTest`, `ApiReferenceTest`, `SystemPromptTest`, `SkillsTest` (AC-01–AC-11)
 
+## Group 5 — Second review's fixes
+- [x] T018 N1, N2, N4: the search texts in one general form; AC-06 as its tests prove it (AC-06, AC-11)
+- [x] T019 N3: `BuildFoldersPolicyTest#aLinkWithAHarmlessNameOpensABuildFoldersFile`; the rule's text in the Javadoc, user guide, D-251 and threat model (AC-03, AC-11)
+- [x] T020 The short search calls apply the deny list: `BuildFoldersSearchTest#theShortCallsApplyTheDenyListInABuildFolder` (AC-06)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T001, T005, T006 |
 | AC-02 | T001, T004, T006 |
-| AC-03 | T001, T004, T006 |
+| AC-03 | T001, T004, T006, T019 |
 | AC-04 | T001, T006 |
 | AC-05 | T001, T006, T010 |
-| AC-06 | T002, T004, T007, T010, T012, T013, T014 |
+| AC-06 | T002, T004, T007, T010, T012, T013, T014, T018, T020 |
 | AC-07 | T002, T004, T007, T010 |
 | AC-08 | T003, T006, T010 |
 | AC-09 | T004, T006 |
 | AC-10 | T001, T005 |
-| AC-11 | T008, T009, T013–T017 |
+| AC-11 | T008, T009, T013–T019 |
