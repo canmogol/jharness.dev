@@ -29,6 +29,11 @@
   </modules>
 
   <properties>
+    <!-- JHarness's version: what the binary, the User-Agent and the release tag use. The modules' own Maven version is
+         always X.Y.Z-SNAPSHOT, in a release too: they are never published, and the trusted checksums in
+         .mvn/maven.config want a pin for every artifact that isn't a snapshot, which files this build makes can't have.
+         scripts/set-version.sh sets both. -->
+    <jharness.version>0.1.0-SNAPSHOT</jharness.version>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- Spec 178, D-214: a fixed time in every jar entry, so two builds of one commit give the same bytes

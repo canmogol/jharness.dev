@@ -47,6 +47,7 @@ Spec 161's threat model left two supply-chain follow-ups. F-04: `install.sh` che
 | Part | Choice |
 | --- | --- |
 | Turned on | `.mvn/maven.config`: trusted checksums on, SHA-256, `failIfMissing=true`, one summary file `.mvn/checksums/checksums.sha256` (`originAware=false`, so Maven 3.9 and 3.10 read the same file) |
+| Own modules | Trusted checksums skip snapshots and want a pin for every other artifact, the modules this build makes included, so the build failed at a release version (found with 0.0.4). The modules' Maven version is always `X.Y.Z-SNAPSHOT`; JHarness's version is `jharness.version` in the root POM. Every outside artifact still needs a pin at any version; `scripts/release-build-check.py` shows it in the `Maven pins` job |
 | Pin file | `<sha256>  <repository path>` per line, sorted; POMs and jars of every dependency, plugin and plugin dependency CI's builds resolve, for all three targets |
 | Maven 3.9 and 3.10 | They read different POMs while resolving plugins (3.9 reads more), so the pins are recorded with both; `MVN` may list several Mavens for `update` |
 | Same plugins on every Maven | `maven-clean-plugin` gets a version in the root POM (Maven 3.9 and 3.10 default to different ones); every other plugin a build runs already has one |

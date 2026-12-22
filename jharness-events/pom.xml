@@ -16,7 +16,7 @@
   </dependencies>
 
   <build>
-    <!-- The pom's version is the one source of JHarness's version (spec 062): Maven writes it into version.properties. -->
+    <!-- The root pom's jharness.version is the one source of JHarness's version (spec 062): Maven writes it into version.properties. -->
     <resources>
       <resource>
         <directory>src/main/resources</directory>
