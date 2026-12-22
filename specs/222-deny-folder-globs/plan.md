@@ -1,6 +1,6 @@
 # Plan 222 — A denied folder denies what it holds
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-22
+Spec: `spec.md` · Status: Ready · Created: 2026-12-22
 
 ## Approach
 
@@ -14,7 +14,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-22
 | --- | --- |
 | Folders above the path | `DenyList.denied`: path globs against each prefix |
 | `reads` stays exact | `DenyList.only` (used by `ChildSandbox` as `readable`) keeps the whole-path match |
-| Spellings (if Q-1 is yes) | Read once in `DenyList`'s constructor; `globs()` gives rg the same reading |
+| Spellings (Q-1) | Read once in `DenyList`'s constructor; `globs()` gives rg the same reading |
 | Tests | `DenyListFolderTest`, `FilePolicyTest`, an agreement test in `jharness-process`, a `reads` case in `ChildSandboxTest` |
 | Docs | `product/decisions.md` (D-255, Q266), `docs/testing/threat-model.md` (T-10), `docs/user-guide.md`, `product/roadmap.md` |
 
