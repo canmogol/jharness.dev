@@ -93,7 +93,7 @@ After a dependency or plugin change (a Dependabot pull request, a new dependency
 
 ### The release version and the pins
 
-Maven Resolver's trusted checksums skip snapshots and want a pin for everything else, this build's own modules included. Those can't have one: a jar's checksum isn't known before it is built, and in a `compile` build a module is a folder. So the modules' Maven version is always `X.Y.Z-SNAPSHOT`, and JHarness's version, `0.0.4` in a release, is `jharness.version` in the root pom. `scripts/set-version.sh` sets both; `scripts/release-version.sh` and `VersionTest` refuse poms where they don't match. Don't give a module a release version: every build of it fails.
+Maven Resolver's trusted checksums skip snapshots and want a pin for everything else, this build's own modules included. Those can't have one: a jar's checksum isn't known before it is built, and in a `compile` build a module is a folder. So the modules' Maven version is always `X.Y.Z-SNAPSHOT`, and JHarness's version, `0.0.4` in a release, is `jharness.version` in the root pom. `scripts/set-version.sh` sets both; `scripts/release-version.sh` and `VersionTest` refuse poms where they don't match. Don't give a module a release version: every build of it fails. Nothing in `dev.jharness` is ever pinned: `maven-pins.py` refuses to add such a line, and `check` refuses a file with one.
 
 Snapshots from outside can't take their place: no repository here serves snapshots (Maven's own `central` and `.github/maven-settings.xml` turn them off), and an artifact in `dev.jharness` at any other version needs a pin like the rest. As before, a snapshot already in `~/.m2` isn't checked.
 

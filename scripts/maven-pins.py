@@ -32,6 +32,8 @@ LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$")
 RECORD = "-Daether.artifactResolver.postProcessor.trustedChecksums.record=true"
 BASEDIR = "-Daether.trustedChecksumsSource.summaryFile.basedir="
 REFRESH = "python3 -I scripts/maven-pins.py update"
+# This project's group. Its modules are built here at X.Y.Z-SNAPSHOT, which needs no pin, so nothing in it is ever pinned.
+OWN = "dev.jharness"
 PLATFORMS = ("linux-amd64", "linux-aarch64", "darwin-aarch64")
 
 # What CI's builds resolve. Each list is one Maven run; a run's artifacts are recorded even if a later one fails.
@@ -106,6 +108,11 @@ def problems(output):
     lines = output.splitlines()
     for i, line in enumerate(lines):
         m = MISSING.search(line)
+        if m and m.group(1).startswith(OWN + ":"):
+            found.append(f"{m.group(1)} isn't pinned, and never is: {OWN} is this project's group, whose modules are built "
+                         "here at a -SNAPSHOT version, in a release too. If the poms have another Maven version, set it "
+                         "with scripts/set-version.sh; if not, the artifact comes from outside: find out why")
+            continue
         if m:
             found.append(f"{m.group(1)} isn't pinned in .mvn/checksums/checksums.sha256; run `{REFRESH}` and commit "
                          "the file (review the new lines: they trust what Maven Central serves now)")
@@ -130,6 +137,16 @@ def problems(output):
             found.append(f"Maven couldn't read the POM of {m.group(1)} or its parent; with Maven Central reachable, that "
                          f"is a missing pin: run `{REFRESH}` with the Maven that failed (MVN=...) and commit the file")
     return list(dict.fromkeys(found))
+
+
+def own(pinned):
+    """The paths in this project's group, which a pin file never has."""
+    return sorted(p for p in pinned if p.startswith(OWN.replace(".", "/") + "/"))
+
+
+def own_message(paths):
+    return (f"{', '.join(paths)}: nothing in this project's group {OWN} is pinned; its modules are built here at a "
+            "-SNAPSHOT version (scripts/set-version.sh)")
 
 
 def changed_message(artifact, pinned, got):
@@ -172,6 +189,9 @@ def update(native):
         recorded = read(os.path.join(folder, "checksums.sha256"))
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+    if own(recorded):
+        print(f"maven-pins: nothing was written: {own_message(own(recorded))}", file=sys.stderr)
+        return 1
     merged, added, changed = merge(pinned, recorded)
     if changed:
         for p, old, new in changed:
@@ -188,9 +208,12 @@ def update(native):
 
 def check():
     try:
-        read(PINS)
+        pinned = read(PINS)
     except ValueError as e:
         report([str(e)])
+        return 1
+    if own(pinned):
+        report([own_message(own(pinned))])
         return 1
     waits = (30, 60, 120)
     for args in [list(a) for a in runs(False)]:

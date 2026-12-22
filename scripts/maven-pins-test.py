@@ -93,6 +93,19 @@ class MavenPinsTest(unittest.TestCase):
         self.assertIn("org.apache.commons:commons-lang3:jar:3.11", found[0])
         self.assertIn("python3 -I scripts/maven-pins.py update", found[0])
 
+    def test_an_artifact_in_this_projects_group_is_never_to_be_pinned(self):
+        found = pins.problems("Missing from summaryFile trusted checksum(s) [SHA-256] for artifact "
+                              "dev.jharness:jharness-events:pom:0.0.4\n")
+        self.assertEqual(1, len(found))
+        self.assertIn("dev.jharness:jharness-events:pom:0.0.4 isn't pinned, and never is", found[0])
+        self.assertIn("scripts/set-version.sh", found[0])
+        self.assertNotIn("maven-pins.py update", found[0])
+
+    def test_pins_in_this_projects_group_are_found(self):
+        ours = "dev/jharness/jharness-events/0.0.4/jharness-events-0.0.4.pom"
+        self.assertEqual([ours], pins.own({JAR: A, ours: B, "dev/jharness-other/x/1/x-1.jar": A}))
+        self.assertEqual([], pins.own(pins.read(pins.PINS)))
+
     def test_several_mavens_can_be_named(self):
         old = os.environ.get("MVN")
         try:

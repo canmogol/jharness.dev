@@ -157,7 +157,7 @@ def release_build(tree, release):
                        capture_output=True, text=True, check=False)
     if p.returncode != 0:
         raise CheckError(f"third-party-notices.py check failed: {(p.stdout + p.stderr)[-4000:]}")
-    print(f"release-build-check: {release}: every module builds and reports {release}, and the notices check runs")
+    print(f"release-build-check: {release}: every module builds and reports {release}, and the notices check passes", flush=True)
 
 
 def strictness(tree, work, version):
@@ -181,7 +181,8 @@ def strictness(tree, work, version):
             return pins.run([*args, *more, *SMALL], cwd=tree, quiet=True)
 
     def fails(name, artifact, says, code, out):
-        print(f"release-build-check: {version}: {name} fails the build: {judge(name, code, out, artifact, says)}")
+        print(f"release-build-check: {version}: {name} fails the build: "
+              f"{judge(name, code, out, artifact, says).split(';')[0]}", flush=True)
 
     code, out = small()
     if code != 0:
