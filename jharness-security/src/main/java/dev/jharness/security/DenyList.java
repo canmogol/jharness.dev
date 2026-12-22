@@ -397,11 +397,6 @@ public final class DenyList {
         return false;
     }
 
-    /** Spec 217 (D-251): {@link #deniedInWorkspace(String, Predicate)} for the workspace at {@code root} (a real path). */
-    public boolean deniedInWorkspace(Path root, String relative) {
-        return deniedInWorkspace(relative, p -> buildFolder(root, p));
-    }
-
     /** Spec 217 (D-251): {@link #inBuildFolder(String, Predicate)} for the workspace at {@code root} (a real path). */
     public boolean inBuildFolder(Path root, String relative) {
         return inBuildFolder(relative, p -> buildFolder(root, p));
