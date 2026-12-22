@@ -84,6 +84,63 @@ class DenyListFolderTest {
         }
     }
 
+    /** A body of {@link #everyCombination}: the alternatives it stands for, each a list of names, {@code *} any name. */
+    private static final java.util.Map<String, List<List<String>>> BODIES = java.util.Map.of(
+            "vault", List.of(List.of("vault")),
+            "a/vault", List.of(List.of("a", "vault")),
+            "a/*", List.of(List.of("a", "*")),
+            "{a,b}/x", List.of(List.of("a", "x"), List.of("b", "x")));
+
+    /** Whether {@code names} has the body at its top, or with {@code anywhere} at any level, worked out name by name. */
+    private static boolean holds(List<List<String>> body, List<String> names, boolean anywhere) {
+        for (int at = 0; at < (anywhere ? names.size() : 1); at++) {
+            for (List<String> b : body) {
+                if (at + b.size() > names.size()) {
+                    continue;
+                }
+                boolean all = true;
+                for (int i = 0; i < b.size(); i++) {
+                    all &= b.get(i).equals("*") || b.get(i).equals(names.get(at + i));
+                }
+                if (all) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Every mark before and after every kind of body, against {@link #holds}, which knows no globs. */
+    @Test
+    void everyCombination() {
+        List<String> paths = new java.util.ArrayList<>();
+        List<String> level = List.of("");
+        for (int depth = 0; depth < 4; depth++) {
+            List<String> next = new java.util.ArrayList<>();
+            for (String up : level) {
+                for (String n : List.of("a", "b", "vault", "x", "k")) {
+                    next.add(up.isEmpty() ? n : up + "/" + n);
+                }
+            }
+            paths.addAll(next);
+            level = next;
+        }
+        BODIES.forEach((body, meaning) -> {
+            for (String prefix : List.of("", "/", "./", "**/", "/**/", "./**/", "**/**/")) {
+                for (String suffix : List.of("", "/", "/**", "/**/")) {
+                    String glob = prefix + body + suffix;
+                    boolean anywhere = prefix.contains("**")
+                            || prefix.isEmpty() && (body.equals("vault") || suffix.contains("**"));
+                    DenyList d = new DenyList(List.of(glob));
+                    for (String p : paths) {
+                        assertEquals(
+                                holds(meaning, List.of(p.split("/")), anywhere), d.denied(p), "\"" + glob + "\" " + p);
+                    }
+                }
+            }
+        });
+    }
+
     /** Globs that name nothing deny nothing; those made of wildcards alone say everything. */
     @Test
     void oddGlobs() {

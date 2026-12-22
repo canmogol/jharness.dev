@@ -1448,16 +1448,215 @@ class ChildSandboxTest {
         }
     }
 
-    /** A build folder denied as {@code target/} and read back by its name is left alone, as when that spelling did nothing. */
+    /**
+     * What a tool's {@code reads} names in a denied folder is read-only for it, however {@code files.deny} spells the
+     * folder, a build folder included; the files in it that are deny-listed themselves stay hidden.
+     */
     @Test
-    void aBuildFolderReadBackIsLeftAlone() throws Exception {
+    void aFolderReadBackIsReadOnlyInEverySpelling() throws Exception {
+        Files.createDirectories(ws.resolve("a/vault"));
         Files.createDirectories(ws.resolve("target"));
-        Files.writeString(ws.resolve("target/x.key"), "x");
-        var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of("target/"));
-        List<Path> back = new java.util.ArrayList<>();
-        assertEquals(List.of(), ChildSandbox.deniedInWorkspace(p, List.of("target"), back));
-        assertEquals(List.of(), back);
-        assertEquals(List.of(ws.resolve("target")), ChildSandbox.deniedInWorkspace(p, List.of()));
+        for (String deny : List.of("a/vault", "a/vault/", "/a/vault", "vault/", "**/a/vault/")) {
+            Files.writeString(ws.resolve("a/vault/plain.txt"), "PLAIN\n");
+            ChildSandbox s = sandboxDenying(List.of(deny));
+            var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), List.of("a/vault"), false));
+            String o = run(s, "cat a/vault/plain.txt; echo NEW > a/vault/plain.txt; echo NEW > a/vault/new.txt", g)
+                    .output();
+            assertTrue(o.contains("PLAIN"), deny + ": " + o);
+            assertEquals("PLAIN\n", Files.readString(ws.resolve("a/vault/plain.txt")), deny + ": " + o);
+            assertFalse(Files.exists(ws.resolve("a/vault/new.txt")), deny + ": " + o);
+        }
+        Files.writeString(ws.resolve("target/x.key"), "BUILT\n");
+        for (String deny : List.of("target", "target/")) {
+            ChildSandbox s = sandboxDenying(List.of(deny));
+            var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), List.of("target"), false));
+            String o = run(s, "cat target/x.key; echo NEW > target/x.key", g).output();
+            assertTrue(o.contains("BUILT"), deny + ": " + o);
+            assertEquals("BUILT\n", Files.readString(ws.resolve("target/x.key")), deny + ": " + o);
+        }
+    }
+
+    private ChildSandbox sandboxDenying(List<String> deny) throws Exception {
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, deny));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        return s;
+    }
+
+    /**
+     * Hidden and read-back paths inside each other, with a real child: a secret in a folder read back and a file read back
+     * in a hidden folder, a link in a denied folder, {@code ~/PATH}, and a denied build folder. The workspace is the home,
+     * so both lists meet.
+     */
+    @Test
+    void hiddenAndReadBackPathsInsideEachOther() throws Exception {
+        plantCredentials();
+        java.util.Map<String, String> files = new java.util.TreeMap<>(Map.of(
+                "a/vault/plain.txt", "SHOWN-VAULT",
+                "a/vault/.env", "SECRET-IN-READ-BACK",
+                "certs/other.txt", "SECRET-IN-DENIED",
+                "shared/real.dat", "SECRET-LINKED",
+                "README.md", "SHOWN-README",
+                "target/x.key", "SHOWN-BUILT",
+                "conf/keep.txt", "SHOWN-CONF",
+                ".config/other.txt", "SHOWN-CONFIG"));
+        for (var f : files.entrySet()) {
+            Files.createDirectories(home.resolve(f.getKey()).getParent());
+            Files.writeString(home.resolve(f.getKey()), f.getValue() + "\n");
+        }
+        Files.createSymbolicLink(home.resolve("certs/prod.key"), Path.of("../shared/real.dat"));
+        Files.createSymbolicLink(home.resolve("certs/readme"), Path.of("../README.md"));
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(
+                home, childTmp.toRealPath(), home, List.of("a/vault/", "certs", "target/", "/.config/", "conf")));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(
+                List.of(home.resolve(".npmrc"), home.resolve(".config/gh/hosts.yml")),
+                List.of("a/vault", "target", ".config", "conf"),
+                false));
+        // Each file is read by its name, and each write is tried after all the reads.
+        List<String> all = new java.util.ArrayList<>(files.keySet());
+        all.addAll(
+                List.of(".npmrc", ".config/gh/hosts.yml", ".pypirc", ".kube/config", "certs/prod.key", "certs/readme"));
+        String names = String.join(" ", all);
+        String o = new ProcessRunner(new EventBus("s-222"), () -> Origin.main(1), 30_000, s)
+                .run(
+                        script("for f in " + names + "; do cat $f 2>/dev/null; done\n"
+                                + "for f in a/vault/plain.txt a/vault/.env target/x.key conf/keep.txt .config/other.txt"
+                                + " .config/gh/hosts.yml .npmrc shared/real.dat; do"
+                                + " (echo CHANGED > $f) 2>/dev/null && echo wrote $f; done\n"
+                                + "mv a/vault a/moved 2>/dev/null && echo moved\n"
+                                + "(echo CHANGED > README.md) && echo wrote README.md"),
+                        List.of(),
+                        home,
+                        Duration.ofSeconds(20),
+                        Map.of(),
+                        g)
+                .output();
+        for (String shown : List.of(
+                "SHOWN-VAULT",
+                "SHOWN-README",
+                "SHOWN-BUILT",
+                "SHOWN-CONF",
+                "SHOWN-CONFIG",
+                "SECRET-.npmrc",
+                "SECRET-.config/gh/hosts.yml")) {
+            assertTrue(o.contains(shown), shown + " in " + o);
+        }
+        for (String hidden : List.of(
+                "SECRET-IN-READ-BACK", "SECRET-IN-DENIED", "SECRET-LINKED", "SECRET-.pypirc", "SECRET-.kube/config")) {
+            assertFalse(o.contains(hidden), hidden + " in " + o);
+        }
+        assertFalse(o.contains("moved"), o);
+        assertEquals(
+                List.of("wrote README.md"),
+                o.lines().filter(l -> l.startsWith("wrote")).toList(),
+                o);
+        for (var f : files.entrySet()) {
+            String now = f.getKey().equals("README.md") ? "CHANGED" : f.getValue();
+            assertEquals(now + "\n", Files.readString(home.resolve(f.getKey())), f.getKey());
+        }
+    }
+
+    /**
+     * With the home as the workspace, a tool's workspace glob gives back nothing the home's hidden list or JHarness's own
+     * folder holds, whatever {@code files.deny} says; only {@code ~/PATH} names such a file.
+     */
+    @Test
+    void aWorkspaceGlobGivesBackNoHomeCredential() throws Exception {
+        plantCredentials();
+        Files.createDirectories(home.resolve(".jharness"));
+        Files.writeString(home.resolve(".jharness/keys"), "SECRET-JHARNESS\n");
+        Files.createDirectories(home.resolve(".ssh"));
+        Files.writeString(home.resolve(".ssh/config"), "SECRET-SSH\n");
+        record Case(List<String> deny, List<String> reads) {}
+        for (Case c : List.of(
+                new Case(List.of("**/.npmrc"), List.of(".npmrc")),
+                new Case(List.of("/.npmrc"), List.of(".npmrc")),
+                new Case(List.of(".npmrc"), List.of(".npmrc")),
+                new Case(List.of("**/.ssh/config"), List.of("**/config", ".ssh/config")),
+                new Case(List.of(".config"), List.of(".config")),
+                new Case(List.of(".config/"), List.of(".config")),
+                new Case(List.of("*/"), List.of("*")),
+                new Case(List.of("*"), List.of("*")))) {
+            ChildSandbox s =
+                    ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp.toRealPath(), home, c.deny()));
+            assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+            var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), c.reads(), false));
+            String o = new ProcessRunner(new EventBus("s-222"), () -> Origin.main(1), 30_000, s)
+                    .run(
+                            script("cat .npmrc .ssh/config .jharness/keys .config/gh/hosts.yml 2>/dev/null"),
+                            List.of(),
+                            home,
+                            Duration.ofSeconds(20),
+                            Map.of(),
+                            g)
+                    .output();
+            assertFalse(o.contains("SECRET-"), c + ": " + o);
+        }
+        // Named as a home file it comes back, also when the deny list matches it and the glob names it too.
+        ChildSandbox s = ChildSandbox.detect(
+                ChildSandbox.Policy.forSession(home, childTmp.toRealPath(), home, List.of(".npmrc")));
+        var g = ChildSandbox.Grants.NONE.withReads(
+                new ChildSandbox.Reads(List.of(home.resolve(".npmrc")), List.of(".npmrc"), false));
+        ChildSandbox.Hidden h = ChildSandbox.hidden(s.policy(), g, false);
+        assertTrue(h.readOnly().contains(home.resolve(".npmrc")) && !h.paths().contains(home.resolve(".npmrc")));
+    }
+
+    /**
+     * A deny-listed link hides the file it leads to; denying the folder the link is in, in any spelling, doesn't show that
+     * file. A link only the folder's own glob matches hides nothing, so {@code vault/readme} doesn't hide the README.
+     */
+    @Test
+    void aDenyListedLinkInADeniedFolderStillHidesItsTarget() throws Exception {
+        for (String d : List.of("shared", "certs/sub", "certs/target")) {
+            Files.createDirectories(ws.resolve(d));
+        }
+        Path ws = this.ws.toRealPath();
+        Path real = Files.writeString(ws.resolve("shared/real.dat"), "SECRET-LINKED");
+        Path deep = Files.writeString(ws.resolve("shared/deep.dat"), "SECRET-DEEP");
+        Path readme = Files.writeString(ws.resolve("README.md"), "OPEN");
+        Path built = Files.writeString(ws.resolve("shared/built.dat"), "OPEN");
+        Files.createSymbolicLink(ws.resolve("certs/prod.key"), Path.of("../shared/real.dat"));
+        Files.createSymbolicLink(ws.resolve("certs/sub/deep.key"), Path.of("../../shared/deep.dat"));
+        Files.createSymbolicLink(ws.resolve("certs/readme"), Path.of("../README.md"));
+        Files.createSymbolicLink(ws.resolve("certs/own.key"), Path.of("sub/own.dat"));
+        Files.writeString(ws.resolve("certs/sub/own.dat"), "x");
+        // In a build folder a link was never looked at.
+        Files.createSymbolicLink(ws.resolve("certs/target/b.key"), Path.of("../../shared/built.dat"));
+        Path certs = ws.resolve("certs");
+        assertEquals(
+                java.util.Set.of(real, deep, ws.resolve("certs/sub/own.dat")),
+                java.util.Set.copyOf(ChildSandbox.deniedInWorkspace(
+                        ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of()), List.of())));
+        for (String glob : List.of("certs", "certs/", "/certs", "certs/**", "./certs/", "**/certs/")) {
+            var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of(glob));
+            List<Path> hidden = ChildSandbox.deniedInWorkspace(p, List.of());
+            assertEquals(List.of(certs, deep, real), hidden.stream().sorted().toList(), glob);
+            // The same when a tool reads the folder back.
+            List<Path> back = new java.util.ArrayList<>();
+            hidden = ChildSandbox.deniedInWorkspace(p, List.of("certs"), back);
+            assertTrue(back.contains(certs), glob + back);
+            assertTrue(hidden.containsAll(List.of(real, deep)), glob + hidden);
+            assertFalse(hidden.contains(readme) || hidden.contains(built), glob + hidden);
+        }
+        // A second glob that names the link itself counts on its own.
+        var both = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of("certs/", "certs/re*"));
+        assertTrue(ChildSandbox.deniedInWorkspace(both, List.of()).contains(readme));
+    }
+
+    /** Links in a denied folder that lead nowhere new don't count toward the limit. */
+    @Test
+    void manyLinksInADeniedFolderDontRefuseTheRun() throws Exception {
+        Path ws = this.ws.toRealPath();
+        Path certs = Files.createDirectories(ws.resolve("certs"));
+        Files.writeString(ws.resolve("shared.dat"), "x");
+        Files.writeString(certs.resolve("own.dat"), "x");
+        for (int i = 0; i <= ChildSandbox.MAX_HIDDEN_FILES; i++) {
+            Files.createSymbolicLink(certs.resolve(i + ".key"), Path.of(i % 2 == 0 ? "own.dat" : "../shared.dat"));
+        }
+        var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of("certs"));
+        assertEquals(
+                List.of(certs, ws.resolve("shared.dat")),
+                ChildSandbox.deniedInWorkspace(p, List.of()).stream().sorted().toList());
     }
 
     /** A folder denied before and read back is given back whole, as before. */

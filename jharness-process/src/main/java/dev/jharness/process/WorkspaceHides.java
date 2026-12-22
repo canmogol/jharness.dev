@@ -1,0 +1,293 @@
+package dev.jharness.process;
+
+import dev.jharness.security.DenyList;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * What the deny list hides of the workspace from one run (spec 177), found by walking it: {@code hide}, the files and
+ * folders the run can't read, and {@code readOnly}, those a tool's {@code reads} globs give back to it. A denied folder is
+ * one entry. {@code .git}, which builds and git read, is left out, and so is what a real {@code node_modules} or
+ * {@code target} folder holds (D-249). No link is followed; a denied link hides the file it leads to.
+ *
+ * <p>One method decides each folder ({@link Folder} says how) and one each file. Two rules hold whatever {@code files.deny} and {@code reads} say:
+ * another deny glob never shows a file that was hidden without it, and a {@code reads} glob never shows what the home's
+ * hidden list holds.
+ */
+record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
+
+    /** What the walk does with a folder. */
+    private enum Folder {
+        /** Not denied: each entry in it is decided on its own. */
+        OPEN,
+        /** Not looked into: {@code .git}, or a build folder the deny list doesn't name. */
+        LEFT_ALONE,
+        /** Hidden whole. */
+        HIDDEN,
+        /** Given back whole, as {@code files.deny} names it as written. */
+        GIVEN_BACK,
+        /**
+         * Given back, and each entry in it still decided on its own: only the wider reading of a glob such as
+         * {@code a/vault/} denies it (D-255), and before that reading its secrets were hidden from the tool.
+         */
+        GIVEN_BACK_WITHOUT_SECRETS
+    }
+
+    /**
+     * @param reads the deny globs of workspace files the run reads back, matched as written
+     * @param homeHidden the hidden home paths this run can't read, of which nothing is given back here
+     * @param homeBack the paths inside those that the run reads back by {@code ~/PATH}
+     */
+    static WorkspaceHides of(ChildSandbox.Policy p, List<String> reads, List<Path> homeHidden, List<Path> homeBack) {
+        Walk w = new Walk(p, reads, homeHidden, homeBack);
+        try {
+            Files.walkFileTree(w.ws, w);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot list " + w.ws + " for its deny-listed files: " + e.getMessage(), e);
+        }
+        return w.result();
+    }
+
+    private static final class Walk extends SimpleFileVisitor<Path> {
+
+        private final Path ws;
+        private final Path tmp;
+        private final DenyList deny;
+        /** The deny globs as written, without the wider reading. */
+        private final DenyList asWritten;
+
+        private final DenyList reads;
+        private final Set<Path> homeHidden = new LinkedHashSet<>();
+        private final List<Path> homeBack;
+
+        private final Set<Path> hide = new LinkedHashSet<>();
+        private final Set<Path> readOnly = new LinkedHashSet<>();
+        /** Where the denied links in a folder hidden or given back whole lead. */
+        private final Set<Path> linked = new LinkedHashSet<>();
+        /** The folder hidden or given back whole that the walk is in, where it looks at links only; else null. */
+        private Path whole;
+        /** {@link DenyList#each}, made when the first link needs it. */
+        private List<DenyList> each;
+
+        Walk(ChildSandbox.Policy p, List<String> reads, List<Path> homeHidden, List<Path> homeBack) {
+            this.ws = p.workspace();
+            this.tmp = p.tmp();
+            this.deny = p.deny();
+            this.asWritten = DenyList.only(deny.globs());
+            this.reads = DenyList.only(reads);
+            for (Path h : homeHidden) {
+                this.homeHidden.add(h.toAbsolutePath().normalize());
+                this.homeHidden.add(ChildSandbox.realOrAbsolute(h));
+            }
+            this.homeBack = homeBack;
+        }
+
+        private Folder folder(Path dir) {
+            if (named(dir, ".git")) {
+                return Folder.LEFT_ALONE;
+            }
+            boolean build = DenyList.BUILD_FOLDERS.contains(String.valueOf(dir.getFileName()));
+            if (!deny.deniedEntry(ws.relativize(dir))) {
+                return build ? Folder.LEFT_ALONE : Folder.OPEN;
+            }
+            if (!givenBack(dir)) {
+                return Folder.HIDDEN;
+            }
+            // Of a build folder nothing was hidden before the wider reading either.
+            return build || asWritten.deniedEntry(ws.relativize(dir))
+                    ? Folder.GIVEN_BACK
+                    : Folder.GIVEN_BACK_WITHOUT_SECRETS;
+        }
+
+        @Override
+        public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+            if (dir.equals(ws)) {
+                return FileVisitResult.CONTINUE;
+            }
+            boolean build = DenyList.BUILD_FOLDERS.contains(String.valueOf(dir.getFileName()));
+            if (whole != null) {
+                return build || named(dir, ".git") ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+            }
+            Folder f = folder(dir);
+            switch (f) {
+                case HIDDEN -> hide(ChildSandbox.realOrAbsolute(dir));
+                case GIVEN_BACK, GIVEN_BACK_WITHOUT_SECRETS -> giveBack(dir);
+                default -> {}
+            }
+            // Without the glob that denies it a build folder is left alone, links and all.
+            if (f == Folder.LEFT_ALONE || build && f != Folder.OPEN) {
+                return FileVisitResult.SKIP_SUBTREE;
+            }
+            if (f == Folder.HIDDEN || f == Folder.GIVEN_BACK) {
+                whole = dir;
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult postVisitDirectory(Path dir, IOException e) {
+            if (dir.equals(whole)) {
+                whole = null;
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFile(Path f, BasicFileAttributes attrs) {
+            if (whole != null && !attrs.isSymbolicLink()) {
+                return FileVisitResult.CONTINUE;
+            }
+            Path rel = ws.relativize(f);
+            if (named(f, ".git") || !deny.deniedEntry(rel)) {
+                return FileVisitResult.CONTINUE;
+            }
+            if (whole == null) {
+                file(f, attrs.isSymbolicLink());
+            } else if (deniedByItself(rel)) {
+                Path real = ChildSandbox.realOrAbsolute(f);
+                if (!real.startsWith(whole) && !nothingToHide(f, real, true)) {
+                    linked.add(real);
+                }
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        /** A denied file or link in an open folder: given back, or hidden where it really is. */
+        private void file(Path f, boolean link) {
+            Path real = ChildSandbox.realOrAbsolute(f);
+            if (nothingToHide(f, real, link)) {
+                return;
+            }
+            if (givenBack(f)) {
+                giveBack(f);
+            } else {
+                hide(real);
+            }
+        }
+
+        /**
+         * A link is hidden where it leads, as the child would open it; one that leads nowhere, or to the host's {@code /tmp}
+         * outside what the child sees, has nothing to hide. Anything else counts even when it can't be checked again, since
+         * a child may have just made its folder unreadable (spec 210).
+         */
+        private boolean nothingToHide(Path x, Path real, boolean link) {
+            return link && !Files.exists(real)
+                    || !real.equals(x)
+                            && real.startsWith(ChildSandbox.TMP)
+                            && !real.startsWith(ws)
+                            && !real.startsWith(tmp);
+        }
+
+        /**
+         * Whether some deny glob matches the link and no folder above it. It would hide the link's target if the folder
+         * weren't denied, so it still does. A glob such as {@code vault/**} matches every link in {@code vault} only because
+         * it names the folder: {@code vault/readme} doesn't hide the README it leads to.
+         */
+        private boolean deniedByItself(Path link) {
+            if (each == null) {
+                each = deny.each();
+            }
+            for (DenyList one : each) {
+                if (one.deniedEntry(link)) {
+                    boolean above = false;
+                    for (Path up = link.getParent(); up != null && !above; up = up.getParent()) {
+                        above = one.deniedEntry(up);
+                    }
+                    if (!above) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Whether a {@code reads} glob gives this denied entry back. Only what the workspace really holds, through no link
+         * below it, so a link (committed or made by a build) never chooses what is shown; and nothing the home's hidden list
+         * holds when the workspace reaches it, which only {@code ~/PATH} names.
+         */
+        private boolean givenBack(Path x) {
+            if (!reads.denied(ws.relativize(x).toString().replace('\\', '/'))) {
+                return false;
+            }
+            Path real = ChildSandbox.realOrAbsolute(x);
+            return real.equals(x)
+                    && ChildSandbox.linkFreeBelow(x, ws)
+                    && (homeHidden.stream().noneMatch(real::startsWith)
+                            || homeBack.stream().anyMatch(real::startsWith));
+        }
+
+        /** What the walk can't read is hidden whole, so a child that makes a folder unreadable keeps nothing off the list. */
+        @Override
+        public FileVisitResult visitFileFailed(Path f, IOException e) {
+            if (e instanceof NoSuchFileException) {
+                // Gone: nothing to hide there. A child can't move a hidden file's folders (D-247), so this isn't one.
+                return FileVisitResult.CONTINUE;
+            }
+            if (whole != null) {
+                // Hidden or given back already, with the folder it is in.
+                return FileVisitResult.CONTINUE;
+            }
+            boolean isFolder = Files.isDirectory(f, LinkOption.NOFOLLOW_LINKS);
+            if (isFolder && !named(f, ".git") && folder(f) == Folder.LEFT_ALONE) {
+                return FileVisitResult.CONTINUE;
+            }
+            Path unread = isFolder ? f : f.getParent();
+            if (unread == null || unread.equals(ws) || !unread.startsWith(ws)) {
+                throw new OperationException("cannot list " + ws + " for its deny-listed files (" + e.getMessage()
+                        + "), and the OS sandbox can't hide the workspace itself, so nothing runs. A running process may be"
+                        + " changing the folder's permissions: check your background processes (/processes) and stop it, or"
+                        + " make it readable again");
+            }
+            hide(unread);
+            return FileVisitResult.CONTINUE;
+        }
+
+        private static boolean named(Path x, String name) {
+            return name.equals(String.valueOf(x.getFileName()));
+        }
+
+        private void hide(Path x) {
+            hide.add(x);
+            checkCount();
+        }
+
+        private void giveBack(Path x) {
+            readOnly.add(x);
+            checkCount();
+        }
+
+        private void checkCount() {
+            if (hide.size() + readOnly.size() > ChildSandbox.MAX_HIDDEN_FILES) {
+                throw new OperationException("the workspace has more than " + ChildSandbox.MAX_HIDDEN_FILES
+                        + " files on the deny list (files.deny and the built-in globs such as *.pem) or folders it can't"
+                        + " read; the OS sandbox can't hide them all, so nothing runs. Narrow files.deny, or move them out"
+                        + " of the workspace");
+            }
+        }
+
+        WorkspaceHides result() {
+            for (Path x : linked) {
+                boolean hidden = false;
+                for (Path up = x; up != null && !hidden; up = up.getParent()) {
+                    hidden = hide.contains(up);
+                }
+                if (!hidden) {
+                    hide(x);
+                }
+            }
+            return new WorkspaceHides(List.copyOf(hide), new ArrayList<>(readOnly));
+        }
+    }
+}

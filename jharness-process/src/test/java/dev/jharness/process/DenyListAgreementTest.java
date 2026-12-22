@@ -33,16 +33,27 @@ import org.junit.jupiter.api.io.TempDir;
 class DenyListAgreementTest {
 
     private static final List<String> FILES = List.of(
-            "a/b/y", "a/vault/d/x", "a/vault/x", "a/vaults/x", "a/x", "b/a/vault/x", "b/vault/x", "top", "vault/x");
+            "a/b/y",
+            "a/vault/d/x",
+            "a/vault/x",
+            "a/vaults/x",
+            "a/x",
+            "b/a/vault/x",
+            "b/vault/x",
+            "b/x",
+            "c/b/x/k",
+            "top",
+            "vault/x");
 
     /** Each glob and the files it denies. */
     private static final Map<String, List<String>> TABLE = table();
 
-    /** rg takes a folder glob with no leading {@code **}{@code /} from the top only; the file policy drops the rest. */
+    /** rg takes a folder glob with no leading {@code **}{@code /} from the top only, and not a file {@code x}; the file policy drops both. */
     private static final Map<String, List<String>> RG_ALSO_FINDS = Map.of(
             "vault/**", List.of("a/vault/d/x", "a/vault/x", "b/a/vault/x", "b/vault/x"),
             "a/vault/**", List.of("b/a/vault/x"),
-            "a/vault/**/", List.of("b/a/vault/x"));
+            "a/*/**", List.of("a/x", "b/a/vault/x"),
+            "{a,b}/x/**", List.of("a/x", "b/x", "c/b/x/k"));
 
     private static Map<String, List<String>> table() {
         Map<String, List<String>> t = new LinkedHashMap<>();
@@ -68,6 +79,27 @@ class DenyListAgreementTest {
         for (String g : List.of("**", "**/", "/**", "*/", "/*")) {
             t.put(g, FILES);
         }
+        // Every mark before and after each kind of body: from the top, and at every level.
+        Map<String, List<List<String>>> bodies = Map.of(
+                "vault",
+                List.of(List.of("vault/x"), List.of("a/vault/d/x", "a/vault/x", "b/a/vault/x", "b/vault/x", "vault/x")),
+                "a/vault",
+                List.of(List.of("a/vault/d/x", "a/vault/x"), List.of("a/vault/d/x", "a/vault/x", "b/a/vault/x")),
+                "a/*",
+                List.of(
+                        List.of("a/b/y", "a/vault/d/x", "a/vault/x", "a/vaults/x", "a/x"),
+                        List.of("a/b/y", "a/vault/d/x", "a/vault/x", "a/vaults/x", "a/x", "b/a/vault/x")),
+                "{a,b}/x",
+                List.of(List.of("a/x", "b/x"), List.of("a/x", "b/x", "c/b/x/k")));
+        bodies.forEach((body, denied) -> {
+            for (String prefix : List.of("", "/", "./", "**/", "/**/", "./**/")) {
+                for (String suffix : List.of("", "/", "/**")) {
+                    boolean everywhere = prefix.contains("**")
+                            || prefix.isEmpty() && (body.equals("vault") || suffix.contains("**"));
+                    t.put(prefix + body + suffix, denied.get(everywhere ? 1 : 0));
+                }
+            }
+        });
         for (String g : List.of("", "/", "./", ".", "//", "../vault")) {
             t.put(g, List.of());
         }

@@ -589,7 +589,7 @@ public final class ChildSandbox {
         return java.util.Optional.of(t);
     }
 
-    private static Path realOrAbsolute(Path p) {
+    static Path realOrAbsolute(Path p) {
         try {
             return p.toRealPath();
         } catch (IOException e) {
@@ -1099,7 +1099,7 @@ public final class ChildSandbox {
     /**
      * Spec 177: what one run can't read. {@code paths}: the home list without what the run reads back, and the deny-listed
      * workspace files; {@code back}: paths the run reads back inside a hidden folder, bound or allowed again read-only;
-     * {@code readOnly}: deny-listed workspace files the run reads back, which it still can't write; {@code pins} (spec 210,
+     * {@code readOnly}: deny-listed workspace files and folders, and hidden home paths in the workspace, that the run reads back and still can't write; {@code pins} (spec 210,
      * D-247): the folders between a folder the run may write and each of those paths, which the run can't rename, remove
      * or change, so it can't move a hidden file out of its own or another run's sight.
      */
@@ -1140,7 +1140,25 @@ public final class ChildSandbox {
         }
         List<Path> readOnly = new ArrayList<>();
         if (!hideWorkspace && !g.reads().deniedFiles()) {
-            paths.addAll(deniedInWorkspace(p, g.reads().workspace(), readOnly));
+            WorkspaceHides h = WorkspaceHides.of(p, g.reads().workspace(), paths, back);
+            paths.addAll(h.hide());
+            readOnly.addAll(h.readOnly());
+        }
+        if (!hideWorkspace && !g.noWorkspace()) {
+            // With the home as the workspace, a hidden home path read back would be writable with it.
+            for (Path r : unhiding) {
+                Path real = realOrAbsolute(r);
+                if (p.hidden().contains(real)
+                        && !paths.contains(real)
+                        && !readOnly.contains(real)
+                        && real.startsWith(p.workspace())
+                        && !real.equals(p.workspace())
+                        && Files.exists(real)
+                        && g.writable().stream()
+                                .noneMatch(w -> realOrAbsolute(w).startsWith(real))) {
+                    readOnly.add(real);
+                }
+            }
         }
         List<Path> writable = new ArrayList<>();
         if (!hideWorkspace && !g.noWorkspace()) {
@@ -1204,135 +1222,16 @@ public final class ChildSandbox {
         return true;
     }
 
-    /**
-     * Spec 177, F-02: the workspace's files and folders on the deny list, except {@code keep}, {@code .git} (which builds
-     * and git read) and, since spec 213 (D-249), what a real {@code node_modules} or {@code target} folder holds.
-     * Links are not followed; a folder on the list is one entry. More than {@link #MAX_HIDDEN_FILES} fail closed.
-     */
+    /** What {@link WorkspaceHides} hides of the workspace from a run that reads {@code keep} back. */
     static List<Path> deniedInWorkspace(Policy p, List<String> keep) {
         return deniedInWorkspace(p, keep, new ArrayList<>());
     }
 
-    /** As above; the deny-listed files that {@code keep} leaves readable go to {@code kept}. */
+    /** As above; the deny-listed files and folders that {@code keep} leaves readable go to {@code kept}. */
     static List<Path> deniedInWorkspace(Policy p, List<String> keep, List<Path> kept) {
-        DenyList readable = DenyList.only(keep);
-        DenyList asWritten = DenyList.only(p.deny().globs());
-        Path ws = p.workspace();
-        List<Path> out = new ArrayList<>();
-        try {
-            Files.walkFileTree(ws, new java.nio.file.SimpleFileVisitor<>() {
-                @Override
-                public java.nio.file.FileVisitResult preVisitDirectory(
-                        Path dir, java.nio.file.attribute.BasicFileAttributes attrs) {
-                    if (dir.equals(ws)) {
-                        return java.nio.file.FileVisitResult.CONTINUE;
-                    }
-                    if (".git".equals(String.valueOf(dir.getFileName()))) {
-                        return java.nio.file.FileVisitResult.SKIP_SUBTREE;
-                    }
-                    // A folder denied only by the wider reading of a glob such as a/vault/ (D-255) and read back by its
-                    // name stays as it was before that reading, and its deny-listed files stay hidden: reading it back
-                    // whole would show them.
-                    if (denied(dir) && !(isKept(dir) && !asWritten.deniedEntry(ws.relativize(dir)))) {
-                        add(dir, false);
-                        return java.nio.file.FileVisitResult.SKIP_SUBTREE;
-                    }
-                    if (buildFolder(dir)) {
-                        // Spec 213 (D-249): what a build folder holds is neither hidden nor held in place, so
-                        // builds and package managers remove and remake it. A real folder only: no link is followed.
-                        return java.nio.file.FileVisitResult.SKIP_SUBTREE;
-                    }
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public java.nio.file.FileVisitResult visitFile(
-                        Path f, java.nio.file.attribute.BasicFileAttributes attrs) {
-                    if (!".git".equals(String.valueOf(f.getFileName())) && denied(f)) {
-                        add(f, attrs.isSymbolicLink());
-                    }
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public java.nio.file.FileVisitResult visitFileFailed(Path f, IOException e) {
-                    if (e instanceof java.nio.file.NoSuchFileException) {
-                        // Gone: nothing to hide there. A child can't move a hidden file's folders (D-247), so this
-                        // isn't one.
-                        return java.nio.file.FileVisitResult.CONTINUE;
-                    }
-                    // Spec 210 (D-247, W-3): what the walk can't read is hidden whole, so a child that makes a folder
-                    // unreadable
-                    // while another run lists the workspace can't keep a deny-listed file in it out of the list.
-                    Path folder = Files.isDirectory(f, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? f : f.getParent();
-                    if (f.equals(folder) && buildFolder(f) && !denied(f)) {
-                        // Spec 213 (D-249): an unreadable build folder holds nothing to hide either.
-                        return java.nio.file.FileVisitResult.CONTINUE;
-                    }
-                    if (folder == null || folder.equals(ws) || !folder.startsWith(ws)) {
-                        throw new OperationException(
-                                "cannot list " + ws + " for its deny-listed files (" + e.getMessage() + "), and the OS"
-                                        + " sandbox can't hide the workspace itself, so nothing runs. A running process may be"
-                                        + " changing the folder's permissions: check your background processes (/processes) and stop it, or"
-                                        + " make it readable again");
-                    }
-                    if (!out.contains(folder)) {
-                        out.add(folder);
-                    }
-                    if (out.size() + kept.size() > MAX_HIDDEN_FILES) {
-                        throw new OperationException("the workspace has more than " + MAX_HIDDEN_FILES
-                                + " files on the deny list (files.deny and"
-                                + " the built-in globs such as *.pem) or folders it can't read; the OS sandbox can't hide them all, so nothing"
-                                + " runs. Narrow files.deny, or move them out of the workspace");
-                    }
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-
-                private boolean denied(Path x) {
-                    return p.deny().deniedEntry(ws.relativize(x));
-                }
-
-                /** Spec 213 (D-249): a folder inside the workspace named exactly as a build folder, as listed. */
-                private boolean buildFolder(Path dir) {
-                    return !dir.equals(ws)
-                            && dir.startsWith(ws)
-                            && DenyList.BUILD_FOLDERS.contains(String.valueOf(dir.getFileName()));
-                }
-
-                private boolean isKept(Path x) {
-                    return readable.denied(ws.relativize(x).toString().replace('\\', '/'));
-                }
-
-                private void add(Path x, boolean link) {
-                    // A link is hidden where it leads, as the child would open it; one that leads nowhere has nothing
-                    // to hide.
-                    // Spec 210 (W-3): anything else is kept even when it can't be checked again, since a child may have
-                    // just made
-                    // its folder unreadable.
-                    Path real = realOrAbsolute(x);
-                    if (link && !Files.exists(real)
-                            || !real.equals(x)
-                                    && real.startsWith(TMP)
-                                    && !real.startsWith(ws)
-                                    && !real.startsWith(p.tmp())) {
-                        return;
-                    }
-                    // Only a file the workspace really holds, through no link below it, is read back; a link (committed
-                    // or made by a build) stays hidden where it leads, so its target never gets a bind.
-                    boolean back = isKept(x) && real.equals(x) && linkFreeBelow(x, ws);
-                    (back ? kept : out).add(real);
-                    if (out.size() + kept.size() > MAX_HIDDEN_FILES) {
-                        throw new OperationException("the workspace has more than " + MAX_HIDDEN_FILES
-                                + " files on the deny list (files.deny and the"
-                                + " built-in globs such as *.pem); the OS sandbox can't hide them all, so nothing runs. Narrow files.deny, or"
-                                + " move them out of the workspace");
-                    }
-                }
-            });
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot list " + ws + " for its deny-listed files: " + e.getMessage(), e);
-        }
-        return out;
+        WorkspaceHides h = WorkspaceHides.of(p, keep, p.hidden(), List.of());
+        kept.addAll(h.readOnly());
+        return h.hide();
     }
 
     /** Seatbelt matches resolved paths: each path, and where it leads when that differs. */
@@ -2040,6 +1939,11 @@ public final class ChildSandbox {
                 a.addAll(List.of("--bind", d.toString(), d.toString()));
             }
         }
+        for (Path r : hidden.readOnly()) {
+            // Spec 177: a deny-listed workspace file or folder the tool reads back, bound again read-only over the
+            // writable workspace. Before the hidden paths, so one inside such a folder stays hidden.
+            a.addAll(readOnly(r, fds));
+        }
         for (Path h : hidden.paths()) {
             // Spec 197: a hidden path the root doesn't hold, nor anything inside it, is out of sight already.
             if (!HostSockets.underAny(h, inRoot) && inRoot.stream().noneMatch(b -> b.startsWith(h))) {
@@ -2082,11 +1986,6 @@ public final class ChildSandbox {
             if (Files.exists(b)) {
                 a.addAll(readOnly(b, fds));
             }
-        }
-        for (Path r : hidden.readOnly()) {
-            // Spec 177: a deny-listed workspace file the tool reads back, bound again read-only over the writable
-            // workspace.
-            a.addAll(readOnly(r, fds));
         }
         // Spec 194, D-226: every socket bound outside the sandbox that this child would still see, the workspace
         // included,

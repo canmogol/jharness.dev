@@ -49,8 +49,8 @@ public final class DenyList {
     private final List<Pattern> byName = new ArrayList<>();
     private final List<Pattern> byPath = new ArrayList<>();
     /**
-     * Those of {@link #byPath} that a path's folders are matched against too. Not the ones made from {@code x/**}, which
-     * match everything below {@code x} themselves; so the built-in globs alone cost no look at the folders.
+     * Those of {@link #byPath} that a path's folders are matched against too. The built-in globs add none, so without
+     * {@code files.deny} no path's folders are looked at.
      */
     private final List<Pattern> byFolder = new ArrayList<>();
 
@@ -64,6 +64,19 @@ public final class DenyList {
      */
     public static DenyList only(List<String> globs) {
         return new DenyList(globs, false, IGNORE_CASE, Reading.AS_WRITTEN);
+    }
+
+    /**
+     * One list for each glob: as this list reads it, and as written. For asking whether some glob by itself denies an entry
+     * and not a folder above it.
+     */
+    public List<DenyList> each() {
+        List<DenyList> out = new ArrayList<>();
+        for (String g : globs) {
+            out.add(new DenyList(List.of(g), false, ignoreCase, reading));
+            out.add(new DenyList(List.of(g), false, ignoreCase, Reading.AS_WRITTEN));
+        }
+        return out;
     }
 
     /** Spec 216: whether matching ignores case on this system: on macOS, whose file system does. */
@@ -112,73 +125,67 @@ public final class DenyList {
         if (g.contains("/")) {
             byPath.add(m);
             byPath.addAll(more);
-            if (!g.endsWith("/**")) {
-                byFolder.add(m);
-            }
         } else {
             byName.add(m);
         }
         if (reading == Reading.DENIED) {
-            compile(Spelling.of(g), ignoreCase);
+            Meaning meaning = Meaning.of(g);
+            if (!meaning.name().isEmpty()) {
+                compile(meaning, ignoreCase);
+            }
         }
     }
 
-    /** Adds what a glob in one of {@code .gitignore}'s spellings means, besides what it matches as written. */
-    private void compile(Spelling s, boolean ignoreCase) {
-        String g = s.glob();
-        if (!s.differs() || g.isEmpty()) {
+    /** What a deny glob means, on top of what it matches as written; the contents of what it names go with it. */
+    private void compile(Meaning m, boolean ignoreCase) {
+        if (m.everyLevel() && !m.name().contains("/")) {
+            byName.add(glob(m.name(), ignoreCase));
             return;
         }
-        if (g.endsWith("/**")) {
-            String folder = g.substring(0, g.length() - 3);
-            byPath.add(glob(g, ignoreCase));
-            byPath.add(glob(folder, ignoreCase));
-            if (!s.fromTop()) {
-                byPath.add(glob("**/" + g, ignoreCase));
-                byPath.add(glob("**/" + folder, ignoreCase));
-            }
-        } else if (s.fromTop() || g.contains("/")) {
-            Pattern m = glob(g, ignoreCase);
-            byPath.add(m);
-            byFolder.add(m);
-            // For **/a/vault the glob as written matches below the top.
-        } else {
-            byName.add(glob(g, ignoreCase));
+        List<Pattern> paths = new ArrayList<>(List.of(glob(m.name(), ignoreCase)));
+        if (m.everyLevel()) {
+            paths.add(glob("**/" + m.name(), ignoreCase));
         }
+        byPath.addAll(paths);
+        byFolder.addAll(paths);
     }
 
     /**
-     * A deny glob without the marks {@code .gitignore} gives a meaning: a leading {@code /} or {@code ./} (from the top of
-     * the workspace or mount only), a leading {@code **}{@code /} (at every level, the top included) and a trailing
-     * {@code /} (a folder; here a file of that name too, so the answer doesn't depend on what is on disk).
+     * The one meaning of a deny glob, whatever marks it is written with: {@code name}, at every level or from the top of the
+     * workspace or mount only, with everything in it. A leading {@code /} or {@code ./} says from the top, a leading
+     * {@code **}{@code /} every level. Without a mark a glob with no '/' counts at every level, one with a '/' from the top,
+     * and a folder glob {@code x/**} at every level. A trailing {@code /} or {@code /**} changes nothing else; a file of
+     * that name is denied too, so the answer doesn't depend on what is on disk.
      *
-     * @param glob what is left; empty when the glob names nothing ({@code /}, {@code ./}, {@code .})
-     * @param fromTop whether it counts from the top only, also without a '/' in it
-     * @param everyLevel whether it counts at every level, also with a '/' in it
-     * @param differs whether the glob was written with any of them
+     * @param name the glob without those marks; empty when it names nothing ({@code /}, {@code ./}, {@code .})
+     * @param marked whether it was written with one that rg would read otherwise
      */
-    private record Spelling(String glob, boolean fromTop, boolean everyLevel, boolean differs) {
+    private record Meaning(String name, boolean everyLevel, boolean marked) {
 
-        static Spelling of(String written) {
+        static Meaning of(String written) {
             String g = plainSlashes(written);
-            boolean fromTop = false;
-            boolean everyLevel = false;
-            while (g.startsWith("/") || g.startsWith("./")) {
-                g = g.substring(g.indexOf('/') + 1);
-                fromTop = true;
-            }
             while (g.endsWith("/")) {
                 g = g.substring(0, g.length() - 1);
             }
-            while (g.startsWith("**/")) {
-                g = g.substring(3);
-                fromTop = false;
-                everyLevel = true;
+            boolean top = false;
+            boolean every = false;
+            while (true) {
+                if (g.startsWith("**/")) {
+                    g = g.substring(3);
+                    every = true;
+                } else if (g.startsWith("/") || g.startsWith("./")) {
+                    g = g.substring(g.indexOf('/') + 1);
+                    top = true;
+                } else {
+                    break;
+                }
             }
-            if (g.equals(".")) {
-                g = "";
+            boolean marked = !g.equals(written);
+            boolean folder = g.endsWith("/**");
+            if (folder) {
+                g = g.substring(0, g.length() - 3);
             }
-            return new Spelling(g, fromTop, everyLevel, !g.equals(written));
+            return new Meaning(g.equals(".") ? "" : g, every || !top && (folder || !g.contains("/")), marked);
         }
 
         /** {@code \/} is a '/' like any other; every other escape stays. */
@@ -199,9 +206,9 @@ public final class DenyList {
             return b.toString();
         }
 
-        /** The same in rg's syntax, which is {@code .gitignore}'s: a glob with a '/' counts from the top anyway. */
+        /** The same in rg's syntax, which is {@code .gitignore}'s. */
         String forRipgrep() {
-            return (fromTop ? "/" : everyLevel ? "**/" : "") + glob;
+            return name.equals("**") ? name : (everyLevel ? "**/" : "/") + name;
         }
     }
 
@@ -221,15 +228,15 @@ public final class DenyList {
 
     /**
      * The globs for rg's {@code -g}, meaning what this list makes of them: rg would take {@code ./vault} literally and
-     * {@code vault/} for a folder only. One that names nothing is left out. rg still takes {@code x/**} from the top only,
-     * where this list matches it below nested folders too.
+     * {@code vault/} for a folder only. One that names nothing is left out. rg still takes an {@code x/**} without
+     * other marks from the top only, where this list matches it at every level.
      */
     public List<String> ripgrepGlobs() {
         List<String> out = new ArrayList<>();
         for (String written : globs) {
-            Spelling s = Spelling.of(written);
-            if (!s.glob().isEmpty()) {
-                out.add(s.differs() ? s.forRipgrep() : written);
+            Meaning m = Meaning.of(written);
+            if (!m.name().isEmpty()) {
+                out.add(m.marked() ? m.forRipgrep() : written);
             }
         }
         return List.copyOf(out);
