@@ -627,7 +627,7 @@ class RealBinary(Fixture):
         work = os.path.join(self.tmp, "w")
         ledger = os.path.join(self.tmp, "spend.jsonl")
         code, text = self.evaluate(os.environ["JHARNESS_BIN"], "--replay", "--home", self.home(settings), "--max-cost", "0.3",
-                                   "--sessions", work, "--spend", ledger)
+                                   "--min-task", "0.01", "--sessions", work, "--spend", ledger)
         self.assertEqual(0, code, text)
         total = evalpy.ledger_total(evalpy.ledger_read(ledger))
         self.assertLessEqual(total, 0.3)
