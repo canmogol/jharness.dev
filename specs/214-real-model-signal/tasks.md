@@ -67,7 +67,7 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 - [x] T041 T4, T5: the ref checked before the reservation; the least a model starts with, computed (AC-06)
 - [x] T042 T6: the guard in any letter case and quoting (AC-05)
 - [x] T043 T7: D-252, the roadmap, the testing docs, the threat model and the spec match the code (AC-13, AC-14)
-- [ ] T044 CI green after the fourth review's fixes
+- [x] T044 CI green after the fourth review's fixes
 
 ## Traceability
 
