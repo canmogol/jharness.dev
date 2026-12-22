@@ -290,6 +290,7 @@ api.tool("maven", {op: "test"});</pre>
 <h2 id="install-title">Install</h2>
 <p class="lead">Linux x86-64 and ARM64, Apple silicon Macs. Needs bubblewrap on Linux; Ubuntu 24.04 also needs an AppArmor profile for it: <a href="https://github.com/canmogol/jharness.dev/blob/master/docs/user-guide.md#install">see the guide ↗</a></p>
 <p class="verify"><b>Verified install.</b> <span id="install-verify">SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in. <code>--require-attestation</code> installs nothing without it.</span></p>
+<p class="verify"><b>macOS.</b> The binaries aren't signed yet: installs with the script or Homebrew run as they are, but an archive downloaded in a browser needs <code class="long">xattr <span>-d com.apple.quarantine</span> jharness <span>jharness-model-helper</span></code> in its unpacked folder.</p>
 <div class="install">
 <div class="code wide">
 <pre tabindex="0" role="region" aria-label="Install script"><span class="c"># script: SHA-256; the attestation when the GitHub CLI is installed and logged in
@@ -306,7 +307,7 @@ api.tool("maven", {op: "test"});</pre>
 </span>brew install canmogol/jharness/jharness</pre>
 <button type="button" class="btn copy" data-copy aria-label="Copy: Install with Homebrew" hidden>Copy</button>
 </div>
-<div class="code settings">
+<div class="code wide">
 <pre tabindex="0" role="region" aria-label="Model settings"><span class="c"># then a model: a new settings file (an existing one is kept)
 </span>mkdir -p ~/.jharness
 [ -e ~/.jharness/settings.json ] || cat &gt; ~/.jharness/settings.json &lt;&lt;'EOF'

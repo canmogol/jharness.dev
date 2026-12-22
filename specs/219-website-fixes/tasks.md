@@ -33,6 +33,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 6 — Default model
 - [x] T017 `claude-opus-5-6` on the page, in the user guide and `examples/settings.json`; `SettingsTest` (AC-12)
 
+## Group 7 — After the 0.0.4 manual checks
+- [x] T018 The Model settings block at full width, so no command is cut off at 1440 px; a line on the unsigned macOS binaries; Chromium, Firefox and WebKit at 360, 768 and 1440 px, light and dark (AC-06)
+
 ## Traceability
 
 | AC | Tasks |
@@ -42,7 +45,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-03 | T003 |
 | AC-04 | T004 |
 | AC-05 | T005 |
-| AC-06 | T009, T010 |
+| AC-06 | T009, T010, T018 |
 | AC-07 | T006, T013 |
 | AC-08 | T007 |
 | AC-09 | T011, T012, T014 |

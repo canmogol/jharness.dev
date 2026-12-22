@@ -1380,15 +1380,25 @@ pre .c {
   color: var(--fg);
 }
 
-.verify code {
+.verify + .verify {
+  margin-top: -14px;
+}
+
+.verify code,
+.verify .long span {
   white-space: nowrap;
+}
+
+/* A command too long for a phone: it wraps, but only between its words. */
+.verify .long {
+  white-space: normal;
 }
 
 .lead a {
   color: var(--fg);
 }
 
-/* One block per command, each with its Copy button; from 900 px the model and run steps sit side by side. */
+/* One block per command, each with its Copy button; full width; from 900 px the two run steps sit side by side. */
 .install {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1435,10 +1445,6 @@ pre .c {
 
   .code.wide {
     grid-column: 1 / -1;
-  }
-
-  .code.settings {
-    grid-row: span 2;
   }
 }
 
