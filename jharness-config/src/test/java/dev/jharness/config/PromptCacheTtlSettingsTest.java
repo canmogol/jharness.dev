@@ -58,6 +58,10 @@ class PromptCacheTtlSettingsTest {
             {"claude-sonnet-5-5@20261101", 0.05},
             {"us.anthropic.claude-opus-5-5-v1:0", 0.05},
             {"claude-opus-5.5", 0.05},
+            {"claude-opus-5-6", 0.05},
+            {"claude-sonnet-5-6", 0.05},
+            {"global.anthropic.claude-opus-5-6", 0.05},
+            {"claude-sonnet-5.6", 0.05},
             {"claude-fable-5-2", 0.025},
             {"claude-mythos-5-2", 0.025},
             {"claude-fable-5-1", 0.025},
@@ -72,6 +76,8 @@ class PromptCacheTtlSettingsTest {
             {"claude-opus-4-8", 0.1},
             {"claude-sonnet-4-6", 0.1},
             {"claude-opus-5-55", 0.1},
+            {"claude-opus-5-60", 0.1},
+            {"claude-haiku-5-6", 0.1},
             {"my-proxy-model", 0.1},
             {"", 0.1}
         }) {
