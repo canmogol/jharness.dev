@@ -87,6 +87,12 @@ Fifth review, at `eb18b65d`:
 | R5-F1 | On macOS `DenyList` compiles its globs with `CASE_INSENSITIVE` and `UNICODE_CASE`, as its file system ignores case; Linux keeps case | `DenyListCaseTest` (the mode forced, so it runs on Linux), `HiddenGitOutputTest#anotherSpellingOfAHiddenFileStaysOutOnMacOs` (macOS only) |
 | R5-F2 | Each glob compiled as written and in NFC; a name matches as given or in NFC | `DenyListUnicodeTest#compositionExclusionsMatchAsWritten` (U+0958, U+0344, U+FB2A) |
 
+Sixth review, at `1aed93c4`:
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| R6-F1 | On macOS globs and names also compared folded fully (lower then upper case), on top of the forms as written and in NFC; `FilePolicy.hidden` also checks a path's real form on disk, failing closed | `DenyListCaseTest#ignoringCaseFoldsCharactersThatBecomeSeveral`, `#theFoldKeepsGlobSyntax`, `FilePolicyTest#hiddenChecksThePathsRealFormOnDisk`, `HiddenGitOutputTest#anotherSpellingOfAHiddenFileStaysOutOnMacOs` (`paßwords`, `conﬁg`) |
+
 ## Constitution check
 
 | Article | Answer | Pass |

@@ -53,6 +53,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T030 R5-F2: globs matched as written and in NFC (AC-18)
 - [x] T031 macOS run: HiddenGitOutputTest 21 (the case test ran), DenyListCaseTest 4, DenyListUnicodeTest 8, ChildSandboxTest 63 (8 skipped), GitOutputFilterTest 14, ProcessRunnerSeparateTest 7, the policy, home and redaction tests, all passing; the case test fails there without the fix (AC-18)
 
+## Group 10 — Sixth review fixes (PR #348)
+- [x] T032 R6-F1: full case fold on macOS and the real form on disk in `hidden` (AC-19)
+- [ ] T033 macOS run of the review classes (AC-19)
+
 ## Traceability
 
 | AC | Tasks |
@@ -75,3 +79,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-16 | T022, T023, T024 |
 | AC-17 | T026, T027, T028 |
 | AC-18 | T029, T030, T031 |
+| AC-19 | T032, T033 |
