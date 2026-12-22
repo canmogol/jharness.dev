@@ -1,6 +1,6 @@
 # Changelog
 
-<!-- last-commit: 2ff7fc574cfbf4ddefc83e9afb8922682e9c7297 -->
+<!-- last-commit: 1bc040469c176d880720ebdfd5aa0adde4d58a2e -->
 
 ## 2026-12-22 · Upgrading from v0.0.3
 
@@ -24,6 +24,17 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Instruction files and history.** The repository's `AGENTS.md` is read by default (144), and so are instruction files in subfolders (165). Prompt history is per project, and the old shared history isn't read (129).
 - **Language servers.** In a trusted project, the first edit of a file starts its language server when one is on `PATH`, for Java, TypeScript, Go and Python (166). `/lsp` turns it off.
 - **Extensions.** Agents, skills, functions, hooks, commands, plugins and tool definitions that others can write, or that another user owns, are refused (177, 179).
+
+## 2026-12-22 · Building at a release version
+
+- JHarness builds at a version that isn't a `-SNAPSHOT` again. Since dependency checksums became required (178), Maven refused the project's own modules at a release version.
+- The version is one property, `jharness.version` in the root `pom.xml`. The SBOM in each binary names it, and every native build checks that.
+- Decision: building at a release version (D-258, Q269).
+
+## 2026-12-22 · Fixes from the manual checks
+
+- Fix: in a narrow terminal, the line that says a model request is being retried gets shorter instead of losing its end, so `Esc stops` stays readable.
+- The README, which the agent also gets as its guide, says that `/view` prints two links: one that only shows the session, and one that can control it. The examples use Claude Opus 5.6.
 
 ## 2026-12-22 · Cache-read price of the 5.6 models
 
