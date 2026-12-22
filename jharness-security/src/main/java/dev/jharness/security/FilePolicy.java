@@ -439,7 +439,7 @@ public final class FilePolicy {
                     .toString()
                     .replace('\\', '/'));
         }
-        // Spec 217 (D-251): a workspace path in a build folder is hidden only as the OS sandbox's walk would hide it;
+        // A workspace path in a build folder is hidden only as the OS sandbox's walk would hide it;
         // an
         // absolute one gets no exemption.
         boolean given = isAbsolute(resultPath)
@@ -500,7 +500,7 @@ public final class FilePolicy {
     }
 
     /**
-     * Spec 217 (D-251): refuses a workspace path on the deny list, except one in a build folder, judged both where it really
+     * Refuses a workspace path on the deny list, except one in a build folder, judged both where it really
      * is ({@code rel}, links resolved, names as stored) and as given when that differs: a path that only looks as if it
      * were in a build folder ({@code ..}, a link, another spelling) gets no exemption, and neither does one that reaches a
      * build folder only through a link.
@@ -518,7 +518,7 @@ public final class FilePolicy {
     }
 
     /**
-     * Spec 217 (review F5): whether a search's folder, as given, is a build folder or lies in one that the deny list leaves
+     * Whether a search's folder, as given, is a build folder or lies in one that the deny list leaves
      * alone, by the given half of {@link #checkWorkspace}'s rule: {@code ..}, a link on the way or another spelling
      * makes it none. The search checks the real folder itself.
      */

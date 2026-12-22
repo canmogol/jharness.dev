@@ -71,7 +71,7 @@ public final class JavaSearch implements Search {
     private List<Path> walk(Path dir, String glob, boolean givenInBuildFolder) {
         PathMatcher matcher = glob(glob);
         Path base = dir.startsWith(ws.root()) ? ws.root() : dir;
-        // Spec 217 (D-251): the deny list leaves nothing out below a real build folder, as no child is kept from it.
+        // The deny list leaves nothing out below a real build folder, as no child is kept from it.
         boolean open = givenInBuildFolder && Search.inBuildFolder(ws, deny, dir);
         List<Path> out = new ArrayList<>();
         try {

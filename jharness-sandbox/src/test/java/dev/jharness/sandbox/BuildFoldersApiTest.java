@@ -20,8 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Spec 213 (D-249): through the api, with an allow-all gate, the agent deletes a real {@code node_modules} or {@code target}
  * folder that holds deny-listed files, as its children may remove it; deny-listed files elsewhere stay out of reach and
- * can't be moved into a build folder; a build folder swapped for a link after the check leads nowhere. Spec 217 (D-251):
- * calls by name, listings and searches in a build folder treat its deny-listed files as ordinary ones.
+ * can't be moved into a build folder; a build folder swapped for a link after the check leads nowhere.
+ * Calls by name, listings and searches in a build folder treat its deny-listed files as ordinary ones.
  */
 class BuildFoldersApiTest {
 
@@ -64,7 +64,7 @@ class BuildFoldersApiTest {
     }
 
     /**
-     * Spec 217 (D-251, AC-09): calls by name read, write, edit, move and delete a deny-listed file in a build folder;
+     * Calls by name read, write, edit, move and delete a deny-listed file in a build folder;
      * deleting the folder that holds one works, names it and saves it for /undo like any other file.
      */
     @Test
@@ -108,7 +108,7 @@ class BuildFoldersApiTest {
     }
 
     /**
-     * Spec 217 (AC-02, AC-03): deny-listed files elsewhere stay out of reach: by name, through a link named like a build
+     * Deny-listed files elsewhere stay out of reach: by name, through a link named like a build
      * folder or inside one, through {@code ..}, by another spelling, and as a move's source or destination.
      */
     @Test
@@ -169,7 +169,7 @@ class BuildFoldersApiTest {
     }
 
     /**
-     * Spec 217 (AC-07): a real build folder at the check, swapped for a link to a hidden file's folder before a read or a
+     * A real build folder at the check, swapped for a link to a hidden file's folder before a read or a
      * write: the open follows no link from the workspace root, so nothing hidden is read or changed.
      */
     @Test
@@ -218,7 +218,7 @@ class BuildFoldersApiTest {
     }
 
     /**
-     * Spec 217 (AC-06): listings and searches at or in a build folder show its deny-listed files, with rg and without;
+     * Listings and searches at or in a build folder show its deny-listed files, with rg and without;
      * from above it, and elsewhere, they stay out. The searches' own rules still apply there: a dotfile stays out, as
      * everywhere, unless rg gets a glob that matches it.
      */
@@ -246,7 +246,7 @@ class BuildFoldersApiTest {
     }
 
     /**
-     * Spec 217 (review F5, AC-06): a search's folder is judged as given too, as a call's path is: through a link, with
+     * A search's folder is judged as given too, as a call's path is: through a link, with
      * {@code ..} or in another spelling it opens nothing, and the search leaves deny-listed files out as elsewhere.
      */
     @Test

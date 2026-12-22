@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Spec 217 (D-251): a search or listing at or in a real {@code node_modules} or {@code target} folder shows the deny-listed
+ * A search or listing at or in a real {@code node_modules} or {@code target} folder shows the deny-listed
  * files there, with rg and the Java search; from above a build folder, and everywhere else, they stay out as before. An rg
  * search that leaves the exclusions off runs with the walk that hides deny-listed files elsewhere, so a folder swapped for a
  * link after the check shows nothing hidden.
@@ -68,7 +68,7 @@ class BuildFoldersSearchTest {
         return s.grep("TEST-KEY", dir, null, false, 100).get("matches").toString();
     }
 
-    /** AC-06: in a build folder both engines list and search its deny-listed files; elsewhere they stay out. */
+    /** In a build folder both engines list and search its deny-listed files; elsewhere they stay out. */
     @Test
     void aSearchInABuildFolderShowsItsDenyListedFiles() {
         List<Search> engines = new java.util.ArrayList<>(List.of(new JavaSearch(ws, deny)));
@@ -83,7 +83,7 @@ class BuildFoldersSearchTest {
             assertTrue(found(s, nm).contains("server.key"), e + found(s, nm));
             assertTrue(found(s, ws.root().resolve("app/target")).contains("out.pem"), e);
             assertTrue(found(s, ws.root().resolve("app/target/classes")).contains("out.pem"), e);
-            // From above a build folder the deny list still applies (one search, no second walk, D-215).
+            // From above a build folder the deny list still applies (one search, with no walk of the workspace).
             String all = paths(s, ws.root());
             assertTrue(all.contains("node_modules/pkg/index.js"), e + all);
             assertFalse(all.contains("server.key") || all.contains("out.pem") || all.contains("prod.key"), e + all);
@@ -100,7 +100,7 @@ class BuildFoldersSearchTest {
         }
     }
 
-    /** AC-06: rg in a build folder gets no exclusions and runs with the walk; elsewhere it keeps both as before. */
+    /** In a build folder rg gets no exclusions and runs with the walk; elsewhere it keeps both as before. */
     @Test
     void ripgrepInABuildFolderRunsWithoutExclusionsAndWithTheWalk() {
         assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
@@ -116,7 +116,7 @@ class BuildFoldersSearchTest {
     }
 
     /**
-     * AC-07: a folder checked as a build folder and swapped for a link to a hidden file's folder before rg runs: rg, given no
+     * A folder checked as a build folder and swapped for a link to a hidden file's folder before rg runs: rg, given no
      * exclusions, reads nothing hidden, since the OS sandbox hides what children may not read.
      */
     @Test
@@ -139,7 +139,7 @@ class BuildFoldersSearchTest {
     }
 
     /**
-     * Known limit (review F2): the OS sandbox's walk hides a deny-listed link where it leads, a build folder included. With
+     * A known limit: the OS sandbox's walk hides a deny-listed link where it leads, a build folder included. With
      * {@code certs/prod.key} a link to {@code node_modules/pkg/test/server.key}, the Java search finds that file and rg,
      * which runs with the walk there, doesn't. This pins what happens today; nothing hidden shows either way.
      */
@@ -158,7 +158,7 @@ class BuildFoldersSearchTest {
     }
 
     /**
-     * Review F4: from above a build folder, rg takes a glob with a slash from the workspace's root only, while the deny
+     * From above a build folder, rg takes a glob with a slash from the workspace's root only, while the deny
      * list matches {@code vault/**} at any depth. So rg shows a file in {@code target/vault}, which is an ordinary file to
      * the agent there; the same folder outside a build folder is left to the file policy's {@code hidden}.
      */

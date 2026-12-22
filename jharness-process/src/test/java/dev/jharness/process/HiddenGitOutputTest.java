@@ -283,7 +283,7 @@ class HiddenGitOutputTest {
     }
 
     /**
-     * Spec 217 (D-251, AC-08): deny-listed files in real build folders show in git output, as the file calls read them;
+     * Deny-listed files in real build folders show in git output, as the file calls read them;
      * deny-listed files beside them, in a folder the deny list names above a target, and behind a link named target stay
      * out.
      */

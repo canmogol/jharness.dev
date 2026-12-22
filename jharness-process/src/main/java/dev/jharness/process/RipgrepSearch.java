@@ -32,7 +32,7 @@ public final class RipgrepSearch implements Search {
     static final ChildSandbox.Grants GRANTS = ChildSandbox.Grants.NONE.withReads(ChildSandbox.Reads.DENIED_FILES);
 
     /**
-     * Spec 217 (D-251): a search at or in a real build folder runs without the deny list's exclusions, so rg shows the
+     * A search at or in a real build folder runs without the deny list's exclusions, so rg shows the
      * deny-listed files there (dotfiles and ignored files only for a glob that matches them, as anywhere). It then runs as
      * every other child does, with the walk that hides deny-listed files elsewhere: if a process swapped the folder, or one
      * above it, for a link to a hidden file's folder after the check, rg reads only what children may.
@@ -44,7 +44,7 @@ public final class RipgrepSearch implements Search {
     private final Workspace ws;
     private final Duration timeout;
     private final DenyList deny;
-    /** Spec 217: whether a search's folder is at or in a build folder; tests replace it to check a folder swapped after. */
+    /** Whether a search's folder is at or in a build folder; tests replace it to check a folder swapped after. */
     java.util.function.Predicate<Path> inBuildFolder;
 
     public RipgrepSearch(ProcessRunner runner, Executable rg, Workspace ws, Duration timeout) {

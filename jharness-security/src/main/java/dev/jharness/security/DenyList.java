@@ -322,7 +322,7 @@ public final class DenyList {
      * exactly {@code node_modules} or {@code target} lies above the entry, and {@code buildFolder} says that path (relative,
      * '/'-separated, up to and including the folder) is a real folder of that name, the entry is denied only when that
      * folder, or a folder above it, is. The first folder that is one counts. A path with {@code .}, {@code ..} or an empty
-     * part in it gets no exemption. Spec 217 (D-251): the file policy's calls, listings and searches use it too, and
+     * part in it gets no exemption. The file policy's calls, listings and searches use it too, and
      * {@code buildFolder} is asked only when the answer can change: for a path that is denied as written, or below a denied
      * folder.
      */
@@ -348,7 +348,7 @@ public final class DenyList {
     }
 
     /**
-     * Spec 217 (D-251): whether a workspace path is a build folder or lies in one that the deny list leaves alone: as
+     * Whether a workspace path is a build folder or lies in one that the deny list leaves alone: as
      * {@link #deniedInWorkspace}, the first component named {@code node_modules} or {@code target}, the path itself
      * included, that {@code buildFolder} confirms, with no folder from the top down to it denied. Everything below such a
      * folder is exempt. A path with {@code .}, {@code ..} or an empty part is in none.
@@ -397,7 +397,7 @@ public final class DenyList {
         return false;
     }
 
-    /** Spec 217 (D-251): {@link #inBuildFolder(String, Predicate)} for the workspace at {@code root} (a real path). */
+    /** {@link #inBuildFolder(String, Predicate)} for the workspace at {@code root} (a real path). */
     public boolean inBuildFolder(Path root, String relative) {
         return inBuildFolder(relative, p -> buildFolder(root, p));
     }
@@ -406,7 +406,7 @@ public final class DenyList {
      * Spec 213 (D-249): whether the workspace-relative {@code prefix} is a build folder as the OS sandbox's walk sees one: a
      * real folder, through no link from the workspace's root ({@code root}, a real path), whose name in its parent folder
      * is exactly the last name of {@code prefix}. A folder spelled in another case, on a file system that ignores case, is
-     * not one. Spec 217: moved here from {@code FilePolicy}, for the searches too.
+     * not one. The file policy and the searches both ask it.
      */
     public static boolean buildFolder(Path root, String prefix) {
         Path d;

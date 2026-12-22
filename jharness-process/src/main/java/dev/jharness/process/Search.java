@@ -22,7 +22,7 @@ public interface Search {
      * @param dir a real path inside the workspace
      * @param glob optional
      * @param max results
-     * @param givenInBuildFolder spec 217 (D-251): whether the folder as the caller gave it is a build folder or lies in one
+     * @param givenInBuildFolder whether the folder as the caller gave it is a build folder or lies in one
      *     ({@code FilePolicy.givenInBuildFolder}). Deny-listed files are shown only when this holds and {@code dir} is one
      *     or lies in one when the search runs ({@link #inBuildFolder})
      */
@@ -59,7 +59,7 @@ public interface Search {
     }
 
     /**
-     * Spec 217 (D-251): whether a search's folder (a real path) is a real build folder of the workspace or lies in one that
+     * Whether a search's folder (a real path) is a real build folder of the workspace or lies in one that
      * the deny list leaves alone ({@link DenyList#inBuildFolder(Path, String)}): then the deny list leaves nothing below it
      * out, as no child is kept from it; the ordinary dotfile and ignore rules still apply. A mounted folder never is.
      */
