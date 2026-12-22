@@ -59,7 +59,7 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 - [x] T035 S2: the guard refuses a called workflow that isn't a local, checked one (AC-05)
 - [x] T036 C1: `--min-task` skips a task with too little left; a task its limit stopped is `capped`, out of the score (AC-06, AC-09)
 - [x] T037 Opus runs capped at $8, Sonnet at $5 (the user, 2026-12-22); D-252 amended (AC-06)
-- [ ] T038 CI green after the third review's fixes
+- [x] T038 CI green after the third review's fixes
 
 ## Traceability
 
