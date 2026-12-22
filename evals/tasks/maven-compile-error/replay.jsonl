@@ -1,0 +1,6 @@
+{"reply": "```js\napi.grep({pattern: \"total\"})\n```"}
+{"reply": "```js\napi.readFile(\"src/main/java/shop/Order.java\") + \"\\n---\\n\" + api.readFile(\"src/main/java/shop/Report.java\")\n```"}
+{"reply": "```js\napi.readFile(\"src/main/java/shop/OrderService.java\")\n```"}
+{"reply": "```js\napi.editFile(\"src/main/java/shop/Report.java\", \"String.format(Locale.ROOT, \\\"%.2f\\\", order.total())\", \"String.format(Locale.ROOT, \\\"%d.%02d\\\", order.totalCents() / 100, order.totalCents() % 100)\")\n```"}
+{"reply": "```js\napi.grep({pattern: \"total\\\\(\\\\)\"})\n```"}
+{"reply": "Report.line still called order.total(); it now formats order.totalCents() as euros with two decimals (1234 cents is `12.34`), so the build compiles again."}

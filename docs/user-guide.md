@@ -778,6 +778,7 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
 jharness -p "explain src/"                                     # print the reply
 jharness -p "fix the test" --output json --mode accept-edits   # for scripts and CI
 jharness -p "/review src"                                      # slash commands work too
+jharness -p "fix the build" --max-cost 2                       # stop once it has cost $2
 ```
 
 - **`--output text`** (the default) prints the reply.
@@ -789,6 +790,7 @@ jharness -p "/review src"                                      # slash commands 
   - 2: bad flags or settings.
   - 3: JHarness crashed.
 - **Permissions.** `--mode` sets the mode; anything still left to ask is denied.
+- **Spend limit.** `--max-cost USD` adds up what each model request costs, subagents' too, and once the total reaches the limit no agent sends another request: the run ends with `stopReason` `max_cost`, exit code 1, and a `cost.limit_reached` event. Requests already under way finish and count, so the total can pass the limit by those. The profile needs a `price` (see Cost under [Models and keys](#models-and-keys)); without one the run doesn't start (exit 2), and a request that comes back without a price, such as from a subagent's unpriced profile, ends the run too.
 
 ## Troubleshooting
 

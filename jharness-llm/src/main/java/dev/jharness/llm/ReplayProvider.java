@@ -255,7 +255,9 @@ public final class ReplayProvider implements ModelProvider {
                 line.path("cacheReadTokens").asInt(0),
                 line.path("cacheWriteTokens").asInt(0),
                 line.path("cacheWrite1hTokens").asInt(0));
-        bus.publish(origin.get(), "model.completed", ModelEvents.completed("replay", "replay", reply, price));
+        // Spec 214 (review F7 of PR #352): "unpriced": true answers as a profile without a price would.
+        ModelPrice p = line.path("unpriced").asBoolean(false) ? null : price;
+        bus.publish(origin.get(), "model.completed", ModelEvents.completed("replay", "replay", reply, p));
         return reply;
     }
 

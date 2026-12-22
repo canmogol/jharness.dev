@@ -1,0 +1,13 @@
+{
+  "title": "Fix a bug, then add a feature on top (JavaScript)",
+  "tags": [
+    "multi-step"
+  ],
+  "prompt": "Two things in lib/inventory.js: remove() lets stock go below zero, which must throw an Error instead and leave the stock unchanged; then add restockReport(threshold), which returns the SKUs whose stock is below threshold, lowest stock first (ties by SKU).",
+  "check": [
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

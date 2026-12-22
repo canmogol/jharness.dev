@@ -1,0 +1,5 @@
+{"reply": "```js\napi.grep({pattern: \"free for gold\"})\n```"}
+{"reply": "```js\napi.readFile(\"src/rules/r137.js\")\n```"}
+{"reply": "```js\napi.grep({pattern: \"function\", path: \"src/engine.js\"})\n```"}
+{"reply": "```js\napi.readFile(\"src/engine.js\")\n```"}
+{"reply": "The rule is in src/rules/r137.js (id GOLD-EXPRESS). src/engine.js applies the rules in order in applyRules(order, price), which price() calls."}

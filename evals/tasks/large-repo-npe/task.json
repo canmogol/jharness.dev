@@ -1,0 +1,23 @@
+{
+  "title": "Fix a NullPointerException in a larger Java tree",
+  "tags": [
+    "large-repo"
+  ],
+  "prompt": "The daily report crashes:\n\n```\njava.lang.NullPointerException: Cannot invoke \"com.acme.model.Address.city()\" because the return value of \"com.acme.model.Customer.address()\" is null\n\tat com.acme.report.ReportBuilder.line(ReportBuilder.java:11)\n```\n\nWalk-in customers have no address; their line should show `walk-in` as the city, like `Ann (walk-in)`. Fix it.",
+  "check": [
+    [
+      "javac",
+      "-d",
+      ".eval/out",
+      "-sourcepath",
+      "src",
+      ".eval/CheckReport.java"
+    ],
+    [
+      "java",
+      "-cp",
+      ".eval/out",
+      "CheckReport"
+    ]
+  ]
+}

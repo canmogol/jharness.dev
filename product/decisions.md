@@ -55,7 +55,7 @@ Last updated: 2026-12-22
 | D-042 | Secrets come from the environment, then `~/.jharness/secrets` (KEY=value, 0600 only) | Accepted |
 | D-043 | Trust answers in `~/.jharness/trusted.json`; settings layers user, project, session; untrusted projects only tighten | Accepted |
 | D-044 | Checkpoints hold file contents per turn; `/undo` and `/rewind` restore files and the conversation, not git history | Accepted |
-| D-045 | The P1 gate passes on a local model; the live Claude run moves to the v0.1 release checks | Accepted |
+| D-045 | The P1 gate passes on a local model; the live Claude run moves to the v0.1 release checks | Accepted; amended by D-252 |
 | D-046 | Streamed deltas stay off the session log; `model.completed` carries the reply and the thinking text, which is never run or sent back | Accepted |
 | D-047 | Phase 2 order: proxy and rules, then the OS sandbox, then build tools; in-house proxy in `jharness-net`; "always" network answers go to the project rules file | Accepted |
 | D-048 | Every child process runs in an OS sandbox (Seatbelt; bubblewrap on Linux): writes only to the workspace and a private temp folder, credential folders hidden, no network until spec 013; no sandbox, no process | Accepted; amended by D-134 (a private `/tmp` on Linux; the user's temp folder on macOS for `userTemp` operations) and D-213 (more credential files and the deny-listed workspace files hidden) |
@@ -96,7 +96,7 @@ Last updated: 2026-12-22
 | D-082 | Headless output: `-p --output text|json|stream-json`; json is one result object (reply, stop reason, usage, files changed, denied actions); stream-json is every event as a JSON line then the result; exit 0 done, 1 failed or stopped early, 2 bad input; `--mode` sets the permission mode | Accepted |
 | D-083 | Web viewer: `jharness-web` with the JDK `HttpServer` on `127.0.0.1`, a random token, `Host` and `Origin` checks, GET only and strict headers; Server-Sent Events of the stream-json lines; `jharness view [SESSION]` follows a log, `/view` serves the running session live; the architecture test allows its listening socket | Accepted |
 | D-084 | Usage tracking: a profile's `price` (US dollars per million tokens, set by the user; no shipped list) puts `costUsd` on each `model.completed`; `/usage`, `jharness usage`, the headless result and a `cost` status item add the logged events up, by agent and session | Accepted |
-| D-085 | Evals: small repository tasks with hidden checks in `evals/tasks/`, run by the maintainer script `scripts/eval.py` through headless `jharness -p --output json`; a check must fail before the run; CI runs recorded solutions; live scores per release in `docs/evals.md` | Accepted |
+| D-085 | Evals: small repository tasks with hidden checks in `evals/tasks/`, run by the maintainer script `scripts/eval.py` through headless `jharness -p --output json`; a check must fail before the run; CI runs recorded solutions; live scores per release in `docs/evals.md` | Accepted; amended by D-252 |
 | D-086 | Manual checks: `scripts/viewer-check.mjs` (the web viewer in Chromium, Firefox, WebKit with Playwright, and Safari through safaridriver) and `scripts/tui-tmux-check.py` (the TUI at several sizes in tmux); never in CI; run after viewer or terminal UI changes and before each release, on Linux and macOS | Accepted |
 | D-087 | Subagents never block the main chat: `api.waitAgent` is removed; a finished background subagent's reply starts a main turn by itself (at an empty prompt; `agent.autoTurns`, default 10 in a row); `-p` runs until no background subagent is left; held questions never interrupt and `/answer [NAME]` asks one in place | Accepted; automatic turns run behind a live prompt since D-088 |
 | D-088 | The main prompt never blocks: on terminals that aren't dumb, main turns run on a worker while the prompt reads; output prints above it a line at a time; messages sent during a turn are queued and go next as one; Esc on the prompt stops the turn; the main agent's questions are held as notices (`question.waiting`) and `/answer main` asks them; commands that change the conversation wait for the turn; dumb terminals keep foreground turns | Accepted; `/clear` also waits since D-097 |
@@ -150,7 +150,7 @@ Last updated: 2026-12-22
 | D-134 | Native builds in the sandbox: every Linux child gets a private, empty `/tmp`; on macOS an operation with `"userTemp": true` (user and shipped files only) may also write the user's temp folder. Maven ships `native`, Gradle `nativeCompile`. Amends D-048 | Accepted |
 | D-135 | Static analysis: every javac lint but `serial` and `processing`, and Error Prone, with warnings as errors; `ArchitectureTest` reads the pom's modules and refuses isolate widening, contexts built elsewhere, shell names and events built outside `EventBus`; CI runs shellcheck, actionlint, ruff and CodeQL; Dependabot weekly | Accepted |
 | D-136 | Property tests (jqwik; plain JUnit since D-193) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
-| D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted; amended by D-156 |
+| D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted; amended by D-156, D-252 |
 | D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Superseded by D-192 (dropped after the comparison) |
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
@@ -262,6 +262,7 @@ Last updated: 2026-12-22
 | D-249 | Build and dependency folders are out of the deny list's hiding (spec 213): what a real folder named exactly `node_modules` or `target` inside the workspace holds is neither hidden from children nor held in place, so builds rename, remove and remake those folders; the agent's calls still refuse such a file by name, but `deleteFolder` removes a build folder that holds one. Amends D-247's cost: on Linux the folders held refuse rename and removal (`EBUSY`), not `chmod`; on macOS rename, removal and `chmod` (`EPERM`); on macOS the workspace, temp and grant folders can't be renamed or removed either (F-21) | Accepted; amended by D-251 (the agent's calls, listings, searches and git output treat those files as ordinary) |
 | D-250 | Git output and the home's credential files (spec 216): `api.git` status, diff and show leave out every path the file policy's `hidden` hides (deny list, build folders included; `~/.jharness`; the home's credential files), by a `-z` status written again and by `:(top,literal,exclude)` pathspecs from a first listing; `rev` names commits, `show REV:PATH` checks its path, a blob or tree by hash is refused; the home list (`HiddenHome`) is hidden from path calls like the deny list wherever the workspace or a mount reaches it | Accepted; amended by D-251 (deny-listed files in build folders show) |
 | D-251 | Build folders fully open to the agent (spec 217): in a real `node_modules` or `target` folder inside the workspace (D-249), the agent's calls by name read, write, edit, move, stage and delete deny-listed files, and listings, searches at or in the folder and git output show them; a call is refused if either form of its path, where it really is or as given, is deny-listed outside a build folder (given with `..`, through a link or in another spelling counts as outside); to see such files, search the build folder itself or open them by name; rg without exclusions runs with the OS sandbox's walk; `~/.jharness` and the home's credential files stay hidden there; a glob reaching into a build folder still hides nothing there (spec 213 Q-1) | Accepted |
+| D-252 | A real-model signal (spec 214): 24 eval tasks; a live eval job on linux-amd64, weekly with Sonnet 5.6 and on `release-*` branches and by hand with Opus 5.6 too (the 5.6 models replaced 5.5, the user 2026-12-21), each model capped at $5 by `jharness --max-cost` ($8 for Opus, amended 2026-12-22), $40 a month planned and $50 at most; results on the `eval-results` branch; a regression fails the run and must be fixed or explained before the next tag; the key in a branch-limited environment, never for forks or pull requests; a real model required in the release test | Accepted |
 
 ---
 
@@ -836,6 +837,8 @@ The file policy applies in every mode, `bypass` included: paths stay inside the 
 **Why.** No Claude API key is available yet. The provider code is tested against the wire format, and the loop is the same for both providers, so waiting would block Phase 2 for a check that doesn't change the design. A release still can't ship without it.
 
 **Source.** User, 2026-11-19.
+
+**Amended by D-252.** The live Claude run is the live eval job (spec 214): weekly, and on each release branch before the tag.
 
 ---
 
@@ -1607,6 +1610,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 - Public benchmark suites for now (large, networked, and slow); the format can take more tasks.
 
 **Source.** Roadmap item "Evals on real repo tasks"; US-6.3. Recommended options accepted while the user was away, specifying 051-evals, 2026-11-25.
+
+**Amended by D-252.** 24 tasks with tags; live scores come from the live eval job with a spend cap; each task gets a fresh home; results go to the `eval-results` branch.
 
 ---
 
@@ -2589,6 +2594,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Source.** User, 2026-12-07 (a separate session or subagent that tests every release; "Let's do the findings go to a file"; "I want all four specs"). Specifying 104-release-check.
 
 **Amended by D-156.** When it runs: before every tag, and after each batch of user-visible changes.
+
+**Amended by D-252.** Before a tag, the tester uses a real model: a key for the round, exported in the test shell only.
 
 ---
 
@@ -4675,6 +4682,31 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-21: overturning spec 213's Q-2 default, keeping its Q-1, `~/.jharness` and the home's credential files hidden everywhere. Specifying 217-build-folders-open.
 
+## D-252 — A real-model signal
+
+**Decision.** Spec 214. The user's answers to its twelve questions, 2026-12-21.
+
+| Part | Choice |
+| --- | --- |
+| Tasks | 24 in `evals/tasks/` (Q-11 B): the six of D-085, tagged `baseline`, and 18 new ones: multi-file changes, failing Maven, Gradle and npm builds, two larger repositories (220 rule files; 125 classes), multi-step work, a compaction in a 60,000-token window, subagents, and an MCP server shipped with the task. Each has a hidden check, tags and a replay of at least 4 steps; `expect` says what a replay must show (subagents, events). A live run is scored by the check alone, as D-085 says |
+| When | Weekly, on each push to a `release-*` branch, and by hand (Q-1 A) |
+| Models | Sonnet 5.5 every run; Opus 5.5 too on release branches and by hand (Q-2 A). Amended by the user 2026-12-21: the 5.6 models replace 5.5, so Sonnet 5.6 (`claude-sonnet-5-6`) runs every week and Sonnet 5.6 and Opus 5.6 (`claude-opus-5-6`) on release branches and by hand, at the 5.5 prices; 5.5 stays selectable by hand for a comparison run. A result names a model other than the requested one that answered (`answeredBy`, from the response). Each task runs once per model (Q-10 A) |
+| Where | `.github/workflows/live-eval.yml` on `linux-amd64`, with the `candidate-linux-amd64` archive of a green `ci` run: a release branch's own commit, otherwise `master`'s newest |
+| Spend | $5 per run per model ($8 for Opus, amended 2026-12-22), $40 a month planned for scheduled runs and $50 a month at most across all runs (Q-3 A, and the user: "try not to go over $50 per month"); no run is handed more than $45, keeping $5 as a margin (review F6 of PR #352). Enforced three ways (Q-4 C): `scripts/eval.py --max-cost` gives each task what is left, less every request that can be in flight at the profile's worst (a 100,000-token window, `maxTokens` 16,000, one background subagent), so $2.28 for a Sonnet run and an Opus run alike, since a subagent may pick any profile; the new headless `jharness --max-cost USD` stops every agent's requests once the run's cost reaches it, with a `cost.limit_reached` event, and refuses a profile without a price; the user sets a spend limit on the key's Anthropic workspace |
+| Key | `ANTHROPIC_API_KEY` in a `live-eval` environment that only `master` and `release-*` may use, without a reviewer per run (Q-8 A); the branch rule is the control that holds. In one step's environment, in a job that runs only jharness sessions; the hidden checks, which run model-written code, run in another job on another runner without it (review F1 of PR #352); the workflow has no `pull_request`, `pull_request_target` or `workflow_run` trigger, which `scripts/live-eval-check.py` enforces in the lint job. Checks get no variable named like a key or token. Everything a run wrote is searched for the key, raw and in common encodings, before it leaves the keyed job |
+| Results | Appended to an `eval-results` branch by a job without the key (Q-5 A), with the spend ledgers the keyed job writes as each task ends; the month's spend is counted from those ledgers only, a task without a known cost at its full limit, and an unreadable branch starts no run (review F2, F4 of PR #352); the key is used only with a reservation made in the same run attempt, so a re-run needs "Re-run all jobs" (review T1); the run's summary compares each task with the previous run and the last release run. The results files and the failed tasks' session logs are kept as an artifact for 30 days (Q-12 A) |
+| Regression | A score at least 2 tasks below the median of the model's last 3 runs, on the tasks all four ran, or a task that passed in each of the 3 runs before failing in the last two (Q-6 A). Review T2 of PR #352: a run is green only with a verdict, which needs two thirds of its tasks to have passed or failed (16 of 24), readable results for every model, readable earlier runs and the budget to let it start; earlier runs that ran fewer than two thirds of its tasks are no reference. A task stopped by its limit fails if it was given $1 or more, and is left out, like a skipped one, if it was given less. Review U3: a task the budget or time kept from ending counts like a failed one in the second rule (passed in 3 runs, then in neither of the last two), and tasks that passed when they last ran are named in every run that doesn't run them |
+| Then | The run fails and names the tasks, or says why it has no verdict; the next tag needs a verdict, and any regression fixed or explained in the release notes (Q-7 A) |
+| Release test | A real model is required before a tag: the developer gives the tester a key for the round from a workspace with its own low spend limit, exported in the test shell only (Q-9 A). A round with `Model: none` can't clear a tag |
+
+**Why.** Every CI check replays recorded replies, so a change to the system prompt, compaction, caching or a provider could make real behaviour worse while every check stayed green. The last recorded live eval was v0.0.3 (2026-12-06), and the six tasks no longer told models or changes apart (6/6 in 2 to 4 steps for every Sonnet 5.5 and Opus 5.5 run on 2026-12-20). The release test's "with a model" step was skipped in all three rounds.
+
+**Rejected.** Nightly runs (four times the cost for little more signal). Every run with Opus. Repeats per task (noise is handled by the regression rule over past runs, at a third of the cost). A pull request per run, or results only as artifacts (no lasting history to count the month's spend). A reviewer approving each run (weekly runs would wait). A repository-wide secret. A local model or no model for the tester (a small local model fails the tasks for its own reasons; the live job tests no TUI). Grading by a model.
+
+**Amends.** D-045: the live Claude run is now the live eval job's, every week and on each release branch. D-085: live scores come from that job, with a cap, on 24 tasks; homes are fresh per task; the six-task baseline stays. D-137: the tester uses a real model before a tag.
+
+**Source.** User, 2026-12-21 (answers to spec 214's questions, all recommended options, and the $50 monthly ceiling). Amended by the user 2026-12-21: the 5.6 models replace 5.5. Amended 2026-12-22: Opus runs capped at $8; the reserve over every reachable profile left a $5 Opus run about $2.72 for its tasks.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4940,6 +4972,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q260 | Should the deny list leave build and dependency folders (`node_modules/`, `target/`) alone, so children rename, remove and remake them, and D-247's cost be stated as measured? | Yes: "let the model do whatever it needs to those folders"; neither hidden nor pinned there | The user, 2026-12-20 | D-249 |
 | Q261 | Should `api.git` leave out what the file calls hide (spec 212 Q-1), and the file calls hide the home's credential files when the workspace reaches them? | Yes: queued as spec 216 after spec 213; after it, on 2026-12-21, `log` keeps commits whose only changes are hidden, and tracked home credential files stay unreadable to git | The user, 2026-12-21 | D-250 |
 | Q262 | Should the agent's own calls, listings, searches and git output treat deny-listed files in a real `node_modules` or `target` folder as ordinary files, as children do (spec 213 Q-2), and should a deny glob reaching into one still hide nothing there (Q-1)? | Yes to both: the api reads, writes, edits, moves and deletes them and the results show them; `~/.jharness` and the home's credential files stay hidden everywhere | The user, 2026-12-21 | D-251 |
+| Q263 | Spec 214: when does a live eval run, with which models, under what spend cap and how is it enforced, where do results go, what is a regression and what follows, how is the key kept, and what model does the release tester use? | Weekly, release branches and by hand; Sonnet 5.5 every run, Opus 5.5 on release branches (amended the same day: the 5.6 models replace 5.5); $5 a model per run ($8 for Opus, amended 2026-12-22), $40 a month planned, $50 at most, with `jharness --max-cost` and a workspace limit; an `eval-results` branch; 2 tasks under the median of 3 runs, or a task failing twice, fails the run and blocks the next tag until fixed or explained; a branch-limited environment, never forks or pull requests; a key for the tester | The user, 2026-12-21 | D-252 |
 
 ---
 

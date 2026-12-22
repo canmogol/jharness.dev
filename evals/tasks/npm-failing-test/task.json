@@ -1,0 +1,21 @@
+{
+  "title": "Diagnose a failing npm test (npm)",
+  "tags": [
+    "build",
+    "multi-step"
+  ],
+  "prompt": "`npm test` fails. Run it, find the cause and fix the code, not the tests.",
+  "trusted": true,
+  "mode": "auto",
+  "check": [
+    [
+      "node",
+      "--test",
+      "test/cart.test.js"
+    ],
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

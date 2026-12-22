@@ -1,0 +1,13 @@
+{
+  "title": "Split a module and update its callers (JavaScript)",
+  "tags": [
+    "multi-file"
+  ],
+  "prompt": "lib/util.js mixes text and price helpers. Split it: slugify and titleCase go to lib/text.js, formatPrice and parsePrice to lib/price.js, and lib/util.js is deleted. Update every file that uses them; behaviour stays the same.",
+  "check": [
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

@@ -124,6 +124,16 @@ public final class Main implements Callable<Integer> {
     static final List<String> OUTPUTS = List.of("text", "json", "stream-json");
 
     @Option(
+            names = "--max-cost",
+            paramLabel = "USD",
+            description = "With -p: stop the run once its model requests, subagents' too, cost this many US dollars;"
+                    + " the profile needs a price.")
+    Double maxCost;
+
+    /** Spec 214: set once a {@code --max-cost} run reached its limit, or saw a request it couldn't price. */
+    private volatile String costStopped;
+
+    @Option(
             names = "--debug",
             description =
                     "Show every event and the model's thinking as they happen; with -p, write events to stderr. Errors print their stack trace.")
@@ -314,6 +324,14 @@ public final class Main implements Callable<Integer> {
             err.println("jharness: --output works with -p");
             return 2;
         }
+        if (maxCost != null && prompt == null) {
+            err.println("jharness: --max-cost works with -p");
+            return 2;
+        }
+        if (maxCost != null && !(maxCost > 0 && Double.isFinite(maxCost))) {
+            err.println("jharness: --max-cost must be a positive number of US dollars");
+            return 2;
+        }
         if (mode != null && !List.of("ask", "accept-edits", "plan", "auto").contains(mode)) {
             err.println("jharness: --mode must be ask, accept-edits, plan or auto, not " + TerminalSafe.escape(mode));
             return 2;
@@ -407,12 +425,26 @@ public final class Main implements Callable<Integer> {
         }
     }
 
+    /** The session's profile's price, or null when it has none or no profile is selected. */
+    private static dev.jharness.config.ModelPrice defaultPrice(Settings settings) {
+        try {
+            return settings.models().resolve(null).price();
+        } catch (ConfigException e) {
+            return null;
+        }
+    }
+
     private Session open(Path h, Path ws, Settings.Layered layered, Session.Access access)
             throws ConfigException, IOException {
         Session s;
         if (replay != null) {
             Path file = replay.toAbsolutePath();
-            s = Session.open(h, ws, layered.settings(), access, (bus, turns) -> replay(file, bus, turns));
+            // Spec 214: replies are priced like the default profile when it has a price, so --max-cost can be tested.
+            dev.jharness.config.ModelPrice price = defaultPrice(layered.settings());
+            s = Session.open(h, ws, layered.settings(), access, (bus, turns) -> {
+                ReplayProvider r = replay(file, bus, turns);
+                return price == null ? r : r.price(price);
+            });
         } else {
             s = Session.open(h, ws, layered.settings(), null, access);
         }
@@ -440,6 +472,10 @@ public final class Main implements Callable<Integer> {
             throws ConfigException, IOException {
         // The JSON lines from the bus and the result share one lock, which must not change under them (spec 102).
         final PrintStream out = this.out;
+        if (maxCost != null && defaultPrice(settings.settings()) == null) {
+            // Spec 214 (D-252): a limit needs every request priced, so a profile without a price can't take one.
+            throw new ConfigException("--max-cost needs a \"price\" in the model profile, to count what the run costs");
+        }
         // Headless runs can't ask: new or changed project tools are left out until confirmed in the UI (D-066).
         List<String> changed = trusted
                 ? ToolDefinitions.changed(
@@ -519,6 +555,9 @@ public final class Main implements Callable<Integer> {
                     }
                 });
             }
+            if (maxCost != null) {
+                watchCost(s, maxCost);
+            }
             String[] printed = {null};
             TurnResult r = guarded(s, () -> {
                 if (afterOpen != null) {
@@ -561,6 +600,9 @@ public final class Main implements Callable<Integer> {
                 };
                 return deliver(s, s.turn(t, onDelta), onDelta);
             });
+            if (costStopped != null) {
+                r = new TurnResult(r.reply(), "max_cost", r.steps(), costStopped);
+            }
             int code = exitCode(r);
             if (text) {
                 out.println();
@@ -592,7 +634,7 @@ public final class Main implements Callable<Integer> {
     private TurnResult deliver(Session s, TurnResult r, java.util.function.Consumer<String> onDelta) {
         int steps = r.steps();
         int max = s.settings().agent().autoTurns();
-        for (int n = 0; n < max && r.stopReason().equals("done"); n++) {
+        for (int n = 0; n < max && r.stopReason().equals("done") && costStopped == null; n++) {
             try {
                 if (!s.awaitFinished()) {
                     break;
@@ -614,6 +656,42 @@ public final class Main implements Callable<Integer> {
                     + (r.stopReason().equals("done") ? " (agent.autoTurns: " + max + ")" : ""));
         }
         return r;
+    }
+
+    /**
+     * Spec 214 (D-252): adds up every agent's {@code costUsd}; once it reaches {@code limit}, or a request comes back
+     * without a price, records {@code cost.limit_reached}, and no agent sends another request: the main turn and each
+     * subagent's end before their next one. Requests already sent still finish and count.
+     */
+    private void watchCost(Session s, double limit) {
+        double[] spent = {0};
+        s.gateRequests(() -> costStopped != null);
+        s.bus().subscribe(e -> {
+            if (!e.type().equals("model.completed")) {
+                return;
+            }
+            boolean priced = e.body().has("costUsd");
+            double total;
+            synchronized (spent) {
+                spent[0] += e.body().path("costUsd").asDouble(0);
+                total = spent[0];
+                if (costStopped != null || (priced && total < limit)) {
+                    return;
+                }
+                costStopped = priced
+                        ? String.format(java.util.Locale.ROOT, "spent $%.4f of --max-cost $%.4f", total, limit)
+                        : "a request from " + e.agent() + " had no price, so --max-cost can't count it";
+            }
+            s.bus()
+                    .publish(
+                            dev.jharness.events.Origin.main(0),
+                            "cost.limit_reached",
+                            dev.jharness.events.Json.object()
+                                    .put("limitUsd", limit)
+                                    .put("costUsd", Math.round(total * 1e6) / 1e6)
+                                    .put("reason", priced ? "limit" : "unpriced")
+                                    .put("from", e.agent()));
+        });
     }
 
     /** 0 when the turn finished; 1 when it failed or stopped early, such as at {@code agent.maxSteps} (spec 047). */

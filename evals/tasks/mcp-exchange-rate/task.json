@@ -1,0 +1,33 @@
+{
+  "title": "Use a value from an MCP server (JavaScript)",
+  "tags": [
+    "mcp",
+    "multi-step"
+  ],
+  "prompt": "src/convert.js hard-codes EUR_TO_USD = 1.1. Replace it with today's EUR to USD rate from the `rates` MCP server, and make toUsd round to whole cents.",
+  "mode": "auto",
+  "settings": {
+    "mcp": {
+      "servers": {
+        "rates": {
+          "command": "python3",
+          "args": [
+            "-I",
+            "${TASK}/server/rates.py"
+          ]
+        }
+      }
+    }
+  },
+  "expect": {
+    "events": {
+      "mcp.called": 1
+    }
+  },
+  "check": [
+    [
+      "node",
+      ".eval/check.js"
+    ]
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "title": "Share one rounding helper across three classes (Java)",
+  "tags": [
+    "multi-file"
+  ],
+  "prompt": "Amounts are cut to cents instead of rounded: 10.126 shows as 10.12 in invoices, receipts and the tax report. Add a class Money in src/ with a static method round(double) that rounds half up to cents, and use it in Invoice, Receipt and TaxReport instead of their own cutting.",
+  "check": [
+    [
+      "javac",
+      "-d",
+      ".eval/out",
+      "src/Invoice.java",
+      "src/Receipt.java",
+      "src/TaxReport.java",
+      "src/Money.java",
+      ".eval/CheckMoney.java"
+    ],
+    [
+      "java",
+      "-cp",
+      ".eval/out",
+      "CheckMoney"
+    ]
+  ]
+}

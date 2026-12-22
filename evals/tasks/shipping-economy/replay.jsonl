@@ -1,0 +1,6 @@
+{"reply": "```js\napi.listFiles(\"src\")\n```"}
+{"reply": "```js\napi.readFile(\"src/ShippingFactory.java\") + \"\\n---\\n\" + api.readFile(\"src/Standard.java\")\n```"}
+{"reply": "```js\napi.writeFile(\"src/Economy.java\", \"public final class Economy implements Shipping {\\n    @Override\\n    public long cost(int grams) {\\n        long started = (grams + 9) / 10;\\n        return Math.min(900, 300 + started);\\n    }\\n}\\n\")\n```"}
+{"reply": "```js\napi.editFile(\"src/ShippingFactory.java\", \"            case \\\"express\\\":\\n                return new Express();\\n            default:\\n                return null;\", \"            case \\\"express\\\":\\n                return new Express();\\n            case \\\"economy\\\":\\n                return new Economy();\\n            default:\\n                throw new IllegalArgumentException(\\\"unknown shipping kind: \\\" + kind);\")\n```"}
+{"reply": "```js\napi.readFile(\"src/ShippingFactory.java\")\n```"}
+{"reply": "Added Economy (300 cents plus 1 per started 10 grams, at most 900) and registered it; ShippingFactory.of now throws an IllegalArgumentException naming an unknown kind."}
