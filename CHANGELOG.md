@@ -16,7 +16,7 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Credential files in the home.** Processes can't read many more of them, such as `~/.npmrc`, `~/.git-credentials`, `~/.docker/config.json` and `~/.config/gh` (177). With the home as the workspace the agent can't either (216). Maven no longer reads `~/.m2/settings.xml`, so your mirrors, profiles and server passwords there don't apply unless you give the file back with `reads` (186).
 - **macOS keychain.** Processes can't read it, so a tool that keeps its token there fails (184).
 - **Linux: what a process sees.** Only the system folders, its toolchain, the workspace and a few named folders (197). Add others with `processes.readable`. Docker, the session bus and SSH agents outside the sandbox can't be reached (194), and `/tmp` is the process's own (101).
-- **Linux: bubblewrap 0.8 and glibc 2.34.** With older ones, such as Ubuntu 22.04's, a tool with `reads` doesn't run (201).
+- **Linux: bubblewrap 0.8 and glibc 2.34.** With an older one, such as Ubuntu 22.04's bubblewrap 0.6, a tool with `reads` doesn't run (201).
 - **Compaction.** Claude Opus 5.5 and Sonnet 5.5 get their 1,000,000-token window instead of 200,000, so compaction starts much later and late requests cost more (109). `contextWindow` or a profile's `compactAt` keeps it lower. A profile whose `price` lists tiers compacts below the first one (204).
 - **Prompt cache.** Requests don't change unless you set `promptCacheTtl`. The cost shown for cached tokens is lower on Opus and Sonnet 5.5 and 5.6, and on Fable and Mythos 5.1 and later, because the default read price was too high (205, D-256).
 - **File writes.** The agent's writes replace the file with a new one. A hard link's other names keep the old text, and extended attributes and ACLs are lost (212).
@@ -154,7 +154,7 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 ## 2026-12-19 · 201 Files given back to a tool are bound by descriptor
 
 - Security fix, Linux: a link swapped in as a process starts can't make a tool's `reads` entry or a `processes.readable` folder show a hidden file.
-- **Changed:** this needs bubblewrap 0.8 and glibc 2.34. With older ones, such as Ubuntu 22.04's, JHarness says so at start and a tool with `reads` doesn't run. `processes.readable` folders still work, without the protection.
+- **Changed:** this needs bubblewrap 0.8 and glibc 2.34. With an older one, such as Ubuntu 22.04's bubblewrap 0.6, JHarness says so at start and a tool with `reads` doesn't run. `processes.readable` folders still work, without the protection.
 - Decision: spec 201's defaults (D-246, Q257).
 
 ## 2026-12-19 · 200 Listing and viewing pull requests

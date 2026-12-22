@@ -26,10 +26,11 @@ go to the issue tracker or anywhere else online.
 
 ## 1. The candidate
 
-The candidate is what a CI run built and checked, not a new build. On the release branch, after CI is green:
+The candidate is what a CI run built and checked, not a new build. On the release branch, it comes from
+the `ci` and `ci-macos` runs started by hand (pull request runs build with `-Ob`, D-143), once both are green:
 
 ```sh
-gh run list --workflow ci --branch release-vX.Y.Z --limit 1     # the run's id
+gh run list --workflow ci --branch release-vX.Y.Z --event workflow_dispatch --limit 1     # the run's id
 scripts/release-candidate.sh RUN_ID candidate/                  # the macOS archive: the ci-macos run of the same commit
 ```
 
