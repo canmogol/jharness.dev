@@ -90,9 +90,10 @@ def parse_list(text):
 def run_list(mvn, module, platform, offline):
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "list.txt")
-        # compile first, in the same run, so this project's modules resolve from the reactor (Maven 3.9 won't find
-        # them otherwise) and never from older snapshots in the local repository.
-        cmd = [mvn, "-B", "-ntp", "-q", "-Dcheckstyle.skip", "compile",
+        # test-compile first, in the same run, so this project's modules, and the test classes some of them share,
+        # resolve from the reactor and never from older snapshots in the local repository, which nothing checks. At
+        # compile Maven looks for the shared test classes in the local repository.
+        cmd = [mvn, "-B", "-ntp", "-q", "-Dcheckstyle.skip", "test-compile",
                "org.apache.maven.plugins:maven-dependency-plugin:list", "-pl", module, "-am",
                "-DincludeScope=runtime", "-DoutputAbsoluteArtifactFilename=true", "-DappendOutput=true",
                f"-DoutputFile={out}"]

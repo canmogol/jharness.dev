@@ -101,7 +101,7 @@ What the pins cover, at every JHarness version:
 | --- | --- |
 | From outside, not a snapshot, one in `dev.jharness` included | Yes: a missing or wrong pin fails the build |
 | A snapshot in a remote repository | Never taken: Maven's own `central` and `.github/maven-settings.xml` turn snapshots off |
-| A snapshot already in `~/.m2` | No. No pom here asks for one from outside, but a build of some modules without `-am` takes the other modules from `~/.m2` (`mvn install` puts them there; CI's JVM test and nightly jobs do this), whoever wrote them. Releases build with `-am`, which takes every module from the build itself |
+| A snapshot already in `~/.m2` | No. No pom here asks for one from outside, but a build of some modules without `-am` takes the other modules from `~/.m2` (`mvn install` puts them there; CI's JVM test and nightly jobs do this), whoever wrote them, and one that stops before `test-compile` takes their test jars from there. The release's builds use `-am` and go further, so they take every module from the build itself |
 
 `python3 -I scripts/release-build-check.py [COMMIT]` (2 to 5 minutes) builds a copy of the commit at the release version, then shows at that version and its `-SNAPSHOT` that a missing pin, a wrong pin and an outside artifact claiming the group each fail the build. The `Maven pins` CI job runs it on every pull request.
 

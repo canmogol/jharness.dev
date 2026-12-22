@@ -7,8 +7,8 @@ JHarness's own version is a property. In a copy of the commit, with the version 
 
 1. at the release version, packages every module as the native builds do, stopping before native-image, with
    VersionTest and the class paths the dependency plugin writes; checks that the jar and the SBOMs prepared for the two
-   published binaries have the release version; and runs the third-party notices check, whose builds stop at the
-   compile phase;
+   published binaries have the release version; and runs the third-party notices check, whose builds stop
+   before the package phase;
 2. at both the release and the SNAPSHOT version, shows that a build fails, naming the artifact, when a library or a
    plugin has no pin or a wrong one, and when an artifact from outside claims this project's group: from the local
    repository or a remote one with no pin, and with a wrong pin. A snapshot isn't taken from a remote repository. One
