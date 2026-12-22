@@ -1,6 +1,6 @@
 # Plan 222 — A denied folder denies what it holds
 
-Spec: `spec.md` · Status: Ready · Created: 2026-12-22
+Spec: `spec.md` · Status: Done (D-255) · Created: 2026-12-22
 
 ## Approach
 

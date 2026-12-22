@@ -1,6 +1,6 @@
 # Spec 222 — A denied folder denies what it holds
 
-Status: Ready · Phase: After v0.1 · Created: 2026-12-22 · Decision: D-255
+Status: Done · Phase: After v0.1 · Created: 2026-12-22 · Decision: D-255
 
 ## Summary
 
@@ -27,13 +27,16 @@ make four spellings that are silently not applied today work as in `.gitignore`.
 | --- | --- |
 | The rule | `DenyList.denied` tests the path globs against the path and every folder above it, as it already tests name globs against every part. So whatever the walks skip as a folder, a call by name refuses too |
 | Globs that match folders by wildcard | `a/*` denies `a/x/y` as well: listings and children already treat `a/x` as denied whole |
-| `reads` in a tool file | Unchanged. `ChildSandbox` uses `DenyList.only` as a list of what a child may read back; there the wider match would expose more, so `only` lists keep today's exact match |
+| `reads` in a tool file | Unchanged. `ChildSandbox` uses `DenyList.only` as a list of what a child may read back; there the wider match would expose more, so `only` lists keep today's exact match. The deny list's wider reading must not widen it either: when a folder is denied only by that reading (`a/vault/`) and `reads` names it (`a/vault`), giving the folder back whole would show `a/vault/.env`, hidden today. So the walk goes on inside such a folder: it stays as it was, its deny-listed files hidden |
 | Build folders | Unchanged (D-249, D-251): `target/classes` hides nothing in a real `target`; a denied folder at or above a build folder keeps it denied |
 | Case and Unicode | Each folder above goes through the same matching as the path (spec 216) |
-| `vault/`, `a/vault/` | The trailing `/` is dropped: `vault` at any depth, `a/vault` from the top, each with its contents. A file of that name is denied too, where `.gitignore` takes folders only: the stricter reading, and one that doesn't depend on what is on disk |
+| `vault/`, `a/vault/` | The trailing `/` is dropped: `vault` at any depth, `a/vault` from the top, each with its contents. A file of that name is denied too, where `.gitignore` takes folders only: the stricter reading, and one that doesn't depend on what is on disk. `*/` and `**/` therefore deny everything, as `*` and `**` do |
 | `/vault`, `./vault` | `vault` at the top of the workspace or mount only, with its contents |
 | `**/vault`, `**/vault/**` | At every level, the top included |
 | Where the spellings are read | In `DenyList`, once; rg's `-g` exclusions get globs that mean the same. Not for a tool file's `reads` |
+| Globs with nothing left | `/`, `./`, `.` and an empty glob deny nothing. rg gets none of them: an empty glob emptied every rg search before |
+| Absolute paths | One in the workspace is checked relative to it as well; one outside has no folders from the top, so `*/home` doesn't hide `/home/me/x` |
+| Mounts | The globs count from the mount's root. The Java search takes that root from the file policy, so `/vault` doesn't leave out `docs/b/vault` in a search of `docs/b` |
 | Events | No new action |
 
 ## Acceptance criteria
@@ -52,7 +55,19 @@ make four spellings that are silently not applied today work as in `.gitignore`.
 ## Out of scope
 
 - The file-hiding redesign, and other names a file system takes as equal.
-- Rejecting or warning about globs that match nothing; the rest of `.gitignore`'s syntax (`!` to re-include, comments).
+- Rejecting or warning about globs that match nothing; the rest of `.gitignore`'s syntax (`!` to re-include, comments, `a/**/b` matching `a/b`).
+
+## Differences between the readers that stay
+
+What an engine finds and the file policy denies is dropped before the agent sees it (`HostApi`), so none of these shows anything.
+
+| Difference | Reader |
+| --- | --- |
+| `x/**` counts from the top only (spec 217) | rg |
+| Case and Unicode forms of a name aren't folded in `-g` globs | rg |
+| A glob with a `/` isn't applied in a mounted folder, whose paths rg sees as absolute | rg |
+| `a/**/b` also leaves out `a/b`, and `[^x]` is read as "not x" where the deny list takes `^` literally: rg leaves out files that calls by name open | rg |
+| Deny-listed files in build folders, searched from above (D-251) | rg and the Java search |
 
 ## Open questions
 

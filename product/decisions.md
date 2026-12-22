@@ -262,6 +262,7 @@ Last updated: 2026-12-22
 | D-249 | Build and dependency folders are out of the deny list's hiding (spec 213): what a real folder named exactly `node_modules` or `target` inside the workspace holds is neither hidden from children nor held in place, so builds rename, remove and remake those folders; the agent's calls still refuse such a file by name, but `deleteFolder` removes a build folder that holds one. Amends D-247's cost: on Linux the folders held refuse rename and removal (`EBUSY`), not `chmod`; on macOS rename, removal and `chmod` (`EPERM`); on macOS the workspace, temp and grant folders can't be renamed or removed either (F-21) | Accepted; amended by D-251 (the agent's calls, listings, searches and git output treat those files as ordinary) |
 | D-250 | Git output and the home's credential files (spec 216): `api.git` status, diff and show leave out every path the file policy's `hidden` hides (deny list, build folders included; `~/.jharness`; the home's credential files), by a `-z` status written again and by `:(top,literal,exclude)` pathspecs from a first listing; `rev` names commits, `show REV:PATH` checks its path, a blob or tree by hash is refused; the home list (`HiddenHome`) is hidden from path calls like the deny list wherever the workspace or a mount reaches it | Accepted; amended by D-251 (deny-listed files in build folders show) |
 | D-251 | Build folders fully open to the agent (spec 217): in a real `node_modules` or `target` folder inside the workspace (D-249), the agent's calls by name read, write, edit, move, stage and delete deny-listed files, and listings, searches at or in the folder and git output show them; a call is refused if either form of its path, where it really is or as given, is deny-listed outside a build folder (given with `..`, through a link or in another spelling counts as outside); to see such files, search the build folder itself or open them by name; rg without exclusions runs with the OS sandbox's walk; `~/.jharness` and the home's credential files stay hidden there; a glob reaching into a build folder still hides nothing there (spec 213 Q-1) | Accepted |
+| D-255 | A denied folder denies what it holds (spec 222): a `files.deny` glob with a `/` that names a folder (`a/vault`, `a/*`) counts for everything in it, for calls by name, both searches, the OS sandbox's walk and git output; `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore`, except that a trailing `/` denies a file of that name too; a tool file's `reads` globs still match only what they say as written | Accepted |
 
 ---
 
@@ -4675,6 +4676,28 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-21: overturning spec 213's Q-2 default, keeping its Q-1, `~/.jharness` and the home's credential files hidden everywhere. Specifying 217-build-folders-open.
 
+## D-255 — A denied folder denies what it holds
+
+**Decision.** Spec 222. Amends D-041 (how the deny list reads its globs).
+
+| Part | Choice |
+| --- | --- |
+| Folders | A glob with a `/` is matched against the path and every folder above it, as a glob without one already was. `a/*` denies `a/x/y` too |
+| `vault/`, `a/vault/` | The trailing `/` is dropped, so a file of that name is denied too, where `.gitignore` takes folders only. `*/` and `**/` therefore deny everything, as `*` and `**` do |
+| `/vault`, `./vault` | From the top of the workspace or mount only |
+| `**/vault`, `**/vault/**` | At every level, the top included |
+| Nothing left (`/`, `./`, `.`, an empty glob) | Denies nothing. An empty glob made every rg search come back empty before |
+| rg | Gets the same meanings as `-g !GLOB`. A glob `x/**` still counts from the top only there, and the file policy drops what rg shows below nested folders (D-251's engine difference) |
+| Mounts | The globs count from the mount's root, in the Java search of a folder inside a mount too |
+| A tool file's `reads` | A list of what may be read back, so each glob matches only what it says as written: `a/vault` doesn't give back `a/vault/.env`. A folder denied only by the new reading and read back by its name stays as it was: open to that tool, its deny-listed files hidden |
+| Build folders | Unchanged (D-249, D-251): `target/classes` hides nothing in a real `target`; a denied folder at or above a build folder keeps it denied |
+
+**Why.** `a/vault` denied the path and nothing in it: listings and the sandbox stopped at the folder, but `api.readFile("a/vault/x")` read the file, while the user guide says a folder `files.deny` names is denied. The four spellings denied nothing in calls by name, without a word.
+
+**Rejected.** Adding `/**` to every path glob (`x/**` also matches below nested folders, so `a/vault` would deny `b/a/vault`). The wider reading for `reads` (it would show children files that are hidden today). Denying only folders for a trailing `/` (the answer would depend on what is on disk).
+
+**Source.** User, 2026-12-22. Specifying 222-deny-folder-globs.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4940,6 +4963,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q260 | Should the deny list leave build and dependency folders (`node_modules/`, `target/`) alone, so children rename, remove and remake them, and D-247's cost be stated as measured? | Yes: "let the model do whatever it needs to those folders"; neither hidden nor pinned there | The user, 2026-12-20 | D-249 |
 | Q261 | Should `api.git` leave out what the file calls hide (spec 212 Q-1), and the file calls hide the home's credential files when the workspace reaches them? | Yes: queued as spec 216 after spec 213; after it, on 2026-12-21, `log` keeps commits whose only changes are hidden, and tracked home credential files stay unreadable to git | The user, 2026-12-21 | D-250 |
 | Q262 | Should the agent's own calls, listings, searches and git output treat deny-listed files in a real `node_modules` or `target` folder as ordinary files, as children do (spec 213 Q-2), and should a deny glob reaching into one still hide nothing there (Q-1)? | Yes to both: the api reads, writes, edits, moves and deletes them and the results show them; `~/.jharness` and the home's credential files stay hidden everywhere | The user, 2026-12-21 | D-251 |
+| Q266 | `vault/`, `a/vault/`, `/vault` and `./vault` in `files.deny` deny nothing in calls by name, and `**/vault` misses a `vault` at the top (spec 222 Q-1): should they work as in `.gitignore`? | Yes, with the fix that a folder named by its path is denied with everything in it, before 0.0.4 | The user, 2026-12-22 | D-255 |
 
 ---
 
