@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 216 (D-250): {@code api.git} status, diff, show and log, through the file policy's {@code hidden} as the api passes
- * it, name and show nothing the file calls hide: deny-listed files (in build folders too), JHarness's own folder and the
+ * it, name and show nothing the file calls hide: deny-listed files (not those in a build folder, D-251), JHarness's own folder and the
  * home's credential files, renames and old commits included. Real git in the real OS sandbox; commits are made outside it.
  */
 class HiddenGitOutputTest {
@@ -282,18 +282,26 @@ class HiddenGitOutputTest {
         clean(sub, HIDDEN);
     }
 
-    /** AC-05: deny-listed files in build folders stay out of git output, as the file calls still refuse them (D-249). */
+    /**
+     * Deny-listed files in real build folders show in git output, as the file calls read them;
+     * deny-listed files beside them, in a folder the deny list names above a target, and behind a link named target stay
+     * out.
+     */
     @Test
-    void denyListedFilesInBuildFoldersStayOut() throws Exception {
+    void denyListedFilesInBuildFoldersShow() throws Exception {
         open();
-        write("target/classes/server.key", "SECRET-BUILD-1\n");
+        write("target/classes/server.key", "BUILT-KEY-1\n");
         write("target/classes/App.class", "CLASS1\n");
-        write("node_modules/pkg/test/k.pem", "SECRET-PEM-1\n");
+        write("node_modules/pkg/test/k.pem", "BUILT-PEM-1\n");
+        write("vault/target/v.key", "SECRET-VAULT-1\n");
+        write("conf/server.key", "SECRET-CONF-1\n");
         commitAll("build");
-        write("target/classes/server.key", "SECRET-BUILD-2\n");
+        write("target/classes/server.key", "BUILT-KEY-2\n");
         write("target/classes/App.class", "CLASS2\n");
-        write("node_modules/pkg/test/k.pem", "SECRET-PEM-2\n");
-        write("node_modules/pkg/test/new.pem", "SECRET-PEM-NEW\n");
+        write("node_modules/pkg/test/k.pem", "BUILT-PEM-2\n");
+        write("node_modules/pkg/test/new.pem", "BUILT-PEM-NEW\n");
+        write("vault/target/v.key", "SECRET-VAULT-2\n");
+        write("conf/server.key", "SECRET-CONF-2\n");
         for (String req : List.of(
                 "{\"op\":\"status\"}",
                 "{\"op\":\"diff\"}",
@@ -301,12 +309,26 @@ class HiddenGitOutputTest {
                 "{\"op\":\"show\",\"rev\":\"HEAD\"}",
                 "{\"op\":\"show\",\"rev\":\"HEAD:target/classes\"}")) {
             ProcessResult r = run(req);
-            clean(r, "server.key", ".pem", "SECRET");
-            assertTrue(
-                    r.output().contains("App.class") || r.output().contains("node_modules/"), req + ": " + r.output());
+            clean(r, "SECRET", "v.key", "conf/server.key");
+            assertTrue(r.output().contains("server.key"), req + ": " + r.output());
         }
+        String diff = run("{\"op\":\"diff\"}").output();
+        assertTrue(diff.contains("BUILT-KEY-2") && diff.contains("BUILT-PEM-2"), diff);
+        assertTrue(run("{\"op\":\"status\"}").output().contains("node_modules/pkg/test/"), "the untracked new.pem");
+        assertTrue(run("{\"op\":\"show\",\"rev\":\"HEAD\"}").output().contains("BUILT-KEY-1"));
+        assertEquals(
+                "BUILT-KEY-1\n",
+                run("{\"op\":\"show\",\"rev\":\"HEAD:target/classes/server.key\"}")
+                        .output());
+        assertThrows(OperationException.class, () -> run("{\"op\":\"show\",\"rev\":\"HEAD:conf/server.key\"}"));
+        assertThrows(OperationException.class, () -> run("{\"op\":\"show\",\"rev\":\"HEAD:vault/target/v.key\"}"));
+        // The same folder swapped for a link: no build folder, so its files stay out again.
+        Files.move(ws.resolve("target"), ws.resolve("target-real"));
+        Files.createSymbolicLink(ws.resolve("target"), ws.resolve("target-real"));
+        clean(run("{\"op\":\"show\",\"rev\":\"HEAD\"}"), "target/classes/server.key", "BUILT-KEY");
         assertThrows(
                 OperationException.class, () -> run("{\"op\":\"show\",\"rev\":\"HEAD:target/classes/server.key\"}"));
+        noSecretInEvents();
     }
 
     /** AC-06: revs that would print a hidden file's text or a folder's hidden names are refused or filtered. */
