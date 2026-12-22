@@ -26,6 +26,16 @@ class DenyListLineBreakTest {
         assertFalse(d.deniedEntry(Path.of("notes\ntxt")));
     }
 
+    /** What a denied folder holds is denied by its full path, whatever is in the names below the folder. */
+    @Test
+    void contentsWithLineBreaksOfADeniedFolderAreDenied() {
+        DenyList d = new DenyList(List.of("a/vault", "b/v**t"));
+        for (String p : List.of("a/vault/x\ny", "a/vault/x\ny/z", "a/vault/x\r\ny", "b/v\nx/t/f", "b/vault/x\ny")) {
+            assertTrue(d.denied(p), p.replace("\n", "\\n"));
+        }
+        assertFalse(d.denied("a/vaults/x\ny"));
+    }
+
     /**
      * Review R3-F1 of PR #348: with a file name encoding that isn't UTF-8 ({@code LC_ALL=C} and no {@code LANG}, as in many
      * containers and ssh sessions), names with line breaks are matched without an exception, hidden or not. Surefire's JVM
