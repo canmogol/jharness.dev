@@ -91,6 +91,14 @@ After a dependency or plugin change (a Dependabot pull request, a new dependency
 
 `python3 -I scripts/maven-pins.py check` resolves CI's builds against the pins; `selftest` shows that a changed or missing pin fails a build. Old versions' lines stay until someone deletes them; they trust nothing the build uses. A one-off plugin that isn't in the build, such as `help:effective-pom`, has no pin: run it with `-Daether.artifactResolver.postProcessor.trustedChecksums=false`, never in CI. The spike (`spike/`) has its own empty `.mvn/maven.config` and isn't pinned.
 
+### The release version and the pins
+
+Maven Resolver's trusted checksums skip snapshots and want a pin for everything else, this build's own modules included. Those can't have one: a jar's checksum isn't known before it is built, and in a `compile` build a module is a folder. So the modules' Maven version is always `X.Y.Z-SNAPSHOT`, and JHarness's version, `0.0.4` in a release, is `jharness.version` in the root pom. `scripts/set-version.sh` sets both; `scripts/release-version.sh` and `VersionTest` refuse poms where they don't match. Don't give a module a release version: every build of it fails.
+
+Snapshots from outside can't take their place: no repository here serves snapshots (Maven's own `central` and `.github/maven-settings.xml` turn them off), and an artifact in `dev.jharness` at any other version needs a pin like the rest. As before, a snapshot already in `~/.m2` isn't checked.
+
+`python3 -I scripts/release-build-check.py [COMMIT]` (about 4 minutes) builds a copy of the commit at the release version, then shows at both versions that a missing pin, a wrong pin and an outside artifact claiming the group each fail the build. The `Maven pins` CI job runs it on every pull request.
+
 ## Third-party notices (spec 199, D-230)
 
 `THIRD-PARTY-NOTICES.md` lists every library in the release binaries with its version, license and copyright, and carries each library's NOTICE file; `third-party-licenses/` holds the license texts and the license files the jars carry. `scripts/third-party-notices.py` writes the libraries part from the Maven build: `dependency:list` (runtime scope) for `jharness` on each release target and for `jharness-model-helper`, each POM's licenses (from its parents when it names none) and the jars' `META-INF` license and notice files. The `Maven pins` CI job runs `check`, which fails when the files are out of date or a library's license isn't in `config/license-allowlist.json`; a pull request that edits only `THIRD-PARTY-NOTICES.md` runs it too, and a release tag runs it before any build.
