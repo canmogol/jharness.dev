@@ -49,6 +49,8 @@ of truth**; nothing outside it (chat notes, older design docs) overrides them.
 - Every new action emits a JSON event with a host-stamped envelope.
 - Every dependency must build and run under Native Image on Linux and macOS before it's adopted.
 - Security rules are covered by tests; every security bug gets a regression test first.
+- A comment makes sense on its own. Add a spec or decision number (`spec 213`, `D-249`) only when it explains why the code is as it is.
+- No review labels in code (`review R5-F1 of PR #348`): write the reason instead. In older files, fix such comments when you change the file anyway, not in a sweep.
 
 ## Build and test
 

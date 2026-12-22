@@ -31,11 +31,21 @@ public final class RipgrepSearch implements Search {
      */
     static final ChildSandbox.Grants GRANTS = ChildSandbox.Grants.NONE.withReads(ChildSandbox.Reads.DENIED_FILES);
 
+    /**
+     * A search at or in a real build folder runs without the deny list's exclusions, so rg shows the
+     * deny-listed files there (its own dotfile and ignore rules still apply). It then runs as
+     * every other child does, with the walk that hides deny-listed files elsewhere: if a process swapped the folder, or one
+     * above it, for a link to a hidden file's folder after the check, rg reads only what children may.
+     */
+    static final ChildSandbox.Grants IN_BUILD_FOLDER = ChildSandbox.Grants.NONE;
+
     private final ProcessRunner runner;
     private final Executable rg;
     private final Workspace ws;
     private final Duration timeout;
     private final DenyList deny;
+    /** Whether a search's folder is at or in a build folder; tests replace it to check a folder swapped after. */
+    java.util.function.Predicate<Path> inBuildFolder;
 
     public RipgrepSearch(ProcessRunner runner, Executable rg, Workspace ws, Duration timeout) {
         this(runner, rg, ws, timeout, new DenyList(List.of()));
@@ -50,13 +60,25 @@ public final class RipgrepSearch implements Search {
         this.ws = ws;
         this.timeout = timeout;
         this.deny = deny;
+        this.inBuildFolder = d -> Search.inBuildFolder(ws, deny, d);
     }
 
-    private void excludes(List<String> a) {
+    private void excludes(List<String> a, boolean open) {
+        if (open) {
+            return;
+        }
         for (String g : deny.globs()) {
             a.add("-g");
             a.add("!" + g);
         }
+    }
+
+    /**
+     * {@link #IN_BUILD_FOLDER} for a search at or in a build folder, else {@link #GRANTS}; decided once per search, for its
+     * arguments and its grants alike.
+     */
+    static ChildSandbox.Grants grants(boolean open) {
+        return open ? IN_BUILD_FOLDER : GRANTS;
     }
 
     @Override
@@ -65,6 +87,10 @@ public final class RipgrepSearch implements Search {
     }
 
     List<String> grepArgs(String pattern, Path dir, String glob, boolean ignoreCase) {
+        return grepArgs(pattern, dir, glob, ignoreCase, inBuildFolder.test(dir));
+    }
+
+    private List<String> grepArgs(String pattern, Path dir, String glob, boolean ignoreCase, boolean open) {
         List<String> a = new ArrayList<>(List.of("--json", "--no-config", "--sort=path", "--no-messages"));
         if (ignoreCase) {
             a.add("-i");
@@ -73,7 +99,7 @@ public final class RipgrepSearch implements Search {
             a.add("-g");
             a.add(glob);
         }
-        excludes(a);
+        excludes(a, open);
         a.add("-e");
         a.add(pattern);
         a.add("--");
@@ -83,6 +109,10 @@ public final class RipgrepSearch implements Search {
     }
 
     List<String> listArgs(Path dir, String glob) {
+        return listArgs(dir, glob, inBuildFolder.test(dir));
+    }
+
+    private List<String> listArgs(Path dir, String glob, boolean open) {
         // Reviews R3 and R7 of PR #343: each path ends in NUL (a name may hold a newline), and rg prints no message
         // about
         // a file or folder it can't read or an ignore file it can't parse, so the only text left is a fatal error.
@@ -92,7 +122,7 @@ public final class RipgrepSearch implements Search {
             a.add("-g");
             a.add(glob);
         }
-        excludes(a);
+        excludes(a, open);
         a.add("--");
         a.add(Search.display(ws, dir));
         check(a);
@@ -114,9 +144,11 @@ public final class RipgrepSearch implements Search {
     }
 
     @Override
-    public ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max) {
-        ProcessResult r =
-                runner.run(rg, grepArgs(pattern, dir, glob, ignoreCase), ws.root(), timeout, Map.of(), GRANTS);
+    public ObjectNode grep(
+            String pattern, Path dir, String glob, boolean ignoreCase, int max, boolean givenInBuildFolder) {
+        boolean open = givenInBuildFolder && inBuildFolder.test(dir);
+        ProcessResult r = runner.run(
+                rg, grepArgs(pattern, dir, glob, ignoreCase, open), ws.root(), timeout, Map.of(), grants(open));
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
@@ -154,12 +186,13 @@ public final class RipgrepSearch implements Search {
     }
 
     @Override
-    public ObjectNode listFiles(Path dir, String glob, int max) {
+    public ObjectNode listFiles(Path dir, String glob, int max, boolean givenInBuildFolder) {
         if (!Files.isDirectory(dir)) {
             // With --no-messages rg says nothing about a folder that isn't there.
             throw new OperationException("rg failed: no such folder: " + Search.display(ws, dir));
         }
-        ProcessResult r = runner.run(rg, listArgs(dir, glob), ws.root(), timeout, Map.of(), GRANTS);
+        boolean open = givenInBuildFolder && inBuildFolder.test(dir);
+        ProcessResult r = runner.run(rg, listArgs(dir, glob, open), ws.root(), timeout, Map.of(), grants(open));
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }

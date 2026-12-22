@@ -12,7 +12,9 @@ import java.util.Optional;
  * files can't be read or written, and {@code .jharness/**} can't be written. It applies in every
  * permission mode. Since spec 212 (D-248) no path call reaches JHarness's own folder ({@code ~/.jharness}), whatever the
  * workspace or mounts hold. Since spec 216 (D-250) the credential files and folders other tools keep in the home
- * ({@link HiddenHome}) are hidden like the deny list wherever the workspace or a mount reaches them.
+ * ({@link HiddenHome}) are hidden like the deny list wherever the workspace or a mount reaches them. Since spec 217 (D-251)
+ * a deny-listed file in a real {@code node_modules} or {@code target} folder of the workspace is an ordinary file to the
+ * agent, as it is to children (D-249); JHarness's folder and the credential files stay hidden there too.
  */
 public final class FilePolicy {
 
@@ -191,7 +193,7 @@ public final class FilePolicy {
             throw e;
         }
         String rel = workspace.relative(real);
-        check(rel, path);
+        checkWorkspace(rel, path);
         guard(real, path, false);
         return new Target(real, rel, rel, false);
     }
@@ -325,7 +327,7 @@ public final class FilePolicy {
         }
         Path real = workspace.resolve(path);
         String rel = workspace.relative(real);
-        check(rel, path);
+        checkWorkspace(rel, path);
         guard(real, path, true);
         if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
             throw new Workspace.PathException(
@@ -345,7 +347,7 @@ public final class FilePolicy {
         }
         Path real = workspace.resolve(path);
         String rel = workspace.relative(real);
-        check(rel, path);
+        checkWorkspace(rel, path);
         guard(real, path, true);
         return new Target(real, rel, rel, false);
     }
@@ -392,7 +394,8 @@ public final class FilePolicy {
      * Spec 056: whether a file or folder inside a folder to delete keeps the folder from being deleted, because it is on the
      * deny list. Since spec 213 (D-249) not one below a build folder ({@link DenyList#BUILD_FOLDERS}), unless that folder or
      * one above it is: builds and package managers make and remove those folders with whatever they hold, and so may the
-     * agent. Reading, writing, moving, staging or deleting such a file by name is still refused.
+     * agent. Since spec 217 (D-251) the agent's calls by name, listings and searches treat such a file as an ordinary one
+     * too.
      */
     public boolean keepsFolder(String relative) {
         if (deny.deniedInWorkspace(relative, this::buildFolder)) {
@@ -406,50 +409,11 @@ public final class FilePolicy {
     }
 
     /**
-     * Spec 213 (D-249): whether the workspace-relative {@code prefix} is a build folder as the OS sandbox's walk sees one: a
-     * real folder, through no link from the workspace's root, whose name in its parent folder is exactly the last name of
-     * {@code prefix}. A folder spelled in another case, on a file system that ignores case, is not one.
+     * Spec 213 (D-249): whether the workspace-relative {@code prefix} is a build folder as the OS sandbox's walk sees one
+     * ({@link DenyList#buildFolder}).
      */
     boolean buildFolder(String prefix) {
-        Path d;
-        try {
-            d = workspace.root().resolve(prefix).normalize();
-        } catch (RuntimeException e) {
-            return false;
-        }
-        if (!d.startsWith(workspace.root()) || d.equals(workspace.root())) {
-            return false;
-        }
-        // No link on the way from the workspace's root: the walk follows none.
-        Path cur = workspace.root();
-        for (Path part : workspace.root().relativize(d)) {
-            cur = cur.resolve(part);
-            if (java.nio.file.Files.isSymbolicLink(cur)
-                    || !java.nio.file.Files.exists(cur, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                return false;
-            }
-        }
-        if (!java.nio.file.Files.isDirectory(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            return false;
-        }
-        // On a file system that ignores case, exists() also finds another spelling; the folder's own listing tells them
-        // apart.
-        Path fileName = d.getFileName();
-        Path parent = d.getParent();
-        if (fileName == null || parent == null) {
-            return false;
-        }
-        String name = fileName.toString();
-        try (var entries = java.nio.file.Files.newDirectoryStream(parent)) {
-            for (Path e : entries) {
-                if (name.equals(String.valueOf(e.getFileName()))) {
-                    return true;
-                }
-            }
-        } catch (java.io.IOException | RuntimeException e) {
-            return false;
-        }
-        return false;
+        return DenyList.buildFolder(workspace.root(), prefix);
     }
 
     /**
@@ -475,7 +439,21 @@ public final class FilePolicy {
                     .toString()
                     .replace('\\', '/'));
         }
-        return deny.denied(resultPath) || deniedOnDisk(resultPath);
+        // A workspace path in a build folder is hidden only as the OS sandbox's walk would hide it;
+        // an
+        // absolute one gets no exemption.
+        boolean given = isAbsolute(resultPath)
+                ? deny.denied(resultPath)
+                : deny.deniedInWorkspace(resultPath, this::buildFolder);
+        return given || deniedOnDisk(resultPath);
+    }
+
+    private static boolean isAbsolute(String p) {
+        try {
+            return Path.of(p).isAbsolute();
+        } catch (RuntimeException e) {
+            return true;
+        }
     }
 
     /**
@@ -518,7 +496,68 @@ public final class FilePolicy {
             return false;
         }
         String rel = realRoot.relativize(real).toString().replace('\\', '/');
-        return !rel.equals(relative) && deny.denied(rel);
+        return !rel.equals(relative) && deny.deniedInWorkspace(rel, this::buildFolder);
+    }
+
+    /**
+     * Refuses a workspace path when either of its forms is on the deny list outside a build folder: where it really is
+     * ({@code rel}, links resolved, names as stored) or as given. A path given with {@code ..}, through a link or in
+     * another spelling counts as outside, so {@code lnk/s.key} is refused though {@code lnk} leads to {@code target}. A
+     * link whose own name the deny list doesn't match ({@code pub.txt} to {@code target/s.key}) opens the file, as its real
+     * form is an ordinary file.
+     */
+    private void checkWorkspace(String rel, String asGiven) {
+        String given = givenRelative(asGiven);
+        boolean denied = given == null
+                ? deny.denied(rel)
+                : deny.deniedInWorkspace(rel, this::buildFolder)
+                        || !given.equals(rel) && deny.deniedInWorkspace(given, this::buildFolder);
+        if (denied) {
+            throw new Workspace.PathException(
+                    asGiven + " is on the deny list (secrets, keys and .git internals are off limits)");
+        }
+    }
+
+    /**
+     * Whether a search's folder, as given, is a build folder or lies in one that the deny list leaves
+     * alone, by the given half of {@link #checkWorkspace}'s rule: {@code ..}, a link on the way or another spelling
+     * makes it none. The search checks the real folder itself.
+     */
+    public boolean givenInBuildFolder(String asGiven) {
+        String given = givenRelative(asGiven);
+        return given != null && deny.inBuildFolder(workspace.root(), given);
+    }
+
+    /**
+     * A path as given, relative to the workspace and '/'-separated, without {@code .} and empty parts (which change
+     * nothing), {@code ..} kept; null when it can't be read so or, absolute, doesn't name the workspace's root as it is.
+     */
+    private String givenRelative(String asGiven) {
+        if (asGiven == null) {
+            return null;
+        }
+        String s = asGiven;
+        String root = workspace.root().toString();
+        if (s.startsWith("/")) {
+            if (s.equals(root)) {
+                return ".";
+            }
+            if (!s.startsWith(root.endsWith("/") ? root : root + "/")) {
+                return null;
+            }
+            s = s.substring(root.length());
+        }
+        StringBuilder b = new StringBuilder();
+        for (String part : s.split("/", -1)) {
+            if (part.isEmpty() || part.equals(".")) {
+                continue;
+            }
+            if (!b.isEmpty()) {
+                b.append('/');
+            }
+            b.append(part);
+        }
+        return b.isEmpty() ? "." : b.toString();
     }
 
     private void check(String rel, String asGiven) {
