@@ -265,6 +265,7 @@ Last updated: 2026-12-22
 | D-252 | A real-model signal (spec 214): 24 eval tasks; a live eval job on linux-amd64, weekly with Sonnet 5.6 and on `release-*` branches and by hand with Opus 5.6 too (the 5.6 models replaced 5.5, the user 2026-12-21), each model capped at $5 by `jharness --max-cost` ($8 for Opus, amended 2026-12-22), $40 a month planned and $50 at most; results on the `eval-results` branch; a regression fails the run and must be fixed or explained before the next tag; the key in a branch-limited environment, never for forks or pull requests; a real model required in the release test | Accepted |
 | D-255 | A denied folder denies what it holds (spec 222): a `files.deny` glob with a `/` that names a folder (`a/vault`, `a/*`) counts for everything in it, for calls by name, both searches, the OS sandbox's walk and git output; `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore`, except that a trailing `/` denies a file of that name too; a tool file's `reads` globs still match only what they say as written | Accepted |
 | D-256 | Amends D-245 (spec 205): Opus 5.6 and Sonnet 5.6 also read the cache at 0.05 × input; a later version reads at 0.1 × until its price is checked | Accepted |
+| D-257 | A file that only a deny-listed link leads to: 0.0.4 documents the limit (name the real file in `files.deny`); the file-hiding redesign then hides a denied link's file from the agent and from processes alike | Accepted |
 
 ---
 
@@ -4749,6 +4750,22 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-22.
 
+## D-257 — Files reached only through a denied link
+
+**Decision.** 0.0.4 documents the limit; the file-hiding redesign closes it.
+
+| Part | Choice |
+| --- | --- |
+| The limit | A file no glob matches, but a deny-listed link leads to, is hidden only from processes, and only while the sandbox's walk finds the link. The agent can open it by its own name |
+| 0.0.4 | The user guide says to name the real file in `files.deny`, which hides it from the agent and from processes and holds it in place. Threat model F-26 |
+| The redesign | A denied link and the file it leads to count as one, for the agent's calls, searches, git output and processes |
+
+**Why.** Measured on Linux and macOS for spec 224: an unreadable folder is only one way; removing, renaming or retargeting the link does the same. Fixing processes alone would leave the agent's own calls open.
+
+**Rejected.** Remembering where links lead in a file per project: it closes the gap for processes only, and a file stays hidden from builds after the user removes the link, until they delete its entry. Refusing a run when a folder can't be opened, or opening it for the walk: neither notices a changed link. Holding links in place: a bind mount on a link lands on its target.
+
+**Source.** User, 2026-12-22, on spec 224's draft.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -5017,6 +5034,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q263 | Spec 214: when does a live eval run, with which models, under what spend cap and how is it enforced, where do results go, what is a regression and what follows, how is the key kept, and what model does the release tester use? | Weekly, release branches and by hand; Sonnet 5.5 every run, Opus 5.5 on release branches (amended the same day: the 5.6 models replace 5.5); $5 a model per run ($8 for Opus, amended 2026-12-22), $40 a month planned, $50 at most, with `jharness --max-cost` and a workspace limit; an `eval-results` branch; 2 tasks under the median of 3 runs, or a task failing twice (a task skipped or cut off twice counts too, the user 2026-12-22), fails the run and blocks the next tag until fixed or explained; a branch-limited environment, never forks or pull requests; a key for the tester | The user, 2026-12-21 | D-252 |
 | Q266 | `vault/`, `a/vault/`, `/vault` and `./vault` in `files.deny` deny nothing in calls by name, and `**/vault` misses a `vault` at the top (spec 222 Q-1): should they work as in `.gitignore`? | Yes, with the fix that a folder named by its path is denied with everything in it, before 0.0.4 | The user, 2026-12-22 | D-255 |
 | Q267 | JHarness prices cache reads on Opus 5.6 and Sonnet 5.6 at 0.1 × input, Anthropic at 0.05 ×: add them to the default table? | Yes; later versions stay at 0.1 × until their price is checked | The user, 2026-12-22 | D-256 |
+| Q268 | A process can uncover a file that is hidden only through a deny-listed link by changing the link, and the agent can open that file by its own name: remember where links lead before 0.0.4, or document it and fix both in the redesign? | Document it for 0.0.4; the fix goes into the file-hiding redesign | The user, 2026-12-22 | D-257 |
 
 ---
 
