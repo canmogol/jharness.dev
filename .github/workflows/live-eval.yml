@@ -396,27 +396,29 @@ jobs:
           done
           exit "$code"
 
+      # The reserve job has just pushed this branch, so any failure to read it is an error, never a first run.
       - name: History
-        if: always() && steps.checks.outputs.results == 'true'
+        if: always()
         env:
           REPO: ${{ github.repository }}
         run: |
+          if ! git clone -q --depth 1 --branch eval-results "https://github.com/$REPO.git" "$RUNNER_TEMP/history-branch"; then
+            echo "::error::the eval-results branch can't be read, so this run can't be compared"
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/history/results"
-          if git ls-remote --exit-code --heads "https://github.com/$REPO.git" eval-results > /dev/null; then
-            git clone -q --depth 1 --branch eval-results "https://github.com/$REPO.git" "$RUNNER_TEMP/history-branch"
-            cp -R "$RUNNER_TEMP/history-branch/results/." "$RUNNER_TEMP/history/results/" 2> /dev/null || true
+          if [ -d "$RUNNER_TEMP/history-branch/results" ]; then
+            cp -R "$RUNNER_TEMP/history-branch/results/." "$RUNNER_TEMP/history/results/"
           fi
 
+      # Whatever happened before it: a model without results, or a history that wasn't read, fails here by name.
       - name: Compare
-        if: always() && steps.checks.outputs.results == 'true'
+        if: always()
         env:
           MODELS: ${{ needs.reserve.outputs.models }}
         run: |
-          files=()
-          for m in ${MODELS//,/ }; do
-            [[ "$m" =~ ^[a-z0-9][a-z0-9.-]*$ ]] && [ -f "$RUNNER_TEMP/results/$m.json" ] && files+=("$RUNNER_TEMP/results/$m.json")
-          done
-          python3 -I scripts/live-eval.py compare "$RUNNER_TEMP/history/results" "${files[@]}" --summary "$GITHUB_STEP_SUMMARY"
+          python3 -I scripts/live-eval.py compare "$RUNNER_TEMP/history/results" "$RUNNER_TEMP/results" --models "$MODELS" \
+            --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Results
         if: always() && steps.checks.outputs.results == 'true'

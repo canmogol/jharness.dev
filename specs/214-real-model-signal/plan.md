@@ -114,6 +114,25 @@ Reviewed at 0fb341c7, depth deep. Each new case was run on 0fb341c7's scripts an
 Rejected: letting `record-spend` or a re-run reserve again for the failed jobs (more states in the reservation, for what
 "Re-run all jobs" already does); a separate job for the re-run message (`record-spend` always re-runs with `eval`).
 
+### Fifth deep review
+
+Reviewed at 7fb0a871, depth deep: T1 and the reservation hold. Each new case was run on 7fb0a871's code first and failed there.
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| U1 (medium) green with no verdict when a check phase dies | `compare` goes through the run's models, not the files it finds, and always runs: a model without readable results fails by name. `checks` fails unless `eval.py` exits 0 or 1 and left results; `run` fails on any exit but 0. In `eval.py`, a check that can't run on the agent's workspace fails that task, and output that isn't UTF-8 is read anyway | `test_a_check_phase_that_dies_is_an_error`, `test_a_sessions_phase_that_dies_is_an_error`, `test_what_the_agent_left_fails_its_task_and_never_the_run`, `test_results_are_read_by_name_one_per_model`, `test_the_comparison_always_runs_for_every_model_of_the_run` |
+| U2 (medium) one timed-out task starves the run, and the reason hides it | The results carry what each task counted; the missing verdict's reason names the task that took the most, the amount, and why its cost isn't known. The counting is unchanged (below) | `test_a_timed_out_task_counts_at_its_limit_and_reserve` |
+| U3 (low) tasks after a loop never run again, unseen | The second regression rule counts a task that didn't run to an end like a failed one; tasks that passed when they last ran are named, in the summary and as a warning, for as long as they don't run | `test_the_regression_rules`, `test_tasks_that_no_longer_run_are_named_for_as_long_as_they_dont` |
+| U4 (low) an unread history taken for a first run | The `History` step clones the branch, and any failure is an error, since `reserve` has just pushed it; `compare` gives no verdict without the history | `test_the_history_must_be_read` |
+| U5 (low) review labels in comments | Replaced by their reasons, in a commit of their own | — |
+| U6 (low) the pull request's description | Brought up to date | — |
+
+U2's counting stays because no simple rule both helps and never undercounts. A limit per task doesn't help: a killed task
+also counts its $2.28 reserve, and the next task needs $2.28 kept back again, so $5 is used up after one timeout. Counting
+what the session log had recorded plus the reserve is safe but leaves the same sum: it would save an Opus run ($8), not a
+Sonnet one ($5). What would work is a time limit inside jharness, closing the request gate `--max-cost` already has before
+`eval.py`'s timeout, so that the run ends by itself and reports its real cost.
+
 ## The 5.6 models
 
 The user, 2026-12-21: Claude Opus 5.6 and Sonnet 5.6 came out at the 5.5 prices and replace 5.5 in the live job; 5.5

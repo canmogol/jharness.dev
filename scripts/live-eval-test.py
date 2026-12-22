@@ -368,6 +368,16 @@ class Ledger(Fixture):
         self.assertEqual(1, len(ends))
         self.assertFalse(ends[0]["known"])
         self.assertEqual(3.0, ends[0]["countedUsd"])
+        # The results say so too, and the missing verdict's reason names the task and the amount.
+        out = os.path.join(self.tmp, "r.json")
+        self.evaluate("--check", os.path.join(self.tmp, "w"), "--out", out)
+        clean = live.sanitize_doc(self.results(out))
+        self.assertEqual([3.0, None], [t.get("countedUsd") for t in clean["tasks"]])
+        self.assertTrue(clean["tasks"][0]["costUnknown"])
+        _, found = live.report(clean, [])
+        self.assertEqual("no verdict", found[0][0])
+        self.assertIn("The most went to a: $3.00 of the run's $3.00, all it could have spent, since its cost isn't known "
+                      "(jharness timed out)", found[0][1])
         self.assertEqual(3.0, evalpy.ledger_total(entries))
         self.assertEqual(0.25, entries[0]["reserveUsd"])
 
@@ -513,6 +523,48 @@ class Phases(Fixture):
             self.assertFalse(any(n.endswith("/secrets") or n.endswith("settings.json") for n in tar.getnames()))
 
 
+    def test_a_check_phase_that_dies_is_an_error(self):
+        """eval.py exits 1 both for a failed task and for a crash; only the first writes results."""
+        self.task("a")
+        names = ("m", "n")
+        p, out = self.run_live("m,n", 40, {"FAKE_COST": "0.02"}, settings=priced(names=names))
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        sessions = os.path.join(out, "sessions")
+        def checks():
+            res = os.path.join(self.tmp, "res")
+            shutil.rmtree(res, ignore_errors=True)
+            q = subprocess.run([sys.executable, "-I", os.path.join(HERE, "live-eval.py"), "checks", sessions, "--out", res,
+                                "--tasks-dir", self.tasks], capture_output=True, text=True, env=scrubbed(), check=False)
+            return q, sorted(f for f in os.listdir(res) if f.endswith(".json"))
+        q, files = checks()
+        self.assertEqual((0, ["m.json", "n.json"]), (q.returncode, files), q.stdout + q.stderr)
+        # m's record is damaged, so its eval.py --check dies; n still gets its results.
+        def repack(change):
+            d = tempfile.mkdtemp(dir=self.tmp)
+            with tarfile.open(os.path.join(sessions, "m.tar.gz")) as tar:
+                tar.extractall(d, filter="data")
+            change(d)
+            with tarfile.open(os.path.join(sessions, "m.tar.gz"), "w:gz") as tar:
+                tar.add(os.path.join(d, "m"), arcname="m")
+        def damage(d):
+            with open(os.path.join(d, "m", "a", "session.json"), "w") as f:
+                f.write("{")
+        repack(damage)
+        q, files = checks()
+        self.assertEqual((2, ["n.json"]), (q.returncode, files), q.stdout + q.stderr)
+        self.assertIn("::error title=live eval, no verdict (m)::", q.stdout)
+        # So does one whose sessions can't be unpacked, such as a workspace with a link out of it.
+        repack(lambda d: os.symlink("/etc", os.path.join(d, "m", "a", "ws", "out")))
+        q, files = checks()
+        self.assertEqual((2, ["n.json"]), (q.returncode, files), q.stdout + q.stderr)
+
+    def test_a_sessions_phase_that_dies_is_an_error(self):
+        self.task("a")
+        with open(self.bin, "w") as f:
+            f.write("#!/bin/sh\nexit 7\n")
+        p, _ = self.run_live("m", 5, {})
+        self.assertEqual(2, p.returncode, p.stdout + p.stderr)
+
     def test_a_model_starts_only_with_enough_for_one_task(self):
         """The least a model starts with is its reserve and --min-task, from the same code."""
         base = os.path.join(ROOT, "evals", "live-home")
@@ -579,6 +631,27 @@ class EvalTasks(Fixture):
         self.assertEqual(["claude-opus-5-5"], doc["summary"]["answeredBy"])
         self.evaluate(self.bin, "--home", self.home(), "--out", out, env={"FAKE_SOLVE": "1"})
         self.assertNotIn("answeredBy", self.results(out)["tasks"][0])
+
+    def test_what_the_agent_left_fails_its_task_and_never_the_run(self):
+        """The workspace is the agent's: whatever it holds, the other tasks still get their results."""
+        latin = ["python3", "-I", "-c", "import os, sys; os.write(2, bytes([233, 10])); sys.exit(0 if os.path.isfile('ok.txt') else 1)"]
+        self.task("a-latin", check=[latin])
+        self.task("b-eval-file")
+        self.task("c-no-git", check={"replyContains": ["done"], "unchanged": True})
+        self.task("d-fine")
+        work = os.path.join(self.tmp, "w")
+        self.evaluate(self.bin, "--replay", "--sessions", work, env={"FAKE_SOLVE": "1"})
+        with open(os.path.join(work, "b-eval-file", "ws", ".eval"), "w") as f:
+            f.write("mine")
+        shutil.rmtree(os.path.join(work, "c-no-git", "ws", ".git"))
+        out = os.path.join(self.tmp, "r.json")
+        code, text = self.evaluate("--check", work, "--out", out)
+        self.assertEqual(1, code, text)
+        tasks = self.results(out)["tasks"]
+        # Output that isn't UTF-8 is only output: the exit code decides.
+        self.assertEqual([True, False, False, True], [t["passed"] for t in tasks])
+        for t in tasks[1:3]:
+            self.assertIn("the check couldn't run on what the agent left", t["reason"])
 
     def test_an_unknown_tag_is_broken(self):
         self.task("a", tags=("nonsense",))
@@ -846,11 +919,22 @@ class LiveEval(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(["S-9-claude-sonnet-5-6.json"], os.listdir(os.path.join(store, "results", "2026-12")))
         self.assertIn("claude-opus-5-6.json dropped", out)
-        # The comparison reports a malformed file and fails, rather than crash.
-        code, out = self.record("compare", os.path.join(self.tmp, "nohist"), os.path.join(res, "claude-opus-5-6.json"),
-                                "--summary", os.path.join(self.tmp, "sum.md"))
+        # The comparison reports a malformed file and fails, rather than crash; the same for a model with no file.
+        hist = os.path.join(self.tmp, "hist")
+        os.makedirs(hist)
+        summary = os.path.join(self.tmp, "sum.md")
+        for models, bad in (("claude-sonnet-5-6,claude-opus-5-6", "claude-opus-5-6"), ("claude-sonnet-5-6,gone", "gone")):
+            code, out = self.record("compare", hist, res, "--models", models, "--summary", summary)
+            self.assertEqual(1, code)
+            self.assertIn("::error title=live eval, no verdict (%s)::" % bad, out)
+            self.assertIn("## Live eval: %s\n\n**No verdict**" % bad, text_of(summary))
+        self.assertEqual(0, self.record("compare", hist, res, "--models", "claude-sonnet-5-6", "--summary", summary)[0])
+        # No model, no results folder or no history to read: never a pass.
+        self.assertEqual(1, self.record("compare", hist, res, "--models", "", "--summary", summary)[0])
+        self.assertEqual(1, self.record("compare", hist, os.path.join(self.tmp, "none"), "--models", "claude-sonnet-5-6")[0])
+        code, out = self.record("compare", os.path.join(self.tmp, "nohist"), res, "--models", "claude-sonnet-5-6")
         self.assertEqual(1, code)
-        self.assertIn("can't be compared", out)
+        self.assertIn("earlier runs", out)
 
     def reserved(self, store, trigger="manual", run="7", attempt="1"):
         code, out = self.record("reserve", store, "--trigger", trigger, "--run", run, "--attempt", attempt, "--month", "2026-12",
@@ -946,6 +1030,8 @@ class LiveEval(unittest.TestCase):
         code, out = self.record(*self.spend_args(os.path.join(self.tmp, "nothing"), store, this="2", **skipped))
         self.assertEqual(1, code)
         self.assertIn("Re-run all jobs", out)
+        self.assertIn("still held", out)
+        self.assertIn("S-7-1-pending.jsonl", out)
         self.assertEqual(45.0, live.spent(store, "2026-12"))
         # The same when the first attempt's spend was recorded: nothing changes, and the message is the same.
         ok = {"eval_job": "failure", "eval_step": "failure", "download": "success", "artifact": "123"}
@@ -955,6 +1041,7 @@ class LiveEval(unittest.TestCase):
         code, out = self.record(*self.spend_args(os.path.join(self.tmp, "nothing"), store, this="2", **skipped))
         self.assertEqual(1, code)
         self.assertIn("Re-run all jobs", out)
+        self.assertNotIn("still held", out)
         self.assertEqual(1.5, live.spent(store, "2026-12"))
         # The record job alone, run again after a failed download, still settles its own attempt's reservation.
         store = os.path.join(self.tmp, "again")
@@ -985,14 +1072,15 @@ class LiveEval(unittest.TestCase):
         names = ["t%02d" % i for i in range(24)]
         for d in range(1, 4):
             self.write("results/2026-12/%d.json" % d, doc("m", "2026-12-0%dT00:00:00Z" % d, {n: "pass" for n in names}))
-        cur = os.path.join(self.tmp, "cur.json")
+        os.makedirs(os.path.join(self.tmp, "cur"))
+        cur = os.path.join(self.tmp, "cur", "m.json")
         def run(outcomes, date="2026-12-08T00:00:00Z"):
             with open(cur, "w") as f:
                 json.dump(doc("m", date, outcomes), f)
             summary = os.path.join(self.tmp, "sum.md")
             if os.path.exists(summary):
                 os.remove(summary)
-            code, out = self.record("compare", os.path.join(self.tmp, "hist"), cur, "--summary", summary)
+            code, out = self.record("compare", os.path.join(self.tmp, "hist"), os.path.dirname(cur), "--models", "m", "--summary", summary)
             return code, out, text_of(summary)
         for first in ("fail", "capped"):
             code, out, md = run({n: first if n == names[0] else "skipped" for n in names})
@@ -1009,7 +1097,7 @@ class LiveEval(unittest.TestCase):
         # Nor without any earlier run, and nor with no task at all.
         with open(cur, "w") as f:
             json.dump(doc("new", "2026-12-08T00:00:00Z", {n: "skipped" for n in names}), f)
-        self.assertEqual(1, self.record("compare", os.path.join(self.tmp, "hist"), cur)[0])
+        self.assertEqual(1, self.record("compare", os.path.join(self.tmp, "hist"), os.path.dirname(cur), "--models", "m")[0])
         self.assertEqual(1, run({})[0])
 
     def test_runs_without_a_verdict_are_no_reference(self):
@@ -1046,11 +1134,81 @@ class LiveEval(unittest.TestCase):
         self.assertEqual(1, len(found))
         self.assertIn("score 4/6", found[0][1])
         found = live.report(run(5, t0="fail"), three + [run(4, t0="fail")])[1]
-        self.assertEqual([("regression", "t0 failed twice in a row after passing in the 3 runs before")], found)
-        self.assertEqual([], live.report(run(5, t0="capped"), three + [run(4, t0="fail")])[1])
+        self.assertEqual([("regression", "t0 didn't pass twice in a row (fail, fail) after passing in the 3 runs before")], found)
+        # A task the budget never reaches any more counts the same: something before it takes what it needs.
+        for last, now in (("skipped", "skipped"), ("capped", "skipped"), ("fail", "capped")):
+            found = live.report(run(5, t0=now), three + [run(4, t0=last)])[1]
+            self.assertEqual([("regression", "t0 didn't pass twice in a row (%s, %s) after passing in the 3 runs before" % (last, now))], found)
+        self.assertEqual([], live.report(run(4, t0="skipped"), three)[1])
         md, found = live.report(run(3, t0="fail", t1="fail"), three[:2])
         self.assertEqual([], found)
         self.assertIn("Not enough earlier runs", md)
+
+    def test_tasks_that_no_longer_run_are_named_for_as_long_as_they_dont(self):
+        """An agent that loops late in the run is green again after its regression ages out; what it hides stays named."""
+        names = ["t%02d" % i for i in range(24)]
+        def run(day, **changed):
+            return doc("m", "2026-12-%02dT00:00:00Z" % day, dict({n: "pass" for n in names}, **changed))
+        starved = {n: "skipped" for n in names[17:]}
+        history = [run(d) for d in range(1, 4)] + [run(d, t16="fail", **starved) for d in range(4, 9)]
+        md, found = live.report(run(9, t16="fail", **starved), history)
+        self.assertEqual([], found)
+        line = "7 task(s) passed when they last ran and didn't run to an end this time: " + ", ".join(names[17:])
+        self.assertIn(line, md)
+        self.assertEqual(names[17:], live.unheard(live.sanitize_doc(run(9, t16="fail", **starved)), history))
+        # Not one that failed when it last ran, nor one that never ran.
+        self.assertEqual([], live.unheard(run(9, t16="skipped"), history))
+        self.assertEqual([], live.unheard(run(9, new="skipped"), history))
+        # The job's output has it too, as a warning.
+        for i, h in enumerate(history):
+            self.write("results/2026-12/%d.json" % i, h)
+        os.makedirs(os.path.join(self.tmp, "res"))
+        with open(os.path.join(self.tmp, "res", "m.json"), "w") as f:
+            json.dump(run(9, t16="fail", **starved), f)
+        code, out = self.record("compare", os.path.join(self.tmp, "hist"), os.path.join(self.tmp, "res"), "--models", "m",
+                                "--summary", os.path.join(self.tmp, "sum.md"))
+        self.assertEqual(0, code)
+        self.assertIn("::warning title=live eval (m)::" + line, out)
+
+    def test_the_history_must_be_read(self):
+        """The reserve job has just pushed the branch, so a clone that fails, for any reason, isn't a first run."""
+        script = self.step_script("History")
+        seed = os.path.join(self.tmp, "seed")
+        os.makedirs(os.path.join(seed, "repo", "results", "2026-12"))
+        with open(os.path.join(seed, "repo", "results", "2026-12", "x.json"), "w") as f:
+            f.write("{}")
+        origin = os.path.join(self.tmp, "github", "o", "r.git")
+        evalpy.prepare({"folder": seed}, origin)
+        def history(name):
+            temp = os.path.join(self.tmp, name)
+            os.makedirs(temp)
+            env = dict(scrubbed(), REPO="o/r", RUNNER_TEMP=temp, GIT_CONFIG_COUNT="1", GIT_CONFIG_VALUE_0="https://github.com/",
+                       GIT_CONFIG_KEY_0="url.file://%s/.insteadOf" % os.path.join(self.tmp, "github"))
+            p = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True, check=False)
+            return p, os.path.join(temp, "history")
+        # No branch, though the repository answers.
+        p, folder = history("missing")
+        self.assertNotEqual(0, p.returncode)
+        self.assertIn("::error", p.stdout)
+        self.assertFalse(os.path.exists(folder))
+        evalpy.git(origin, "branch", "eval-results")
+        p, folder = history("there")
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(folder, "results", "2026-12", "x.json")))
+        # A repository that can't be reached.
+        shutil.rmtree(origin)
+        p, folder = history("gone")
+        self.assertNotEqual(0, p.returncode)
+        self.assertFalse(os.path.exists(folder))
+
+    def test_the_comparison_always_runs_for_every_model_of_the_run(self):
+        """A step skipped for want of results would leave the job green without a verdict."""
+        jobs = lint.read_yaml(text_of(os.path.join(ROOT, ".github", "workflows", "live-eval.yml")))["jobs"]
+        steps = {st["name"].raw: st for st in jobs["check"]["steps"] if isinstance(st.get("name"), lint.Scalar)}
+        for name in ("History", "Compare"):
+            self.assertEqual("always()", steps[name]["if"].raw)
+        self.assertEqual("${{ needs.reserve.outputs.models }}", steps["Compare"]["env"]["MODELS"].raw)
+        self.assertIn('--models "$MODELS"', self.step_script("Compare"))
 
     def step_script(self, name):
         """The run block of the workflow's step called name."""

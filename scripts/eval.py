@@ -241,7 +241,8 @@ def run_check(t, ws, reply):
     check = t["check"]
     if isinstance(check, dict):
         if check.get("unchanged"):
-            status = subprocess.run(["git", "-C", ws, "status", "--porcelain"], capture_output=True, text=True, check=True).stdout.strip()
+            status = subprocess.run(["git", "-C", ws, "status", "--porcelain"], capture_output=True, text=True, errors="replace",
+                                    check=True).stdout.strip()
             if status:
                 return False, "files changed: " + status.replace("\n", ", ")
         missing = [w for w in check.get("replyContains", []) if w not in (reply or "")]
@@ -252,7 +253,8 @@ def run_check(t, ws, reply):
     try:
         for argv in check:
             try:
-                p = subprocess.run(argv, cwd=ws, capture_output=True, text=True, timeout=CHECK_TIMEOUT, env=check_env(), check=False)
+                p = subprocess.run(argv, cwd=ws, capture_output=True, text=True, errors="replace", timeout=CHECK_TIMEOUT,
+                                   env=check_env(), check=False)
             except subprocess.TimeoutExpired:
                 return False, " ".join(argv[:2]) + " timed out"
             if p.returncode != 0:
@@ -346,7 +348,7 @@ def ledger_total(entries):
 # ---------------------------------------------------------------- phase 1: jharness sessions
 
 def run_session(t, args, work, homes, limit):
-    """Runs jharness on one task; returns the session record kept for the checks."""
+    """Runs jharness on one task; returns the session record, which the caller keeps for the checks."""
     folder = os.path.join(work, t["id"])
     ws = os.path.join(folder, "ws")
     os.makedirs(folder)
@@ -381,8 +383,6 @@ def run_session(t, args, work, homes, limit):
     if os.path.isdir(src):
         shutil.copytree(src, os.path.join(folder, "sessions"))
     shutil.rmtree(home, ignore_errors=True)
-    with open(os.path.join(folder, "session.json"), "w", encoding="utf-8") as f:
-        json.dump(record, f, indent=2)
     return record
 
 
@@ -429,6 +429,10 @@ def sessions_phase(tasks, args, work):
             # billed: it counts at its limit and the reserve kept back for them.
             counted = cost if known else (round(limit + reserve, 6) if limit is not None else cost)
             ledger_write(spend, dict(base, event="end", costUsd=cost, known=known, countedUsd=counted, at=now()))
+            # What the task took of the run's cap, so that a run it starved can say which task that was.
+            r.update(countedUsd=counted, costUnknown=not known)
+            with open(os.path.join(work, t["id"], "session.json"), "w", encoding="utf-8") as f:
+                json.dump(r, f, indent=2)
             spent += counted
             records[t["id"]] = r
             if r["exitCode"] == 2 and "--max-cost needs" in str(r["result"].get("error", "")):
@@ -472,7 +476,11 @@ def check_task(t, record, folder, replay):
     elif not result:
         passed, reason = False, "no result object (exit " + str(code) + ")"
     else:
-        passed, reason = run_check(t, ws, result.get("reply", ""))
+        try:
+            passed, reason = run_check(t, ws, result.get("reply", ""))
+        except Exception as e:  # noqa: BLE001 - the workspace is the agent's: whatever it holds may only fail this task
+            # A fault of the machine, such as a missing tool, stops the run earlier, in baseline().
+            passed, reason = False, "the check couldn't run on what the agent left (%s)" % type(e).__name__
         if passed and code != 0:
             reason = "check passed, but the turn ended with " + str(result.get("stopReason"))
         notes = missed(t, result, os.path.join(folder, "sessions"))
@@ -491,6 +499,9 @@ def check_task(t, record, folder, replay):
         "session": result.get("session"), "filesChanged": result.get("filesChanged", []),
         "subagents": result.get("subagents", []), "usage": usage,
     }
+    if record.get("countedUsd") is not None:
+        out["countedUsd"] = record["countedUsd"]
+        out["costUnknown"] = record["costUnknown"]
     if notes:
         out["expectMissed"] = notes
     if capped:

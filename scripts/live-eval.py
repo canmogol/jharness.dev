@@ -14,13 +14,15 @@
       as tasks run, then searches OUT/work for the key in any common encoding; if found, removes OUT/work (the ledgers
       stay) and exits 3. Otherwise packs each model's sessions into OUT/sessions/MODEL.tar.gz.
   live-eval.py checks SESSIONS --out DIR
-      The check phase, in a job without the key: unpacks each MODEL.tar.gz and runs scripts/eval.py --check on it.
-  live-eval.py compare HISTORY CURRENT.json... [--summary FILE]
-      Each current results file against the earlier live runs of its model: the step summary in Markdown, and exit 1 on
-      a regression (D-252): a score at least 2 tasks below the median of the last 3 runs on the tasks all four ran, or
-      a task that passed in each of the 3 runs before failing in the last two. Exit 1 too without a verdict: fewer than
-      two thirds of the run's tasks passed or failed, or could be compared. Earlier runs that ran fewer than two thirds
-      of this run's tasks are left out of the comparison.
+      The check phase, in a job without the key: unpacks each MODEL.tar.gz and runs scripts/eval.py --check on it. Exits
+      2 if one of them left no results.
+  live-eval.py compare HISTORY RESULTS --models M1,M2 [--summary FILE]
+      RESULTS/MODEL.json of each of the run's models against the earlier live runs of that model: the step summary in
+      Markdown, and exit 1 on a regression (D-252): a score at least 2 tasks below the median of the last 3 runs on the
+      tasks all four ran, or a task that passed in 3 runs and then in neither of the last two. Exit 1 too without a
+      verdict on every model: no readable results file, no HISTORY folder, or fewer than two thirds of the run's tasks
+      passed or failed, or could be compared. Earlier runs that ran fewer than two thirds of this run's tasks are left
+      out of the comparison. Tasks that passed when they last ran and didn't this time are named.
   live-eval.py sanitize IN OUT
       Rewrites a results file with only the fields and types the comparison reads, for the eval-results branch; a
       malformed file is dropped with its reason, never an error.
@@ -247,7 +249,7 @@ def run(args):
             cmd += ["--tasks-dir", args.tasks_dir]
         print("live-eval: %s with --max-cost $%.2f" % (model, cap), flush=True)
         r = subprocess.run(cmd, check=False)
-        if r.returncode == 2:
+        if r.returncode != 0:
             code = 2
         # What the ledger counts, which a task can't change: timeouts and lost tasks count at their full limit.
         left -= evalpy.ledger_total(evalpy.ledger_read(ledger))
@@ -272,24 +274,32 @@ def time_now():
 
 
 def checks(args):
-    """Unpacks each model's sessions and checks them; the results go to OUT/MODEL.json."""
+    """Unpacks each model's sessions and checks them; the results go to OUT/MODEL.json. eval.py exits 1 both when a task
+    failed and when it died, so only the results file tells the two apart."""
     os.makedirs(args.out, exist_ok=True)
     code = 0
     for pack in sorted(glob.glob(os.path.join(args.sessions, "*.tar.gz"))):
         model = os.path.basename(pack)[: -len(".tar.gz")]
+        out = os.path.join(args.out, model + ".json")
         tmp = tempfile.mkdtemp(prefix="live-eval-checks-")
+        why = None
         try:
             with tarfile.open(pack) as tar:
                 tar.extractall(tmp, filter="data")
             cmd = [sys.executable, "-I", os.path.join(ROOT, "scripts", "eval.py"), "--check", os.path.join(tmp, model),
-                   "--out", os.path.join(args.out, model + ".json"), "--logs", os.path.join(args.out, "logs", model)]
+                   "--out", out, "--logs", os.path.join(args.out, "logs", model)]
             if args.tasks_dir:
                 cmd += ["--tasks-dir", args.tasks_dir]
             r = subprocess.run(cmd, check=False)
-            if r.returncode == 2:
-                code = 2
+            if r.returncode not in (0, 1) or not os.path.isfile(out):
+                why = "its checks ended with exit %d and %s results" % (r.returncode, "with" if os.path.isfile(out) else "no")
+        except (tarfile.TarError, OSError) as e:
+            why = "its sessions can't be unpacked (%s)" % type(e).__name__
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+        if why:
+            print("::error title=live eval, no verdict (%s)::%s" % (model, why), flush=True)
+            code = 2
     return code
 
 
@@ -357,6 +367,10 @@ def sanitize_doc(doc):
                 raise Malformed(w + ".capped isn't true or false")
             if t["capped"]:
                 e["capped"] = True
+        if "countedUsd" in t:
+            e["countedUsd"] = _num(t["countedUsd"], w + ".countedUsd")
+            if t.get("costUnknown") is True:
+                e["costUnknown"] = True
         if "answeredBy" in t:
             e["answeredBy"] = _strs(t["answeredBy"], w + ".answeredBy", 80, 5)
         tasks.append(e)
@@ -452,14 +466,17 @@ def record_spend(args):
     taken only when the download of the eval step's artifact, by its id, succeeded and holds that step's started
     marker for this run and attempt. A keyed job, or a key step, known to be skipped spent nothing, and the
     reservation goes."""
+    pending = os.path.join(args.store, "spend", args.month, pending_name(args.stamp, args.run, args.attempt))
     if args.eval_job == "skipped" and args.attempt != args.this_attempt:
         # "Re-run failed jobs" keeps the old reservation's outputs, so the keyed job didn't start.
         # Whether that reservation is settled is its own attempt's business.
+        held = ("" if not os.path.isfile(pending) else ". Attempt %s's reservation is still held at its full handout in %s, so a new "
+                "attempt may be refused until someone resolves it (docs/testing/evals.md, \"A pending reservation\")"
+                % (args.attempt, os.path.relpath(pending, args.store)))
         print("::error title=live eval::nothing ran and the key wasn't used: this is attempt %s of run %s, but the budget was "
               "reserved in attempt %s. Use \"Re-run all jobs\", or start a new run; \"Re-run failed jobs\" can't run the "
-              "live eval again" % (args.this_attempt, args.run, args.attempt))
+              "live eval again%s" % (args.this_attempt, args.run, args.attempt, held))
         return 1
-    pending = os.path.join(args.store, "spend", args.month, pending_name(args.stamp, args.run, args.attempt))
     if not os.path.isfile(pending):
         print("::error title=live eval::run %s has no pending reservation (%s) to replace" % (args.run, os.path.relpath(pending, args.store)))
         return 1
@@ -529,13 +546,40 @@ def common_tasks(current, last3):
     return common
 
 
+def dearest(current):
+    """Which task took most of the run's cap, as a sentence: what a starved run needs looked at first."""
+    counted = [t for t in current["tasks"] if t.get("countedUsd")]
+    if not counted:
+        return ""
+    t = max(counted, key=lambda t: t["countedUsd"])
+    of = (" of the run's $%.2f" % current["capUsd"]) if current.get("capUsd") else ""
+    why = (", all it could have spent, since its cost isn't known (%s)" % t["reason"]) if t.get("costUnknown") else ""
+    return ". The most went to %s: $%.2f%s%s" % (t["task"], t["countedUsd"], of, why)
+
+
+def unheard(current, history):
+    """The tasks that didn't run to an end in current, and passed the last time they did. A run can be green without
+    them for good, so they are named every time."""
+    out = []
+    for t in current["tasks"]:
+        if outcome(current, t["task"]) in ("skipped", "capped"):
+            last = [o for o in (outcome(h, t["task"]) for h in reversed(history)) if o in ("pass", "fail")]
+            if last and last[0] == "pass":
+                out.append(t["task"])
+    return out
+
+
+def unheard_line(names):
+    return "%d task(s) passed when they last ran and didn't run to an end this time: %s" % (len(names), ", ".join(names))
+
+
 def no_verdict(current, refs):
     """Why current can't be judged, or None. refs is references(current, ...)."""
     n = len(current["tasks"])
     if not enough(ran(current), current):
         s = [outcome(current, t["task"]) for t in current["tasks"]]
-        return ("only %d of %d tasks passed or failed (%d skipped, %d capped); a verdict needs two thirds. The run's budget or "
-                "time went to the tasks that ran" % (len(ran(current)), n, s.count("skipped"), s.count("capped")))
+        return ("only %d of %d tasks passed or failed (%d skipped, %d capped); a verdict needs two thirds%s"
+                % (len(ran(current)), n, s.count("skipped"), s.count("capped"), dearest(current)))
     if len(refs) >= 3 and not enough(common_tasks(current, refs[-3:]), current):
         return ("only %d of %d tasks also ran in each of the last 3 runs; a verdict needs two thirds"
                 % (len(common_tasks(current, refs[-3:])), n))
@@ -555,10 +599,11 @@ def regressions(current, history):
                 out.append("score %d/%d, at least 2 below the median %g of the last 3 runs on the same %d tasks"
                            % (now, len(common), med, len(common)))
     if len(history) >= 4:
-        for t in sorted(ran(current)):
-            if (outcome(current, t) == "fail" and outcome(history[-1], t) == "fail"
-                    and all(outcome(h, t) == "pass" for h in history[-4:-1])):
-                out.append("%s failed twice in a row after passing in the 3 runs before" % t)
+        # A task the budget didn't reach counts like a failed one here: an earlier task that loops would otherwise hide it.
+        for t in sorted(t["task"] for t in current["tasks"]):
+            last, now = outcome(history[-1], t), outcome(current, t)
+            if now != "pass" and last not in ("pass", None) and all(outcome(h, t) == "pass" for h in history[-4:-1]):
+                out.append("%s didn't pass twice in a row (%s, %s) after passing in the 3 runs before" % (t, last, now))
     return out
 
 
@@ -573,6 +618,7 @@ def money(s):
 def report(current, history):
     """(markdown, problems) for one model's run; each problem is (kind, phrase), of kind "no verdict" or "regression"."""
     model = current.get("model") or "default"
+    unrun = unheard(current, history)
     history = references(current, history)
     prev = history[-1] if history else None
     releases = [h for h in history if h.get("trigger") == "release"]
@@ -602,6 +648,8 @@ def report(current, history):
     if skips or caps:
         lines += ["", "%d task(s) are left out of the score, neither passed nor failed: %d skipped, %d capped (what was left of "
                   "the run's budget or time was too little for them)." % (skips + caps, skips, caps)]
+    if unrun:
+        lines += ["", unheard_line(unrun) + "."]
     if s.get("answeredBy"):
         lines += ["", "Some requests were answered by %s, not %s (the response named it, such as a safeguard's fallback)." % (
             ", ".join("`%s`" % m for m in s["answeredBy"]), model)]
@@ -622,18 +670,32 @@ def report(current, history):
 
 
 def compare(args):
-    history = load_results(args.history) if os.path.isdir(args.history) else []
+    """Every model of the run gets a section and, for exit 0, a verdict; one without results fails like any other."""
+    history = load_results(args.history) if os.path.isdir(args.history) else None
+    models = model_list(args.models)
     text = []
-    failed = False
-    for path in args.current:
-        cur, why = read_clean(path)
+    failed = not models
+    for model in models:
+        path = os.path.join(args.results, model + ".json")
+        cur = None
+        if history is None:
+            why = "the earlier runs can't be read"
+        elif not os.path.isfile(path):
+            why = "it has no results file"
+        else:
+            cur, bad = read_clean(path)
+            why = "its results file can't be read: %s" % bad
         if cur is None:
-            print("::error title=live eval::%s can't be compared: %s" % (os.path.basename(path), why))
+            print("::error title=live eval, no verdict (%s)::%s" % (model, why))
+            text.append("## Live eval: %s\n\n**No verdict**: %s.\n" % (model, why))
             failed = True
             continue
         earlier = [h for h in history if h.get("model") == cur.get("model") and h.get("date", "") < cur.get("date", "")]
         md, found = report(cur, earlier)
         text.append(md)
+        unrun = unheard(cur, earlier)
+        if unrun:
+            print("::warning title=live eval (%s)::%s" % (model, unheard_line(unrun)))
         for kind, what in found:
             print("::error title=live eval, %s (%s)::%s" % (kind, cur.get("model"), what))
             failed = True
@@ -699,7 +761,8 @@ def main(argv=None):
         p.add_argument(a, required=True)
     p = sub.add_parser("compare")
     p.add_argument("history")
-    p.add_argument("current", nargs="+")
+    p.add_argument("results")
+    p.add_argument("--models", required=True)
     p.add_argument("--summary")
     p = sub.add_parser("scan")
     p.add_argument("name")

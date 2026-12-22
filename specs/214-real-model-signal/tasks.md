@@ -69,6 +69,13 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 - [x] T043 T7: D-252, the roadmap, the testing docs, the threat model and the spec match the code (AC-13, AC-14)
 - [x] T044 CI green after the fourth review's fixes
 
+## Group 11 — Fifth deep review (PR #352, at 7fb0a871)
+- [x] T045 U5: review labels in the live eval files replaced by their reasons
+- [x] T046 U1, U4: a verdict on every model of the run, or red; the history must be read; what the agent left fails only its task (AC-09)
+- [x] T047 U2, U3: the reason names the task that took the cap; tasks that no longer run count and are named (AC-09)
+- [x] T048 The re-run message and `evals.md` say when a held reservation blocks the next attempt (AC-06)
+- [x] T049 U6: the pull request's description
+
 ## Traceability
 
 | AC | Tasks |
@@ -78,10 +85,10 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 | AC-03 | T005, T006, T007, T010 |
 | AC-04 | T005, T010 |
 | AC-05 | T009, T010, T011, T039, T042 |
-| AC-06 | T001, T002, T003, T004, T005, T008, T010, T039, T041 |
+| AC-06 | T001, T002, T003, T004, T005, T008, T010, T039, T041, T048 |
 | AC-07 | T001, T003, T005, T008, T010 |
 | AC-08 | T008, T010 |
-| AC-09 | T008, T010, T040 |
+| AC-09 | T008, T010, T040, T046, T047 |
 | AC-10 | T011, T017 |
 | AC-11 | T013, T017 |
 | AC-12 | T012 |
