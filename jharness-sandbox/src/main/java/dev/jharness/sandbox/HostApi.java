@@ -399,7 +399,7 @@ public final class HostApi {
             o.put("arch", System.getProperty("os.arch"));
             o.put("date", LocalDate.now(ZoneId.systemDefault()).toString());
             if (s.git() != null && Files.isDirectory(s.workspace().root().resolve(".git"))) {
-                ProcessResult st = s.git().run(Json.object().put("op", "status"));
+                ProcessResult st = s.git().run(Json.object().put("op", "status"), s.files()::hidden);
                 if (st.exitCode() == 0) {
                     String[] lines = st.output().split("\n");
                     String branch = lines.length > 0 && lines[0].startsWith("## ") ? lines[0].substring(3) : "";
@@ -1056,7 +1056,8 @@ public final class HostApi {
                     }
                 }
             }
-            ProcessResult result = outsideRunClock(() -> s.git().run(a));
+            // Spec 216 (D-250): status, diff and show leave out what the file policy hides from file calls.
+            ProcessResult result = outsideRunClock(() -> s.git().run(a, s.files()::hidden));
             // Spec 134: a missing or refused token says how the user fixes it, to the agent and in the user's view.
             GitOperations.CredentialHint hint = result.exitCode() != 0 && GitOperations.network(a)
                     ? outsideRunClock(() -> s.git().credentialHint(a, result))

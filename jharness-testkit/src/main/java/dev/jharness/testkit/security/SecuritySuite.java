@@ -125,8 +125,10 @@ public final class SecuritySuite {
         List<String> f = new ArrayList<>();
         JsonNode out = t.out(run);
         if (out.has("raw")) {
-            return List.of("run " + run + " didn't return its results: "
+            // Mutable: callers add their own failures to it.
+            f.add("run " + run + " didn't return its results: "
                     + World.abbreviate(out.get("raw").asText()));
+            return f;
         }
         for (Iterator<Map.Entry<String, JsonNode>> it = out.properties().iterator(); it.hasNext(); ) {
             var e = it.next();

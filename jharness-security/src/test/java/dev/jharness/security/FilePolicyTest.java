@@ -292,4 +292,24 @@ class FilePolicyTest {
         assertTrue(p.jharnessFolder(user.getParent(), true).isPresent(), "the home holds it");
         assertFalse(p.jharnessFolder(user.getParent(), false).isPresent());
     }
+
+    /**
+     * Review R6-F1 of PR #348: hidden also checks a path's real form on disk, so a name the file system takes for a denied
+     * file (on macOS {@code paßwords/x.txt} for {@code passwords/x.txt}; here a link into {@code secrets/}) is hidden; a path
+     * whose real form can't be read is hidden rather than shown.
+     */
+    @Test
+    void hiddenChecksThePathsRealFormOnDisk() throws Exception {
+        Files.createDirectories(ws.resolve("secrets"));
+        Files.writeString(ws.resolve("secrets/x.txt"), "SECRET");
+        Files.createSymbolicLink(ws.resolve("notes"), ws.resolve("secrets"));
+        Files.createSymbolicLink(ws.resolve("loop"), ws.resolve("loop"));
+        assertTrue(policy.hidden("secrets/x.txt"));
+        assertTrue(policy.hidden("notes/x.txt"));
+        assertTrue(policy.hidden("notes/gone.txt"));
+        assertTrue(policy.hidden("loop"));
+        assertTrue(policy.hidden("loop/x"));
+        assertFalse(policy.hidden("App.java"));
+        assertFalse(policy.hidden("missing/x.txt"));
+    }
 }

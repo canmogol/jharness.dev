@@ -165,6 +165,27 @@ class AllowTest(unittest.TestCase):
         self.assertIsNone(diff.compare(a, b, self.allow(entries, "os")))
         self.assertIsNotNone(diff.compare(a, b, self.allow(entries, "runtime")))
 
+    def test_the_views_copy_of_an_event_is_masked_like_the_event(self):
+        entries = [{"type": "sandbox.os", "field": "mechanism", "pairs": ["os"], "reason": "bubblewrap or seatbelt"},
+                   {"type": "process.retried", "field": "*", "pairs": ["os"], "reason": "macOS only"}]
+        allow = self.allow(entries)
+        a = stream([ev("view.event", data={"type": "sandbox.os", "mechanism": "bubblewrap"})])
+        b = stream([ev("view.event", data={"type": "sandbox.os", "mechanism": "seatbelt"})])
+        self.assertIsNone(diff.compare(a, b, allow))
+        self.assertIsNotNone(diff.compare(a, b, self.allow(entries, "runtime")))
+        self.assertIsNotNone(diff.compare(stream([ev("view.event", data={"type": "sandbox.os", "tmp": "/a"})]),
+                                          stream([ev("view.event", data={"type": "sandbox.os", "tmp": "/b"})]), allow))
+        self.assertIsNone(diff.compare(stream([ev("a"), ev("view.event", data={"type": "process.retried"})]),
+                                       stream([ev("a")]), allow))
+
+    def test_an_agent_filter_reads_the_agent_of_the_views_copy(self):
+        allow = self.allow([{"type": "sandbox.os", "agent": "main", "field": "mechanism", "pairs": ["os"], "reason": "main's"}])
+        def view(mech, agent="main"):
+            return [{"run": "view", "agent": "events", "n": 0,
+                     "event": {"type": "view.event", "data": {"type": "sandbox.os", "agent": agent, "mechanism": mech}}}]
+        self.assertIsNone(diff.compare(view("bubblewrap"), view("seatbelt"), allow))
+        self.assertIsNotNone(diff.compare(view("bubblewrap", "sub-1"), view("seatbelt", "sub-1"), allow))
+
     def test_a_star_field_drops_the_event_and_renumbers(self):
         entries = [{"type": "process.retried", "field": "*", "pairs": ["os"], "reason": "macOS only"}]
         a = stream([ev("a"), ev("process.retried"), ev("b", v=1)])

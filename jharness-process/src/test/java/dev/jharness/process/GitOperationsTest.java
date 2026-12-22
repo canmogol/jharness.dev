@@ -89,6 +89,10 @@ class GitOperationsTest {
         args.forEach(n -> a.add(n.asText()));
         assertEquals(GitOperations.HARDENING, a.subList(0, GitOperations.HARDENING.size()));
         assertTrue(a.contains("protocol.allow=never"));
+        // Spec 216 (review R3-F2): stats never shorten names to .../tail.
+        assertTrue(git.args(req("{\"op\":\"diff\",\"stat\":true}")).contains("--stat=4096,4096"));
+        assertTrue(git.args(req("{\"op\":\"show\",\"rev\":\"HEAD\",\"stat\":true}"))
+                .contains("--stat=4096,4096"));
     }
 
     @Test

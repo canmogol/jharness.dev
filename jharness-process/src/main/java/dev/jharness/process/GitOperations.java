@@ -22,6 +22,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Typed git operations (D-008, D-039, D-055). Requests are JSON objects such as
@@ -85,6 +86,22 @@ public final class GitOperations {
             "maintenance.auto=false",
             "--no-pager",
             "--literal-pathspecs");
+
+    /**
+     * Spec 216: the prefix without {@code --literal-pathspecs}, for a call that leaves hidden paths out with
+     * {@code :(exclude)} pathspecs; every path of the request then gets {@code :(literal)} ({@link GitOutputFilter}).
+     */
+    static final List<String> HARDENING_MAGIC =
+            HARDENING.stream().filter(a -> !a.equals("--literal-pathspecs")).toList();
+
+    /** Spec 216: ops whose output can name or show files, which the file policy filters ({@link #run(ObjectNode, Predicate)}). */
+    static final Set<String> FILTERED = Set.of("status", "diff", "show");
+
+    /**
+     * Spec 216 (review R3-F2 of PR #348): a stat as wide as any name, so git never shortens one to {@code .../tail}, which no
+     * deny glob would match (without a terminal git fits a stat into 80 columns).
+     */
+    static final String STAT = "--stat=4096,4096";
 
     static final Map<String, String> ENV = Map.of(
             "GIT_CONFIG_NOSYSTEM", "1",
@@ -303,12 +320,20 @@ public final class GitOperations {
                 paths(a, req, false);
             }
             case "diff" -> {
-                a.addAll(List.of("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all"));
+                // Spec 216 (review F1): --submodule=short, so a user's diff.submodule=diff can't print a submodule's
+                // own files.
+                a.addAll(List.of(
+                        "diff",
+                        "--no-color",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--ignore-submodules=all",
+                        "--submodule=short"));
                 if (bool(req, "staged")) {
                     a.add("--staged");
                 }
                 if (bool(req, "stat")) {
-                    a.add("--stat");
+                    a.add(STAT);
                 }
                 rev(a, req, false);
                 paths(a, req, false);
@@ -328,9 +353,19 @@ public final class GitOperations {
                 paths(a, req, false);
             }
             case "show" -> {
-                a.addAll(List.of("show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=medium"));
+                // Spec 216 (review F1): no submodule's inner diff, whatever diff.submodule says.
+                a.addAll(List.of(
+                        "show",
+                        "--no-color",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--ignore-submodules=all",
+                        "--submodule=short",
+                        // Review F3 of round 2: a merge's combined diff, whatever log.diffMerges says.
+                        "--diff-merges=dense-combined",
+                        "--format=medium"));
                 if (bool(req, "stat")) {
-                    a.add("--stat");
+                    a.add(STAT);
                 }
                 rev(a, req, true);
             }
@@ -875,8 +910,8 @@ public final class GitOperations {
         String moved = "Fast-forwarded " + branch + " from " + ff.from().substring(0, 12) + " to "
                 + ff.to().substring(0, 12) + " (" + ff.counted() + ", " + ff.upstreamName() + ").\n";
         if (current) {
-            ProcessResult m =
-                    runLocal(List.of("merge", "--ff-only", "--no-verify-signatures", "--no-edit", ff.to()), t, env);
+            ProcessResult m = runLocal(
+                    List.of("merge", "--ff-only", "--no-stat", "--no-verify-signatures", "--no-edit", ff.to()), t, env);
             return m.exitCode() == 0 ? prefixed(m, moved) : m;
         }
         ProcessResult u = query(
@@ -975,7 +1010,7 @@ public final class GitOperations {
         refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
-        argv.addAll(List.of("merge", "--ff-only", "--no-verify-signatures", "--no-edit", "FETCH_HEAD"));
+        argv.addAll(List.of("merge", "--ff-only", "--no-stat", "--no-verify-signatures", "--no-edit", "FETCH_HEAD"));
         return runner.run(git, argv, workspace.root(), t, env, LOCAL);
     }
 
@@ -1542,6 +1577,29 @@ public final class GitOperations {
     }
 
     public ProcessResult run(ObjectNode req) {
+        return run(req, null);
+    }
+
+    /**
+     * Spec 216 (D-250): as {@link #run(ObjectNode)}, with {@code status}, {@code diff} and {@code show} leaving out every path
+     * {@code hidden} hides (the file policy's {@code hidden}: a workspace-relative path, or an absolute one outside the
+     * workspace); null leaves the output as git wrote it.
+     */
+    public ProcessResult run(ObjectNode req, Predicate<String> hidden) {
+        ProcessResult r = run0(req, hidden);
+        if (hidden != null && NAMING.contains(op(req))) {
+            // Spec 216 (review F5): what commit, switch and pull print about the files they changed.
+            Duration t = CallTimeout.of(req, timeout, max);
+            Map<String, String> env = env();
+            r = filterFor(op(req), hidden, t, env, List.of()).withoutHiddenNames(r);
+        }
+        return r;
+    }
+
+    /** Spec 216: ops whose output names changed files ({@code create mode ...}, {@code M\tpath}), with no file text. */
+    static final Set<String> NAMING = Set.of("commit", "switch", "pull");
+
+    private ProcessResult run0(ObjectNode req, Predicate<String> hidden) {
         if (op(req).equals("pr")) {
             throw new OperationException("git pr opens a pull request through GitHub, not git");
         }
@@ -1569,7 +1627,52 @@ public final class GitOperations {
         if (op(req).equals("switch") && !bool(req, "create")) {
             refuseSwitchConfigChange(args.get(args.size() - 1), t, env);
         }
+        if (hidden != null && FILTERED.contains(op(req))) {
+            return filtered(req, args, hidden, t, env);
+        }
         return runLocal(args, t, env);
+    }
+
+    /**
+     * Spec 216: a status, diff or show through {@link GitOutputFilter}, every git run of it with the repository's filter
+     * drivers off and {@code diff.relative} off (paths from the top, as the exclusions name them), all within the call's
+     * time.
+     */
+    private ProcessResult filtered(
+            ObjectNode req, List<String> args, Predicate<String> hidden, Duration t, Map<String, String> env) {
+        List<String> filters =
+                filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL)));
+        String op = op(req);
+        GitOutputFilter f = filterFor(op, hidden, t, env, filters);
+        String rev = req.hasNonNull("rev") ? req.get("rev").asText() : null;
+        return switch (op) {
+            case "status" -> f.status(args);
+            case "diff" -> f.diff(args, rev);
+            default -> f.show(args, rev);
+        };
+    }
+
+    /** Spec 216: a filter whose git runs share the call's time {@code t}, with these filter-driver overrides. */
+    private GitOutputFilter filterFor(
+            String op, Predicate<String> hidden, Duration t, Map<String, String> env, List<String> filters) {
+        long deadline = System.nanoTime() + t.toNanos();
+        return new GitOutputFilter(
+                (literal, a) -> {
+                    long left = deadline - System.nanoTime();
+                    if (left <= 0) {
+                        throw new OperationException("git " + op + " ran out of time (" + t.toMillis() + " ms)");
+                    }
+                    List<String> argv = new ArrayList<>(literal ? HARDENING : HARDENING_MAGIC);
+                    argv.addAll(filters);
+                    // Paths from the top, as the exclusions name them; a root commit's changes listed as git shows
+                    // them.
+                    argv.addAll(List.of("-c", "diff.relative=false", "-c", "log.showRoot=true"));
+                    argv.addAll(a);
+                    return runner.runSeparate(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
+                },
+                hidden,
+                workspace.root(),
+                runner.outputChars());
     }
 
     /** Lists every {@code filter.*} key with the scope it comes from. Exit 1 means none. */
