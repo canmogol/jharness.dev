@@ -31,14 +31,14 @@ public interface Search {
     /** The parameters are {@link #grep(String, Path, String, boolean, int, boolean)}'s. */
     ObjectNode listFiles(Path dir, String glob, int max, boolean givenInBuildFolder);
 
-    /** For a folder given by its real path. */
+    /** As a search outside a build folder: the deny list applies whatever {@code dir} is. */
     default ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max) {
-        return grep(pattern, dir, glob, ignoreCase, max, true);
+        return grep(pattern, dir, glob, ignoreCase, max, false);
     }
 
-    /** For a folder given by its real path. */
+    /** As a search outside a build folder: the deny list applies whatever {@code dir} is. */
     default ObjectNode listFiles(Path dir, String glob, int max) {
-        return listFiles(dir, glob, max, true);
+        return listFiles(dir, glob, max, false);
     }
 
     /** Which implementation, for events and tests: {@code rg} or {@code java}. */
@@ -61,7 +61,7 @@ public interface Search {
     /**
      * Whether a search's folder (a real path) is a real build folder of the workspace or lies in one that
      * the deny list leaves alone ({@link DenyList#inBuildFolder(Path, String)}): then the deny list leaves nothing below it
-     * out, as no child is kept from it; the ordinary dotfile and ignore rules still apply. A mounted folder never is.
+     * out, as no child is kept from it; the engine's own dotfile and ignore rules still apply. A mounted folder never is.
      */
     static boolean inBuildFolder(Workspace ws, DenyList deny, Path dir) {
         return dir.startsWith(ws.root()) && !dir.equals(ws.root()) && deny.inBuildFolder(ws.root(), ws.relative(dir));

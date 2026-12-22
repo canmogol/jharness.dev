@@ -33,7 +33,7 @@ public final class RipgrepSearch implements Search {
 
     /**
      * A search at or in a real build folder runs without the deny list's exclusions, so rg shows the
-     * deny-listed files there (dotfiles and ignored files only for a glob that matches them, as anywhere). It then runs as
+     * deny-listed files there (its own dotfile and ignore rules still apply). It then runs as
      * every other child does, with the walk that hides deny-listed files elsewhere: if a process swapped the folder, or one
      * above it, for a link to a hidden file's folder after the check, rg reads only what children may.
      */

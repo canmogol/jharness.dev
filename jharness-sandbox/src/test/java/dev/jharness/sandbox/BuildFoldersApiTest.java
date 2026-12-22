@@ -219,8 +219,8 @@ class BuildFoldersApiTest {
 
     /**
      * Listings and searches at or in a build folder show its deny-listed files, with rg and without;
-     * from above it, and elsewhere, they stay out. The searches' own rules still apply there: a dotfile stays out, as
-     * everywhere, unless rg gets a glob that matches it.
+     * from above it, and elsewhere, they stay out. The searches' own rules still apply there: {@code .env}
+     * stays out unless rg gets a glob that names it.
      */
     @Test
     void searchesInABuildFolderShowItsDenyListedFiles() throws Exception {

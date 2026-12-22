@@ -500,10 +500,11 @@ public final class FilePolicy {
     }
 
     /**
-     * Refuses a workspace path on the deny list, except one in a build folder, judged both where it really
-     * is ({@code rel}, links resolved, names as stored) and as given when that differs: a path that only looks as if it
-     * were in a build folder ({@code ..}, a link, another spelling) gets no exemption, and neither does one that reaches a
-     * build folder only through a link.
+     * Refuses a workspace path when either of its forms is on the deny list outside a build folder: where it really is
+     * ({@code rel}, links resolved, names as stored) or as given. A path given with {@code ..}, through a link or in
+     * another spelling counts as outside, so {@code lnk/s.key} is refused though {@code lnk} leads to {@code target}. A
+     * link whose own name the deny list doesn't match ({@code pub.txt} to {@code target/s.key}) opens the file, as its real
+     * form is an ordinary file.
      */
     private void checkWorkspace(String rel, String asGiven) {
         String given = givenRelative(asGiven);

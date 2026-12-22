@@ -180,6 +180,24 @@ class BuildFoldersPolicyTest {
         refused(() -> p.delete("target"), "a build folder holding them");
     }
 
+    /**
+     * Each form of a path is matched on its own: a link with a harmless name opens a build folder's deny-listed file, which
+     * is an ordinary file under its plain name too; the same name leading to a hidden file elsewhere is refused, and so is
+     * a link whose own name is on the deny list.
+     */
+    @Test
+    void aLinkWithAHarmlessNameOpensABuildFoldersFile() throws Exception {
+        Files.createSymbolicLink(ws.resolve("pub.txt"), ws.resolve("app/target/out.pem"));
+        Files.createSymbolicLink(ws.resolve("other.txt"), ws.resolve("secrets/prod.key"));
+        Files.createSymbolicLink(ws.resolve("own.key"), ws.resolve("app/target/out.pem"));
+        assertEquals("app/target/out.pem", policy.read("pub.txt").display());
+        assertFalse(policy.hidden("pub.txt"));
+        for (String p : List.of("other.txt", "own.key")) {
+            refused(() -> policy.read(p), p);
+            assertTrue(policy.hidden(p), p);
+        }
+    }
+
     @Test
     void deniedFilesElsewhereStillKeepTheirFolder() {
         for (String p : List.of(

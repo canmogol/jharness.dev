@@ -18,9 +18,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A search or listing at or in a real {@code node_modules} or {@code target} folder shows the deny-listed
- * files there, with rg and the Java search; from above a build folder, and everywhere else, they stay out as before. An rg
- * search that leaves the exclusions off runs with the walk that hides deny-listed files elsewhere, so a folder swapped for a
- * link after the check shows nothing hidden.
+ * files there, with rg and the Java search; from above a build folder the deny list still applies,
+ * which each engine matches in its own way. An rg search that leaves the exclusions off runs with the walk that hides
+ * deny-listed files elsewhere, so a folder swapped for a link after the check shows nothing hidden.
  */
 class BuildFoldersSearchTest {
 
@@ -61,11 +61,11 @@ class BuildFoldersSearchTest {
     }
 
     private static String paths(Search s, Path dir) {
-        return s.listFiles(dir, null, 100).get("files").toString();
+        return s.listFiles(dir, null, 100, true).get("files").toString();
     }
 
     private static String found(Search s, Path dir) {
-        return s.grep("TEST-KEY", dir, null, false, 100).get("matches").toString();
+        return s.grep("TEST-KEY", dir, null, false, 100, true).get("matches").toString();
     }
 
     /** In a build folder both engines list and search its deny-listed files; elsewhere they stay out. */
@@ -97,6 +97,24 @@ class BuildFoldersSearchTest {
             assertFalse(Search.inBuildFolder(ws, deny, ws.root().resolve("secrets")), e);
             assertFalse(Search.inBuildFolder(ws, deny, ws.root()), e);
             assertTrue(Search.inBuildFolder(ws, deny, ws.root().resolve("app/target/classes")), e);
+        }
+    }
+
+    /** A caller that doesn't say how the folder was given gets the deny list, in a build folder too. */
+    @Test
+    void theShortCallsApplyTheDenyListInABuildFolder() {
+        List<Search> engines = new java.util.ArrayList<>(List.of(new JavaSearch(ws, deny)));
+        if (rg().isPresent()) {
+            engines.add(ripgrep());
+        }
+        Path pkg = ws.root().resolve("node_modules/pkg");
+        for (Search s : engines) {
+            assertEquals(
+                    "[\"node_modules/pkg/index.js\"]",
+                    s.listFiles(pkg, null, 100).get("files").toString(),
+                    s.engine());
+            String found = s.grep("TEST-KEY", pkg, null, false, 100).toString();
+            assertTrue(found.contains("index.js") && !found.contains("server.key"), s.engine() + found);
         }
     }
 
