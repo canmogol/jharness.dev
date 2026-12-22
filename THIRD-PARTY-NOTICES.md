@@ -14,8 +14,8 @@ target and for `jharness-model-helper`. CI fails when this list is out of date o
 | Library | Version | In | License | Copyright |
 | --- | --- | --- | --- | --- |
 | `com.fasterxml.jackson.core:jackson-annotations` | 2.23 | jharness, jharness-model-helper | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) | Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi) |
-| `com.fasterxml.jackson.core:jackson-core` | 2.23.0 | jharness, jharness-model-helper | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) | Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi); Copyright © 2023 Werner Randelshofer, Switzerland. MIT License.; Copyright 2018-2020 Raffaello Giulietti |
-| `com.fasterxml.jackson.core:jackson-databind` | 2.23.0 | jharness, jharness-model-helper | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) | Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi) |
+| `com.fasterxml.jackson.core:jackson-core` | 2.23.1 | jharness, jharness-model-helper | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) | Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi); Copyright © 2023 Werner Randelshofer, Switzerland. MIT License.; Copyright 2018-2020 Raffaello Giulietti |
+| `com.fasterxml.jackson.core:jackson-databind` | 2.23.1 | jharness, jharness-model-helper | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) | Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi) |
 | `com.integrallis:backend-java` | 0.5.24 | jharness-model-helper | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) | Integrallis Software (named in the POM) |
 | `com.integrallis:backend-native` | 0.5.24 | jharness-model-helper | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) | Copyright (c) 2019-2026, Arm Limited.; Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.; Copyright (c) Microsoft Corporation. Licensed under the MIT License.; more in its files below |
 | `com.integrallis:models` | 0.5.24 | jharness-model-helper | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) | Integrallis Software (named in the POM) |
@@ -118,7 +118,7 @@ in some artifacts (usually source distributions); but is always available
 from the source code management (SCM) system project uses.
 ~~~~
 
-### `com.fasterxml.jackson.core:jackson-core` 2.23.0: `META-INF/NOTICE`
+### `com.fasterxml.jackson.core:jackson-core` 2.23.1: `META-INF/NOTICE`
 
 ~~~~text
 # Jackson JSON processor
@@ -165,7 +165,7 @@ Copyright 2018-2020 Raffaello Giulietti
 See Schubfach-LICENSE.
 ~~~~
 
-### `com.fasterxml.jackson.core:jackson-databind` 2.23.0: `META-INF/NOTICE`
+### `com.fasterxml.jackson.core:jackson-databind` 2.23.1: `META-INF/NOTICE`
 
 ~~~~text
 # Jackson JSON processor
