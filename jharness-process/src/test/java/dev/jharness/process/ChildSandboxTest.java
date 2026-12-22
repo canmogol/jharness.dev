@@ -669,16 +669,14 @@ class ChildSandboxTest {
             ".config/composer/auth.json",
             ".huggingface/token",
             ".cache/huggingface/token",
-            // Spec 186 (review R5 of PR #303): the XDG places of the same files: git's credential store, RubyGems'
-            // credentials,
-            // Podman's registry logins (Docker's config.json), pnpm's npmrc; and MySQL's login paths beside .my.cnf.
+            // Spec 186: the XDG places of the same files: git's credential store, RubyGems' credentials, Podman's
+            // registry logins (Docker's config.json), pnpm's npmrc; and MySQL's login paths beside .my.cnf.
             ".config/git/credentials",
             ".local/share/gem/credentials",
             ".config/containers/auth.json",
             ".config/pnpm/rc",
             ".mylogin.cnf",
-            // Spec 186 (review B4 of PR #303): pip (shipped), Poetry, Bundler, Terraform's CLI config, NuGet and Helm's
-            // registry logins.
+            // Spec 186: pip (shipped), Poetry, Bundler, Terraform's CLI config, NuGet and Helm's registry logins.
             ".config/pip/pip.conf",
             ".pip/pip.conf",
             ".config/pypoetry/auth.toml",
@@ -686,7 +684,7 @@ class ChildSandboxTest {
             ".terraformrc",
             ".nuget/NuGet/NuGet.Config",
             ".config/helm/registry/config.json",
-            // Spec 186 (review C1 of PR #303): where pip, Poetry, Helm, pnpm and glab keep the same files on macOS.
+            // Spec 186: where pip, Poetry, Helm, pnpm and glab keep the same files on macOS.
             "Library/Application Support/pip/pip.conf",
             "Library/Application Support/pypoetry/auth.toml",
             "Library/Preferences/helm/registry/config.json",
@@ -729,8 +727,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (D-222, release test round 3 F-06): a hidden file reads as empty on Linux, as the user guide says, and can't
-     * be written; on macOS Seatbelt refuses it. Before, Linux bound /dev/null, which bubblewrap's nodev binds refuse (EACCES).
+     * Spec 186 (D-222): a hidden file reads as empty on Linux, as the user guide says, and can't be written; on macOS
+     * Seatbelt refuses it. Before, Linux bound /dev/null, which bubblewrap's nodev binds refuse (EACCES).
      */
     @Test
     void aHiddenFileReadsAsEmptyOnLinuxAndIsRefusedOnMacOs() throws Exception {
@@ -761,8 +759,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review R1 of PR #303): the stand-in for hidden files is shared by every run, so no child may write it, even one
-     * whose writable folders hold it, as a workspace at the host's /tmp does: the stand-in's folder is hidden from that run.
+     * Spec 186: the stand-in for hidden files is shared by every run, so no child may write it, even one whose writable
+     * folders hold it, as a workspace at the host's /tmp does: the stand-in's folder is hidden from that run.
      */
     @Test
     void aRunThatCanWriteTheTempFolderCantFillTheStandIn() throws Exception {
@@ -809,8 +807,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review C3 of PR #303): a variable that names a link to a folder holding the workspace or the home hides
-     * neither; the check runs on the resolved paths.
+     * Spec 186: a variable that names a link to a folder holding the workspace or the home hides neither; the check
+     * runs on the resolved paths.
      */
     @Test
     void aVariableLinkingToTheWorkspacesParentHidesNothing() throws Exception {
@@ -830,8 +828,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review C4 of PR #303): {@code KUBECONFIG=<(...)} names {@code /dev/fd/N}, which bubblewrap can't bind over
-     * in its own {@code /dev}; entries there, or linking there, are skipped. A pipe elsewhere is still covered.
+     * Spec 186: {@code KUBECONFIG=<(...)} names {@code /dev/fd/N}, which bubblewrap can't bind over in its own
+     * {@code /dev}; entries there, or linking there, are skipped. A pipe elsewhere is still covered.
      */
     @Test
     void aVariableNamingDevFdOrAPipeLeavesTheSandboxWorking() throws Exception {
@@ -875,8 +873,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review C5 of PR #303): a session's stand-in lives in JHarness's own folder, which no child can write, not
-     * under the host's temp folder; when it is gone it is made there again, never where a running child could fill it.
+     * Spec 186: a session's stand-in lives in JHarness's own folder, which no child can write, not under the host's
+     * temp folder; when it is gone it is made there again, never where a running child could fill it.
      */
     @Test
     void aSessionsStandInLivesInJharnessesOwnFolder() throws Exception {
@@ -910,8 +908,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review B2 of PR #303): a run that hides no file of its own, only a folder, but can write the stand-in's temp
-     * folder, still can't change the stand-in that other runs bind over their hidden files.
+     * Spec 186: a run that hides no file of its own, only a folder, but can write the stand-in's temp folder, still
+     * can't change the stand-in that other runs bind over their hidden files.
      */
     @Test
     void aRunWithoutHiddenFilesCantFillTheStandInEither() throws Exception {
@@ -933,8 +931,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 186 (review B3 of PR #303): the host's XDG folders and the tools' own folder variables move the files; both the
-     * default place and the one the variable names are hidden. A relative or empty value is ignored.
+     * Spec 186: the host's XDG folders and the tools' own folder variables move the files; both the default place and
+     * the one the variable names are hidden. A relative or empty value is ignored.
      */
     @Test
     void theHostsXdgAndToolFoldersAreHiddenToo() throws Exception {
@@ -978,7 +976,7 @@ class ChildSandboxTest {
                 List.of(),
                 ChildSandbox.envHidden(
                         Map.of("XDG_CONFIG_HOME", "relative/cfg", "GH_CONFIG_DIR", "", "KUBECONFIG", "a:b")));
-        // Spec 186 (review C2 of PR #303): the tools' own variables for files and folders already on the list.
+        // Spec 186: the tools' own variables for files and folders already on the list.
         Map<String, String> more = new java.util.HashMap<>();
         for (String v : List.of(
                 "GNUPGHOME",
@@ -1241,7 +1239,7 @@ class ChildSandboxTest {
         assertTrue(e.getMessage().contains("folders on the way"), e.getMessage());
     }
 
-    /** Review F6 of PR #336: paths read back inside a hidden folder count toward the cap too. */
+    /** Paths read back inside a hidden folder count toward the cap too. */
     @Test
     void readBacksCountTowardTheCap() throws Exception {
         Path ws = this.ws.toRealPath();
@@ -1265,8 +1263,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review N2 of PR #336: a run refused because a folder can't be read says a running process may be changing it and
-     * points at the background processes; both the walk's refusal and the bind's.
+     * A run refused because a folder can't be read says a running process may be changing it and points at the
+     * background processes; both the walk's refusal and the bind's.
      */
     @Test
     void refusalsForAnUnreadableFolderPointAtRunningProcesses() throws Exception {
@@ -1578,9 +1576,9 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review A3 of PR #308: a failed run's output chooses which strings the host tests for existence, so the model's hint
-     * names no path (it would learn which exist outside the root), and the user's event never names the home, a folder
-     * above it, a hidden path or anything in ~/.jharness, which the setting refuses anyway.
+     * A failed run's output chooses which strings the host tests for existence, so the model's hint names no path (it
+     * would learn which exist outside the root), and the user's event never names the home, a folder above it, a hidden
+     * path or anything in ~/.jharness, which the setting refuses anyway.
      */
     @Test
     void aFailedRunsHintNamesNoPathAndItsEventNoPrivateOne() throws Exception {
@@ -1611,8 +1609,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review A2 of PR #308: a user tool's {@code reads} entry un-hides a hidden path only as written, inside it, through no
-     * link. A link a build plants in a writable cache ({@code ~/.npm/extra -> ~/.ssh}) un-hides nothing, on Linux and macOS.
+     * A user tool's {@code reads} entry un-hides a hidden path only as written, inside it, through no link. A link a
+     * build plants in a writable cache ({@code ~/.npm/extra -> ~/.ssh}) un-hides nothing, on Linux and macOS.
      */
     @Test
     void aLinkInAReadsEntryUnhidesNothing() throws Exception {
@@ -1651,9 +1649,9 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review S1 of PR #308: a deny-listed workspace file a user tool reads back ({@code reads: [".env"]}) that is a link,
-     * committed or made by a build, gives back nothing: its target (a key in the home, a file outside the root) stays
-     * hidden, on Linux and macOS. A real file is still read back.
+     * A deny-listed workspace file a user tool reads back ({@code reads: [".env"]}) that is a link, committed or made
+     * by a build, gives back nothing: its target (a key in the home, a file outside the root) stays hidden, on Linux
+     * and macOS. A real file is still read back.
      */
     @Test
     void aReadBackWorkspaceFileThatIsALinkGivesNothingBack() throws Exception {
@@ -1694,9 +1692,9 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R1 of PR #308: a path under /tmp or a runtime folder that a project's tool file or the model names gets no bind
-     * back into the run (a Kerberos ticket in /tmp, a registry login in /run/user/UID); one the user's own tool file names
-     * still does, as spec 101 binds what the host names there.
+     * A path under /tmp or a runtime folder that a project's tool file or the model names gets no bind back into the
+     * run (a Kerberos ticket in /tmp, a registry login in /run/user/UID); one the user's own tool file names still
+     * does, as spec 101 binds what the host names there.
      */
     @Test
     void aProjectsValuesGetNoBindBackUnderTmpOrARuntimeFolder() throws Exception {
@@ -1756,8 +1754,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review A5 of PR #308: a system folder in the root that holds a daemon's socket folder, as /nix holds
-     * /nix/var/nix/daemon-socket, gets that folder empty, unless the user's processes.readable names it.
+     * A system folder in the root that holds a daemon's socket folder, as /nix holds /nix/var/nix/daemon-socket, gets
+     * that folder empty, unless the user's processes.readable names it.
      */
     @Test
     void aSystemSocketFolderIsEmptiedUnlessTheUserReadsIt() throws Exception {
@@ -1811,7 +1809,7 @@ class ChildSandboxTest {
                 ev.getFirst().body().get("paths").get(0).asText());
         assertEquals("processes.readable", ev.getFirst().body().get("setting").asText());
         String hint = BuildOperations.unlistedHint("maven", r);
-        // Review A3 of PR #308: the model's hint names no path; the paths are the user's, in the event.
+        // The model's hint names no path; the paths are the user's, in the event.
         assertTrue(!hint.contains(sdk.toString()) && hint.contains("processes.readable"), hint);
         // A run that succeeds, or one whose output names only what it sees, names nothing.
         ProcessResult ok = runner.run(
@@ -1849,8 +1847,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Security review of spec 128: a run started for another caller (a plugin, a subagent) gets that caller's proxy password,
-     * never main's, and sees only its own caller's Maven settings, never another's.
+     * A run started for another caller (a plugin, a subagent) gets that caller's proxy password, never main's, and sees
+     * only its own caller's Maven settings, never another's.
      */
     @Test
     void eachCallerGetsOnlyItsOwnProxyCredentials() throws Exception {
@@ -1898,8 +1896,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Security review of spec 128: wrap(), which every run goes through, builds the sandbox from the caller's route, so a
-     * plugin's run sees its own settings folder and never main's (bubblewrap binds, the Seatbelt profile).
+     * {@code wrap()}, which every run goes through, builds the sandbox from the caller's route, so a plugin's run sees
+     * its own settings folder and never main's (bubblewrap binds, the Seatbelt profile).
      */
     @Test
     void wrapUsesTheCallersRoute() throws Exception {
@@ -1944,8 +1942,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Security review of spec 128: Seatbelt matches resolved paths, so with the socket's folder reached through a link (macOS's
-     * /var is /private/var) the deny and the allow name the resolved folder too.
+     * Seatbelt matches resolved paths, so with the socket's folder reached through a link (macOS's /var is
+     * /private/var) the deny and the allow name the resolved folder too.
      */
     @Test
     void theSeatbeltRulesNameTheResolvedCallersFolder() throws Exception {
@@ -2047,9 +2045,9 @@ class ChildSandboxTest {
     }
 
     /**
-     * Spec 212 AC-07: the workspace is the home and its .jharness a link to a folder there, as dotfile managers make it. On
-     * Linux nothing runs (review R1 of PR #343: bubblewrap can't mount over the link, which a child could replace); with
-     * Seatbelt the folder it leads to is out of reach.
+     * Spec 212 AC-07: the workspace is the home and its .jharness a link to a folder there, as dotfile managers make
+     * it. On Linux nothing runs (bubblewrap can't mount over the link, which a child could replace); with Seatbelt the
+     * folder it leads to is out of reach.
      */
     @Test
     void aChildCantReachALinkedJharnessFolderInAHomeWorkspace() throws Exception {
@@ -2080,7 +2078,7 @@ class ChildSandboxTest {
         assertFalse(Files.exists(target.resolve("new")));
     }
 
-    /** Review R1 of PR #343: under bubblewrap a linked JHarness folder in a writable folder means no process runs, and says why. */
+    /** Under bubblewrap a linked JHarness folder in a writable folder means no process runs, and says why. */
     private static void assertLinkedFailsClosedOnLinux(boolean plain, ChildSandbox s) {
         if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
             assertFalse(s.available(), "a replaceable link must keep processes from running");
@@ -2089,10 +2087,10 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R1 of PR #343: {@code ~/.jharness} is a link to {@code ~/dotfiles/jh}, tracked as a link by a git repository at
-     * {@code repo}, whose branch other has a real .jharness folder with settings. A child in a workspace at {@code repo} that
-     * removes or moves the link, makes a folder in its place and plants settings there, or checks out the other branch,
-     * leaves the link and the folder it leads to as they were.
+     * {@code ~/.jharness} is a link to {@code ~/dotfiles/jh}, tracked as a link by a git repository at {@code repo},
+     * whose branch other has a real .jharness folder with settings. A child in a workspace at {@code repo} that removes
+     * or moves the link, makes a folder in its place and plants settings there, or checks out the other branch, leaves
+     * the link and the folder it leads to as they were.
      */
     private void assertLinkedJharnessCantBeReplaced(Path repo) throws Exception {
         Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
@@ -2145,7 +2143,7 @@ class ChildSandboxTest {
         assertLinkedJharnessCantBeReplaced(base);
     }
 
-    /** Review R1 of PR #343: Seatbelt denies removing or renaming the link itself, by the path given and its folder's real one. */
+    /** Seatbelt denies removing or renaming the link itself, by the path given and its folder's real one. */
     @Test
     void theSeatbeltRulesKeepALinkedJharnessFolderInPlace() throws Exception {
         Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
@@ -2155,10 +2153,10 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R5 of PR #343: the link a child could replace is further along where {@code ~/.jharness} leads, not on its
-     * path as written: {@code ~/.jharness -> ~/proj/lnk/jh}, {@code ~/proj/lnk -> ~/proj/real}, the workspace {@code
-     * ~/proj}. Linux runs no process; Seatbelt denies removing {@code lnk}, and a child that swaps it for a link to a
-     * folder of its own leaves it as it was.
+     * The link a child could replace is further along where {@code ~/.jharness} leads, not on its path as written:
+     * {@code ~/.jharness -> ~/proj/lnk/jh}, {@code ~/proj/lnk -> ~/proj/real}, the workspace {@code ~/proj}. Linux runs
+     * no process; Seatbelt denies removing {@code lnk}, and a child that swaps it for a link to a folder of its own
+     * leaves it as it was.
      */
     @Test
     void aLinkFurtherAlongALinkedJharnessFolderCantBeReplaced() throws Exception {
@@ -2192,8 +2190,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R8 of PR #343: as R5, with {@code ~/.jharness -> ~/PROJ/lnk/jh} on a file system that ignores case (macOS):
-     * the link {@code lnk} is still found in the workspace {@code ~/proj}, and Seatbelt denies removing it.
+     * As the test above, with {@code ~/.jharness -> ~/PROJ/lnk/jh} on a file system that ignores case (macOS): the link
+     * {@code lnk} is still found in the workspace {@code ~/proj}, and Seatbelt denies removing it.
      */
     @Test
     void aLinkReachedInAnotherCaseIsFound() throws Exception {
@@ -2212,8 +2210,8 @@ class ChildSandboxTest {
     }
 
     /**
-     * Review R6 of PR #343: with another home (--home), the real user's ~/.jharness is missing and the workspace holds
-     * where it would be. Linux runs no process; Seatbelt denies making it. Either way nothing is made there.
+     * With another home (--home), the real user's ~/.jharness is missing and the workspace holds where it would be.
+     * Linux runs no process; Seatbelt denies making it. Either way nothing is made there.
      */
     @Test
     void aMissingUsersJharnessFolderCantBeMade() throws Exception {
@@ -2339,7 +2337,7 @@ class ChildSandboxTest {
         assertFalse(next.contains("SECRET"), next);
     }
 
-    /** Spec 216 (review F1 of PR #348, round 2): a deny-listed name with a line break in it is hidden from children too. */
+    /** Spec 216: a deny-listed name with a line break in it is hidden from children too. */
     @Test
     void aDenyListedNameWithALineBreakIsHidden() throws Exception {
         Files.createDirectories(ws.resolve("keys"));

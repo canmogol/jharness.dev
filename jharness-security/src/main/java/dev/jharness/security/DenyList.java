@@ -9,11 +9,13 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 /**
- * Globs for files the agent may never read or write (D-041). A glob without '/' matches the file or
- * folder name at any depth; a glob with '/' matches the path relative to the workspace or mount. A
- * folder glob {@code x/**} also matches the folder {@code x} itself. A name is denied when the glob as written or in Unicode
- * NFC matches the name as given or in NFC, so it matches whatever its normalization (spec 216, reviews R4-F1 and R5-F2 of
- * PR #348). On macOS matching ignores case, as its file system does (review R5-F1); on Linux it keeps case.
+ * Globs for files the agent may never read or write (D-041). A glob without '/' matches the file or folder name at any
+ * depth; a glob with '/' matches the path relative to the workspace or mount; a folder glob {@code x/**} also matches the
+ * folder {@code x} itself, at any depth. What names a folder counts for everything in it, and {@code vault/},
+ * {@code /vault}, {@code ./vault} and {@code **}{@code /vault} are read as in {@code .gitignore} (D-255), except in a list
+ * made by {@link #only}. A name is denied when the glob as written or in Unicode NFC matches the name as given or in NFC,
+ * so it matches whatever its normalization (spec 216). On macOS matching ignores case, as its file system does; on Linux
+ * it keeps case.
  */
 public final class DenyList {
 
@@ -28,7 +30,7 @@ public final class DenyList {
     public static final List<String> BUILD_FOLDERS = List.of("node_modules", "target");
 
     private final List<String> globs;
-    /** Spec 216 (review R5-F1): whether matching ignores case, as on macOS. */
+    /** Spec 216: whether matching ignores case, as on macOS. */
     private final boolean ignoreCase;
 
     /** How the list reads its globs. */
@@ -64,7 +66,7 @@ public final class DenyList {
         return new DenyList(globs, false, IGNORE_CASE, Reading.AS_WRITTEN);
     }
 
-    /** Spec 216 (review R5-F1): whether matching ignores case on this system: on macOS, whose file system does. */
+    /** Spec 216: whether matching ignores case on this system: on macOS, whose file system does. */
     static final boolean IGNORE_CASE =
             System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
 
@@ -80,14 +82,13 @@ public final class DenyList {
         all.addAll(extra);
         this.globs = List.copyOf(all);
         for (String written : globs) {
-            // Review R5-F2: the glob as written and in NFC, when that differs; a name matching either form is denied.
+            // The glob as written and in NFC, when that differs; a name matching either form is denied.
             for (String g : new java.util.LinkedHashSet<>(List.of(written, nfc(written)))) {
                 compile(g, ignoreCase);
             }
             if (ignoreCase) {
-                // Review R6-F1: also folded, as the names are, since APFS folds case fully (ß is ss). The fold keeps
-                // the glob
-                // syntax characters; a class range it puts out of order is left to the forms above.
+                // Also folded, as the names are, since APFS folds case fully (ß is ss). The fold keeps the glob syntax
+                // characters; a class range it puts out of order is left to the forms above.
                 for (String g : new java.util.LinkedHashSet<>(List.of(fold(written), fold(nfc(written))))) {
                     try {
                         compile(g, true);
@@ -205,9 +206,9 @@ public final class DenyList {
     }
 
     /**
-     * Spec 216 (review R6-F1): case folded fully, one character to several where Unicode says so ({@code ß} and {@code ẞ} to
-     * {@code SS}, {@code ﬁ} to {@code FI}), as APFS compares names; on top of {@link Pattern#UNICODE_CASE}, which folds one
-     * character to one.
+     * Spec 216: case folded fully, one character to several where Unicode says so ({@code ß} and {@code ẞ} to
+     * {@code SS}, {@code ﬁ} to {@code FI}), as APFS compares names; on top of {@link Pattern#UNICODE_CASE}, which folds
+     * one character to one.
      */
     static String fold(String s) {
         return s.toLowerCase(java.util.Locale.ROOT).toUpperCase(java.util.Locale.ROOT);
@@ -235,18 +236,18 @@ public final class DenyList {
     }
 
     /**
-     * A glob as the default file system's {@code glob:} matcher reads it on Linux and macOS, as a regular expression with
-     * {@link Pattern#DOTALL}. Spec 216 (reviews F1 of round 2, R3-F1 of PR #348): the JDK's own matcher stops {@code **} at
-     * a line break, so {@code vault/**} missed {@code vault/a\nb}; and paths are matched as strings, so no name needs to be
-     * encodable in the file name encoding ({@code LC_ALL=C}). Case is kept; see {@link #glob(String, boolean)}.
+     * A glob as the default file system's {@code glob:} matcher reads it on Linux and macOS, as a regular expression
+     * with {@link Pattern#DOTALL}. Spec 216: the JDK's own matcher stops {@code **} at a line break, so
+     * {@code vault/**} missed {@code vault/a\nb}; and paths are matched as strings, so no name needs to be encodable in
+     * the file name encoding ({@code LC_ALL=C}). Case is kept; see {@link #glob(String, boolean)}.
      */
     static Pattern glob(String glob) {
         return glob(glob, false);
     }
 
     /**
-     * As {@link #glob(String)}, ignoring case (Unicode case) when {@code ignoreCase} is set: on macOS, whose file system
-     * takes {@code .ENV} for {@code .env} (review R5-F1 of PR #348).
+     * As {@link #glob(String)}, ignoring case (Unicode case) when {@code ignoreCase} is set: on macOS, whose file
+     * system takes {@code .ENV} for {@code .env}.
      */
     static Pattern glob(String glob, boolean ignoreCase) {
         StringBuilder regex = new StringBuilder("^");
@@ -377,23 +378,23 @@ public final class DenyList {
         return b.isEmpty() && p.startsWith("/") ? "/" : b.toString();
     }
 
-    /** Spec 216 (review R4-F1): a glob or name in Unicode NFC. */
+    /** Spec 216: a glob or name in Unicode NFC. */
     static String nfc(String s) {
         return Normalizer.isNormalized(s, Normalizer.Form.NFC) ? s : Normalizer.normalize(s, Normalizer.Form.NFC);
     }
 
     /**
-     * Whether a pattern matches the name as given or in NFC; every match goes through here. Each glob is compiled as written
-     * and in NFC (review R4-F1 of PR #348: {@code données/**} denies {@code données} in decomposed form, NFD, as macOS and git
-     * can give it, and the other way round, the same on Linux and macOS; macOS's own matcher relies on
-     * {@link Pattern#CANON_EQ} instead, which has gaps). Both forms count, as NFC lengthens some characters (U+0958 becomes
-     * two), so a {@code ?} or a class written with one still matches the name as written (review R5-F2). When case is
-     * ignored, the folded forms of both count too (review R6-F1).
+     * Whether a pattern matches the name as given or in NFC; every match goes through here. Each glob is compiled as
+     * written and in NFC ({@code données/**} denies {@code données} in decomposed form, NFD, as macOS and git can give
+     * it, and the other way round, the same on Linux and macOS; macOS's own matcher relies on {@link Pattern#CANON_EQ}
+     * instead, which has gaps). Both forms count, as NFC lengthens some characters (U+0958 becomes two), so a {@code ?}
+     * or a class written with one still matches the name as written. When case is ignored, the folded forms of both
+     * count too.
      */
     private boolean any(List<Pattern> patterns, String name) {
         java.util.Set<String> forms = new java.util.LinkedHashSet<>(List.of(name, nfc(name)));
         if (ignoreCase) {
-            // Review R6-F1: and folded fully, as the globs are.
+            // And folded fully, as the globs are.
             forms.add(fold(name));
             forms.add(fold(nfc(name)));
         }

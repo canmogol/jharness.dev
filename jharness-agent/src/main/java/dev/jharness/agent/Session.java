@@ -63,7 +63,7 @@ public final class Session implements AutoCloseable {
     private volatile dev.jharness.events.HostClock clock = dev.jharness.events.HostClock.SYSTEM;
     /** Spec 206: the model body log, written only for profiles that log bodies. */
     private BodyLog bodies;
-    /** The secrets the MCP servers were started with, which a reload starts new or changed servers with too (review R4). */
+    /** The secrets the MCP servers were started with, which a reload starts new or changed servers with too. */
     private volatile java.util.function.Function<String, String> childSecrets = n -> null;
 
     private String profile;
@@ -72,7 +72,7 @@ public final class Session implements AutoCloseable {
     private HookRunner hooks;
     /** Spec 175: the MCP servers' settings as last started, and whether the project's tools may load. */
     private volatile dev.jharness.config.McpSettings mcpSettings = dev.jharness.config.McpSettings.defaults();
-    /** Review R2 of PR #308: the folders the session's MCP and language servers may write, which no tool reads back. */
+    /** The folders the session's MCP and language servers may write, which no tool reads back. */
     private volatile List<ToolDefinitions.Writes> serverWrites = List.of();
 
     private boolean projectTools;
@@ -350,8 +350,7 @@ public final class Session implements AutoCloseable {
         GitHead.Head head = GitHead.read(ws.root());
         started.put("branch", head == null ? null : head.name()).put("detached", head != null && head.detached());
         bus.publish(turns.get(), "session.started", started);
-        // Review F4 (spec 193): a secret a child gets that is too short to redact from its output is named, never
-        // shown.
+        // Spec 193: a secret a child gets that is too short to redact from its output is named, never shown.
         publishShortSecrets(bus, turns, shortSecrets(settings, loaded));
         // Spec 066: how much context the server loaded the model with, when the provider can ask.
         String contextNotice = provider.discoverContext();
@@ -390,7 +389,7 @@ public final class Session implements AutoCloseable {
             os.put("reason", sandbox.reason());
         }
         bus.publish(turns.get(), "sandbox.os", os);
-        // Spec 201 (review F2): bubblewrap or the C library too old to bind by descriptor, said once at start.
+        // Spec 201: bubblewrap or the C library too old to bind by descriptor, said once at start.
         sandbox.descriptorBindNotice()
                 .ifPresent(n -> bus.publish(
                         turns.get(), "session.log_notice", Json.object().put("notice", n)));
@@ -815,9 +814,7 @@ public final class Session implements AutoCloseable {
                     access.interactive(),
                     access.clock());
         }
-        // Security review of spec 128: the proxy's questions for a plugin's or a subagent's connection go where that
-        // caller's
-        // other questions go.
+        // The proxy's questions for a plugin's or a subagent's connection go where that caller's other questions go.
         PluginRunner pr = s.plugins;
         Prompter real = access.prompter() != null ? access.prompter() : Prompter.none();
         proxy.askAs((caller, op) -> pr != null && pr.owns(caller)
@@ -862,8 +859,7 @@ public final class Session implements AutoCloseable {
      */
     private static FunctionStore.Checker checker(Settings settings, EventBus bus, TurnCounter turns, ApiServices full) {
         return (name, code, gate) -> {
-            // Security review of spec 128: the calls go through the gate of the caller that asked to save it, never the
-            // session's.
+            // The calls go through the gate of the caller that asked to save it, never the session's.
             ApiServices quiet = new ApiServices(
                     full.files(),
                     op -> op.kind().changesState()
@@ -937,7 +933,7 @@ public final class Session implements AutoCloseable {
                 .toList();
     }
 
-    /** Review F4, R4 (spec 193): {@code secrets.short}, by name only, when any. */
+    /** Spec 193: {@code secrets.short}, by name only, when any. */
     private static void publishShortSecrets(EventBus bus, TurnCounter turns, List<String> names) {
         if (names.isEmpty()) {
             return;
@@ -960,8 +956,8 @@ public final class Session implements AutoCloseable {
                                 + " ~/.jharness/settings.json");
             }
             String token = v.strip();
-            // Spec 200 review F3: a token goes into an HTTP header; one that can't be a header value would make the
-            // JDK's error carry it.
+            // Spec 200: a token goes into an HTTP header; one that can't be a header value would make the JDK's error
+            // carry it.
             if (!token.chars().allMatch(ch -> ch > 0x20 && ch < 0x7f)) {
                 throw new ConfigException("git.credentials." + e.getKey() + ": secret " + e.getValue()
                         + " has a character a token can't have:"
@@ -2357,18 +2353,18 @@ public final class Session implements AutoCloseable {
     /** The tool definitions read again, and how they differ; {@code next} is null when they must not be used. */
     private record ToolReload(ToolDefinitions next, List<ExtensionChange> changes) {}
 
-    /** Review R2 of PR #308: the folders the MCP and language servers in {@code settings} may write. */
+    /** The folders the MCP and language servers in {@code settings} may write. */
     static List<ToolDefinitions.Writes> serverWrites(dev.jharness.config.Settings settings) {
         return ToolDefinitions.serverWrites(settings.mcp(), settings.languageServers());
     }
 
     /**
-     * Reviews P2 and Q1 of PR #308: puts {@code next} in use as checked against the children running at that moment, in
-     * one step; a child started before holds its folders by then, and one started after runs the checked definitions
-     * (BuildOperations refuses a run prepared from replaced ones).
+     * Puts {@code next} in use as checked against the children running at that moment, in one step; a child started
+     * before holds its folders by then, and one started after runs the checked definitions (BuildOperations refuses a
+     * run prepared from replaced ones).
      */
     private void useCheckedTools(ToolDefinitions next, List<ExtensionChange> done) {
-        // Review Q1 of PR #308: checked against the children running now and put in use as one step.
+        // Checked against the children running now and put in use as one step.
         ToolDefinitions again = buildOps.useTools(next, held -> {
             List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites);
             w.addAll(held);
@@ -2384,7 +2380,7 @@ public final class Session implements AutoCloseable {
         }
     }
 
-    /** The servers' writable folders and, Review L2 of PR #308, those of the background processes still running. */
+    /** The servers' writable folders and those of the background processes still running. */
     private List<ToolDefinitions.Writes> reloadWrites() {
         List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites);
         if (buildOps != null) {
@@ -2529,9 +2525,8 @@ public final class Session implements AutoCloseable {
             var next = Settings.userMcp(home);
             var before = mcpSettings;
             if (!mcpChanges(next).isEmpty()) {
-                // Review S3 of PR #308: before the new servers start, the loaded tools are checked against what they
-                // may
-                // write; one whose reads lies there is dropped, even when a project tool file waits for confirmation.
+                // Before the new servers start, the loaded tools are checked against what they may write; one whose
+                // reads lies there is dropped, even when a project tool file waits for confirmation.
                 List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(ToolDefinitions.serverWrites(next, null));
                 serverWrites.stream()
                         .filter(x -> x.who().startsWith("the language server "))
@@ -2556,7 +2551,7 @@ public final class Session implements AutoCloseable {
                         started.add(next.servers().get(e.getKey()));
                     }
                 }
-                // Review R4 (spec 193): a new or changed server's short secrets are named as at start.
+                // Spec 193: a new or changed server's short secrets are named as at start.
                 publishShortSecrets(bus, turns, tooShort(mcpSecretNames(started), childSecrets));
                 mcpSettings = next;
                 prompt = true;

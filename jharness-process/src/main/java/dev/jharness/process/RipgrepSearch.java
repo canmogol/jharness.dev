@@ -113,9 +113,8 @@ public final class RipgrepSearch implements Search {
     }
 
     private List<String> listArgs(Path dir, String glob, boolean open) {
-        // Reviews R3 and R7 of PR #343: each path ends in NUL (a name may hold a newline), and rg prints no message
-        // about
-        // a file or folder it can't read or an ignore file it can't parse, so the only text left is a fatal error.
+        // Each path ends in NUL (a name may hold a newline), and rg prints no message about a file or folder it can't
+        // read or an ignore file it can't parse, so the only text left is a fatal error.
         List<String> a = new ArrayList<>(
                 List.of("--files", "--no-config", "--sort=path", "--null", "--no-messages", "--no-ignore-messages"));
         if (glob != null) {
@@ -197,9 +196,9 @@ public final class RipgrepSearch implements Search {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
         // Spec 212: as grep does, a folder rg can't read (on macOS the hidden ~/.jharness of a home workspace, which a
-        // glob such as **/* brings into the walk) leaves the rest listed, marked truncated (review R3 of PR #343).
-        // Review R7: every path ends in NUL; text after the last one is a fatal error (a bad glob), printed before
-        // any path, or the cut-off end of output too long to keep.
+        // glob such as **/* brings into the walk) leaves the rest listed, marked truncated. Every path ends in NUL;
+        // text after the last one is a fatal error (a bad glob), printed before any path, or the cut-off end of output
+        // too long to keep.
         String full = r.full();
         int end = full.lastIndexOf('\0') + 1;
         String tail = full.substring(end);

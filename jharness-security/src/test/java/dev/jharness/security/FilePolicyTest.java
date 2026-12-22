@@ -365,8 +365,8 @@ class FilePolicyTest {
     }
 
     /**
-     * Review R6-F1 of PR #348: hidden also checks a path's real form on disk, so a name the file system takes for a denied
-     * file (on macOS {@code paßwords/x.txt} for {@code passwords/x.txt}; here a link into {@code secrets/}) is hidden; a path
+     * {@code hidden} also checks a path's real form on disk, so a name the file system takes for a denied file (on
+     * macOS {@code paßwords/x.txt} for {@code passwords/x.txt}; here a link into {@code secrets/}) is hidden; a path
      * whose real form can't be read is hidden rather than shown.
      */
     @Test

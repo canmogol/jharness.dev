@@ -465,10 +465,11 @@ public final class FilePolicy {
     }
 
     /**
-     * Spec 216 (review R6-F1 of PR #348): whether the workspace path's real form on disk is denied: the deepest part of it
-     * that exists, with its links resolved and its names as the file system holds them, then the rest as given. On macOS
-     * {@code paßwords/x.txt} is the file {@code passwords/x.txt}. A path whose real form can't be read for another reason
-     * than that it doesn't exist is hidden. A real form outside the workspace isn't checked against the deny list here.
+     * Spec 216: whether the workspace path's real form on disk is denied: the deepest part of it that exists, with its
+     * links resolved and its names as the file system holds them, then the rest as given. On macOS
+     * {@code paßwords/x.txt} is the file {@code passwords/x.txt}. A path whose real form can't be read for another
+     * reason than that it doesn't exist is hidden. A real form outside the workspace isn't checked against the deny
+     * list here.
      */
     private boolean deniedOnDisk(String relative) {
         Path root = workspace.root();
