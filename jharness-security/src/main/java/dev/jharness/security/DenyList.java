@@ -31,16 +31,37 @@ public final class DenyList {
     /** Spec 216 (review R5-F1): whether matching ignores case, as on macOS. */
     private final boolean ignoreCase;
 
-    private final List<Pattern> byName = new ArrayList<>();
-    private final List<Pattern> byPath = new ArrayList<>();
-
-    public DenyList(List<String> extra) {
-        this(extra, true);
+    /** How the list reads its globs. */
+    private enum Reading {
+        /**
+         * A list of what is denied: a glob with '/' that names a folder counts for everything in it, and {@code vault/},
+         * {@code /vault}, {@code ./vault} and {@code **}{@code /vault} are read as in {@code .gitignore}.
+         */
+        DENIED,
+        /** A list of what may be read back: each glob matches only what it says as written, since more would show more. */
+        AS_WRITTEN
     }
 
-    /** Spec 177: these globs alone, without the built-in ones, read the same way; for what a tool may read back. */
+    private final Reading reading;
+
+    private final List<Pattern> byName = new ArrayList<>();
+    private final List<Pattern> byPath = new ArrayList<>();
+    /**
+     * Those of {@link #byPath} that a path's folders are matched against too. Not the ones made from {@code x/**}, which
+     * match everything below {@code x} themselves; so the built-in globs alone cost no look at the folders.
+     */
+    private final List<Pattern> byFolder = new ArrayList<>();
+
+    public DenyList(List<String> extra) {
+        this(extra, true, IGNORE_CASE, Reading.DENIED);
+    }
+
+    /**
+     * These globs alone, without the built-in ones, each matching only what it says as written: for what a tool may read
+     * back, where the wider reading of a deny list would show more than the globs name.
+     */
     public static DenyList only(List<String> globs) {
-        return new DenyList(globs, false);
+        return new DenyList(globs, false, IGNORE_CASE, Reading.AS_WRITTEN);
     }
 
     /** Spec 216 (review R5-F1): whether matching ignores case on this system: on macOS, whose file system does. */
@@ -49,15 +70,12 @@ public final class DenyList {
 
     /** For tests: the built-in globs and {@code extra}, ignoring case or not whatever the system. */
     static DenyList withCase(List<String> extra, boolean ignoreCase) {
-        return new DenyList(extra, true, ignoreCase);
+        return new DenyList(extra, true, ignoreCase, Reading.DENIED);
     }
 
-    private DenyList(List<String> extra, boolean builtIn) {
-        this(extra, builtIn, IGNORE_CASE);
-    }
-
-    private DenyList(List<String> extra, boolean builtIn, boolean ignoreCase) {
+    private DenyList(List<String> extra, boolean builtIn, boolean ignoreCase, Reading reading) {
         this.ignoreCase = ignoreCase;
+        this.reading = reading;
         List<String> all = new ArrayList<>(builtIn ? BUILT_IN : List.of());
         all.addAll(extra);
         this.globs = List.copyOf(all);
@@ -93,8 +111,96 @@ public final class DenyList {
         if (g.contains("/")) {
             byPath.add(m);
             byPath.addAll(more);
+            if (!g.endsWith("/**")) {
+                byFolder.add(m);
+            }
         } else {
             byName.add(m);
+        }
+        if (reading == Reading.DENIED) {
+            compile(Spelling.of(g), ignoreCase);
+        }
+    }
+
+    /** Adds what a glob in one of {@code .gitignore}'s spellings means, besides what it matches as written. */
+    private void compile(Spelling s, boolean ignoreCase) {
+        String g = s.glob();
+        if (!s.differs() || g.isEmpty()) {
+            return;
+        }
+        if (g.endsWith("/**")) {
+            String folder = g.substring(0, g.length() - 3);
+            byPath.add(glob(g, ignoreCase));
+            byPath.add(glob(folder, ignoreCase));
+            if (!s.fromTop()) {
+                byPath.add(glob("**/" + g, ignoreCase));
+                byPath.add(glob("**/" + folder, ignoreCase));
+            }
+        } else if (s.fromTop() || g.contains("/")) {
+            Pattern m = glob(g, ignoreCase);
+            byPath.add(m);
+            byFolder.add(m);
+            // For **/a/vault the glob as written matches below the top.
+        } else {
+            byName.add(glob(g, ignoreCase));
+        }
+    }
+
+    /**
+     * A deny glob without the marks {@code .gitignore} gives a meaning: a leading {@code /} or {@code ./} (from the top of
+     * the workspace or mount only), a leading {@code **}{@code /} (at every level, the top included) and a trailing
+     * {@code /} (a folder; here a file of that name too, so the answer doesn't depend on what is on disk).
+     *
+     * @param glob what is left; empty when the glob names nothing ({@code /}, {@code ./}, {@code .})
+     * @param fromTop whether it counts from the top only, also without a '/' in it
+     * @param everyLevel whether it counts at every level, also with a '/' in it
+     * @param differs whether the glob was written with any of them
+     */
+    private record Spelling(String glob, boolean fromTop, boolean everyLevel, boolean differs) {
+
+        static Spelling of(String written) {
+            String g = plainSlashes(written);
+            boolean fromTop = false;
+            boolean everyLevel = false;
+            while (g.startsWith("/") || g.startsWith("./")) {
+                g = g.substring(g.indexOf('/') + 1);
+                fromTop = true;
+            }
+            while (g.endsWith("/")) {
+                g = g.substring(0, g.length() - 1);
+            }
+            while (g.startsWith("**/")) {
+                g = g.substring(3);
+                fromTop = false;
+                everyLevel = true;
+            }
+            if (g.equals(".")) {
+                g = "";
+            }
+            return new Spelling(g, fromTop, everyLevel, !g.equals(written));
+        }
+
+        /** {@code \/} is a '/' like any other; every other escape stays. */
+        private static String plainSlashes(String g) {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < g.length(); i++) {
+                char c = g.charAt(i);
+                if (c == '\\' && i + 1 < g.length()) {
+                    char next = g.charAt(++i);
+                    if (next != '/') {
+                        b.append(c);
+                    }
+                    b.append(next);
+                } else {
+                    b.append(c);
+                }
+            }
+            return b.toString();
+        }
+
+        /** The same in rg's syntax, which is {@code .gitignore}'s: a glob with a '/' counts from the top anyway. */
+        String forRipgrep() {
+            return (fromTop ? "/" : everyLevel ? "**/" : "") + glob;
         }
     }
 
@@ -107,8 +213,25 @@ public final class DenyList {
         return s.toLowerCase(java.util.Locale.ROOT).toUpperCase(java.util.Locale.ROOT);
     }
 
+    /** The globs as written. */
     public List<String> globs() {
         return globs;
+    }
+
+    /**
+     * The globs for rg's {@code -g}, meaning what this list makes of them: rg would take {@code ./vault} literally and
+     * {@code vault/} for a folder only. One that names nothing is left out. rg still takes {@code x/**} from the top only,
+     * where this list matches it below nested folders too.
+     */
+    public List<String> ripgrepGlobs() {
+        List<String> out = new ArrayList<>();
+        for (String written : globs) {
+            Spelling s = Spelling.of(written);
+            if (!s.glob().isEmpty()) {
+                out.add(s.differs() ? s.forRipgrep() : written);
+            }
+        }
+        return List.copyOf(out);
     }
 
     /**
@@ -306,11 +429,24 @@ public final class DenyList {
             return true;
         }
         String p = normal(relative);
-        if (any(byPath, p)) {
+        if (any(byPath, p) || reading == Reading.DENIED && inDeniedFolder(p)) {
             return true;
         }
         for (String part : p.split("/")) {
             if (!part.isEmpty() && any(byName, part)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a path glob names a folder above {@code p}. An absolute path has no folders from the workspace's top. */
+    private boolean inDeniedFolder(String p) {
+        if (byFolder.isEmpty() || p.startsWith("/")) {
+            return false;
+        }
+        for (int i = p.indexOf('/'); i >= 0; i = p.indexOf('/', i + 1)) {
+            if (any(byFolder, p.substring(0, i))) {
                 return true;
             }
         }
@@ -337,7 +473,8 @@ public final class DenyList {
             }
         }
         boolean plain = denied(relative);
-        if (!plain && !folderAboveDenied(parts, parts.length - 1)) {
+        // A deny list denies whatever a denied folder holds, so there the folders need no second look.
+        if (!plain && (reading == Reading.DENIED || !folderAboveDenied(parts, parts.length - 1))) {
             return false;
         }
         int at = buildFolderAt(parts, parts.length - 1, buildFolder);

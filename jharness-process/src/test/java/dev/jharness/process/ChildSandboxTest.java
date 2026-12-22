@@ -1423,6 +1423,59 @@ class ChildSandboxTest {
         assertFalse(o.contains("SECRET-.config/gh/other"));
     }
 
+    /**
+     * A tool's {@code reads} glob is a list of what it may read back, so it is matched as written: naming a folder gives
+     * back no secret in it, whatever the spelling, also when {@code files.deny} names that folder in one that used to deny
+     * nothing (D-255).
+     */
+    @Test
+    void readsOfAFolderGiveBackNoSecretInIt() throws Exception {
+        Files.createDirectories(ws.resolve("a/vault"));
+        Files.writeString(ws.resolve("a/vault/.env"), "SECRET-ENV\n");
+        Files.writeString(ws.resolve("a/vault/plain.txt"), "PLAIN\n");
+        for (String glob : List.of("a/vault", "a/vault/", "/a/vault", "./a/vault", "vault/", "/a/*", "a/*")) {
+            for (List<String> deny : List.of(
+                    List.<String>of(), List.of("a/vault/"), List.of("/a/vault"), List.of("vault/"), List.of("./a/*"))) {
+                ChildSandbox s =
+                        ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, deny));
+                assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+                var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(), List.of(glob), false));
+                String o = run(s, "cat a/vault/.env a/vault/plain.txt 2>/dev/null", g)
+                        .output();
+                String what = "reads " + glob + ", files.deny " + deny + ": " + o;
+                assertFalse(o.contains("SECRET-ENV"), what);
+                boolean namesIt = glob.equals("a/vault") || glob.equals("a/*");
+                assertEquals(deny.isEmpty() || namesIt, o.contains("PLAIN"), what);
+            }
+        }
+    }
+
+    /** A build folder denied as {@code target/} and read back by its name is left alone, as when that spelling did nothing. */
+    @Test
+    void aBuildFolderReadBackIsLeftAlone() throws Exception {
+        Files.createDirectories(ws.resolve("target"));
+        Files.writeString(ws.resolve("target/x.key"), "x");
+        var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of("target/"));
+        List<Path> back = new java.util.ArrayList<>();
+        assertEquals(List.of(), ChildSandbox.deniedInWorkspace(p, List.of("target"), back));
+        assertEquals(List.of(), back);
+        assertEquals(List.of(ws.resolve("target")), ChildSandbox.deniedInWorkspace(p, List.of()));
+    }
+
+    /** A folder denied before and read back is given back whole, as before. */
+    @Test
+    void aDeniedFolderReadBackIsWhole() throws Exception {
+        Files.createDirectories(ws.resolve("a/vault/d"));
+        Files.writeString(ws.resolve("a/vault/d/x"), "x");
+        for (String deny : List.of("a/vault", "a/vault/**", "**/vault")) {
+            List<Path> back = new java.util.ArrayList<>();
+            var p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home, List.of(deny));
+            List<Path> hidden = ChildSandbox.deniedInWorkspace(p, List.of("a/vault"), back);
+            assertEquals(List.of(ws.resolve("a/vault")), back, deny);
+            assertTrue(hidden.stream().noneMatch(h -> h.startsWith(ws.resolve("a"))), deny + hidden);
+        }
+    }
+
     /** Spec 177 AC-01, AC-02, AC-03 on macOS: the profile denies reads and writes of every hidden path and allows reads back. */
     @Test
     void theSeatbeltProfileHidesTheListAndDeniedFiles() throws Exception {

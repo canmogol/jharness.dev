@@ -439,13 +439,21 @@ public final class FilePolicy {
                     .toString()
                     .replace('\\', '/'));
         }
-        // A workspace path in a build folder is hidden only as the OS sandbox's walk would hide it;
-        // an
-        // absolute one gets no exemption.
+        // A workspace path in a build folder is hidden only as the OS sandbox's walk would hide it; an absolute one
+        // gets
+        // no exemption.
         boolean given = isAbsolute(resultPath)
-                ? deny.denied(resultPath)
+                ? deny.denied(resultPath) || deny.denied(inWorkspace(resultPath))
                 : deny.deniedInWorkspace(resultPath, this::buildFolder);
         return given || deniedOnDisk(resultPath);
+    }
+
+    /** An absolute path in the workspace relative to it, so the globs that count from its top apply; else as it is. */
+    private String inWorkspace(String absolute) {
+        Path p = Path.of(absolute).normalize();
+        return p.startsWith(workspace.root())
+                ? workspace.root().relativize(p).toString().replace('\\', '/')
+                : absolute;
     }
 
     private static boolean isAbsolute(String p) {

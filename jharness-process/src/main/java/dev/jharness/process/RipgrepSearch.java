@@ -67,7 +67,7 @@ public final class RipgrepSearch implements Search {
         if (open) {
             return;
         }
-        for (String g : deny.globs()) {
+        for (String g : deny.ripgrepGlobs()) {
             a.add("-g");
             a.add("!" + g);
         }

@@ -1220,6 +1220,7 @@ public final class ChildSandbox {
     /** As above; the deny-listed files that {@code keep} leaves readable go to {@code kept}. */
     static List<Path> deniedInWorkspace(Policy p, List<String> keep, List<Path> kept) {
         DenyList readable = DenyList.only(keep);
+        DenyList asWritten = DenyList.only(p.deny().globs());
         Path ws = p.workspace();
         List<Path> out = new ArrayList<>();
         try {
@@ -1233,7 +1234,10 @@ public final class ChildSandbox {
                     if (".git".equals(String.valueOf(dir.getFileName()))) {
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
-                    if (denied(dir)) {
+                    // A folder denied only by the wider reading of a glob such as a/vault/ (D-255) and read back by its
+                    // name stays as it was before that reading, and its deny-listed files stay hidden: reading it back
+                    // whole would show them.
+                    if (denied(dir) && !(isKept(dir) && !asWritten.deniedEntry(ws.relativize(dir)))) {
                         add(dir, false);
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
