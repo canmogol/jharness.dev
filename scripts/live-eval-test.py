@@ -475,6 +475,25 @@ class Phases(Fixture):
             self.assertFalse(any(n.endswith("/secrets") or n.endswith("settings.json") for n in tar.getnames()))
 
 
+    def test_an_opus_run_is_capped_at_8_and_others_at_5(self):
+        """D-252, amended 2026-12-22: Opus runs get $8, Sonnet stays at $5; the handout still bounds both."""
+        self.assertEqual(8.0, live.per_model("claude-opus-5-6"))
+        self.assertEqual(8.0, live.per_model("claude-opus-5-5"))
+        self.assertEqual(5.0, live.per_model("claude-sonnet-5-6"))
+        self.task("a")
+        log = os.path.join(self.tmp, "log.jsonl")
+        names = ("claude-sonnet-5-6", "claude-opus-5-6")
+        p, _ = self.run_live(",".join(names), 45, {"FAKE_COST": "1", "FAKE_LOG": log}, settings=priced(names=names))
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertIn("claude-sonnet-5-6 with --max-cost $5.00", p.stdout)
+        self.assertIn("claude-opus-5-6 with --max-cost $8.00", p.stdout)
+        caps = {a[a.index("--model") + 1]: a[a.index("--max-cost") + 1] for a in (json.loads(l)["args"] for l in lines_of(log))}
+        self.assertEqual({"claude-sonnet-5-6": "4.8312", "claude-opus-5-6": "7.8312"}, caps)
+        # What is left still bounds an Opus run.
+        os.remove(log)
+        p, _ = self.run_live("claude-opus-5-6", 6, {"FAKE_COST": "1", "FAKE_LOG": log}, settings=priced(names=names))
+        self.assertIn("claude-opus-5-6 with --max-cost $6.00", p.stdout)
+
 class EvalTasks(Fixture):
     def test_results_carry_tags_commit_and_trigger(self):
         self.task("a", tags=("multi-file",))

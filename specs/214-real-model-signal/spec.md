@@ -66,7 +66,7 @@ The answers are in [Questions](#questions); D-252 records them.
 | `--replay` | Replies are priced like the session's profile when it has a price, so the limit can be tested without a model |
 | `scripts/eval.py --max-cost USD` | The run's cap: each task gets `jharness --max-cost` set to what is left, less a reserve of every request that can be in flight, each at the worst of every profile the run can reach, since a subagent may pick any (review F6 and R3 of PR #352); a task left less than `--min-task` ($0.25) is `skipped: cap`, and one its limit stopped is `capped`, out of the score; a reachable profile without a price stops the run (exit 2). Spend goes to a ledger as each task ends; a task without a known cost counts at its full limit plus its reserve (review F2, R4) |
 | `scripts/live-eval.py budget` | From the spend ledgers on the `eval-results` branch: a scheduled run starts only while the month spent under $40; no run is handed more than what is left below $45; an unreadable branch starts no run (review F4, F6) |
-| `scripts/live-eval.py run` | One `eval.py` per model, each with `min($5, what is left)`; a model with under $0.50 left is skipped |
+| `scripts/live-eval.py run` | One `eval.py` per model, each with `min($5, what is left)`, or `min($8, what is left)` for an Opus model (D-252, amended 2026-12-22); a model with under $0.50 left is skipped |
 | The workspace limit | The user sets one on the key's Anthropic workspace, in the Anthropic console |
 
 ### 3. The live eval job

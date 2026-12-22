@@ -95,6 +95,8 @@ after one request and was scored as a fail (23/24).
 | --- | --- | --- |
 | C1 (low) a task started with almost nothing left counts as a fail | A task left less than `--min-task` (default $0.25, about two typical requests) is `skipped: cap` without running; a task whose run ends with `stopReason` `max_cost` is `capped`: neither a pass nor a fail, out of the score, the tags and the regression rules, counted in `summary.capped` and shown in the live job's summary. The $5 cap and the reserve are unchanged | `test_a_task_with_too_little_left_is_skipped_not_started`, `test_a_task_its_limit_stopped_is_capped_not_failed` |
 
+The user, 2026-12-22: an Opus run is capped at $8 (D-252 amended), since the reserve over every reachable profile left a $5 Opus run about $2.72 for its tasks; Sonnet stays at $5, the $45 handout and $50 ceiling stay. `live-eval.py run` gives each model `min(per_model(model), what is left)`; `test_an_opus_run_is_capped_at_8_and_others_at_5`.
+
 ## The 5.6 models
 
 The user, 2026-12-21: Claude Opus 5.6 and Sonnet 5.6 came out at the 5.5 prices and replace 5.5 in the live job; 5.5

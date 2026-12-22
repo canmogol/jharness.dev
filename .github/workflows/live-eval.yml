@@ -1,7 +1,8 @@
 # Spec 214, D-252: the evals against a real model, so a change that makes the agent worse with a real model shows up
 # while every replayed check stays green. Weekly with Sonnet 5.6, and with Opus 5.6 too on a release branch or by hand
 # (D-252, amended 2026-12-21; the 5.5 models stay selectable by hand, for a comparison run).
-# The candidate a green ci run built is what runs, on linux-amd64. Each model's run stops at $5 (jharness --max-cost);
+# The candidate a green ci run built is what runs, on linux-amd64. Each model's run stops at $5, an Opus run at $8
+# (jharness --max-cost; D-252, amended 2026-12-22);
 # a scheduled run starts only below the month's planned $40, and no run is handed more than $45 of the $50 ceiling.
 # The key lives in the live-eval environment, which only master and release-* may use; this workflow never runs for a
 # pull request or a fork (scripts/live-eval-check.py, in the lint job, keeps it so; the environment's branch rule is

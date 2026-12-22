@@ -8,7 +8,8 @@
       scheduled run starts only below the planned $40 a month; no run is handed more than $45 of the $50 ceiling. A
       missing HISTORY starts no run, unless --first-run says the branch is known not to exist yet.
   live-eval.py run BIN --home DIR --models M1,M2 --left USD --out DIR [--time-budget S] [--timeout S] [...]
-      The keyed phase: scripts/eval.py --sessions once per model, each with --max-cost min($5, what the ledgers leave)
+      The keyed phase: scripts/eval.py --sessions once per model, each with --max-cost min($5, $8 for Opus,
+      what the ledgers leave)
       and its share of the time. Only jharness runs. Writes OUT/spend/MODEL.jsonl as tasks run, then searches
       OUT/work for the key in any common encoding; if found, removes OUT/work (the ledgers stay) and exits 3. Otherwise
       packs each model's sessions into OUT/sessions/MODEL.tar.gz.
@@ -54,6 +55,14 @@ import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PER_MODEL = 5.0
+# D-252, amended 2026-12-22: an Opus run is capped at $8, since the reserve over every reachable profile left a $5 Opus
+# run about $2.72 for its tasks.
+OPUS_PER_MODEL = 8.0
+
+
+def per_model(model):
+    """A model's cap for one run: $8 for an Opus model, $5 for any other."""
+    return OPUS_PER_MODEL if "opus" in model.lower() else PER_MODEL
 PLANNED = 40.0
 CEILING = 50.0
 # Review F6 of PR #352: no run is handed the last $5 below the ceiling, for what an estimate can't see.
@@ -200,7 +209,7 @@ def run(args):
     code = 0
     deadline = None if args.time_budget is None else time_now() + args.time_budget
     for i, model in enumerate(models):
-        cap = round(min(PER_MODEL, left), 4)
+        cap = round(min(per_model(model), left), 4)
         if cap < MIN_RUN:
             print("live-eval: %s left out: $%.2f left this month" % (model, left), flush=True)
             continue
