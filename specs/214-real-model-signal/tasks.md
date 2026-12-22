@@ -52,7 +52,7 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 - [x] T030 R2: the guard reads the workflows as YAML; the environment in any form; every wide secrets read (AC-05)
 - [x] T031 R3: the reserve at the worst reachable profile (AC-06)
 - [x] T032 R4: unknown spend at limit plus reserve; a lost spend artifact counts $45 and fails the record job (AC-06, AC-10)
-- [ ] T033 CI green after the second review's fixes
+- [x] T033 CI green after the second review's fixes
 
 ## Traceability
 
