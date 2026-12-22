@@ -20,6 +20,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -34,20 +35,32 @@ public final class JavaSearch implements Search {
 
     private final Workspace ws;
     private final DenyList deny;
+    /** The mounted folders' roots: the deny list's paths in one count from there, whichever folder in it is searched. */
+    private final Supplier<List<Path>> mounts;
 
     public JavaSearch(Workspace ws) {
         this(ws, new DenyList(List.of()));
     }
 
     public JavaSearch(Workspace ws, DenyList deny) {
-        this.ws = ws;
-        this.deny = deny;
+        this(ws, deny, List::of);
     }
 
-    /** Path relative to the root being searched, for deny matching. */
-    private String rel(Path root, Path p) {
-        Path base = p.startsWith(ws.root()) ? ws.root() : root;
-        return base.relativize(p).toString().replace('\\', '/');
+    public JavaSearch(Workspace ws, DenyList deny, Supplier<List<Path>> mounts) {
+        this.ws = ws;
+        this.deny = deny;
+        this.mounts = mounts;
+    }
+
+    /** The folder the deny list's paths count from in a search of {@code dir}: the workspace, or the mount that holds it. */
+    private Path denyRoot(Path dir) {
+        return dir.startsWith(ws.root())
+                ? ws.root()
+                : mounts.get().stream().filter(dir::startsWith).findFirst().orElse(dir);
+    }
+
+    private static String rel(Path root, Path p) {
+        return root.relativize(p).toString().replace('\\', '/');
     }
 
     @Override
@@ -71,6 +84,7 @@ public final class JavaSearch implements Search {
     private List<Path> walk(Path dir, String glob, boolean givenInBuildFolder) {
         PathMatcher matcher = glob(glob);
         Path base = dir.startsWith(ws.root()) ? ws.root() : dir;
+        Path denyRoot = denyRoot(dir);
         // The deny list leaves nothing out below a real build folder, as no child is kept from it.
         boolean open = givenInBuildFolder && Search.inBuildFolder(ws, deny, dir);
         List<Path> out = new ArrayList<>();
@@ -78,7 +92,7 @@ public final class JavaSearch implements Search {
             Files.walkFileTree(dir, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
-                    return !d.equals(dir) && (hidden(d) || !open && deny.denied(rel(base, d)))
+                    return !d.equals(dir) && (hidden(d) || !open && deny.denied(rel(denyRoot, d)))
                             ? FileVisitResult.SKIP_SUBTREE
                             : FileVisitResult.CONTINUE;
                 }
@@ -87,7 +101,7 @@ public final class JavaSearch implements Search {
                 public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
                     if (a.isRegularFile()
                             && !hidden(f)
-                            && (open || !deny.denied(rel(base, f)))
+                            && (open || !deny.denied(rel(denyRoot, f)))
                             && matcher.matches(base.relativize(f))) {
                         out.add(f);
                     }

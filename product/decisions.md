@@ -263,6 +263,7 @@ Last updated: 2026-12-22
 | D-250 | Git output and the home's credential files (spec 216): `api.git` status, diff and show leave out every path the file policy's `hidden` hides (deny list, build folders included; `~/.jharness`; the home's credential files), by a `-z` status written again and by `:(top,literal,exclude)` pathspecs from a first listing; `rev` names commits, `show REV:PATH` checks its path, a blob or tree by hash is refused; the home list (`HiddenHome`) is hidden from path calls like the deny list wherever the workspace or a mount reaches it | Accepted; amended by D-251 (deny-listed files in build folders show) |
 | D-251 | Build folders fully open to the agent (spec 217): in a real `node_modules` or `target` folder inside the workspace (D-249), the agent's calls by name read, write, edit, move, stage and delete deny-listed files, and listings, searches at or in the folder and git output show them; a call is refused if either form of its path, where it really is or as given, is deny-listed outside a build folder (given with `..`, through a link or in another spelling counts as outside); to see such files, search the build folder itself or open them by name; rg without exclusions runs with the OS sandbox's walk; `~/.jharness` and the home's credential files stay hidden there; a glob reaching into a build folder still hides nothing there (spec 213 Q-1) | Accepted |
 | D-252 | A real-model signal (spec 214): 24 eval tasks; a live eval job on linux-amd64, weekly with Sonnet 5.6 and on `release-*` branches and by hand with Opus 5.6 too (the 5.6 models replaced 5.5, the user 2026-12-21), each model capped at $5 by `jharness --max-cost` ($8 for Opus, amended 2026-12-22), $40 a month planned and $50 at most; results on the `eval-results` branch; a regression fails the run and must be fixed or explained before the next tag; the key in a branch-limited environment, never for forks or pull requests; a real model required in the release test | Accepted |
+| D-255 | A denied folder denies what it holds (spec 222): a `files.deny` glob with a `/` that names a folder (`a/vault`, `a/*`) counts for everything in it, for calls by name, both searches, the OS sandbox's walk and git output; `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore`, except that a trailing `/` denies a file of that name too; a tool file's `reads` globs still match only what they say as written | Accepted |
 
 ---
 
@@ -4707,6 +4708,31 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-21 (answers to spec 214's questions, all recommended options, and the $50 monthly ceiling). Amended by the user 2026-12-21: the 5.6 models replace 5.5. Amended 2026-12-22: Opus runs capped at $8; the reserve over every reachable profile left a $5 Opus run about $2.72 for its tasks.
 
+## D-255 — A denied folder denies what it holds
+
+**Decision.** Spec 222. Amends D-041 (how the deny list reads its globs).
+
+| Part | Choice |
+| --- | --- |
+| One meaning | Each glob is a name at every level or from the top, whatever marks it is written with (`**/a/vault/`, `./**/a/*`); every pattern and rg's glob come from that |
+| Folders | A glob with a `/` is matched against the path and every folder above it, as a glob without one already was. `a/*` denies `a/x/y` too |
+| `vault/`, `a/vault/` | The trailing `/` is dropped, so a file of that name is denied too, where `.gitignore` takes folders only. `*/` and `**/` therefore deny everything, as `*` and `**` do |
+| `/vault`, `./vault` | From the top of the workspace or mount only |
+| `**/vault`, `**/vault/**` | At every level, the top included |
+| `a**b` | A `**` inside a name crosses folders, at every level: `a/x/b` and what it holds are denied |
+| Nothing left (`/`, `./`, `.`, an empty glob) | Denies nothing. An empty glob made every rg search come back empty before |
+| rg | Gets the same meanings as `-g !GLOB`. A glob `x/**` still counts from the top only there, and the file policy drops what rg shows below nested folders (D-251's engine difference) |
+| Mounts | The globs count from the mount's root, in the Java search of a folder inside a mount too |
+| A tool file's `reads` | A list of what may be read back, so each glob matches only what it says as written: `a/vault` doesn't give back `a/vault/.env`. What it names is read-only for the tool; in a folder only the new reading denies, deny-listed files stay hidden. It never gives back anything on the home's hidden list or in `~/.jharness`, which only `~/PATH` names, and only outside the workspace (D-213), so with the home as the workspace a tool gets none of it: use a workspace below the home (on Linux a glob did give it back before) |
+| Links in a denied folder | A link a glob matches by itself, not only through the folder's glob, still hides the file it leads to, so denying a folder never shows a file; one that leads to a folder holding the denied one hides nothing more. A path `files.deny` names as written and `reads` gives back wins over a denied link to it. A folder in both lists that holds a home credential stays hidden, with its other files, when a denied link hides a folder above it |
+| Build folders | Unchanged (D-249, D-251): `target/classes` hides nothing in a real `target`; a denied folder at or above a build folder keeps it denied |
+
+**Why.** `a/vault` denied the path and nothing in it: listings and the sandbox stopped at the folder, but `api.readFile("a/vault/x")` read the file, while the user guide says a folder `files.deny` names is denied. The four spellings denied nothing in calls by name, without a word.
+
+**Rejected.** Adding `/**` to every path glob (`x/**` also matches below nested folders, so `a/vault` would deny `b/a/vault`). The wider reading for `reads` (it would show children files that are hidden today). Denying only folders for a trailing `/` (the answer would depend on what is on disk).
+
+**Source.** User, 2026-12-22. Specifying 222-deny-folder-globs.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4973,6 +4999,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q261 | Should `api.git` leave out what the file calls hide (spec 212 Q-1), and the file calls hide the home's credential files when the workspace reaches them? | Yes: queued as spec 216 after spec 213; after it, on 2026-12-21, `log` keeps commits whose only changes are hidden, and tracked home credential files stay unreadable to git | The user, 2026-12-21 | D-250 |
 | Q262 | Should the agent's own calls, listings, searches and git output treat deny-listed files in a real `node_modules` or `target` folder as ordinary files, as children do (spec 213 Q-2), and should a deny glob reaching into one still hide nothing there (Q-1)? | Yes to both: the api reads, writes, edits, moves and deletes them and the results show them; `~/.jharness` and the home's credential files stay hidden everywhere | The user, 2026-12-21 | D-251 |
 | Q263 | Spec 214: when does a live eval run, with which models, under what spend cap and how is it enforced, where do results go, what is a regression and what follows, how is the key kept, and what model does the release tester use? | Weekly, release branches and by hand; Sonnet 5.5 every run, Opus 5.5 on release branches (amended the same day: the 5.6 models replace 5.5); $5 a model per run ($8 for Opus, amended 2026-12-22), $40 a month planned, $50 at most, with `jharness --max-cost` and a workspace limit; an `eval-results` branch; 2 tasks under the median of 3 runs, or a task failing twice (a task skipped or cut off twice counts too, the user 2026-12-22), fails the run and blocks the next tag until fixed or explained; a branch-limited environment, never forks or pull requests; a key for the tester | The user, 2026-12-21 | D-252 |
+| Q266 | `vault/`, `a/vault/`, `/vault` and `./vault` in `files.deny` deny nothing in calls by name, and `**/vault` misses a `vault` at the top (spec 222 Q-1): should they work as in `.gitignore`? | Yes, with the fix that a folder named by its path is denied with everything in it, before 0.0.4 | The user, 2026-12-22 | D-255 |
 
 ---
 

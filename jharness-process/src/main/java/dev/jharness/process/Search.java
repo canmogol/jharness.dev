@@ -51,11 +51,21 @@ public interface Search {
 
     /** @param deny files left out of results ({@code rg -g '!glob'}, and the same globs in the Java walk) */
     static Search create(Workspace ws, ProcessRunner runner, Timeouts timeouts, DenyList deny) {
+        return create(ws, runner, timeouts, deny, java.util.List::of);
+    }
+
+    /** @param mounts the mounted folders' roots at the time of a search, where the deny list's paths count from in them */
+    static Search create(
+            Workspace ws,
+            ProcessRunner runner,
+            Timeouts timeouts,
+            DenyList deny,
+            java.util.function.Supplier<java.util.List<Path>> mounts) {
         Optional<Executable> rg = Executables.resolve("rg", ws.root());
         if (rg.isPresent() && runner.sandbox().available()) {
             return new RipgrepSearch(runner, rg.get(), ws, timeouts.rg(), deny);
         }
-        return new JavaSearch(ws, deny);
+        return new JavaSearch(ws, deny, mounts);
     }
 
     /**

@@ -94,6 +94,77 @@ class FilePolicyTest {
         assertEquals(".gitignore", policy.write(".gitignore").display());
     }
 
+    /** A folder denied by its path is off limits with all it holds, however a call names a path in it (D-255). */
+    @Test
+    void aFolderDeniedByItsPathIsDeniedWithItsContents() throws Exception {
+        Path root = ws.toRealPath();
+        Files.createDirectories(root.resolve("a/vault/d"));
+        Files.writeString(root.resolve("a/vault/x"), "SECRET");
+        Files.writeString(root.resolve("a/vault/d/x"), "SECRET");
+        Files.createDirectories(root.resolve("a/vaults"));
+        Files.createDirectories(root.resolve("b/vault"));
+        Files.createSymbolicLink(root.resolve("lnk"), root.resolve("a/vault"));
+        Files.createSymbolicLink(root.resolve("up"), root.resolve("a"));
+        Path mount = docs.toRealPath();
+        Files.createDirectories(mount.resolve("a/vault/d"));
+        Files.createDirectories(mount.resolve("b/vault"));
+        for (String glob : List.of("a/vault", "a/vault/", "/a/vault", "./a/vault")) {
+            FilePolicy p = new FilePolicy(new Workspace(root), List.of(mount), List.of(glob), null);
+            for (String f : List.of(
+                    "a/vault",
+                    "a/vault/x",
+                    "a/vault/d/x",
+                    "a/vault/missing/y",
+                    "./a/vault/x",
+                    "a//vault/x",
+                    "b/../a/vault/x",
+                    root.resolve("a/vault/x").toString(),
+                    root.resolve("a/vault/d/x").toString(),
+                    "lnk/x",
+                    "lnk/d/x",
+                    "up/vault/x")) {
+                String what = glob + " " + f;
+                assertThrows(Workspace.PathException.class, () -> p.read(f), what);
+                assertThrows(Workspace.PathException.class, () -> p.write(f), what);
+                assertThrows(Workspace.PathException.class, () -> p.stage(f), what);
+                assertThrows(Workspace.PathException.class, () -> p.delete(f), what);
+                assertTrue(p.hidden(f), what);
+            }
+            assertTrue(p.hidden(root.resolve("a/vault/gone/y").toString()), glob);
+            assertTrue(p.keepsFolder("a/vault/x"), glob);
+            for (String f : List.of("a/vault/x", "a/vault/d/x", "a/vault/d")) {
+                String m = mount.resolve(f).toString();
+                assertThrows(Workspace.PathException.class, () -> p.read(m), glob + " " + m);
+                assertTrue(p.hidden(m), glob + " " + m);
+            }
+            for (String f : List.of("a", "a/x", "a/vaults/x", "b/vault/x", "vault/x")) {
+                assertDoesNotThrow(() -> p.read(f), glob + " " + f);
+                assertDoesNotThrow(() -> p.write(f), glob + " " + f);
+                assertFalse(p.hidden(f), glob + " " + f);
+                assertFalse(p.hidden(root.resolve(f).toString()), glob + " " + f);
+                assertFalse(p.hidden(mount.resolve(f).toString()), glob + " mount " + f);
+            }
+        }
+        FilePolicy star = new FilePolicy(new Workspace(root), List.of(), List.of("a/*"), null);
+        assertThrows(Workspace.PathException.class, () -> star.read("a/x/y"));
+        assertDoesNotThrow(() -> star.read("a"));
+    }
+
+    /** On macOS another case of a denied folder, or a character its file system folds, is the same folder; on Linux not. */
+    @Test
+    void aDeniedFolderInAnotherCaseIsRefusedOnMacOs() {
+        FilePolicy p = new FilePolicy(new Workspace(ws), List.of(), List.of("a/vault", "/paßwords"), null);
+        for (String f : List.of("A/Vault/x", "a/VAULT/d/x", "PASSWORDS/x")) {
+            if (DenyList.IGNORE_CASE) {
+                assertThrows(Workspace.PathException.class, () -> p.read(f), f);
+                assertTrue(p.hidden(f), f);
+            } else {
+                assertDoesNotThrow(() -> p.read(f), f);
+                assertFalse(p.hidden(f), f);
+            }
+        }
+    }
+
     @Test
     void projectConfigurationCantBeWritten() {
         assertThrows(Workspace.PathException.class, () -> policy.write(".jharness/settings.json"));
@@ -294,8 +365,8 @@ class FilePolicyTest {
     }
 
     /**
-     * Review R6-F1 of PR #348: hidden also checks a path's real form on disk, so a name the file system takes for a denied
-     * file (on macOS {@code paßwords/x.txt} for {@code passwords/x.txt}; here a link into {@code secrets/}) is hidden; a path
+     * {@code hidden} also checks a path's real form on disk, so a name the file system takes for a denied file (on
+     * macOS {@code paßwords/x.txt} for {@code passwords/x.txt}; here a link into {@code secrets/}) is hidden; a path
      * whose real form can't be read is hidden rather than shown.
      */
     @Test

@@ -9,11 +9,13 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 /**
- * Globs for files the agent may never read or write (D-041). A glob without '/' matches the file or
- * folder name at any depth; a glob with '/' matches the path relative to the workspace or mount. A
- * folder glob {@code x/**} also matches the folder {@code x} itself. A name is denied when the glob as written or in Unicode
- * NFC matches the name as given or in NFC, so it matches whatever its normalization (spec 216, reviews R4-F1 and R5-F2 of
- * PR #348). On macOS matching ignores case, as its file system does (review R5-F1); on Linux it keeps case.
+ * Globs for files the agent may never read or write (D-041). A glob without '/' matches the file or folder name at any
+ * depth; a glob with '/' matches the path relative to the workspace or mount; a folder glob {@code x/**} also matches the
+ * folder {@code x} itself, at any depth. What names a folder counts for everything in it, and {@code vault/},
+ * {@code /vault}, {@code ./vault} and {@code **}{@code /vault} are read as in {@code .gitignore} (D-255), except in a list
+ * made by {@link #only}. A name is denied when the glob as written or in Unicode NFC matches the name as given or in NFC,
+ * so it matches whatever its normalization (spec 216). On macOS matching ignores case, as its file system does; on Linux
+ * it keeps case.
  */
 public final class DenyList {
 
@@ -28,48 +30,78 @@ public final class DenyList {
     public static final List<String> BUILD_FOLDERS = List.of("node_modules", "target");
 
     private final List<String> globs;
-    /** Spec 216 (review R5-F1): whether matching ignores case, as on macOS. */
+    /** Spec 216: whether matching ignores case, as on macOS. */
     private final boolean ignoreCase;
 
+    /** How the list reads its globs. */
+    private enum Reading {
+        /**
+         * A list of what is denied: a glob with '/' that names a folder counts for everything in it, and {@code vault/},
+         * {@code /vault}, {@code ./vault} and {@code **}{@code /vault} are read as in {@code .gitignore}.
+         */
+        DENIED,
+        /** A list of what may be read back: each glob matches only what it says as written, since more would show more. */
+        AS_WRITTEN
+    }
+
+    private final Reading reading;
+
     private final List<Pattern> byName = new ArrayList<>();
+    /** The globs with '/' as written, but for those that {@link #named} says too. */
     private final List<Pattern> byPath = new ArrayList<>();
+    /** What the globs' meanings name, matched against the whole path. */
+    private final List<Pattern> named = new ArrayList<>();
+    /** The same, matching also everything in it: one match for a path and all its folders, none by itself. */
+    private final List<Pattern> namedWithContents = new ArrayList<>();
 
     public DenyList(List<String> extra) {
-        this(extra, true);
+        this(extra, true, IGNORE_CASE, Reading.DENIED);
     }
 
-    /** Spec 177: these globs alone, without the built-in ones, read the same way; for what a tool may read back. */
+    /**
+     * These globs alone, without the built-in ones, each matching only what it says as written: for what a tool may read
+     * back, where the wider reading of a deny list would show more than the globs name.
+     */
     public static DenyList only(List<String> globs) {
-        return new DenyList(globs, false);
+        return new DenyList(globs, false, IGNORE_CASE, Reading.AS_WRITTEN);
     }
 
-    /** Spec 216 (review R5-F1): whether matching ignores case on this system: on macOS, whose file system does. */
+    /**
+     * One list for each glob: as this list reads it, and as written. For asking whether some glob by itself denies an entry
+     * and not a folder above it.
+     */
+    public List<DenyList> each() {
+        List<DenyList> out = new ArrayList<>();
+        for (String g : globs) {
+            out.add(new DenyList(List.of(g), false, ignoreCase, reading));
+            out.add(new DenyList(List.of(g), false, ignoreCase, Reading.AS_WRITTEN));
+        }
+        return out;
+    }
+
+    /** Spec 216: whether matching ignores case on this system: on macOS, whose file system does. */
     static final boolean IGNORE_CASE =
             System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
 
     /** For tests: the built-in globs and {@code extra}, ignoring case or not whatever the system. */
     static DenyList withCase(List<String> extra, boolean ignoreCase) {
-        return new DenyList(extra, true, ignoreCase);
+        return new DenyList(extra, true, ignoreCase, Reading.DENIED);
     }
 
-    private DenyList(List<String> extra, boolean builtIn) {
-        this(extra, builtIn, IGNORE_CASE);
-    }
-
-    private DenyList(List<String> extra, boolean builtIn, boolean ignoreCase) {
+    private DenyList(List<String> extra, boolean builtIn, boolean ignoreCase, Reading reading) {
         this.ignoreCase = ignoreCase;
+        this.reading = reading;
         List<String> all = new ArrayList<>(builtIn ? BUILT_IN : List.of());
         all.addAll(extra);
         this.globs = List.copyOf(all);
         for (String written : globs) {
-            // Review R5-F2: the glob as written and in NFC, when that differs; a name matching either form is denied.
+            // The glob as written and in NFC, when that differs; a name matching either form is denied.
             for (String g : new java.util.LinkedHashSet<>(List.of(written, nfc(written)))) {
                 compile(g, ignoreCase);
             }
             if (ignoreCase) {
-                // Review R6-F1: also folded, as the names are, since APFS folds case fully (ß is ss). The fold keeps
-                // the glob
-                // syntax characters; a class range it puts out of order is left to the forms above.
+                // Also folded, as the names are, since APFS folds case fully (ß is ss). The fold keeps the glob syntax
+                // characters; a class range it puts out of order is left to the forms above.
                 for (String g : new java.util.LinkedHashSet<>(List.of(fold(written), fold(nfc(written))))) {
                     try {
                         compile(g, true);
@@ -90,43 +122,156 @@ public final class DenyList {
             more.add(glob("**/" + g, ignoreCase));
             more.add(glob("**/" + g.substring(0, g.length() - 3), ignoreCase));
         }
-        if (g.contains("/")) {
+        Meaning meaning = Meaning.of(g);
+        boolean read = reading == Reading.DENIED && !meaning.name().isEmpty();
+        if (!g.contains("/")) {
+            byName.add(m);
+        } else if (!read || !meaning.says(g)) {
             byPath.add(m);
             byPath.addAll(more);
-        } else {
-            byName.add(m);
+        }
+        if (read) {
+            compile(meaning, ignoreCase);
+        }
+    }
+
+    /** What a deny glob means, on top of what it matches as written; the contents of what it names go with it. */
+    private void compile(Meaning m, boolean ignoreCase) {
+        if (m.everyLevel() && !m.name().contains("/")) {
+            byName.add(glob(m.name(), ignoreCase));
+            if (!m.name().contains("**")) {
+                return;
+            }
+            // A "**" inside a name crosses folders ("a**b" is a/x/b too), so one name at a time doesn't find it all.
+        }
+        String regex = (m.everyLevel() ? "(?:.*/)?" : "") + regex(m.name());
+        named.add(pattern(regex, ignoreCase));
+        namedWithContents.add(pattern(regex + "(?:/.*)?", ignoreCase));
+    }
+
+    /**
+     * The one meaning of a deny glob, whatever marks it is written with: {@code name}, at every level or from the top of the
+     * workspace or mount only, with everything in it. A leading {@code /} or {@code ./} says from the top, a leading
+     * {@code **}{@code /} every level. Without a mark a glob with no '/' counts at every level, one with a '/' from the top,
+     * and a folder glob {@code x/**} at every level. A trailing {@code /} or {@code /**} changes nothing else; a file of
+     * that name is denied too, so the answer doesn't depend on what is on disk.
+     *
+     * @param name the glob without those marks; empty when it names nothing ({@code /}, {@code ./}, {@code .})
+     * @param marked whether it was written with one that rg would read otherwise
+     */
+    private record Meaning(String name, boolean everyLevel, boolean marked) {
+
+        static Meaning of(String written) {
+            String g = plainSlashes(written);
+            while (g.endsWith("/")) {
+                g = g.substring(0, g.length() - 1);
+            }
+            boolean top = false;
+            boolean every = false;
+            while (true) {
+                if (g.startsWith("**/")) {
+                    g = g.substring(3);
+                    every = true;
+                } else if (g.startsWith("/") || g.startsWith("./")) {
+                    g = g.substring(g.indexOf('/') + 1);
+                    top = true;
+                } else {
+                    break;
+                }
+            }
+            boolean marked = !g.equals(written);
+            boolean folder = g.endsWith("/**");
+            if (folder) {
+                g = g.substring(0, g.length() - 3);
+            }
+            return new Meaning(g.equals(".") ? "" : g, every || !top && (folder || !g.contains("/")), marked);
+        }
+
+        /** Whether this holds all that {@code written} matches as written, as it is the plain name or the name at every level. */
+        boolean says(String written) {
+            return written.equals(name) || everyLevel && written.equals("**/" + name);
+        }
+
+        /** {@code \/} is a '/' like any other; every other escape stays. */
+        private static String plainSlashes(String g) {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < g.length(); i++) {
+                char c = g.charAt(i);
+                if (c == '\\' && i + 1 < g.length()) {
+                    char next = g.charAt(++i);
+                    if (next != '/') {
+                        b.append(c);
+                    }
+                    b.append(next);
+                } else {
+                    b.append(c);
+                }
+            }
+            return b.toString();
+        }
+
+        /** The same in rg's syntax, which is {@code .gitignore}'s. */
+        String forRipgrep() {
+            return name.equals("**") ? name : (everyLevel ? "**/" : "/") + name;
         }
     }
 
     /**
-     * Spec 216 (review R6-F1): case folded fully, one character to several where Unicode says so ({@code ß} and {@code ẞ} to
-     * {@code SS}, {@code ﬁ} to {@code FI}), as APFS compares names; on top of {@link Pattern#UNICODE_CASE}, which folds one
-     * character to one.
+     * Spec 216: case folded fully, one character to several where Unicode says so ({@code ß} and {@code ẞ} to
+     * {@code SS}, {@code ﬁ} to {@code FI}), as APFS compares names; on top of {@link Pattern#UNICODE_CASE}, which folds
+     * one character to one.
      */
     static String fold(String s) {
         return s.toLowerCase(java.util.Locale.ROOT).toUpperCase(java.util.Locale.ROOT);
     }
 
+    /** The globs as written. */
     public List<String> globs() {
         return globs;
     }
 
     /**
-     * A glob as the default file system's {@code glob:} matcher reads it on Linux and macOS, as a regular expression with
-     * {@link Pattern#DOTALL}. Spec 216 (reviews F1 of round 2, R3-F1 of PR #348): the JDK's own matcher stops {@code **} at
-     * a line break, so {@code vault/**} missed {@code vault/a\nb}; and paths are matched as strings, so no name needs to be
-     * encodable in the file name encoding ({@code LC_ALL=C}). Case is kept; see {@link #glob(String, boolean)}.
+     * The globs for rg's {@code -g}, meaning what this list makes of them: rg would take {@code ./vault} literally and
+     * {@code vault/} for a folder only. One that names nothing is left out. rg still takes an {@code x/**} without
+     * other marks from the top only, where this list matches it at every level.
+     */
+    public List<String> ripgrepGlobs() {
+        List<String> out = new ArrayList<>();
+        for (String written : globs) {
+            Meaning m = Meaning.of(written);
+            if (!m.name().isEmpty()) {
+                out.add(m.marked() ? m.forRipgrep() : written);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * A glob as the default file system's {@code glob:} matcher reads it on Linux and macOS, as a regular expression
+     * with {@link Pattern#DOTALL}. Spec 216: the JDK's own matcher stops {@code **} at a line break, so
+     * {@code vault/**} missed {@code vault/a\nb}; and paths are matched as strings, so no name needs to be encodable in
+     * the file name encoding ({@code LC_ALL=C}). Case is kept; see {@link #glob(String, boolean)}.
      */
     static Pattern glob(String glob) {
         return glob(glob, false);
     }
 
     /**
-     * As {@link #glob(String)}, ignoring case (Unicode case) when {@code ignoreCase} is set: on macOS, whose file system
-     * takes {@code .ENV} for {@code .env} (review R5-F1 of PR #348).
+     * As {@link #glob(String)}, ignoring case (Unicode case) when {@code ignoreCase} is set: on macOS, whose file
+     * system takes {@code .ENV} for {@code .env}.
      */
     static Pattern glob(String glob, boolean ignoreCase) {
-        StringBuilder regex = new StringBuilder("^");
+        return pattern(regex(glob), ignoreCase);
+    }
+
+    private static Pattern pattern(String regex, boolean ignoreCase) {
+        return Pattern.compile(
+                "^" + regex + "$", Pattern.DOTALL | (ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0));
+    }
+
+    /** The regular expression of {@link #glob(String)}, without its ends. */
+    private static String regex(String glob) {
+        StringBuilder regex = new StringBuilder();
         boolean inGroup = false;
         int i = 0;
         while (i < glob.length()) {
@@ -231,9 +376,7 @@ public final class DenyList {
         if (inGroup) {
             throw new PatternSyntaxException("Missing '}", glob, i - 1);
         }
-        return Pattern.compile(
-                regex.append('$').toString(),
-                Pattern.DOTALL | (ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0));
+        return regex.toString();
     }
 
     private static char next(String glob, int i) {
@@ -254,26 +397,29 @@ public final class DenyList {
         return b.isEmpty() && p.startsWith("/") ? "/" : b.toString();
     }
 
-    /** Spec 216 (review R4-F1): a glob or name in Unicode NFC. */
+    /** Spec 216: a glob or name in Unicode NFC. */
     static String nfc(String s) {
         return Normalizer.isNormalized(s, Normalizer.Form.NFC) ? s : Normalizer.normalize(s, Normalizer.Form.NFC);
     }
 
     /**
-     * Whether a pattern matches the name as given or in NFC; every match goes through here. Each glob is compiled as written
-     * and in NFC (review R4-F1 of PR #348: {@code données/**} denies {@code données} in decomposed form, NFD, as macOS and git
-     * can give it, and the other way round, the same on Linux and macOS; macOS's own matcher relies on
-     * {@link Pattern#CANON_EQ} instead, which has gaps). Both forms count, as NFC lengthens some characters (U+0958 becomes
-     * two), so a {@code ?} or a class written with one still matches the name as written (review R5-F2). When case is
-     * ignored, the folded forms of both count too (review R6-F1).
+     * The forms of a name or path that every pattern is matched against: as given and in NFC. Each glob is compiled as
+     * written and in NFC ({@code données/**} denies {@code données} in decomposed form, NFD, as macOS and git can give
+     * it, and the other way round, the same on Linux and macOS; macOS's own matcher relies on {@link Pattern#CANON_EQ}
+     * instead, which has gaps). Both forms count, as NFC lengthens some characters (U+0958 becomes two), so a {@code ?}
+     * or a class written with one still matches the name as written. When case is ignored, the folded forms of both
+     * count too. No form joins anything across a '/', so a path's forms hold those of each name in it.
      */
-    private boolean any(List<Pattern> patterns, String name) {
-        java.util.Set<String> forms = new java.util.LinkedHashSet<>(List.of(name, nfc(name)));
-        if (ignoreCase) {
-            // Review R6-F1: and folded fully, as the globs are.
-            forms.add(fold(name));
-            forms.add(fold(nfc(name)));
+    private java.util.Collection<String> forms(String name) {
+        String nfc = nfc(name);
+        if (!ignoreCase) {
+            return nfc.equals(name) ? List.of(name) : List.of(name, nfc);
         }
+        // And folded fully, as the globs are.
+        return new java.util.LinkedHashSet<>(java.util.Arrays.asList(name, nfc, fold(name), fold(nfc)));
+    }
+
+    private static boolean any(List<Pattern> patterns, java.util.Collection<String> forms) {
         for (Pattern m : patterns) {
             for (String f : forms) {
                 if (m.matcher(f).matches()) {
@@ -293,7 +439,8 @@ public final class DenyList {
         if (name == null) {
             return false;
         }
-        return any(byName, name.toString()) || any(byPath, relative.toString());
+        var path = forms(relative.toString());
+        return any(byName, forms(name.toString())) || any(byPath, path) || any(named, path);
     }
 
     /** @param relative path relative to the workspace or mount root, '/'-separated */
@@ -306,12 +453,16 @@ public final class DenyList {
             return true;
         }
         String p = normal(relative);
-        if (any(byPath, p)) {
+        var forms = forms(p);
+        // An absolute path has no folders from the workspace's top, so only its whole form counts.
+        if (any(byPath, forms) || any(p.startsWith("/") ? named : namedWithContents, forms)) {
             return true;
         }
-        for (String part : p.split("/")) {
-            if (!part.isEmpty() && any(byName, part)) {
-                return true;
+        for (String form : forms) {
+            for (String part : form.split("/")) {
+                if (!part.isEmpty() && any(byName, List.of(part))) {
+                    return true;
+                }
             }
         }
         return false;
@@ -337,7 +488,8 @@ public final class DenyList {
             }
         }
         boolean plain = denied(relative);
-        if (!plain && !folderAboveDenied(parts, parts.length - 1)) {
+        // A deny list denies whatever a denied folder holds, so there the folders need no second look.
+        if (!plain && (reading == Reading.DENIED || !folderAboveDenied(parts, parts.length - 1))) {
             return false;
         }
         int at = buildFolderAt(parts, parts.length - 1, buildFolder);
