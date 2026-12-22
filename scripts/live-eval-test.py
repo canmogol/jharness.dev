@@ -241,6 +241,50 @@ class EvalCap(Fixture):
         args = json.loads(lines_of(log)[0])["args"]
         self.assertEqual("3.8600", args[args.index("--max-cost") + 1])
 
+    def test_a_task_with_too_little_left_is_skipped_not_started(self):
+        """The local live run on 2940bec0: a task started with $0.04 and was stopped after one request. Below $0.25
+        (--min-task) it is skipped: cap."""
+        for n in ("a", "b"):
+            self.task(n)
+        out = os.path.join(self.tmp, "r.json")
+        log = os.path.join(self.tmp, "log.jsonl")
+        self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "1", "--reserve", "0.25", "--out", out,
+                      env={"FAKE_COST": "0.6", "FAKE_SOLVE": "1", "FAKE_LOG": log})
+        self.assertEqual(1, len(lines_of(log)))
+        self.assertEqual("cap", self.results(out)["tasks"][1]["skipped"])
+        os.remove(log)
+        self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "1", "--reserve", "0.25", "--min-task", "0.1",
+                      "--out", out, env={"FAKE_COST": "0.6", "FAKE_SOLVE": "1", "FAKE_LOG": log})
+        self.assertEqual(2, len(lines_of(log)))
+
+    def test_a_task_its_limit_stopped_is_capped_not_failed(self):
+        """The local live run on 2940bec0: a task stopped by --max-cost is neither a pass nor a fail."""
+        for n in ("a", "b"):
+            self.task(n, tags=("baseline", "build") if n == "b" else ("baseline",))
+        out = os.path.join(self.tmp, "r.json")
+        code, text = self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25",
+                                   "--out", out, env={"FAKE_COST": "2", "FAKE_SOLVE": "1"})
+        self.assertEqual(0, code, text)
+        self.assertIn("capped=1", text)
+        doc = self.results(out)
+        self.assertEqual([False, True], [bool(t.get("capped")) for t in doc["tasks"]])
+        self.assertFalse(doc["tasks"][1]["passed"])
+        self.assertEqual({"passed": 1, "total": 1, "capped": 1, "score": 100.0},
+                         {k: doc["summary"][k] for k in ("passed", "total", "capped", "score")})
+        self.assertNotIn("build", doc["summary"]["byTag"])
+        # Kept on the branch, shown in the summary, and left out of the regression rules.
+        clean = live.sanitize_doc(dict(doc, mode="live"))
+        self.assertTrue(clean["tasks"][1]["capped"])
+        self.assertEqual(1, clean["summary"]["capped"])
+        md, _ = live.report(clean, [])
+        self.assertIn("| `b` | capped |", md)
+        self.assertIn("1 task(s) were stopped by their --max-cost limit (capped)", md)
+        self.assertEqual({"a"}, live.ran(clean))
+        bad = dict(doc, mode="live")
+        bad["tasks"] = [dict(doc["tasks"][1], capped="yes")]
+        with self.assertRaises(live.Malformed):
+            live.sanitize_doc(bad)
+
     def test_a_dearer_profile_a_subagent_may_pick_sets_the_reserve(self):
         """Review R3 of PR #352: the reserve is every request in flight at the worst of every reachable profile."""
         settings = priced(contextWindow=100_000, maxTokens=16_000, running=1, names=("m", "dear"))

@@ -88,6 +88,13 @@ rather than patched. Each new case was run on 2940bec0's scripts first and faile
 | S2 (low) a called workflow isn't checked | The guard fails on any job-level `uses:` but `./.github/workflows/NAME.yml` that exists there (and so is checked like every workflow) | `test_a_called_workflow_must_be_a_local_one_that_is_checked` |
 | S3 (low) a record job that never finishes | The pending file counts at full value in `budget()` (a start line without an end) and its reason names it; a person clears it by hand (`evals.md`, "A pending reservation") | `test_a_run_is_reserved_at_its_handout_before_the_key_is_used` |
 
+The local live run on 2940bec0 found one more: Opus 5.6's last task was left $0.04 after the reserve, started, stopped
+after one request and was scored as a fail (23/24).
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| C1 (low) a task started with almost nothing left counts as a fail | A task left less than `--min-task` (default $0.25, about two typical requests) is `skipped: cap` without running; a task whose run ends with `stopReason` `max_cost` is `capped`: neither a pass nor a fail, out of the score, the tags and the regression rules, counted in `summary.capped` and shown in the live job's summary. The $5 cap and the reserve are unchanged | `test_a_task_with_too_little_left_is_skipped_not_started`, `test_a_task_its_limit_stopped_is_capped_not_failed` |
+
 ## The 5.6 models
 
 The user, 2026-12-21: Claude Opus 5.6 and Sonnet 5.6 came out at the 5.5 prices and replace 5.5 in the live job; 5.5

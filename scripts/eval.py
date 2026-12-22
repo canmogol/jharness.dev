@@ -30,7 +30,7 @@ A task folder holds task.json, repo/, check/ and replay.jsonl. task.json:
       "expect": {"subagents": N, "events": {"context.compacted": N}}, what a replay must show (a live run reports a
       miss but is scored by its check only).
 
-Prints one line per task and a score; exits 1 if any task fails or is skipped, 2 for a broken task, a profile without a
+Prints one line per task and a score (a task its --max-cost stopped is `capped`, left out of it); exits 1 if any task fails or is skipped, 2 for a broken task, a profile without a
 price under --max-cost, or bad arguments.
 """
 import argparse
@@ -55,6 +55,9 @@ DEFAULT_WINDOW = 1_000_000
 DEFAULT_MAX_TOKENS = 8192
 SUMMARY_TOKENS = 4096
 DEFAULT_RUNNING = 4
+# Below this a task's own limit buys about two typical requests at most (a live task averages about $0.12): it is
+# skipped as `cap` rather than started and stopped at once (the local live run on 2940bec0 had one at $0.04).
+MIN_TASK = 0.25
 # Seconds kept for a task's setup and its checks on top of its timeout, when deciding whether it can still start.
 TASK_MARGIN = 60
 
@@ -405,10 +408,10 @@ def sessions_phase(tasks, args, work):
                     raise Broken("a model profile the run can reach (its own, or one a subagent may pick) has no price, "
                                  "so --max-cost can't count the run")
                 limit = round(args.max_cost - spent - reserve, 4)
-                if limit <= 0:
+                if limit < args.min_task:
                     records[t["id"]] = {"task": t["id"], "skipped": "cap"}
-                    print("eval %s skipped  the run's --max-cost $%.2f is spent ($%.4f, $%.2f kept back)" % (
-                        t["id"], args.max_cost, spent, reserve), flush=True)
+                    print("eval %s skipped  the run's --max-cost $%.2f leaves $%.4f, under the $%.2f a task needs ($%.4f spent, $%.2f kept back)" % (
+                        t["id"], args.max_cost, max(limit, 0), args.min_task, spent, reserve), flush=True)
                     continue
             base = {"model": args.model, "task": t["id"], "run": run_id}
             ledger_write(spend, dict(base, event="start", limitUsd=limit, reserveUsd=reserve if limit is not None else None, at=now()))
@@ -469,6 +472,10 @@ def check_task(t, record, folder, replay):
         notes = missed(t, result, os.path.join(folder, "sessions"))
         if notes and replay and passed:
             passed, reason = False, "the replay showed " + "; ".join(notes)
+    # The task's --max-cost stopped it: neither a pass nor a fail of the model (it is left out of the score).
+    capped = code is not None and result.get("stopReason") == "max_cost"
+    if capped:
+        passed, reason = False, "capped: stopped at its --max-cost limit"
     usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
     out = {
         "task": t["id"], "title": t["title"], "tags": t["tags"], "passed": passed, "reason": reason, "exitCode": code,
@@ -478,6 +485,8 @@ def check_task(t, record, folder, replay):
     }
     if notes:
         out["expectMissed"] = notes
+    if capped:
+        out["capped"] = True
     # Spec 214: a model other than the requested one answered some requests (a safeguard's fallback, as the response
     # reported it); the result says which, so a score isn't taken for the requested model's alone.
     by = sorted({e["answeredBy"] for e in session_events(os.path.join(folder, "sessions"))
@@ -523,11 +532,13 @@ def checks_phase(tasks, work, logs=None, logs_all=False):
 
 def summary(results):
     passed = sum(1 for r in results if r["passed"])
-    total = len(results)
+    # A capped task is neither a pass nor a fail: it is counted apart and left out of the total.
+    capped = sum(1 for r in results if r.get("capped"))
+    total = len(results) - capped
     def add(key):
         return sum(number(r["usage"].get(key, 0)) for r in results)
     s = {"passed": passed, "total": total, "score": round(100.0 * passed / total, 1) if total else 0.0,
-         "skipped": sum(1 for r in results if r.get("skipped")),
+         "skipped": sum(1 for r in results if r.get("skipped")), "capped": capped,
          "steps": sum(r["steps"] or 0 for r in results if isinstance(r["steps"], int)),
          "seconds": round(sum(number(r["seconds"]) for r in results), 1),
          "inputTokens": int(add("inputTokens")), "outputTokens": int(add("outputTokens")),
@@ -536,6 +547,8 @@ def summary(results):
         s["costUsd"] = round(add("costUsd"), 6)
     by_tag = {}
     for r in results:
+        if r.get("capped"):
+            continue
         for g in r.get("tags", []):
             e = by_tag.setdefault(g, {"passed": 0, "total": 0})
             e["total"] += 1
@@ -556,7 +569,7 @@ def report(meta, results, out):
     s = summary(results)
     print("score %d/%d (%s%%)  steps=%d tokens=%d%s  %.0fs%s" % (s["passed"], s["total"], s["score"], s["steps"],
           s["inputTokens"] + s["outputTokens"], ("  cost=$%.4f" % s["costUsd"]) if "costUsd" in s else "", s["seconds"],
-          ("  skipped=%d" % s["skipped"]) if s["skipped"] else ""))
+          ("  skipped=%d" % s["skipped"]) if s["skipped"] else "") + (("  capped=%d" % s["capped"]) if s["capped"] else ""))
     if out:
         doc = {"label": meta.get("label", ""), "version": meta.get("version"), "mode": meta.get("mode"),
                "model": meta.get("model"), "commit": meta.get("commit"), "trigger": meta.get("trigger"),
@@ -581,6 +594,8 @@ def parse(argv):
     ap.add_argument("--max-cost", type=float, help="US dollars the whole run may spend; tasks get what is left (needs a priced profile)")
     ap.add_argument("--reserve", type=float,
                     help="dollars kept back from each task's limit (default: every request that can be in flight, at the profile's worst)")
+    ap.add_argument("--min-task", type=float, default=MIN_TASK,
+                    help="dollars a task's own limit must reach to start; below it the task is skipped: cap (default: 0.25)")
     ap.add_argument("--label", default="", help="what this run measures, such as a version")
     ap.add_argument("--commit", help="the commit the binary was built from (default: this checkout's HEAD)")
     ap.add_argument("--trigger", default="manual", help="what started the run: manual, schedule or release")

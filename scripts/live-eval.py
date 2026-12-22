@@ -324,13 +324,18 @@ def sanitize_doc(doc):
              "steps": steps or 0, "tags": _strs(t.get("tags", []), w + ".tags", 40, 12)}
         if t.get("skipped") is not None and t.get("skipped") is not False:
             e["skipped"] = _str(t.get("skipped"), w + ".skipped", 20, none=False) or "skipped"
+        if "capped" in t:
+            if not isinstance(t["capped"], bool):
+                raise Malformed(w + ".capped isn't true or false")
+            if t["capped"]:
+                e["capped"] = True
         if "answeredBy" in t:
             e["answeredBy"] = _strs(t["answeredBy"], w + ".answeredBy", 80, 5)
         tasks.append(e)
     if len({t["task"] for t in tasks}) != len(tasks):
         raise Malformed("a task is listed twice")
     keep = {}
-    for k in ("passed", "total", "skipped", "steps", "inputTokens", "outputTokens", "cacheReadTokens"):
+    for k in ("passed", "total", "skipped", "capped", "steps", "inputTokens", "outputTokens", "cacheReadTokens"):
         if k in summary:
             keep[k] = _num(summary[k], "summary." + k, whole=True)
     for k in ("score", "seconds", "costUsd"):
@@ -451,7 +456,7 @@ def passed_on(doc, tasks):
 
 
 def ran(doc):
-    return {t["task"] for t in doc.get("tasks", []) if not t.get("skipped")}
+    return {t["task"] for t in doc.get("tasks", []) if not t.get("skipped") and not t.get("capped")}
 
 
 def outcome(doc, task):
@@ -460,6 +465,8 @@ def outcome(doc, task):
         return None
     if t.get("skipped"):
         return "skipped"
+    if t.get("capped"):
+        return "capped"
     return "pass" if t["passed"] else "fail"
 
 
@@ -486,7 +493,7 @@ def regressions(current, history):
 
 
 def cell(o):
-    return {"pass": "pass", "fail": "**fail**", "skipped": "skipped", None: "—"}[o]
+    return {"pass": "pass", "fail": "**fail**", "skipped": "skipped", "capped": "capped", None: "—"}[o]
 
 
 def money(s):
@@ -503,14 +510,15 @@ def report(current, history):
     lines = ["## Live eval: %s" % model, "",
              "Commit `%s`, %s, cap %s." % ((current.get("commit") or "?")[:12], current.get("trigger") or "?",
                                           ("$%.2f" % current["capUsd"]) if current.get("capUsd") else "none"), "",
-             "| Run | Score | Cost | Tokens | Steps | Skipped |", "| --- | --- | --- | --- | --- | --- |"]
+             "| Run | Score | Cost | Tokens | Steps | Skipped | Capped |", "| --- | --- | --- | --- | --- | --- | --- |"]
     for name, d in (("This run", current), ("Previous", prev), ("Last release" + (" " + rel["label"] if rel and rel.get("label") else ""), rel)):
         if d is None:
-            lines.append("| %s | — | — | — | — | — |" % name)
+            lines.append("| %s | — | — | — | — | — | — |" % name)
             continue
         x = d["summary"]
-        lines.append("| %s | %d/%d | %s | %s | %s | %s |" % (name, x["passed"], x["total"], money(x),
-                     "{:,}".format(x.get("inputTokens", 0) + x.get("outputTokens", 0)), x.get("steps", 0), x.get("skipped", 0)))
+        lines.append("| %s | %d/%d | %s | %s | %s | %s | %s |" % (name, x["passed"], x["total"], money(x),
+                     "{:,}".format(x.get("inputTokens", 0) + x.get("outputTokens", 0)), x.get("steps", 0), x.get("skipped", 0),
+                     x.get("capped", 0)))
     if s.get("byTag"):
         lines += ["", "| Tag | Passed |", "| --- | --- |"]
         lines += ["| %s | %d/%d |" % (g, v["passed"], v["total"]) for g, v in s["byTag"].items()]
@@ -519,6 +527,9 @@ def report(current, history):
         name = t["task"]
         lines.append("| `%s` | %s | %s | %s |" % (name, cell(outcome(current, name)),
                      cell(outcome(prev, name) if prev else None), cell(outcome(rel, name) if rel else None)))
+    if s.get("capped"):
+        lines += ["", "%d task(s) were stopped by their --max-cost limit (capped): neither passes nor fails, and left out of "
+                  "the score." % s["capped"]]
     if s.get("answeredBy"):
         lines += ["", "Some requests were answered by %s, not %s (the response named it, such as a safeguard's fallback)." % (
             ", ".join("`%s`" % m for m in s["answeredBy"]), model)]
