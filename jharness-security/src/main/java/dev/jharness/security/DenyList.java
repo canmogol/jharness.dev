@@ -28,6 +28,9 @@ public final class DenyList {
     public static final List<String> BUILD_FOLDERS = List.of("node_modules", "target");
 
     private final List<String> globs;
+    /** Spec 216 (review R5-F1): whether matching ignores case, as on macOS. */
+    private final boolean ignoreCase;
+
     private final List<Pattern> byName = new ArrayList<>();
     private final List<Pattern> byPath = new ArrayList<>();
 
@@ -54,26 +57,54 @@ public final class DenyList {
     }
 
     private DenyList(List<String> extra, boolean builtIn, boolean ignoreCase) {
+        this.ignoreCase = ignoreCase;
         List<String> all = new ArrayList<>(builtIn ? BUILT_IN : List.of());
         all.addAll(extra);
         this.globs = List.copyOf(all);
         for (String written : globs) {
             // Review R5-F2: the glob as written and in NFC, when that differs; a name matching either form is denied.
             for (String g : new java.util.LinkedHashSet<>(List.of(written, nfc(written)))) {
-                Pattern m = glob(g, ignoreCase);
-                if (g.contains("/")) {
-                    byPath.add(m);
-                    if (g.endsWith("/**")) {
-                        byPath.add(glob(g.substring(0, g.length() - 3), ignoreCase));
-                        // A folder glob also applies below nested folders, e.g. sub/.git/config.
-                        byPath.add(glob("**/" + g, ignoreCase));
-                        byPath.add(glob("**/" + g.substring(0, g.length() - 3), ignoreCase));
+                add(g, ignoreCase);
+            }
+            if (ignoreCase) {
+                // Review R6-F1: also folded, as the names are, since APFS folds case fully (ß is ss). The fold keeps
+                // the glob
+                // syntax characters; a class range it puts out of order is left to the forms above.
+                for (String g : new java.util.LinkedHashSet<>(List.of(fold(written), fold(nfc(written))))) {
+                    try {
+                        add(g, true);
+                    } catch (PatternSyntaxException e) {
+                        // The written forms still apply.
                     }
-                } else {
-                    byName.add(m);
                 }
             }
         }
+    }
+
+    private void add(String g, boolean ignoreCase) {
+        Pattern m = glob(g, ignoreCase);
+        List<Pattern> more = new ArrayList<>();
+        if (g.contains("/") && g.endsWith("/**")) {
+            more.add(glob(g.substring(0, g.length() - 3), ignoreCase));
+            // A folder glob also applies below nested folders, e.g. sub/.git/config.
+            more.add(glob("**/" + g, ignoreCase));
+            more.add(glob("**/" + g.substring(0, g.length() - 3), ignoreCase));
+        }
+        if (g.contains("/")) {
+            byPath.add(m);
+            byPath.addAll(more);
+        } else {
+            byName.add(m);
+        }
+    }
+
+    /**
+     * Spec 216 (review R6-F1): case folded fully, one character to several where Unicode says so ({@code ß} and {@code ẞ} to
+     * {@code SS}, {@code ﬁ} to {@code FI}), as APFS compares names; on top of {@link Pattern#UNICODE_CASE}, which folds one
+     * character to one.
+     */
+    static String fold(String s) {
+        return s.toLowerCase(java.util.Locale.ROOT).toUpperCase(java.util.Locale.ROOT);
     }
 
     public List<String> globs() {
@@ -233,14 +264,21 @@ public final class DenyList {
      * and in NFC (review R4-F1 of PR #348: {@code données/**} denies {@code données} in decomposed form, NFD, as macOS and git
      * can give it, and the other way round, the same on Linux and macOS; macOS's own matcher relies on
      * {@link Pattern#CANON_EQ} instead, which has gaps). Both forms count, as NFC lengthens some characters (U+0958 becomes
-     * two), so a {@code ?} or a class written with one still matches the name as written (review R5-F2).
+     * two), so a {@code ?} or a class written with one still matches the name as written (review R5-F2). When case is
+     * ignored, the folded forms of both count too (review R6-F1).
      */
-    private static boolean any(List<Pattern> patterns, String name) {
-        String composed = nfc(name);
+    private boolean any(List<Pattern> patterns, String name) {
+        java.util.Set<String> forms = new java.util.LinkedHashSet<>(List.of(name, nfc(name)));
+        if (ignoreCase) {
+            // Review R6-F1: and folded fully, as the globs are.
+            forms.add(fold(name));
+            forms.add(fold(nfc(name)));
+        }
         for (Pattern m : patterns) {
-            if (m.matcher(name).matches()
-                    || !composed.equals(name) && m.matcher(composed).matches()) {
-                return true;
+            for (String f : forms) {
+                if (m.matcher(f).matches()) {
+                    return true;
+                }
             }
         }
         return false;

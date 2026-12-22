@@ -913,7 +913,11 @@ class HiddenGitOutputTest {
                         .contains("mac"),
                 "macOS's file system ignores case; Linux's doesn't");
         Path repo = Files.createDirectories(tmp.resolve("repo"));
-        open(repo, repo, Files.createDirectories(tmp.resolve("home")), List.of("vault/**"));
+        open(
+                repo,
+                repo,
+                Files.createDirectories(tmp.resolve("home")),
+                List.of("vault/**", "passwords/**", "config/**"));
         write("a.txt", "A1\n");
         commitAll("one");
         write(".env", "SECRET-DOTENV\n");
@@ -923,9 +927,16 @@ class HiddenGitOutputTest {
         host("update-index", "--add", "--cacheinfo", "100644," + blob + ",.ENV");
         String vault = hostOut("hash-object", "-w", "vault/notes.txt").strip();
         host("update-index", "--add", "--cacheinfo", "100644," + vault + ",VAULT/notes.txt");
+        // Review R6-F1: APFS folds case fully, so paßwords is passwords; conﬁg is config, with no file on disk.
+        write("passwords/x.txt", "SECRET-PASSWORDS\n");
+        String pw = hostOut("hash-object", "-w", "passwords/x.txt").strip();
+        host("update-index", "--add", "--cacheinfo", "100644," + pw + ",pa\u00dfwords/x.txt");
+        host("update-index", "--add", "--cacheinfo", "100644," + pw + ",con\ufb01g/a.txt");
         assertTrue(policy.hidden(".ENV"));
         assertTrue(policy.hidden("VAULT/notes.txt"));
-        String[] names = {".ENV", ".env", "VAULT", "vault", "SECRET"};
+        assertTrue(policy.hidden("pa\u00dfwords/x.txt"));
+        assertTrue(policy.hidden("con\ufb01g/a.txt"));
+        String[] names = {".ENV", ".env", "VAULT", "vault", "SECRET", "words", "con"};
         List<String> reqs = List.of(
                 "{\"op\":\"status\"}",
                 "{\"op\":\"diff\"}",

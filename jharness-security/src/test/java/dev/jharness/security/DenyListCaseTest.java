@@ -81,4 +81,50 @@ class DenyListCaseTest {
         }
         assertFalse(p.hidden("notes.txt"));
     }
+
+    /**
+     * Review R6-F1 of PR #348: APFS folds case fully, so {@code paßwords} is {@code passwords} there, {@code conﬁg} is
+     * {@code config}. With case ignored, names and globs are also compared folded to upper case ({@code ß} to {@code SS}),
+     * both ways round.
+     */
+    @Test
+    void ignoringCaseFoldsCharactersThatBecomeSeveral() {
+        DenyList d = DenyList.withCase(List.of("passwords/**", "config/**", "*.list", "secret*", "fish.txt"), true);
+        for (String p : List.of(
+                "paßwords/x.txt",
+                "paẞwords/x.txt",
+                "PAßWORDS",
+                "conﬁg/a.txt",
+                "sub/conﬁg/a",
+                "a.liﬆ",
+                "ſecret.txt",
+                "ﬁsh.txt")) {
+            assertTrue(d.denied(p), p);
+            assertTrue(d.deniedEntry(Path.of(p)), p);
+            assertTrue(d.deniedInWorkspace(p, x -> false), p);
+        }
+        DenyList reverse = DenyList.withCase(List.of("paßwords/**", "conﬁg/**", "*.liﬆ", "ſecret*", "paẞ2/**"), true);
+        for (String p : List.of(
+                "passwords/x.txt", "PASSWORDS/x.txt", "config/a.txt", "a.list", "secret.txt", "SECRET.md", "pass2/x")) {
+            assertTrue(reverse.denied(p), p);
+            assertTrue(reverse.deniedEntry(Path.of(p)), p);
+        }
+        assertFalse(d.denied("pasword/x.txt"));
+        assertFalse(d.denied("conf/a.txt"));
+        // Case kept: ß stays ß.
+        assertFalse(DenyList.withCase(List.of("passwords/**"), false).denied("paßwords/x.txt"));
+    }
+
+    /** Glob syntax survives the fold; a class whose range folds out of order is still read as written. */
+    @Test
+    void theFoldKeepsGlobSyntax() {
+        DenyList d = DenyList.withCase(List.of("[a-c]ß{x,y}?\\*", "[ÿ-ā]z", "q[!a]ß"), true);
+        assertTrue(d.denied("Bssxq*"));
+        assertTrue(d.denied("bßyq*"));
+        assertFalse(d.denied("dssxq*"));
+        assertFalse(d.denied("bssxqz"));
+        assertTrue(d.denied("ÿz"));
+        assertTrue(d.denied("qbss"));
+        assertFalse(d.denied("qass"));
+    }
 }

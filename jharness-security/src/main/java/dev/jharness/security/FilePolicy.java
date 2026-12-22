@@ -475,7 +475,50 @@ public final class FilePolicy {
                     .toString()
                     .replace('\\', '/'));
         }
-        return deny.denied(resultPath);
+        return deny.denied(resultPath) || deniedOnDisk(resultPath);
+    }
+
+    /**
+     * Spec 216 (review R6-F1 of PR #348): whether the workspace path's real form on disk is denied: the deepest part of it
+     * that exists, with its links resolved and its names as the file system holds them, then the rest as given. On macOS
+     * {@code paßwords/x.txt} is the file {@code passwords/x.txt}. A path whose real form can't be read for another reason
+     * than that it doesn't exist is hidden. A real form outside the workspace isn't checked against the deny list here.
+     */
+    private boolean deniedOnDisk(String relative) {
+        Path root = workspace.root();
+        Path a;
+        try {
+            a = root.resolve(relative).normalize();
+        } catch (RuntimeException e) {
+            return true;
+        }
+        if (!a.startsWith(root) || a.equals(root)) {
+            return false;
+        }
+        Path existing = a;
+        while (existing != null
+                && !existing.equals(root)
+                && !java.nio.file.Files.exists(existing, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            existing = existing.getParent();
+        }
+        if (existing == null || existing.equals(root)) {
+            return false;
+        }
+        Path real;
+        Path realRoot;
+        try {
+            real = existing.toRealPath().resolve(existing.relativize(a)).normalize();
+            realRoot = root.toRealPath();
+        } catch (java.nio.file.NoSuchFileException e) {
+            return false;
+        } catch (java.io.IOException | RuntimeException e) {
+            return true;
+        }
+        if (!real.startsWith(realRoot) || real.equals(realRoot)) {
+            return false;
+        }
+        String rel = realRoot.relativize(real).toString().replace('\\', '/');
+        return !rel.equals(relative) && deny.denied(rel);
     }
 
     private void check(String rel, String asGiven) {
