@@ -48,6 +48,11 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T027 R4-F2: proxy password redacted from `runSeparate`'s standard output (AC-17)
 - [x] T028 macOS run at a57c1bf1: HiddenGitOutputTest 20, ProcessRunnerSeparateTest 7, DenyListUnicodeTest 7, GitOutputFilterTest 14, ChildSandboxTest 63 (8 skipped), GitOperationsTest 10, the home and file policy tests, all passing; the NFD case fails there without the fix (AC-17)
 
+## Group 9 — Fifth review fixes (PR #348)
+- [x] T029 R5-F1: deny globs ignore case on macOS (AC-18)
+- [x] T030 R5-F2: globs matched as written and in NFC (AC-18)
+- [ ] T031 macOS run of the review classes, the case test included (AC-18)
+
 ## Traceability
 
 | AC | Tasks |
@@ -69,3 +74,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-15 | T018, T019, T020, T025 |
 | AC-16 | T022, T023, T024 |
 | AC-17 | T026, T027, T028 |
+| AC-18 | T029, T030, T031 |

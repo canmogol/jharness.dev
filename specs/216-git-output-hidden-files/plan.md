@@ -80,6 +80,13 @@ Fourth review, at `f0a5fc69`:
 | R4-F1 | `DenyList` puts each glob and each name in Unicode NFC before matching, in every match it makes | `DenyListUnicodeTest` (NFC globs against NFD names and the reverse, folder and name globs), `HiddenGitOutputTest#denyGlobsMatchNamesWhateverTheirUnicodeNormalization` |
 | R4-F2 | `runSeparate` redacts the proxy password from standard output as it arrives, before the cap, as `run()` does | `ProcessRunnerSeparateTest#theProxyPasswordIsRedactedFromStandardOutput`, `HiddenGitOutputTest#filteredOutputHidesTheProxyPassword` |
 
+Fifth review, at `eb18b65d`:
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| R5-F1 | On macOS `DenyList` compiles its globs with `CASE_INSENSITIVE` and `UNICODE_CASE`, as its file system ignores case; Linux keeps case | `DenyListCaseTest` (the mode forced, so it runs on Linux), `HiddenGitOutputTest#anotherSpellingOfAHiddenFileStaysOutOnMacOs` (macOS only) |
+| R5-F2 | Each glob compiled as written and in NFC; a name matches as given or in NFC | `DenyListUnicodeTest#compositionExclusionsMatchAsWritten` (U+0958, U+0344, U+FB2A) |
+
 ## Constitution check
 
 | Article | Answer | Pass |
