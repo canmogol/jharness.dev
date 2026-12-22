@@ -54,6 +54,11 @@ The user answered the twelve questions on 2026-12-21 (D-252).
 - [x] T032 R4: unknown spend at limit plus reserve; a lost spend artifact counts $45 and fails the record job (AC-06, AC-10)
 - [x] T033 CI green after the second review's fixes
 
+## Group 9 — Third deep review (PR #352, at 2940bec0)
+- [x] T034 S1, S3: the `reserve` job and its pending file; `record-spend` by artifact id before `check`; pending counted in the budget and cleared by hand (AC-06, AC-07, AC-10)
+- [x] T035 S2: the guard refuses a called workflow that isn't a local, checked one (AC-05)
+- [ ] T036 CI green after the third review's fixes
+
 ## Traceability
 
 | AC | Tasks |
