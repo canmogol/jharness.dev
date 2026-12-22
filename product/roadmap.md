@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ---
 
@@ -295,6 +295,7 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - [ ] An `effort` setting per model profile (`low` to `max`), sent as Anthropic's `output_config.effort` and shown by `/model`; unset keeps the model's default; the evals report the effort they ran at (spec 215, after spec 214)
 - [x] Git output keeps hidden files out: `api.git` show, diff, log and status leave out `~/.jharness` and deny-listed files (spec 212's Q-1); with the home as the workspace, home credential files (`~/.aws/credentials`, `~/.netrc`, `~/.config/gh/hosts.yml`, `~/.git-credentials`) are hidden like the deny list (D-250, spec 216, after spec 213)
 - [x] Build folders fully open to the agent: inside a real `node_modules` or `target` folder the api reads, writes, edits, moves and deletes deny-listed files, and listings, searches and git output show them, as children already may (user, 2026-12-21, overturning spec 213's Q-2 default; amends D-249); a deny pattern reaching into a build folder still hides nothing there (Q-1 kept); `~/.jharness` and home credential files stay hidden (D-251, spec 217, after spec 216)
+- [ ] A folder a `files.deny` path glob names (`a/vault`) is denied with everything in it, for every call that names a path in it (user, 2026-12-22; spec 222, after spec 217, before 0.0.4)
 - [ ] A canary leak test: plant secret files the deny list and the home rules hide, run every api call, child process and git operation against them, and search all output, events and logs for their names and contents, so leaks show up without a reviewer thinking of them; first step of the file-hiding redesign (user, 2026-12-21, assessment proposal 3; spec 220, after spec 217)
 - [ ] A model reply whose JavaScript lacks the opening ```js line no longer ends the turn as done with nothing run: a reply that ends with a closing ``` and reads as JavaScript runs as code (with an event saying so); the model gets up to two reminders; a turn that ran no code ends with stop reason `no_action` and headless exit 1 (user, 2026-12-21, from a live Sonnet 5.5 eval run where rename-function ended done after 0 steps; spec 221, after spec 220)
 - [ ] Rootless containers on Linux: Podman through `ProcessRunner`, `podman unshare` as an Article IV exception, the user-namespace step in spec 201's helper, typed `api` operations (pull, build, run, ps, logs, stop) with events, memory, CPU and PID limits, refused in LXC/Incus (D-232, after the current queue)
