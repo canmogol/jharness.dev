@@ -86,8 +86,8 @@ class GitDifferentialTest {
         return new Out(p.waitFor(), out);
     }
 
-    private ProcessResult api(Path ws, String json) throws Exception {
-        ChildSandbox sandbox = TestSandboxes.in(ws, home);
+    private ProcessResult api(Path repo, Path ws, String json) throws Exception {
+        ChildSandbox sandbox = TestSandboxes.in(repo, home);
         assumeTrue(sandbox.available(), "no OS sandbox here: " + sandbox.reason());
         return new GitOperations(
                         new ProcessRunner(new EventBus("s-227"), () -> Origin.main(1), 30_000, sandbox),
@@ -143,7 +143,9 @@ class GitDifferentialTest {
         }
         Path p = place(root, name);
         if (kind == 2) {
-            Files.createSymbolicLink(p, Path.of(pick(r, List.of("e", "a.txt", "nowhere", "."))));
+            String to = pick(r, List.of("e", "a.txt", "nowhere", "."));
+            // A link to itself leads nowhere the file policy can check, so it counts as hidden.
+            Files.createSymbolicLink(p, Path.of(p.endsWith(to) ? "nowhere" : to));
             return;
         }
         Files.writeString(p, r.nextInt(4) + "\n");
@@ -152,7 +154,7 @@ class GitDifferentialTest {
         }
     }
 
-    private void build(Path root, Random r, List<String> names) throws Exception {
+    private void build(Path root, Random r, List<String> names, String in) throws Exception {
         Files.createDirectories(root);
         git(root, "init", "-q", "-b", "main");
         boolean commit = r.nextInt(8) != 0;
@@ -177,7 +179,7 @@ class GitDifferentialTest {
             git(root, "merge", "-q", "side");
         }
         if (commit && r.nextInt(8) == 0) {
-            git(root, "sparse-checkout", "set", "--cone", pick(r, List.of("d", "e", "util")));
+            git(root, "sparse-checkout", "set", "--cone", in + pick(r, List.of("d", "e", "util")));
         }
         if (r.nextInt(5) == 0) {
             Files.writeString(place(root, ".gitignore"), pick(r, List.of("z\n", "d/\n", "*.txt\n")));
@@ -228,11 +230,15 @@ class GitDifferentialTest {
         return a.startsWith(b + "/") || b.startsWith(a + "/");
     }
 
-    /** The index plain git left, with hidden files, and what shares a name with their folders, as before. */
-    private void sameIndex(String what, Path ours, Path plain, Map<String, String> before) throws Exception {
+    /**
+     * The index plain git left, with hidden files as before. Not compared: a file that shares a name with a hidden file's
+     * folder, which stays out with it, and what that file would have replaced.
+     */
+    private void sameIndex(String what, Path ours, Path plain, String in, Map<String, String> before) throws Exception {
+        Predicate<String> policy = policy(ours.resolve(in));
+        Predicate<String> hidden = p -> p.startsWith(in) && policy.test(p.substring(in.length()));
         Map<String, String> want = index(plain);
         Map<String, String> got = index(ours);
-        Predicate<String> hidden = policy(ours);
         Set<String> all = new HashSet<>(before.keySet());
         all.addAll(want.keySet());
         all.addAll(got.keySet());
@@ -241,8 +247,12 @@ class GitDifferentialTest {
         for (String p : all) {
             if (kept.contains(p)) {
                 assertEquals(before.get(p), got.get(p), what + ": hidden " + p);
-            } else if (kept.stream().noneMatch(h -> related(p, h))) {
-                assertEquals(want.get(p), got.get(p), what + ": " + p);
+            } else if (kept.stream()
+                    .noneMatch(h -> related(p, h) || all.stream().anyMatch(q -> related(p, q) && related(q, h)))) {
+                assertEquals(
+                        want.get(p),
+                        got.get(p),
+                        () -> what + ": " + p + "\nbefore " + before + "\nplain " + want + "\nours " + got);
             }
         }
     }
@@ -257,7 +267,15 @@ class GitDifferentialTest {
             Random r = new Random(SEED + i);
             boolean secrets = r.nextInt(3) == 0;
             Path base = tmp.resolve("r" + i);
-            build(base, r, secrets ? both : VISIBLE);
+            // The workspace is the repository, or a folder in it.
+            String in = r.nextInt(4) == 0 ? "ws/" : "";
+            List<String> names = new ArrayList<>();
+            (secrets ? both : VISIBLE).forEach(n -> names.add(in + n));
+            if (!in.isEmpty()) {
+                names.addAll(List.of("above.txt", "z", "outer/.env"));
+            }
+            build(base, r, names, in);
+            Files.createDirectories(base.resolve(in));
             Map<String, String> before = index(base);
             for (String op : List.of("add", "unstage", "restore")) {
                 Path ours = tmp.resolve(i + op);
@@ -267,17 +285,18 @@ class GitDifferentialTest {
                 String what = "seed " + (SEED + i) + " " + op;
                 ProcessResult a = api(
                         ours,
+                        ours.resolve(in),
                         "{\"op\":\"" + (op.equals("add") ? "add\"" : "restore\"")
                                 + (op.equals("unstage") ? ",\"staged\":true" : "") + ",\"paths\":[\".\"]}");
                 Out g = switch (op) {
-                    case "add" -> git(plain, "add", ".");
-                    case "unstage" -> git(plain, "restore", "--staged", ".");
-                    default -> git(plain, "restore", ".");
+                    case "add" -> git(plain.resolve(in), "add", ".");
+                    case "unstage" -> git(plain.resolve(in), "restore", "--staged", ".");
+                    default -> git(plain.resolve(in), "restore", ".");
                 };
                 if (op.equals("unstage") && g.exit() != 0 && a.exitCode() == 0) {
                     // It refuses without files in HEAD, and for a conflicted file HEAD doesn't have; git reset does
                     // both.
-                    g = git(plain, "reset", "-q", "--", ".");
+                    g = git(plain.resolve(in), "reset", "-q", "--", ".");
                 }
                 try {
                     if (op.equals("restore") && before.values().stream().anyMatch(v -> v.endsWith("(add -N)"))) {
@@ -298,7 +317,7 @@ class GitDifferentialTest {
                         continue;
                     }
                     assertEquals(g.exit() == 0, a.exitCode() == 0, what + ": " + g.text() + " / " + a.output());
-                    sameIndex(what, ours, plain, before);
+                    sameIndex(what, ours, plain, in, before);
                     if (op.equals("restore") && !secrets && !a.output().contains("Not restored")) {
                         restored++;
                         assertEquals(
@@ -379,13 +398,13 @@ class GitDifferentialTest {
                         ? "{\"op\":\"add\",\"paths\":[\".\"]}"
                         : "{\"op\":\"restore\"" + (op.equals("unstage") ? ",\"staged\":true" : "")
                                 + ",\"paths\":[\".\"]}";
-                ProcessResult a = api(ours, request);
+                ProcessResult a = api(ours, ours, request);
                 Out g = op.equals("add")
                         ? git(plain, "add", ".")
                         : op.equals("unstage") ? git(plain, "restore", "--staged", ".") : git(plain, "restore", ".");
                 String what = setup + ", " + op + ": " + g.text() + " / " + a.output();
                 assertEquals(g.exit() == 0, a.exitCode() == 0, what);
-                sameIndex(what, ours, plain, before);
+                sameIndex(what, ours, plain, "", before);
                 assertEquals(
                         git(plain, "status", "--porcelain").text(),
                         git(ours, "status", "--porcelain").text(),

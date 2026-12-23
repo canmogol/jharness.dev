@@ -369,7 +369,7 @@ class GitFileSafetyTest {
         chmod("docs/bits.md", "rw-------");
         String q = question("api.git({op: 'restore', paths: ['.']})");
         assertTrue(q.contains("1 file: docs/b.md"), q);
-        assertTrue(q.contains("3 files changed since the agent's edit are left as they are"), q);
+        assertTrue(q.contains("3 files also changed by someone else in this turn are left as they are"), q);
         String out = git("{op: 'restore', paths: ['.']}");
         assertTrue(out.contains("Not restored: docs/a.md, docs/bits.md, docs/gone.md"), out);
         assertEquals("the user's\n", read("docs/a.md"));
@@ -383,6 +383,31 @@ class GitFileSafetyTest {
         assertEquals("old\n", read("docs/a.md"));
         undo();
         assertEquals("the user's\n", read("docs/a.md"));
+    }
+
+    /** The agent's next edit builds on the user's text, and then the file holds what the agent left again. */
+    @Test
+    void restoreLeavesAFileTheUserChangedBetweenTwoEdits() throws Exception {
+        write("docs/a.md", "old\n");
+        write("docs/b.md", "old\n");
+        commitAll();
+        PermissionGate all = PermissionGate.allowAll();
+        run(all, "api.writeFile('docs/a.md', 'agent\\n'); api.writeFile('docs/b.md', 'agent\\n')");
+        write("docs/a.md", "agent\nthe user's\n");
+        run(all, "api.editFile('docs/a.md', 'agent', 'agent again'); api.editFile('docs/b.md', 'agent', 'again')");
+        assertEquals("agent again\nthe user's\n", read("docs/a.md"));
+        String q = question("api.git({op: 'restore', paths: ['docs']})");
+        assertTrue(q.contains("1 file: docs/b.md"), q);
+        String out = git("{op: 'restore', paths: ['docs']}");
+        assertTrue(out.contains("Not restored: docs/a.md"), out);
+        assertEquals("agent again\nthe user's\n", read("docs/a.md"));
+        assertEquals("old\n", read("docs/b.md"));
+
+        turn++;
+        git("{op: 'restore', paths: ['docs']}");
+        assertEquals("old\n", read("docs/a.md"));
+        undo();
+        assertEquals("agent again\nthe user's\n", read("docs/a.md"));
     }
 
     /** Nothing stands in a deleted link's place, so it comes back; no text is lost by it and /undo has nothing to do. */

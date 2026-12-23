@@ -43,6 +43,8 @@ public final class Checkpoints {
      *     its folder and a number, never its own name
      * @param perms spec 227: the file's permission bits when it was saved; null when it didn't exist or has none
      * @param afterPerms the bits the agent left; null when it left no file
+     * @param mixed someone else changed the file between two of the agent's changes in this turn, so what the agent left
+     *     holds text that no copy has
      * @param hidden on the deny list: named as {@code display} only, its text never shown in a diff
      */
     record Entry(
@@ -54,7 +56,8 @@ public final class Checkpoints {
             boolean tooLarge,
             boolean hidden,
             Set<PosixFilePermission> perms,
-            Set<PosixFilePermission> afterPerms) {}
+            Set<PosixFilePermission> afterPerms,
+            boolean mixed) {}
 
     /** Numbers the deny-listed files saved, so each masked name is its own. */
     private int masked;
@@ -382,7 +385,23 @@ public final class Checkpoints {
      */
     public synchronized boolean beforeChange(int turn, Path file, String display, boolean hidden) {
         Map<Path, Entry> t = turns.computeIfAbsent(turn, k -> new LinkedHashMap<>());
-        if (t.containsKey(file)) {
+        Entry had = t.get(file);
+        if (had != null) {
+            if (!had.mixed() && had.after() != null && changedSince(turn, file)) {
+                t.put(
+                        file,
+                        new Entry(
+                                had.display(),
+                                had.path(),
+                                had.existed(),
+                                had.blob(),
+                                had.after(),
+                                had.tooLarge(),
+                                had.hidden(),
+                                had.perms(),
+                                had.afterPerms(),
+                                true));
+            }
             return false;
         }
         if (hidden) {
@@ -411,7 +430,7 @@ public final class Checkpoints {
                     Files.setPosixFilePermissions(b, PosixFilePermissions.fromString("rw-------"));
                 }
             }
-            t.put(file, new Entry(display, file, existed, blob, null, large, hidden, perms, null));
+            t.put(file, new Entry(display, file, existed, blob, null, large, hidden, perms, null, false));
             writeManifest(turn);
             bus.publish(
                     origin.get(),
@@ -468,7 +487,8 @@ public final class Checkpoints {
                             e.tooLarge(),
                             e.hidden(),
                             e.perms(),
-                            perms(file)));
+                            perms(file),
+                            e.mixed()));
             writeManifest(turn);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -494,14 +514,17 @@ public final class Checkpoints {
     }
 
     /**
-     * Whether the file was changed in this turn and no longer has the text and the permission bits that change left. This
+     * Whether someone else changed the file in this turn after a change of the agent's: it no longer has the text and the
+     * permission bits that change left, or a later change of the agent's found it so. This
      * turn's copy is from before that change, so replacing the file now would lose what it holds.
      */
     public synchronized boolean changedSince(int turn, Path file) {
         Entry e = turns.getOrDefault(turn, Map.of()).get(file);
         try {
             return e != null
-                    && !(hashOf(file).equals(e.after()) && java.util.Objects.equals(e.afterPerms(), perms(file)));
+                    && (e.mixed()
+                            || !(hashOf(file).equals(e.after())
+                                    && java.util.Objects.equals(e.afterPerms(), perms(file))));
         } catch (IOException x) {
             throw new UncheckedIOException(x);
         }

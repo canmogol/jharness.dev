@@ -39,53 +39,106 @@ public final class GitOperations {
     static final ChildSandbox.Grants LOCAL = ChildSandbox.Grants.NONE.withReads(ChildSandbox.Reads.DENIED_FILES);
 
     /**
+     * Settings that change what git prints, each set to git's own default: colors and columns that would stick to a name,
+     * text nobody asked for (a verbose commit prints a diff), prefixes, orders and shapes. What the agent gets, and what
+     * {@link GitOutputFilter} reads, then doesn't depend on the user's or the repository's configuration. A setting that
+     * chooses what is listed, such as status.showUntrackedFiles, stays the user's.
+     */
+    private static final List<String> PRINTED = List.of(
+            "color.ui=false",
+            "color.status=false",
+            "color.diff=false",
+            "color.branch=false",
+            "color.advice=false",
+            "color.push=false",
+            "color.remote=false",
+            "color.transport=false",
+            "column.ui=never",
+            "column.status=never",
+            "commit.verbose=0",
+            "status.displayCommentPrefix=false",
+            "status.submoduleSummary=false",
+            "status.showStash=false",
+            "status.short=false",
+            "status.branch=false",
+            "status.relativePaths=true",
+            "status.renames=true",
+            "status.aheadBehind=true",
+            "core.quotePath=true",
+            "core.abbrev=auto",
+            "diff.noprefix=false",
+            "diff.mnemonicPrefix=false",
+            "diff.srcPrefix=a/",
+            "diff.dstPrefix=b/",
+            "diff.relative=false",
+            "diff.orderFile=/dev/null",
+            "diff.renames=true",
+            "diff.context=3",
+            "diff.interHunkContext=0",
+            "diff.colorMoved=no",
+            "diff.statGraphWidth=0",
+            "diff.statNameWidth=0",
+            "diff.algorithm=default",
+            "diff.indentHeuristic=true",
+            "diff.suppressBlankEmpty=false",
+            "diff.submodule=short",
+            "log.date=default",
+            "log.decorate=false",
+            "log.abbrevCommit=false",
+            "log.showRoot=true",
+            "log.follow=false",
+            "log.diffMerges=separate",
+            "i18n.logOutputEncoding=UTF-8",
+            "fetch.output=full");
+
+    /**
      * Prefix on every call: no hooks, no fsmonitor, no transports, no pager, no signing or signature
      * checks (they run {@code gpg.program}), no submodule recursion, no background maintenance,
      * literal pathspecs (spec 015).
      */
-    static final List<String> HARDENING = List.of(
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "protocol.allow=never",
-            "-c",
-            "protocol.ext.allow=never",
-            "-c",
-            "core.pager=cat",
-            "-c",
-            "credential.helper=",
-            "-c",
-            "commit.gpgSign=false",
-            "-c",
-            "tag.gpgSign=false",
-            "-c",
-            "log.showSignature=false",
-            // Spec 193: a fast-forward merge (pull, switch with update) that verifies signatures runs gpg.program; so
-            // would
-            // a signed push that the server asks for.
-            "-c",
-            "merge.verifySignatures=false",
-            "-c",
-            "push.gpgSign=false",
-            // A repository can still ask for a signature check (branch.<name>.mergeOptions, a format
-            // with
-            // %G, branch.sort=signature); an empty program name makes git run nothing for it.
-            "-c",
-            "gpg.program=",
-            "-c",
-            "gpg.ssh.program=",
-            "-c",
-            "gpg.x509.program=",
-            "-c",
-            "submodule.recurse=false",
-            "-c",
-            "gc.auto=0",
-            "-c",
-            "maintenance.auto=false",
-            "--no-pager",
-            "--literal-pathspecs");
+    static final List<String> HARDENING = concat(
+            PRINTED.stream().flatMap(c -> java.util.stream.Stream.of("-c", c)).toList(),
+            List.of(
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "core.fsmonitor=false",
+                    "-c",
+                    "protocol.allow=never",
+                    "-c",
+                    "protocol.ext.allow=never",
+                    "-c",
+                    "core.pager=cat",
+                    "-c",
+                    "credential.helper=",
+                    "-c",
+                    "commit.gpgSign=false",
+                    "-c",
+                    "tag.gpgSign=false",
+                    "-c",
+                    "log.showSignature=false",
+                    // Spec 193: a fast-forward merge (pull, switch with update) that verifies signatures runs
+                    // gpg.program; so would a signed push that the server asks for.
+                    "-c",
+                    "merge.verifySignatures=false",
+                    "-c",
+                    "push.gpgSign=false",
+                    // A repository can still ask for a signature check (branch.<name>.mergeOptions, a format
+                    // with %G, branch.sort=signature); an empty program name makes git run nothing for it.
+                    "-c",
+                    "gpg.program=",
+                    "-c",
+                    "gpg.ssh.program=",
+                    "-c",
+                    "gpg.x509.program=",
+                    "-c",
+                    "submodule.recurse=false",
+                    "-c",
+                    "gc.auto=0",
+                    "-c",
+                    "maintenance.auto=false",
+                    "--no-pager",
+                    "--literal-pathspecs"));
 
     /**
      * Spec 216: the prefix without {@code --literal-pathspecs}, for a call that leaves hidden paths out with
@@ -93,6 +146,9 @@ public final class GitOperations {
      */
     static final List<String> HARDENING_MAGIC =
             HARDENING.stream().filter(a -> !a.equals("--literal-pathspecs")).toList();
+
+    private static final List<String> STATUS =
+            List.of("status", "--porcelain=v1", "--branch", "--ignore-submodules=all");
 
     /** Spec 216: ops whose output can name or show files, which the file policy filters ({@link #run(ObjectNode, Predicate)}). */
     static final Set<String> FILTERED = Set.of("status", "diff", "show");
@@ -322,7 +378,7 @@ public final class GitOperations {
         List<String> a = new ArrayList<>();
         switch (op) {
             case "status" -> {
-                a.addAll(List.of("status", "--porcelain=v1", "--branch", "--ignore-submodules=all"));
+                a.addAll(STATUS);
                 paths(a, req, false);
             }
             case "diff" -> {
@@ -1036,16 +1092,15 @@ public final class GitOperations {
             return f;
         }
         Map<String, String> env = env();
-        refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
         String branch = emptyBranch(t, env);
         if (branch != null) {
             // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't.
-            String to = commitOf("FETCH_HEAD", t, env);
-            if (to == null) {
-                throw new OperationException("the fetched ref is no commit; nothing was pulled");
-            }
-            return runLocal(List.of("switch", KEEP_IGNORED, "--no-track", "-C", branch, to), t, env);
+            // And -c refuses when the branch got a commit meanwhile.
+            String to = fetchedToMerge(t, env);
+            refuseConfigChange(to, "pulling from " + remote(req), "pull", t, env);
+            return runLocal(List.of("switch", KEEP_IGNORED, "--no-track", "-c", branch, to), t, env);
         }
+        refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
         return runLocal(
                 List.of(
                         "merge",
@@ -1057,6 +1112,40 @@ public final class GitOperations {
                         "FETCH_HEAD"),
                 t,
                 env);
+    }
+
+    /**
+     * The one commit the last fetch marked to merge, as git's merge reads it. A fetch without a ref brings every branch and
+     * marks none of them, unless the current branch names its upstream.
+     */
+    private String fetchedToMerge(Duration t, Map<String, String> env) {
+        List<String> merge = new ArrayList<>();
+        ProcessResult at = query(t, env, "rev-parse", "--git-path", "FETCH_HEAD");
+        try {
+            java.nio.file.Path f = workspace.root().resolve(at.full().strip());
+            if (at.exitCode() == 0
+                    && java.nio.file.Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    && java.nio.file.Files.size(f) <= 1 << 20) {
+                // "HASH<TAB>not-for-merge<TAB>branch 'x' of URL", the middle part empty for the one to merge.
+                for (String line : new String(
+                                java.nio.file.Files.readAllBytes(f), java.nio.charset.StandardCharsets.UTF_8)
+                        .split("\n")) {
+                    String[] parts = line.split("\t", 3);
+                    if (parts.length == 3 && parts[1].isEmpty() && parts[0].matches("[0-9a-f]{40,64}")) {
+                        merge.add(parts[0]);
+                    }
+                }
+            }
+        } catch (java.io.IOException | java.nio.file.InvalidPathException e) {
+            merge.clear();
+        }
+        String to = merge.size() == 1 ? commitOf(merge.getFirst(), t, env) : null;
+        if (to == null) {
+            throw new OperationException(
+                    "this branch has no commit yet, and the fetch found no one branch meant for it, so nothing was"
+                            + " changed; name the branch to pull in \"ref\"");
+        }
+        return to;
     }
 
     /** The current branch when it has no commit yet, else null. */
@@ -1466,7 +1555,7 @@ public final class GitOperations {
             if (c > 0) {
                 b.append("; ")
                         .append(GitWorkFiles.count(c, "file"))
-                        .append(" changed since the agent's edit ")
+                        .append(" also changed by someone else in this turn ")
                         .append(c == 1 ? "is left as it is" : "are left as they are");
             }
             if (!s.tooBig().isEmpty()) {
@@ -1657,8 +1746,31 @@ public final class GitOperations {
     /** Spec 227: a commit takes what is staged, the user's own hidden files too, and then says how many of those it holds. */
     private ProcessResult commit(List<String> args, Predicate<String> hidden, Duration t, Map<String, String> env) {
         ProcessResult r = runLocal(args, t, env);
-        if (r.exitCode() != 0 || hidden == null) {
+        if (hidden == null) {
             return r;
+        }
+        if (r.exitCode() != 0) {
+            GitOutputFilter f = filterFor(
+                    "commit",
+                    hidden,
+                    t,
+                    env,
+                    filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
+            int[] staged = r.exitCode() == 1 && !r.timedOut() ? f.count(GitOutputFilter.STAGED) : null;
+            if (staged == null || staged[0] > 0) {
+                return r;
+            }
+            // git then prints a status for people to read; the agent gets the one that is read entry by entry.
+            ProcessResult status = f.status(STATUS);
+            String text = "Nothing is staged, so nothing was committed.\n" + status.full();
+            return new ProcessResult(
+                    r.exitCode(),
+                    "Nothing is staged, so nothing was committed.\n" + status.output(),
+                    status.truncated(),
+                    text,
+                    status.fullTruncated(),
+                    false,
+                    r.durationMs());
         }
         int[] n = filterFor("commit", hidden, t, env, List.of()).count(GitOutputFilter.COMMITTED);
         if (n == null) {
@@ -2010,8 +2122,6 @@ public final class GitOperations {
             }
             List<String> argv = new ArrayList<>(literal ? HARDENING : HARDENING_MAGIC);
             argv.addAll(filters);
-            // Paths from the top, as the exclusions name them; a root commit's changes listed as git shows them.
-            argv.addAll(List.of("-c", "diff.relative=false", "-c", "log.showRoot=true"));
             argv.addAll(a);
             return runner.runSeparate(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
         };

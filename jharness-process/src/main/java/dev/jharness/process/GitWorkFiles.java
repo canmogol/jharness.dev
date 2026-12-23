@@ -78,9 +78,9 @@ final class GitWorkFiles {
     // selections
 
     /**
-     * What {@code git add} of these paths would stage. {@code git add --dry-run} says what it is, but in lines that can't be
-     * told apart when a name holds a line break; so the names come from two listings, and each counts only if the dry run
-     * has a line for it.
+     * What {@code git add} of these paths would stage. The files, and which of them are gone, come from listings.
+     * {@code git add --dry-run} says what git refuses, and a file it has no line for is left out (outside a sparse checkout,
+     * say); its lines decide nothing else, since a name can hold a line break and look like another line.
      */
     Add toAdd(List<String> paths) {
         ProcessRunner.Separate dry = git.run(true, with(List.of("add", "--dry-run", "--"), paths));
@@ -111,42 +111,122 @@ final class GitWorkFiles {
         if (dry.stdoutCut()) {
             throw tooMany("git add");
         }
-        List<byte[]> names = new ArrayList<>(list(
+        Set<String> gone = new HashSet<>();
+        List<byte[]> names = tracked(paths, gone);
+        List<byte[]> untracked =
+                list("git add", with(List.of("ls-files", "-z", "-o", "--exclude-standard", "--"), paths));
+        names.addAll(untracked);
+        String top = prefix();
+        String out = "\n" + new String(dry.stdout(), StandardCharsets.ISO_8859_1);
+        Set<String> lines = new HashSet<>(List.of(out.split("\n")));
+        List<byte[]> staged = new ArrayList<>();
+        for (byte[] n : names) {
+            String raw = top + new String(n, StandardCharsets.ISO_8859_1);
+            if (says(out, lines, "add", raw) || says(out, lines, "remove", raw) || unreadable && isUnreadable(n)) {
+                staged.add(n);
+            }
+        }
+        staged.addAll(hiddenInTheIndexAt(paths));
+        Selection s = select(staged);
+        return new Add(
+                null,
+                new Selection(
+                        s.files(),
+                        s.hidden(),
+                        s.unnamed(),
+                        s.files().stream().filter(gone::contains).toList(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of()),
+                exit,
+                withoutHidden(dry.stderr()));
+    }
+
+    /** The tracked files that differ from the index; those no longer there as files go to {@code gone} too. */
+    private List<byte[]> tracked(List<String> paths, Set<String> gone) {
+        List<byte[]> t = list(
                 "git add",
                 with(
                         List.of(
                                 "diff-files",
                                 "-z",
-                                "--name-only",
+                                "--raw",
+                                "--abbrev=4",
                                 "--no-renames",
                                 "--ignore-submodules=dirty",
                                 "--relative",
                                 "--"),
-                        paths)));
-        names.addAll(list("git add", with(List.of("ls-files", "-z", "-o", "--exclude-standard", "--"), paths)));
-        String out = "\n" + new String(dry.stdout(), StandardCharsets.ISO_8859_1);
-        Set<String> lines = new HashSet<>(List.of(out.split("\n")));
-        List<byte[]> staged = new ArrayList<>();
-        List<String> gone = new ArrayList<>();
-        for (byte[] n : names) {
-            String raw = new String(n, StandardCharsets.ISO_8859_1);
-            if (says(out, lines, "remove", raw)) {
-                staged.add(n);
-                gone.add(new String(n, StandardCharsets.UTF_8));
-            } else if (says(out, lines, "add", raw) || unreadable && isUnreadable(n)) {
-                staged.add(n);
+                        paths));
+        if (t.size() % 2 != 0) {
+            throw unreadable("git add");
+        }
+        List<byte[]> names = new ArrayList<>();
+        for (int i = 0; i < t.size(); i += 2) {
+            // ":MODE MODE HASH HASH STATUS", then the path; the second mode is what is on disk, 000000 for nothing.
+            String head = new String(t.get(i), StandardCharsets.US_ASCII);
+            if (!head.matches(RAW)) {
+                throw unreadable("git add");
+            }
+            names.add(t.get(i + 1));
+            if (head.startsWith("000000", 8)) {
+                gone.add(new String(t.get(i + 1), StandardCharsets.UTF_8));
             }
         }
-        Selection s = select(staged);
-        gone.retainAll(new HashSet<>(s.files()));
-        return new Add(
-                null,
-                new Selection(s.files(), s.hidden(), s.unnamed(), gone, List.of(), List.of(), List.of(), List.of()),
-                exit,
-                withoutHidden(dry.stderr()));
+        return names;
     }
 
-    /** Whether the dry run has the line {@code add 'NAME'} or {@code remove 'NAME'}. */
+    private static final String RAW = ":[0-7]{6} [0-7]{6} [0-9a-f]+ [0-9a-f]+ [A-Z][0-9]*";
+
+    /**
+     * Hidden index entries that a new file would push out: a file where the entry's folder was, or the other way round. git
+     * drops such an entry without a word, and lists it nowhere when it is one it doesn't compare with the disk
+     * (skip-worktree). With these in the selection the new file stays out too.
+     */
+    private List<byte[]> hiddenInTheIndexAt(List<String> paths) {
+        Set<String> at = new LinkedHashSet<>();
+        for (byte[] k : list("git add", with(List.of("ls-files", "-z", "-k", "--"), paths))) {
+            String f = GitOutputFilter.utf8(k);
+            if (f != null && passable(f)) {
+                String p = f.endsWith("/") ? f.substring(0, f.length() - 1) : f;
+                at.addAll(parents(p));
+                at.add(p);
+            }
+        }
+        List<byte[]> found = new ArrayList<>();
+        for (List<String> group : groups(new ArrayList<>(at))) {
+            for (byte[] e : list("git add", with(List.of("ls-files", "-z", "--"), group))) {
+                String f = GitOutputFilter.utf8(e);
+                if (f != null
+                        && hidden.test(f)
+                        && (at.contains(f) || parents(f).stream().anyMatch(this::isFile))) {
+                    found.add(e);
+                }
+            }
+        }
+        return found;
+    }
+
+    private boolean isFile(String path) {
+        try {
+            BasicFileAttributes a = attributes(root.resolve(path));
+            return a != null && !a.isDirectory();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** The workspace's place in the repository, such as {@code sub/}, as git's bytes; empty at the top. */
+    private String prefix() {
+        ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--show-prefix"));
+        String p = new String(r.stdout(), StandardCharsets.ISO_8859_1);
+        if (r.exitCode() != 0 || r.timedOut() || !p.endsWith("\n")) {
+            throw unreadable("git rev-parse");
+        }
+        return p.substring(0, p.length() - 1);
+    }
+
+    /** Whether the dry run has the line {@code add 'NAME'} or {@code remove 'NAME'}. It only ever leaves a file out. */
     private static boolean says(String all, Set<String> lines, String verb, String name) {
         String line = verb + " '" + name + "'";
         return name.indexOf('\n') < 0 ? lines.contains(line) : all.contains("\n" + line + "\n");
@@ -211,7 +291,7 @@ final class GitWorkFiles {
         for (int i = 0; i < t.size(); i += 2) {
             // ":MODE MODE HASH HASH STATUS", then the path
             String head = new String(t.get(i), StandardCharsets.US_ASCII);
-            if (!head.matches(":[0-7]{6} [0-7]{6} [0-9a-f]+ [0-9a-f]+ [A-Z][0-9]*")) {
+            if (!head.matches(RAW)) {
                 throw unreadable("git restore");
             }
             if (head.charAt(head.lastIndexOf(' ') + 1) == 'A') {
@@ -395,12 +475,27 @@ final class GitWorkFiles {
 
     /** git's messages with each line that names a hidden file replaced. */
     private String withoutHidden(String text) {
+        if (text.isBlank()) {
+            return text;
+        }
+        ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--show-prefix"));
+        String top = r.exitCode() == 0 ? r.text().strip() : "";
         StringBuilder b = new StringBuilder();
         for (String line : text.lines().toList()) {
-            b.append(GitOutputFilter.mentions(line, p -> !p.startsWith("/") && hidden.test(p)) ? HIDDEN_LINE : line)
+            b.append(GitOutputFilter.mentions(line, p -> hides(p, top)) ? HIDDEN_LINE : line)
                     .append('\n');
         }
         return b.toString();
+    }
+
+    /** git's messages name a path from the repository's top or from the workspace. */
+    private boolean hides(String path, String top) {
+        return !path.startsWith("/")
+                && (hidden.test(path)
+                        || !top.isEmpty()
+                                && path.startsWith(top)
+                                && !path.equals(top)
+                                && hidden.test(path.substring(top.length())));
     }
 
     /** What stands for a line of git's that names a hidden file. */
@@ -474,8 +569,9 @@ final class GitWorkFiles {
         if (!s.changed().isEmpty()) {
             b.append("Not restored: ")
                     .append(names(s.changed()))
-                    .append(" (changed since your last edit of it in this turn, perhaps by the user; /undo has no copy"
-                            + " of that). Ask the user, or restore it in a later turn.\n");
+                    .append(
+                            " (someone else, perhaps the user, changed it in this turn after an edit of yours; /undo has no"
+                                    + " copy of that). Ask the user, or restore it in a later turn.\n");
         }
         if (!s.links().isEmpty()) {
             b.append("/undo doesn't remove ").append(names(s.links())).append(", which came back as a link.\n");

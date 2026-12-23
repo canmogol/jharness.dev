@@ -382,9 +382,9 @@ final class GitOutputFilter {
 
     /**
      * The output of a commit, switch or pull without the lines that name a hidden path. Only lines in
-     * the forms git prints about changed files are looked at ({@code  create mode 100644 src/.env}, {@code M\t.env}, a stat
-     * line {@code  .env | 2 +-}, {@code  rename src/{a => .env} (100%)}); the commit's own line ({@code [main 1a2b3c] ...})
-     * is left as it is. These ops print no file text. Unchanged when git finds no repository.
+     * the forms git prints about changed files go without a word ({@code  create mode 100644 src/.env}, {@code M\t.env}, a stat
+     * line {@code  .env | 2 +-}, {@code  rename src/{a => .env} (100%)}); another line that mentions one is replaced, except those that
+     * hold a commit's subject or a branch ({@code [main 1a2b3c] ...}). These ops print no file text. Unchanged when git finds no repository.
      */
     ProcessResult withoutHiddenNames(ProcessResult r) {
         if (repository() != null) {
@@ -407,9 +407,14 @@ final class GitOutputFilter {
             java.util.regex.Pattern.compile("^ (.+?) +\\| +(?:[0-9]+ ?[+-]*|Bin .*)$");
     private static final java.util.regex.Pattern STATUS_LINE = java.util.regex.Pattern.compile("^[MADRCTU]\t(.+)$");
 
-    /** One of git's own messages. Others, such as the commit's own line with its message, stay as they are. */
-    private static final java.util.regex.Pattern MESSAGE_LINE =
-            java.util.regex.Pattern.compile("^(?:error|warning|fatal|hint): .*$");
+    /**
+     * Lines that hold a commit's subject, a branch or a URL and no file name; they stay whatever they mention. Every other
+     * line that mentions a hidden file goes: git words its messages in too many ways to list those that could.
+     */
+    private static final java.util.regex.Pattern NOT_ABOUT_FILES = java.util.regex.Pattern.compile(
+            "^(?:\\[.+ [0-9a-f]{4,64}\\] |HEAD is now at |Previous HEAD position was |On branch |Switched to |Already on "
+                    + "|Your branch |Reset branch |branch '|Fast-forwarded |From https:| [*+!t-] \\[|   [0-9a-f]+\\.\\."
+                    + "| \\* (?:branch|tag) |  [0-9a-f]{4,64} ).*$");
 
     /** A file git lists under "would be overwritten by checkout:", or in the status a commit of nothing prints. */
     private static final java.util.regex.Pattern LISTED_LINE = java.util.regex.Pattern.compile("^\t(.+)$");
@@ -421,19 +426,29 @@ final class GitOutputFilter {
             if (LISTED_LINE.matcher(l).matches() && mentions(l, this::hides)) {
                 // git refused because of this file; without a word on it the refusal would name no reason.
                 b.append("\t(a file ").append(GitWorkFiles.HIDDEN).append(")\n");
-            } else if (MESSAGE_LINE.matcher(l).matches() && mentions(l, this::hides)) {
+            } else if (namesHiddenFile(l)) {
+                continue;
+            } else if (!isFileLine(l) && !NOT_ABOUT_FILES.matcher(l).matches() && mentions(l, this::hides)) {
                 b.append(GitWorkFiles.HIDDEN_LINE).append('\n');
-            } else if (!namesHiddenFile(l)) {
+            } else {
                 b.append(line);
             }
         }
         return b.toString();
     }
 
+    private static final List<java.util.regex.Pattern> FILE_LINES =
+            List.of(MODE_LINE, MOVE_LINE, STAT_LINE, STATUS_LINE);
+
+    /** Whether the line has one of the forms whose file name can be told exactly. */
+    private static boolean isFileLine(String line) {
+        return FILE_LINES.stream().anyMatch(p -> p.matcher(line).matches());
+    }
+
     /** Whether a line of commit, switch or pull output names a hidden path, in the forms git prints them. */
     boolean namesHiddenFile(String line) {
         List<String> candidates = new ArrayList<>();
-        for (java.util.regex.Pattern p : List.of(MODE_LINE, MOVE_LINE, STAT_LINE, STATUS_LINE)) {
+        for (java.util.regex.Pattern p : FILE_LINES) {
             java.util.regex.Matcher m = p.matcher(line);
             if (m.matches()) {
                 candidates.add(m.group(1) != null ? m.group(1) : m.group(2));

@@ -124,6 +124,65 @@ class GitNetworkTest {
         assertTrue(status.startsWith("## main") && status.contains("A  staged.txt"), status);
     }
 
+    private Path emptyClone(String name) throws Exception {
+        Path a = Files.createDirectories(ws.resolve(name));
+        GitServer.sh(a, srv.git.toString(), "init", "-q", "-b", "main");
+        identity(a);
+        GitServer.sh(a, srv.git.toString(), "remote", "add", "origin", srv.url());
+        return a;
+    }
+
+    /** Without "ref" git fetches every branch and marks none to merge, unless the branch names its upstream. */
+    @Test
+    void aPullIntoAnEmptyBranchNeedsToKnowWhichBranch() throws Exception {
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
+        Path b = ws.resolve("b");
+        identity(b);
+        ok(ops(b), "{\"op\":\"switch\",\"branch\":\"alpha\",\"create\":true}");
+        Files.writeString(b.resolve("alpha.txt"), "a\n");
+        ok(ops(b), "{\"op\":\"add\",\"paths\":[\"alpha.txt\"]}");
+        ok(ops(b), "{\"op\":\"commit\",\"message\":\"alpha\"}");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"alpha\"}");
+
+        Path a = emptyClone("empty");
+        GitOperations ga = ops(a);
+        OperationException e = assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"pull\"}")));
+        assertTrue(e.getMessage().contains("\"ref\""), e.getMessage());
+        assertFalse(Files.exists(a.resolve("alpha.txt")) || Files.exists(a.resolve("README.md")));
+
+        GitServer.sh(a, srv.git.toString(), "config", "branch.main.remote", "origin");
+        GitServer.sh(a, srv.git.toString(), "config", "branch.main.merge", "refs/heads/main");
+        ok(ga, "{\"op\":\"pull\"}");
+        assertTrue(Files.exists(a.resolve("README.md")) && !Files.exists(a.resolve("alpha.txt")));
+    }
+
+    /** A commit made while the pull runs stays the branch's. */
+    @Test
+    void aPullIntoAnEmptyBranchMovesNoBranchThatGotACommit() throws Exception {
+        Path a = emptyClone("empty");
+        GitOperations ga = ops(a);
+        Files.writeString(a.resolve("mine.txt"), "mine\n");
+        java.util.concurrent.atomic.AtomicReference<String> mine = new java.util.concurrent.atomic.AtomicReference<>();
+        bus.subscribe(ev -> {
+            if (mine.get() == null
+                    && ev.type().equals("process.completed")
+                    && events.stream().anyMatch(x -> x.body().toString().contains("symbolic-ref"))) {
+                try {
+                    mine.set("");
+                    GitServer.sh(a, srv.git.toString(), "add", "mine.txt");
+                    GitServer.sh(a, srv.git.toString(), "commit", "-q", "-m", "mine");
+                    mine.set(Files.readString(a.resolve(".git/refs/heads/main")));
+                } catch (Exception x) {
+                    throw new AssertionError(x);
+                }
+            }
+        });
+        ProcessResult r = ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"));
+        assertNotNull(mine.get(), "a commit was made meanwhile");
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertEquals(mine.get(), Files.readString(a.resolve(".git/refs/heads/main")));
+    }
+
     @Test
     void cloneFetchPullAndPushThroughTheProxy() throws Exception {
         GitOperations top = ops(ws);
