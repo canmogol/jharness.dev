@@ -21,6 +21,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T010 User guide, threat model, security suites, decision, roadmap (AC-10)
 - [x] T011 Tests of every module on Linux, the touched ones on macOS (AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-08, AC-09)
 
+## Group 4 — After the review
+- [x] T012 `GitSwitchChecksTest`, `GitNetworkTest#aPullIsCheckedOrRefused`, `SpellingPolicyTest#aLinkIntoAProjectFolderIsRefusedByWhereItLeads`, seen failing (AC-06, AC-11, AC-12)
+- [x] T013 Checks that get no answer refuse; JHarness's own limit for them (AC-11)
+- [x] T014 Nested repositories are never replaced (AC-12)
+- [x] T015 Docs, every module's tests on Linux, the touched ones on macOS (AC-10, AC-11, AC-12)
+
 ## Traceability
 
 | AC | Tasks |
@@ -30,8 +36,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-03 | T001, T004, T006, T011 |
 | AC-04 | T001, T007, T011 |
 | AC-05 | T001, T005, T011 |
-| AC-06 | T002, T004, T008, T011 |
+| AC-06 | T002, T004, T008, T011, T012 |
 | AC-07 | T002, T009, T011 |
 | AC-08 | T003, T011 |
 | AC-09 | T011 |
-| AC-10 | T010 |
+| AC-10 | T010, T015 |
+| AC-11 | T012, T013, T015 |
+| AC-12 | T012, T014, T015 |

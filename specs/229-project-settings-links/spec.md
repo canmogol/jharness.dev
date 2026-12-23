@@ -33,9 +33,11 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | Notice | One `session.log_notice` at the start of a session in a trusted project, naming each link (at most 10, then how many more) and the way out. None for what is the user's own |
 | Reasons | `settings.ignored` says `.jharness/settings.json is a link`; for keys no project may set, `a project can't set these`. `/network` says `is a link: only deny lines count` |
 | `/mount` | A mount listed only in linked settings isn't the project's; removing it for the session changes no file and is no error |
-| The agent's calls | `FilePolicy.write` refuses a path with a `.jharness` in it at any depth, in any spelling, by its real path and by the name given, which may lead through a link. It serves write, edit, move (both ends), delete, clone target, `restore` paths and language-server edits |
+| The agent's calls | `FilePolicy.write` refuses a path with a `.jharness` in it at any depth, in any spelling, by its real path and by the name given: a link that leads into a real one, and a name in a linked one. A link of another name to where a linked `.jharness` leads is an ordinary file, as nothing loads from there. It serves write, edit, move (both ends), delete, clone target, `restore` paths and language-server edits |
 | Deleting a folder | Refused when it holds a `.jharness`, except in a real `node_modules` or `target` folder (D-249): packages may ship one, and those folders are made and removed whole |
 | Git | `switch`, `pull` and `restore` that would change a file in a `.jharness` at any depth are the user's to run, as for the workspace's own |
+| Checks before git runs | A check counts only when git finished it. One that fails, is stopped or runs out of time refuses the call and says that JHarness couldn't check. Each has JHarness's own limit (`timeouts`), not the call's `timeoutMs`. A branch that no check found isn't one git may look for |
+| Nested repositories | `switch` (with `update` too) and `pull` are refused when git would put a file or link in the place of a repository the index holds, or of a folder above it, while it has files: git deletes those without asking, its `.jharness` and what was never committed included, and `/undo` has no copy. An empty folder, and a commit that only stops recording the repository, lose nothing and stay allowed |
 | What JHarness saves itself | Unchanged: it doesn't go through the file policy, and already refused links |
 | Reading and staging | Unchanged |
 | Events | No new action |
@@ -54,6 +56,8 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | AC-08 | A sandboxed process can't change a file in `.jharness` through a second name (hard link) |
 | AC-09 | JHarness's own saves work as before |
 | AC-10 | User guide, threat model and security suites say it, with what remains |
+| AC-11 | A check for `switch`, `update`, `pull` or `restore` that fails, is stopped or runs out of time refuses the call, changes nothing and says that JHarness couldn't check; the call's `timeoutMs` doesn't shorten a check; an unknown branch still gets git's own message |
+| AC-12 | `switch`, `update` and `pull` never replace a nested repository that has files, committed or only staged, in any spelling the file system takes for its name; the error names it and leaves it to the user |
 
 ## What remains
 
@@ -63,6 +67,7 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | `api.git` `clone` makes a new folder with whatever the repository holds, a `.jharness` included | The same; a clone always goes to a folder that was empty or not there |
 | What tightens in a linked file can be taken out by whoever may write that file | The notice names the link; a real file closes it |
 | A hard link made outside a session is an ordinary file | Nothing tells it from one |
+| A switch or pull that adds very many files (their names over 1 MB) is the user's to run | The list is checked whole or not at all; before, only names in dot folders counted towards that |
 
 ## Out of scope
 

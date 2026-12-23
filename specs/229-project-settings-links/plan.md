@@ -18,6 +18,19 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-23
 | Notice | `Session.build` |
 | Any depth | `Spelling.inAnyProjectFolder`; `FilePolicy.write`, `FilePolicy.keepsFolder`; `GitOperations` |
 | Git | Two more fixed patterns for names below a folder; on a branch without a commit the diff is against the empty tree, instead of a listing of the top level |
+| Checks | `GitOperations.answered`, `saidNo` and `checkTime`; `commitOf`, `switchTargets`, `fastForward`, `headRef` and `projectDiff` use them. "No such ref" is only git's exit code 1 without a word |
+| Nested repositories | `GitOperations.replacedRepository`: the files the target adds (index against target) where a folder is on disk, then the repositories the index holds there. The file system itself says which spellings are one name |
+
+### What git does with a nested repository's folder
+
+Measured with git 2.53 (Linux) and 2.56 (macOS), the same on both, with its data in the folder or in the outer repository.
+
+| The target has | The folder |
+| --- | --- |
+| A file or link of its name, or of a folder above it | Deleted with all it holds; so refused |
+| On macOS, the same in another case, also beside the recorded repository | Deleted; so refused |
+| Nothing there, or files below it | Kept |
+| Any of these, for a folder or repository the index doesn't hold | Kept: git refuses |
 
 ### Rejected alternatives
 
@@ -26,6 +39,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-23
 | Protect what a link leads to | D-263 |
 | Skip a linked settings or rules file | It would drop the project's `files.deny`, plan mode, offline and `deny` lines |
 | `Spelling.inProjectFolder` for any depth | Instruction files and tool definitions use it for what they read; reading stays as it is |
+| Compare modes in the diff between the two commits | It misses a repository that is only staged, a folder above it, and another spelling |
 | Leave git at the top level | The same rule needs only wider patterns, and a switch changes files as a write does |
 
 ## Constitution check
@@ -35,7 +49,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-23
 | I One binary | No new binary, process type or runtime | Yes |
 | II Host owns side effects | Host code only | Yes |
 | III Untrusted | No isolate change | Yes |
-| IV No shell | No new process; one more fixed git query | Yes |
+| IV No shell | No new process; a few more fixed git queries, a path among them only as a literal one | Yes |
 | V Proxy | Unchanged; a project's rules only count for less | Yes |
 | VI Strings | No boundary change | Yes |
 | VII Safe by default | A project's side only ever loses files, and the agent's calls only get stricter | Yes |
@@ -61,8 +75,10 @@ Each on the code before the fix, on Linux.
 | `SpellingPolicyTest` (3 new), `SpellingApiTest#noCallReachesAProjectFolderFurtherDown` | The calls are allowed |
 | `GitSwitchUpdateTest` (2 new) | The switch and the restore run |
 | `REPO-16` | The nested file is written |
+| `GitSwitchChecksTest` (10 of 13), `GitNetworkTest#aPullIsCheckedOrRefused` | The switch, update, restore or pull runs; the call's own time limit ends the check |
+| `SpellingPolicyTest#aLinkIntoAProjectFolderIsRefusedByWhereItLeads`, with the real-path half of the check taken out | The write is allowed |
 
-Never seen failing, as it was right already: `ProjectFolderHardLinkTest` (both systems), `LayeredSettingsTest#aLinkToTheUsersSettingsIsStillTheUsers`, `ProjectLinksTest#theUsersOwnFolderMayBeALink`.
+Never seen failing, as it was right already: `GitSwitchChecksTest#gitStillAnswersForABranchItDoesntKnow` and `#aNestedRepositoryThatIsOnlyForgottenStays`; `#norOneUnderAnotherSpelling` can fail only where the file system ignores case; `ProjectFolderHardLinkTest` (both systems), `LayeredSettingsTest#aLinkToTheUsersSettingsIsStillTheUsers`, `ProjectLinksTest#theUsersOwnFolderMayBeALink`.
 
 ## Checks
 
