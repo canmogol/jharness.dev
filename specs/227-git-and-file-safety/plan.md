@@ -37,9 +37,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-23
 
 ## Checks
 
-- [ ] `mvn -pl jharness-process,jharness-sandbox -am test` and the modules above them on Linux
-- [ ] The security suite on Linux
-- [ ] The new tests on macOS
+- [x] `mvn -pl jharness-process,jharness-sandbox -am test` and the modules above them on Linux
+- [x] The security suite on Linux
+- [x] The new tests on macOS
 - [ ] CI green
 
 ## Risks

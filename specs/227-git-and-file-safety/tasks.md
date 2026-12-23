@@ -19,7 +19,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T009 User guide, threat model (T-12, T-57, F-27 to F-29), roadmap (AC-09)
 - [x] T010 F-L10 weighed and written up as a proposal (AC-09)
-- [ ] T011 Tests of the touched modules and the security suite on Linux; the new tests on macOS (AC-01 to AC-08)
+- [x] T011 Tests of the touched modules and the security suite on Linux; the new tests on macOS (AC-01 to AC-08)
 - [ ] T012 CI green
 
 ## Traceability
