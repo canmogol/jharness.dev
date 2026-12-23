@@ -31,16 +31,25 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T018 F9: `CodeEditsTest#aServerWithoutDiagnosticsHoldsUpOnlyTheFirstRename` (AC-01)
 - [x] T019 F10: `HostApiCodeTest#aDeniedFileTheServerNamesIsntSentToIt`, red with the policy check taken out (AC-02)
 
+## Group 5 — Second review of PR #371 (each test failed first)
+- [x] T020 N1: a server gets no text its own sandbox hides, and no edit of it onto such a file is applied; `LanguageServersTest#aFileTheServersSandboxHidesIsntSentToIt`, `#aFileOfAnotherTypeTheServerNamesIsntSentToIt`, `#aServerCantChangeAFileItsSandboxHides`, `ChildSandboxTest#theHiddenPathsTellWhatARunCantRead` (AC-08)
+- [x] T021 N2, N3, N4: one lock and one rule for texts and open files; `LspServerTest` (AC-09)
+- [x] T022 N5: `WorkspaceEditsTest#versionZeroOfAFileClosedMeanwhileIsRefused` (AC-03)
+- [x] T023 N6: `SearchTest#javaFallbackSaysWhatItDidntSearch`, `HostApiCodeTest#aRenameSaysWhichFilesWerentSearched` (AC-02)
+- [x] T024 N7: `LanguageServerSessionTest#aServerGetsOnlyWhatTheAgentsPolicyLetsItRead`, red when the session allows every file (AC-08)
+- [x] T025 N8: the record `Uses` copies its lists; SpotBugs and the unused-code check are clean
+- [x] T026 Names in either Unicode form and other letter cases, on Linux and macOS; `FilePolicyTest#readsPlainOnlyAFilesOwnName`, `HostApiCodeTest#aRenameReachesFilesWithAnyName` (AC-02, AC-08)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T001, T003, T018 |
-| AC-02 | T004, T015, T019 |
-| AC-03 | T001, T005, T017 |
+| AC-02 | T004, T015, T019, T023, T026 |
+| AC-03 | T001, T005, T017, T022 |
 | AC-04 | T002, T006 |
 | AC-05 | T007, T013 |
 | AC-06 | T008 |
 | AC-07 | T009, T016 |
-| AC-08 | T011 |
-| AC-09 | T012, T014 |
+| AC-08 | T011, T020, T024, T026 |
+| AC-09 | T012, T014, T021 |

@@ -733,4 +733,59 @@ class HostApiCodeTest {
         assertTrue(note.contains("the word foo is in: q/z.fake, p/node_modules/m/"), note);
         assertEquals(lines > 1, note.contains("too many"), note);
     }
+
+    /** Spec 225: without {@code rg} too, a rename says when files of the server's weren't searched for the old name. */
+    @Test
+    void aRenameSaysWhichFilesWerentSearched() throws Exception {
+        entry = ", \"rootMarkers\": [\"fake.root\"]";
+        javaSearch = true;
+        HostApi api = api();
+        write("p/fake.root", "");
+        write("p/a.fake", "def foo\n");
+        Files.write(
+                write("q/latin.fake", "").toAbsolutePath(),
+                "foo() \u00e9\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        String big = "foo()\n" + "x".repeat(10 << 20);
+        write("q/big.fake", big);
+        write("q/big.csv", big);
+        JsonNode r = value(
+                api.code("{\"op\": \"rename\", \"path\": \"p/a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}"));
+        String note = r.get("note").asText();
+        assertTrue(note.contains("the word foo is in: q/latin.fake. Check"), note);
+        assertTrue(note.contains("the list may be incomplete: q/big.fake."), note);
+        JsonNode found = value(api.grep("{\"pattern\": \"foo\"}"));
+        assertEquals(1, found.get("matches").size(), found.toString());
+        assertFalse(found.has("unsearched"), "api.grep's result keeps its shape: " + found);
+    }
+
+    /**
+     * Spec 225: names in either Unicode form and in capitals are read, sent and renamed as any other; macOS finds a file by
+     * another form or case of its name too, and the file policy compares names.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aRenameReachesFilesWithAnyName(boolean java) throws Exception {
+        assumeTrue(encodes("\u00e9"), "needs a locale whose file names hold any character");
+        javaSearch = java;
+        HostApi api = api();
+        write("a.fake", "def foo\n");
+        List<Path> others = List.of(
+                write("composed-\u00e9.fake", "foo()\n"),
+                write("decomposed-e\u0301.fake", "foo()\n"),
+                write("Folder-e\u0301/UPPER.fake", "foo()\n"));
+        JsonNode r = value(
+                api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}"));
+        for (Path f : others) {
+            assertEquals("bar()\n", Files.readString(f), f + ": " + r);
+        }
+        assertFalse(r.has("note"), r.toString());
+    }
+
+    private static boolean encodes(String name) {
+        try {
+            return Path.of(name) != null;
+        } catch (java.nio.file.InvalidPathException e) {
+            return false;
+        }
+    }
 }

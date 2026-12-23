@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -478,5 +479,28 @@ class WorkspaceEditsTest {
                         .changes()
                         .getFirst()
                         .after());
+    }
+
+    /**
+     * Spec 225: a file that is open in the server when its older texts are looked for and closed right after hasn't been
+     * looked at: version 0 isn't taken as the text on disk for it.
+     */
+    @Test
+    void versionZeroOfAFileClosedMeanwhileIsRefused() throws Exception {
+        String zero = "{\"documentChanges\": [{\"textDocument\": {\"uri\": \""
+                + ws.resolve("b.txt").toUri() + "\", \"version\": 0}, \"edits\": [" + edit(0, 0, 0, 3, "2") + "]}]}";
+        long later = System.nanoTime() + Duration.ofMinutes(1).toNanos();
+        AtomicInteger asked = new AtomicInteger();
+        String why = assertThrows(
+                        WorkspaceEdits.Refused.class,
+                        () -> WorkspaceEdits.plan(
+                                Json.parse(zero),
+                                ws,
+                                p -> asked.getAndIncrement() == 0 ? new LspServer.Sent(1, "two\n") : null,
+                                p -> true,
+                                limits,
+                                later))
+                .getMessage();
+        assertTrue(why.contains("b.txt") && why.contains("ask again"), why);
     }
 }

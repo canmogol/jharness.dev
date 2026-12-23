@@ -45,7 +45,7 @@ import re
 import sys
 import threading
 import time
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 args = sys.argv[1:]
 opts = {}
@@ -153,7 +153,7 @@ def path_of(uri):
 
 
 def uri_of(path):
-    return "file://" + path
+    return "file://" + quote(path, safe="/:@!$&'()*+,;=")
 
 
 def text_of(uri):
@@ -222,7 +222,10 @@ def rename(params):
         u = uri_of(f)
         if u not in docs and not loaded():
             continue
-        edits = word_edits(text_of(u), old, new)
+        try:
+            edits = word_edits(text_of(u), old, new)
+        except OSError:
+            continue  # Hidden from it by the macOS sandbox; on Linux such a file reads as empty.
         if not edits:
             continue
         if "--unversioned" in opts:

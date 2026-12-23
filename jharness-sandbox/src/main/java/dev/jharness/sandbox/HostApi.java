@@ -979,6 +979,7 @@ public final class HostApi {
         return call("grep", Operation.Kind.READ, "grep " + pattern + " in " + rel, a, () -> {
             ObjectNode r = s.search().grep(pattern, dir, glob, ignoreCase, max, given);
             filter(r, "matches", n -> n.path("path").asText());
+            r.remove("unsearched");
             return Json.write(r);
         });
     }
@@ -1714,7 +1715,10 @@ public final class HostApi {
         return new dev.jharness.lsp.CodeEdits.Uses(
                 List.copyOf(project),
                 List.copyOf(others),
-                !all.path("truncated").asBoolean());
+                !all.path("truncated").asBoolean(),
+                java.util.stream.StreamSupport.stream(all.path("unsearched").spliterator(), false)
+                        .map(p -> s.workspace().root().resolve(p.asText()))
+                        .toList());
     }
 
     private Set<Path> matched(ObjectNode found) {

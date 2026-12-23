@@ -383,4 +383,33 @@ class FilePolicyTest {
         assertFalse(policy.hidden("App.java"));
         assertFalse(policy.hidden("missing/x.txt"));
     }
+
+    /**
+     * Spec 225: a file is read for a language server only by its own name: not through a link, not denied, and, where the
+     * file system finds it by other names too (macOS), in no other case or Unicode form than the one on disk.
+     */
+    @Test
+    void readsPlainOnlyAFilesOwnName() throws Exception {
+        Path root = ws.toRealPath();
+        Path app = root.resolve("App.java");
+        assertTrue(policy.readsPlain(app));
+        Files.createSymbolicLink(root.resolve("link.java"), app);
+        assertFalse(policy.readsPlain(root.resolve("link.java")));
+        Files.writeString(Files.createDirectories(root.resolve("secrets")).resolve("x.txt"), "SECRET");
+        for (String other : List.of("app.java", "APP.java", "secrets/x.txt", "SECRETS/x.txt", "secrets/X.txt")) {
+            Path p = root.resolve(other);
+            assertFalse(Files.exists(p) && policy.readsPlain(p), other);
+        }
+        for (String[] forms : new String[][] {{"n-\u00e9.txt", "n-e\u0301.txt"}, {"m-e\u0301.txt", "m-\u00e9.txt"}}) {
+            Path own;
+            try {
+                own = Files.writeString(root.resolve(forms[0]), "x");
+            } catch (java.nio.file.InvalidPathException e) {
+                continue; // This locale can't name it.
+            }
+            assertTrue(policy.readsPlain(own), "as it is on disk");
+            Path form = root.resolve(forms[1]);
+            assertFalse(Files.exists(form) && policy.readsPlain(form), "in the other form");
+        }
+    }
 }

@@ -31,7 +31,10 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-23
 | Shipped entries, key-by-key merge | `LanguageServerSettings`; `LanguageServerSettingsTest` |
 | `{home}`, the "no diagnostics yet" line | `LanguageServers`; `LanguageServersTest` |
 | Waiting, opening and closing files, `cause`, `mayHoldOldText` | `LspServer` |
-| Reading a file for a server | `LanguageServers.textFor`, `FilePolicy.readsPlain`; `LanguageServersTest` |
+| Reading a file for a server | `LanguageServers.textFor`, `FilePolicy.readsPlain`; `LanguageServersTest`, `LanguageServerSessionTest`, `FilePolicyTest` |
+| What a server's sandbox hides | `ChildSandbox.Hidden.hides`, kept from the start by `ProcessRunner.Live.hides`; `LspServer.textFor`; `ChildSandboxTest`, `LanguageServersTest` |
+| Order of texts, who holds a file | `LspServer.sending`, `borrowers`; `LspServerTest` (`-Djharness.lsp.races=N` for the number of rounds) |
+| Files not searched | `JavaSearch`, `CodeEdits.Uses`; `SearchTest`, `HostApiCodeTest` |
 | The project's files first | `HostApi.uses`, `Search.grepOutside`; `HostApiCodeTest`, `SearchTest` |
 | Rename | `CodeEdits.rename`, `CodeEdits.Project`; `CodeEditsTest` |
 | Version 0 | `WorkspaceEdits.plan`; `WorkspaceEditsTest` |

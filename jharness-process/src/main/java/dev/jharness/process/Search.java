@@ -10,7 +10,8 @@ import java.util.Optional;
 /**
  * Backs {@code api.grep} and {@code api.listFiles}. Both implementations return the same shapes:
  * {@code {"matches":[{"path","line","text"}],"truncated"}} and {@code {"files":[…],"truncated"}}, with
- * workspace-relative paths sorted by path (D-027).
+ * workspace-relative paths sorted by path (D-027). A text search that left out files it can't look into (too large or
+ * unreadable) also names them in {@code "unsearched":[path]}, for callers that must know whether the matches are all.
  */
 public interface Search {
 

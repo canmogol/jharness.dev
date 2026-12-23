@@ -12,10 +12,12 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -144,7 +146,7 @@ public final class WorkspaceEdits {
             }
             // Counted before any work, so a long list is refused without reading a file for it.
             budget.count(dc.size());
-            refuseOlder(dc, workspace, sent, mayBeOld, load, budget);
+            Set<Path> current = refuseOlder(dc, workspace, sent, mayBeOld, load, budget);
             for (JsonNode c : dc) {
                 budget.check();
                 if (c.has("kind")) {
@@ -154,7 +156,7 @@ public final class WorkspaceEdits {
                     Path p = path(td.path("uri"), workspace);
                     JsonNode v = td.get("version");
                     Integer version = v == null || v.isNull() ? null : v.isInt() ? v.asInt() : -1;
-                    text(load.get(p), c.path("edits"), version, sent.apply(p), budget);
+                    text(load.get(p), c.path("edits"), version, sent.apply(p), current.contains(p), budget);
                 }
             }
         } else if (edit.has("changes") && !edit.get("changes").isNull()) {
@@ -165,7 +167,7 @@ public final class WorkspaceEdits {
             for (var e : ch.properties()) {
                 budget.check();
                 Path p = path(new com.fasterxml.jackson.databind.node.TextNode(e.getKey()), workspace);
-                text(load.get(p), e.getValue(), null, sent.apply(p), budget);
+                text(load.get(p), e.getValue(), null, sent.apply(p), false, budget);
             }
         }
         List<FileChange> out = new ArrayList<>();
@@ -471,8 +473,9 @@ public final class WorkspaceEdits {
     /**
      * Refuses an edit with version 0 for files that aren't open when the server may hold older texts of them. All of them
      * are asked about first, since asking tells the server of the change: the next answer is then right for every file.
+     * Returns those with version 0 whose text on disk is the one the edit is for.
      */
-    private static void refuseOlder(
+    private static Set<Path> refuseOlder(
             JsonNode changes,
             Path workspace,
             Function<Path, LspServer.Sent> sent,
@@ -481,6 +484,7 @@ public final class WorkspaceEdits {
             Budget budget)
             throws Refused {
         List<Path> old = new ArrayList<>();
+        Set<Path> current = new HashSet<>();
         for (JsonNode c : changes) {
             budget.check();
             JsonNode v = c.path("textDocument").path("version");
@@ -488,9 +492,14 @@ public final class WorkspaceEdits {
                 continue;
             }
             Path p = path(c.path("textDocument").path("uri"), workspace);
+            if (sent.apply(p) != null || old.contains(p) || current.contains(p)) {
+                continue;
+            }
             // A file that doesn't exist yet, made by this same edit, has no older text.
-            if (sent.apply(p) == null && !old.contains(p) && load.get(p).original != null && mayBeOld.test(p)) {
+            if (load.get(p).original != null && mayBeOld.test(p)) {
                 old.add(p);
+            } else {
+                current.add(p);
             }
         }
         if (!old.isEmpty()) {
@@ -498,10 +507,17 @@ public final class WorkspaceEdits {
                     + (old.size() == 1 ? "" : " and " + (old.size() - 1) + " more file" + (old.size() == 2 ? "" : "s"))
                     + " may be for an older text: changed on disk after the server started; ask again");
         }
+        return current;
     }
 
-    /** One file's text edits, all against its text before them, as LSP says. */
-    private static void text(Entry e, JsonNode edits, Integer version, LspServer.Sent sent, Budget budget)
+    /**
+     * One file's text edits, all against its text before them, as LSP says.
+     *
+     * @param current whether version 0 stands for the text on disk: the file isn't open, and {@link #refuseOlder} found no
+     *     older text the server may hold. A file closed only since then wasn't looked at
+     */
+    private static void text(
+            Entry e, JsonNode edits, Integer version, LspServer.Sent sent, boolean current, Budget budget)
             throws Refused {
         if (version != null && version < 0) {
             throw new Refused("the server's edit of " + e.path + " has a bad version");
@@ -510,8 +526,7 @@ public final class WorkspaceEdits {
             throw new Refused("the server's edit of " + e.path
                     + " is stale: the file changed since the server got it; ask again");
         }
-        // Version 0 of a file that isn't open: refuseOlder has checked it.
-        if (version != null && !(version == 0 && sent == null)) {
+        if (version != null && !(version == 0 && sent == null && current)) {
             if (sent == null) {
                 throw new Refused("the server's edit is for version " + version + " of " + e.path
                         + ", which the server doesn't have open; ask again");

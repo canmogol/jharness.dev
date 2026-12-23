@@ -294,7 +294,7 @@ public final class LanguageServers implements AutoCloseable {
             used.put(e.getKey(), srv);
             // A deleted or too large file is closed or never opened: there is nothing to wait for.
             Set<Path> checked = new LinkedHashSet<>();
-            e.getValue().stream().filter(this::opens).forEach(checked::add);
+            e.getValue().stream().filter(f -> opens(f) && !srv.hides(f)).forEach(checked::add);
             if (!checked.isEmpty()) {
                 files.computeIfAbsent(e.getKey(), k -> new LinkedHashSet<>()).addAll(checked);
             } else {
@@ -337,6 +337,11 @@ public final class LanguageServers implements AutoCloseable {
                 deadline = System.nanoTime();
             }
             LspServer.Waited w = srv.await(fs, deadline, srv.config.settle(), stop);
+            // Known once it runs: a file its sandbox hides was never sent, so nothing will come for it.
+            fs.removeIf(srv::hides);
+            if (fs.isEmpty()) {
+                continue;
+            }
             lines.addAll(report(who, step, key, srv, fs, w, onlyLate, t0));
         }
         if (lines.isEmpty()) {
@@ -667,9 +672,10 @@ public final class LanguageServers implements AutoCloseable {
     }
 
     /**
-     * The text of a file for a server: the only way the host reads one for it, on opening, changing and after a restart.
-     * Each time the file must be one the agent may read, and it is opened folder by folder without following a link. UTF-8,
-     * or Latin-1 when it isn't; null when it may not be read, isn't a plain file or is too large.
+     * The text of a file for a server: the only way the host reads one for it, on opening, changing and after a restart
+     * ({@link LspServer} leaves out what that server's own sandbox hides). Each time the file must be one the agent may
+     * read, and it is opened folder by folder without following a link. UTF-8, or Latin-1 when it isn't; null when it may
+     * not be read, isn't a plain file or is too large.
      */
     private String textFor(Path f) {
         if (!readable(f)) {

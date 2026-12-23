@@ -8,6 +8,8 @@ import dev.jharness.security.Workspace;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -32,7 +34,7 @@ import java.util.regex.PatternSyntaxException;
  */
 public final class JavaSearch implements Search {
 
-    private static final long MAX_FILE_BYTES = 10L << 20;
+    static final long MAX_FILE_BYTES = 10L << 20;
 
     private final Workspace ws;
     private final DenyList deny;
@@ -169,14 +171,17 @@ public final class JavaSearch implements Search {
         }
         ObjectNode out = Json.object();
         ArrayNode matches = out.putArray("matches");
+        ArrayNode unsearched = Json.array();
         for (Path f : files) {
             try {
-                if (Files.size(f) > MAX_FILE_BYTES || binary(f)) {
+                if (binary(f)) {
                     continue;
                 }
-                var dec = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT);
-                try (BufferedReader r =
-                        new BufferedReader(new java.io.InputStreamReader(Files.newInputStream(f), dec))) {
+                if (Files.size(f) > MAX_FILE_BYTES) {
+                    unsearched.add(Search.display(ws, f));
+                    continue;
+                }
+                try (BufferedReader r = new BufferedReader(new StringReader(text(Files.readAllBytes(f))))) {
                     String line;
                     int n = 0;
                     while ((line = r.readLine()) != null) {
@@ -184,6 +189,9 @@ public final class JavaSearch implements Search {
                         if (p.matcher(line).find()) {
                             if (matches.size() >= max) {
                                 out.put("truncated", true);
+                                if (!unsearched.isEmpty()) {
+                                    out.set("unsearched", unsearched);
+                                }
                                 return out;
                             }
                             matches.addObject()
@@ -193,14 +201,29 @@ public final class JavaSearch implements Search {
                         }
                     }
                 }
-            } catch (CharacterCodingException e) {
-                // Not UTF-8 text: skipped, as rg skips binary files.
             } catch (IOException e) {
-                // Unreadable files are skipped, as rg does with --no-messages.
+                // Unreadable files are left out, as rg does with --no-messages.
+                unsearched.add(Search.display(ws, f));
             }
         }
         out.put("truncated", false);
+        if (!unsearched.isEmpty()) {
+            out.set("unsearched", unsearched);
+        }
         return out;
+    }
+
+    /** UTF-8, or Latin-1 when it isn't: rg searches such files too. */
+    private static String text(byte[] b) {
+        try {
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(b))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            return new String(b, StandardCharsets.ISO_8859_1);
+        }
     }
 
     private static boolean binary(Path f) throws IOException {

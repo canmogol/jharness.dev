@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -82,8 +84,6 @@ final class LspServer {
         String text;
         /** Open for as long as the server runs, because an agent changed the file or asked about it. */
         boolean kept;
-        /** Renames that have it open only while they run (spec 225). */
-        int borrowers;
     }
 
     /** Spec 180: a {@code workspace/applyEdit} the server sent while a command runs, waiting for its answer. */
@@ -126,13 +126,19 @@ final class LspServer {
     /** Spec 225: whether it had published nothing when the longest wait for it ended: it may never publish. */
     private boolean silent;
 
-    /** The text the host may give the server of a file, or null for none: {@link LanguageServers#textFor}. */
+    /** The text the host may give a server of a file, or null for none: {@link LanguageServers#textFor}. */
     private final Function<Path, String> reader;
     /**
-     * Held while a document message is made and sent, so the server gets them in the order of the versions and of opening
-     * and closing. Never taken by the thread that reads the server's output.
+     * Held from reading a file to sending its text, and while who uses it is decided: so the server never gets an older
+     * text after a newer one, and a file is never closed as someone starts to use it. Never taken by the thread that reads
+     * the server's output.
      */
     private final Object sending = new Object();
+    /**
+     * Spec 225: the renames that need a file open, each known by its own set of borrowed files. By path and not by
+     * document, so a file closed and opened again meanwhile is still theirs. Guarded by {@link #sending}.
+     */
+    private final Map<Path, Set<Object>> borrowers = new java.util.HashMap<>();
 
     private LspConnection conn;
     private ProcessRunner.Live live;
@@ -332,30 +338,42 @@ final class LspServer {
         }
     }
 
+    /** Gives the server the text of a file on disk, or closes it when there is none, and keeps it open for the agents. */
     private void syncOne(LspConnection c, Path f) throws LspConnection.LspException {
-        keep(c, f, reader.apply(f));
-    }
-
-    /** Gives the server this text of a file, null to close it, and keeps it open for the agents. */
-    private void keep(LspConnection c, Path f, String text) throws LspConnection.LspException {
         synchronized (sending) {
-            syncOne(c, f, text);
-            synchronized (this) {
-                Doc d = docs.get(f);
-                if (d != null) {
-                    d.kept = true;
-                }
-            }
+            give(c, f, textFor(f));
+            keep(f);
         }
     }
 
-    /** Call holding {@link #sending}. */
-    private void syncOne(LspConnection c, Path f, String text) throws LspConnection.LspException {
+    private synchronized void keep(Path f) {
+        Doc d = docs.get(f);
+        if (d != null) {
+            d.kept = true;
+        }
+    }
+
+    /** Whether the sandbox this server runs in hides a file from it; false before it runs. */
+    boolean hides(Path f) {
+        ProcessRunner.Live l = live();
+        return l != null && l.hides(f);
+    }
+
+    /**
+     * A file's text for this server, null for none: every text it gets of a file is read here. Nothing its sandbox hides,
+     * whichever way the file came up.
+     */
+    private String textFor(Path f) {
+        return live() == null || hides(f) ? null : reader.apply(f);
+    }
+
+    /** Sends a file's text, null to close it. Call holding {@link #sending}. */
+    private void give(LspConnection c, Path f, String text) throws LspConnection.LspException {
         ObjectNode id = Json.object().put("uri", uri(f));
         String method;
         ObjectNode params = Json.object();
         // The message is built under this lock and sent outside it: a server blocked writing to us must not hold up our
-        // reader.
+        // reader, which takes it too.
         synchronized (this) {
             Doc d = docs.get(f);
             if (text == null) {
@@ -434,55 +452,50 @@ final class LspServer {
      */
     Sent ensureSynced(Path f) throws LspConnection.LspException {
         lastUsedNanos = System.nanoTime();
-        String text = reader.apply(f);
+        synchronized (sending) {
+            Sent now = giveNewer(f);
+            if (now != null) {
+                keep(f);
+            }
+            return now;
+        }
+    }
+
+    /** Sends the text on disk unless the server has it; what it then has, null for none. Call holding {@link #sending}. */
+    private Sent giveNewer(Path f) throws LspConnection.LspException {
         LspConnection c;
         synchronized (this) {
             c = conn;
-            Doc d = docs.get(f);
-            if (text == null) {
-                return null;
-            }
-            if (d != null && text.equals(d.text)) {
-                d.kept = true;
-                return new Sent(d.version, d.text);
-            }
         }
         if (c == null) {
             throw new LspConnection.LspException("the server isn't running");
         }
-        keep(c, f, text);
+        String text = textFor(f);
+        if (text == null) {
+            return null;
+        }
+        Sent has = sent(f);
+        if (has == null || !text.equals(has.text())) {
+            give(c, f, text);
+        }
         return sent(f);
     }
 
     /**
-     * Spec 225: gives the server a file's text for one request, unless an agent has it open: then only when it changed.
-     * Whether the server has it now; false when the host may not read it. {@link #giveBack} after the request.
+     * Spec 225: gives the server a file's text for one request, unless it has it. Whether the server has it now; false when
+     * the host may not read it. It stays open at least until {@link #giveBack} after the request.
+     *
+     * @param borrowed the request's own files, which this one is added to; the set itself stands for the request
      */
     boolean borrow(Path f, Set<Path> borrowed) throws LspConnection.LspException {
-        String text = reader.apply(f);
-        if (text == null) {
-            return false;
-        }
         synchronized (sending) {
-            LspConnection c;
-            boolean send;
-            synchronized (this) {
-                c = conn;
-                Doc d = docs.get(f);
-                send = d == null || !text.equals(d.text);
+            if (giveNewer(f) == null) {
+                return false;
             }
-            if (c == null) {
-                throw new LspConnection.LspException("the server isn't running");
-            }
-            if (send) {
-                syncOne(c, f, text);
-            }
-            synchronized (this) {
-                Doc d = docs.get(f);
-                if (d != null && !d.kept && borrowed.add(f)) {
-                    d.borrowers++;
-                }
-            }
+            borrowed.add(f);
+            borrowers
+                    .computeIfAbsent(f, k -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                    .add(borrowed);
         }
         return true;
     }
@@ -491,19 +504,24 @@ final class LspServer {
      * Spec 225: closes the files a request borrowed, so the server reads them from disk again; not those another request
      * has borrowed too, or that an agent uses by now.
      */
-    void giveBack(java.util.Collection<Path> borrowed) {
+    void giveBack(Set<Path> borrowed) {
         for (Path f : borrowed) {
             synchronized (sending) {
+                Set<Object> by = borrowers.get(f);
+                if (by == null || !by.remove(borrowed) || !by.isEmpty()) {
+                    continue;
+                }
+                borrowers.remove(f);
                 LspConnection c;
                 synchronized (this) {
                     c = conn;
                     Doc d = docs.get(f);
-                    if (d == null || --d.borrowers > 0 || d.kept) {
+                    if (d == null || d.kept) {
                         continue;
                     }
                 }
                 try {
-                    syncOne(c, f, null);
+                    give(c, f, null);
                 } catch (LspConnection.LspException e) {
                     return; // It ended; so did its open files.
                 }
@@ -819,7 +837,8 @@ final class LspServer {
             if (state == State.STOPPED) {
                 return Waited.STOPPED;
             }
-            boolean all = state == State.READY && files.stream().allMatch(this::fresh);
+            // A file its sandbox hides was never opened: there is nothing to wait for.
+            boolean all = state == State.READY && files.stream().allMatch(f -> fresh(f) || hides(f));
             if (all && now - lastPublishNanos >= settle.toNanos()) {
                 return Waited.SETTLED;
             }

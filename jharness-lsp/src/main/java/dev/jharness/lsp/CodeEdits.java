@@ -127,8 +127,19 @@ public final class CodeEdits {
      * @param project files that may be the project's own, the likeliest first: a rename opens these in the server
      * @param others files in folders of installed packages: only named, after the project's
      * @param complete whether these are all of them; false when there were too many to list
+     * @param unsearched files the search didn't look into (too large, unreadable), which may hold it too
      */
-    public record Uses(List<Path> project, List<Path> others, boolean complete) {}
+    public record Uses(List<Path> project, List<Path> others, boolean complete, List<Path> unsearched) {
+        public Uses {
+            project = List.copyOf(project);
+            others = List.copyOf(others);
+            unsearched = List.copyOf(unsearched);
+        }
+
+        public Uses(List<Path> project, List<Path> others, boolean complete) {
+            this(project, others, complete, List.of());
+        }
+    }
 
     /** The most file names a rename's note lists. */
     static final int MAX_NOTED = 20;
@@ -196,7 +207,7 @@ public final class CodeEdits {
             }
             JsonNode r = ask(srv, at.config(), "textDocument/rename", p);
             for (int i = 0; i < MAX_ASKED_AGAIN; i++) {
-                List<Path> named = named(r, srv);
+                List<Path> named = named(r, srv, at.config());
                 if (named.isEmpty()) {
                     break;
                 }
@@ -235,7 +246,8 @@ public final class CodeEdits {
                 : new Uses(
                         checked(found.project(), config, file),
                         checked(found.others(), config, file),
-                        found.complete());
+                        found.complete(),
+                        checked(found.unsearched(), config, file));
     }
 
     private List<Path> checked(List<Path> files, LanguageServerSettings.Server config, Path without) {
@@ -270,8 +282,8 @@ public final class CodeEdits {
         return srv.awaitLoaded(asked);
     }
 
-    /** The workspace files a server's edit names that it doesn't have open and the agent may read. */
-    private List<Path> named(JsonNode edit, LspServer srv) {
+    /** The files a server's edit names that it checks and doesn't have open, and that the agent may read. */
+    private List<Path> named(JsonNode edit, LspServer srv, LanguageServerSettings.Server config) {
         Set<Path> out = new LinkedHashSet<>();
         if (edit != null) {
             for (JsonNode c : edit.path("documentChanges")) {
@@ -280,7 +292,12 @@ public final class CodeEdits {
             edit.path("changes").fieldNames().forEachRemaining(u -> out.add(LspServer.path(u)));
         }
         return out.stream()
-                .filter(f -> f != null && f.startsWith(workspace) && srv.sent(f) == null && servers.readable(f))
+                .filter(f -> f != null
+                        && f.startsWith(workspace)
+                        && servers.checks(config, servers.shown(f))
+                        && srv.sent(f) == null
+                        && !srv.hides(f)
+                        && servers.readable(f))
                 .toList();
     }
 
@@ -289,6 +306,12 @@ public final class CodeEdits {
         String loading = (uses == null || uses.complete()
                         ? ""
                         : " There were too many matches to list every file; search for " + old + ".")
+                + (uses == null || uses.unsearched().isEmpty()
+                        ? ""
+                        : " Not searched for " + old + " (too large or unreadable), so the list may be incomplete: "
+                                + listed(uses.unsearched().stream()
+                                        .map(servers::shown)
+                                        .toList()) + ".")
                 + (loaded
                         ? ""
                         : " The server may not have finished loading the project; the same rename may find more later.");
@@ -304,15 +327,17 @@ public final class CodeEdits {
                 .map(servers::shown)
                 .toList();
         if (!e.unchanged.isEmpty()) {
-            int more = e.unchanged.size() - MAX_NOTED;
-            e.note = "not changed, but the word " + old + " is in: "
-                    + String.join(", ", e.unchanged.stream().limit(MAX_NOTED).toList())
-                    + (more > 0 ? " and " + more + " more" : "")
+            e.note = "not changed, but the word " + old + " is in: " + listed(e.unchanged)
                     + ". Check whether they use the renamed symbol (a comment, a string or another symbol of that name"
                     + " doesn't)." + loading;
         } else if (!loading.isEmpty()) {
             e.note = loading.strip();
         }
+    }
+
+    private static String listed(List<String> files) {
+        int more = files.size() - MAX_NOTED;
+        return String.join(", ", files.stream().limit(MAX_NOTED).toList()) + (more > 0 ? " and " + more + " more" : "");
     }
 
     /** The position from a line and column from 1 (UTF-16 code units, as JavaScript counts), checked against the text. */
@@ -747,13 +772,24 @@ public final class CodeEdits {
     private WorkspaceEdits.Plan plan(LspServer srv, LanguageServerSettings.Server config, JsonNode edit)
             throws WorkspaceEdits.Refused {
         try {
-            return WorkspaceEdits.plan(
+            WorkspaceEdits.Plan p = WorkspaceEdits.plan(
                     edit,
                     workspace,
                     srv::sent,
                     srv::mayHoldOldText,
                     config.edits(),
                     System.nanoTime() + config.edits().request().toNanos());
+            for (WorkspaceEdits.FileChange c : p.changes()) {
+                // At another name its sandbox would no longer hide the file.
+                for (Path f : new Path[] {c.path(), c.movedFrom()}) {
+                    if (f != null && srv.hides(f)) {
+                        throw new WorkspaceEdits.Refused("the server's edit changes " + servers.shown(f)
+                                + ", which its sandbox hides from it (the deny list names it or a link to it, or it is a"
+                                + " hidden home file); api.code doesn't apply that");
+                    }
+                }
+            }
+            return p;
         } catch (WorkspaceEdits.Refused r) {
             throw new WorkspaceEdits.Refused(
                     r.getMessage().replace("languageServers.NAME.", "languageServers." + config.name() + "."),

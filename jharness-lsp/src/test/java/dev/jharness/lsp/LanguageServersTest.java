@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -544,5 +545,115 @@ class LanguageServersTest {
         assertThrows(CodeEdits.Failed.class, () -> l.code().actions(b, 1, null, null, null, null));
         step(l, 4, "a.fake", "def foo\n\n");
         assertFalse(Files.readString(log).contains("CANARY"), Files.readString(log));
+    }
+
+    /** How a file comes up before the host reads it for a server. */
+    enum CameUp {
+        CHANGED,
+        ASKED_ABOUT,
+        SEARCHED,
+        NAMED_BY_THE_SERVER,
+        REOPENED
+    }
+
+    /**
+     * Spec 225: a server gets nothing from the host that its own sandbox hides, whichever way the file comes up.
+     */
+    @EnumSource(CameUp.class)
+    @ParameterizedTest
+    void aFileTheServersSandboxHidesIsntSentToIt(CameUp how) throws Exception {
+        Path log = Files.createFile(ws.resolve("received.log"));
+        Path extra = Files.writeString(ws.resolve("extra.json"), "[]");
+        Path target = Files.createDirectories(ws.resolve("certs")).resolve("current.fake");
+        List<String> args = new ArrayList<>(
+                List.of("--log", log.toString(), "--extra", extra.toString(), "--read", target.toString()));
+        boolean reopened = how == CameUp.REOPENED;
+        if (reopened) {
+            args.addAll(List.of("--swap", "x=a.fake", "--exit-after-swap"));
+            Files.writeString(ws.resolve("x"), "");
+        } else {
+            Files.createSymbolicLink(ws.resolve("server.pem"), Path.of("certs/current.fake"));
+        }
+        Files.writeString(target, reopened ? "foo()\n" : "foo CANARY\n");
+        LanguageServers l = servers("", true, args.toArray(String[]::new));
+        String first = step(l, 1, "a.fake", "def foo\n");
+        assertTrue(first.contains("warning: read "), first);
+        assertFalse(first.contains("CANARY"), "its sandbox hides the file: " + first);
+        CodeEdits.Project none = word -> new CodeEdits.Uses(List.of(), List.of(), true);
+        switch (how) {
+            case CHANGED -> {
+                String out = step(l, 2, "certs/current.fake", "foo CANARY\n");
+                assertEquals("", out, "nothing to wait for");
+            }
+            case ASKED_ABOUT -> {
+                String why = assertThrows(
+                                CodeEdits.Failed.class, () -> l.code().actions(target, 1, null, null, null, null))
+                        .getMessage();
+                assertTrue(why.contains("certs/current.fake can't be opened in the server"), why);
+            }
+            case SEARCHED -> l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", WordSearch.in(ws));
+            case NAMED_BY_THE_SERVER -> {
+                Files.writeString(
+                        extra,
+                        "[{\"textDocument\": {\"uri\": \"{root}/certs/current.fake\", \"version\": null}, \"edits\": []}]");
+                l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", none);
+            }
+            case REOPENED -> {
+                step(l, 2, "certs/current.fake", "foo()\n");
+                Files.createSymbolicLink(ws.resolve("server.pem"), Path.of("certs/current.fake"));
+                assertThrows(
+                        CodeEdits.Failed.class,
+                        () -> l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", none));
+                // It started again, in a sandbox that hides what the link leads to.
+                Await.until("the restart", () -> of("lsp.started").size() == 2);
+                Files.writeString(target, "foo CANARY\n");
+                step(l, 3, "certs/current.fake", "foo CANARY\n");
+            }
+        }
+        step(l, 3, "a.fake", "def foo\n\n");
+        String got = Files.readString(log);
+        assertTrue(got.contains("a.fake"), got);
+        assertFalse(got.contains("CANARY"), got);
+        assertEquals(
+                reopened ? 1 : 0, got.split("current\\.fake", -1).length - 1, "only the first server had it: " + got);
+    }
+
+    /** Spec 225: a file a server's answer names is opened in it only when it is one of the files it checks. */
+    @Test
+    void aFileOfAnotherTypeTheServerNamesIsntSentToIt() throws Exception {
+        Path log = Files.createFile(ws.resolve("received.log"));
+        Path extra = Files.writeString(
+                ws.resolve("extra.json"),
+                "[{\"textDocument\": {\"uri\": \"{root}/notes.txt\", \"version\": null}, \"edits\": []}]");
+        Files.writeString(ws.resolve("notes.txt"), "foo CANARY\n");
+        LanguageServers l = servers("", true, "--log", log.toString(), "--extra", extra.toString());
+        step(l, 1, "a.fake", "def foo\n");
+        l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", WordSearch.in(ws));
+        assertFalse(Files.readString(log).contains("CANARY"), Files.readString(log));
+    }
+
+    /**
+     * Spec 225: a server can't have the host move or change a file its sandbox hides: at another name the sandbox would
+     * no longer hide it.
+     */
+    @ValueSource(
+            strings = {
+                "{\"kind\": \"rename\", \"oldUri\": \"{root}/certs/current.fake\", \"newUri\": \"{root}/open.fake\"}",
+                "{\"textDocument\": {\"uri\": \"{root}/certs/current.fake\", \"version\": null}, \"edits\": [{\"range\":"
+                        + " {\"start\": {\"line\": 0, \"character\": 0}, \"end\": {\"line\": 0, \"character\": 0}},"
+                        + " \"newText\": \"x\"}]}"
+            })
+    @ParameterizedTest
+    void aServerCantChangeAFileItsSandboxHides(String change) throws Exception {
+        Path extra = Files.writeString(ws.resolve("extra.json"), "[" + change + "]");
+        Files.writeString(Files.createDirectories(ws.resolve("certs")).resolve("current.fake"), "CANARY\n");
+        Files.createSymbolicLink(ws.resolve("server.pem"), Path.of("certs/current.fake"));
+        LanguageServers l = servers("", true, "--extra", extra.toString());
+        step(l, 1, "a.fake", "def foo\n");
+        String why = assertThrows(
+                        WorkspaceEdits.Refused.class,
+                        () -> l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", WordSearch.in(ws)))
+                .getMessage();
+        assertTrue(why.contains("certs/current.fake") && why.contains("sandbox hides"), why);
     }
 }
