@@ -1,0 +1,37 @@
+# Tasks 229 — Project configuration loads only from a real folder
+
+Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-23
+
+Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
+
+## Group 1 — Tests first
+- [x] T001 `LayeredSettingsTest`, `ProjectLinksTest`, `MainTest`, `TuiTest` (AC-01, AC-02, AC-03, AC-04, AC-05)
+- [x] T002 `SpellingPolicyTest`, `SpellingApiTest`, `GitSwitchUpdateTest` (AC-06, AC-07)
+- [x] T003 `ProjectFolderHardLinkTest`, on both systems (AC-08)
+- [x] T004 `REPO-16` in the security suite (AC-02, AC-03, AC-06)
+
+## Group 2 — The fixes
+- [x] T005 `ProjectFolder.loads` in every reader; linked agent folders (AC-01, AC-05)
+- [x] T006 Settings and network rules behind a link (AC-02, AC-03)
+- [x] T007 The notice and the reasons (AC-04)
+- [x] T008 `.jharness` at any depth in the file policy (AC-06)
+- [x] T009 The same in git (AC-07)
+
+## Group 3 — Docs and checks
+- [x] T010 User guide, threat model, security suites, decision, roadmap (AC-10)
+- [ ] T011 Tests of every module on Linux, the touched ones on macOS (AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-08, AC-09)
+
+## Traceability
+
+| AC | Tasks |
+| --- | --- |
+| AC-01 | T001, T005, T011 |
+| AC-02 | T001, T004, T006, T011 |
+| AC-03 | T001, T004, T006, T011 |
+| AC-04 | T001, T007, T011 |
+| AC-05 | T001, T005, T011 |
+| AC-06 | T002, T004, T008, T011 |
+| AC-07 | T002, T009, T011 |
+| AC-08 | T003, T011 |
+| AC-09 | T011 |
+| AC-10 | T010 |
