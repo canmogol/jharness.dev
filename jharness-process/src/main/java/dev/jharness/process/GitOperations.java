@@ -787,30 +787,37 @@ public final class GitOperations {
     }
 
     /**
-     * What a diff is asked for to find changes to {@code .jharness/} in any spelling ({@link #projectFile} then picks them):
-     * every name that starts with a dot, or with a character outside ASCII, as one HFS+ ignores may come first.
+     * What a diff is asked for to find changes to a {@code .jharness/}, at any depth and in any spelling
+     * ({@link #projectFile} then picks them): every name that starts with a dot, or with a character outside ASCII, as one
+     * HFS+ ignores may come first.
      */
-    private static final List<String> PROJECT_CANDIDATES = List.of(".*", "[^ -~]*");
+    private static final List<String> PROJECT_CANDIDATES = List.of(".*", "[^ -~]*", "*/.*", "*/[^ -~]*");
 
     /**
-     * The first path of a {@code -z} list that lies in {@code .jharness/}, in any spelling, or null when none does. A line
-     * break ends a name too, as git's warnings come in the same output.
+     * The first path of a {@code -z} list that lies in a {@code .jharness/}, at any depth and in any spelling, or null when
+     * none does. A line break ends a name too, as git's warnings come in the same output.
      */
     private static String projectFile(String names) {
         for (String n : names.split("[\0\n]")) {
-            if (Spelling.inProjectFolder(n)) {
+            if (Spelling.inAnyProjectFolder(n)) {
                 return n;
             }
         }
         return null;
     }
 
-    /** The first file under {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
+    /** The first file under a {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
     private String configChange(String rev, Duration t, Map<String, String> env) {
         ProcessResult d = projectDiff(List.of("HEAD", rev), t, env);
         if (d.exitCode() != 0) {
-            // No HEAD yet (or no such rev): everything the target holds under .jharness/ would be new.
-            d = query(t, env, "ls-tree", "--name-only", "-z", rev);
+            // No HEAD yet (or no such rev): everything the target holds under a .jharness/ would be new, so it is
+            // compared with the empty tree, whose name depends on the repository's hash.
+            ProcessResult empty = query(t, env, "hash-object", "-t", "tree", "/dev/null");
+            if (empty.exitCode() != 0) {
+                throw new OperationException("can't check that .jharness/ stays as it is: "
+                        + empty.output().strip());
+            }
+            d = projectDiff(List.of(empty.full().strip(), rev), t, env);
             if (d.exitCode() != 0) {
                 return null;
             }
@@ -1075,7 +1082,7 @@ public final class GitOperations {
      * project configuration; then the agent names the files to restore, or the user restores.
      */
     private void refuseConfigRestore(List<String> paths, Duration t, Map<String, String> env) {
-        boolean covers = paths.stream().anyMatch(p -> p.isEmpty() || p.equals(".") || Spelling.inProjectFolder(p));
+        boolean covers = paths.stream().anyMatch(p -> p.isEmpty() || p.equals(".") || Spelling.inAnyProjectFolder(p));
         if (!covers) {
             return;
         }
@@ -1613,7 +1620,7 @@ public final class GitOperations {
                 undo == null ? Long.MAX_VALUE : undo.maxBytes(),
                 f -> undo != null && undo.changedSince(f));
         for (String f : s.files()) {
-            if (Spelling.inProjectFolder(f)) {
+            if (Spelling.inAnyProjectFolder(f)) {
                 throw new OperationException(configMessage("restoring " + String.join(" ", paths), f, "restore it"));
             }
         }

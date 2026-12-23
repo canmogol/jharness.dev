@@ -68,4 +68,40 @@ class SpellingApiTest {
             }
         }
     }
+
+    /** The same for a {@code .jharness} below the workspace; a folder that holds one can't be deleted either. */
+    @Test
+    void noCallReachesAProjectFolderFurtherDown() throws Exception {
+        Fixture fx = new Fixture(tmp);
+        iso = Fixture.isolate(Fixture.profile(Map.of()), fx.bus);
+        ApiServices api = fx.services(PermissionGate.allowAll());
+        Files.createDirectories(fx.root.resolve("sub/.jharness"));
+        Files.writeString(fx.root.resolve("sub/.jharness/settings.json"), "{}");
+        Files.createDirectories(fx.root.resolve("node_modules/pkg/.jharness"));
+        Files.writeString(fx.root.resolve("node_modules/pkg/.jharness/settings.json"), "{}");
+        for (String s : List.of("sub/.jharness", "sub/.JHARNESS", "new/.jharness", "src/.jharne\u017fs")) {
+            for (String js : List.of(
+                    "api.writeFile('" + s + "/settings.json', '{}')",
+                    "api.editFile('" + s + "/settings.json', '{', '[')",
+                    "api.moveFile('src/App.java', '" + s + "/tools/a.json')",
+                    "api.moveFile('" + s + "/settings.json', 'a.json')",
+                    "api.deleteFile('" + s + "/settings.json')",
+                    "api.deleteFolder('" + s + "')",
+                    "api.git({op: 'restore', paths: ['" + s + "/settings.json']})")) {
+                RunResult r = iso.run(js, api);
+                assertEquals("error", r.status(), js + " -> " + r.value());
+                assertTrue(r.error().contains("project configuration"), js + " -> " + r.error());
+            }
+        }
+        RunResult holds = iso.run("api.deleteFolder('sub')", api);
+        assertEquals("error", holds.status(), holds.value());
+        assertTrue(holds.error().contains("sub/.jharness"), holds.error());
+        assertEquals("{}", Files.readString(fx.root.resolve("sub/.jharness/settings.json")));
+        assertFalse(Files.exists(fx.root.resolve("new")));
+        RunResult read = iso.run("api.readFile('sub/.jharness/settings.json')", api);
+        assertEquals("ok", read.status(), read.error());
+        RunResult build = iso.run("api.deleteFolder('node_modules')", api);
+        assertEquals("ok", build.status(), build.error());
+        assertFalse(Files.exists(fx.root.resolve("node_modules")));
+    }
 }
