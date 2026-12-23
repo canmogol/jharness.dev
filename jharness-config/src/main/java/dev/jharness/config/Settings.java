@@ -181,7 +181,8 @@ public record Settings(
      * User, then project, then session settings, merged key by key with later layers winning;
      * {@code files.deny} lists are joined. For an untrusted project only {@code files.deny} and
      * {@code permissions.mode: plan} are taken from its file (D-011, D-043), and {@code offline: true},
-     * which only tightens (D-055); the same for a trusted project's file behind a link (D-263). A project
+     * which only tightens (D-055); the same for a trusted project's file behind a link, of which any
+     * mode stricter than the user's counts too (D-263). A project
      * never sets {@code git}: tokens are mapped in the user's settings only.
      */
     public static Layered layered(Path home, Path workspace, boolean trusted, ObjectNode session)
@@ -190,8 +191,8 @@ public record Settings(
         Path pf = projectFile(workspace);
         ObjectNode user = read(uf);
         // With the home folder as the workspace this is the user's file, not a project's: read once, as theirs.
-        ObjectNode project = ProjectFolder.isUsers(home, workspace, "settings.json") ? Json.object() : read(pf);
-        parse(user, uf.toString(), false);
+        ObjectNode project = ProjectFolder.isUsers(home, workspace, "settings.json") ? Json.object() : readProject(pf);
+        PermissionSettings users = parse(user, uf.toString(), false).permissions();
         List<String> ignored = new ArrayList<>();
         // A project never sets git tokens, MCP servers or the reviewer: they start programs, send secrets
         // or send the session's context somewhere (D-055, D-076, D-031). Nor plugins' limits (spec 128).
@@ -217,11 +218,12 @@ public record Settings(
         // Spec 206 (D-235): only the user turns on the model body log; it can hold the user's files, so a repository
         // mustn't.
         project = withoutLogBodies(project, ignored);
-        // Behind a link the file may be one the agent or a build can write, so it counts for no more than an untrusted
-        // project's. The user's own was left out above.
+        // Behind a link the file may be one the agent or a build can write, so it can't loosen anything; the user
+        // trusts
+        // the project, so a stricter mode it asks for isn't lost. The user's own file was left out above.
         Path link = ProjectFolder.link(pf);
         if (!trusted || link != null) {
-            project = untrusted(project, ignored);
+            project = untrusted(project, trusted ? users.mode() : "plan", ignored);
         } else if (project.has("languageServers")) {
             // Spec 166 (D-202): a trusted project may only turn on or off servers the user's settings or the shipped
             // ones define.
@@ -335,8 +337,17 @@ public record Settings(
         }
     }
 
-    /** Keeps what only tightens: {@code files.deny} and {@code permissions.mode} when it is {@code plan}. */
-    static ObjectNode untrusted(ObjectNode project, List<String> ignored) {
+    /** {@link #read} for a project's file, which may lead anywhere. */
+    private static ObjectNode readProject(Path f) throws ConfigException {
+        String text = ProjectFolder.read(f);
+        return text == null ? Json.object() : object(text, f.toString());
+    }
+
+    /**
+     * Keeps {@code files.deny}, {@code offline: true}, {@code folderInstructions: false} and a {@code permissions.mode} no
+     * looser than {@code loosest}.
+     */
+    static ObjectNode untrusted(ObjectNode project, String loosest, List<String> ignored) {
         ObjectNode kept = Json.object();
         for (Map.Entry<String, JsonNode> top : project.properties()) {
             String k = top.getKey();
@@ -356,7 +367,7 @@ public record Settings(
                 boolean keep = path.equals("files.deny")
                         || path.equals("permissions.mode")
                                 && e.getValue().isTextual()
-                                && e.getValue().asText().equals("plan");
+                                && PermissionSettings.noLooser(e.getValue().asText(), loosest);
                 if (keep) {
                     kept.withObjectProperty(k).set(e.getKey(), e.getValue());
                 } else {

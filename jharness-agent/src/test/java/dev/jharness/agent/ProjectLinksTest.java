@@ -397,4 +397,168 @@ class ProjectLinksTest {
             assertEquals(text, Files.readString(ws.resolve("cfg.json")));
         }
     }
+
+    /** Of the two defaults the stricter one counts behind a link, deny before ask before allow; an allow line never does. */
+    @Test
+    void theStricterNetworkDefaultCountsBehindALink() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws/.jharness")).getParent();
+        Files.createSymbolicLink(ws.resolve(".jharness/network.rules"), Path.of("../shared.rules"));
+        List<String> strictFirst = List.of("deny", "ask", "allow");
+        for (String general : List.of("deny", "ask", "allow", "")) {
+            write(home.resolve(".jharness/network.rules"), general.isEmpty() ? "" : "default " + general + "\n");
+            for (String project : strictFirst) {
+                write(ws.resolve("shared.rules"), "default " + project + "\nallow open.example.com\n");
+                String user = general.isEmpty() ? "ask" : general;
+                String want = strictFirst.get(Math.min(strictFirst.indexOf(user), strictFirst.indexOf(project)));
+                String what = "general " + general + ", project " + project;
+                try (Session s = open(ws)) {
+                    assertEquals(want, decision(s, "other.example.com"), what);
+                    assertEquals(want, decision(s, "open.example.com"), what);
+                }
+                try (Session s = Session.open(
+                        home,
+                        ws,
+                        Settings.layered(home, ws, false, null).settings(),
+                        Session.Access.prompter(op -> answer).trusted(false),
+                        (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+                    assertEquals(user, decision(s, "other.example.com"), what + ", not trusted");
+                }
+            }
+        }
+    }
+
+    private Path fifo() throws Exception {
+        Path f = tmp.resolve("fifo");
+        assertEquals(0, new ProcessBuilder("mkfifo", f.toString()).start().waitFor());
+        return f;
+    }
+
+    /** Rules that can't be read safely stop the start, as leaving them out could leave out what they deny. */
+    @Test
+    void networkRulesThatLeadToNoPlainFileStopTheStart() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws/.jharness")).getParent();
+        Path f = ws.resolve(".jharness/network.rules");
+        for (Path to : List.of(fifo(), tmp, Path.of("/dev/zero"), f)) {
+            Files.deleteIfExists(f);
+            Files.createSymbolicLink(f, to);
+            var e = assertTimeoutPreemptively(
+                    Duration.ofSeconds(60),
+                    () -> assertThrows(dev.jharness.config.ConfigException.class, () -> open(ws).close(), "to " + to));
+            assertTrue(
+                    e.getMessage().contains("network.rules") && e.getMessage().contains("a real file"), e.getMessage());
+        }
+        Files.delete(f);
+        Files.createSymbolicLink(f, tmp.resolve("nothing"));
+        open(ws).close();
+    }
+
+    /** What the trust question lists is read before the user has answered, so an entry that is no plain file isn't opened. */
+    @Test
+    void listingAProjectOpensNoLinkedEntry() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Path no = fifo();
+        Path plugin = Files.createDirectories(tmp.resolve("elsewhere"));
+        write(
+                plugin.resolve("plugin.json"),
+                "{\"description\": \"d\", \"events\": [\"file.*\"], \"tools\": [\"readFile\"]}");
+        for (String d : List.of("tools", "hooks", "skills/s", "plugins/p")) {
+            Files.createDirectories(ws.resolve(".jharness").resolve(d));
+        }
+        for (String f : List.of("tools/t.json", "hooks/h.js", "skills/s/SKILL.md", "plugins/p/plugin.json")) {
+            Files.createSymbolicLink(ws.resolve(".jharness").resolve(f), no);
+        }
+        Files.createSymbolicLink(ws.resolve(".jharness/tools/zero.json"), Path.of("/dev/zero"));
+        Files.createSymbolicLink(ws.resolve(".jharness/plugins/whole"), plugin);
+        assertTimeoutPreemptively(Duration.ofSeconds(60), () -> {
+            var tools = ToolDefinitions.describeProject(home, ws);
+            assertEquals(2, tools.size());
+            tools.forEach(t -> assertTrue(t.error().contains("not a link"), t.toString()));
+            assertEquals(
+                    java.util.Set.of("t", "zero"),
+                    ToolDefinitions.projectHashes(home, ws).keySet());
+            assertEquals(List.of("h.js"), Session.projectHooks(home, ws));
+            assertEquals(List.of(), Session.projectSkills(home, ws));
+            List<String> plugins = Session.projectPlugins(home, ws);
+            assertEquals(2, plugins.size());
+            plugins.forEach(p -> assertTrue(p.contains("not a link"), p));
+            try (Session s = open(ws)) {
+                s.extensionChanges("hooks");
+            }
+        });
+    }
+
+    /** The lists the trust question and {@code /extensions} show leave out what a linked {@code .jharness} holds. */
+    @Test
+    void noListNamesWhatALinkedFolderHolds() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        fill(ws.resolve(".jharness"));
+        lists(ws, 1);
+        Files.move(ws.resolve(".jharness"), ws.resolve("cfg"));
+        Files.createSymbolicLink(ws.resolve(".jharness"), Path.of("cfg"));
+        lists(ws, 0);
+    }
+
+    private void lists(Path ws, int n) throws Exception {
+        String folder = n == 0 ? "linked" : "real";
+        assertAll(
+                () -> assertEquals(n, Session.projectHooks(home, ws).size(), folder + " hooks"),
+                () -> assertEquals(n, Session.projectSkills(home, ws).size(), folder + " skills"),
+                () -> assertEquals(n, Session.projectPlugins(home, ws).size(), folder + " plugins"),
+                () -> assertEquals(n, PluginLibrary.projectNames(home, ws).size(), folder + " plugin names"),
+                () -> assertEquals(n, ToolDefinitions.projectHashes(home, ws).size(), folder + " tool hashes"),
+                () -> assertEquals(n, ToolDefinitions.describeProject(home, ws).size(), folder + " tools"));
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(op -> answer).trusted(false).plugins(true),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            assertEquals(n == 0, s.pluginNotLoaded("theirs") == null, folder + ": " + s.pluginNotLoaded("theirs"));
+        }
+    }
+
+    /** A linked entry doesn't load, so it doesn't take the place of the user's own of the same name either. */
+    @Test
+    void aLinkedEntryLeavesTheUsersOwnInPlace() throws Exception {
+        fill(home.resolve(".jharness"));
+        for (Kind k : KINDS) {
+            Files.setPosixFilePermissions(
+                    home.resolve(".jharness").resolve(k.name()), PosixFilePermissions.fromString("rwx------"));
+        }
+        fill(tmp.resolve("cfg"));
+        Path whole = Files.createDirectories(tmp.resolve("whole"));
+        Path files = Files.createDirectories(tmp.resolve("files"));
+        for (Kind k : KINDS) {
+            Files.createDirectories(whole.resolve(".jharness").resolve(k.name()));
+            Files.createSymbolicLink(
+                    whole.resolve(".jharness").resolve(k.name()).resolve(k.entry()),
+                    tmp.resolve("cfg").resolve(k.name()).resolve(k.entry()));
+        }
+        write(files.resolve(".jharness/agents/theirs/agent.json"), "{\"description\": \"project\"}");
+        Files.createSymbolicLink(files.resolve(".jharness/agents/theirs/prompt.md"), tmp.resolve("p.md"));
+        for (Path ws : List.of(whole, files)) {
+            assertEquals(
+                    "user", AgentDefinition.resolve(home, ws, true, "theirs").source());
+            try (Session s = open(ws)) {
+                for (Kind k : KINDS) {
+                    if (!k.name().equals("tools")) {
+                        assertTrue(s.extensionNames(k.name()).contains("theirs"), k.name() + " in " + ws);
+                    }
+                }
+            }
+        }
+        ToolDefinitions t = ToolDefinitions.load(home, whole, true, List.of());
+        assertTrue(t.tools().containsKey("theirs"), t.errors().toString());
+        assertEquals(Map.of(), t.errors());
+        // Without one of the user's own the error says why.
+        Path nobody = Files.createDirectories(tmp.resolve("nobody"));
+        var e = assertThrows(
+                dev.jharness.config.ConfigException.class,
+                () -> AgentDefinition.resolve(nobody, whole, true, "theirs"));
+        assertTrue(e.getMessage().contains("behind a link"), e.getMessage());
+        assertTrue(ToolDefinitions.load(nobody, whole, true, List.of())
+                .errors()
+                .get("theirs")
+                .contains("not a link"));
+    }
 }

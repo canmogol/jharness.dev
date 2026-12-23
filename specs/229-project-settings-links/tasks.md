@@ -26,20 +26,25 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 Checks that get no answer refuse; JHarness's own limit for them (AC-11)
 - [x] T014 Nested repositories are never replaced (AC-12)
 - [x] T015 Docs, every module's tests on Linux, the touched ones on macOS (AC-10, AC-11, AC-12)
+- [x] T016 `LayeredSettingsTest`, `ProjectFolderTest` and `ProjectLinksTest` for the loading half, seen failing (AC-01, AC-02, AC-04, AC-13, AC-14)
+- [x] T017 The stricter mode and network default behind a link; what the notice, `/network` and the docs say (AC-02, AC-04, AC-10)
+- [x] T018 Only regular files opened; every link named; the user's own kept (AC-04, AC-13, AC-14)
 
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T005, T011 |
-| AC-02 | T001, T004, T006, T011 |
+| AC-01 | T001, T005, T011, T016 |
+| AC-02 | T001, T004, T006, T011, T016, T017 |
 | AC-03 | T001, T004, T006, T011 |
-| AC-04 | T001, T007, T011 |
+| AC-04 | T001, T007, T011, T016, T017, T018 |
 | AC-05 | T001, T005, T011 |
 | AC-06 | T002, T004, T008, T011, T012 |
 | AC-07 | T002, T009, T011 |
 | AC-08 | T003, T011 |
 | AC-09 | T011 |
-| AC-10 | T010, T015 |
+| AC-10 | T010, T015, T017 |
 | AC-11 | T012, T013, T015 |
 | AC-12 | T012, T014, T015 |
+| AC-13 | T016, T018 |
+| AC-14 | T016, T018 |

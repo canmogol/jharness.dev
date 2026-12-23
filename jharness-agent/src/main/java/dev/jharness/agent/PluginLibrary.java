@@ -92,6 +92,9 @@ final class PluginLibrary {
         for (Path dir : folders(projectFolder(workspace))) {
             String name = dir.getFileName().toString();
             try {
+                if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("must be a folder, not a link");
+                }
                 Manifest m = manifest(read(dir.resolve("plugin.json"), MAX_MANIFEST_BYTES, false));
                 out.add(name + (m.tools().isEmpty() ? " (no api)" : " (api: " + String.join(", ", m.tools()) + ")"));
             } catch (IOException | RuntimeException e) {

@@ -105,7 +105,8 @@ public record AgentDefinition(
 
     /**
      * The agents in {@code ~/.jharness/agents} and the project's {@code .jharness/agents}, by name. A
-     * project agent replaces a user agent of the same name. Project agents of an untrusted project are
+     * project agent replaces a user agent of the same name, unless it or a file of it is a link, as it doesn't load then
+     * (D-263). Project agents of an untrusted project are
      * listed as ignored: their prompt and helpers come from the repository, and their model could send
      * the code to another server (D-011).
      */
@@ -118,11 +119,17 @@ public record AgentDefinition(
             return List.copyOf(m.values());
         }
         for (Found f : folders(workspace.resolve(".jharness").resolve("agents"), "project", !trusted)) {
-            if (!f.ignored() || !m.containsKey(f.name())) {
+            if (!m.containsKey(f.name()) || !f.ignored() && !linked(f.dir())) {
                 m.put(f.name(), f);
             }
         }
         return List.copyOf(m.values());
+    }
+
+    private static boolean linked(Path dir) {
+        return Files.isSymbolicLink(dir)
+                || Stream.of("agent.json", "prompt.md", "helpers.js")
+                        .anyMatch(f -> Files.isSymbolicLink(dir.resolve(f)));
     }
 
     private static List<Found> folders(Path root, String source, boolean ignored) {

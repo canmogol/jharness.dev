@@ -97,7 +97,7 @@ final class TuiCommands {
                         r.trusted()
                                 ? ""
                                 : RulesEditor.link(r.project().path()) != null
-                                        ? " (is a link: only deny lines count)"
+                                        ? " (is a link: only deny lines and a stricter default count)"
                                         : " (project not trusted: only deny lines count)");
                 tui.out.println("Model endpoints, allowed automatically: "
                         + (r.automatic().isEmpty()

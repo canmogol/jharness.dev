@@ -1093,16 +1093,17 @@ public final class Session implements AutoCloseable {
         boolean trusted = access.trusted();
         // In the home folder the project's rules are the general ones: counted once.
         boolean own = dev.jharness.config.ProjectFolder.isUsers(home, root, "network.rules");
-        // Asked at each load, a reload included: behind a link only the deny lines count, as in an untrusted project.
+        // Asked at each load, a reload included: behind a link only deny lines and a stricter default count.
         java.util.function.BooleanSupplier linked =
                 () -> !own && dev.jharness.config.ProjectFolder.link(project) != null;
         EgressProxy p = EgressProxy.start(
                 () -> new NetworkRules(
                         RulesFile.load(general),
-                        own ? RulesFile.empty(project) : RulesFile.load(project),
+                        own ? RulesFile.empty(project) : RulesFile.loadProject(project),
                         trusted && !linked.getAsBoolean(),
                         endpoints,
-                        offline),
+                        offline,
+                        trusted),
                 access.prompter(),
                 bus,
                 turns,
@@ -2439,9 +2440,12 @@ public final class Session implements AutoCloseable {
                     .toList()) {
                 String fn = String.valueOf(f.getFileName());
                 try {
+                    // Only what would load is opened: a link could lead to a pipe or a device.
+                    boolean plain = Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                            && Files.size(f) <= HookRunner.MAX_FILE_BYTES;
                     into.put(
                             scope + ":" + fn.substring(0, fn.length() - 3),
-                            Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
+                            plain ? Files.readString(f, java.nio.charset.StandardCharsets.UTF_8) : "");
                 } catch (IOException | RuntimeException e) {
                     into.put(scope + ":" + fn.substring(0, fn.length() - 3), "");
                 }

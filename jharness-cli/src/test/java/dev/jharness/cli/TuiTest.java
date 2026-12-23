@@ -3105,7 +3105,7 @@ class TuiTest {
         }
     }
 
-    /** A trusted project's rules behind a link count only their deny lines, and {@code /network} says why. */
+    /** Of a trusted project's rules behind a link only deny lines and a stricter default count, and {@code /network} says why. */
     @Test
     void networkSaysThatTheProjectsRulesAreALink() throws Exception {
         Path home = Files.createDirectories(tmp.resolve("home-link"));
@@ -3122,7 +3122,7 @@ class TuiTest {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("network.rules (is a link: only deny lines count)"), sc);
+        assertTrue(sc.contains("network.rules (is a link: only deny lines and a stricter default count)"), sc);
         assertTrue(sc.contains("doesn't write through it"), sc);
         assertFalse(sc.contains("trusted"), sc);
         assertEquals("allow a.example.com\n", Files.readString(ws.resolve("shared.rules")));

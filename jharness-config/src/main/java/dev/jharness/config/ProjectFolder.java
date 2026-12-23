@@ -1,9 +1,16 @@
 package dev.jharness.config;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +31,7 @@ import java.util.stream.Stream;
  */
 public final class ProjectFolder {
 
-    /** The kinds that are one file. What only tightens in them counts behind a link too. */
+    /** The kinds that are one file. Some of what makes them stricter counts behind a link too. */
     private static final List<String> FILES = List.of("settings.json", "network.rules");
 
     /** The kinds that are a folder, each with the names of its entries that load, relative to the folder. */
@@ -33,15 +40,24 @@ public final class ProjectFolder {
     static {
         FOLDERS.put("tools", "[^/]+\\.json");
         FOLDERS.put("agents", "[^./][^/]*(/(agent\\.json|prompt\\.md|helpers\\.js))?");
-        FOLDERS.put("skills", "[^./][^/]*(/[^./][^/]*)?");
+        FOLDERS.put("skills", "[^./][^/]*(/[^./][^/]*)*");
         FOLDERS.put("functions", "[^/]+\\.js");
         FOLDERS.put("hooks", "[^/]+\\.js");
         FOLDERS.put("commands", "[^/]+\\.(md|js)");
         FOLDERS.put("plugins", "[^./][^/]*(/plugin\\.(json|js))?");
     }
 
+    /** How many levels down a kind's folder holds what loads, when more than one: a skill's files are read five deep. */
+    private static final Map<String, Integer> DEPTH = Map.of("agents", 2, "plugins", 2, "skills", 6);
+
+    /** The most entries of one kind's folder looked at for links. */
+    private static final int MAX_ENTRIES = 10_000;
+
     /** The most links one notice names. */
     private static final int NAMED = 10;
+
+    /** The most bytes a project's settings or rules file may have. */
+    public static final long MAX_FILE_BYTES = 8L << 20;
 
     private ProjectFolder() {}
 
@@ -101,11 +117,17 @@ public final class ProjectFolder {
         int more = links.size() - NAMED;
         String names = String.join(", ", links.subList(0, Math.min(NAMED, links.size())))
                 + (more > 0 ? " and " + more + " more" : "");
-        boolean tightens =
-                links.contains(".jharness") || FILES.stream().anyMatch(f -> links.contains(".jharness/" + f));
+        boolean all = links.contains(".jharness");
+        String counts = (all || links.contains(".jharness/settings.json")
+                        ? "; of linked settings only files.deny, a stricter permission mode, \"offline\": true and"
+                                + " \"folderInstructions\": false count"
+                        : "")
+                + (all || links.contains(".jharness/network.rules")
+                        ? "; of linked network rules only deny lines and a stricter default count"
+                        : "");
         return names + (one ? " is a link" : " are links")
                 + ", and a project's configuration loads only from a real .jharness folder with real files in it"
-                + (tightens ? "; of linked settings and network rules only what tightens counts" : "")
+                + counts
                 + ". To load " + (one ? "it, replace the link" : "them, replace each link")
                 + " with the real file or folder.";
     }
@@ -124,20 +146,68 @@ public final class ProjectFolder {
             Path at = root.resolve(kind);
             if (Files.isSymbolicLink(at)) {
                 out.add(".jharness/" + kind);
-            } else if (FOLDERS.containsKey(kind) && Files.isDirectory(at, LinkOption.NOFOLLOW_LINKS)) {
-                // The walk follows no link, so it stays in the folder.
-                try (Stream<Path> walk = Files.walk(at, 2)) {
-                    walk.filter(Files::isSymbolicLink)
-                            .map(p -> at.relativize(p).toString().replace('\\', '/'))
-                            .filter(p -> p.matches(FOLDERS.get(kind)))
-                            .sorted()
-                            .forEach(p -> out.add(".jharness/" + kind + "/" + p));
-                } catch (IOException | java.io.UncheckedIOException e) {
-                    // A folder that can't be listed loads nothing; its reader says so.
-                }
+            } else if (FOLDERS.containsKey(kind)) {
+                List<String> in = new ArrayList<>();
+                walk(at, "", DEPTH.getOrDefault(kind, 1), new int[] {MAX_ENTRIES}, in);
+                in.stream()
+                        .filter(p -> p.matches(FOLDERS.get(kind)))
+                        .sorted()
+                        .forEach(p -> out.add(".jharness/" + kind + "/" + p));
             }
         }
         return out;
+    }
+
+    /** The links in a folder, {@code depth} levels down; it follows none, and a folder that can't be listed hides no other's. */
+    private static void walk(Path dir, String prefix, int depth, int[] left, List<String> links) {
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(dir)) {
+            for (Path p : entries) {
+                if (left[0]-- <= 0) {
+                    return;
+                }
+                String name = prefix + p.getFileName();
+                if (Files.isSymbolicLink(p)) {
+                    links.add(name);
+                } else if (depth > 1) {
+                    walk(p, name + "/", depth - 1, left, links);
+                }
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            // What is in it doesn't load either; its reader says so.
+        }
+    }
+
+    /**
+     * The text of a project's settings or rules file, or null when there is none, as behind a link to nothing. What it leads to
+     * must be a regular file of at most {@link #MAX_FILE_BYTES}: a pipe or device would hold the start up or never end. One
+     * that can't be read so stops the start, since leaving it out could leave out what it denies.
+     */
+    public static String read(Path file) throws ConfigException {
+        String why;
+        try {
+            BasicFileAttributes a = Files.readAttributes(file, BasicFileAttributes.class);
+            if (a.isRegularFile() && a.size() <= MAX_FILE_BYTES) {
+                try (InputStream in = Files.newInputStream(file)) {
+                    byte[] b = in.readNBytes((int) MAX_FILE_BYTES + 1);
+                    if (b.length <= MAX_FILE_BYTES) {
+                        return StandardCharsets.UTF_8
+                                .newDecoder()
+                                .decode(ByteBuffer.wrap(b))
+                                .toString();
+                    }
+                }
+            }
+            why = a.isRegularFile() ? "it is larger than " + (MAX_FILE_BYTES >> 20) + " MB" : "it isn't a regular file";
+        } catch (NoSuchFileException e) {
+            return null;
+        } catch (IOException e) {
+            why = e.getMessage();
+        }
+        throw new ConfigException("cannot read " + file + ": " + why
+                + ". Put a real file in its place, or remove it if the project needs none");
     }
 
     private static boolean same(Path a, Path b) {

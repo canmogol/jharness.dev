@@ -32,11 +32,19 @@ class ProjectFolderTest {
         link(ws, "agents/a/agent.json");
         String one = ProjectFolder.linkNotice(home, ws);
         assertTrue(one.startsWith(".jharness/agents/a/agent.json is a link, and"), one);
-        assertFalse(one.contains("tightens"), one);
+        assertFalse(one.contains("count"), one);
         link(ws, "settings.json");
         String two = ProjectFolder.linkNotice(home, ws);
         assertTrue(two.startsWith(".jharness/settings.json, .jharness/agents/a/agent.json are links"), two);
-        assertTrue(two.contains("only what tightens counts"), two);
+        assertTrue(
+                two.contains("of linked settings only files.deny, a stricter permission mode, \"offline\": true and"
+                        + " \"folderInstructions\": false count"),
+                two);
+        assertFalse(two.contains("network"), two);
+        link(ws, "network.rules");
+        assertTrue(ProjectFolder.linkNotice(home, ws)
+                .contains("of linked network rules only deny lines and a stricter default count"));
+        Files.delete(ws.resolve(".jharness/network.rules"));
         for (int i = 0; i < 12; i++) {
             link(ws, "hooks/h" + i + ".js");
         }
@@ -58,6 +66,24 @@ class ProjectFolderTest {
         assertNull(ProjectFolder.linkNotice(home, part));
         for (Path ws : List.of(home, whole, part)) {
             assertFalse(ProjectFolder.loads(home, ws, "tools"), "read once, as the user's: " + ws);
+        }
+    }
+
+    /** A skill's files are read some folders deep, and one folder that can't be listed hides no other's links. */
+    @Test
+    void linksDeepInASkillAndBesideAnUnreadableFolderAreNamed() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        link(ws, "skills/z/ref/a/b/c/deep.md");
+        link(ws, "skills/z/ref/a/b/c/d/too-deep.md");
+        link(ws, "skills/z/ref/.hidden/x.md");
+        assertEquals(List.of(".jharness/skills/z/ref/a/b/c/deep.md"), ProjectFolder.links(home, ws));
+        Path no = Files.createDirectories(ws.resolve(".jharness/skills/a"));
+        Files.setPosixFilePermissions(no, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
+        try {
+            assertEquals(List.of(".jharness/skills/z/ref/a/b/c/deep.md"), ProjectFolder.links(home, ws));
+        } finally {
+            Files.setPosixFilePermissions(no, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         }
     }
 }

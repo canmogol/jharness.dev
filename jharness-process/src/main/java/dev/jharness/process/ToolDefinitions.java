@@ -202,6 +202,10 @@ public final class ToolDefinitions {
                 project.add(p);
             }
             for (var e : readProject(home, workspace).entrySet()) {
+                if (linked(workspace, e.getKey())
+                        && (tools.containsKey(e.getKey()) || errors.containsKey(e.getKey()))) {
+                    continue; // it doesn't load (D-263), so the user's own stays
+                }
                 errors.remove(e.getKey());
                 if (e.getValue() instanceof ToolDefinition d) {
                     if (d.disabled()) {
@@ -450,7 +454,8 @@ public final class ToolDefinitions {
         Path dir = projectFolder(workspace);
         for (var e : readProject(home, workspace).entrySet()) {
             String hash = hashOf(dir.resolve(e.getKey() + ".json"));
-            boolean replaces = user.get(e.getKey()) instanceof ToolDefinition u && !u.disabled();
+            boolean replaces =
+                    user.get(e.getKey()) instanceof ToolDefinition u && !u.disabled() && !linked(workspace, e.getKey());
             if (e.getValue() instanceof ToolDefinition d) {
                 out.add(new ProjectTool(
                         e.getKey(),
@@ -470,6 +475,10 @@ public final class ToolDefinitions {
     /** The project's tool files; none when the folder is the user's own, as at the home folder, or behind a link. */
     private static Map<String, Object> readProject(Path home, Path workspace) {
         return loads(home, workspace) ? read(projectFolder(workspace), Source.PROJECT, ".jharness/tools/") : Map.of();
+    }
+
+    private static boolean linked(Path workspace, String tool) {
+        return Files.isSymbolicLink(projectFolder(workspace).resolve(tool + ".json"));
     }
 
     private static boolean loads(Path home, Path workspace) {
@@ -551,8 +560,15 @@ public final class ToolDefinitions {
         }
     }
 
+    /** A file's hash; one that wouldn't load isn't opened, as a link could lead to a pipe or a device. */
     static String hashOf(Path f) {
         try {
+            if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
+                return "not a regular file";
+            }
+            if (Files.size(f) > MAX_FILE_BYTES) {
+                return "too large";
+            }
             return sha256(Files.readAllBytes(f));
         } catch (IOException e) {
             return "unreadable";

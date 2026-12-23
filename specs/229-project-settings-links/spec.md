@@ -28,10 +28,12 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | --- | --- |
 | One check | `ProjectFolder.loads`: `.jharness/KIND` isn't the user's own (D-260), and neither it nor `.jharness` is a link. Every reader asks it, the trust question's lists included |
 | Entries | Tools, hooks, commands, functions, skills and plugins already refused a linked entry; agents now refuse a linked folder and `agent.json` too |
-| What only tightens | A linked `settings.json` counts as an untrusted project's: `files.deny`, plan mode, `offline: true`, `folderInstructions: false`. Of a linked `network.rules` only `deny` lines count, asked at each load, `/network reload` included |
+| What counts behind a link | Of a trusted project's `settings.json`: `files.deny`, a permission mode stricter than the user's (`plan`, `ask`, `accept-edits`, `auto`, from the strictest), `offline: true`, `folderInstructions: false`. Of its `network.rules`: `deny` lines, and its default when stricter than the general one (deny, ask, allow; `ask` when none is set). Everything else doesn't, limits and logging switches included: they say how much runs, not what is allowed. Asked at each load, `/network reload` included. An untrusted project's files count as before |
+| Files that lead nowhere safe | A project's settings and rules are read only when they lead to a regular file of at most 8 MB; anything else, a loop included, stops the start (or fails the reload) with the file's name and what to do, as leaving the file out could leave out what it denies. A link to nothing is a missing file. Of the other kinds, no entry that isn't a regular file is opened or hashed, by the lists for the trust question either |
+| Names in both places | A linked agent or tool doesn't replace the user's own of that name |
 | Kinds read again in a session | Agents, functions, skills, commands, plugins and tools ask at each read |
-| Notice | One `session.log_notice` at the start of a session in a trusted project, naming each link (at most 10, then how many more) and the way out. None for what is the user's own |
-| Reasons | `settings.ignored` says `.jharness/settings.json is a link`; for keys no project may set, `a project can't set these`. `/network` says `is a link: only deny lines count` |
+| Notice | One `session.log_notice` at the start of a session in a trusted project, naming each link (at most 10, then how many more), what still counts and the way out. Links in a skill are named as deep as its files are read; a folder that can't be listed hides no other's. None for what is the user's own |
+| Reasons | `settings.ignored` says `.jharness/settings.json is a link`; for keys no project may set, `a project can't set these`. `/network` says `is a link: only deny lines and a stricter default count` |
 | `/mount` | A mount listed only in linked settings isn't the project's; removing it for the session changes no file and is no error |
 | The agent's calls | `FilePolicy.write` refuses a path with a `.jharness` in it at any depth, in any spelling, by its real path and by the name given: a link that leads into a real one, and a name in a linked one. A link of another name to where a linked `.jharness` leads is an ordinary file, as nothing loads from there. It serves write, edit, move (both ends), delete, clone target, `restore` paths and language-server edits |
 | Deleting a folder | Refused when it holds a `.jharness`, except in a real `node_modules` or `target` folder (D-249): packages may ship one, and those folders are made and removed whole |
@@ -47,7 +49,7 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | ID | Criterion |
 | --- | --- |
 | AC-01 | In a trusted project no kind loads when `.jharness`, the kind's file or folder, an entry, or a file of an agent, skill or plugin is a link, whether it leads into the project or out of it; real ones load as before |
-| AC-02 | Linked settings and rules keep `files.deny`, plan mode, offline and `deny` lines; they add no mode, mount, model, `allow` line or default |
+| AC-02 | Of linked settings `files.deny`, a stricter mode, `offline: true` and `folderInstructions: false` count, and of linked rules `deny` lines and a stricter default; no looser mode or default, mount, model, `allow` line or other key does |
 | AC-03 | In accept-edits mode, what the agent writes to a link's target widens nothing at `/network reload` or the next start; the same for what `git switch` or a sandboxed process changes there |
 | AC-04 | One notice at start names each link and says to replace it; `settings.ignored` and `/network` give the link as the reason |
 | AC-05 | A linked `~/.jharness`, the home folder as the workspace, and a project's link to the user's own files behave as before |
@@ -58,6 +60,8 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | AC-10 | User guide, threat model and security suites say it, with what remains |
 | AC-11 | A check for `switch`, `update`, `pull` or `restore` that fails, is stopped or runs out of time refuses the call, changes nothing and says that JHarness couldn't check; the call's `timeoutMs` doesn't shorten a check; an unknown branch still gets git's own message |
 | AC-12 | `switch`, `update` and `pull` never replace a nested repository that has files, committed or only staged, in any spelling the file system takes for its name; the error names it and leaves it to the user |
+| AC-13 | Project settings or rules that don't lead to a regular file of at most 8 MB stop the start with an error that names the file; no other linked entry is opened or hashed, before the trust question either |
+| AC-14 | A linked agent or tool leaves the user's own of that name in use; without one the error says why it doesn't load |
 
 ## What remains
 
@@ -65,7 +69,8 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | --- | --- |
 | A process of a trusted project can write a `.jharness` in a folder below the workspace | Processes may write the workspace; only its own `.jharness` is held read-only. It counts only when the user opens that folder as a project they trust. The guide says so |
 | `api.git` `clone` makes a new folder with whatever the repository holds, a `.jharness` included | The same; a clone always goes to a folder that was empty or not there |
-| What tightens in a linked file can be taken out by whoever may write that file | The notice names the link; a real file closes it |
+| What counts in a linked file can be taken out by whoever may write that file | The notice names the link; a real file closes it |
+| Between the check of a linked settings or rules file and opening it, a process that may write it could put a pipe there and hold up a start or a reload | It gains nothing else; a real file in `.jharness` closes it |
 | A hard link made outside a session is an ordinary file | Nothing tells it from one |
 | A switch or pull that adds very many files (their names over 1 MB) is the user's to run | The list is checked whole or not at all; before, only names in dot folders counted towards that |
 

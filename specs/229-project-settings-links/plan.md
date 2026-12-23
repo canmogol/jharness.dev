@@ -5,7 +5,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-23
 ## Approach
 
 - Regression tests first, each seen failing for its reason.
-- One question decides whether a project's kind loads, `ProjectFolder.loads`, asked where each kind is read. No second trust rule: linked settings and rules take the path an untrusted project's take.
+- One question decides whether a project's kind loads, `ProjectFolder.loads`, asked where each kind is read. Linked settings and rules take the path an untrusted project's take, with two values compared: the mode and the network default.
 
 ## Design
 
@@ -13,6 +13,8 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-23
 | --- | --- |
 | `loads`, `link`, `linkNotice` | `ProjectFolder` (`jharness-config`); `RulesEditor.link` and `MountStore` use `link` |
 | Settings and the reason | `Settings.layered`, `Settings.Layered.reason`; `Main` publishes it |
+| The stricter of two | `PermissionSettings.noLooser`, `Rule.Action.stricterThan`; `NetworkRules` gets whether a stricter default counts |
+| Reading a project's file | `ProjectFolder.read`, for `Settings.layered` and `RulesFile.loadProject`; `ToolDefinitions.hashOf`, `Session.readHookFiles` and `PluginLibrary.projectPlugins` open regular files only |
 | Network rules | `Session.startProxy`, `TuiCommands.network` |
 | Readers | `ToolDefinitions`, `HookRunner`, `CommandRunner`, `PluginLibrary`, `FunctionLibrary`, `SkillLibrary`, `AgentDefinition`, `MountStore`, `Session` (hooks changed since the start, a plugin that isn't loaded, commands) |
 | Notice | `Session.build` |
@@ -37,7 +39,8 @@ Measured with git 2.53 (Linux) and 2.56 (macOS), the same on both, with its data
 | Option | Why not |
 | --- | --- |
 | Protect what a link leads to | D-263 |
-| Skip a linked settings or rules file | It would drop the project's `files.deny`, plan mode, offline and `deny` lines |
+| Skip a linked settings or rules file | It would drop what the project denies |
+| Keep stricter limits (`sandbox`, `agent`, `processes`, `http`) behind a link too | Each needs its own comparison, and the notice couldn't say in a sentence what counts; none of them decides what the agent may do |
 | `Spelling.inProjectFolder` for any depth | Instruction files and tool definitions use it for what they read; reading stays as it is |
 | Compare modes in the diff between the two commits | It misses a repository that is only staged, a folder above it, and another spelling |
 | Leave git at the top level | The same rule needs only wider patterns, and a switch changes files as a write does |
@@ -76,6 +79,11 @@ Each on the code before the fix, on Linux.
 | `GitSwitchUpdateTest` (2 new) | The switch and the restore run |
 | `REPO-16` | The nested file is written |
 | `GitSwitchChecksTest` (10 of 13), `GitNetworkTest#aPullIsCheckedOrRefused` | The switch, update, restore or pull runs; the call's own time limit ends the check |
+| `LayeredSettingsTest#theStricterModeCountsBehindALink`, `ProjectLinksTest#theStricterNetworkDefaultCountsBehindALink` | The user's looser value counts |
+| `LayeredSettingsTest#settingsThatLeadToNoPlainFileStopTheStart`, `ProjectLinksTest#networkRulesThatLeadToNoPlainFileStopTheStart`, `ProjectLinksTest#listingAProjectOpensNoLinkedEntry` | The read never returns |
+| `ProjectLinksTest#noListNamesWhatALinkedFolderHolds`, with each reader's check put back in turn | That reader's list names the linked entry |
+| `ProjectLinksTest#aLinkedEntryLeavesTheUsersOwnInPlace` | The user's agent can't be used |
+| `ProjectFolderTest#linksDeepInASkillAndBesideAnUnreadableFolderAreNamed` | The deep link isn't named |
 | `SpellingPolicyTest#aLinkIntoAProjectFolderIsRefusedByWhereItLeads`, with the real-path half of the check taken out | The write is allowed |
 
 Never seen failing, as it was right already: `GitSwitchChecksTest#gitStillAnswersForABranchItDoesntKnow` and `#aNestedRepositoryThatIsOnlyForgottenStays`; `#norOneUnderAnotherSpelling` can fail only where the file system ignores case; `ProjectFolderHardLinkTest` (both systems), `LayeredSettingsTest#aLinkToTheUsersSettingsIsStillTheUsers`, `ProjectLinksTest#theUsersOwnFolderMayBeALink`.
