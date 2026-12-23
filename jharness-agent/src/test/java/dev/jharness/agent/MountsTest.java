@@ -75,7 +75,8 @@ class MountsTest {
                     resultOf(1));
             MountStore m = s.mounts();
             assertEquals(MountStore.Scope.PROJECT, m.defaultScope());
-            String said = m.add(m.check(other.toString()), m.defaultScope(), "user");
+            String said =
+                    m.add(m.check(other.toString()), m.defaultScope(), "user").said();
             assertEquals("Mounted " + other.toRealPath() + " read-only, saved in .jharness/settings.json.", said);
             String saved = Files.readString(ws.resolve(".jharness/settings.json"));
             assertTrue(
@@ -160,6 +161,26 @@ class MountsTest {
         }
     }
 
+    /** Spec 228: a credential folder of the home, or a folder in one, isn't mounted, in any spelling. */
+    @Test
+    void aCredentialFolderIsNeverMounted() throws Exception {
+        Files.createDirectories(home.resolve(".ssh/keys"));
+        Files.createDirectories(home.resolve("Library/Keychains/made-up"));
+        Files.createDirectories(home.resolve("Library/Caches"));
+        Files.createSymbolicLink(home.resolve("kc"), home.resolve("Library/Keychains"));
+        try (Session s = open("{}", true, "done")) {
+            MountStore m = s.mounts();
+            for (String x : List.of(".ssh", ".ssh/keys", "Library/Keychains", "Library/Keychains/made-up", "kc")) {
+                String p = home.resolve(x).toString();
+                var e = assertThrows(IllegalArgumentException.class, () -> m.check(p), x);
+                assertTrue(e.getMessage().contains("credential"), x + ": " + e.getMessage());
+            }
+            assertEquals(
+                    home.resolve("Library/Caches").toRealPath(),
+                    m.check(home.resolve("Library/Caches").toString()));
+        }
+    }
+
     /** AC-02: an untrusted project mounts for the session by default, or in the user's settings; never in its own. */
     @Test
     void untrustedProjects() throws Exception {
@@ -171,7 +192,8 @@ class MountsTest {
                     () -> m.add(m.check(other.toString()), MountStore.Scope.PROJECT, "user"));
             assertEquals(
                     "Mounted " + other.toRealPath() + " read-only for this session.",
-                    m.add(m.check(other.toString()), MountStore.Scope.SESSION, "user"));
+                    m.add(m.check(other.toString()), MountStore.Scope.SESSION, "user")
+                            .said());
             assertFalse(Files.exists(ws.resolve(".jharness/settings.json")));
             m.remove(other.toString(), "user");
             m.add(m.check(other.toString()), MountStore.Scope.USER, "user");

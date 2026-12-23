@@ -162,6 +162,11 @@ final class AgentStore {
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
+        if (scope.equals("project") && dev.jharness.config.ProjectFolder.savesToUsers(home, workspace, "agents")) {
+            // The workspace is the home folder: the file counts in every project, so the question names it as the
+            // user's.
+            scope = "user";
+        }
         if (scope.equals("project") && !trusted) {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its agents don't load; use scope \"user\"");
@@ -281,12 +286,7 @@ final class AgentStore {
             throw new IllegalArgumentException("the agent can't be checked: " + e.getMessage());
         } finally {
             if (tmp != null) {
-                try (var s = Files.walk(tmp)) {
-                    s.sorted(java.util.Comparator.reverseOrder())
-                            .forEach(p -> p.toFile().delete());
-                } catch (IOException e) {
-                    // A temporary folder left behind.
-                }
+                dev.jharness.lsp.NonBlockingFolder.deleteTree(tmp);
             }
         }
     }

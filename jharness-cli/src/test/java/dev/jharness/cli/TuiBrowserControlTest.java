@@ -228,6 +228,7 @@ class TuiBrowserControlTest {
                     replies.add(post("stop", "{}").body());
                 }),
                 shows("Stopped step 1 while its code ran."),
+                shows("Queue done."),
                 Keys.settled(() -> tui[0]),
                 browser(() -> {
                     replies.add(post("stop", "{}").body());
@@ -239,7 +240,9 @@ class TuiBrowserControlTest {
                 }),
                 (BooleanSupplier) () -> replies.size() == 10,
                 "/exit\r");
-        try (Session s = open("stop", UNTIL_STOPPED, "Never.")) {
+        Path log;
+        try (Session s = open("stop", UNTIL_STOPPED, "Queue done.")) {
+            log = s.logPath();
             tui[0].run(s);
             assertEquals("auto", s.permissionMode());
         }
@@ -248,7 +251,7 @@ class TuiBrowserControlTest {
                         "{\"ok\":true,\"message\":\"Sent to the main agent.\"}",
                         "{\"ok\":true,\"message\":\"Queued: it goes to the main agent when this turn ends.\"}",
                         "{\"ok\":false,\"message\":\"/clear can't run during the main agent's turn; send it again when the turn ends, or stop the turn now.\"}",
-                        "{\"ok\":true,\"message\":\"Stopping the turn.\"}",
+                        "{\"ok\":true,\"message\":\"Stopping the turn; the queued message goes next.\"}",
                         "{\"ok\":false,\"message\":\"No turn is running.\"}",
                         "{\"ok\":true,\"message\":\"The mode is plan.\"}",
                         "{\"ok\":true,\"message\":\"The mode is auto.\"}",
@@ -260,7 +263,218 @@ class TuiBrowserControlTest {
         assertTrue(sc.contains("▸ from the browser: stop the turn"), sc);
         assertTrue(sc.contains("▸ from the browser: mode plan"), sc);
         assertTrue(sc.contains("▸ from the browser: mode auto: every change now runs without asking"), sc);
-        assertFalse(sc.contains("Never."), "stopping dropped the queued message: " + sc);
+        // Release test 4, F-A05: as with Esc, the queued message goes next.
+        assertEquals(List.of("spin", "and then this"), prompts(log));
+    }
+
+    private static List<String> prompts(Path log) throws Exception {
+        return SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("turn.started"))
+                .map(e -> e.get("prompt").asText())
+                .toList();
+    }
+
+    /** Release test 4, F-A05: Stop in the browser keeps a message queued at the prompt too. */
+    @Test
+    void theBrowsersStopKeepsAMessageQueuedInTheTerminal() throws Exception {
+        live(
+                "/view\r",
+                shows("Control: "),
+                "spin\r",
+                shows("running 2 lines"),
+                "typed here\r",
+                shows("▸ queued: typed here"),
+                browser(() -> {
+                    replies.add(post("send", "{\"text\":\"sent there\"}").body());
+                    replies.add(post("stop", "{}").body());
+                }),
+                shows("Queue done."),
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        Path log;
+        try (Session s = open("stop-typed", UNTIL_STOPPED, "Queue done.")) {
+            log = s.logPath();
+            tui[0].run(s);
+        }
+        assertEquals(List.of("spin", "typed here\n\nsent there"), prompts(log));
+        assertEquals("{\"ok\":true,\"message\":\"Stopping the turn; the 2 queued messages go next.\"}", replies.get(1));
+    }
+
+    /** In the home folder a network question says in the browser, too, that "always" counts in every project. */
+    @Test
+    void aNetworkQuestionNamesEveryProjectInTheHomeFolder() throws Exception {
+        live(
+                "/view\r",
+                shows("Control: "),
+                "go\r",
+                shows("[a] always for every project"),
+                browser(() -> {
+                    JsonNode q = state().path("questions").get(0);
+                    replies.add(q.path("always").asText());
+                    replies.add(post("answer", "{\"id\":" + q.path("id").asLong() + ",\"choice\":\"n\"}")
+                            .body());
+                }),
+                shows("Asked."),
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        Path home = Files.createDirectories(tmp.resolve("home-is-ws"));
+        try (Session s = Session.open(
+                home,
+                home,
+                Settings.parse("{}", "t"),
+                Session.Access.prompter(tui[0].prompter()).trusted(true),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\ntry { api.http({url: 'http://192.0.2.1:9/'}); } catch (e) { }\n'asked'\n```",
+                                "Asked."),
+                        bus,
+                        turns))) {
+            tui[0].run(s);
+        }
+        assertEquals("for every project", replies.getFirst());
+    }
+
+    private static final String SECOND = "```js\nconst t = Date.now(); while (Date.now() - t < 2500) {}\n'second'\n```";
+
+    /** A second Stop right after the first, a double click, doesn't stop the queued message's turn, which starts at once. */
+    @Test
+    void aSecondStopLeavesTheQueuedMessagesTurn() throws Exception {
+        live(
+                "/view\r",
+                shows("Control: "),
+                "spin\r",
+                shows("running 2 lines"),
+                "the queued one\r",
+                shows("▸ queued: the queued one"),
+                browser(() -> {
+                    replies.add(post("stop", "{}").body());
+                    Await.until("the queued turn", () -> screen().contains("> the queued one"));
+                    replies.add(post("stop", "{}").body());
+                }),
+                shows("Queue done."),
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        try (Session s = open("stop-twice", UNTIL_STOPPED, SECOND, "Queue done.")) {
+            tui[0].run(s);
+        }
+        assertEquals("{\"ok\":true,\"message\":\"" + Tui.STOPPED_ALREADY + "\"}", replies.get(1), replies.toString());
+        assertEquals(2, screen().split("Stopped ", -1).length, "one turn was stopped: " + screen());
+    }
+
+    /** The same for Esc pressed twice; a later Esc stops the queued message's turn. */
+    @Test
+    void aSecondEscLeavesTheQueuedMessagesTurnUntilLater() throws Exception {
+        long[] started = new long[1];
+        live(
+                "spin\r",
+                shows("running 2 lines"),
+                "the queued one\r",
+                shows("▸ queued: the queued one"),
+                "\u001b",
+                (BooleanSupplier) () -> {
+                    started[0] = System.nanoTime();
+                    return screen().contains("> the queued one");
+                },
+                "\u001b",
+                shows(Tui.STOPPED_ALREADY),
+                (BooleanSupplier) () -> System.nanoTime() - started[0] > 1_500_000_000L,
+                "\u001b",
+                (BooleanSupplier) () -> screen().split("Stopped ", -1).length == 3,
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        try (Session s = open("esc-twice", UNTIL_STOPPED, UNTIL_STOPPED, "Never.")) {
+            tui[0].run(s);
+        }
+        assertFalse(screen().contains("Never."), screen());
+    }
+
+    @Test
+    void aStopThatComesAsItsTurnEndsLeavesTheQueuedOne() throws Exception {
+        stopAsTheTurnEnds(false);
+    }
+
+    @Test
+    void anEscThatComesAsItsTurnEndsLeavesTheQueuedOne() throws Exception {
+        stopAsTheTurnEnds(true);
+    }
+
+    /**
+     * A Stop, or an Esc, that comes as its turn ends: the queued message's turn, which starts before the stop is sent on,
+     * runs. The lock of the held questions keeps the stop back between the two.
+     */
+    private void stopAsTheTurnEnds(boolean esc) throws Exception {
+        GatedModel[] model = new GatedModel[1];
+        live(
+                "/view\r",
+                shows("Control: "),
+                "first\r",
+                (BooleanSupplier)
+                        () -> model[0].calls("main") == 1 && !model[0].waiting().isEmpty(),
+                "queued one\r",
+                shows("▸ queued: queued one"),
+                browser(() -> {
+                    Thread stop;
+                    synchronized (heldLock(tui[0].prompter())) {
+                        stop = Thread.ofPlatform().daemon().start(() -> {
+                            if (esc) {
+                                tui[0].escStopsMainTurn();
+                            } else {
+                                try {
+                                    post("stop", "{}");
+                                } catch (Exception e) {
+                                    failed = e;
+                                }
+                            }
+                        });
+                        Await.until("the stop to be on its way", TuiBrowserControlTest::stopIsHeldBack);
+                        model[0].reply("main", "First done.");
+                        Await.until(
+                                "the queued turn to ask the model",
+                                () -> model[0].calls("main") == 2
+                                        && !model[0].waiting().isEmpty());
+                    }
+                    stop.join();
+                    Await.until("the stop to be through", () -> !stopRuns());
+                    if (!model[0].waiting().isEmpty()) {
+                        model[0].reply("main", "Queue done.");
+                    }
+                }),
+                (BooleanSupplier) () -> screen().contains("Queue done.") || screen().contains("Stopped "),
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        Path ws = Files.createDirectories(tmp.resolve("ws-late-" + esc));
+        try (Session s = Session.open(
+                tmp.resolve("home-late-" + esc),
+                ws,
+                Settings.parse("{}", "t"),
+                Session.Access.prompter(tui[0].prompter()).trusted(true),
+                (bus, turns) -> model[0] = new GatedModel(bus, turns))) {
+            tui[0].run(s);
+        }
+        assertTrue(screen().contains("Queue done."), "esc " + esc + ": " + screen());
+        assertFalse(screen().contains("Stopped "), "esc " + esc + ": " + screen());
+    }
+
+    /** The lock the held questions are under, which {@link TerminalPrompter#cancelHeld} takes; private to the prompter. */
+    private static Object heldLock(TerminalPrompter p) throws ReflectiveOperationException {
+        var held = TerminalPrompter.class.getDeclaredField("held");
+        held.setAccessible(true);
+        return held.get(p);
+    }
+
+    /** Whether a thread waits in {@link TerminalPrompter#cancelHeld}. */
+    private static boolean stopIsHeldBack() {
+        return Thread.getAllStackTraces().entrySet().stream()
+                .anyMatch(e -> e.getKey().getState() == Thread.State.BLOCKED && in(e.getValue(), "cancelHeld"));
+    }
+
+    private static boolean stopRuns() {
+        return Thread.getAllStackTraces().entrySet().stream()
+                .anyMatch(e -> e.getKey().getName().equals("esc") || in(e.getValue(), "cancelHeld"));
+    }
+
+    private static boolean in(StackTraceElement[] stack, String method) {
+        return java.util.Arrays.stream(stack).anyMatch(f -> f.getMethodName().equals(method));
     }
 
     /** Spec 115 AC-04: the state carries the terminal's status items for the page's header, and they follow the mode. */

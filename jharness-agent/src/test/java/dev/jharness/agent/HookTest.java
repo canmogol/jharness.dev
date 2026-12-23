@@ -191,7 +191,7 @@ class HookTest {
         assertTrue(errors.get("~/.jharness/hooks/Bad Name.js").asText().contains("hook names"), errors.toString());
         assertTrue(errors.get("~/.jharness/hooks/syntax.js").asText().contains("doesn't run"), errors.toString());
         assertTrue(errors.get("~/.jharness/hooks/empty.js").asText().contains("defines none"), errors.toString());
-        assertEquals(List.of("deny-all.js"), Session.projectHooks(tmp.resolve("ws")));
+        assertEquals(List.of("deny-all.js"), Session.projectHooks(tmp.resolve("home"), tmp.resolve("ws")));
         session(true, js("api.readFile('a.txt')"), "done");
         assertTrue(resultOf(1).contains("blocked by hook deny-all (project): project rule"), resultOf(1));
     }

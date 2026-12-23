@@ -7,6 +7,7 @@ Each line of an opened or changed document holding ERROR or WARN gets an error o
   --slow-init N      wait N seconds before answering initialize
   --no-init          never answer initialize
   --read PATH        on the first didOpen, publish a diagnostic saying what reading PATH gave
+  --write PATH       (as --read, "$NAME" in it is a variable) on the first didOpen, publish a diagnostic saying whether PATH could be written
   --hog MB           after initialize, hold MB megabytes of memory
   --silent           never publish diagnostics
 
@@ -22,6 +23,18 @@ Spec 180 adds rename, document symbols, code actions and commands:
   --slow-rename N    wait N seconds before answering a rename
   --late-on-close    on didClose, publish an error for the closed version 0.3 seconds later, as a slow server does
 
+Spec 225, as real servers do:
+
+  --loads N          load the project for N seconds after the first didOpen: until then nothing is published, and a rename
+                     sees only the open documents
+  --zero             a rename gives version 0 for a file that isn't open, as gopls does
+  --signatures       document symbols carry their parameters, as jdtls gives them
+  --log PATH         append every text the client sends, one JSON line each
+  --swap REL=TARGET  before answering the first rename, make REL a link to TARGET; with --exit-after-swap, then exit
+  --empty-rename     a rename answers with an edit that changes nothing
+  --project-error    on the first didOpen, publish an error for fake.root and never anything for the opened files
+  --maven-error      with --project-error: the error is one of pom.xml, as jdtls words a plugin that isn't there
+
 A rename changes every whole word equal to the one at the position, in every *.fake file below the root: the open
 documents' text, or the file on disk. "def NAME" lines are document symbols. A diagnostic's quick-fix replaces ERROR
 with FIXED; "Fix by command" does it through "fake.fix" and workspace/applyEdit; "Resolve me" needs codeAction/resolve.
@@ -33,14 +46,14 @@ import re
 import sys
 import threading
 import time
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 args = sys.argv[1:]
 opts = {}
 i = 0
 while i < len(args):
     a = args[i]
-    if a in ("--slow-init", "--read", "--hog", "--extra", "--slow-rename"):
+    if a in ("--slow-init", "--read", "--hog", "--extra", "--slow-rename", "--loads", "--write", "--log", "--swap"):
         opts[a] = args[i + 1]
         i += 2
     else:
@@ -76,6 +89,25 @@ def read():
     return json.loads(sys.stdin.buffer.read(length).decode("utf-8"))
 
 
+def log(uri, text):
+    if "--log" in opts:
+        with open(opts["--log"], "a") as f:
+            f.write(json.dumps([uri, text]) + "\n")
+
+
+def swap():
+    if "--swap" not in opts:
+        return
+    rel, _, target = opts["--swap"].partition("=")
+    path = os.path.join(path_of(root[0]), rel)
+    if os.path.islink(path):
+        return
+    os.rename(path, path + ".was")
+    os.symlink(target, path)
+    if "--exit-after-swap" in opts:
+        os._exit(3)
+
+
 def diagnostics(text):
     out = []
     others = {}
@@ -92,7 +124,7 @@ def diagnostics(text):
 
 
 def publish(uri, version, text, extra=None):
-    if "--silent" in opts:
+    if "--silent" in opts or "--project-error" in opts:
         return
     diags, others = diagnostics(text)
     if extra:
@@ -100,6 +132,8 @@ def publish(uri, version, text, extra=None):
 
     def later():
         time.sleep(0.1)
+        while not loaded():
+            time.sleep(0.02)
         send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "version": version, "diagnostics": diags}})
         base = uri[: uri.rfind("/") + 1]
         for name, d in others.items():
@@ -120,7 +154,7 @@ def path_of(uri):
 
 
 def uri_of(path):
-    return "file://" + path
+    return "file://" + quote(path, safe="/:@!$&'()*+,;=")
 
 
 def text_of(uri):
@@ -159,6 +193,13 @@ def extra_changes():
         return json.loads(f.read().replace("{root}", root[0]))
 
 
+loaded_at = [None]
+
+
+def loaded():
+    return "--loads" not in opts or (loaded_at[0] is not None and time.time() >= loaded_at[0])
+
+
 def fake_files():
     base = path_of(root[0])
     for d, dirs, names in os.walk(base):
@@ -180,13 +221,18 @@ def rename(params):
     renames = []
     for f in fake_files():
         u = uri_of(f)
-        edits = word_edits(text_of(u), old, new)
+        if u not in docs and not loaded():
+            continue
+        try:
+            edits = word_edits(text_of(u), old, new)
+        except OSError:
+            continue  # Hidden from it by the macOS sandbox; on Linux such a file reads as empty.
         if not edits:
             continue
         if "--unversioned" in opts:
             plain[u] = edits
         else:
-            changes.append({"textDocument": {"uri": u, "version": versions.get(u)}, "edits": edits})
+            changes.append({"textDocument": {"uri": u, "version": versions.get(u, 0 if "--zero" in opts else None)}, "edits": edits})
         if "--rename-files" in opts and os.path.basename(f) == old + ".fake":
             renames.append({"kind": "rename", "oldUri": u, "newUri": uri_of(os.path.join(os.path.dirname(f), new + ".fake"))})
     if "--unversioned" in opts:
@@ -201,7 +247,7 @@ def symbols(params):
         if m:
             r = {"start": {"line": n, "character": 0}, "end": {"line": n, "character": len(line)}}
             sel = {"start": {"line": n, "character": m.start(1)}, "end": {"line": n, "character": m.end(1)}}
-            out.append({"name": m.group(1), "kind": 12, "range": r, "selectionRange": sel, "children": []})
+            out.append({"name": m.group(1) + ("(int, int)" if "--signatures" in opts else ""), "kind": 12, "range": r, "selectionRange": sel, "children": []})
     return out
 
 
@@ -322,6 +368,13 @@ while True:
         if "--crash-on-open" in opts:
             sys.exit(3)
         docs[td["uri"]] = td["text"]
+        log(td["uri"], td["text"])
+        if "--loads" in opts and loaded_at[0] is None:
+            loaded_at[0] = time.time() + float(opts["--loads"])
+        if "--project-error" in opts:
+            send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": root[0].rstrip("/") + ("/pom.xml" if "--maven-error" in opts else "/fake.root"), "diagnostics": [
+                {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}, "severity": 1,
+                 "message": "Plugin g:a:1 or one of its dependencies could not be resolved:" if "--maven-error" in opts else "Plugin p:1 could not be resolved", "source": "fake"}]}})
         versions[td["uri"]] = td["version"]
         if "--edit-on-open" in opts and not opened[0]:
             u = td["uri"]
@@ -339,18 +392,28 @@ while True:
         extra = None
         if "--read" in opts and not opened[0]:
             try:
-                with open(opts["--read"], "r") as f:
+                with open(os.path.expandvars(opts["--read"]), "r") as f:
                     got = "content " + repr(f.read())
             except OSError as e:
                 got = "refused " + type(e).__name__
             extra = {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "severity": 2,
                      "message": "read " + got, "source": "fake"}
+        if "--write" in opts and not opened[0]:
+            try:
+                with open(os.path.expandvars(opts["--write"]), "w") as f:
+                    f.write("x")
+                got = "done"
+            except OSError as e:
+                got = "refused " + type(e).__name__
+            extra = {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "severity": 2,
+                     "message": "write " + got, "source": "fake"}
         opened[0] = True
         publish(td["uri"], td["version"], td["text"], extra)
     elif method == "textDocument/didChange":
         td = m["params"]["textDocument"]
         text = m["params"]["contentChanges"][-1]["text"]
         docs[td["uri"]] = text
+        log(td["uri"], text)
         versions[td["uri"]] = td["version"]
         publish(td["uri"], td["version"], text)
     elif method == "textDocument/didClose":
@@ -368,7 +431,9 @@ while True:
     elif method == "textDocument/rename":
         if "--slow-rename" in opts:
             time.sleep(float(opts["--slow-rename"]))
-        send({"jsonrpc": "2.0", "id": m["id"], "result": rename(m["params"])})
+        swap()
+        answer = {"changes": {}} if "--empty-rename" in opts else rename(m["params"])
+        send({"jsonrpc": "2.0", "id": m["id"], "result": answer})
     elif method == "textDocument/documentSymbol":
         send({"jsonrpc": "2.0", "id": m["id"], "result": symbols(m["params"])})
     elif method == "textDocument/codeAction":

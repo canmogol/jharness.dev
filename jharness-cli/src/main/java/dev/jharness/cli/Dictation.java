@@ -471,7 +471,7 @@ final class Dictation {
             throw new DictationException("whisper-failed", WHISPER + " couldn't run: " + e.getMessage());
         } finally {
             if (dir != null) {
-                deleteQuietly(dir);
+                dev.jharness.lsp.NonBlockingFolder.deleteTree(dir);
             }
         }
     }
@@ -533,20 +533,6 @@ final class Dictation {
     private static String lastLine(String output) {
         String[] lines = output.strip().split("\\R");
         return lines.length == 0 ? "" : lines[lines.length - 1];
-    }
-
-    private static void deleteQuietly(Path dir) {
-        try (var files = Files.walk(dir)) {
-            files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException e) {
-                    // The session's temporary folder goes with the session.
-                }
-            });
-        } catch (IOException e) {
-            // As above.
-        }
     }
 
     private void fail(String reason, String message) {

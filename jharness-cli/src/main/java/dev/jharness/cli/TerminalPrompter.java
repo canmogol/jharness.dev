@@ -6,7 +6,7 @@ import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
 import org.jline.reader.UserInterruptException;
 
-/** Asks for approval in the terminal (AC-04): {@code y} once, {@code a} always for this project, {@code n} no. */
+/** Asks for approval in the terminal (AC-04): {@code y} once, {@code a} always (for this project, unless the question says otherwise), {@code n} no. */
 final class TerminalPrompter implements Prompter {
 
     private final LineReader reader;
@@ -171,6 +171,16 @@ final class TerminalPrompter implements Prompter {
             synchronized (held) {
                 t.done = true;
                 held.notifyAll();
+            }
+        }
+    }
+
+    /** Spec 228: the program ends: the question asked now ends without an answer, which is no. */
+    void endAsking() {
+        synchronized (held) {
+            Asking a = asking;
+            if (a != null) {
+                wake.accept(a.thread());
             }
         }
     }
@@ -460,11 +470,11 @@ final class TerminalPrompter implements Prompter {
         }
         out.println("Allow " + op.api() + ": " + op.summary() + "?");
         out.flush();
+        String always = op.detail().path("always").asText("for this project");
         while (true) {
             String line;
             try {
-                line = reader.readLine(
-                        config ? "[y] yes  [n] no: " : "[y] once  [a] always for this project  [n] no: ");
+                line = reader.readLine(config ? "[y] yes  [n] no: " : "[y] once  [a] always " + always + "  [n] no: ");
             } catch (UserInterruptException | EndOfFileException e) {
                 // The browser's answer (spec 097), or Ctrl+C, which is no; askNow decides (spec 120).
                 return null;

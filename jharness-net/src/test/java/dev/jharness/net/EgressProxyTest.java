@@ -834,6 +834,7 @@ class EgressProxyTest {
     void denyAndHeadlessBlock() throws Exception {
         start("", true, op -> Prompter.Answer.DENY);
         assertNull(proxy.check("api.example.com", 443));
+        assertEquals("denied by the user", blockedReason());
         proxy.close();
         events.clear();
         proxy = EgressProxy.start(
@@ -845,11 +846,17 @@ class EgressProxyTest {
                 tmp.resolve("p"),
                 EgressProxyTest::resolve);
         assertNull(proxy.check("api.example.com", 443), "no prompter (headless) blocks");
-        Event b = events.stream()
+        assertEquals("no one could answer, as this run has no prompt", blockedReason(), "no user said no");
+    }
+
+    private String blockedReason() {
+        return events.stream()
                 .filter(e -> e.type().equals("network.blocked"))
                 .findFirst()
-                .orElseThrow();
-        assertEquals("denied by the user", b.body().get("reason").asText());
+                .orElseThrow()
+                .body()
+                .get("reason")
+                .asText();
     }
 
     /** Spec 156: a Unix socket that can't be bound leaves no open channel behind, and a later serveUnix still works. */
@@ -1109,5 +1116,227 @@ class EgressProxyTest {
         proxy.close();
         proxy.refusedEvent(null, 400, "the request body ended before its Content-Length", "POST http://upstream.test/");
         assertFalse(types().contains("network.refused"), types().toString());
+    }
+
+    /**
+     * A refusal reaches a client that is still sending its request: closing a connection with unread bytes resets it, and
+     * the client then loses the answer. Repeated, as the loss is a race.
+     */
+    @Test
+    void aRefusalAlwaysArrives() throws Exception {
+        start("default deny\n", true, null);
+        var cred = proxy.credentials();
+        byte[] body = new byte[200_000];
+        for (int i = 0; i < 300; i++) {
+            // A client of its own each time: its first request meets the credential challenge as well.
+            try (var http = java.net.http.HttpClient.newBuilder()
+                    .proxy(java.net.ProxySelector.of(proxy.address()))
+                    .version(java.net.http.HttpClient.Version.HTTP_1_1)
+                    .authenticator(new java.net.Authenticator() {
+                        @Override
+                        protected java.net.PasswordAuthentication getPasswordAuthentication() {
+                            return cred;
+                        }
+                    })
+                    .build()) {
+                var plain = http.send(
+                        java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://api.example.com/v1"))
+                                .timeout(Duration.ofSeconds(20))
+                                .POST(java.net.http.HttpRequest.BodyPublishers.ofByteArray(body))
+                                .build(),
+                        java.net.http.HttpResponse.BodyHandlers.discarding());
+                assertEquals(403, plain.statusCode(), "http, run " + i);
+                assertEquals(
+                        "denied", plain.headers().firstValue(EgressProxy.DENIED).orElse(""), "http, run " + i);
+            }
+            try (Socket s = client()) {
+                s.getOutputStream()
+                        .write(("CONNECT api.example.com:443 HTTP/1.1\r\nHost: api.example.com:443\r\n" + auth()
+                                        + "\r\n")
+                                .getBytes(StandardCharsets.US_ASCII));
+                assertTrue(readAll(s.getInputStream()).startsWith("HTTP/1.1 403 "), "https, run " + i);
+            }
+        }
+    }
+
+    /** What the proxy reads after a refusal is bounded in time: a client that trickles its body is cut off. */
+    @Test
+    void aTricklingBodyDoesNotHoldARefusalOpen() throws Exception {
+        start("default deny\n", true, null);
+        Socket s = client();
+        OutputStream out = s.getOutputStream();
+        out.write(("POST http://api.example.com/v1 HTTP/1.1\r\n" + auth() + "Content-Length: 1000000\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        assertTrue(readAll(s.getInputStream()).startsWith("HTTP/1.1 403 "), "answered before the body came");
+        long from = System.nanoTime();
+        assertThrows(
+                IOException.class,
+                () -> {
+                    while (System.nanoTime() - from < 20_000_000_000L) {
+                        out.write('x');
+                        Thread.sleep(50); // real time: a client that sends its body a byte at a time
+                    }
+                },
+                "the proxy still reads");
+        Await.until("the connection to end", () -> proxy.openConnections() == 0);
+    }
+
+    /** And bounded in bytes: a client that never stops sending is cut off. */
+    @Test
+    void anEndlessBodyDoesNotHoldARefusalOpen() throws Exception {
+        start("default deny\n", true, null);
+        Socket s = client();
+        OutputStream out = s.getOutputStream();
+        out.write(("POST http://api.example.com/v1 HTTP/1.1\r\n" + auth() + "Content-Length: 99999999999\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        byte[] chunk = new byte[64 * 1024];
+        long sent = 0;
+        try {
+            while (sent < 1L << 30) {
+                out.write(chunk);
+                sent += chunk.length;
+            }
+        } catch (IOException e) {
+            // cut off
+        }
+        assertTrue(sent < 64L << 20, "the proxy took " + sent + " bytes");
+        Await.until("the connection to end", () -> proxy.openConnections() == 0);
+    }
+
+    /** An "always" is never saved through a link in the project's folder; it counts for the session, and the user is told. */
+    @Test
+    void alwaysIsNotSavedThroughALink() throws Exception {
+        for (boolean folder : new boolean[] {true, false}) {
+            List<Operation> asked = new ArrayList<>();
+            Path other = Files.createDirectories(tmp.resolve("other-" + folder));
+            Path rules = Files.writeString(other.resolve("network.rules"), "# kept\n");
+            Path dir = tmp.resolve("ws-" + folder + "/.jharness");
+            Files.createDirectories(dir.getParent());
+            if (folder) {
+                Files.createSymbolicLink(dir, other);
+            } else {
+                Files.createDirectories(dir);
+                Files.createSymbolicLink(dir.resolve("network.rules"), rules);
+            }
+            events.clear();
+            EventBus own = new EventBus("s-link");
+            own.subscribe(events::add);
+            try (EgressProxy p = EgressProxy.start(
+                    () -> new NetworkRules(
+                            RulesFile.empty(rules), RulesFile.empty(dir.resolve("network.rules")), true, List.of()),
+                    op -> {
+                        asked.add(op);
+                        return Prompter.Answer.ALWAYS;
+                    },
+                    own,
+                    () -> Origin.main(1),
+                    dir.resolve("network.rules"),
+                    EgressProxyTest::resolve)) {
+                assertNotNull(p.check("api.example.com", 443));
+                assertEquals("# kept\n", Files.readString(rules), "nothing written through the link");
+                assertNotNull(p.check("api.example.com", 443));
+                assertEquals(1, asked.size(), "it counts for the session");
+            }
+            assertTrue(asked.getFirst().detail().path("always").asText().startsWith("for this session"), "" + asked);
+            assertTrue(
+                    events.stream()
+                            .anyMatch(e -> e.type().equals("session.log_notice")
+                                    && e.body().path("notice").asText().contains("this session only")),
+                    "" + events);
+        }
+    }
+
+    /** One "always" from a project's folder, whose files {@code meanwhile} changes while the question waits. */
+    private String always(
+            Path dir, boolean trusted, java.util.function.BooleanSupplier everywhere, Change meanwhile, String key)
+            throws Exception {
+        Path file = dir.resolve("network.rules");
+        events.clear();
+        EventBus own = new EventBus("s-always");
+        own.subscribe(events::add);
+        List<Operation> asked = new ArrayList<>();
+        try (EgressProxy p = EgressProxy.start(
+                () -> new NetworkRules(RulesFile.empty(file), RulesFile.load(file), trusted, List.of()),
+                op -> {
+                    asked.add(op);
+                    try {
+                        meanwhile.run();
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                    return Prompter.Answer.ALWAYS;
+                },
+                own,
+                () -> Origin.main(1),
+                file,
+                EgressProxyTest::resolve)) {
+            p.rulesCountEverywhere(everywhere);
+            assertNotNull(p.check(key, 443));
+            assertNotNull(p.check(key, 443));
+        }
+        assertEquals(1, asked.size(), "it counts for the session");
+        return asked.getFirst().detail().path("always").asText("for this project");
+    }
+
+    private interface Change {
+        void run() throws IOException;
+    }
+
+    private String notices() {
+        return events.stream()
+                .filter(e -> e.type().equals("session.log_notice"))
+                .map(e -> e.body().path("notice").asText())
+                .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    /** The question said "for this session": a yes saves nothing, even when the link it was about is gone by then. */
+    @Test
+    void aYesForTheSessionIsNotSavedOnceTheLinkIsGone() throws Exception {
+        Path other = Files.createDirectories(tmp.resolve("elsewhere"));
+        Path dir = Files.createDirectories(tmp.resolve("ws-gone")).resolve(".jharness");
+        Files.createSymbolicLink(dir, other);
+        String said = always(
+                dir,
+                true,
+                () -> false,
+                () -> {
+                    Files.delete(dir);
+                    Files.createDirectories(dir);
+                },
+                "api.example.com");
+        assertTrue(said.startsWith("for this session"), said);
+        assertFalse(Files.exists(dir.resolve("network.rules")), "nothing saved for the project");
+        assertTrue(notices().contains("this session only"), notices());
+    }
+
+    /** The question said "for this project": a yes is never saved for every project. */
+    @Test
+    void aYesForTheProjectIsNotSavedForEveryProject() throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("ws-wider/.jharness"));
+        boolean[] everywhere = new boolean[1];
+        String said = always(dir, true, () -> everywhere[0], () -> everywhere[0] = true, "api.example.com");
+        assertEquals("for this project", said);
+        assertFalse(Files.exists(dir.resolve("network.rules")), "nothing saved");
+        assertTrue(notices().contains("this session only"), notices());
+    }
+
+    /** A saved rule in a file that doesn't load: the notice says it was saved, and what keeps it from counting. */
+    @Test
+    void aSavedRuleInAFileThatDoesNotLoadIsNotCalledUnsaved() throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("ws-bad/.jharness"));
+        Path file = dir.resolve("network.rules");
+        always(dir, true, () -> false, () -> Files.writeString(file, "frobnicate\n"), "api.example.com");
+        assertEquals("frobnicate\nallow api.example.com:443\n", Files.readString(file));
+        assertFalse(notices().contains("wasn't saved"), notices());
+        assertTrue(notices().contains("was saved to " + file), notices());
+    }
+
+    /** An untrusted project's allow lines don't count yet, so the question doesn't promise that they do. */
+    @Test
+    void alwaysInAnUntrustedProjectSaysItWaitsForTrust() throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("ws-untrusted/.jharness"));
+        assertEquals(
+                "for this project, once you trust it", always(dir, false, () -> false, () -> {}, "api.example.com"));
+        assertEquals("allow api.example.com:443\n", Files.readString(dir.resolve("network.rules")));
     }
 }

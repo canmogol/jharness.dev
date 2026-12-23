@@ -301,11 +301,15 @@ class GitSwitchUpdateTest {
     /** AC-03: without update, switch runs as before: same argv, same refusals. */
     @Test
     void withoutUpdateNothingChanges() throws Exception {
-        assertEquals(List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         assertEquals(
-                List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":false}")));
+                List.of("switch", "--no-overwrite-ignore", "main"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         assertEquals(
-                List.of("switch", "-c", "x"), git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
+                List.of("switch", "--no-overwrite-ignore", "main"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":false}")));
+        assertEquals(
+                List.of("switch", "--no-overwrite-ignore", "-c", "x"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
         assertEquals("git switch main", git.summary(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         mergedPullRequest();
         assertEquals(
@@ -367,6 +371,75 @@ class GitSwitchUpdateTest {
                 () -> git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
         assertTrue(e.getMessage().contains("another worktree"), e.getMessage());
         assertEquals(old, rev("main"));
+    }
+
+    /**
+     * Spec 228: a branch that holds the project's folder in another spelling, which macOS takes for the same one, is the
+     * user's to switch to, as with {@code .jharness/} itself.
+     */
+    @Test
+    void anotherSpellingOfTheProjectFolderIsRefusedToo() throws Exception {
+        commitFile("A.java", "class A {}\n", "first");
+        sh("push", "-q", "-u", "origin", "main");
+        int n = 0;
+        for (String name : List.of(".JHARNESS", ".jharne\u017fs", "\u200c.jharness")) {
+            String branch = "other" + n++;
+            // Written into the index only, so the test needs no such folder on disk.
+            String blob = blob("{}\n");
+            sh("switch", "-q", "-c", branch);
+            sh("update-index", "--add", "--cacheinfo", "100644," + blob + "," + name + "/settings.json");
+            sh("commit", "-q", "-m", "config");
+            sh("push", "-q", "origin", branch);
+            sh("reset", "-q", "--hard", "main");
+            sh("switch", "-q", "main");
+            sh("branch", "-q", "-D", branch);
+            sh("fetch", "-q", "origin");
+            String js = "{\"op\":\"switch\",\"branch\":\"" + branch + "\"}";
+            OperationException e = assertThrows(OperationException.class, () -> git.run(req(js)), name);
+            assertTrue(e.getMessage().contains("would change .jharness/"), name + ": " + e.getMessage());
+            assertEquals("main", sh("rev-parse", "--abbrev-ref", "HEAD"));
+        }
+    }
+
+    private String blob(String text) throws Exception {
+        Path f = tmp.resolve("blob.txt");
+        Files.writeString(f, text);
+        return sh("hash-object", "-w", f.toString());
+    }
+
+    /** Spec 228: as {@code .jharness/}: a restore of the whole workspace keeps the user's change to it. */
+    @Test
+    void aRestoreKeepsTheProjectFolderInAnotherSpelling() throws Exception {
+        commitFile("A.java", "class A {}\n", "first");
+        String blob = blob("{}\n");
+        sh("update-index", "--add", "--cacheinfo", "100644," + blob + ",.JHARNESS/settings.json");
+        sh("commit", "-q", "-m", "config");
+        Files.createDirectories(ws.resolve(".JHARNESS"));
+        Files.writeString(ws.resolve(".JHARNESS/settings.json"), "{\"user\": 1}\n");
+        for (String p : List.of(".", ".JHARNESS")) {
+            OperationException e = assertThrows(
+                    OperationException.class, () -> git.run(req("{\"op\":\"restore\",\"paths\":[\"" + p + "\"]}")), p);
+            assertTrue(e.getMessage().contains("would change .jharness/"), p + ": " + e.getMessage());
+        }
+        assertEquals("{\"user\": 1}\n", Files.readString(ws.resolve(".JHARNESS/settings.json")));
+    }
+
+    /** The list of files a restore acts on, which the question shows, refuses the folder by itself in every spelling too. */
+    @Test
+    void theQuestionForARestoreRefusesTheProjectFolderInAnotherSpelling() throws Exception {
+        commitFile("A.java", "class A {}\n", "first");
+        String blob = blob("{}\n");
+        for (String folder : List.of(".jharness", ".JHARNESS", ".jharne\u017fs")) {
+            sh("update-index", "--add", "--cacheinfo", "100644," + blob + "," + folder + "/settings.json");
+            sh("commit", "-q", "-m", "config");
+            OperationException e = assertThrows(
+                    OperationException.class,
+                    () -> git.summary(req("{\"op\":\"restore\",\"paths\":[\".\"]}"), f -> false, null),
+                    folder);
+            assertTrue(e.getMessage().contains("/settings.json"), folder + ": " + e.getMessage());
+            sh("update-index", "--force-remove", folder + "/settings.json");
+            sh("commit", "-q", "-m", "no config");
+        }
     }
 
     /**

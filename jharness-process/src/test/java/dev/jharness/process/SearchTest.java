@@ -1,13 +1,17 @@
 package dev.jharness.process;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Origin;
 import dev.jharness.security.Workspace;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -52,6 +56,16 @@ class SearchTest {
         var one = s.grep("TODO", ws.root(), null, false, 1);
         assertEquals(1, one.get("matches").size());
         assertTrue(one.get("truncated").asBoolean());
+        var outside =
+                s.grepOutside("TODO", java.util.Set.of("src", "none"), 100).get("matches");
+        assertEquals(1, outside.size(), outside.toString());
+        assertEquals("README.md", outside.get(0).get("path").asText());
+        assertEquals(
+                1,
+                s.grepOutside("class", java.util.Set.of("App.java", "none"), 1)
+                        .get("matches")
+                        .size(),
+                "folders, not files, of that name");
         var files = s.listFiles(ws.root(), null, 100);
         assertEquals(
                 "[\"README.md\",\"src/main/App.java\",\"src/main/Util.java\"]"
@@ -70,6 +84,68 @@ class SearchTest {
     void javaFallback() {
         sameShape(new JavaSearch(ws, new dev.jharness.security.DenyList(List.of())), ws);
         assertThrows(OperationException.class, () -> new JavaSearch(ws).grep("(", ws.root(), null, false, 10));
+    }
+
+    /**
+     * Spec 225: a file that isn't UTF-8 is searched as rg does, and one that can't be looked into is named, so a caller
+     * knows the matches may not be all.
+     */
+    @Test
+    void javaFallbackSaysWhatItDidntSearch() throws Exception {
+        Files.write(ws.root().resolve("latin.txt"), "caf\u00e9\nTODO \u00e9\n".getBytes(StandardCharsets.ISO_8859_1));
+        JavaSearch s = new JavaSearch(ws);
+        var m = s.grep("TODO", ws.root(), "*.txt", false, 100);
+        assertEquals(
+                "[{\"path\":\"latin.txt\",\"line\":2,\"text\":\"TODO \u00e9\"}]",
+                m.get("matches").toString());
+        assertFalse(m.has("unsearched"), m.toString());
+        try (var big = new java.io.RandomAccessFile(ws.root().resolve("big.txt").toFile(), "rw")) {
+            big.write("TODO\n".repeat(2000).getBytes(StandardCharsets.UTF_8)); // Text at its start, so not binary.
+            big.setLength(JavaSearch.MAX_FILE_BYTES + 1);
+        }
+        for (int max : new int[] {1, 100}) {
+            var all = s.grep("TODO", ws.root(), null, false, max);
+            assertEquals("[\"big.txt\"]", all.path("unsearched").toString(), all.toString());
+        }
+    }
+
+    /** Spec 225: UTF-16 text is searched as rg does, and a folder that can't be listed is named. */
+    @Test
+    void javaFallbackReadsUtf16AndNamesFoldersItCantList() throws Exception {
+        for (Charset c : List.of(StandardCharsets.UTF_16LE, StandardCharsets.UTF_16BE)) {
+            Files.write(ws.root().resolve(c.name() + ".txt"), "\uFEFFone\nTODO \u00e9\n".getBytes(c));
+        }
+        JavaSearch s = new JavaSearch(ws);
+        var m = s.grep("TODO", ws.root(), "*.txt", false, 100);
+        assertEquals(2, m.get("matches").size(), m.toString());
+        assertEquals("TODO \u00e9", m.get("matches").get(0).get("text").asText());
+        assertEquals(2, m.get("matches").get(0).get("line").asInt());
+        Optional<Executable> rg = rg();
+        if (rg.isPresent()) {
+            var same = new RipgrepSearch(
+                            new ProcessRunner(
+                                    new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())),
+                            rg.get(),
+                            ws,
+                            Duration.ofSeconds(60))
+                    .grep("TODO", ws.root(), "*.txt", false, 100);
+            assertEquals(same.get("matches"), m.get("matches"));
+        }
+        Path closed = Files.createDirectories(ws.root().resolve("closed"));
+        Files.writeString(
+                Files.createDirectories(ws.root().resolve(".git/closed")).resolve("x"), "TODO");
+        for (Path d : List.of(closed, ws.root().resolve(".git"))) {
+            Files.setPosixFilePermissions(d, PosixFilePermissions.fromString("---------"));
+        }
+        try {
+            assumeFalse(Files.isReadable(closed), "root reads everything");
+            var all = s.grep("TODO", ws.root(), null, false, 100);
+            assertEquals("[\"closed\"]", all.path("unsearched").toString(), "not the hidden one: " + all);
+        } finally {
+            for (Path d : List.of(closed, ws.root().resolve(".git"))) {
+                Files.setPosixFilePermissions(d, PosixFilePermissions.fromString("rwx------"));
+            }
+        }
     }
 
     private Optional<Executable> rg() {

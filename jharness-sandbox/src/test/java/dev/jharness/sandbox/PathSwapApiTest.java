@@ -106,4 +106,22 @@ class PathSwapApiTest {
                 "ok", iso.run("api.writeFile('sub/out/new.txt', 'x')", plain).status());
         assertEquals("x", Files.readString(ws.resolve("sub/out/new.txt")));
     }
+
+    /** Spec 228: nor does the removal of the folder's empty folders: one of the same name in the other folder stays. */
+    @Test
+    void anEmptiedFolderSwappedForALinkLeadsNowhere() throws Exception {
+        Fixture fx = new Fixture(tmp);
+        Path ws = fx.ws.root();
+        Path home = Files.createDirectories(tmp.resolve("session-home"));
+        jh = Files.createDirectories(home.resolve(".jharness"));
+        Files.createDirectories(jh.resolve("empty"));
+        Files.createDirectories(ws.resolve("sub/empty"));
+        FilePolicy policy = new FilePolicy(fx.ws, List.of(), List.of(), home);
+        iso = Fixture.isolate(Fixture.profile(Map.of()), fx.bus);
+        ApiServices api = new ApiServices(
+                policy, swapping(ws), fx.bus, () -> dev.jharness.events.Origin.main(1), fx.search, fx.git);
+        RunResult r = iso.run("api.deleteFolder('sub')", api);
+        assertEquals("error", r.status(), String.valueOf(r.value()));
+        assertTrue(Files.exists(jh.resolve("empty")));
+    }
 }

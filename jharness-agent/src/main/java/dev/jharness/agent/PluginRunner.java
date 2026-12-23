@@ -401,10 +401,8 @@ final class PluginRunner implements AutoCloseable {
         PluginLibrary.Loaded disk =
                 PluginLibrary.load(home, workspace, trusted, settings().disabled());
         List<ExtensionChange> out = new ArrayList<>();
-        for (ExtensionChange c : diff(
-                runningFiles(),
-                disk,
-                trusted ? List.of() : PluginLibrary.names(PluginLibrary.projectFolder(workspace)))) {
+        for (ExtensionChange c :
+                diff(runningFiles(), disk, trusted ? List.of() : PluginLibrary.projectNames(home, workspace))) {
             String failed =
                     c.what().equals("added") ? failedRuns.get(PluginLibrary.Plugin.shown(c.scope(), c.name())) : null;
             PluginLibrary.Plugin pl = failed == null
@@ -440,7 +438,7 @@ final class PluginRunner implements AutoCloseable {
         }
         PluginLibrary.Loaded disk =
                 PluginLibrary.load(home, workspace, trusted, settings().disabled());
-        List<String> untrusted = trusted ? List.of() : PluginLibrary.names(PluginLibrary.projectFolder(workspace));
+        List<String> untrusted = trusted ? List.of() : PluginLibrary.projectNames(home, workspace);
         List<ExtensionChange> changes = diff(runningFiles(), disk, untrusted);
         Map<String, P> before = plugins;
         Map<String, String> errors = new java.util.TreeMap<>(disk.errors());

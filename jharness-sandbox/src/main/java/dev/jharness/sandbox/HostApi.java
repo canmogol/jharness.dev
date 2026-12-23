@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.graalvm.polyglot.HostAccess;
 
@@ -156,7 +157,7 @@ public final class HostApi {
     }
 
     /**
-     * Security review of spec 128: the refusals the caller's gate makes without a question (a narrowed agent's or a plugin's
+     * The refusals the caller's gate makes without a question (a narrowed agent's or a plugin's
      * tools, plan mode for a plugin), checked before a method does any work ahead of the gate, such as loading submitted code
      * to check it. Null when the method may go on; else the error to return, published as a denial.
      */
@@ -184,7 +185,7 @@ public final class HostApi {
     }
 
     /**
-     * Security review of spec 128: runs an allowed call's body as this caller, so what it starts carries the caller: the
+     * Runs an allowed call's body as this caller, so what it starts carries the caller: the
      * egress proxy's questions for its HTTP requests and its processes' connections name it and go where its other
      * questions go (a plugin's are held and take yes or no).
      */
@@ -317,7 +318,7 @@ public final class HostApi {
     }
 
     /**
-     * Review R4 of PR #343 (spec 212, F-22): the file a checked path names, opened through the folders from its root (the
+     * The file a checked path names, opened through the folders from its root (the
      * workspace or its mount) without following a link, so a folder swapped since the check for a link to the JHarness
      * folder or out of the workspace is refused, never read through.
      */
@@ -347,12 +348,23 @@ public final class HostApi {
 
     /** Saves a checkpoint, writes, records the result and emits {@code file.changed} (D-044). */
     private void change(Path p, String rel, String diff, byte[] bytes) throws IOException {
+        change(p, rel, diff, bytes, null);
+    }
+
+    /** Spec 227: as above; a new file gets the permission bits {@code perms} from its creation (null for the default). */
+    private void change(
+            Path p,
+            String rel,
+            String diff,
+            byte[] bytes,
+            java.util.Set<java.nio.file.attribute.PosixFilePermission> perms)
+            throws IOException {
         if (s.checkpoints() != null) {
             s.checkpoints().beforeChange(turn(), p, rel);
         }
-        // Review R4 of PR #343: through the folders from the workspace root, none followed if it is a link.
+        // Through the folders from the workspace root, none followed if it is a link.
         try {
-            PlainFiles.save(s.workspace().root(), p, bytes);
+            PlainFiles.save(s.workspace().root(), p, bytes, perms);
         } catch (PlainFiles.NotPlain e) {
             throw new IllegalArgumentException(
                     rel + " changed after it was checked (" + e.getMessage() + "); nothing was written");
@@ -723,11 +735,20 @@ public final class HostApi {
                     if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         throw new IllegalArgumentException(relTo + " already exists");
                     }
-                    byte[] moved = workspaceBytes(src, Checkpoints.MAX_BYTES);
-                    if (moved == null) {
+                    if (Files.size(src) > Checkpoints.MAX_BYTES) {
                         throw new IllegalArgumentException(relFrom + " grew past " + Checkpoints.MAX_BYTES + " bytes");
                     }
-                    change(dst, relTo, diff, moved);
+                    PlainFiles.Kept moved;
+                    try {
+                        moved = PlainFiles.keep(s.workspace().root(), src);
+                    } catch (PlainFiles.NotPlain e) {
+                        throw new IllegalArgumentException(
+                                relFrom + " changed after it was checked (" + e.getMessage() + "); nothing was moved");
+                    }
+                    if (moved == null) {
+                        throw new IllegalArgumentException("no such file: " + relFrom);
+                    }
+                    change(dst, relTo, diff, moved.data(), moved.perms());
                     remove(src, relFrom);
                     s.bus()
                             .publish(
@@ -880,7 +901,11 @@ public final class HostApi {
             }
             // Deepest first, so each folder is empty when it goes.
             for (int i = folders.size() - 1; i >= 0; i--) {
-                Files.deleteIfExists(folders.get(i));
+                try {
+                    PlainFiles.removeFolder(s.workspace().root(), folders.get(i));
+                } catch (java.nio.file.NoSuchFileException e) {
+                    // Gone already.
+                }
             }
             s.bus()
                     .publish(
@@ -898,7 +923,7 @@ public final class HostApi {
         if (s.checkpoints() != null) {
             s.checkpoints().beforeChange(turn(), p, rel, hidden);
         }
-        // Review R4 of PR #343: through the folders from the workspace root, none followed if it is a link.
+        // Through the folders from the workspace root, none followed if it is a link.
         try {
             PlainFiles.remove(s.workspace().root(), p);
         } catch (PlainFiles.NotPlain e) {
@@ -978,13 +1003,55 @@ public final class HostApi {
         return call("grep", Operation.Kind.READ, "grep " + pattern + " in " + rel, a, () -> {
             ObjectNode r = s.search().grep(pattern, dir, glob, ignoreCase, max, given);
             filter(r, "matches", n -> n.path("path").asText());
+            r.remove("unsearched");
             return Json.write(r);
         });
+    }
+
+    /** Spec 227: saves the files a git restore is about to change, as every other change of a file is saved. */
+    private final class GitUndo implements GitOperations.Undo {
+
+        private final List<Path> files = new java.util.ArrayList<>();
+        /** Those this call saved first; a file saved earlier in the turn keeps that copy whatever git does. */
+        private final List<Path> saved = new java.util.ArrayList<>();
+
+        @Override
+        public int maxFiles() {
+            return MAX_DELETE_FILES;
+        }
+
+        @Override
+        public long maxBytes() {
+            return Checkpoints.MAX_BYTES;
+        }
+
+        @Override
+        public boolean changedSince(String file) {
+            return s.checkpoints().changedSince(turn(), s.workspace().root().resolve(file));
+        }
+
+        @Override
+        public void save(List<String> names) {
+            for (String n : names) {
+                FilePolicy.Target t = s.files().write(n);
+                if (s.checkpoints().beforeChange(turn(), t.path(), t.display())) {
+                    saved.add(t.path());
+                }
+                files.add(t.path());
+            }
+        }
+
+        /** Records what git left. */
+        void done() {
+            files.forEach(p -> s.checkpoints().afterChange(turn(), p));
+            saved.forEach(p -> s.checkpoints().forgetUnchanged(turn(), p));
+        }
     }
 
     @HostAccess.Export
     public String git(String json) {
         ObjectNode a;
+        GitUndo undo = s.checkpoints() == null ? null : new GitUndo();
         Operation.Kind kind;
         String summary;
         try {
@@ -997,9 +1064,24 @@ public final class HostApi {
                 // The new folder must pass the file policy like any write (spec 017).
                 s.files().write(s.git().cloneTarget(a));
             }
+            String gitOp = a.path("op").asText();
+            // Spec 114: staging and unstaging only record files as they are, so project configuration may be staged.
+            boolean stages = gitOp.equals("add")
+                    || gitOp.equals("restore") && a.path("staged").asBoolean(false);
+            for (JsonNode p : a.path("paths")) {
+                // add and restore change files; every path must pass the file policy.
+                if (kind == Operation.Kind.GIT_WRITE && stages) {
+                    s.files().stage(p.asText());
+                } else if (kind == Operation.Kind.GIT_WRITE) {
+                    s.files().write(p.asText());
+                } else {
+                    s.files().read(p.asText());
+                }
+            }
+            // After the path checks, since for add and restore it lists the files (spec 227).
             // For fetch, pull and push this reads the remote's URL, and refuses non-HTTPS remotes and offline mode.
             try {
-                summary = s.git().summary(a);
+                summary = outsideRunClock(() -> s.git().summary(a, s.files()::hidden, undo));
             } catch (OperationException e) {
                 GitOperations.Unmapped u = GitOperations.unmapped(e.getMessage());
                 if (u != null) {
@@ -1020,20 +1102,6 @@ public final class HostApi {
                 }
                 throw e;
             }
-            String gitOp = a.path("op").asText();
-            // Spec 114: staging and unstaging only record files as they are, so project configuration may be staged.
-            boolean stages = gitOp.equals("add")
-                    || gitOp.equals("restore") && a.path("staged").asBoolean(false);
-            for (JsonNode p : a.path("paths")) {
-                // add and restore change files; every path must pass the file policy.
-                if (kind == Operation.Kind.GIT_WRITE && stages) {
-                    s.files().stage(p.asText());
-                } else if (kind == Operation.Kind.GIT_WRITE) {
-                    s.files().write(p.asText());
-                } else {
-                    s.files().read(p.asText());
-                }
-            }
         } catch (RuntimeException e) {
             return reject("git", e);
         }
@@ -1045,7 +1113,6 @@ public final class HostApi {
             return pullRead(a, kind, summary);
         }
         return call("git", kind, summary, a, () -> {
-            List<Path> restored = new java.util.ArrayList<>();
             if (s.checkpoints() != null && kind == Operation.Kind.GIT_WRITE) {
                 // Spec 136: undo doesn't move a fast-forwarded branch back; its note names the op, and the result names
                 // the old commit.
@@ -1053,18 +1120,16 @@ public final class HostApi {
                         .touchedGit(
                                 turn(),
                                 op.equals("switch") && a.path("update").asBoolean(false) ? "switch with update" : op);
-                if (op.equals("restore") && !a.path("staged").asBoolean(false)) {
-                    for (JsonNode p : a.path("paths")) {
-                        FilePolicy.Target t = s.files().write(p.asText());
-                        if (Files.isRegularFile(t.path())) {
-                            s.checkpoints().beforeChange(turn(), t.path(), t.display());
-                            restored.add(t.path());
-                        }
-                    }
-                }
             }
             // Spec 216 (D-250): status, diff and show leave out what the file policy hides from file calls.
-            ProcessResult result = outsideRunClock(() -> s.git().run(a, s.files()::hidden));
+            ProcessResult result;
+            try {
+                result = outsideRunClock(() -> s.git().run(a, s.files()::hidden, undo));
+            } finally {
+                if (undo != null) {
+                    undo.done();
+                }
+            }
             // Spec 134: a missing or refused token says how the user fixes it, to the agent and in the user's view.
             GitOperations.CredentialHint hint = result.exitCode() != 0 && GitOperations.network(a)
                     ? outsideRunClock(() -> s.git().credentialHint(a, result))
@@ -1073,7 +1138,6 @@ public final class HostApi {
                 credentialsNeeded(hint.op(), hint.target(), hint.key(), hint.secret(), hint.refused(), hint.notice());
             }
             String r = GitOperations.toJson(result, hint == null ? null : hint.message());
-            restored.forEach(p -> s.checkpoints().afterChange(turn(), p));
             return r;
         });
     }
@@ -1644,7 +1708,7 @@ public final class HostApi {
                     if (symbol != null && (line != null || column != null)) {
                         throw new IllegalArgumentException("rename takes symbol or line and column, not both");
                     }
-                    edit = s.code().rename(t.path(), line, column, symbol, newName);
+                    edit = s.code().rename(t.path(), line, column, symbol, newName, this::uses);
                 }
                 case "organizeImports" ->
                     edit = s.code().organizeImports(codeTarget(a, true).path());
@@ -1682,6 +1746,49 @@ public final class HostApi {
         }
         touch(t, false);
         return t;
+    }
+
+    /** Folders of installed packages: a rename opens nothing in them. */
+    private static final Set<String> PACKAGE_FOLDERS =
+            Set.of("node_modules", "bower_components", "site-packages", "dist-packages");
+    /** Folders that often hold a build's output, and sometimes sources: searched after the others. */
+    private static final Set<String> OUTPUT_FOLDERS = Set.of("target", "build", "dist", "out");
+
+    /**
+     * Spec 225: the workspace files that hold a name a rename changes, by {@code api.grep}'s search. Outside a git
+     * repository, or without {@code rg}, that search doesn't leave out ignored folders, whose many files come before
+     * {@code src}: so the project's likely sources are searched for first, on their own.
+     */
+    private dev.jharness.lsp.CodeEdits.Uses uses(String word) {
+        String pattern = "(?:^|[^\\w$])" + word.replace("$", "\\$") + "(?:$|[^\\w$])";
+        int max = dev.jharness.process.Search.MAX;
+        Set<String> skipped = new java.util.HashSet<>(PACKAGE_FOLDERS);
+        skipped.addAll(OUTPUT_FOLDERS);
+        Set<Path> project = matched(s.search().grepOutside(pattern, skipped, max));
+        ObjectNode all = s.search().grep(pattern, s.workspace().root(), null, false, max, false);
+        Set<Path> others = new java.util.LinkedHashSet<>();
+        for (Path p : matched(all)) {
+            boolean installed = false;
+            for (Path name : s.workspace().root().relativize(p)) {
+                installed |= PACKAGE_FOLDERS.contains(name.toString());
+            }
+            (installed ? others : project).add(p);
+        }
+        return new dev.jharness.lsp.CodeEdits.Uses(
+                List.copyOf(project),
+                List.copyOf(others),
+                !all.path("truncated").asBoolean(),
+                java.util.stream.StreamSupport.stream(all.path("unsearched").spliterator(), false)
+                        .map(p -> s.workspace().root().resolve(p.asText()))
+                        .toList());
+    }
+
+    private Set<Path> matched(ObjectNode found) {
+        Set<Path> out = new java.util.LinkedHashSet<>();
+        found.path("matches")
+                .forEach(
+                        m -> out.add(s.workspace().root().resolve(m.path("path").asText())));
+        return out;
     }
 
     private static int codeInt(ObjectNode a, String f, boolean required) {
@@ -1765,17 +1872,24 @@ public final class HostApi {
         if (checked.isEmpty() && e.commandName() == null) {
             result.putArray("files");
             result.put("edits", 0).put("message", "nothing to change");
-            return call(
-                    "code",
-                    Operation.Kind.READ,
-                    e.title() + ": nothing to change",
-                    Json.object(),
-                    () -> Json.write(result));
+            if (e.note() != null) {
+                result.put("note", e.note());
+            }
+            return call("code", Operation.Kind.READ, e.title() + ": nothing to change", Json.object(), () -> {
+                if (!e.unchanged().isEmpty()) {
+                    codeApplied(e, List.of());
+                }
+                return Json.write(result);
+            });
         }
         if (!checked.isEmpty()) {
             String r = call("code", Operation.Kind.WRITE, codeSummary(e, checked), codeDetail(checked), () -> {
                 writePlan(e, checked);
-                return Json.write(codeResult(result.deepCopy(), checked));
+                ObjectNode done = codeResult(result.deepCopy(), checked);
+                if (e.note() != null) {
+                    done.put("note", e.note());
+                }
+                return Json.write(done);
             });
             JsonNode v = Json.parse(r);
             if (!v.has("value") || e.commandName() == null) {
@@ -1819,7 +1933,7 @@ public final class HostApi {
         try {
             r = s.code().runCommand(e, we -> serverEdit(e, we, edits));
         } catch (dev.jharness.lsp.CodeEdits.Failed x) {
-            // Review F5: the edits it sent and the user allowed were written; say so, here and in the event.
+            // The edits it sent and the user allowed were written; say so, here and in the event.
             s.bus()
                     .publish(
                             s.origin().get(),
@@ -2016,7 +2130,10 @@ public final class HostApi {
     }
 
     /** Puts every touched file back as it was before the plan, then records it in the checkpoint; returns those it couldn't. */
-    private List<String> putBack(Path root, List<Checked> touched) {
+    private List<String> putBack(
+            Path root,
+            List<Checked> touched,
+            java.util.Map<Path, java.util.Set<java.nio.file.attribute.PosixFilePermission>> perms) {
         List<String> left = new java.util.ArrayList<>();
         for (Checked c : touched.reversed()) {
             Path p = c.change().path();
@@ -2027,7 +2144,8 @@ public final class HostApi {
                         PlainFiles.delete(root, p);
                     }
                 } else {
-                    PlainFiles.write(root, p, before.getBytes(StandardCharsets.UTF_8), !PlainFiles.exists(p));
+                    PlainFiles.write(
+                            root, p, before.getBytes(StandardCharsets.UTF_8), !PlainFiles.exists(p), perms.get(p));
                 }
             } catch (IOException | RuntimeException x) {
                 left.add(c.rel());
@@ -2046,11 +2164,11 @@ public final class HostApi {
 
     /**
      * Writes a checked plan, all or none. Right before writing, every file is checked again as {@link #checkPlan} did
-     * (review F1: {@code FilePolicy}, a plain path through no link, the nearest existing folder where the path says) and
+     * ({@code FilePolicy}, a plain path through no link, the nearest existing folder where the path says) and
      * must still hold the text the plan was made from. Each file is then written or removed through checkpoints by
      * {@link PlainFiles}, which follows no link and changes a file whole or not at all; a failure puts back every file the
      * plan changed, a later failure (its checkpoint record) the file itself too, and records what is left, so
-     * {@code /undo} stays consistent (review F4). A file it didn't change is never touched again (re-review N2). Then
+     * {@code /undo} stays consistent. A file it didn't change is never touched again. Then
      * {@code file.changed} for each, the server gets the new text, and {@code code.applied}.
      */
     private void writePlan(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) throws IOException {
@@ -2063,7 +2181,18 @@ public final class HostApi {
         }
         Path root = s.workspace().root();
         List<Checked> touched = new java.util.ArrayList<>();
+        // Spec 227: a renamed file keeps its permission bits, and one put back after a failure gets its own again.
+        java.util.Map<Path, java.util.Set<java.nio.file.attribute.PosixFilePermission>> perms =
+                new java.util.HashMap<>();
         try {
+            for (Checked c : checked) {
+                if (c.change().before() != null) {
+                    PlainFiles.Kept k = PlainFiles.keep(root, c.change().path());
+                    if (k != null) {
+                        perms.put(c.change().path(), k.perms());
+                    }
+                }
+            }
             for (Checked c : checked) {
                 Path p = c.change().path();
                 boolean saved = s.checkpoints() != null && s.checkpoints().beforeChange(turn(), p, c.rel());
@@ -2077,7 +2206,10 @@ public final class HostApi {
                                 root,
                                 p,
                                 c.change().after().getBytes(StandardCharsets.UTF_8),
-                                c.change().before() == null);
+                                c.change().before() == null,
+                                c.movedFrom() == null
+                                        ? null
+                                        : perms.get(c.change().movedFrom()));
                     }
                 } catch (IOException | RuntimeException x) {
                     if (saved) {
@@ -2091,7 +2223,7 @@ public final class HostApi {
                 }
             }
         } catch (IOException | RuntimeException x) {
-            List<String> left = putBack(root, touched);
+            List<String> left = putBack(root, touched, perms);
             String why =
                     x instanceof PlainFiles.NotPlain ? "refused: " + x.getMessage() : String.valueOf(x.getMessage());
             if (x instanceof PlainFiles.NotPlain) {
@@ -2143,6 +2275,10 @@ public final class HostApi {
                         e,
                         new dev.jharness.lsp.WorkspaceEdits.Plan(
                                 checked.stream().map(Checked::change).toList(), 0));
+        codeApplied(e, checked);
+    }
+
+    private void codeApplied(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) {
         ObjectNode ev = Json.object()
                 .put("op", e.op())
                 .put("server", e.server())
@@ -2154,6 +2290,9 @@ public final class HostApi {
         checked.stream().filter(c -> c.change().after() != null).limit(20).forEach(c -> paths.add(c.rel()));
         if (e.commandName() != null) {
             ev.put("command", e.commandName());
+        }
+        if (!e.unchanged().isEmpty()) {
+            ev.put("unchanged", e.unchanged().size());
         }
         s.bus().publish(s.origin().get(), "code.applied", ev);
     }
@@ -2315,7 +2454,7 @@ public final class HostApi {
                 Operation.Kind.CONFIG,
                 summary,
                 change,
-                () -> s.planning().applyCommandChange(json, delete, s.gate()));
+                () -> s.planning().applyCommandChange(json, delete, s.gate(), change));
     }
 
     /** {@code api.requestMount(request)} (spec 082): asks the user to make a folder readable, always. */
@@ -2337,7 +2476,7 @@ public final class HostApi {
                 Operation.Kind.CONFIG,
                 summary,
                 change,
-                () -> s.planning().applyMount(json));
+                () -> s.planning().applyMount(json, change));
     }
 
     /** {@code api.customAgents()} (spec 080). */
@@ -2384,7 +2523,11 @@ public final class HostApi {
         }
         String summary = change.remove("summary").asText();
         return call(
-                api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyAgentChange(json, delete, caller));
+                api,
+                Operation.Kind.CONFIG,
+                summary,
+                change,
+                () -> s.planning().applyAgentChange(json, delete, caller, change));
     }
 
     /** {@code api.messageAgent(request)} (spec 080): a follow-up for an idle subagent, in its own conversation. */
@@ -2478,7 +2621,7 @@ public final class HostApi {
                 user ? Operation.Kind.CONFIG : Operation.Kind.WRITE,
                 summary,
                 change,
-                () -> s.planning().applyFunctionChange(json, delete, s.gate()));
+                () -> s.planning().applyFunctionChange(json, delete, s.gate(), change));
     }
 
     /** {@code api.skills()} (spec 122): every skill, and folders that didn't load. */
@@ -2550,7 +2693,7 @@ public final class HostApi {
                 Operation.Kind.CONFIG,
                 summary,
                 change,
-                () -> s.planning().applySkillChange(json));
+                () -> s.planning().applySkillChange(json, change));
     }
 
     /** {@code api.proposePlan(text)} (spec 036): in plan mode, asks the user to approve the plan. */

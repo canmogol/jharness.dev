@@ -189,7 +189,8 @@ public record Settings(
         Path uf = userFile(home);
         Path pf = projectFile(workspace);
         ObjectNode user = read(uf);
-        ObjectNode project = read(pf);
+        // With the home folder as the workspace this is the user's file, not a project's: read once, as theirs.
+        ObjectNode project = ProjectFolder.isUsers(home, workspace, "settings.json") ? Json.object() : read(pf);
         parse(user, uf.toString(), false);
         List<String> ignored = new ArrayList<>();
         // A project never sets git tokens, MCP servers or the reviewer: they start programs, send secrets

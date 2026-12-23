@@ -104,6 +104,9 @@ final class BrowserControl implements dev.jharness.web.Control {
         q.put("review", d.path("review").path("reason").asText(""));
         String text = d.path("text").asText(d.path("plan").asText(""));
         q.put("text", text.length() > 200_000 ? text.substring(0, 200_000) + "\n…" : text);
+        if (d.path("always").isTextual()) {
+            q.put("always", d.path("always").asText());
+        }
         var c = q.putArray("choices");
         w.choices().forEach(c::add);
     }
@@ -516,17 +519,29 @@ final class BrowserControl implements dev.jharness.web.Control {
     @Override
     public String stop() {
         TerminalPrompter p = tui.prompter();
+        int queued;
+        java.util.OptionalLong turn;
         synchronized (tui.turns) {
             if (!tui.busy) {
                 throw new IllegalStateException("No turn is running.");
             }
-            tui.queued.clear();
+            turn = tui.mayStop(session);
+            if (turn.isEmpty()) {
+                return Tui.STOPPED_ALREADY;
+            }
+            // The queue stays, as with Esc: its messages go next, once the turn has stopped.
+            queued = tui.queued.size();
         }
         tui.screen.browserNote("stop the turn");
         logged("stop", "stopped");
         p.cancelHeld();
-        session.loop().interrupt();
-        return "Stopping the turn.";
+        session.loop().interrupt(turn.getAsLong());
+        return "Stopping the turn"
+                + (queued == 0
+                        ? "."
+                        : queued == 1
+                                ? "; the queued message goes next."
+                                : "; the " + queued + " queued messages go next.");
     }
 
     private static dev.jharness.security.Prompter.Answer choice(String choice) {

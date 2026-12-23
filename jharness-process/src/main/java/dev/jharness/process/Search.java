@@ -10,7 +10,8 @@ import java.util.Optional;
 /**
  * Backs {@code api.grep} and {@code api.listFiles}. Both implementations return the same shapes:
  * {@code {"matches":[{"path","line","text"}],"truncated"}} and {@code {"files":[…],"truncated"}}, with
- * workspace-relative paths sorted by path (D-027).
+ * workspace-relative paths sorted by path (D-027). The Java text search also names the files
+ * and folders it couldn't look into (too large or unreadable) in {@code "unsearched":[path]}, for callers that must know whether the matches are all.
  */
 public interface Search {
 
@@ -40,6 +41,12 @@ public interface Search {
     default ObjectNode listFiles(Path dir, String glob, int max) {
         return listFiles(dir, glob, max, false);
     }
+
+    /**
+     * As {@link #grep(String, Path, String, boolean, int)} over the whole workspace, without what is in folders of these
+     * names, at any depth.
+     */
+    ObjectNode grepOutside(String pattern, java.util.Set<String> folders, int max);
 
     /** Which implementation, for events and tests: {@code rg} or {@code java}. */
     String engine();

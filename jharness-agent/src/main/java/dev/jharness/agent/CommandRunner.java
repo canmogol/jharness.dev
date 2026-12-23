@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -61,10 +62,23 @@ public final class CommandRunner {
     private final TurnCounter turns;
     private volatile ApiServices services;
 
-    private CommandRunner(Settings settings, EventBus bus, TurnCounter turns) {
+    /** Where each isolate is while it runs, so that the session can stop it. */
+    private final Set<AgentIsolate> running;
+
+    private CommandRunner(Settings settings, EventBus bus, TurnCounter turns, Set<AgentIsolate> running) {
         this.settings = settings;
         this.bus = bus;
         this.turns = turns;
+        this.running = running;
+    }
+
+    private RunResult run(AgentIsolate iso, String js) {
+        running.add(iso);
+        try {
+            return iso.run(js, services);
+        } finally {
+            running.remove(iso);
+        }
     }
 
     static Path userFolder(Path home) {
@@ -83,11 +97,12 @@ public final class CommandRunner {
             Settings settings,
             EventBus bus,
             TurnCounter turns,
-            ApiServices services) {
-        CommandRunner r = new CommandRunner(settings, bus, turns);
+            ApiServices services,
+            Set<AgentIsolate> running) {
+        CommandRunner r = new CommandRunner(settings, bus, turns, running);
         r.services = services;
         r.read(userFolder(home), "user");
-        if (trusted) {
+        if (trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "commands")) {
             r.read(projectFolder(workspace), "project");
         }
         var e = Json.object();
@@ -191,10 +206,10 @@ public final class CommandRunner {
     /** A JS command: checked once in an isolate; its {@code description} variable, if any, describes it. */
     private Command script(String name, String source, Path f, String text) throws IOException {
         try (AgentIsolate iso = isolate(name)) {
-            RunResult probe = iso.run(
+            RunResult probe = run(
+                    iso,
                     text + "\n;JSON.stringify([typeof run, typeof description === 'string' ? description : '', "
-                            + "typeof args !== 'undefined' && Array.isArray(args) ? args.map(String) : []])",
-                    services);
+                            + "typeof args !== 'undefined' && Array.isArray(args) ? args.map(String) : []])");
             if (!probe.ok()) {
                 throw new IOException("doesn't run: " + (probe.error() != null ? probe.error() : probe.status()));
             }
@@ -267,7 +282,7 @@ public final class CommandRunner {
                 null,
                 null,
                 null);
-        CommandRunner probe = new CommandRunner(settings, bus, turns);
+        CommandRunner probe = new CommandRunner(settings, bus, turns, running);
         probe.services = quiet;
         probe.script(name, "check", file, text);
     }
@@ -334,7 +349,7 @@ public final class CommandRunner {
                 + "); return r === undefined || r === null ? 'null' : JSON.stringify(r); })()";
         RunResult r;
         try (AgentIsolate iso = isolate(c.name())) {
-            r = iso.run(js, services);
+            r = run(iso, js);
         }
         if (!r.ok()) {
             throw new IllegalStateException(

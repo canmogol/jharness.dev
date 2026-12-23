@@ -1,6 +1,11 @@
 {
-  "comment": "Spec 121: the built-in themes.",
+  "comment": "Spec 121: the built-in themes. Spec 228: ProcessBlock's _NSGetEnviron, _NSGetArgc and _NSGetArgv on macOS.",
   "resources": [
     { "glob": "dev/jharness/config/themes/*.json" }
-  ]
+  ],
+  "foreign": {
+    "downcalls": [
+      { "returnType": "void*", "parameterTypes": [] }
+    ]
+  }
 }

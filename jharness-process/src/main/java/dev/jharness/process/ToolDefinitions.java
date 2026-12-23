@@ -201,8 +201,7 @@ public final class ToolDefinitions {
             for (ProjectTool p : describeProject(home, workspace)) {
                 project.add(p);
             }
-            for (var e : read(projectFolder(workspace), Source.PROJECT, ".jharness/tools/")
-                    .entrySet()) {
+            for (var e : readProject(home, workspace).entrySet()) {
                 errors.remove(e.getKey());
                 if (e.getValue() instanceof ToolDefinition d) {
                     if (d.disabled()) {
@@ -449,7 +448,7 @@ public final class ToolDefinitions {
         Map<String, Object> user = read(userFolder(home), Source.USER, "~/.jharness/tools/");
         List<ProjectTool> out = new ArrayList<>();
         Path dir = projectFolder(workspace);
-        for (var e : read(dir, Source.PROJECT, ".jharness/tools/").entrySet()) {
+        for (var e : readProject(home, workspace).entrySet()) {
             String hash = hashOf(dir.resolve(e.getKey() + ".json"));
             boolean replaces = user.get(e.getKey()) instanceof ToolDefinition u && !u.disabled();
             if (e.getValue() instanceof ToolDefinition d) {
@@ -468,9 +467,23 @@ public final class ToolDefinitions {
         return out;
     }
 
+    /** The project's tool files; none when the folder is the user's own, as in a workspace at the home folder. */
+    private static Map<String, Object> readProject(Path home, Path workspace) {
+        return usersOwn(home, workspace)
+                ? Map.of()
+                : read(projectFolder(workspace), Source.PROJECT, ".jharness/tools/");
+    }
+
+    private static boolean usersOwn(Path home, Path workspace) {
+        return dev.jharness.config.ProjectFolder.isUsers(home, workspace, "tools");
+    }
+
     /** Each project tool file's SHA-256, by tool name: what the user confirms (D-066). */
-    public static Map<String, String> projectHashes(Path workspace) {
+    public static Map<String, String> projectHashes(Path home, Path workspace) {
         Map<String, String> out = new TreeMap<>();
+        if (usersOwn(home, workspace)) {
+            return out;
+        }
         for (Path f : files(projectFolder(workspace))) {
             String n = f.getFileName().toString();
             out.put(n.substring(0, n.length() - 5), hashOf(f));

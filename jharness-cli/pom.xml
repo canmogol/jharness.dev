@@ -49,6 +49,15 @@
           </execution>
         </executions>
       </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- As HttpClients sets it in the program. The JDK reads it once, so a test that used a plain HttpClient first
+               would leave every later one in the JVM without the proxy's credentials for https. -->
+          <argLine>@{argLine} -Djdk.http.auth.tunneling.disabledSchemes=</argLine>
+        </configuration>
+      </plugin>
     </plugins>
   </build>
 

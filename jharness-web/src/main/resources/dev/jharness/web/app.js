@@ -96,7 +96,8 @@ function jharnessCodeLine(type, ev) {
   const n = (k, w) => k + " " + w + (k === 1 ? "" : "s");
   const server = String(ev.server || "");
   if (type === "code.applied") {
-    return "code " + ev.op + " (" + server + "): " + n(Number(ev.files) || 0, "file") + ", " + n(Number(ev.edits) || 0, "edit") + " \u2014 " + ev.title;
+    return "code " + ev.op + " (" + server + "): " + n(Number(ev.files) || 0, "file") + ", " + n(Number(ev.edits) || 0, "edit") + " \u2014 " + ev.title
+      + (Number(ev.unchanged) ? "; the old name is still in " + n(Number(ev.unchanged), "other file") : "");
   }
   if (type === "code.command") {
     return "code command " + ev.command + " (" + server + "): " + (ev.outcome === "ok" ? "ok, " + n(Number(ev.applyEdits) || 0, "edit")
@@ -1359,7 +1360,7 @@ function jharnessFollowing(following, y, lastY, gap) {
       if (q.text) card.appendChild(el("pre", "", q.text));
       if (q.diff) card.appendChild(diff(q.diff));
       const row = el("div", "row");
-      const labels = { y: q.choices.length === 2 ? "Yes" : "Once", a: "Always for this project", n: "No" };
+      const labels = { y: q.choices.length === 2 ? "Yes" : "Once", a: "Always " + (q.always || "for this project"), n: "No" };
       for (const c of q.choices) {
         const b = el("button", c === "n" ? "deny" : "", labels[c]);
         b.type = "button";

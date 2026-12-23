@@ -82,6 +82,35 @@ public final class ProcessRunner {
      * @param pipeStdin stdin as a pipe (a server), else {@code /dev/null}
      * @param merge stderr into stdout
      */
+    private final java.util.Set<Process> running = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private volatile boolean ended;
+
+    /** Kills every process that runs, with its tree, and starts no other: the session is breaking off. */
+    public void end() {
+        ended = true;
+        for (Process p : running) {
+            if (p.isAlive()) {
+                kill(p);
+            }
+        }
+    }
+
+    /** Starts a process that {@link #end} finds. */
+    private Process launchKept(
+            ChildSandbox.Launch launch, Path cwd, Map<String, String> env, boolean pipeStdin, boolean merge)
+            throws IOException {
+        Process p = launch(launch, cwd, env, pipeStdin, merge);
+        running.removeIf(x -> !x.isAlive());
+        running.add(p);
+        if (ended) {
+            // Looked at after the add, so that this or end() sees it.
+            kill(p);
+            throw new IOException("the session is ending");
+        }
+        return p;
+    }
+
     private Process launch(
             ChildSandbox.Launch launch, Path cwd, Map<String, String> env, boolean pipeStdin, boolean merge)
             throws IOException {
@@ -235,7 +264,7 @@ public final class ProcessRunner {
         long t0 = System.nanoTime();
         Process p;
         try {
-            p = launch(launch, cwd, childEnv, false, true);
+            p = launchKept(launch, cwd, childEnv, false, true);
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }
@@ -364,7 +393,7 @@ public final class ProcessRunner {
         long t0 = System.nanoTime();
         Process p;
         try {
-            p = launch(launch, cwd, childEnv, false, false);
+            p = launchKept(launch, cwd, childEnv, false, false);
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }
@@ -528,6 +557,8 @@ public final class ProcessRunner {
         private boolean closed;
         /** Spec 197: names the folders a failed server's stderr points at outside its root ({@code process.unlisted}). */
         private java.util.function.Consumer<String> unlisted = err -> {};
+        /** What its sandbox hides from it, fixed when it started. */
+        private java.util.function.Predicate<Path> hides = f -> false;
 
         Live(Process process, String name) {
             this(process, name, false, List.of());
@@ -582,6 +613,14 @@ public final class ProcessRunner {
         /** Spec 166: the process, for watching its tree's memory and CPU time; never for starting or signalling another. */
         public ProcessHandle handle() {
             return process.toHandle();
+        }
+
+        /**
+         * Spec 225: whether the OS sandbox this process runs in hides {@code file} from it, so the host doesn't hand it the
+         * content either. What its sandbox was built with when it started: the same for as long as it runs.
+         */
+        public boolean hides(Path file) {
+            return hides.test(file);
         }
 
         /** The last 4 KB the process wrote to stderr. */
@@ -688,7 +727,9 @@ public final class ProcessRunner {
             if (route != null) {
                 hidden.add(route.password());
             }
-            Live live = new Live(launch(launch, cwd, childEnv, true, false), exe.name(), wrapsInBubblewrap(), hidden);
+            Live live =
+                    new Live(launchKept(launch, cwd, childEnv, true, false), exe.name(), wrapsInBubblewrap(), hidden);
+            live.hides = launch.hidden().hides();
             live.unlisted = err -> {
                 var _ = unlisted(exe, argv, cwd, grants, childEnv, err);
             };
@@ -908,7 +949,7 @@ public final class ProcessRunner {
         bus.publish(by, "process.started", started);
         Process p;
         try {
-            p = launch(launch, cwd, childEnv, false, true);
+            p = launchKept(launch, cwd, childEnv, false, true);
         } catch (IOException ex) {
             if (served != null) {
                 served.close();
