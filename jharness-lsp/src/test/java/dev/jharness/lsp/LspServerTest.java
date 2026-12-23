@@ -218,7 +218,7 @@ class LspServerTest {
             reader = LspServerTest::text;
             Set<Path> borrowed = new LinkedHashSet<>();
             server.borrow(f, borrowed);
-            CompletableFuture<Void> back = CompletableFuture.runAsync(() -> {
+            CompletableFuture<Void> back = async(() -> {
                 meet(together);
                 server.giveBack(borrowed);
             });
@@ -239,7 +239,7 @@ class LspServerTest {
         for (int i = 0; i < ROUNDS / 3; i++) {
             String round = "round " + i;
             var agents = List.of("x", "y").stream()
-                    .map(who -> CompletableFuture.runAsync(() -> {
+                    .map(who -> async(() -> {
                         meet(together);
                         try {
                             Path t = Files.writeString(ws.resolve(who), round + who + "\n");
@@ -250,7 +250,7 @@ class LspServerTest {
                         server.sync(List.of(f));
                     }))
                     .toList();
-            CompletableFuture<Void> rename = CompletableFuture.runAsync(() -> {
+            CompletableFuture<Void> rename = async(() -> {
                 meet(together);
                 Set<Path> borrowed = new LinkedHashSet<>();
                 use(Use.BORROW, f, borrowed);
@@ -272,6 +272,11 @@ class LspServerTest {
                 return false;
             }
         });
+    }
+
+    /** On a thread of its own: the common pool has too few on a small machine for all to meet. */
+    private static CompletableFuture<Void> async(Runnable r) {
+        return CompletableFuture.runAsync(r, task -> Thread.ofPlatform().daemon().start(task));
     }
 
     private static void meet(CyclicBarrier b) {
