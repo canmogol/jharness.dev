@@ -1,8 +1,8 @@
 # Changelog
 
-<!-- last-commit: 1bc040469c176d880720ebdfd5aa0adde4d58a2e -->
+<!-- last-commit: 73d42ac5646bf4d5f8f55686856694e4982bf316 -->
 
-## 2026-12-22 · Upgrading from v0.0.3
+## 2026-12-23 · Upgrading from v0.0.3
 
 Changes since v0.0.3 that can surprise someone who upgrades. The entries below, back to v0.0.3, have the details.
 
@@ -20,10 +20,48 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Compaction.** Claude Opus 5.5 and Sonnet 5.5 get their 1,000,000-token window instead of 200,000, so compaction starts much later and late requests cost more (109). `contextWindow` or a profile's `compactAt` keeps it lower. A profile whose `price` lists tiers compacts below the first one (204).
 - **Prompt cache.** Requests don't change unless you set `promptCacheTtl`. The cost shown for cached tokens is lower on Opus and Sonnet 5.5 and 5.6, and on Fable and Mythos 5.1 and later, because the default read price was too high (205, D-256).
 - **File writes.** The agent's writes replace the file with a new one. A hard link's other names keep the old text, and extended attributes and ACLs are lost (212).
+- **Git, folders.** `api.git` `add` and `restore` of a folder leave hidden files alone and say how many. A `restore` of more than 1,000 files is refused, `switch` and `pull` refuse to overwrite an ignored file, and `pull` needs `ref` when the branch has no upstream or several (227).
 - **Git tokens.** A token in `git.credentials` with a space, a control character or a non-ASCII character stops start-up (200). A remote URL with a user name or password in it is refused (134).
 - **Instruction files and history.** The repository's `AGENTS.md` is read by default (144), and so are instruction files in subfolders (165). Prompt history is per project, and the old shared history isn't read (129).
 - **Language servers.** In a trusted project, the first edit of a file starts its language server when one is on `PATH`, for Java, TypeScript, Go and Python (166). `/lsp` turns it off.
 - **Extensions.** Agents, skills, functions, hooks, commands, plugins and tool definitions that others can write, or that another user owns, are refused (177, 179).
+
+## 2026-12-23 · 228 macOS: keys and protected names
+
+- Security fix, macOS: a process JHarness starts could read the environment JHarness was started with, an API key in it included. JHarness now clears its own copy as it starts. What your other programs were started with stays readable there, so prefer `~/.jharness/secrets` for keys.
+- Security fix: `.jharness` and the home's credential places are refused in every spelling the file system takes for the same name, also before they exist.
+- Security fix, macOS: with the home folder as the workspace, the agent can't reach `~/Library/Keychains` or the folders for App Store Connect keys. `/mount` refuses credential folders such as `~/.ssh`.
+- Closing the window, `kill` and Ctrl+C stop a session's processes and remove its temp folder, also while it is still starting.
+- Decision: keys in the environment on macOS (D-262, Q273).
+
+## 2026-12-23 · 227 Git and file safety
+
+- Security fix: `api.git` `add` of a folder staged deny-listed files such as `.env` without a word. It now leaves them out and says how many. Files you staged yourself stay staged, and the question for a commit counts them.
+- Fix: `/undo` brings back what a `restore` of a folder changed. A file you changed after the agent did in the same turn is left as it is and named.
+- **Changed:** a `restore` of more than 1,000 files is refused. `switch` and `pull` refuse to overwrite an ignored file.
+- **Changed:** `pull` merges only the commit it checked, and asks for `ref` when the branch has no upstream or several.
+- The questions for `add`, `commit` and `restore` say what they act on, with counts and names.
+- `/undo` and `/rewind` name a file you changed between two of the agent's edits in one turn, and write nothing without `--force`.
+- Fix: moved files, and deleted ones that `/undo` brings back, keep their permission bits.
+- Decision: telling the user when a process changes a repository's hooks or settings, in a later version (D-261, Q272).
+
+## 2026-12-23 · 226 Terminal, queue and messages
+
+- Fix: Stop in the browser sends the queued message next, as Esc does. It used to drop it. A second Stop or Esc right after counts as a double press.
+- Fix: with your home folder as the workspace, `~/.jharness` is read once, as yours. Your own tools were taken for a project's and turned off.
+- Fix: a notice that comes while a reply streams prints on a line of its own, and start-up notices wrap at words.
+- Fix: a refused API key says so at once, instead of being retried as a network failure. A cloud model with `--offline` says that offline mode doesn't allow it.
+- With `-p`, a denial says that no one could answer, not that you denied it.
+- A yes is saved only where its question said. When it can't be, a notice says so.
+- Decision: `~/.jharness` when the home folder is the workspace (D-260, Q271).
+
+## 2026-12-23 · 225 Language server fixes
+
+- Fix: a rename right after a server starts reaches every file. When files still hold the old name, the result names them.
+- Fix: gopls's edits to files that aren't open are accepted, and gopls sees Go's module cache.
+- Fix: Java's server, jdtls, starts in the sandbox. It works offline: when a Maven plugin or dependency is missing, the message names it, and the user guide says how to download it.
+- A server gets a file's text only while the agent may read that file.
+- Your own `env` and options for a shipped server are added to the shipped ones.
 
 ## 2026-12-22 · Building at a release version
 
