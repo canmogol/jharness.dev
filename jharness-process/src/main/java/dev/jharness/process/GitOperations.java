@@ -784,8 +784,8 @@ public final class GitOperations {
     }
 
     /**
-     * Why the agent can't move the workspace to {@code rev}: it changes project configuration, or replaces a repository
-     * nested in this one. Null when it may; a check that gets no answer throws.
+     * Why the agent can't move the workspace to {@code rev}: it changes project configuration, or puts something in the
+     * place of a repository nested in this one or of what that holds. Null when it may; a check that gets no answer throws.
      */
     private String refusal(String rev, String doing, String verb, Map<String, String> env) {
         String changed = configChange(rev, env);
@@ -795,9 +795,9 @@ public final class GitOperations {
         String nested = replacedRepository(rev, env);
         return nested == null
                 ? null
-                : doing + " would replace " + nested
-                        + "/, a repository of its own, with a file and delete all it holds,"
-                        + " which /undo can't bring back; ask the user to " + verb;
+                : doing + " would put files in the place of " + nested
+                        + "/, a repository of its own, or of what it holds, which git may delete"
+                        + " and /undo can't bring back; ask the user to " + verb;
     }
 
     /**
@@ -880,14 +880,27 @@ public final class GitOperations {
     }
 
     /**
-     * A repository nested in this one that git would delete to put a file or link of {@code rev} in its place, or in the place
-     * of a folder it is in; null when there is none. git asks before it loses untracked files, except those in a folder
-     * the index holds as a repository. So: each file that {@code rev} adds where a folder is on disk (which finds the
-     * folder under every spelling this file system takes for it), and the repositories the index has there.
+     * A repository nested in this one whose place, or a place in it, {@code rev} has a file or link for; null when there is
+     * none. Without a recorded one that has files, what {@code rev} adds isn't asked for.
      */
     private String replacedRepository(String rev, Map<String, String> env) {
-        List<byte[]> added = listing(
+        NestedRepositories nested = new NestedRepositories();
+        // ":/" is the whole repository, as a switch changes all of it when the workspace is a folder of it.
+        eachName(env, nested::entry, "ls-files", "-s", "-z", "--full-name", "--", ":/");
+        if (nested.tooMany()) {
+            throw new OperationException("the repository records too many others (over " + NestedRepositories.MAX
+                    + ") to check that none is replaced; ask the user to do it");
+        }
+        if (nested.isEmpty()) {
+            return null;
+        }
+        nested.keepThoseWithFiles(topFolder(env));
+        if (nested.isEmpty()) {
+            return null;
+        }
+        eachName(
                 env,
+                nested::added,
                 "diff",
                 "--cached",
                 "-R",
@@ -898,80 +911,44 @@ public final class GitOperations {
                 "--no-ext-diff",
                 "--no-textconv",
                 "--ignore-submodules=none",
-                "--relative",
                 rev,
                 "--");
-        for (byte[] token : added) {
-            String name = GitOutputFilter.utf8(token);
-            Path at = name == null ? null : onDisk(name);
-            if (name != null && (at == null || !java.nio.file.Files.isDirectory(at, NOFOLLOW_LINKS))) {
-                continue;
-            }
-            // A name that can't be read could be any folder's, so every nested repository counts then.
-            String under = at == null ? "." : realName(at);
-            if (under == null) {
-                continue;
-            }
-            for (byte[] entry : listing(env, "ls-files", "-s", "-z", "--", under)) {
-                // "MODE HASH STAGE<TAB>path"
-                String line = new String(entry, java.nio.charset.StandardCharsets.UTF_8);
-                String nested = line.substring(line.indexOf('\t') + 1);
-                if (line.startsWith("160000 ") && holdsFiles(nested)) {
-                    return nested;
-                }
-            }
-        }
-        return null;
+        return nested.replaced();
     }
 
-    /** What a git listing for a check names; one that fails, or is too long to be kept whole, refuses the call. */
-    private List<byte[]> listing(Map<String, String> env, String... args) {
-        ProcessRunner.Separate r = gitFor(args[0], checkTime(), env, List.of()).run(false, List.of(args));
+    private Path topFolder(Map<String, String> env) {
+        ProcessRunner.Separate r =
+                gitFor("rev-parse", checkTime(), env, List.of()).run(true, List.of("rev-parse", "--show-toplevel"));
         if (r.timedOut() || r.exitCode() != 0) {
             throw unchecked(r.timedOut(), r.exitCode(), r.stderr());
         }
-        if (r.stdoutCut()) {
-            throw tooManyToCheck();
+        String top = GitOutputFilter.utf8(r.stdout());
+        if (r.stdoutCut() || top == null || !top.startsWith("/") || !top.endsWith("\n")) {
+            throw unchecked(false, 0, "it can't tell the repository's folder");
         }
-        return GitOutputFilter.tokens(r, "git " + args[0]);
+        try {
+            return Path.of(top.substring(0, top.length() - 1));
+        } catch (java.nio.file.InvalidPathException e) {
+            throw unchecked(false, 0, "it can't tell the repository's folder");
+        }
+    }
+
+    /** Gives {@code each} every name of a git listing for a check, of any length; one not read to its end refuses the call. */
+    private void eachName(Map<String, String> env, java.util.function.Consumer<byte[]> each, String... args) {
+        NestedRepositories.Tokens names = new NestedRepositories.Tokens(each);
+        ProcessRunner.Separate r = runner.runStreamed(
+                git, concat(HARDENING_MAGIC, List.of(args)), workspace.root(), checkTime(), env, LOCAL, names);
+        if (r.timedOut() || r.exitCode() != 0) {
+            throw unchecked(r.timedOut(), r.exitCode(), r.stderr());
+        }
+        if (r.stdoutCut() || !names.whole()) {
+            throw unchecked(false, 0, "git's list of names ended too early");
+        }
     }
 
     private static OperationException tooManyToCheck() {
         return new OperationException(
                 "too many changed files to check that .jharness/ stays as it is; ask the user to do it");
-    }
-
-    /** The workspace path of a name git gave, or null when no file can have it here. */
-    private Path onDisk(String name) {
-        try {
-            return workspace.root().resolve(name);
-        } catch (java.nio.file.InvalidPathException e) {
-            return null;
-        }
-    }
-
-    /** The pathspec for a folder as its file system spells it; null when it is outside, through a link git would replace. */
-    private String realName(Path folder) {
-        try {
-            Path real = folder.toRealPath();
-            Path root = workspace.root().toRealPath();
-            return real.startsWith(root) ? ":(icase,literal)" + root.relativize(real) : null;
-        } catch (java.io.IOException e) {
-            throw unchecked(false, 0, "can't read " + folder);
-        }
-    }
-
-    /** Whether a folder has something in it; one that can't be read may. */
-    private boolean holdsFiles(String folder) {
-        Path p = onDisk(folder);
-        if (p == null || !java.nio.file.Files.isDirectory(p, NOFOLLOW_LINKS)) {
-            return false;
-        }
-        try (var in = java.nio.file.Files.newDirectoryStream(p)) {
-            return in.iterator().hasNext();
-        } catch (java.io.IOException | java.nio.file.DirectoryIteratorException e) {
-            return true;
-        }
     }
 
     /** {@link #projectFile} of a git answer; one too long to have been kept whole is refused rather than half checked. */
@@ -1071,56 +1048,75 @@ public final class GitOperations {
                 "git rev-list failed (exit " + r.exitCode() + "): " + r.output().strip());
     }
 
-    /**
-     * Spec 136: the commits a plain {@code git switch BRANCH} could check out: the local branch, or, without one, each
-     * remote's branch of that name, which git's guess would make the local branch from.
-     */
-    private List<String> switchTargets(String branch, Map<String, String> env) {
-        String local = commitOf("refs/heads/" + branch, env);
-        if (local != null) {
-            return List.of(local);
-        }
-        List<String> targets = new ArrayList<>();
-        for (String remote : answered(query(checkTime(), env, "remote")).full().split("\n")) {
-            String c = remote.isBlank() ? null : commitOf("refs/remotes/" + remote.strip() + "/" + branch, env);
-            if (c != null) {
-                targets.add(c);
+    /** The remotes that have a branch of this name here. */
+    private List<String> remotesWith(String branch, Map<String, String> env) {
+        List<String> found = new ArrayList<>();
+        for (String line : answered(query(checkTime(), env, "remote")).full().split("\n")) {
+            String remote = line.strip();
+            if (!remote.isEmpty() && commitOf("refs/remotes/" + remote + "/" + branch, env) != null) {
+                found.add(remote);
             }
         }
-        return targets;
+        return found;
+    }
+
+    /** The one to make the local branch from when several remotes have it: {@code checkout.defaultRemote}, as for git. */
+    private String defaultRemote(String branch, List<String> remotes, Map<String, String> env) {
+        ProcessResult r = query(checkTime(), env, "config", "--get", "checkout.defaultRemote");
+        String remote = saidNo(r) ? "" : answered(r).full().strip();
+        if (!remotes.contains(remote)) {
+            throw new OperationException("'" + branch + "' matched multiple (" + remotes.size()
+                    + ") remote tracking branches (" + String.join(", ", remotes)
+                    + ") and checkout.defaultRemote names none of them; ask the user which one to make it from");
+        }
+        return remote;
     }
 
     /**
-     * Spec 136: a plain switch is refused when any commit it could check out changes {@code .jharness/}. When the
+     * Spec 136: a plain switch is refused when the commit it would check out changes {@code .jharness/}. When the
      * branch is only behind an upstream whose {@code .jharness/} matches HEAD's, the error says so and suggests update.
+     * Without a local branch it is made from the remote one that was checked: git never searches for one itself, as its
+     * search follows the remotes' own settings and could find another.
      */
     private ProcessResult plainSwitch(String branch, Duration t, Map<String, String> env) {
-        List<String> targets = switchTargets(branch, env);
-        for (String target : targets) {
-            String no = refusal(target, "switching to " + branch, "switch", env);
-            if (no == null) {
-                continue;
-            }
-            String hint = "";
-            try {
-                FastForward ff = fastForward(branch, env);
-                if (ff != null && ff.moves() && refusal(ff.to(), "", "", env) == null) {
-                    hint = ". " + branch + " is " + ff.counted() + " behind " + ff.upstreamName()
-                            + ", whose .jharness/ matches the current one:"
-                            + " switch with update: true to fast-forward it and switch";
+        String target = commitOf("refs/heads/" + branch, env);
+        String from = null;
+        if (target == null) {
+            List<String> remotes = remotesWith(branch, env);
+            if (!remotes.isEmpty()) {
+                from = "refs/remotes/"
+                        + (remotes.size() == 1 ? remotes.getFirst() : defaultRemote(branch, remotes, env)) + "/"
+                        + branch;
+                target = commitOf(from, env);
+                if (target == null) {
+                    throw unchecked(false, 0, from + " is gone");
                 }
-            } catch (OperationException e) {
-                // No upstream, or diverged: no hint.
             }
-            throw new OperationException(no + hint);
         }
-        // No commit was found to check, so git isn't to look for one elsewhere: it says that there is no such branch.
+        String no = target == null ? null : refusal(target, "switching to " + branch, "switch", env);
+        if (no != null) {
+            throw new OperationException(no + updateHint(branch, env));
+        }
         return runLocal(
-                targets.isEmpty()
+                from == null
                         ? List.of("switch", KEEP_IGNORED, "--no-guess", branch)
-                        : List.of("switch", KEEP_IGNORED, branch),
+                        : List.of("switch", KEEP_IGNORED, "-c", branch, "--track", from),
                 t,
                 env);
+    }
+
+    private String updateHint(String branch, Map<String, String> env) {
+        try {
+            FastForward ff = fastForward(branch, env);
+            if (ff != null && ff.moves() && refusal(ff.to(), "", "", env) == null) {
+                return ". " + branch + " is " + ff.counted() + " behind " + ff.upstreamName()
+                        + ", whose .jharness/ matches the current one:"
+                        + " switch with update: true to fast-forward it and switch";
+            }
+        } catch (OperationException e) {
+            // No upstream, or diverged: no hint.
+        }
+        return "";
     }
 
     /**
@@ -1172,7 +1168,7 @@ public final class GitOperations {
             throw new OperationException(branch + " changed while it was being fast-forwarded; nothing was switched ("
                     + u.output().strip() + ")");
         }
-        ProcessResult s = runLocal(List.of("switch", KEEP_IGNORED, branch), t, env);
+        ProcessResult s = runLocal(List.of("switch", KEEP_IGNORED, "--no-guess", branch), t, env);
         if (s.exitCode() == 0) {
             return prefixed(s, moved);
         }
