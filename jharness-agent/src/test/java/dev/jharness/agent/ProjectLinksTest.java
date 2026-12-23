@@ -23,8 +23,6 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -360,7 +358,6 @@ class ProjectLinksTest {
 
     /** A sandboxed process may write the file a link in a real {@code .jharness} leads to; the next start doesn't use it. */
     @Test
-    @EnabledOnOs({OS.LINUX, OS.MAC})
     void whatAProcessWritesBehindALinkWidensNothing() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
         write(ws.resolve("cfg/settings.json"), "{}");

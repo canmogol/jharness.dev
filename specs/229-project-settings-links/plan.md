@@ -66,6 +66,6 @@ Never seen failing, as it was right already: `ProjectFolderHardLinkTest` (both s
 
 ## Checks
 
-- [ ] `mvn verify` on Linux, every module
-- [ ] The touched tests on macOS, the real-sandbox ones included
+- [x] `mvn verify` on Linux, every module
+- [x] The touched tests on macOS, the real-sandbox ones included
 - [ ] CI green
