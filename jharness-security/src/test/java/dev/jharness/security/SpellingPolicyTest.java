@@ -77,7 +77,7 @@ class SpellingPolicyTest {
         }
     }
 
-    /** A name that leads through a linked {@code .jharness} is refused as the folder itself is. */
+    /** A name in a linked {@code .jharness} is refused as one in the folder itself is. */
     @Test
     void aLinkedProjectFolderIsRefusedByItsName() throws Exception {
         Path ws = Files.createDirectories(t.resolve("ws")).toRealPath();
@@ -88,6 +88,33 @@ class SpellingPolicyTest {
         FilePolicy p = new FilePolicy(new Workspace(ws), List.of(), List.of(), t.resolve("home"));
         for (String x :
                 List.of(".jharness", ".jharness/settings.json", "sub/.jharness/settings.json", ws + "/.jharness/a")) {
+            refused(() -> p.write(x), "write " + x, "project configuration");
+            refused(() -> p.delete(x), "delete " + x, "project configuration");
+        }
+    }
+
+    /** A link under another name doesn't lead into one either: the real path is checked too. */
+    @Test
+    void aLinkIntoAProjectFolderIsRefusedByWhereItLeads() throws Exception {
+        Path ws = Files.createDirectories(t.resolve("ws")).toRealPath();
+        Files.createDirectories(ws.resolve(".jharness"));
+        Files.createDirectories(ws.resolve("sub/.jharness/hooks"));
+        Files.writeString(ws.resolve(".jharness/settings.json"), "{}");
+        Files.writeString(ws.resolve("sub/.jharness/settings.json"), "{}");
+        Files.createSymbolicLink(ws.resolve("own"), Path.of(".jharness"));
+        Files.createSymbolicLink(ws.resolve("nested"), Path.of("sub/.jharness"));
+        Files.createSymbolicLink(ws.resolve("hooks"), Path.of("sub/.jharness/hooks"));
+        Files.createSymbolicLink(ws.resolve("one.json"), Path.of("sub/.jharness/settings.json"));
+        FilePolicy p = new FilePolicy(new Workspace(ws), List.of(), List.of(), t.resolve("home"));
+        for (String x : List.of(
+                "own",
+                "nested",
+                "own/settings.json",
+                "own/new.json",
+                "nested/settings.json",
+                "nested/new.json",
+                "hooks/h.js",
+                "one.json")) {
             refused(() -> p.write(x), "write " + x, "project configuration");
             refused(() -> p.delete(x), "delete " + x, "project configuration");
         }

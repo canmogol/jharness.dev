@@ -333,8 +333,8 @@ public final class FilePolicy {
 
     /**
      * A path the agent may write: in the workspace, not denied, not under a {@code .jharness/} at any depth, by its real
-     * path or as given (which may lead through a link), in any spelling, as the folder may not exist yet, so its real name
-     * can't be asked for.
+     * path (a link may lead into one) or as given (it may be a link itself), in any spelling, as the folder may not exist
+     * yet, so its real name can't be asked for.
      */
     public Target write(String path) {
         if (mountFor(path).isPresent()) {
