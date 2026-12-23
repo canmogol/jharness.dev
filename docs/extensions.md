@@ -18,7 +18,7 @@ Rules that hold for all of them:
 
 - **They only narrow.** None can approve an action. Whatever they let through still asks as usual.
 - **Agent code is sandboxed.** JavaScript in agents, commands, functions, skills' helpers, hooks, plugins and the status line runs in its own GraalJS isolate with limits, and reaches the world only through `api`. Each `api` call there goes through the same permission checks.
-- **Projects need trust.** A project's files load only after you trust it, and the trust question lists its tools, hooks, skills and plugins. A project can't add MCP servers or a status line.
+- **Projects need trust.** A project's files load only after you trust it, and the trust question lists its tools, hooks, skills and plugins. A project can't add MCP servers or a status line. Its `.jharness` and what is in it must be real folders and files: nothing loads through a link (D-263).
 - **Your files stay yours.** In `~/.jharness`, a file or its folder that others can write, or that someone other than you or root owns, doesn't load, whatever its kind (D-215; MCP servers live in `settings.json`); JHarness says why: `others can write it or its folder; run chmod o-w on them` or `NAME belongs to OWNER, not you; only files you or root own load: run chown on it`. Group write is allowed, so a team can share folders through a group.
 - **Names.** File and folder names are the extension's name: `review.md` is `/review`, `agents/reviewer/` is `--agent reviewer`.
 
