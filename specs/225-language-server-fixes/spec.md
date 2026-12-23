@@ -35,7 +35,7 @@ Release test 4 of 0.0.4 used the real language servers and found that the first 
 | Load first | Before a rename or organize imports, JHarness waits for the server's first diagnostics for the file, at most `request` the first time and `wait` after that; an error in a project file ends the long wait, and a server that published nothing in it isn't waited for again until it publishes |
 | typescript | The shipped entry sets `tsserver.useSyntaxServer` to `never` |
 | Open the users | A rename opens the files under the server's root that hold the old name as a whole word (found by the host's own search, each one the agent may read, at most `editFiles`; likely sources before build output, none in folders of installed packages), asks, opens any other file the answer names and asks again (at most twice), then closes them |
-| Say what is left | Files the server checks that still hold the old name are named in the result's `note`, the project's before installed packages', also when the server's edit is empty; `code.applied` has their number in `unchanged`; the terminal, the browser view and the log show it. Without `rg`, files over 10 MB and unreadable ones aren't searched: the note names those too |
+| Say what is left | Files the server checks that still hold the old name are named in the result's `note`, the project's before installed packages', also when the server's edit is empty; `code.applied` has their number in `unchanged`; the terminal, the browser view and the log show it. Without `rg`, files over 10 MB and files and folders that can't be read aren't searched: the note names those too |
 | Version 0 | For a file that isn't open, 0 counts as `null`. If the file's change time is later than the server's start and the server wasn't told of that change, the edit is refused once, after the server is told of every such file (`workspace/didChangeWatchedFiles`). For an open file nothing changes: any other version is refused. A file closed while the edit was being checked wasn't looked at, so 0 is refused for it |
 | jdtls | Its workspace, Eclipse configuration and Java home (`-Duser.home`) are in its cache folder; its Maven keeps a repository there and reads `~/.m2/repository` behind it (`maven.repo.local.tail`), read-only; Maven and Gradle imports are offline; no `.project` files or classes are written into the project |
 | gopls | `~/go/pkg/mod` readable and not writable, through a variable that means nothing to Go (`JHARNESS_READS`): Go still finds its cache by the user's `GOPATH` or `GOMODCACHE`, which are made readable the same way. The `go` tool already has that folder |
@@ -65,13 +65,14 @@ Release test 4 of 0.0.4 used the real language servers and found that the first 
 
 | What | Why |
 | --- | --- |
-| A Maven project missing a plugin or dependency in `~/.m2/repository` gets no Java diagnostics | It needs a download. No network is D-202's default, and `"network": true` doesn't help either, since Java ignores the proxy variables. The message says what is missing |
+| A Maven project missing a plugin or dependency in `~/.m2/repository` gets no Java diagnostics | It needs a download. No network is D-202's default, and `"network": true` doesn't help either, since Java ignores the proxy variables. The message says what is missing and names the guide's section "Missing Maven plugins", which has the steps to get it |
 | Gradle projects get syntax errors only | Gradle's import needs its distribution and a writable Gradle home |
 | gopls's "Create function" answers `no identifier found` when the agent gives only a line | Not caused by the module cache: gopls wants the symbol's column. With it the fix works; the guide and the api reference say so |
 | A home folder with a space in its name: jdtls doesn't see `~/.m2/repository` on Linux | The sandbox's rule for variables takes no path with a space (D-227) |
 
 ## Known limits of the search
 
+- With `rg`, files and folders that can't be read are left out and not named, and neither search names binary files, UTF-16 text without a byte order mark among them. The guide says so.
 - Hidden files and folders, and with `rg` in a git repository ignored ones, aren't searched: a use missed there isn't named. The guide says so.
 - Without `rg`, or outside a git repository, only the usual names of package and build folders are set apart; another ignored folder counts as the project's.
 

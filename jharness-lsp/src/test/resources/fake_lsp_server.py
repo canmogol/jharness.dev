@@ -33,6 +33,7 @@ Spec 225, as real servers do:
   --swap REL=TARGET  before answering the first rename, make REL a link to TARGET; with --exit-after-swap, then exit
   --empty-rename     a rename answers with an edit that changes nothing
   --project-error    on the first didOpen, publish an error for fake.root and never anything for the opened files
+  --maven-error      with --project-error: the error is one of pom.xml, as jdtls words a plugin that isn't there
 
 A rename changes every whole word equal to the one at the position, in every *.fake file below the root: the open
 documents' text, or the file on disk. "def NAME" lines are document symbols. A diagnostic's quick-fix replaces ERROR
@@ -371,9 +372,9 @@ while True:
         if "--loads" in opts and loaded_at[0] is None:
             loaded_at[0] = time.time() + float(opts["--loads"])
         if "--project-error" in opts:
-            send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": root[0].rstrip("/") + "/fake.root", "diagnostics": [
+            send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": root[0].rstrip("/") + ("/pom.xml" if "--maven-error" in opts else "/fake.root"), "diagnostics": [
                 {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}, "severity": 1,
-                 "message": "Plugin p:1 could not be resolved", "source": "fake"}]}})
+                 "message": "Plugin g:a:1 or one of its dependencies could not be resolved:" if "--maven-error" in opts else "Plugin p:1 could not be resolved", "source": "fake"}]}})
         versions[td["uri"]] = td["version"]
         if "--edit-on-open" in opts and not opened[0]:
             u = td["uri"]

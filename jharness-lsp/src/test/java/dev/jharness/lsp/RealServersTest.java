@@ -349,6 +349,7 @@ class RealServersTest {
         try (Session t = new Session(base, home, other, quick)) {
             String out = t.step("src/main/java/a/A.java");
             assertTrue(out.contains("pom.xml:") && out.contains("maven-compiler-plugin:3.99.9"), out);
+            assertTrue(out.contains(LanguageServers.GET_MISSING), out);
             assertTrue(t.step("src/main/java/a/A.java").contains("couldn't load the project: pom.xml:"));
         }
     }

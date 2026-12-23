@@ -276,7 +276,8 @@ class LspServerTest {
 
     /** On a thread of its own: the common pool has too few on a small machine for all to meet. */
     private static CompletableFuture<Void> async(Runnable r) {
-        return CompletableFuture.runAsync(r, task -> Thread.ofPlatform().daemon().start(task));
+        return CompletableFuture.runAsync(
+                r, task -> Thread.ofPlatform().daemon().start(task));
     }
 
     private static void meet(CyclicBarrier b) {

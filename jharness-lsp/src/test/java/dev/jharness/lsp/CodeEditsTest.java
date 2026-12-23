@@ -539,7 +539,13 @@ class CodeEditsTest {
         assertThrows(
                 CodeEdits.Failed.class,
                 () -> l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", WordSearch.in(ws)));
-        Await.until("the restart", () -> describe(l).contains("running in"));
+        // The old server is still listed as running while it ends.
+        Await.until(
+                "the restart",
+                () -> events.stream()
+                                .filter(e -> e.type().equals("lsp.started"))
+                                .count()
+                        == 2);
         step(l, "a.fake", "def foo\n");
         assertTrue(describe(l).contains(", 1 file open"), describe(l));
     }

@@ -748,13 +748,16 @@ class HostApiCodeTest {
         String big = "foo()\n" + "x".repeat(10 << 20);
         write("q/big.fake", big);
         write("q/big.csv", big);
+        Path closed = write("q/closed/c.fake", "foo()\n").getParent();
+        Files.setPosixFilePermissions(closed, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
         JsonNode r = value(
                 api.code("{\"op\": \"rename\", \"path\": \"p/a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}"));
+        Files.setPosixFilePermissions(closed, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         String note = r.get("note").asText();
         assertTrue(note.contains("the word foo is in: q/latin.fake. Check"), note);
-        assertTrue(note.contains("the list may be incomplete: q/big.fake."), note);
+        assertTrue(note.contains("the list may be incomplete: q/closed, q/big.fake."), note);
         JsonNode found = value(api.grep("{\"pattern\": \"foo\"}"));
-        assertEquals(1, found.get("matches").size(), found.toString());
+        assertEquals(2, found.get("matches").size(), found.toString());
         assertFalse(found.has("unsearched"), "api.grep's result keeps its shape: " + found);
     }
 

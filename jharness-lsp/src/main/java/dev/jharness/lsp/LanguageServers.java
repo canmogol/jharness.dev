@@ -41,6 +41,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Spec 166 (D-202): the session's language servers. It follows each agent's file changes; after a step that changed files a
@@ -57,6 +58,18 @@ public final class LanguageServers implements AutoCloseable {
     static final int CRASHES_ALLOWED = 1;
     static final Duration WATCH_EVERY = Duration.ofSeconds(2);
     static final Duration PENDING_FOR = Duration.ofMinutes(10);
+    /** Spec 225: what to do when a Maven project misses something on this computer; the guide's section has the commands. */
+    static final String GET_MISSING =
+            "Maven hasn't downloaded that to this computer; how to get it: user guide, Missing Maven plugins";
+    /** The most of a message that is looked at for {@link #MISSING}. */
+    private static final int LOOKED_AT = 2000;
+
+    private static final String COORDINATES = "[A-Za-z0-9_.-]{1,200}(?::[A-Za-z0-9_.-]{1,200}){2,4}";
+    /** How jdtls says that a plugin, a dependency, or a parent or imported POM isn't in the local repository. */
+    private static final Pattern MISSING = Pattern.compile("\\bPlugin " + COORDINATES
+            + " or one of its dependencies could not be resolved|\\bMissing artifact " + COORDINATES
+            + "|\\bNon-resolvable (?:parent|import) POM\\b[^\\n]{0,600}? could not be resolved: " + COORDINATES);
+
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     /** Why a server isn't used: its program isn't on {@code PATH}, or the settings turn it off. */
@@ -586,6 +599,7 @@ public final class LanguageServers implements AutoCloseable {
         Map<Path, List<LspServer.Diagnostic>> others = srv.othersSince(t0, fs);
         int errors = 0;
         int warnings = 0;
+        boolean notDownloaded = false;
         // Errors first, then warnings; the edited files before the others, each file's in the server's order.
         List<String> all = new ArrayList<>();
         for (boolean wantErrors : new boolean[] {true, false}) {
@@ -594,6 +608,7 @@ public final class LanguageServers implements AutoCloseable {
                     for (LspServer.Diagnostic d : e.getValue()) {
                         if (wantErrors ? d.error() : d.warning()) {
                             all.add("  - " + line(e.getKey(), d));
+                            notDownloaded |= missesFromMaven(e.getKey(), d);
                         }
                     }
                 }
@@ -611,6 +626,7 @@ public final class LanguageServers implements AutoCloseable {
         String head = "- " + label(s) + (onlyLate ? " (for earlier edits)" : "") + ": ";
         Map.Entry<Path, LspServer.Diagnostic> broken = srv.projectError();
         if (errors + warnings == 0) {
+            notDownloaded = mine.isEmpty() && broken != null && missesFromMaven(broken.getKey(), broken.getValue());
             head += mine.isEmpty()
                     ? "no diagnostics yet within " + seconds(s.maxWait().toMillis())
                             + (broken == null ? "; they come with a later step" : notLoaded(broken))
@@ -622,6 +638,9 @@ public final class LanguageServers implements AutoCloseable {
         lines.addAll(shown);
         if (hidden > 0) {
             lines.add("  - " + hidden + " more not shown (languageServers." + s.name() + ".maxDiagnostics)");
+        }
+        if (notDownloaded) {
+            lines.add("  - " + GET_MISSING);
         }
         bus.publish(
                 who,
@@ -664,6 +683,20 @@ public final class LanguageServers implements AutoCloseable {
         String tag = (d.source() + " " + d.code()).strip();
         return shown(file) + ":" + d.line() + ":" + d.column() + ": " + (d.error() ? "error" : "warning") + ": " + msg
                 + (tag.isEmpty() ? "" : " [" + tag + "]");
+    }
+
+    /**
+     * Spec 225: whether an error says that a Maven project needs a plugin, a dependency or a parent that isn't on this
+     * computer. Its text comes from the server and the project, so it only decides whether to add {@link #GET_MISSING}.
+     */
+    static boolean missesFromMaven(Path file, LspServer.Diagnostic d) {
+        Path name = file.getFileName();
+        String m = d.message();
+        return d.error()
+                && name != null
+                && name.toString().equals("pom.xml")
+                && MISSING.matcher(m.length() > LOOKED_AT ? m.substring(0, LOOKED_AT) : m)
+                        .find();
     }
 
     /** Spec 225: why the server has nothing to say about a file: its project file has an error. */

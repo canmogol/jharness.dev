@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.SimpleFileVisitor;
@@ -84,7 +85,8 @@ public final class JavaSearch implements Search {
         return negate ? p -> !base.matches(p) : base;
     }
 
-    private List<Path> walk(Path dir, String glob, boolean givenInBuildFolder, Set<String> without) {
+    /** @param unread gets the folders that couldn't be listed */
+    private List<Path> walk(Path dir, String glob, boolean givenInBuildFolder, Set<String> without, List<Path> unread) {
         PathMatcher matcher = glob(glob);
         Path base = dir.startsWith(ws.root()) ? ws.root() : dir;
         Path denyRoot = denyRoot(dir);
@@ -95,12 +97,14 @@ public final class JavaSearch implements Search {
             Files.walkFileTree(dir, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
+                    return leftOut(d) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                }
+
+                private boolean leftOut(Path d) {
                     return !d.equals(dir)
-                                    && (hidden(d)
-                                            || without.contains(String.valueOf(d.getFileName()))
-                                            || !open && deny.denied(rel(denyRoot, d)))
-                            ? FileVisitResult.SKIP_SUBTREE
-                            : FileVisitResult.CONTINUE;
+                            && (hidden(d)
+                                    || without.contains(String.valueOf(d.getFileName()))
+                                    || !open && deny.denied(rel(denyRoot, d)));
                 }
 
                 @Override
@@ -116,6 +120,9 @@ public final class JavaSearch implements Search {
 
                 @Override
                 public FileVisitResult visitFileFailed(Path f, IOException e) {
+                    if (Files.isDirectory(f, LinkOption.NOFOLLOW_LINKS) && !leftOut(f)) {
+                        unread.add(f);
+                    }
                     return FileVisitResult.CONTINUE;
                 }
             });
@@ -136,7 +143,7 @@ public final class JavaSearch implements Search {
         ObjectNode out = Json.object();
         ArrayNode files = out.putArray("files");
         boolean truncated = false;
-        for (Path f : walk(dir, glob, givenInBuildFolder, Set.of())) {
+        for (Path f : walk(dir, glob, givenInBuildFolder, Set.of(), new ArrayList<>())) {
             if (files.size() >= max) {
                 truncated = true;
                 break;
@@ -150,19 +157,19 @@ public final class JavaSearch implements Search {
     @Override
     public ObjectNode grep(
             String pattern, Path dir, String glob, boolean ignoreCase, int max, boolean givenInBuildFolder) {
-        return grep(
-                pattern,
-                Files.isRegularFile(dir) ? List.of(dir) : walk(dir, glob, givenInBuildFolder, Set.of()),
-                ignoreCase,
-                max);
+        List<Path> unread = new ArrayList<>();
+        List<Path> files =
+                Files.isRegularFile(dir) ? List.of(dir) : walk(dir, glob, givenInBuildFolder, Set.of(), unread);
+        return grep(pattern, files, unread, ignoreCase, max);
     }
 
     @Override
     public ObjectNode grepOutside(String pattern, Set<String> folders, int max) {
-        return grep(pattern, walk(ws.root(), null, false, folders), false, max);
+        List<Path> unread = new ArrayList<>();
+        return grep(pattern, walk(ws.root(), null, false, folders, unread), unread, false, max);
     }
 
-    private ObjectNode grep(String pattern, List<Path> files, boolean ignoreCase, int max) {
+    private ObjectNode grep(String pattern, List<Path> files, List<Path> unread, boolean ignoreCase, int max) {
         Pattern p;
         try {
             p = Pattern.compile(pattern, ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0);
@@ -172,6 +179,7 @@ public final class JavaSearch implements Search {
         ObjectNode out = Json.object();
         ArrayNode matches = out.putArray("matches");
         ArrayNode unsearched = Json.array();
+        unread.forEach(d -> unsearched.add(Search.display(ws, d)));
         for (Path f : files) {
             try {
                 if (binary(f)) {
@@ -213,8 +221,11 @@ public final class JavaSearch implements Search {
         return out;
     }
 
-    /** UTF-8, or Latin-1 when it isn't: rg searches such files too. */
+    /** UTF-16 when it starts with a byte order mark, else UTF-8, or Latin-1 when it isn't: rg searches such files too. */
     private static String text(byte[] b) {
+        if (utf16(b)) {
+            return new String(b, StandardCharsets.UTF_16);
+        }
         try {
             return StandardCharsets.UTF_8
                     .newDecoder()
@@ -226,9 +237,17 @@ public final class JavaSearch implements Search {
         }
     }
 
+    private static boolean utf16(byte[] b) {
+        return b.length > 1
+                && (b[0] == (byte) 0xFF && b[1] == (byte) 0xFE || b[0] == (byte) 0xFE && b[1] == (byte) 0xFF);
+    }
+
     private static boolean binary(Path f) throws IOException {
         try (InputStream in = Files.newInputStream(f)) {
             byte[] b = in.readNBytes(8192);
+            if (utf16(b)) {
+                return false;
+            }
             for (byte x : b) {
                 if (x == 0) {
                     return true;

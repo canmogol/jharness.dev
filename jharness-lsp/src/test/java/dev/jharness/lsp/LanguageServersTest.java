@@ -413,6 +413,54 @@ class LanguageServersTest {
         assertFalse(again.contains("come with a later step"), again);
     }
 
+    /** Spec 225, AC-04: only an error about something Maven hasn't downloaded says how to get it. */
+    @Test
+    void onlyAMissingArtifactSaysHowToGetIt() {
+        Path pom = Path.of("/w/pom.xml");
+        String plugin =
+                "CoreException: Could not calculate build plan: Plugin org.apache.maven.plugins:maven-compiler-plugin"
+                        + ":3.15.0 or one of its dependencies could not be resolved:\n\tThe following artifacts";
+        for (String m : List.of(
+                plugin,
+                "Offline / Missing artifact org.apache.commons:commons-lang3:jar:3.18.0",
+                "Project build error: Non-resolvable parent POM for a:a:1: The following artifacts could not be resolved:"
+                        + " org.springframework.boot:spring-boot-starter-parent:pom:3.5.0 (absent): Cannot access central")) {
+            assertTrue(LanguageServers.missesFromMaven(pom, error(m)), m);
+            assertFalse(LanguageServers.missesFromMaven(Path.of("/w/A.java"), error(m)), "not a pom.xml");
+        }
+        for (String m : List.of(
+                "Project build error: Non-parseable POM /w/pom.xml: unexpected character",
+                "Project build error: 'dependencies.dependency.version' for a:b:jar is missing.",
+                "Plugin execution not covered by lifecycle configuration: a:b:1:run (execution: default, phase: compile)",
+                "Plugin $(run this):b:1 or one of its dependencies could not be resolved",
+                "Missing artifact ; run `this`:b:1",
+                "x".repeat(5000) + plugin)) {
+            assertFalse(LanguageServers.missesFromMaven(pom, error(m)), m);
+        }
+    }
+
+    private static LspServer.Diagnostic error(String message) {
+        return new LspServer.Diagnostic(1, 1, 1, message, "Java", "0");
+    }
+
+    /** Spec 225, AC-04: a step whose Maven project misses a plugin says how to get it, each time, in one line. */
+    @Test
+    void aStepSaysHowToGetAMissingPlugin() throws Exception {
+        Files.writeString(ws.resolve("pom.xml"), "x\n");
+        LanguageServers l =
+                servers(", \"wait\": \"1s\", \"rootMarkers\": [\"pom.xml\"]", true, "--project-error", "--maven-error");
+        for (int n = 1; n <= 2; n++) {
+            String out = step(l, n, "a.fake", "fine\n");
+            assertTrue(out.contains("Plugin g:a:1 or one of its dependencies could not be resolved"), out);
+            assertEquals(2, out.split(java.util.regex.Pattern.quote(LanguageServers.GET_MISSING), -1).length, out);
+        }
+        String why = assertThrows(
+                        CodeEdits.Failed.class,
+                        () -> l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", WordSearch.in(ws)))
+                .getMessage();
+        assertTrue(why.contains(LanguageServers.GET_MISSING), why);
+    }
+
     /** Spec 225, AC-04: a long stack trace gives its cause, not its last frames. */
     @Test
     void aStackTraceGivesItsCause() {

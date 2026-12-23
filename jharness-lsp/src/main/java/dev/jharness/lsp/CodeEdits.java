@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.config.LanguageServerSettings;
 import dev.jharness.events.Json;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -127,7 +129,7 @@ public final class CodeEdits {
      * @param project files that may be the project's own, the likeliest first: a rename opens these in the server
      * @param others files in folders of installed packages: only named, after the project's
      * @param complete whether these are all of them; false when there were too many to list
-     * @param unsearched files the search didn't look into (too large, unreadable), which may hold it too
+     * @param unsearched files and folders the search didn't look into (too large, unreadable), which may hold it too
      */
     public record Uses(List<Path> project, List<Path> others, boolean complete, List<Path> unsearched) {
         public Uses {
@@ -247,7 +249,11 @@ public final class CodeEdits {
                         checked(found.project(), config, file),
                         checked(found.others(), config, file),
                         found.complete(),
-                        checked(found.unsearched(), config, file));
+                        found.unsearched().stream()
+                                .filter(u -> Files.isDirectory(u, LinkOption.NOFOLLOW_LINKS)
+                                        ? servers.readable(u)
+                                        : !checked(List.of(u), config, file).isEmpty())
+                                .toList());
     }
 
     private List<Path> checked(List<Path> files, LanguageServerSettings.Server config, Path without) {
@@ -436,7 +442,10 @@ public final class CodeEdits {
         var broken = srv.projectError();
         return broken == null
                 ? " (the server hasn't finished loading the project; try again later)"
-                : servers.notLoaded(broken);
+                : servers.notLoaded(broken)
+                        + (LanguageServers.missesFromMaven(broken.getKey(), broken.getValue())
+                                ? " (" + LanguageServers.GET_MISSING + ")"
+                                : "");
     }
 
     /** Whether a server's symbol is the one asked for: jdtls lists a method as {@code add(int, int)}. */

@@ -530,11 +530,11 @@ In a trusted project, after a step that changes files a language server checks, 
   | Project | What you get |
   | --- | --- |
   | Maven, with its dependencies and plugins in `~/.m2/repository` | Errors, warnings and edits |
-  | Maven, with one missing there | No diagnostics for the Java files. The step says why: `no diagnostics yet within 5.0 s; the server couldn't load the project: pom.xml:1:44: error: … Plugin …:maven-compiler-plugin:3.15.0 … could not be resolved` |
+  | Maven, with one missing there | No diagnostics for the Java files. The step says what is missing, such as `Plugin org.apache.maven.plugins:maven-compiler-plugin:3.15.0 … could not be resolved` or `Missing artifact …`, and names [Missing Maven plugins](#missing-maven-plugins) |
   | Gradle | Syntax errors only; a rename changes one file |
   | No build file | Errors, warnings and edits |
 
-  jdtls has a Maven of its own, whose default plugin versions often differ from your `mvn`'s, so a missing plugin is common in a project that doesn't name them. Give `maven-compiler-plugin` and `maven-resources-plugin` a `<version>` in the `pom.xml` and build once. `"network": true` doesn't help: jdtls doesn't use the proxy. The first start in a project takes about 10 seconds or more, longer than `wait`, so the first diagnostics come with a later step.
+  `"network": true` doesn't download what is missing: jdtls doesn't use the proxy. [Missing Maven plugins](#missing-maven-plugins) says how to get it. The first start in a project takes about 10 seconds or more, longer than `wait`, so the first diagnostics come with a later step.
 - **Limits.** Each server's process tree is held to `memory` (resident) and `cpu` (CPU time); over either, it is stopped. A server unused for `idle` stops; the next edit starts it again.
 - **Crashes.** A server that ends by itself, fails to start or goes over a limit restarts once. A second time it is off for the rest of the session, and the agent and you are told why.
 - **Trust.** Servers may run the project's code (a project's own `typescript`, Gradle build scripts, a `.venv` Python), so none starts in an untrusted project. A trusted project's `.jharness/settings.json` may only turn servers on or off: `"languageServers": {"java": {"enabled": false}}`.
@@ -567,6 +567,57 @@ Change a shipped server or add one in `~/.jharness/settings.json`; an entry for 
 | `maxDiagnostics` | Lines the model gets per server and step | 20 (1–200) |
 | `editFiles`, `editCount`, `editBytes`, `request` | Files one [`api.code`](#edits-through-the-language-servers) edit may touch; changes it may hold; bytes it may write; the longest wait for one request, the server's start included (not the time you take to answer) | 50 (1–1,000), 5,000 (1–100,000), `4MB` (64KB–64MB), `30s` (1s–10m) |
 
+### Missing Maven plugins
+
+jdtls has a Maven of its own, whose default plugin versions often differ from your `mvn`'s. So a project that builds can still miss a plugin for jdtls when its `pom.xml` doesn't name the version. JHarness downloads nothing for jdtls; do it once like this:
+
+1. Name the versions of the two plugins jdtls needs, in the `pom.xml` (in the parent's, if the project has several modules). Keep a version it already names:
+
+   ```xml
+   <build>
+     <pluginManagement>
+       <plugins>
+         <plugin>
+           <groupId>org.apache.maven.plugins</groupId>
+           <artifactId>maven-compiler-plugin</artifactId>
+           <version>3.15.0</version>
+         </plugin>
+         <plugin>
+           <groupId>org.apache.maven.plugins</groupId>
+           <artifactId>maven-resources-plugin</artifactId>
+           <version>3.4.0</version>
+         </plugin>
+       </plugins>
+     </pluginManagement>
+   </build>
+   ```
+
+2. In your terminal, in the project's folder, download the plugins, what they need and the project's dependencies into `~/.m2/repository`. The code needn't compile:
+
+   ```
+   mvn dependency:go-offline
+   ```
+
+   When one module uses another, run `mvn install -DskipTests` in the parent's folder instead: jdtls opens one module at a time and finds the others only in `~/.m2/repository`.
+3. In JHarness, type `/lsp off`. Then, in your terminal, delete jdtls's cache, which remembers the failure (it is made again):
+
+   ```
+   rm -rf ~/.cache/jharness/lsp/java
+   ```
+
+4. Type `/lsp on`. The next change to a Java file starts jdtls again. Its diagnostics can come a step later.
+
+- **Through JHarness's own Maven tool.** Step 2 also works by asking the agent to run Maven's `test`: it downloads through the proxy, which asks for `repo.maven.apache.org` unless a rule allows it. The code must compile and its tests run. `compile` gets the plugins, but not the dependencies with `test` scope. The tool has no `dependency:go-offline`: that one is for your terminal.
+- **Without changing the `pom.xml`.** Instead of steps 1 and 2, get the exact plugins jdtls wants, in your terminal, then the dependencies. The versions here are those of jdtls 1.65; take the compiler plugin's from the message:
+
+  ```
+  mvn dependency:get -Dartifact=org.apache.maven.plugins:maven-compiler-plugin:3.15.0
+  mvn dependency:get -Dartifact=org.apache.maven.plugins:maven-resources-plugin:3.4.0
+  mvn dependency:go-offline
+  ```
+
+  This is less certain than step 1. jdtls names one missing plugin at a time, and says nothing when only `maven-resources-plugin` is missing: then no diagnostics come, and no reason either. A newer jdtls may want other versions.
+
 ### Edits through the language servers
 
 The same servers can change code from its syntax tree. The agent calls `api.code` ([api.md](api.md#code)):
@@ -581,7 +632,7 @@ The same servers can change code from its syntax tree. The agent calls `api.code
 - **The host applies the edit, never the server.** The server answers with the changes; JHarness checks every file they name and applies them all or none.
 - **The same rules as the agent's own edits.** Every file must be one `api.editFile` could write: in the workspace, not through a link, not on the deny list, not under `.jharness/`, not in a mount. They are checked again as the edit is written, after you answer, and the write follows no link; a file or folder that changed meanwhile refuses the whole edit. Edits are written as a new file renamed over the old one: it keeps its permission bits, but not extended attributes, ACLs or a security label; it gets your owner and group and a new inode; its folder must be writable. A file with a second name (a hard link) or a setuid or setgid bit isn't edited. A server may create and rename files (each checked as `writeFile` and `moveFile`, never over an existing file), but not delete them or touch folders. An edit that changes or moves a file the server's own sandbox hides from it is refused too. One bad path refuses the whole edit, and a red `▸ code refused …` line says why.
 - **Not on old text.** The server gets the file's text before each request; an edit made for another version, or for text that changed since, is refused, as is an action id whose file changed after it was listed. gopls gives version 0 for a file that isn't open; that counts as the text on disk, unless the file changed after the server started and the server may not know it yet: then the edit is refused once, for all such files, and asking again works.
-- **A rename reaches every file.** A server that has just started may know only the open files. So before a rename JHarness waits for the server's first diagnostics (at most `request`; a server that published none by then isn't waited for again until it does) and opens the files that contain the old name, up to `editFiles`, except those the agent may not read and those in folders of installed packages such as `node_modules`. If other files the server checks still contain the old name afterwards, the result has a `note` naming them, the project's own first, and the terminal line ends with `the old name is still in N other files`. They may be another symbol with the same name, a comment, or a use the server missed. This search is `api.grep`'s: it leaves out hidden files and folders, and with `rg` in a git repository the ignored ones, so a use missed there isn't named. Files it can't look into (over 10 MB without `rg`, or unreadable) are named as not searched.
+- **A rename reaches every file.** A server that has just started may know only the open files. So before a rename JHarness waits for the server's first diagnostics (at most `request`; a server that published none by then isn't waited for again until it does) and opens the files that contain the old name, up to `editFiles`, except those the agent may not read and those in folders of installed packages such as `node_modules`. If other files the server checks still contain the old name afterwards, the result has a `note` naming them, the project's own first, and the terminal line ends with `the old name is still in N other files`. They may be another symbol with the same name, a comment, or a use the server missed. This search is `api.grep`'s: it leaves out hidden files and folders, and with `rg` in a git repository the ignored ones, so a use missed there isn't named. Without `rg`, files over 10 MB, and files and folders that can't be read, are named as not searched. With `rg`, files and folders that can't be read are left out and not named. Neither searches a binary file (one with a zero byte; UTF-16 text counts as binary unless it starts with a byte order mark), nor says so.
 - **One question.** An edit asks once, as a write, with the diff of every file. A one-file edit follows your saved rules and accept-edits mode like `editFile`; a multi-file edit is allowed by saved rules only when each of its files has one, and "always" saves none.
 - **After it.** Each file gets a checkpoint (`/undo` brings them back) and a `file.changed` event, so the step's diagnostics and your [checks](#checks) follow, as after any edit. The terminal shows `▸ code rename (go): 3 files, 7 edits — rename total to sum`.
 - **A fix for one symbol.** Some fixes need the symbol's `column`, not only its line: gopls's "Create function" answers `no identifier found` for a whole line.

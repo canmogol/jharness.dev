@@ -40,16 +40,21 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T025 N8: the record `Uses` copies its lists; SpotBugs and the unused-code check are clean
 - [x] T026 Names in either Unicode form and other letter cases, on Linux and macOS; `FilePolicyTest#readsPlainOnlyAFilesOwnName`, `HostApiCodeTest#aRenameReachesFilesWithAnyName` (AC-02, AC-08)
 
+## Group 6 — Last check of PR #371
+- [x] T027 A missing Maven plugin, dependency or parent: the step names the guide's section, whose steps were followed with the real jdtls from an empty repository; `LanguageServersTest#onlyAMissingArtifactSaysHowToGetIt`, `#aStepSaysHowToGetAMissingPlugin`, `RealServersTest#javaChecksAMavenProjectOffline` (AC-04)
+- [x] T028 `CodeEditsTest#aRestartDoesntReopenARenamesFiles` waits for the second start; 50 runs in a row pass (AC-09)
+- [x] T029 Without `rg`, UTF-16 text is searched and folders that can't be read are named; the guide says what neither search names; `SearchTest#javaFallbackReadsUtf16AndNamesFoldersItCantList`, `HostApiCodeTest#aRenameSaysWhichFilesWerentSearched` (AC-02)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T001, T003, T018 |
-| AC-02 | T004, T015, T019, T023, T026 |
+| AC-02 | T004, T015, T019, T023, T026, T029 |
 | AC-03 | T001, T005, T017, T022 |
-| AC-04 | T002, T006 |
+| AC-04 | T002, T006, T027 |
 | AC-05 | T007, T013 |
 | AC-06 | T008 |
 | AC-07 | T009, T016 |
 | AC-08 | T011, T020, T024, T026 |
-| AC-09 | T012, T014, T021 |
+| AC-09 | T012, T014, T021, T028 |
