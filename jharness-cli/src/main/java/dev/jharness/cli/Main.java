@@ -1,5 +1,6 @@
 package dev.jharness.cli;
 
+import dev.jharness.agent.Opening;
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
 import dev.jharness.config.ConfigException;
@@ -173,6 +174,11 @@ public final class Main implements Callable<Integer> {
     private volatile int errColumns;
 
     private volatile Session current;
+    /** Whether signals end a session in order ({@link Ending}): in the program, not in tests that run it in their process. */
+    private boolean signals;
+
+    private volatile Ending ending;
+    private Opening opening = new Opening();
     private volatile Path homeDir;
     /** The running command, for crashes on other threads. */
     private static volatile Main active;
@@ -194,8 +200,19 @@ public final class Main implements Callable<Integer> {
             // Inside the Linux sandbox: forward the proxy port and run the build tool (D-049).
             System.exit(dev.jharness.process.ProxyBridge.run(java.util.Arrays.copyOfRange(args, 1, args.length)));
         }
+        // Before anything starts a process (the bridge above runs with its own environment, in the sandbox).
+        try {
+            dev.jharness.config.ProcessBlock.hide();
+        } catch (IllegalStateException e) {
+            System.err.println("jharness: " + e.getMessage());
+            System.exit(1);
+        }
         Thread.setDefaultUncaughtExceptionHandler(Main::uncaughtAnywhere);
-        System.exit(run(new Main(), args));
+        Main m = new Main();
+        m.signals = true;
+        int code = run(m, args);
+        Ending e = m.ending;
+        System.exit(e != null && e.code() != 0 ? e.code() : code);
     }
 
     private static void uncaughtAnywhere(Thread t, Throwable e) {
@@ -356,6 +373,9 @@ public final class Main implements Callable<Integer> {
             err.println(Tui.wrapText("jharness: " + e.getMessage(), errColumns));
             startFailed(e.getMessage());
             return 2;
+        } catch (Opening.Ended e) {
+            // A signal, which says the exit code.
+            return 1;
         } catch (IOException | java.io.UncheckedIOException e) {
             err.println(Tui.wrapText("jharness: " + e.getMessage(), errColumns));
             startFailed(e.getMessage());
@@ -368,6 +388,10 @@ public final class Main implements Callable<Integer> {
         } catch (RuntimeException | Error e) {
             return crashed(e, report(e, Thread.currentThread(), null));
         } finally {
+            Ending e = ending;
+            if (e != null) {
+                e.finished();
+            }
             current = null;
         }
     }
@@ -434,8 +458,18 @@ public final class Main implements Callable<Integer> {
         }
     }
 
-    private Session open(Path h, Path ws, Settings.Layered layered, Session.Access access)
+    private void endOn(Map<String, Integer> names, Runnable nudge) {
+        opening = new Opening();
+        if (signals) {
+            Ending e = new Ending(() -> current, opening, nudge);
+            ending = e;
+            e.on(names);
+        }
+    }
+
+    private Session open(Path h, Path ws, Settings.Layered layered, Session.Access wanted)
             throws ConfigException, IOException {
+        Session.Access access = wanted.opening(opening);
         Session s;
         if (replay != null) {
             Path file = replay.toAbsolutePath();
@@ -486,6 +520,8 @@ public final class Main implements Callable<Integer> {
                     + " are new or changed since you confirmed them;"
                     + " they are left out (start jharness in this folder to review them)");
         }
+        // Ctrl+C too: a headless run has no key handling of its own.
+        endOn(Map.of("HUP", 1, "TERM", 15, "INT", 2), () -> {});
         try (Session s = open(
                 h,
                 ws,
@@ -604,7 +640,7 @@ public final class Main implements Callable<Integer> {
             if (costStopped != null) {
                 r = new TurnResult(r.reply(), "max_cost", r.steps(), costStopped);
             }
-            int code = exitCode(r);
+            int code = ending != null && ending.code() != 0 ? ending.code() : exitCode(r);
             if (text) {
                 out.println();
                 if (r.stopReason().equals("error")) {
@@ -745,6 +781,8 @@ public final class Main implements Callable<Integer> {
                 }
             }
             Settings.Layered settings = layered(h, ws, trusted);
+            // Not before the questions above: with no session yet there is nothing to end, and no answer to make up.
+            endOn(Map.of("HUP", 1, "TERM", 15), tui::end);
             try (Session s = open(
                     h,
                     ws,

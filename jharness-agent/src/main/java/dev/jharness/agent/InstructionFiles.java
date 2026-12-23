@@ -124,7 +124,7 @@ public final class InstructionFiles {
             }
         }
         String norm = rel.normalize().toString().replace('\\', '/');
-        if (norm.equals(".jharness") || norm.startsWith(".jharness/")) {
+        if (dev.jharness.security.Spelling.inProjectFolder(norm)) {
             return new Refused(path, ".jharness/ holds JHarness's own settings, which the model never sees");
         }
         if (!Files.exists(ws.root().resolve(rel), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
@@ -137,7 +137,7 @@ public final class InstructionFiles {
             return new Refused(path, e.getMessage());
         }
         String relReal = ws.relative(real);
-        if (relReal.equals(".jharness") || relReal.startsWith(".jharness/")) {
+        if (dev.jharness.security.Spelling.inProjectFolder(relReal)) {
             return new Refused(path, "it leads into .jharness/, which holds JHarness's own settings");
         }
         try {

@@ -651,9 +651,23 @@ final class Tui {
     /** Set when a finished subagent woke the prompt (spec 054), so the interrupt isn't Ctrl+C. */
     private volatile boolean delivering;
 
+    private volatile boolean ending;
+
+    /** Spec 228: a signal ends the program, from another thread: ends the prompt or question that reads now, and the loop. */
+    void end() {
+        ending = true;
+        prompter().endAsking();
+        synchronized (promptLock) {
+            Thread t = promptThread;
+            if (t != null) {
+                t.interrupt();
+            }
+        }
+    }
+
     private void loop(Session session) {
         boolean keepTyping = false;
-        while (true) {
+        while (!ending) {
             if (keepTyping) {
                 // The user had begun a message when the wake came: it brings the replies along, as spec 054 says.
                 keepTyping = false;
@@ -698,7 +712,9 @@ final class Tui {
                 break;
             } finally {
                 // A finished subagent may have woken the prompt (spec 054); the wake is spent either way.
-                promptThread = null;
+                synchronized (promptLock) {
+                    promptThread = null;
+                }
                 delivering = false;
                 Thread.interrupted();
             }
@@ -1329,6 +1345,9 @@ final class Tui {
     volatile boolean autoCapped;
     /** The thread reading the main prompt, while it reads; a finished subagent wakes it (spec 054). */
     private volatile Thread promptThread;
+
+    /** So {@link #end} never interrupts the main thread after its prompt ended. */
+    private final Object promptLock = new Object();
 
     /**
      * Background subagents finished (spec 054): the main agent takes a turn with their replies, unless {@code agent.autoTurns}

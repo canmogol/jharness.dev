@@ -300,6 +300,18 @@ class GitNetworkTest {
                 refused.getMessage());
         assertFalse(Files.exists(a.resolve(".jharness/network.rules")));
 
+        // Spec 228: nor under another spelling of the folder, which macOS takes for the same one.
+        String g = srv.git.toString();
+        GitServer.sh(b, g, "switch", "-q", "-c", "other", "HEAD~1");
+        Files.createDirectories(b.resolve(".JHARNESS"));
+        Files.writeString(b.resolve(".JHARNESS/network.rules"), "default allow\n");
+        GitServer.sh(b, g, "add", ".JHARNESS");
+        GitServer.sh(b, g, "commit", "-q", "-m", "open the network");
+        ok(gb, "{\"op\":\"push\",\"ref\":\"other\"}");
+        refused = assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"pull\",\"ref\":\"other\"}")));
+        assertTrue(refused.getMessage().contains("ask the user to pull"), refused.getMessage());
+        assertFalse(Files.exists(a.resolve(".JHARNESS")));
+
         String all = events.toString();
         assertFalse(
                 all.contains(GitServer.TOKEN) || all.contains(GitOperations.basic(GitServer.TOKEN)),

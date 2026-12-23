@@ -223,6 +223,15 @@ class HostApiCodeTest {
             assertTrue(
                     err.contains("deny list") || err.contains("JHarness project configuration"), target + ": " + err);
         }
+        // Spec 228: another spelling of the project's folder, which macOS takes for the same one, in a repository that
+        // stores it so.
+        write(".JHARNESS/hooks/h.fake", "{}\n");
+        String spelled = edit.replace("%s", ".JHARNESS/hooks/h.fake").replace("{root}/", "{root}");
+        Files.writeString(extra, "[" + spelled + "]");
+        String other = error(api.code(
+                "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
+        // Where the two spellings are one folder, the path isn't the file's own name, which is refused first.
+        assertTrue(other.contains("JHarness project configuration") || other.contains("goes through a link"), other);
         Files.writeString(extra, "[{\"kind\": \"create\", \"uri\": \"file://" + tmp.resolve("evil.fake") + "\"}]");
         assertTrue(error(api.code(
                         "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"))
@@ -232,7 +241,7 @@ class HostApiCodeTest {
         assertFalse(Files.exists(tmp.resolve("evil.fake")));
         assertTrue(asked.stream().noneMatch(o -> o.kind() == Operation.Kind.WRITE), "a refused edit asks nothing");
         assertTrue(of("file.changed").isEmpty());
-        assertEquals(4, of("code.refused").size());
+        assertEquals(5, of("code.refused").size());
         assertEquals("edit", of("code.refused").getFirst().body().get("via").asText());
     }
 

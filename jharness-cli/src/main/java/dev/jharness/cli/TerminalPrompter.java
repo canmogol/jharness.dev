@@ -175,6 +175,16 @@ final class TerminalPrompter implements Prompter {
         }
     }
 
+    /** Spec 228: the program ends: the question asked now ends without an answer, which is no. */
+    void endAsking() {
+        synchronized (held) {
+            Asking a = asking;
+            if (a != null) {
+                wake.accept(a.thread());
+            }
+        }
+    }
+
     /** Whether a main-agent question is held (spec 055). */
     boolean holding() {
         synchronized (held) {

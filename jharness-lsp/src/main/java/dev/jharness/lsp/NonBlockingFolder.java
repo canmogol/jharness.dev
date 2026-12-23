@@ -9,6 +9,7 @@ import java.nio.channels.ClosedChannelException;
 import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -25,6 +26,8 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -256,6 +259,76 @@ public final class NonBlockingFolder implements Closeable {
         ensureOpen();
         oneName(name);
         stream.deleteFile(name);
+    }
+
+    /**
+     * Removes the folder {@code root} and all it holds, as far as it can. Every folder is opened from the one above it,
+     * never following a link, and every name is removed in the open folder that held it. So a process that swaps a folder
+     * for a link meanwhile sends nothing elsewhere: the link itself is removed. (Listing the tree first and then deleting
+     * by full path would follow it.)
+     *
+     * @return whether it is gone
+     */
+    public static boolean deleteTree(Path root) {
+        Path abs = root.toAbsolutePath().normalize();
+        Path above = abs.getParent();
+        Path name = abs.getFileName();
+        if (above == null || name == null) {
+            return false;
+        }
+        try (NonBlockingFolder parent = open(above)) {
+            return parent.deleteAll(name);
+        } catch (IOException e) {
+            return !Files.exists(abs, LinkOption.NOFOLLOW_LINKS);
+        }
+    }
+
+    private boolean deleteAll(Path name) {
+        try {
+            if (!stream.getFileAttributeView(name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+                    .readAttributes()
+                    .isDirectory()) {
+                stream.deleteFile(name);
+                return true;
+            }
+            boolean all = true;
+            try (NonBlockingFolder f = folder(name)) {
+                f.makeWritable();
+                // Read whole before the first delete, which some file systems' listings don't bear.
+                List<Path> names = new ArrayList<>();
+                f.stream.forEach(p -> names.add(p.getFileName()));
+                for (Path n : names) {
+                    all &= f.deleteAll(n);
+                }
+            } catch (NotDirectoryException | NotTheFileChecked e) {
+                // Swapped since it was looked at: what has the name now is a link or a file, or stays.
+                stream.deleteFile(name);
+                return true;
+            }
+            if (all) {
+                stream.deleteDirectory(name);
+            }
+            return all;
+        } catch (NoSuchFileException e) {
+            return true;
+        } catch (IOException | DirectoryIteratorException e) {
+            return false;
+        }
+    }
+
+    /** What a read-only folder of the user's holds (a Go module cache's) can't be deleted before. */
+    private void makeWritable() throws IOException {
+        PosixFileAttributeView v = stream.getFileAttributeView(PosixFileAttributeView.class);
+        if (v != null && !v.readAttributes().permissions().contains(PosixFilePermission.OWNER_WRITE)) {
+            v.setPermissions(PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    /** Removes the empty folder {@code name}, not following a link. */
+    public void deleteFolder(Path name) throws IOException {
+        ensureOpen();
+        oneName(name);
+        stream.deleteDirectory(name);
     }
 
     @Override

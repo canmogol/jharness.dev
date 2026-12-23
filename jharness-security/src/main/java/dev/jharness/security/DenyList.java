@@ -219,10 +219,10 @@ public final class DenyList {
     /**
      * Spec 216: case folded fully, one character to several where Unicode says so ({@code ß} and {@code ẞ} to
      * {@code SS}, {@code ﬁ} to {@code FI}), as APFS compares names; on top of {@link Pattern#UNICODE_CASE}, which folds
-     * one character to one.
+     * one character to one. Without the characters HFS+ ignores in a name.
      */
     static String fold(String s) {
-        return s.toLowerCase(java.util.Locale.ROOT).toUpperCase(java.util.Locale.ROOT);
+        return Spelling.fold(Spelling.withoutIgnored(s));
     }
 
     /** The globs as written. */

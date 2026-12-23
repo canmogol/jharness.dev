@@ -9,6 +9,7 @@ import dev.jharness.process.ToolDefinition.Field;
 import dev.jharness.process.ToolDefinition.Proxy;
 import dev.jharness.process.ToolDefinition.Type;
 import dev.jharness.security.DenyList;
+import dev.jharness.security.Spelling;
 import dev.jharness.security.Workspace;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -1033,6 +1034,7 @@ public final class BuildOperations {
         for (String h : ChildSandbox.HOME_HIDDEN) {
             String entry = "~/" + h;
             if (!h.equals(".jharness")
+                    && !h.equals(dev.jharness.security.HiddenHome.KEYCHAINS)
                     && !given.contains(entry)
                     && (out.contains(home.resolve(h).toString()) || out.contains(entry))) {
                 named.add(entry);
@@ -1269,7 +1271,7 @@ public final class BuildOperations {
         String rel = workspace.relative(real);
         if (!rel.equals(".")) {
             for (String part : rel.split("/")) {
-                if (part.equals(".git") || part.equals(".jharness")) {
+                if (Spelling.same(part, ".git") || Spelling.same(part, ".jharness")) {
                     throw new OperationException("\"" + field + "\" can't be in " + part + "/: " + value);
                 }
             }

@@ -15,10 +15,13 @@ public final class HiddenHome {
 
     private HiddenHome() {}
 
+    /** The user's keychain files, which no tool definition gives back either (D-220). */
+    public static final String KEYCHAINS = "Library/Keychains";
+
     /**
      * What every child can't read under the home, relative to it: D-048's credential folders, and since spec 177 (D-213,
      * F-06) the credential files and folders other tools keep there. A user's own tool definition may give one back
-     * read-only ({@code ChildSandbox.Reads}), never {@code .jharness}.
+     * read-only ({@code ChildSandbox.Reads}), never {@code .jharness} or {@link #KEYCHAINS}.
      */
     public static final List<String> PATHS = List.of(
             ".jharness",
@@ -76,7 +79,13 @@ public final class HiddenHome {
             "Library/Application Support/pypoetry/auth.toml",
             "Library/Preferences/helm/registry/config.json",
             "Library/Preferences/pnpm/rc",
-            "Library/Application Support/glab-cli");
+            "Library/Application Support/glab-cli",
+            // Spec 228: macOS's keychain files, and where Apple's upload tools look for App Store Connect API keys:
+            // private keys in plain text (*.p8), which no deny glob matches.
+            KEYCHAINS,
+            ".appstoreconnect",
+            ".private_keys",
+            "private_keys");
 
     /**
      * Spec 186 (reviews B3 and C2 of PR #303): where the host's environment moves files and folders of {@link #PATHS}.

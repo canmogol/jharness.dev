@@ -256,8 +256,7 @@ public final class FolderInstructions {
             for (String m : marked) {
                 for (String folder : chain(m)) {
                     if (!st.checked.add(folder)
-                            || folder.equals(".jharness")
-                            || folder.startsWith(".jharness/")
+                            || dev.jharness.security.Spelling.inProjectFolder(folder)
                             || folder.equals(".git")
                             || folder.startsWith(".git/")) {
                         continue;

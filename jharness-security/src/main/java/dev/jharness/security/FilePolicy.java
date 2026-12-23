@@ -4,7 +4,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -34,8 +33,8 @@ public final class FilePolicy {
      */
     private final List<Credential> credentials;
 
-    /** A hidden credential file or folder: as shown in messages, and lower case for matching. */
-    private record Credential(Path shown, Path lower) {}
+    /** A hidden credential file or folder: as shown in messages, and its {@link Spelling#key} for matching. */
+    private record Credential(Path shown, Path key) {}
 
     /**
      * @param home the session's home (another than the user's only with the hidden test option {@code --home}), or null; the
@@ -94,7 +93,7 @@ public final class FilePolicy {
         }
         List<Credential> out = new ArrayList<>();
         for (Path p : all) {
-            out.add(new Credential(p, Path.of(p.toString().toLowerCase(Locale.ROOT))));
+            out.add(new Credential(p, key(p)));
         }
         return List.copyOf(out);
     }
@@ -228,7 +227,7 @@ public final class FilePolicy {
 
     /**
      * Spec 212 (D-248): the JHarness folder that {@code p} (absolute) lies in, or with {@code holding} also one it holds,
-     * compared as written and with its links resolved, ignoring case (macOS file systems mostly ignore it); empty if none.
+     * compared as written and with its links resolved, in any spelling ({@link Spelling}); empty if none.
      */
     public Optional<Path> jharnessFolder(Path p, boolean holding) {
         Path a = p.toAbsolutePath().normalize();
@@ -244,16 +243,18 @@ public final class FilePolicy {
         return Optional.empty();
     }
 
-    /** Whether {@code p} is {@code dir} or lies below it, by name, ignoring case. */
+    /** Whether {@code p} is {@code dir} or lies below it, by name, in any spelling ({@link Spelling}). */
     public static boolean under(Path p, Path dir) {
-        Path pl = Path.of(p.toString().toLowerCase(Locale.ROOT));
-        Path dl = Path.of(dir.toString().toLowerCase(Locale.ROOT));
-        return pl.startsWith(dl);
+        return key(p).startsWith(key(dir));
+    }
+
+    private static Path key(Path p) {
+        return Path.of(Spelling.key(p.toString()));
     }
 
     /**
      * Spec 216 (D-250): the hidden credential file or folder that {@code p} (absolute) lies in, or with {@code holding} also one
-     * it holds, compared as written and with its links resolved, ignoring case; empty if none.
+     * it holds, compared as written and with its links resolved, in any spelling; empty if none.
      */
     public Optional<Path> credential(Path p, boolean holding) {
         return credential(forms(p), holding);
@@ -261,9 +262,9 @@ public final class FilePolicy {
 
     private Optional<Path> credential(List<Path> forms, boolean holding) {
         for (Path x : forms) {
-            Path xl = Path.of(x.toString().toLowerCase(Locale.ROOT));
+            Path xk = key(x);
             for (Credential c : credentials) {
-                if (xl.startsWith(c.lower()) || holding && c.lower().startsWith(xl)) {
+                if (xk.startsWith(c.key()) || holding && c.key().startsWith(xk)) {
                     return Optional.of(c.shown());
                 }
             }
@@ -330,7 +331,10 @@ public final class FilePolicy {
         }
     }
 
-    /** A path the agent may write: in the workspace, not denied, not under {@code .jharness/}. */
+    /**
+     * A path the agent may write: in the workspace, not denied, not under {@code .jharness/} in any spelling, as the folder
+     * may not exist yet, so its real name can't be asked for.
+     */
     public Target write(String path) {
         if (mountFor(path).isPresent()) {
             throw new Workspace.PathException(path + " is in a read-only mounted folder");
@@ -339,7 +343,7 @@ public final class FilePolicy {
         String rel = workspace.relative(real);
         checkWorkspace(rel, path);
         guard(real, path, true);
-        if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
+        if (Spelling.inProjectFolder(rel)) {
             throw new Workspace.PathException(
                     path + " is JHarness project configuration, which the agent can't change" + saveHint(rel));
         }

@@ -161,6 +161,26 @@ class MountsTest {
         }
     }
 
+    /** Spec 228: a credential folder of the home, or a folder in one, isn't mounted, in any spelling. */
+    @Test
+    void aCredentialFolderIsNeverMounted() throws Exception {
+        Files.createDirectories(home.resolve(".ssh/keys"));
+        Files.createDirectories(home.resolve("Library/Keychains/made-up"));
+        Files.createDirectories(home.resolve("Library/Caches"));
+        Files.createSymbolicLink(home.resolve("kc"), home.resolve("Library/Keychains"));
+        try (Session s = open("{}", true, "done")) {
+            MountStore m = s.mounts();
+            for (String x : List.of(".ssh", ".ssh/keys", "Library/Keychains", "Library/Keychains/made-up", "kc")) {
+                String p = home.resolve(x).toString();
+                var e = assertThrows(IllegalArgumentException.class, () -> m.check(p), x);
+                assertTrue(e.getMessage().contains("credential"), x + ": " + e.getMessage());
+            }
+            assertEquals(
+                    home.resolve("Library/Caches").toRealPath(),
+                    m.check(home.resolve("Library/Caches").toString()));
+        }
+    }
+
     /** AC-02: an untrusted project mounts for the session by default, or in the user's settings; never in its own. */
     @Test
     void untrustedProjects() throws Exception {

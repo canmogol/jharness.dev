@@ -483,6 +483,12 @@ public final class ChildSandbox {
             if (!Files.isExecutable(SANDBOX_EXEC)) {
                 return unavailable(real, m, SANDBOX_EXEC + " is missing");
             }
+            try {
+                projectFolderWhereNamesDiffer(real.workspace());
+            } catch (IOException e) {
+                return unavailable(
+                        real, m, "cannot create " + real.workspace().resolve(".jharness") + ": " + e.getMessage());
+            }
         } else if (os.contains("linux")) {
             m = Mechanism.BUBBLEWRAP;
             if (!Files.isExecutable(BWRAP)) {
@@ -544,6 +550,17 @@ public final class ChildSandbox {
             return unavailable(real, m, m.wire() + " did not stop a write outside the workspace");
         }
         return s;
+    }
+
+    /**
+     * Spec 228: on an HFS+ or exFAT volume (an external disk, a disk image) the project's {@code .jharness} is made when it
+     * isn't there. Both ignore some characters in a name that Seatbelt doesn't, so a child could make the folder under such
+     * a name; one that exists is matched by where it is. APFS needs nothing: Seatbelt folds names as it does.
+     */
+    static void projectFolderWhereNamesDiffer(Path workspace) throws IOException {
+        if (List.of("hfs", "exfat").contains(Files.getFileStore(workspace).type())) {
+            Files.createDirectories(workspace.resolve(".jharness"));
+        }
     }
 
     private static ChildSandbox unavailable(Policy p, Mechanism m, String reason) {

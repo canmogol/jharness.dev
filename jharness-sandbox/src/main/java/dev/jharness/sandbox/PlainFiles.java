@@ -608,6 +608,23 @@ final class PlainFiles {
         }
     }
 
+    /** Deletes the empty folder {@code folder}, through the folders from the root, none followed if it is a link. */
+    // As in delete: the very object decides who closes the folder stream.
+    @SuppressWarnings("ReferenceEquality")
+    static void removeFolder(Path root, Path folder) throws IOException {
+        List<Path> parts = parts(root, folder);
+        try (NonBlockingFolder top = top(root)) {
+            NonBlockingFolder dir = folder(top, root, parts, false, PlainFiles::noHook);
+            try {
+                dir.deleteFolder(parts.getLast());
+            } finally {
+                if (dir != top) {
+                    dir.close();
+                }
+            }
+        }
+    }
+
     /** Whether the file exists as anything, a link included, without following one. */
     static boolean exists(Path file) {
         return Files.exists(file, LinkOption.NOFOLLOW_LINKS);

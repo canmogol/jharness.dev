@@ -57,7 +57,7 @@ public final class Session implements AutoCloseable {
     private final TurnCounter turns;
     private final Settings settings;
     private EgressProxy proxy;
-    private Path sessionDir;
+    private SessionTemp temp;
     private volatile Secrets secrets;
     /** Spec 183: what the session's timed waits read; the real clock but in tests. */
     private volatile dev.jharness.events.HostClock clock = dev.jharness.events.HostClock.SYSTEM;
@@ -183,7 +183,8 @@ public final class Session implements AutoCloseable {
             boolean interactive,
             SessionState.Resume resume,
             boolean plugins,
-            dev.jharness.events.HostClock clock) {
+            dev.jharness.events.HostClock clock,
+            Opening opening) {
         public Access(
                 PermissionGate gate,
                 Prompter prompter,
@@ -202,7 +203,8 @@ public final class Session implements AutoCloseable {
                     interactive,
                     resume,
                     plugins,
-                    dev.jharness.events.HostClock.SYSTEM);
+                    dev.jharness.events.HostClock.SYSTEM,
+                    new Opening());
         }
 
         public Access(
@@ -226,27 +228,27 @@ public final class Session implements AutoCloseable {
 
         /** Spec 128: whether plugins load (the terminal UI, unless {@code --no-plugins}; never {@code -p}). */
         public Access plugins(boolean p) {
-            return new Access(gate, prompter, trusted, agent, projectTools, interactive, resume, p, clock);
+            return new Access(gate, prompter, trusted, agent, projectTools, interactive, resume, p, clock, opening);
         }
 
         /** Whether the project is trusted (D-011); recorded in {@code session.started}. */
         public Access trusted(boolean t) {
-            return new Access(gate, prompter, t, agent, projectTools, interactive, resume, plugins, clock);
+            return new Access(gate, prompter, t, agent, projectTools, interactive, resume, plugins, clock, opening);
         }
 
         /** The custom agent to run as (spec 025), or null for the built-in one. */
         public Access agent(AgentDefinition a) {
-            return new Access(gate, prompter, trusted, a, projectTools, interactive, resume, plugins, clock);
+            return new Access(gate, prompter, trusted, a, projectTools, interactive, resume, plugins, clock, opening);
         }
 
         /** Whether a trusted project's own tools count; false when the user didn't confirm their changes (D-066). */
         public Access projectTools(boolean use) {
-            return new Access(gate, prompter, trusted, agent, use, interactive, resume, plugins, clock);
+            return new Access(gate, prompter, trusted, agent, use, interactive, resume, plugins, clock, opening);
         }
 
         /** A person can switch to a subagent to answer a held question (the terminal UI, spec 033). */
         public Access interactive(boolean i) {
-            return new Access(gate, prompter, trusted, agent, projectTools, i, resume, plugins, clock);
+            return new Access(gate, prompter, trusted, agent, projectTools, i, resume, plugins, clock, opening);
         }
 
         /**
@@ -254,12 +256,17 @@ public final class Session implements AutoCloseable {
          * gap); {@link dev.jharness.events.HostClock#SYSTEM} but in tests, which pass a simulated one.
          */
         public Access clock(dev.jharness.events.HostClock c) {
-            return new Access(gate, prompter, trusted, agent, projectTools, interactive, resume, plugins, c);
+            return new Access(gate, prompter, trusted, agent, projectTools, interactive, resume, plugins, c, opening);
+        }
+
+        /** Spec 228: what the opening makes is kept in {@code o}, through which another thread can break it off. */
+        public Access opening(Opening o) {
+            return new Access(gate, prompter, trusted, agent, projectTools, interactive, resume, plugins, clock, o);
         }
 
         /** Start from a saved session (spec 043): continue it, or fork a new one from it; null for a new session. */
         public Access resume(SessionState.Resume r) {
-            return new Access(gate, prompter, trusted, agent, projectTools, interactive, r, plugins, clock);
+            return new Access(gate, prompter, trusted, agent, projectTools, interactive, r, plugins, clock, opening);
         }
     }
 
@@ -312,6 +319,34 @@ public final class Session implements AutoCloseable {
             LoggedProviderFactory providers,
             String profileName)
             throws IOException, ConfigException {
+        Opening opening = access.opening();
+        try {
+            opening.begin();
+            Session s = build(home, workspacePath, settings, access, providers, profileName, opening);
+            opening.finish();
+            return s;
+        } catch (IOException | ConfigException | RuntimeException | Error e) {
+            boolean ended = opening.ended();
+            opening.close();
+            if (ended) {
+                // Whatever the broken-off step made of it.
+                Opening.Ended x = new Opening.Ended();
+                x.addSuppressed(e);
+                throw x;
+            }
+            throw e;
+        }
+    }
+
+    private static Session build(
+            Path home,
+            Path workspacePath,
+            Settings settings,
+            Access access,
+            LoggedProviderFactory providers,
+            String profileName,
+            Opening opening)
+            throws IOException, ConfigException {
         Workspace ws = new Workspace(workspacePath);
         // Before anything starts, so a missing secret leaves nothing running (spec 017).
         Secrets loaded = Secrets.load(home, Environment::get);
@@ -331,6 +366,7 @@ public final class Session implements AutoCloseable {
         }
         EventBus bus = new EventBus(id);
         SessionLog log = SessionLog.open(home, ws.root(), bus.session());
+        opening.keep(log);
         bus.subscribe(log);
         // Notices published while the session opens, before a screen listens.
         StartNotices starting = new StartNotices();
@@ -345,6 +381,7 @@ public final class Session implements AutoCloseable {
                         turns.get(), "session.log_notice", Json.object().put("notice", n))));
         // Spec 206 (D-235): the model body log; its file is made only when a profile that logs sends a request.
         BodyLog bodies = BodyLog.open(home, ws.root(), bus.session());
+        opening.keep(bodies);
         bodies.onNotice(n -> Thread.ofVirtual()
                 .name("jharness-body-log-notice")
                 .start(() -> bus.publish(
@@ -354,6 +391,7 @@ public final class Session implements AutoCloseable {
             bodies.secrets(List.of(reviewerKey));
         }
         EgressProxy proxy = startProxy(home, ws.root(), settings, access, bus, turns);
+        opening.keep(() -> stopProxy(proxy));
         ModelProvider provider = providers.create(bus, turns, bodies);
         AgentDefinition agent = access.agent();
         dev.jharness.config.Themes.Resolved theme =
@@ -393,7 +431,9 @@ public final class Session implements AutoCloseable {
         String contextNotice = provider.discoverContext();
         // <sessionDir>/tmp is the children's TMPDIR; <sessionDir>/net holds the proxy socket and Maven's settings
         // (D-049).
-        Path sessionDir = Files.createTempDirectory("jharness-");
+        SessionTemp temp = SessionTemp.create();
+        opening.keep(temp);
+        Path sessionDir = temp.dir();
         Path childTmp = Files.createDirectory(sessionDir.resolve("tmp"), OWNER_ONLY);
         Path netDir = Files.createDirectory(sessionDir.resolve("net"), OWNER_ONLY);
         // Spec 177: the deny list's workspace files are hidden from children too (F-02), as the wider home list is
@@ -431,6 +471,7 @@ public final class Session implements AutoCloseable {
                 .ifPresent(n -> bus.publish(
                         turns.get(), "session.log_notice", Json.object().put("notice", n)));
         ProcessRunner runner = new ProcessRunner(bus, turns, settings.timeouts().outputChars(), sandbox);
+        opening.processes(runner);
         ProcessRunner dictationRunner = new ProcessRunner(
                 bus,
                 () -> new dev.jharness.events.Origin("dictation", 0),
@@ -628,6 +669,7 @@ public final class Session implements AutoCloseable {
                 mcp,
                 lsp.code());
         AgentIsolate isolate = new IsolateManager(settings.sandbox(), bus, turns).create("main", "main");
+        opening.keep(isolate);
         // Spec 079: the saved functions, in every block of every agent as fn.
         FunctionLibrary functions = new FunctionLibrary(home, ws.root(), access.trusted());
         isolate.useFunctions(functions::sources);
@@ -887,7 +929,7 @@ public final class Session implements AutoCloseable {
         plans.useSkills(skills, new SkillStore(home, ws.root(), access.trusted(), bus, turns));
         s.skills = skills;
         s.proxy = proxy;
-        s.sessionDir = sessionDir;
+        s.temp = temp;
         return s;
     }
 
@@ -1025,6 +1067,11 @@ public final class Session implements AutoCloseable {
     }
 
     /** Starts the egress proxy (D-025, spec 011) and points every HTTP client the session builds at it. */
+    private static void stopProxy(EgressProxy proxy) {
+        HttpClients.stopProxy(proxy.address());
+        proxy.close();
+    }
+
     private static EgressProxy startProxy(
             Path home, Path root, Settings settings, Access access, EventBus bus, TurnCounter turns)
             throws IOException, ConfigException {
@@ -1312,13 +1359,22 @@ public final class Session implements AutoCloseable {
         String now = stamp(CommandRunner.userFolder(home)) + "|"
                 + (trusted ? stamp(CommandRunner.projectFolder(workspace.root())) : "");
         if (commands == null || !now.equals(commandsStamp)) {
-            commands = CommandRunner.load(home, workspace.root(), trusted, settings, bus, turns, services);
+            commands = CommandRunner.load(
+                    home, workspace.root(), trusted, settings, bus, turns, services, runningCommands);
             commandsStamp = now;
         }
         return commands;
     }
 
     private String commandsStamp;
+
+    /** The isolates of slash commands that run or load now. */
+    private final java.util.Set<AgentIsolate> runningCommands = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Stops the slash commands that run or load now; for a program that is ending, to be called until it has. */
+    public void stopCommands() {
+        runningCommands.forEach(AgentIsolate::cancel);
+    }
 
     /** A folder's file names, sizes and times, so a change shows; {@code -} when there is no folder. */
     static String stamp(Path dir) {
@@ -2222,9 +2278,10 @@ public final class Session implements AutoCloseable {
     private Runnable pendingReload;
     /**
      * Where reloads of MCP servers, tools and instruction files run: one long-lived thread, since a stdio server started on a
-     * thread that ends would end with it (bubblewrap's {@code --die-with-parent}).
+     * thread that ends would end with it (bubblewrap's {@code --die-with-parent}). Volatile, so that closing needn't wait
+     * for the session's lock.
      */
-    private java.util.concurrent.ExecutorService reloader;
+    private volatile java.util.concurrent.ExecutorService reloader;
 
     private void turnEnded() {
         Runnable r = null;
@@ -3008,8 +3065,30 @@ public final class Session implements AutoCloseable {
         return settings;
     }
 
+    /**
+     * Stops the main agent's turn and every subagent, for good: the program is ending. {@link #close} then finds nothing
+     * that starts another process.
+     */
+    public void stopWork() {
+        loop.cancel();
+        subagents.stopAll();
+    }
+
+    private final Object closing = new Object();
+    private boolean closed;
+
+    /** Closes the session once; a second caller waits until the first has. */
     @Override
     public void close() throws IOException {
+        synchronized (closing) {
+            if (!closed) {
+                closed = true;
+                closeAll();
+            }
+        }
+    }
+
+    private void closeAll() throws IOException {
         // Not under branchLock: a check holding it may be publishing; shutdownNow only interrupts it.
         var timer = branchTimer;
         if (timer != null) {
@@ -3054,11 +3133,10 @@ public final class Session implements AutoCloseable {
         }
         isolate.close();
         if (proxy != null) {
-            HttpClients.stopProxy(proxy.address());
-            proxy.close();
+            stopProxy(proxy);
         }
-        if (sessionDir != null) {
-            deleteTree(sessionDir);
+        if (temp != null) {
+            temp.close();
         }
         if (bodies != null) {
             bodies.close();
@@ -3069,19 +3147,4 @@ public final class Session implements AutoCloseable {
     private static final java.nio.file.attribute.FileAttribute<?> OWNER_ONLY =
             java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
                     java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-
-    /** Removes the session folder (children's temp folder, proxy socket, Maven settings); best effort. */
-    private static void deleteTree(Path root) {
-        try (var walk = Files.walk(root)) {
-            walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> {
-                try {
-                    Files.deleteIfExists(f);
-                } catch (IOException e) {
-                    // left for the OS to clean
-                }
-            });
-        } catch (IOException e) {
-            // already gone
-        }
-    }
 }

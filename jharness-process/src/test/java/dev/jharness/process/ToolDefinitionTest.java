@@ -211,6 +211,22 @@ class ToolDefinitionTest {
                 Source.USER));
     }
 
+    /** Spec 228: no tool file gives a child the keychains or JHarness's own folder, in any spelling a file system may take. */
+    @Test
+    void protectedHomeFoldersAreRefusedInEverySpelling() {
+        String base =
+                "{\"executable\":\"go\",\"proxy\":\"env\",\"operations\":{\"x\":{\"args\":[\"x\"]}},\"KEY\":[\"PATH\"]}";
+        for (String p : List.of("~/Library/Keychains", "~/library/KEYCHAINS/login.keychain-db")) {
+            assertTrue(error(base.replace("KEY", "reads").replace("PATH", p)).contains("keychains"), p);
+        }
+        for (String p : List.of("~/.JHARNESS/secrets", "~/.jharne\u017f\u017f/secrets", "~/.jhar\u200cness")) {
+            assertTrue(error(base.replace("KEY", "reads").replace("PATH", p)).contains("no tool reads it"), p);
+        }
+        for (String p : List.of("~/.SSH", "~/.\u017fsh", "~/.JHARNESS", "~/.jharne\u017fs/tools")) {
+            assertTrue(error(base.replace("KEY", "writable").replace("PATH", p)).contains("can't be made writable"), p);
+        }
+    }
+
     /** Spec 177 AC-03: "reads" gives back hidden home paths and deny-listed workspace files, from the user's own files only. */
     @Test
     void readsComeOnlyFromTheUsersOwnFilesAndOnlyForHiddenPaths() throws Exception {
