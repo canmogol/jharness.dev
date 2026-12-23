@@ -393,6 +393,7 @@ public final class EgressProxy implements AutoCloseable {
                         why,
                         head.start(),
                         "Proxy-Authenticate: Basic realm=\"jharness\"\r\n");
+                drain(client, in, head);
                 return;
             }
             // Review R3 (RFC 9112 2.2): a bare CR or LF inside a line could carry a second Host or a Transfer-Encoding
@@ -559,6 +560,7 @@ public final class EgressProxy implements AutoCloseable {
         InetAddress ip = check(host, port, caller);
         if (ip == null) {
             respond(out, 403, "Forbidden", DENIED_HEADER);
+            drain(client, in, head);
             return;
         }
         String path = u.getRawPath() == null || u.getRawPath().isEmpty() ? "/" : u.getRawPath();
@@ -710,6 +712,7 @@ public final class EgressProxy implements AutoCloseable {
                     .put("port", port)
                     .put("ip", ip.getHostAddress())
                     .put("caller", caller);
+            alwaysCountsFor(detail);
             Prompter.Answer a = asker.ask(
                     caller,
                     new Operation(
@@ -722,6 +725,7 @@ public final class EgressProxy implements AutoCloseable {
             }
             bus.publish(origin.get(), "network.asked", event(host, port, ip, "no rule matched"));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress());
+            alwaysCountsFor(detail);
             return answered(
                     prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail)),
                     caller,
@@ -743,6 +747,15 @@ public final class EgressProxy implements AutoCloseable {
                 try {
                     appendProjectRule("allow " + ruleTarget(host, port));
                 } catch (IOException | ConfigException e) {
+                    bus.publish(
+                            originOf(caller),
+                            "session.log_notice",
+                            Json.object()
+                                    .put(
+                                            "notice",
+                                            "The rule for " + key
+                                                    + " wasn't saved, so it counts for this session only: "
+                                                    + e.getMessage()));
                     return "allowed by the user for this session (could not save the rule: " + e.getMessage() + ")";
                 }
                 return "allowed by the user; saved to " + projectRules;
@@ -767,8 +780,38 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
-    /** Appends a line to the project's rules file and reloads (D-047). */
+    /** Whether the project's rules are the user's own, as in the home folder; an "always" then counts in every project. */
+    public void rulesCountEverywhere(java.util.function.BooleanSupplier everywhere) {
+        this.everywhere = everywhere;
+    }
+
+    private volatile java.util.function.BooleanSupplier everywhere = () -> false;
+
+    /** Puts what an "always" would count for into the question, when it isn't this project. */
+    private void alwaysCountsFor(com.fasterxml.jackson.databind.node.ObjectNode detail) {
+        Path link = link();
+        if (link != null) {
+            detail.put("always", "for this session (" + link.getFileName() + " is a link)");
+        } else if (everywhere.getAsBoolean()) {
+            detail.put("always", "for every project");
+        }
+    }
+
+    /** The rules file or its folder, if it is a link; null when neither is. The rest of the path is the user's choice. */
+    private Path link() {
+        Path dir = projectRules.getParent();
+        if (dir != null && Files.isSymbolicLink(dir)) {
+            return dir;
+        }
+        return Files.isSymbolicLink(projectRules) ? projectRules : null;
+    }
+
+    /** Appends a line to the project's rules file and reloads (D-047); never through a link, which a project could bring. */
     void appendProjectRule(String line) throws IOException, ConfigException {
+        Path link = link();
+        if (link != null) {
+            throw new IOException(link + " is a link; JHarness doesn't write through it");
+        }
         Files.createDirectories(projectRules.getParent());
         String prefix = Files.exists(projectRules)
                         && Files.size(projectRules) > 0
@@ -781,7 +824,8 @@ public final class EgressProxy implements AutoCloseable {
                 prefix + line + "\n",
                 StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE,
-                StandardOpenOption.APPEND);
+                StandardOpenOption.APPEND,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS);
         reload();
     }
 
@@ -1052,6 +1096,43 @@ public final class EgressProxy implements AutoCloseable {
         out.write(("HTTP/1.1 " + code + " " + text + "\r\n" + extra + "Content-Length: 0\r\nConnection: close\r\n\r\n")
                 .getBytes(StandardCharsets.US_ASCII));
         out.flush();
+    }
+
+    /** How long, and how much of, a refused request's body is read after the answer. */
+    static final long DRAIN_NANOS = 2_000_000_000L;
+
+    static final long DRAIN_BYTES = 16L << 20;
+
+    /**
+     * After a refusal, reads what is left of the request's body: closing a connection with unread bytes resets it, and the
+     * client then often loses the answer. Bounded in time and bytes, so no client holds the connection open.
+     */
+    private static void drain(Socket client, InputStream in, Head head) {
+        String declared = head.header("content-length");
+        long left = declared == null ? 0 : contentLength(declared);
+        if (head.header("transfer-encoding") != null || left < 0) {
+            left = DRAIN_BYTES;
+        }
+        left = Math.min(left, DRAIN_BYTES);
+        long end = System.nanoTime() + DRAIN_NANOS;
+        byte[] buf = new byte[16 * 1024];
+        try {
+            client.shutdownOutput();
+            while (left > 0) {
+                long ms = (end - System.nanoTime()) / 1_000_000L;
+                if (ms <= 0) {
+                    return;
+                }
+                client.setSoTimeout((int) ms);
+                int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                if (n < 0) {
+                    return;
+                }
+                left -= n;
+            }
+        } catch (IOException e) {
+            // The time is up, or the client went away: it had its answer.
+        }
     }
 
     /** Spec 163: a 502 that says what failed, so the client's error names it instead of an empty body. */

@@ -300,6 +300,94 @@ class TuiBrowserControlTest {
         assertEquals("{\"ok\":true,\"message\":\"Stopping the turn; the 2 queued messages go next.\"}", replies.get(1));
     }
 
+    /** In the home folder a network question says in the browser, too, that "always" counts in every project. */
+    @Test
+    void aNetworkQuestionNamesEveryProjectInTheHomeFolder() throws Exception {
+        live(
+                "/view\r",
+                shows("Control: "),
+                "go\r",
+                shows("[a] always for every project"),
+                browser(() -> {
+                    JsonNode q = state().path("questions").get(0);
+                    replies.add(q.path("always").asText());
+                    replies.add(post("answer", "{\"id\":" + q.path("id").asLong() + ",\"choice\":\"n\"}")
+                            .body());
+                }),
+                shows("Asked."),
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        Path home = Files.createDirectories(tmp.resolve("home-is-ws"));
+        try (Session s = Session.open(
+                home,
+                home,
+                Settings.parse("{}", "t"),
+                Session.Access.prompter(tui[0].prompter()).trusted(true),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(
+                        List.of(
+                                "```js\ntry { api.http({url: 'http://192.0.2.1:9/'}); } catch (e) { }\n'asked'\n```",
+                                "Asked."),
+                        bus,
+                        turns))) {
+            tui[0].run(s);
+        }
+        assertEquals("for every project", replies.getFirst());
+    }
+
+    private static final String SECOND = "```js\nconst t = Date.now(); while (Date.now() - t < 2500) {}\n'second'\n```";
+
+    /** A second Stop right after the first, a double click, doesn't stop the queued message's turn, which starts at once. */
+    @Test
+    void aSecondStopLeavesTheQueuedMessagesTurn() throws Exception {
+        live(
+                "/view\r",
+                shows("Control: "),
+                "spin\r",
+                shows("running 2 lines"),
+                "the queued one\r",
+                shows("▸ queued: the queued one"),
+                browser(() -> {
+                    replies.add(post("stop", "{}").body());
+                    Await.until("the queued turn", () -> screen().contains("> the queued one"));
+                    replies.add(post("stop", "{}").body());
+                }),
+                shows("Queue done."),
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        try (Session s = open("stop-twice", UNTIL_STOPPED, SECOND, "Queue done.")) {
+            tui[0].run(s);
+        }
+        assertEquals("{\"ok\":true,\"message\":\"" + Tui.STOPPED_ALREADY + "\"}", replies.get(1), replies.toString());
+        assertEquals(2, screen().split("Stopped ", -1).length, "one turn was stopped: " + screen());
+    }
+
+    /** The same for Esc pressed twice; a later Esc stops the queued message's turn. */
+    @Test
+    void aSecondEscLeavesTheQueuedMessagesTurnUntilLater() throws Exception {
+        long[] started = new long[1];
+        live(
+                "spin\r",
+                shows("running 2 lines"),
+                "the queued one\r",
+                shows("▸ queued: the queued one"),
+                "\u001b",
+                (BooleanSupplier) () -> {
+                    started[0] = System.nanoTime();
+                    return screen().contains("> the queued one");
+                },
+                "\u001b",
+                shows(Tui.STOPPED_ALREADY),
+                (BooleanSupplier) () -> System.nanoTime() - started[0] > 1_500_000_000L,
+                "\u001b",
+                (BooleanSupplier) () -> screen().split("Stopped ", -1).length == 3,
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        try (Session s = open("esc-twice", UNTIL_STOPPED, UNTIL_STOPPED, "Never.")) {
+            tui[0].run(s);
+        }
+        assertFalse(screen().contains("Never."), screen());
+    }
+
     /** Spec 115 AC-04: the state carries the terminal's status items for the page's header, and they follow the mode. */
     @Test
     void theStateCarriesTheStatusItems() throws Exception {

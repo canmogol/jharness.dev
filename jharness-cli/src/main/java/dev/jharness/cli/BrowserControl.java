@@ -104,6 +104,9 @@ final class BrowserControl implements dev.jharness.web.Control {
         q.put("review", d.path("review").path("reason").asText(""));
         String text = d.path("text").asText(d.path("plan").asText(""));
         q.put("text", text.length() > 200_000 ? text.substring(0, 200_000) + "\n…" : text);
+        if (d.path("always").isTextual()) {
+            q.put("always", d.path("always").asText());
+        }
         var c = q.putArray("choices");
         w.choices().forEach(c::add);
     }
@@ -520,6 +523,9 @@ final class BrowserControl implements dev.jharness.web.Control {
         synchronized (tui.turns) {
             if (!tui.busy) {
                 throw new IllegalStateException("No turn is running.");
+            }
+            if (!tui.mayStop()) {
+                return Tui.STOPPED_ALREADY;
             }
             // The queue stays, as with Esc: its messages go next, once the turn has stopped.
             queued = tui.queued.size();

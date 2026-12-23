@@ -144,6 +144,23 @@ class TuiTest {
         assertEquals(Prompter.Answer.DENY, p.ask(op), "end of input denies");
     }
 
+    /** A question whose "always" isn't for this project says what it is for. */
+    @Test
+    void aQuestionSaysWhatAlwaysCountsFor() throws Exception {
+        Tui tui = new Tui(terminal("a\n"), null);
+        TerminalPrompter p = tui.prompter();
+        p.idle = false;
+        assertEquals(
+                Prompter.Answer.ALWAYS,
+                p.ask(new Operation(
+                        "network",
+                        Operation.Kind.NETWORK,
+                        "connect e.test:443",
+                        Json.object().put("always", "for every project"))));
+        assertTrue(screen().contains("[a] always for every project  [n] no: "), screen());
+        assertFalse(screen().contains("for this project"), screen());
+    }
+
     /** Spec 069 AC-06: a command change shows the whole file and takes only yes or no. */
     @Test
     void aCommandChangeShowsTheFile() throws Exception {

@@ -423,8 +423,7 @@ final class Tui {
         showThinking = debug || session.settings().ui().thinking().equals("show");
         // Spec 121: a missing or broken theme falls back to the default, with a notice under the banner.
         styler.theme(session.theme().theme());
-        List<String> notices = session.takeStartNotices();
-        session.bus().subscribe(this::onEvent);
+        List<String> notices = session.showOn(this::onEvent);
         Completion.current = session;
         logPath = session.logPath();
         String keyWarning = null;
@@ -769,6 +768,38 @@ final class Tui {
         }
     }
 
+    /** What a second stop right after the first is told: the turn it meant is over. */
+    static final String STOPPED_ALREADY =
+            "The turn is stopped, and the queued message has just started; stop again to stop that.";
+
+    /** For how long after a stop let a queued message start another stop is taken for the first one's double. */
+    long stopAgainNanos = 1_000_000_000L;
+
+    /** Under {@link #turns}: a stop was asked for in the running turn. */
+    private boolean stopAsked;
+    /** Under {@link #turns}: when the running turn started, if it is a queued message's that a stop let through. */
+    private java.util.OptionalLong afterStop = java.util.OptionalLong.empty();
+
+    /** Under {@link #turns}, when queued messages start: notes whether a stop let them through. */
+    private void queuedStarts() {
+        afterStop = stopAsked ? java.util.OptionalLong.of(System.nanoTime()) : java.util.OptionalLong.empty();
+        stopAsked = false;
+    }
+
+    /**
+     * Whether a stop may stop the running turn. A queued message's turn starts at once after a stop, so a double click or a
+     * second Esc would stop it too, unread.
+     */
+    boolean mayStop() {
+        synchronized (turns) {
+            if (afterStop.isPresent() && System.nanoTime() - afterStop.getAsLong() < stopAgainNanos) {
+                return false;
+            }
+            stopAsked = busy;
+            return true;
+        }
+    }
+
     /** Guards {@link #busy}, {@link #queued}, {@link #stopping} and {@link #worker} (spec 055). */
     final Object turns = new Object();
     /** Whether a main turn runs on the worker; the prompt reads meanwhile. */
@@ -866,6 +897,7 @@ final class Tui {
             synchronized (turns) {
                 if (!stopping && !queued.isEmpty()) {
                     next = String.join("\n\n", queued);
+                    queuedStarts();
                     List<String> typed = takeTyped();
                     queued.clear();
                     showSent(typed);
@@ -988,6 +1020,7 @@ final class Tui {
                 synchronized (turns) {
                     if (!stopping && !queued.isEmpty()) {
                         text = String.join("\n\n", queued);
+                        queuedStarts();
                         List<String> typed = takeTyped();
                         queued.clear();
                         showSent(typed);
@@ -997,6 +1030,8 @@ final class Tui {
                     }
                     if (!stopping && wantsAutoTurn(session)) {
                         text = null;
+                        stopAsked = false;
+                        afterStop = java.util.OptionalLong.empty();
                         continue;
                     }
                     finishWork();
@@ -1015,6 +1050,8 @@ final class Tui {
     /** Under {@link #turns}: the worker is done. */
     private void finishWork() {
         busy = false;
+        stopAsked = false;
+        afterStop = java.util.OptionalLong.empty();
         // Spec 171: a /model queued after the last turn's end applies now.
         String m = pendingModel;
         Session s = Completion.current;
@@ -1117,6 +1154,11 @@ final class Tui {
         if (busy && s != null) {
             TerminalPrompter p = prompter();
             Thread.ofPlatform().daemon().name("esc").start(() -> {
+                if (!mayStop()) {
+                    raw.println(styler.dim(wrap(STOPPED_ALREADY)));
+                    out.flush();
+                    return;
+                }
                 p.cancelHeld();
                 s.loop().interrupt();
             });

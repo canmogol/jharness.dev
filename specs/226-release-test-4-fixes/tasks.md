@@ -33,18 +33,27 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T019 Browser check on a native build (AC-01)
 - [ ] T020 CI green
 
+## Group 4 — Review of PR #372 (each test failed first)
+
+- [x] T021 R1: the proxy reads a refused request's body, bounded; `EgressProxyTest#aRefusalAlwaysArrives`, `#aTricklingBodyDoesNotHoldARefusalOpen`, `#anEndlessBodyDoesNotHoldARefusalOpen` (AC-06)
+- [x] T022 R2: no rule is saved through a link; `EgressProxyTest#alwaysIsNotSavedThroughALink` (AC-04)
+- [x] T023 R3: `/mount` isn't saved through a link; `HomeWorkspaceTest#aMountIsNotSavedThroughAProjectsLink` (AC-04)
+- [x] T024 R4: network questions name every project; `HomeWorkspaceTest#aNetworkQuestionInTheHomeFolderNamesEveryProject`, `TuiTest#aQuestionSaysWhatAlwaysCountsFor`, `TuiBrowserControlTest#aNetworkQuestionNamesEveryProjectInTheHomeFolder` (AC-08)
+- [x] T025 R5: the notices' hand-over; `HomeWorkspaceTest#theHandOverToTheScreenLosesNoNotice` (AC-10)
+- [x] T026 A second stop; `TuiBrowserControlTest#aSecondStopLeavesTheQueuedMessagesTurn`, `#aSecondEscLeavesTheQueuedMessagesTurnUntilLater` (AC-01)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T009, T017, T019 |
+| AC-01 | T001, T009, T017, T019, T026 |
 | AC-02 | T002, T010, T017 |
 | AC-03 | T002, T010, T017 |
-| AC-04 | T002, T010, T017 |
+| AC-04 | T002, T010, T017, T022, T023 |
 | AC-05 | T003, T011, T017, T018 |
-| AC-06 | T004, T012, T017, T018 |
+| AC-06 | T004, T012, T017, T018, T021 |
 | AC-07 | T005, T013, T017, T018 |
-| AC-08 | T016 |
+| AC-08 | T016, T024 |
 | AC-09 | T006, T014, T017 |
-| AC-10 | T007, T013, T017 |
+| AC-10 | T007, T013, T017, T025 |
 | AC-11 | T008, T015, T017 |

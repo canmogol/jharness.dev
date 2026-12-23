@@ -52,7 +52,8 @@ class HomeWorkspaceTest {
                 Settings.layered(home, ws, trusted, null).settings(),
                 Session.Access.prompter(op -> {
                             asked.add(op);
-                            return Prompter.Answer.ONCE;
+                            // No connection is needed, only the question.
+                            return op.kind() == Operation.Kind.NETWORK ? Prompter.Answer.DENY : Prompter.Answer.ONCE;
                         })
                         .trusted(trusted)
                         .plugins(true),
@@ -124,6 +125,52 @@ class HomeWorkspaceTest {
             }
             assertTrue(Files.isRegularFile(home.resolve(".jharness/skills/k/SKILL.md")));
             assertEquals(MountStore.Scope.USER, s.mounts().defaultScope());
+        }
+    }
+
+    /** The network question, too, says that "always" there counts in every project. */
+    @Test
+    void aNetworkQuestionInTheHomeFolderNamesEveryProject() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        for (Path in : List.of(home, ws)) {
+            asked.clear();
+            // An address nobody answers at: the question comes before the connection.
+            try (Session s = open(
+                    home,
+                    in,
+                    true,
+                    "```js\ntry { api.http({url: 'http://192.0.2.1:9/'}); } catch (e) { }\n'asked'\n```",
+                    "done")) {
+                s.turn("go", d -> {});
+            }
+            List<String> always = asked.stream()
+                    .filter(o -> o.kind() == Operation.Kind.NETWORK)
+                    .map(o -> o.detail().path("always").asText("for this project"))
+                    .toList();
+            assertEquals(List.of(in.equals(home) ? "for every project" : "for this project"), always);
+        }
+    }
+
+    /** A trusted project that links to the user's settings: a plain /mount lasts the session and changes no file. */
+    @Test
+    void aMountIsNotSavedThroughAProjectsLink() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path settings = home.resolve(".jharness/settings.json");
+        write(settings, "{}");
+        Path whole = Files.createDirectories(tmp.resolve("whole"));
+        Files.createSymbolicLink(whole.resolve(".jharness"), home.resolve(".jharness"));
+        Path part = Files.createDirectories(tmp.resolve("part/.jharness")).getParent();
+        Files.createSymbolicLink(part.resolve(".jharness/settings.json"), settings);
+        Path docs = Files.createDirectories(tmp.resolve("docs"));
+        for (Path ws : List.of(whole, part)) {
+            try (Session s = open(home, ws, true)) {
+                MountStore m = s.mounts();
+                assertEquals(MountStore.Scope.SESSION, m.defaultScope(), ws.toString());
+                assertTrue(m.add(m.check(docs.toString()), m.defaultScope(), "user")
+                        .endsWith("for this session."));
+                assertEquals("{}", Files.readString(settings), ws.toString());
+            }
         }
     }
 
@@ -199,5 +246,46 @@ class HomeWorkspaceTest {
                 ws.resolve(".jharness/settings.json"),
                 Json.write(Json.parse("{\"git\": {\"credentials\": {\"e.test\": \"T\"}}}")));
         assertEquals(List.of("git"), Settings.layered(home, ws, true, null).ignored());
+    }
+
+    /** A notice published while the screen takes over is shown once: neither lost nor shown twice. */
+    @Test
+    void theHandOverToTheScreenLosesNoNotice() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        for (int round = 0; round < 30; round++) {
+            try (Session s = open(home, home, true)) {
+                List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+                List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+                var stop = new java.util.concurrent.atomic.AtomicBoolean();
+                Thread t = Thread.ofPlatform().start(() -> {
+                    for (int i = 0; !stop.get(); i++) {
+                        s.bus()
+                                .publish(
+                                        dev.jharness.events.Origin.main(0),
+                                        "session.log_notice",
+                                        Json.object().put("notice", "n" + i));
+                        sent.add("n" + i);
+                    }
+                });
+                while (sent.size() < 20) {
+                    Thread.onSpinWait();
+                }
+                List<String> before = s.showOn(e -> {
+                    if (e.type().equals("session.log_notice")) {
+                        seen.add(e.body().path("notice").asText());
+                    }
+                });
+                int now = sent.size();
+                while (sent.size() < now + 20) {
+                    Thread.onSpinWait();
+                }
+                stop.set(true);
+                t.join();
+                List<String> all = new java.util.ArrayList<>(before);
+                all.removeIf(n -> !n.matches("n\\d+"));
+                all.addAll(seen);
+                assertEquals(sent, all, "round " + round);
+            }
+        }
     }
 }

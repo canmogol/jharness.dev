@@ -44,7 +44,7 @@ public final class MountStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
-    /** The workspace is the home folder: its settings are the user's, for every project. */
+    /** The workspace's settings are the user's: it is the home folder, or links to the user's file. */
     private final boolean users;
 
     private final FilePolicy files;
@@ -70,9 +70,28 @@ public final class MountStore {
         this.note = note;
     }
 
-    /** The scope a mount is saved in when none is asked for: the project's settings when trusted, else this session. */
+    /**
+     * The scope a mount is saved in when none is asked for: the project's settings when trusted, or the user's in the home
+     * folder; else this session, as when the project's settings are a link, which a project could bring.
+     */
     public Scope defaultScope() {
-        return !trusted ? Scope.SESSION : users ? Scope.USER : Scope.PROJECT;
+        if (!trusted || linked()) {
+            return Scope.SESSION;
+        }
+        return users ? Scope.USER : Scope.PROJECT;
+    }
+
+    /** Whether the project's settings file or its folder is a link, so nothing is saved there. */
+    private boolean linked() {
+        Path file = Settings.projectFile(workspace);
+        return Files.isSymbolicLink(file) || Files.isSymbolicLink(workspace.resolve(".jharness"));
+    }
+
+    /** Why a mount lasts only this session by default, to tell the user; null when it is saved. */
+    public String notSavedWhy() {
+        return !trusted
+                ? "This project isn't trusted"
+                : linked() ? "This project's .jharness/settings.json is behind a link" : null;
     }
 
     /** The session's mounts and where each is saved. */

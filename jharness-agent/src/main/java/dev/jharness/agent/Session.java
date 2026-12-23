@@ -133,6 +133,14 @@ public final class Session implements AutoCloseable {
         }
     }
 
+    /**
+     * Subscribes a screen and returns the notices published while this session opened, for it to print. Every notice is
+     * either in the list or goes to {@code screen}, never both.
+     */
+    public List<String> showOn(java.util.function.Consumer<dev.jharness.events.Event> screen) {
+        return bus.subscribeAfter(startNotices::take, screen);
+    }
+
     /** The notices published while this session opened, for whoever shows it to print; empty the second time. */
     public List<String> takeStartNotices() {
         return startNotices.take();
@@ -1045,6 +1053,7 @@ public final class Session implements AutoCloseable {
                 bus,
                 turns,
                 project);
+        p.rulesCountEverywhere(() -> dev.jharness.config.ProjectFolder.savesToUsers(home, root, "network.rules"));
         HttpClients.useProxy(p.address(), p.credentials(), p::credentialsFor);
         return p;
     }

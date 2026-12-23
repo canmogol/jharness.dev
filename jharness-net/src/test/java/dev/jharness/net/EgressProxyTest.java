@@ -1117,4 +1117,132 @@ class EgressProxyTest {
         proxy.refusedEvent(null, 400, "the request body ended before its Content-Length", "POST http://upstream.test/");
         assertFalse(types().contains("network.refused"), types().toString());
     }
+
+    /**
+     * A refusal reaches a client that is still sending its request: closing a connection with unread bytes resets it, and
+     * the client then loses the answer. Repeated, as the loss is a race.
+     */
+    @Test
+    void aRefusalAlwaysArrives() throws Exception {
+        start("default deny\n", true, null);
+        var cred = proxy.credentials();
+        byte[] body = new byte[200_000];
+        for (int i = 0; i < 300; i++) {
+            // A client of its own each time: its first request meets the credential challenge as well.
+            try (var http = java.net.http.HttpClient.newBuilder()
+                    .proxy(java.net.ProxySelector.of(proxy.address()))
+                    .version(java.net.http.HttpClient.Version.HTTP_1_1)
+                    .authenticator(new java.net.Authenticator() {
+                        @Override
+                        protected java.net.PasswordAuthentication getPasswordAuthentication() {
+                            return cred;
+                        }
+                    })
+                    .build()) {
+                var plain = http.send(
+                        java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://api.example.com/v1"))
+                                .timeout(Duration.ofSeconds(20))
+                                .POST(java.net.http.HttpRequest.BodyPublishers.ofByteArray(body))
+                                .build(),
+                        java.net.http.HttpResponse.BodyHandlers.discarding());
+                assertEquals(403, plain.statusCode(), "http, run " + i);
+                assertEquals(
+                        "denied", plain.headers().firstValue(EgressProxy.DENIED).orElse(""), "http, run " + i);
+            }
+            try (Socket s = client()) {
+                s.getOutputStream()
+                        .write(("CONNECT api.example.com:443 HTTP/1.1\r\nHost: api.example.com:443\r\n" + auth()
+                                        + "\r\n")
+                                .getBytes(StandardCharsets.US_ASCII));
+                assertTrue(readAll(s.getInputStream()).startsWith("HTTP/1.1 403 "), "https, run " + i);
+            }
+        }
+    }
+
+    /** What the proxy reads after a refusal is bounded in time: a client that trickles its body is cut off. */
+    @Test
+    void aTricklingBodyDoesNotHoldARefusalOpen() throws Exception {
+        start("default deny\n", true, null);
+        Socket s = client();
+        OutputStream out = s.getOutputStream();
+        out.write(("POST http://api.example.com/v1 HTTP/1.1\r\n" + auth() + "Content-Length: 1000000\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        assertTrue(readAll(s.getInputStream()).startsWith("HTTP/1.1 403 "), "answered before the body came");
+        long from = System.nanoTime();
+        assertThrows(
+                IOException.class,
+                () -> {
+                    while (System.nanoTime() - from < 20_000_000_000L) {
+                        out.write('x');
+                        Thread.sleep(50);
+                    }
+                },
+                "the proxy still reads");
+        Await.until("the connection to end", () -> proxy.openConnections() == 0);
+    }
+
+    /** And bounded in bytes: a client that never stops sending is cut off. */
+    @Test
+    void anEndlessBodyDoesNotHoldARefusalOpen() throws Exception {
+        start("default deny\n", true, null);
+        Socket s = client();
+        OutputStream out = s.getOutputStream();
+        out.write(("POST http://api.example.com/v1 HTTP/1.1\r\n" + auth() + "Content-Length: 99999999999\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        byte[] chunk = new byte[64 * 1024];
+        long sent = 0;
+        try {
+            while (sent < 1L << 30) {
+                out.write(chunk);
+                sent += chunk.length;
+            }
+        } catch (IOException e) {
+            // cut off
+        }
+        assertTrue(sent < 64L << 20, "the proxy took " + sent + " bytes");
+        Await.until("the connection to end", () -> proxy.openConnections() == 0);
+    }
+
+    /** An "always" is never saved through a link in the project's folder; it counts for the session, and the user is told. */
+    @Test
+    void alwaysIsNotSavedThroughALink() throws Exception {
+        for (boolean folder : new boolean[] {true, false}) {
+            List<Operation> asked = new ArrayList<>();
+            Path other = Files.createDirectories(tmp.resolve("other-" + folder));
+            Path rules = Files.writeString(other.resolve("network.rules"), "# kept\n");
+            Path dir = tmp.resolve("ws-" + folder + "/.jharness");
+            Files.createDirectories(dir.getParent());
+            if (folder) {
+                Files.createSymbolicLink(dir, other);
+            } else {
+                Files.createDirectories(dir);
+                Files.createSymbolicLink(dir.resolve("network.rules"), rules);
+            }
+            events.clear();
+            EventBus own = new EventBus("s-link");
+            own.subscribe(events::add);
+            try (EgressProxy p = EgressProxy.start(
+                    () -> new NetworkRules(
+                            RulesFile.empty(rules), RulesFile.empty(dir.resolve("network.rules")), true, List.of()),
+                    op -> {
+                        asked.add(op);
+                        return Prompter.Answer.ALWAYS;
+                    },
+                    own,
+                    () -> Origin.main(1),
+                    dir.resolve("network.rules"),
+                    EgressProxyTest::resolve)) {
+                assertNotNull(p.check("api.example.com", 443));
+                assertEquals("# kept\n", Files.readString(rules), "nothing written through the link");
+                assertNotNull(p.check("api.example.com", 443));
+                assertEquals(1, asked.size(), "it counts for the session");
+            }
+            assertTrue(asked.getFirst().detail().path("always").asText().startsWith("for this session"), "" + asked);
+            assertTrue(
+                    events.stream()
+                            .anyMatch(e -> e.type().equals("session.log_notice")
+                                    && e.body().path("notice").asText().contains("this session only")),
+                    "" + events);
+        }
+    }
 }

@@ -914,7 +914,7 @@ final class TuiCommands {
                     && store.defaultScope() == scope
                     && !arg.endsWith(" --session")) {
                 tui.out.println(
-                        "This project isn't trusted, so the mount lasts this session; --user saves it for every project.");
+                        store.notSavedWhy() + ", so the mount lasts this session; --user saves it for every project.");
             }
         } catch (IllegalArgumentException | IOException e) {
             tui.raw.println(tui.styler.error(TerminalSafe.escape(String.valueOf(e.getMessage()))));

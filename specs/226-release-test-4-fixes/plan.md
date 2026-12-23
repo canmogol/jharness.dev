@@ -28,13 +28,14 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-23
 
 | Piece | Where |
 | --- | --- |
-| F-A05 | `BrowserControl.stop`; `TuiBrowserControlTest` |
+| F-A05 | `BrowserControl.stop`, `Tui.mayStop`; `TuiBrowserControlTest` |
 | F-A06, which folder | `ProjectFolder` |
 | F-A06, reading | `Settings.layered`, `ToolDefinitions`, `Session.startProxy`, `AgentDefinition`, `SkillLibrary`, `FunctionLibrary`, `HookRunner`, `CommandRunner`, `PluginLibrary`, `PluginRunner`; `HomeWorkspaceTest`, `ToolsFlowTest` |
 | F-A06, saving | `SkillStore`, `FunctionStore`, `CommandStore`, `AgentStore`, `MountStore`, `PlanState`, `Session.draftHook`; `HomeWorkspaceTest` |
+| F-A06, network questions | `EgressProxy` (`alwaysCountsFor`, `appendProjectRule`), `TerminalPrompter`, `BrowserControl`, `app.js`; `EgressProxyTest`, `HomeWorkspaceTest`, `TuiTest`, `TuiBrowserControlTest` |
 | F-A07 | `Tui` (`besideReply`, `endOpenLine`), `EventPrinter`, `FollowAll`, `AboveWriter`; `NoticeDuringReplyTest` |
-| F-A08 | `HttpProvider`, `ModelProviders`, `ModelTrouble`, `TurnStop`; `MainTest` |
-| F-A09, F-L11 | `Tui.startLines`, `Session.takeStartNotices`, `Main`; `TuiTest` |
+| F-A08 | `HttpProvider`, `ModelProviders`, `ModelTrouble`, `TurnStop`, `EgressProxy.drain`; `MainTest`, `EgressProxyTest` |
+| F-A09, F-L11 | `Tui.startLines`, `Session.showOn`, `EventBus.subscribeAfter`, `Session.takeStartNotices`, `Main`; `TuiTest`, `HomeWorkspaceTest` |
 | F-L08 | `HttpProvider`; `MainTest#aRefusedKeyIsSaidAtOnce` |
 | F-L13 | `Prompter`, `PermissionEngine`, `EgressProxy`; `ApprovalsTest` |
 

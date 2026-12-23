@@ -1359,7 +1359,7 @@ function jharnessFollowing(following, y, lastY, gap) {
       if (q.text) card.appendChild(el("pre", "", q.text));
       if (q.diff) card.appendChild(diff(q.diff));
       const row = el("div", "row");
-      const labels = { y: q.choices.length === 2 ? "Yes" : "Once", a: "Always for this project", n: "No" };
+      const labels = { y: q.choices.length === 2 ? "Yes" : "Once", a: "Always " + (q.always || "for this project"), n: "No" };
       for (const c of q.choices) {
         const b = el("button", c === "n" ? "deny" : "", labels[c]);
         b.type = "button";
