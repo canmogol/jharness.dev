@@ -11,9 +11,13 @@ import dev.jharness.process.Executable;
 import dev.jharness.process.Executables;
 import dev.jharness.process.ProcessRunner;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -35,7 +39,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Spec 166 (D-202): the session's language servers. It follows each agent's file changes; after a step that changed files a
@@ -52,6 +58,18 @@ public final class LanguageServers implements AutoCloseable {
     static final int CRASHES_ALLOWED = 1;
     static final Duration WATCH_EVERY = Duration.ofSeconds(2);
     static final Duration PENDING_FOR = Duration.ofMinutes(10);
+    /** Spec 225: what to do when a Maven project misses something on this computer; the guide's section has the commands. */
+    static final String GET_MISSING =
+            "Maven hasn't downloaded that to this computer; how to get it: user guide, Missing Maven plugins";
+    /** The most of a message that is looked at for {@link #MISSING}. */
+    private static final int LOOKED_AT = 2000;
+
+    private static final String COORDINATES = "[A-Za-z0-9_.-]{1,200}(?::[A-Za-z0-9_.-]{1,200}){2,4}";
+    /** How jdtls says that a plugin, a dependency, or a parent or imported POM isn't in the local repository. */
+    private static final Pattern MISSING = Pattern.compile("\\bPlugin " + COORDINATES
+            + " or one of its dependencies could not be resolved|\\bMissing artifact " + COORDINATES
+            + "|\\bNon-resolvable (?:parent|import) POM\\b[^\\n]{0,600}? could not be resolved: " + COORDINATES);
+
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     /** Why a server isn't used: its program isn't on {@code PATH}, or the settings turn it off. */
@@ -73,6 +91,7 @@ public final class LanguageServers implements AutoCloseable {
     private final boolean trusted;
     private final EventBus bus;
     private final Supplier<Origin> origin;
+    private final Predicate<Path> readable;
     private final Map<Key, LspServer> running = new LinkedHashMap<>();
     private final Map<String, Integer> crashes = new LinkedHashMap<>();
     private final Map<String, String> disabled = new LinkedHashMap<>();
@@ -102,6 +121,8 @@ public final class LanguageServers implements AutoCloseable {
      * @param home where {@code ~/…} folders and the servers' caches are
      * @param trusted whether the project is trusted: servers may run its code (a workspace {@code typescript}, Gradle build
      *     scripts, a {@code .venv}), so they start only in a trusted project
+     * @param readable whether the agent may read a workspace path and it goes through no link
+     *     ({@code FilePolicy.readsPlain}): asked before every read of a file for a server
      */
     public LanguageServers(
             LanguageServerSettings settings,
@@ -110,7 +131,9 @@ public final class LanguageServers implements AutoCloseable {
             Path home,
             boolean trusted,
             EventBus bus,
-            Supplier<Origin> origin) {
+            Supplier<Origin> origin,
+            Predicate<Path> readable) {
+        this.readable = readable;
         this.runner = runner;
         this.workspace = workspace;
         this.home = home;
@@ -284,7 +307,7 @@ public final class LanguageServers implements AutoCloseable {
             used.put(e.getKey(), srv);
             // A deleted or too large file is closed or never opened: there is nothing to wait for.
             Set<Path> checked = new LinkedHashSet<>();
-            e.getValue().stream().filter(LanguageServers::opens).forEach(checked::add);
+            e.getValue().stream().filter(f -> opens(f) && !srv.hides(f)).forEach(checked::add);
             if (!checked.isEmpty()) {
                 files.computeIfAbsent(e.getKey(), k -> new LinkedHashSet<>()).addAll(checked);
             } else {
@@ -327,6 +350,11 @@ public final class LanguageServers implements AutoCloseable {
                 deadline = System.nanoTime();
             }
             LspServer.Waited w = srv.await(fs, deadline, srv.config.settle(), stop);
+            // Known once it runs: a file its sandbox hides was never sent, so nothing will come for it.
+            fs.removeIf(srv::hides);
+            if (fs.isEmpty()) {
+                continue;
+            }
             lines.addAll(report(who, step, key, srv, fs, w, onlyLate, t0));
         }
         if (lines.isEmpty()) {
@@ -335,10 +363,12 @@ public final class LanguageServers implements AutoCloseable {
         return "\n\n" + HEAD + "\n" + String.join("\n", lines);
     }
 
-    /** Whether a changed file is one a server opens: it exists and isn't too large. */
-    static boolean opens(Path f) {
+    /** Whether a changed file is one a server opens: the agent may read it, and it is a file that isn't too large. */
+    private boolean opens(Path f) {
         try {
-            return Files.isRegularFile(f) && Files.size(f) <= LspServer.MAX_FILE;
+            return readable(f)
+                    && Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)
+                    && Files.size(f) <= LspServer.MAX_FILE;
         } catch (IOException e) {
             return false;
         }
@@ -359,7 +389,7 @@ public final class LanguageServers implements AutoCloseable {
     /** Starts a server for {@code key} on the start thread; {@code reopen} are files a crashed one had open. Call holding this. */
     private LspServer launch(Key key, List<Path> reopen) {
         Config c = configs.get(key.server());
-        LspServer s = new LspServer(c.server(), key.root(), new LspServer.Events() {
+        LspServer s = new LspServer(c.server(), key.root(), this::textFor, new LspServer.Events() {
             @Override
             public void ready(LspServer srv, long durationMs) {
                 bus.publish(
@@ -436,7 +466,9 @@ public final class LanguageServers implements AutoCloseable {
         dirs.forEach(d -> path.append(d).append(':'));
         path.append("/usr/bin:/bin:/usr/sbin:/sbin");
         env.put("PATH", path.toString());
-        s.env().forEach((k, v) -> env.put(k, v.replace("{cache}", cache.toString())));
+        s.env()
+                .forEach((k, v) ->
+                        env.put(k, v.replace("{cache}", cache.toString()).replace("{home}", home.toString())));
         List<Path> writable = new ArrayList<>();
         writable.add(cache);
         for (String w : s.writable()) {
@@ -567,6 +599,7 @@ public final class LanguageServers implements AutoCloseable {
         Map<Path, List<LspServer.Diagnostic>> others = srv.othersSince(t0, fs);
         int errors = 0;
         int warnings = 0;
+        boolean notDownloaded = false;
         // Errors first, then warnings; the edited files before the others, each file's in the server's order.
         List<String> all = new ArrayList<>();
         for (boolean wantErrors : new boolean[] {true, false}) {
@@ -575,6 +608,7 @@ public final class LanguageServers implements AutoCloseable {
                     for (LspServer.Diagnostic d : e.getValue()) {
                         if (wantErrors ? d.error() : d.warning()) {
                             all.add("  - " + line(e.getKey(), d));
+                            notDownloaded |= missesFromMaven(e.getKey(), d);
                         }
                     }
                 }
@@ -590,9 +624,12 @@ public final class LanguageServers implements AutoCloseable {
         String counts = count(errors, "error") + ", " + count(warnings, "warning");
         String where = mine.size() == 1 ? shown(mine.keySet().iterator().next()) : mine.size() + " files";
         String head = "- " + label(s) + (onlyLate ? " (for earlier edits)" : "") + ": ";
+        Map.Entry<Path, LspServer.Diagnostic> broken = srv.projectError();
         if (errors + warnings == 0) {
+            notDownloaded = mine.isEmpty() && broken != null && missesFromMaven(broken.getKey(), broken.getValue());
             head += mine.isEmpty()
-                    ? "no diagnostics yet within " + seconds(s.maxWait().toMillis()) + "; they come with a later step"
+                    ? "no diagnostics yet within " + seconds(s.maxWait().toMillis())
+                            + (broken == null ? "; they come with a later step" : notLoaded(broken))
                     : "no errors or warnings in " + where;
         } else {
             head += counts + (mine.isEmpty() ? "" : " (checked " + where + ")");
@@ -601,6 +638,9 @@ public final class LanguageServers implements AutoCloseable {
         lines.addAll(shown);
         if (hidden > 0) {
             lines.add("  - " + hidden + " more not shown (languageServers." + s.name() + ".maxDiagnostics)");
+        }
+        if (notDownloaded) {
+            lines.add("  - " + GET_MISSING);
         }
         bus.publish(
                 who,
@@ -643,6 +683,60 @@ public final class LanguageServers implements AutoCloseable {
         String tag = (d.source() + " " + d.code()).strip();
         return shown(file) + ":" + d.line() + ":" + d.column() + ": " + (d.error() ? "error" : "warning") + ": " + msg
                 + (tag.isEmpty() ? "" : " [" + tag + "]");
+    }
+
+    /**
+     * Spec 225: whether an error says that a Maven project needs a plugin, a dependency or a parent that isn't on this
+     * computer. Its text comes from the server and the project, so it only decides whether to add {@link #GET_MISSING}.
+     */
+    static boolean missesFromMaven(Path file, LspServer.Diagnostic d) {
+        Path name = file.getFileName();
+        String m = d.message();
+        return d.error()
+                && name != null
+                && name.toString().equals("pom.xml")
+                && MISSING.matcher(m.length() > LOOKED_AT ? m.substring(0, LOOKED_AT) : m)
+                        .find();
+    }
+
+    /** Spec 225: why the server has nothing to say about a file: its project file has an error. */
+    String notLoaded(Map.Entry<Path, LspServer.Diagnostic> broken) {
+        return "; the server couldn't load the project: " + line(broken.getKey(), broken.getValue());
+    }
+
+    /**
+     * The text of a file for a server: the only way the host reads one for it, on opening, changing and after a restart
+     * ({@link LspServer} leaves out what that server's own sandbox hides). Each time the file must be one the agent may
+     * read, and it is opened folder by folder without following a link. UTF-8, or Latin-1 when it isn't; null when it may
+     * not be read, isn't a plain file or is too large.
+     */
+    private String textFor(Path f) {
+        if (!readable(f)) {
+            return null;
+        }
+        byte[] b;
+        try {
+            b = WorkspaceEdits.readBytes(workspace, f, LspServer.MAX_FILE, () -> {});
+        } catch (WorkspaceEdits.Refused e) {
+            return null;
+        }
+        if (b == null) {
+            return null;
+        }
+        try {
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(b))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            return new String(b, StandardCharsets.ISO_8859_1);
+        }
+    }
+
+    /** Whether the agent may read this workspace path and it goes through no link. */
+    boolean readable(Path f) {
+        return f.startsWith(workspace) && !f.equals(workspace) && readable.test(f);
     }
 
     static String label(LanguageServerSettings.Server s) {

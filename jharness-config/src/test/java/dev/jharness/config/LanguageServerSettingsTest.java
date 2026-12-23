@@ -33,7 +33,13 @@ class LanguageServerSettingsTest {
         assertEquals(List.of("--stdio"), d.servers().get("python").args());
         assertEquals("pyright-langserver", d.servers().get("python").command());
         assertEquals("typescript-language-server", d.servers().get("typescript").command());
-        assertEquals(List.of("-data", "{cache}"), d.servers().get("java").args());
+        assertEquals(
+                List.of("-data", "{cache}/workspace", "-configuration", "{cache}/configuration"),
+                d.servers().get("java").args(),
+                "jdtls writes only its cache folder (spec 225)");
+        for (LanguageServerSettings.Server s : d.servers().values()) {
+            assertEquals(List.of(), s.writable(), s.name() + " writes nothing in the home but its cache");
+        }
         for (LanguageServerSettings.Server s : d.servers().values()) {
             assertTrue(s.enabled());
             assertFalse(s.network(), s.name());
@@ -44,6 +50,40 @@ class LanguageServerSettingsTest {
             assertEquals(LanguageServerSettings.CPU, s.cpu());
             assertEquals(20, s.maxDiagnostics());
         }
+    }
+
+    /** Spec 225: a user's variable or option adds to a shipped entry's, so what the server needs to work stays. */
+    @Test
+    void envAndInitializationOptionsAddToTheShippedOnes() throws Exception {
+        LanguageServerSettings s = parse("""
+                {"java": {"env": {"JAVA_HOME": "/opt/jdk"}},
+                 "typescript": {"initializationOptions": {"tsserver": {"path": "/x/tsserver.js"}, "locale": "en"}},
+                 "go": {"env": {"GOPROXY": "https://proxy.example"}}}
+                """);
+        assertEquals("/opt/jdk", s.servers().get("java").env().get("JAVA_HOME"));
+        assertTrue(s.servers().get("java").env().get("JAVA_TOOL_OPTIONS").contains("-Duser.home=\"{cache}/home\""));
+        var ts = s.servers().get("typescript").initializationOptions();
+        assertEquals("/x/tsserver.js", ts.path("tsserver").path("path").asText());
+        assertEquals("never", ts.path("tsserver").path("useSyntaxServer").asText());
+        assertEquals("en", ts.path("locale").asText());
+        assertEquals("https://proxy.example", s.servers().get("go").env().get("GOPROXY"), "the user's value wins");
+        assertEquals("local", s.servers().get("go").env().get("GOTOOLCHAIN"));
+        assertThrows(ConfigException.class, () -> parse("{\"go\": {\"env\": \"x\"}}"));
+    }
+
+    /**
+     * Spec 225: where Go's module cache is stays Go's own decision, from the user's {@code GOPATH} or {@code go env -w}: the
+     * shipped entry only makes the default folder readable.
+     */
+    @Test
+    void goFindsItsModuleCacheFromTheUsersSettings() throws Exception {
+        var env = parse("{\"go\": {\"env\": {\"GOPATH\": \"/data/go\"}}}")
+                .servers()
+                .get("go")
+                .env();
+        assertEquals("/data/go", env.get("GOPATH"));
+        assertFalse(env.containsKey("GOMODCACHE"), env.toString());
+        assertTrue(env.containsValue("{home}/go/pkg/mod"), env.toString());
     }
 
     @Test
