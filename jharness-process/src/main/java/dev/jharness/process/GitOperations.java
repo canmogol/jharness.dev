@@ -1,5 +1,7 @@
 package dev.jharness.process;
 
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.config.GitCredentials;
@@ -774,11 +776,57 @@ public final class GitOperations {
      * Spec 114: switching to a branch whose {@code .jharness/} differs from the current commit's would change project
      * configuration, which the agent can't change (D-041); the user switches then.
      */
-    private void refuseConfigChange(String rev, String doing, String verb, Duration t, Map<String, String> env) {
-        String changed = configChange(rev, t, env);
-        if (changed != null) {
-            throw new OperationException(configMessage(doing, changed, verb));
+    private void refuseConfigChange(String rev, String doing, String verb, Map<String, String> env) {
+        String no = refusal(rev, doing, verb, env);
+        if (no != null) {
+            throw new OperationException(no);
         }
+    }
+
+    /**
+     * Why the agent can't move the workspace to {@code rev}: it changes project configuration, or replaces a repository
+     * nested in this one. Null when it may; a check that gets no answer throws.
+     */
+    private String refusal(String rev, String doing, String verb, Map<String, String> env) {
+        String changed = configChange(rev, env);
+        if (changed != null) {
+            return configMessage(doing, changed, verb);
+        }
+        String nested = replacedRepository(rev, env);
+        return nested == null
+                ? null
+                : doing + " would replace " + nested
+                        + "/, a repository of its own, with a file and delete all it holds,"
+                        + " which /undo can't bring back; ask the user to " + verb;
+    }
+
+    /**
+     * The time each of JHarness's own checks may take. Not the call's {@code timeoutMs}: the agent chooses that one, and a
+     * check it could cut short would say nothing.
+     */
+    private Duration checkTime() {
+        return timeout.compareTo(max) > 0 ? max : timeout;
+    }
+
+    /** The result of a check, which counts only when git finished it: anything else refuses the call. */
+    private static ProcessResult answered(ProcessResult r) {
+        if (r.timedOut() || r.exitCode() != 0) {
+            throw unchecked(r.timedOut(), r.exitCode(), r.output());
+        }
+        return r;
+    }
+
+    private static OperationException unchecked(boolean timedOut, int exitCode, String said) {
+        String why = timedOut
+                ? "git ran out of time"
+                : said.isBlank() ? "git ended with exit code " + exitCode : said.strip();
+        return new OperationException(
+                "JHarness couldn't check that .jharness/ stays as it is, so it didn't go on: " + why);
+    }
+
+    /** Whether git answered a {@code --quiet} question with no: exit code 1 without a word. */
+    private static boolean saidNo(ProcessResult r) {
+        return !r.timedOut() && r.exitCode() == 1 && r.output().isBlank();
     }
 
     private static String configMessage(String doing, String changed, String verb) {
@@ -807,41 +855,130 @@ public final class GitOperations {
     }
 
     /** The first file under a {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
-    private String configChange(String rev, Duration t, Map<String, String> env) {
-        ProcessResult d = projectDiff(List.of("HEAD", rev), t, env);
-        if (d.exitCode() != 0) {
-            // No HEAD yet (or no such rev): everything the target holds under a .jharness/ would be new, so it is
-            // compared with the empty tree, whose name depends on the repository's hash.
-            ProcessResult empty = query(t, env, "hash-object", "-t", "tree", "/dev/null");
-            if (empty.exitCode() != 0) {
-                throw new OperationException("can't check that .jharness/ stays as it is: "
-                        + empty.output().strip());
-            }
-            d = projectDiff(List.of(empty.full().strip(), rev), t, env);
-            if (d.exitCode() != 0) {
-                return null;
-            }
+    private String configChange(String rev, Map<String, String> env) {
+        String from = commitOf("HEAD", env);
+        if (from == null) {
+            // No commit yet: everything the target holds under a .jharness/ would be new, so it is compared with the
+            // empty
+            // tree, whose name depends on the repository's hash.
+            from = answered(query(checkTime(), env, "hash-object", "-t", "tree", "/dev/null"))
+                    .full()
+                    .strip();
         }
-        return firstProjectFile(d);
+        return firstProjectFile(projectDiff(List.of("--ignore-submodules=none", from, rev), env));
     }
 
     /** The changed names among {@link #PROJECT_CANDIDATES}, relative to the workspace, a rename as both its names. */
-    private ProcessResult projectDiff(List<String> between, Duration t, Map<String, String> env) {
+    private ProcessResult projectDiff(List<String> between, Map<String, String> env) {
         List<String> all = new ArrayList<>(
                 List.of("diff", "--name-only", "-z", "--relative", "--no-renames", "--no-ext-diff", "--no-textconv"));
         all.addAll(between);
         all.add("--");
         all.addAll(PROJECT_CANDIDATES);
         // Patterns, so without --literal-pathspecs; they are fixed, and nothing of the request is among the paths.
-        return runner.run(git, concat(HARDENING_MAGIC, all), workspace.root(), t, env, LOCAL);
+        return answered(runner.run(git, concat(HARDENING_MAGIC, all), workspace.root(), checkTime(), env, LOCAL));
+    }
+
+    /**
+     * A repository nested in this one that git would delete to put a file or link of {@code rev} in its place, or in the place
+     * of a folder it is in; null when there is none. git asks before it loses untracked files, except those in a folder
+     * the index holds as a repository. So: each file that {@code rev} adds where a folder is on disk (which finds the
+     * folder under every spelling this file system takes for it), and the repositories the index has there.
+     */
+    private String replacedRepository(String rev, Map<String, String> env) {
+        List<byte[]> added = listing(
+                env,
+                "diff",
+                "--cached",
+                "-R",
+                "--name-only",
+                "-z",
+                "--diff-filter=AT",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-submodules=none",
+                "--relative",
+                rev,
+                "--");
+        for (byte[] token : added) {
+            String name = GitOutputFilter.utf8(token);
+            Path at = name == null ? null : onDisk(name);
+            if (name != null && (at == null || !java.nio.file.Files.isDirectory(at, NOFOLLOW_LINKS))) {
+                continue;
+            }
+            // A name that can't be read could be any folder's, so every nested repository counts then.
+            String under = at == null ? "." : realName(at);
+            if (under == null) {
+                continue;
+            }
+            for (byte[] entry : listing(env, "ls-files", "-s", "-z", "--", under)) {
+                // "MODE HASH STAGE<TAB>path"
+                String line = new String(entry, java.nio.charset.StandardCharsets.UTF_8);
+                String nested = line.substring(line.indexOf('\t') + 1);
+                if (line.startsWith("160000 ") && holdsFiles(nested)) {
+                    return nested;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** What a git listing for a check names; one that fails, or is too long to be kept whole, refuses the call. */
+    private List<byte[]> listing(Map<String, String> env, String... args) {
+        ProcessRunner.Separate r = gitFor(args[0], checkTime(), env, List.of()).run(false, List.of(args));
+        if (r.timedOut() || r.exitCode() != 0) {
+            throw unchecked(r.timedOut(), r.exitCode(), r.stderr());
+        }
+        if (r.stdoutCut()) {
+            throw tooManyToCheck();
+        }
+        return GitOutputFilter.tokens(r, "git " + args[0]);
+    }
+
+    private static OperationException tooManyToCheck() {
+        return new OperationException(
+                "too many changed files to check that .jharness/ stays as it is; ask the user to do it");
+    }
+
+    /** The workspace path of a name git gave, or null when no file can have it here. */
+    private Path onDisk(String name) {
+        try {
+            return workspace.root().resolve(name);
+        } catch (java.nio.file.InvalidPathException e) {
+            return null;
+        }
+    }
+
+    /** The pathspec for a folder as its file system spells it; null when it is outside, through a link git would replace. */
+    private String realName(Path folder) {
+        try {
+            Path real = folder.toRealPath();
+            Path root = workspace.root().toRealPath();
+            return real.startsWith(root) ? ":(icase,literal)" + root.relativize(real) : null;
+        } catch (java.io.IOException e) {
+            throw unchecked(false, 0, "can't read " + folder);
+        }
+    }
+
+    /** Whether a folder has something in it; one that can't be read may. */
+    private boolean holdsFiles(String folder) {
+        Path p = onDisk(folder);
+        if (p == null || !java.nio.file.Files.isDirectory(p, NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try (var in = java.nio.file.Files.newDirectoryStream(p)) {
+            return in.iterator().hasNext();
+        } catch (java.io.IOException | java.nio.file.DirectoryIteratorException e) {
+            return true;
+        }
     }
 
     /** {@link #projectFile} of a git answer; one too long to have been kept whole is refused rather than half checked. */
     private static String firstProjectFile(ProcessResult r) {
         String f = projectFile(r.full());
         if (f == null && r.fullTruncated()) {
-            throw new OperationException(
-                    "too many changed files to check that .jharness/ stays as it is; ask the user to do it");
+            throw tooManyToCheck();
         }
         return f;
     }
@@ -866,11 +1003,17 @@ public final class GitOperations {
         return runner.run(git, concat(HARDENING, List.of(args)), workspace.root(), t, env, LOCAL);
     }
 
-    /** The commit a full ref name points at, or null when there is no such ref. */
-    private String commitOf(String ref, Duration t, Map<String, String> env) {
-        ProcessResult r = query(t, env, "rev-parse", "--verify", "--quiet", ref + "^{commit}");
-        String h = r.full().strip();
-        return r.exitCode() == 0 && h.matches("[0-9a-f]{40,64}") ? h : null;
+    /** The commit a full ref name points at, or null when git says there is no such ref; any other answer throws. */
+    private String commitOf(String ref, Map<String, String> env) {
+        ProcessResult r = query(checkTime(), env, "rev-parse", "--verify", "--quiet", ref + "^{commit}");
+        if (saidNo(r)) {
+            return null;
+        }
+        String h = answered(r).full().strip();
+        if (!h.matches("[0-9a-f]{40,64}")) {
+            throw unchecked(false, 0, h);
+        }
+        return h;
     }
 
     /**
@@ -878,14 +1021,15 @@ public final class GitOperations {
      * no local branch (git then makes it from the remote branch, as a plain switch does). Refuses a branch with no
      * remote upstream, an upstream not fetched, and a branch that isn't an ancestor of its upstream.
      */
-    FastForward fastForward(String branch, Duration t, Map<String, String> env) {
+    FastForward fastForward(String branch, Map<String, String> env) {
         String local = "refs/heads/" + branch;
-        String from = commitOf(local, t, env);
+        String from = commitOf(local, env);
         if (from == null) {
             return null;
         }
-        ProcessResult u = query(t, env, "for-each-ref", "--format=%(upstream)", local);
-        String upstream = u.exitCode() == 0 ? u.full().strip() : "";
+        String upstream = answered(query(checkTime(), env, "for-each-ref", "--format=%(upstream)", local))
+                .full()
+                .strip();
         if (upstream.isEmpty() || upstream.contains("\n")) {
             throw new OperationException(branch
                     + " has no upstream branch, so \"update\" has nothing to fast-forward to; switch without update,"
@@ -896,7 +1040,7 @@ public final class GitOperations {
                     + ", not a remote branch; \"update\" fast-forwards to remote branches only");
         }
         String name = upstream.substring("refs/remotes/".length());
-        String to = commitOf(upstream, t, env);
+        String to = commitOf(upstream, env);
         if (to == null) {
             throw new OperationException(
                     branch + "'s upstream " + name + " isn't here yet; fetch it first (api.git({op: \"fetch\"}))");
@@ -904,18 +1048,18 @@ public final class GitOperations {
         if (from.equals(to)) {
             return new FastForward(branch, upstream, from, to, 0);
         }
-        int ahead = count(to + ".." + from, t, env);
+        int ahead = count(to + ".." + from, env);
         if (ahead != 0) {
             throw new OperationException(
                     branch + " has " + ahead + (ahead == 1 ? " commit" : " commits") + " that " + name
                             + " doesn't have;"
                             + " \"update\" only fast-forwards, so it moved nothing. Switch without update, then merge or pull, or ask the user");
         }
-        return new FastForward(branch, upstream, from, to, count(from + ".." + to, t, env));
+        return new FastForward(branch, upstream, from, to, count(from + ".." + to, env));
     }
 
-    private int count(String range, Duration t, Map<String, String> env) {
-        ProcessResult r = query(t, env, "rev-list", "--count", range);
+    private int count(String range, Map<String, String> env) {
+        ProcessResult r = query(checkTime(), env, "rev-list", "--count", range);
         try {
             if (r.exitCode() == 0) {
                 return Integer.parseInt(r.full().strip());
@@ -931,19 +1075,16 @@ public final class GitOperations {
      * Spec 136: the commits a plain {@code git switch BRANCH} could check out: the local branch, or, without one, each
      * remote's branch of that name, which git's guess would make the local branch from.
      */
-    private List<String> switchTargets(String branch, Duration t, Map<String, String> env) {
-        String local = commitOf("refs/heads/" + branch, t, env);
+    private List<String> switchTargets(String branch, Map<String, String> env) {
+        String local = commitOf("refs/heads/" + branch, env);
         if (local != null) {
             return List.of(local);
         }
         List<String> targets = new ArrayList<>();
-        ProcessResult remotes = query(t, env, "remote");
-        if (remotes.exitCode() == 0) {
-            for (String remote : remotes.full().strip().split("\n")) {
-                String c = remote.isBlank() ? null : commitOf("refs/remotes/" + remote.strip() + "/" + branch, t, env);
-                if (c != null) {
-                    targets.add(c);
-                }
+        for (String remote : answered(query(checkTime(), env, "remote")).full().split("\n")) {
+            String c = remote.isBlank() ? null : commitOf("refs/remotes/" + remote.strip() + "/" + branch, env);
+            if (c != null) {
+                targets.add(c);
             }
         }
         return targets;
@@ -953,16 +1094,17 @@ public final class GitOperations {
      * Spec 136: a plain switch is refused when any commit it could check out changes {@code .jharness/}. When the
      * branch is only behind an upstream whose {@code .jharness/} matches HEAD's, the error says so and suggests update.
      */
-    private void refuseSwitchConfigChange(String branch, Duration t, Map<String, String> env) {
-        for (String target : switchTargets(branch, t, env)) {
-            String changed = configChange(target, t, env);
-            if (changed == null) {
+    private ProcessResult plainSwitch(String branch, Duration t, Map<String, String> env) {
+        List<String> targets = switchTargets(branch, env);
+        for (String target : targets) {
+            String no = refusal(target, "switching to " + branch, "switch", env);
+            if (no == null) {
                 continue;
             }
             String hint = "";
             try {
-                FastForward ff = fastForward(branch, t, env);
-                if (ff != null && ff.moves() && configChange(ff.to(), t, env) == null) {
+                FastForward ff = fastForward(branch, env);
+                if (ff != null && ff.moves() && refusal(ff.to(), "", "", env) == null) {
                     hint = ". " + branch + " is " + ff.counted() + " behind " + ff.upstreamName()
                             + ", whose .jharness/ matches the current one:"
                             + " switch with update: true to fast-forward it and switch";
@@ -970,8 +1112,15 @@ public final class GitOperations {
             } catch (OperationException e) {
                 // No upstream, or diverged: no hint.
             }
-            throw new OperationException(configMessage("switching to " + branch, changed, "switch") + hint);
+            throw new OperationException(no + hint);
         }
+        // No commit was found to check, so git isn't to look for one elsewhere: it says that there is no such branch.
+        return runLocal(
+                targets.isEmpty()
+                        ? List.of("switch", KEEP_IGNORED, "--no-guess", branch)
+                        : List.of("switch", KEEP_IGNORED, branch),
+                t,
+                env);
     }
 
     /**
@@ -980,18 +1129,16 @@ public final class GitOperations {
      * value checked (never forced); if git then refuses the switch (local changes), it moves back.
      */
     private ProcessResult switchUpdate(String branch, Duration t, Map<String, String> env) {
-        FastForward ff = fastForward(branch, t, env);
+        FastForward ff = fastForward(branch, env);
         if (ff == null || !ff.moves()) {
-            refuseSwitchConfigChange(branch, t, env);
-            return runLocal(List.of("switch", KEEP_IGNORED, branch), t, env);
+            return plainSwitch(branch, t, env);
         }
-        refuseConfigChange(ff.to(), "switching to " + branch + " at " + ff.upstreamName(), "switch", t, env);
+        refuseConfigChange(ff.to(), "switching to " + branch + " at " + ff.upstreamName(), "switch", env);
         String local = "refs/heads/" + branch;
-        ProcessResult head = query(t, env, "symbolic-ref", "--quiet", "HEAD");
-        boolean current = head.exitCode() == 0 && head.full().strip().equals(local);
+        boolean current = local.equals(headRef(env));
         if (!current) {
-            ProcessResult w = query(t, env, "worktree", "list", "--porcelain");
-            if (w.exitCode() == 0 && w.full().lines().anyMatch(l -> l.equals("branch " + local))) {
+            ProcessResult w = answered(query(checkTime(), env, "worktree", "list", "--porcelain"));
+            if (w.full().lines().anyMatch(l -> l.equals("branch " + local))) {
                 throw new OperationException(
                         branch + " is checked out in another worktree; \"update\" won't move it there. Ask the user");
             }
@@ -1013,7 +1160,7 @@ public final class GitOperations {
             return m.exitCode() == 0 ? prefixed(m, moved) : m;
         }
         ProcessResult u = query(
-                t,
+                checkTime(),
                 env,
                 "update-ref",
                 "-m",
@@ -1029,8 +1176,8 @@ public final class GitOperations {
         if (s.exitCode() == 0) {
             return prefixed(s, moved);
         }
-        ProcessResult back =
-                query(t, env, "update-ref", "-m", "jharness: switch --update failed", local, ff.from(), ff.to());
+        ProcessResult back = query(
+                checkTime(), env, "update-ref", "-m", "jharness: switch --update failed", local, ff.from(), ff.to());
         String note = back.exitCode() == 0
                 ? "\n" + branch + " was left at " + ff.from().substring(0, 12) + "; nothing was switched."
                 : "\n" + branch + " is now at " + ff.to().substring(0, 12) + " (" + ff.upstreamName() + "); it was at "
@@ -1081,13 +1228,12 @@ public final class GitOperations {
      * Spec 114: restoring a folder that holds {@code .jharness/} (the workspace, say) would undo the user's changes to
      * project configuration; then the agent names the files to restore, or the user restores.
      */
-    private void refuseConfigRestore(List<String> paths, Duration t, Map<String, String> env) {
+    private void refuseConfigRestore(List<String> paths, Map<String, String> env) {
         boolean covers = paths.stream().anyMatch(p -> p.isEmpty() || p.equals(".") || Spelling.inAnyProjectFolder(p));
         if (!covers) {
             return;
         }
-        ProcessResult d = projectDiff(List.of(), t, env);
-        String changed = d.exitCode() == 0 ? firstProjectFile(d) : null;
+        String changed = firstProjectFile(projectDiff(List.of(), env));
         if (changed != null) {
             throw new OperationException(
                     "restoring " + String.join(" ", paths) + " would change .jharness/ (" + changed
@@ -1108,9 +1254,9 @@ public final class GitOperations {
             return f;
         }
         Map<String, String> env = env();
-        String to = fetchedToMerge(t, env);
-        refuseConfigChange(to, "pulling from " + remote(req), "pull", t, env);
-        String branch = emptyBranch(t, env);
+        String to = fetchedToMerge(env);
+        refuseConfigChange(to, "pulling from " + remote(req), "pull", env);
+        String branch = emptyBranch(env);
         if (branch != null) {
             // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't.
             // And -c refuses when the branch got a commit meanwhile.
@@ -1127,17 +1273,15 @@ public final class GitOperations {
      * The one commit the last fetch marked to merge, as git's merge reads it. A fetch without a ref brings every branch and
      * marks those the current branch names as its upstream: none, or more than one, is refused.
      */
-    private String fetchedToMerge(Duration t, Map<String, String> env) {
+    private String fetchedToMerge(Map<String, String> env) {
         Set<String> merge = new java.util.TreeSet<>();
-        ProcessResult at = query(t, env, "rev-parse", "--git-path", "FETCH_HEAD");
+        ProcessResult at = answered(query(checkTime(), env, "rev-parse", "--git-path", "FETCH_HEAD"));
         try {
             java.nio.file.Path f = workspace.root().resolve(at.full().strip());
-            if (at.exitCode() == 0
-                    && java.nio.file.Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                    && java.nio.file.Files.size(f) <= MAX_FETCH_HEAD) {
+            if (java.nio.file.Files.isRegularFile(f, NOFOLLOW_LINKS) && java.nio.file.Files.size(f) <= MAX_FETCH_HEAD) {
                 // "HASH<TAB>not-for-merge<TAB>branch 'x' of URL", the middle part empty for the one to merge.
                 try (var in = new java.io.BufferedReader(new java.io.InputStreamReader(
-                        java.nio.file.Files.newInputStream(f, java.nio.file.LinkOption.NOFOLLOW_LINKS),
+                        java.nio.file.Files.newInputStream(f, NOFOLLOW_LINKS),
                         java.nio.charset.StandardCharsets.ISO_8859_1))) {
                     for (String line = in.readLine(); line != null; line = in.readLine()) {
                         String[] parts = line.split("\t", 3);
@@ -1150,7 +1294,7 @@ public final class GitOperations {
         } catch (java.io.IOException | java.nio.file.InvalidPathException e) {
             merge.clear();
         }
-        String to = merge.size() == 1 ? commitOf(merge.iterator().next(), t, env) : null;
+        String to = merge.size() == 1 ? commitOf(merge.iterator().next(), env) : null;
         if (to == null) {
             throw new OperationException("git can't tell which one branch to pull into this one (it has no upstream, or"
                     + " several), so nothing was changed; name the branch to pull in \"ref\"");
@@ -1162,13 +1306,15 @@ public final class GitOperations {
     private static final long MAX_FETCH_HEAD = 64L << 20;
 
     /** The current branch when it has no commit yet, else null. */
-    private String emptyBranch(Duration t, Map<String, String> env) {
-        if (query(t, env, "rev-parse", "--verify", "--quiet", "HEAD").exitCode() == 0) {
-            return null;
-        }
-        ProcessResult head = query(t, env, "symbolic-ref", "--quiet", "HEAD");
-        String ref = head.full().strip();
-        return head.exitCode() == 0 && ref.startsWith("refs/heads/") ? ref.substring("refs/heads/".length()) : null;
+    private String emptyBranch(Map<String, String> env) {
+        String ref = commitOf("HEAD", env) == null ? headRef(env) : null;
+        return ref != null && ref.startsWith("refs/heads/") ? ref.substring("refs/heads/".length()) : null;
+    }
+
+    /** The full name of the current branch, or null when git says that HEAD is a commit of its own. */
+    private String headRef(Map<String, String> env) {
+        ProcessResult r = query(checkTime(), env, "symbolic-ref", "--quiet", "HEAD");
+        return saidNo(r) ? null : answered(r).full().strip();
     }
 
     /**
@@ -1436,7 +1582,7 @@ public final class GitOperations {
         if (target.equals(workspace.root())) {
             throw new OperationException("\"dir\" must be a new folder inside the workspace, not the workspace itself");
         }
-        if (java.nio.file.Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        if (java.nio.file.Files.exists(target, NOFOLLOW_LINKS)) {
             throw new OperationException("\"" + dir + "\" already exists; clone into a new folder");
         }
         String rel = workspace.relative(target);
@@ -1491,7 +1637,7 @@ public final class GitOperations {
             }
             case "switch" -> {
                 String b = a.get(a.size() - 1);
-                FastForward ff = bool(req, "update") ? fastForward(b, CallTimeout.of(req, timeout, max), env()) : null;
+                FastForward ff = bool(req, "update") ? fastForward(b, env()) : null;
                 yield "git switch " + (bool(req, "create") ? "-c " : "") + b
                         + (ff == null
                                 ? ""
@@ -1528,7 +1674,8 @@ public final class GitOperations {
 
     /** Spec 227: what an add, restore or commit acts on, in brackets; empty when git can't list it (the run then says why). */
     private String acts(ObjectNode req, List<String> a, Predicate<String> hidden, Undo undo) {
-        Duration t = CallTimeout.of(req, timeout, max);
+        // What the user is asked doesn't get shorter with the call's own timeoutMs.
+        Duration t = checkTime();
         Map<String, String> env = env();
         try {
             if (op(req).equals("commit")) {
@@ -2088,7 +2235,7 @@ public final class GitOperations {
         Duration t = CallTimeout.of(req, timeout, max);
         Map<String, String> env = env();
         if (op(req).equals("restore") && !bool(req, "staged")) {
-            refuseConfigRestore(args.subList(args.indexOf("--") + 1, args.size()), t, env);
+            refuseConfigRestore(pathsOf(args), env);
         }
         if (op(req).equals("add")) {
             return stage(pathsOf(args), hidden, t, env);
@@ -2106,7 +2253,7 @@ public final class GitOperations {
             return switchUpdate(args.get(args.size() - 1), t, env);
         }
         if (op(req).equals("switch") && !bool(req, "create")) {
-            refuseSwitchConfigChange(args.get(args.size() - 1), t, env);
+            return plainSwitch(args.get(args.size() - 1), t, env);
         }
         if (hidden != null && FILTERED.contains(op(req))) {
             return filtered(req, args, hidden, t, env);
@@ -2208,7 +2355,7 @@ public final class GitOperations {
 
     /** {@link #ENV}, plus {@code GIT_WORK_TREE} when the workspace is the repository root (AC-03). */
     Map<String, String> env() {
-        if (!java.nio.file.Files.exists(workspace.root().resolve(".git"), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        if (!java.nio.file.Files.exists(workspace.root().resolve(".git"), NOFOLLOW_LINKS)) {
             return ENV;
         }
         Map<String, String> e = new java.util.HashMap<>(ENV);

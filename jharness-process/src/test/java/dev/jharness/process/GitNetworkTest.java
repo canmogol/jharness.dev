@@ -66,6 +66,61 @@ class GitNetworkTest {
         return ops(root, false, Map.of(srv.hostKey(), GitServer.TOKEN));
     }
 
+    /** Spec 229: a pull whose check gets no answer, or that would replace a nested repository, merges nothing. */
+    @Test
+    void aPullIsCheckedOrRefused() throws Exception {
+        String git = srv.git.toString();
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
+        Path b = ws.resolve("b");
+        identity(b);
+        Path nested = Files.createDirectories(b.resolve("nested"));
+        GitServer.sh(nested, git, "init", "-q", "-b", "main");
+        identity(nested);
+        Files.writeString(nested.resolve("n.txt"), "n\n");
+        GitServer.sh(nested, git, "add", ".");
+        GitServer.sh(nested, git, "commit", "-q", "-m", "nested");
+        GitServer.sh(b, git, "-c", "advice.addEmbeddedRepo=false", "add", "nested");
+        GitServer.sh(b, git, "commit", "-q", "-m", "nested");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+        String at = GitServer.sh(b, git, "rev-parse", "HEAD").strip();
+
+        // What is pushed has a file in its place.
+        String blob = GitServer.sh(b, git, "hash-object", "-w", "README.md").strip();
+        GitServer.sh(b, git, "update-index", "--force-remove", "nested");
+        GitServer.sh(b, git, "update-index", "--add", "--cacheinfo", "100644," + blob + ",nested");
+        GitServer.sh(b, git, "commit", "-q", "-m", "a file");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+        GitServer.sh(b, git, "update-ref", "refs/heads/main", at);
+        GitServer.sh(b, git, "read-tree", "HEAD");
+
+        String pull = "{\"op\":\"pull\",\"ref\":\"main\"}";
+        OperationException e = assertThrows(OperationException.class, () -> ops(b).run(req(pull)));
+        assertTrue(
+                e.getMessage().contains("nested")
+                        && e.getMessage().contains("repository of its own")
+                        && e.getMessage().contains("ask the user to pull"),
+                e.getMessage());
+        for (String command : java.util.List.of(
+                "rev-parse --git-path",
+                "rev-parse --verify --quiet HEAD^{commit}",
+                "diff --name-only",
+                "diff --cached")) {
+            GitOperations g = new GitOperations(
+                    new ProcessRunner(bus, () -> Origin.main(1), 30_000, srv.sandbox),
+                    GitSwitchChecksTest.stub(b, git, command, "echo broken >&2; exit 1"),
+                    new Workspace(b),
+                    Duration.ofSeconds(60),
+                    Duration.ofMinutes(10),
+                    false,
+                    Map.of(srv.hostKey(), GitServer.TOKEN),
+                    srv.caConfig());
+            e = assertThrows(OperationException.class, () -> g.run(req(pull)), command);
+            assertTrue(e.getMessage().contains("couldn't check that .jharness/ stays as it is"), e.getMessage());
+        }
+        assertEquals("n\n", Files.readString(nested.resolve("n.txt")));
+        assertEquals(at, GitServer.sh(b, git, "rev-parse", "HEAD").strip());
+    }
+
     private static ObjectNode req(String json) {
         return Json.parseObject(json);
     }
