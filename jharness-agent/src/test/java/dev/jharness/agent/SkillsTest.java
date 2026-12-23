@@ -100,8 +100,8 @@ class SkillsTest {
 
         var untrusted = new SkillLibrary(home, ws, false, null, null);
         assertEquals("user", untrusted.skills().get("deploy").scope(), "an untrusted project's skills don't load");
-        assertEquals(List.of("deploy"), SkillLibrary.projectSkills(ws), "the trust question lists them");
-        assertEquals(List.of("deploy"), Session.projectSkills(ws));
+        assertEquals(List.of("deploy"), SkillLibrary.projectSkills(home, ws), "the trust question lists them");
+        assertEquals(List.of("deploy"), Session.projectSkills(home, ws));
 
         for (int i = 0; i < SkillLibrary.MAX_SKILLS + 2; i++) {
             write(

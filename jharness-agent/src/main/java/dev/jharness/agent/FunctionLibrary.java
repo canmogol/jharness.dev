@@ -56,7 +56,9 @@ public final class FunctionLibrary {
 
     FunctionLibrary(Path home, Path workspace, boolean trusted) {
         this.userDir = userFolder(home);
-        this.projectDir = trusted ? projectFolder(workspace) : null;
+        this.projectDir = trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "functions")
+                ? projectFolder(workspace)
+                : null;
     }
 
     static Path userFolder(Path home) {

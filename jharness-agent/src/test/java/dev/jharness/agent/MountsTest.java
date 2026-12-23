@@ -75,7 +75,8 @@ class MountsTest {
                     resultOf(1));
             MountStore m = s.mounts();
             assertEquals(MountStore.Scope.PROJECT, m.defaultScope());
-            String said = m.add(m.check(other.toString()), m.defaultScope(), "user");
+            String said =
+                    m.add(m.check(other.toString()), m.defaultScope(), "user").said();
             assertEquals("Mounted " + other.toRealPath() + " read-only, saved in .jharness/settings.json.", said);
             String saved = Files.readString(ws.resolve(".jharness/settings.json"));
             assertTrue(
@@ -171,7 +172,8 @@ class MountsTest {
                     () -> m.add(m.check(other.toString()), MountStore.Scope.PROJECT, "user"));
             assertEquals(
                     "Mounted " + other.toRealPath() + " read-only for this session.",
-                    m.add(m.check(other.toString()), MountStore.Scope.SESSION, "user"));
+                    m.add(m.check(other.toString()), MountStore.Scope.SESSION, "user")
+                            .said());
             assertFalse(Files.exists(ws.resolve(".jharness/settings.json")));
             m.remove(other.toString(), "user");
             m.add(m.check(other.toString()), MountStore.Scope.USER, "user");

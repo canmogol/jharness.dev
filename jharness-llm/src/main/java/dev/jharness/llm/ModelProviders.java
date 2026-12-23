@@ -52,6 +52,19 @@ public final class ModelProviders {
             RetryWait waiter,
             BodyLog bodies,
             HostClock clock) {
+        return create(p, bus, origin, env, waiter, bodies, clock, false);
+    }
+
+    /** @param offline whether the session is offline, so a request the egress proxy refused says so */
+    public static ModelProvider create(
+            ModelProfile p,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Function<String, String> env,
+            RetryWait waiter,
+            BodyLog bodies,
+            HostClock clock,
+            boolean offline) {
         BodyLog b = p.logBodies() ? bodies : null;
         HttpProvider h = switch (p.provider()) {
             case ModelProfile.OPENAI_COMPATIBLE ->
@@ -60,6 +73,7 @@ public final class ModelProviders {
             default -> throw new IllegalArgumentException("unknown provider " + p.provider());
         };
         h.clock = clock;
+        h.offline = offline;
         return h;
     }
 }

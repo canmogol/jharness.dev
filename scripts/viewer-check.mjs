@@ -65,6 +65,8 @@
 // subagent as sub-2: on the control link the message box's To select and the View's Agent select both name them
 // "adversarial-reviewer (sub-1)" and "sub-2", the options' values stay main, sub-1 and sub-2, and the placeholder names
 // the picked one, "Message adversarial-reviewer (sub-1) (⌘+Enter sends)", or "the main agent"; screenshots of the box.
+// Spec 226 (stop): on a live session's control link, a message sent while a reply streams is queued; Stop ends that reply, and
+// the queued message's reply comes next.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 // It starts its own safaridriver on a free port and stops it after. With --safaridriver-url (spec 199) it uses a
@@ -143,7 +145,7 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,plugins-empty,follow,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,target,plugins,plugins-empty,follow,stop,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
   console.error("  --safaridriver-url URL  use the safaridriver already listening at URL for safari, instead of starting one");
   process.exit(2);
 }
@@ -1653,6 +1655,29 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
   }
 }
 
+// Spec 226: Stop on the page keeps the queued message, which goes next.
+async function checkStop(pw, name, url, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage();
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
+    await send(page, "Stream S");
+    await waitReply(page, "S", 3, timeout);
+    await send(page, "The queued one");
+    await page.waitForTimeout(500);
+    await page.click("#stopBtn");
+    await page.waitForFunction(() => [...document.querySelectorAll(".reply .md")].some(m => m.textContent.includes("Answer to the queued one.")),
+      null, { timeout: timeout * 1000 });
+    if ((await page.evaluate(followFacts, "S")).done) fails.push("Stop didn't end the streaming reply");
+    return { version: browser.version(), fails };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 130: the menu's edge. A mouse drag changes the width between 160 px and half the window, selects no text and is
 // remembered after a reload; the arrow keys, Home and End move it too; a smaller window narrows it until the window grows
 // back; a double-click goes back to 280 px.
@@ -2462,6 +2487,22 @@ async function main() {
       } finally {
         live.stop();
       }
+    }
+    // Spec 226: Stop with a message queued; a session per browser, as each uses up its replies.
+    for (const name of want("stop") ? cardBrowsers : []) {
+      const live = startLive(args.bin, tmp, args.timeout, "stop-" + name,
+        [{ reply: streamedReply("S", 400), deltaMs: FOLLOW_PACE_MS }, { reply: "Answer to the queued one." }], null, null);
+      let r;
+      try {
+        r = await checkStop(pw, name, (await live.urls).control, args.timeout);
+      } catch (e) {
+        r = { fails: [String(e.message).split("\n")[0]] };
+      } finally {
+        live.stop();
+      }
+      const ok = r.fails.length === 0;
+      failed = failed || !ok;
+      console.log("stop " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + (ok ? "" : "\n  " + r.fails.join("\n  ")));
     }
     // Spec 145: dictation on a live session's control link, with a fake microphone and a stand-in whisper-cli.
     if (cardBrowsers.length && want("dictation")) {

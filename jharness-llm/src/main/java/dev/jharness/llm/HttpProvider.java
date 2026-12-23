@@ -7,6 +7,7 @@ import dev.jharness.events.BodyLog;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import dev.jharness.net.EgressProxy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -135,6 +136,9 @@ abstract class HttpProvider implements ModelProvider {
             return true;
         }
     }
+
+    /** Whether the session is offline (D-055). */
+    boolean offline;
 
     /** Spec 171: the host and port of {@code baseUrl}, which names the server to the user; never the path or a user part. */
     String server() {
@@ -461,10 +465,29 @@ abstract class HttpProvider implements ModelProvider {
             if (cancelled) {
                 throw new ModelException("interrupted", e);
             }
+            if (NO_CHALLENGE.equals(e.getMessage())) {
+                // The JDK's client, which holds the proxy's credentials, throws on a 401 without WWW-Authenticate
+                // instead of
+                // returning it. It is the server's answer: the key is wrong, and sending it again won't help.
+                bus.publish(
+                        origin.get(),
+                        "model.response",
+                        Json.object()
+                                .put("provider", provider())
+                                .put("model", model())
+                                .put("attempt", n)
+                                .put("status", 401)
+                                .put("durationMs", (System.nanoTime() - sent) / 1_000_000));
+                throw new Failure(provider() + " returned HTTP 401", e, false, null, "HTTP 401");
+            }
             String m = "cannot reach " + provider() + " at " + profile.baseUrl() + ": "
                     + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage());
             Matcher tunnel = TUNNEL.matcher(String.valueOf(e.getMessage()));
-            if (tunnel.find() && tunnel.group(1).equals("502")) {
+            String refused = tunnel.find() ? tunnel.group(1) : "";
+            if (offline && refused.equals("403")) {
+                throw offlineRefused(e);
+            }
+            if (refused.equals("502")) {
                 // Spec 163: the JDK drops the proxy's reason; say whose failure it is.
                 m += " (the egress proxy could not connect to the server)";
             }
@@ -477,6 +500,11 @@ abstract class HttpProvider implements ModelProvider {
             responded.put("bodyId", ex.id());
         }
         bus.publish(origin.get(), "model.response", responded);
+        if (offline
+                && resp.statusCode() == 403
+                && resp.headers().firstValue(EgressProxy.DENIED).orElse("").equals("denied")) {
+            throw offlineRefused(null);
+        }
         if (resp.statusCode() != 200) {
             String text;
             // Spec 206: when logging, the whole error body is read (to the cap), so a body that stalls is watched too.
@@ -567,6 +595,15 @@ abstract class HttpProvider implements ModelProvider {
             current = null;
         }
     }
+
+    /** The egress proxy refused this model in offline mode. */
+    private Failure offlineRefused(IOException e) {
+        return new Failure(
+                "offline mode doesn't allow " + provider() + " at " + profile.baseUrl(), e, false, null, "offline");
+    }
+
+    /** What the JDK's client says of a 401 without a challenge header. */
+    private static final String NO_CHALLENGE = "WWW-Authenticate header missing for response code 401";
 
     /** Spec 163: a stream that sent nothing for the response timeout; not retried, as a timed-out request isn't. */
     private Failure stalled() {

@@ -231,7 +231,7 @@ public final class AgentLoop {
     /** Guards {@link #turnGen} and the stop of a turn's block and thread (spec 181). */
     private final Object turnLock = new Object();
     /** Goes up as each turn starts and as it ends, so a stop can tell whether its turn is still the one running. */
-    private long turnGen;
+    private final java.util.concurrent.atomic.AtomicLong turnGen = new java.util.concurrent.atomic.AtomicLong();
     /** The subagent running inside this loop's current block, if any (spec 026). */
     private volatile AgentLoop child;
 
@@ -246,22 +246,23 @@ public final class AgentLoop {
         interrupt(turnGen());
     }
 
-    /** The current turn's generation, for {@link #interrupt(long)}. */
-    long turnGen() {
-        synchronized (turnLock) {
-            return turnGen;
-        }
+    /**
+     * The current turn's generation, for {@link #interrupt(long)}. Read without the turn lock, as a stop may hold that one
+     * while the turn it stops still needs a lock of the caller's.
+     */
+    public long turnGen() {
+        return turnGen.get();
     }
 
     /**
-     * Esc for the turn of generation {@code gen}: a test sends it late, after that turn ended. Spec 181 review R-2: each
-     * step checks under the turn lock that this turn still runs, so a late Esc never marks the next turn interrupted or
-     * cancels its model call. The lock is not held across the stops that may block (the subagent, the model stream).
+     * Esc for the turn of generation {@code gen}, the one that ran when the user asked; it may have ended since. Each step
+     * checks under the turn lock that this turn still runs, so a late Esc never marks the next turn interrupted or cancels
+     * its model call. The lock is not held across the stops that may block (the subagent, the model stream).
      */
-    void interrupt(long gen) {
+    public void interrupt(long gen) {
         Thread t;
         synchronized (turnLock) {
-            if (gen != turnGen) {
+            if (gen != turnGen.get()) {
                 return;
             }
             t = turnThread;
@@ -280,7 +281,7 @@ public final class AgentLoop {
         }
         provider.cancel();
         synchronized (turnLock) {
-            if (gen != turnGen) {
+            if (gen != turnGen.get()) {
                 // That turn ended meanwhile; the Esc was its own.
                 return;
             }
@@ -293,7 +294,7 @@ public final class AgentLoop {
 
     private boolean sameTurn(long gen) {
         synchronized (turnLock) {
-            return gen == turnGen;
+            return gen == turnGen.get();
         }
     }
 
@@ -894,7 +895,7 @@ public final class AgentLoop {
         synchronized (turnLock) {
             // Under the lock, so a late Esc for the turn before can't mark this one (see interrupt).
             interrupted = cancelled;
-            turnGen++;
+            turnGen.incrementAndGet();
             turnThread = Thread.currentThread();
         }
         try {
@@ -906,7 +907,7 @@ public final class AgentLoop {
             return end(new TurnResult("", "error", stepsNow, e.getClass().getSimpleName() + ": " + e.getMessage()));
         } finally {
             synchronized (turnLock) {
-                turnGen++;
+                turnGen.incrementAndGet();
                 turnThread = null;
             }
             // An interrupt sent before the end above is this turn's; one sent after it is skipped (see interrupt).

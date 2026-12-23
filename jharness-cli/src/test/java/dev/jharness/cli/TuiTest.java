@@ -144,6 +144,23 @@ class TuiTest {
         assertEquals(Prompter.Answer.DENY, p.ask(op), "end of input denies");
     }
 
+    /** A question whose "always" isn't for this project says what it is for. */
+    @Test
+    void aQuestionSaysWhatAlwaysCountsFor() throws Exception {
+        Tui tui = new Tui(terminal("a\n"), null);
+        TerminalPrompter p = tui.prompter();
+        p.idle = false;
+        assertEquals(
+                Prompter.Answer.ALWAYS,
+                p.ask(new Operation(
+                        "network",
+                        Operation.Kind.NETWORK,
+                        "connect e.test:443",
+                        Json.object().put("always", "for every project"))));
+        assertTrue(screen().contains("[a] always for every project  [n] no: "), screen());
+        assertFalse(screen().contains("for this project"), screen());
+    }
+
     /** Spec 069 AC-06: a command change shows the whole file and takes only yes or no. */
     @Test
     void aCommandChangeShowsTheFile() throws Exception {
@@ -1280,7 +1297,7 @@ class TuiTest {
                 terminal(
                         "y\n/s-review src only\n/extensions skills\n/extensions skills review\n/help\n/s-nope\n/exit\n"),
                 null);
-        assertTrue(tui.askTrust(ws, List.of(), List.of(), dev.jharness.agent.Session.projectSkills(ws)));
+        assertTrue(tui.askTrust(ws, List.of(), List.of(), dev.jharness.agent.Session.projectSkills(home, ws)));
         ReplayProvider[] replay = new ReplayProvider[1];
         try (Session session = Session.open(
                 home,
@@ -3053,6 +3070,41 @@ class TuiTest {
         assertEquals("default ask\nallow api.example.com:443\n", Files.readString(Session.generalNetworkRules(home)));
     }
 
+    /** {@code /network ... --project} changes no file outside the project: not through a link in it, to add or to remove. */
+    @Test
+    void networkCommandsDoNotWriteThroughAProjectsLink() throws Exception {
+        for (boolean folder : new boolean[] {true, false}) {
+            Path home = Files.createDirectories(tmp.resolve("home-linked-" + folder));
+            Path general = Session.generalNetworkRules(home);
+            Files.createDirectories(general.getParent());
+            Files.writeString(general, "allow kept.example.com\n");
+            Path project =
+                    Files.createDirectories(tmp.resolve("ws-linked-" + folder)).resolve(".jharness");
+            if (folder) {
+                Files.createSymbolicLink(project, general.getParent());
+            } else {
+                Files.createDirectories(project);
+                Files.createSymbolicLink(project.resolve("network.rules"), general);
+            }
+            screen.reset();
+            Tui tui = new Tui(
+                    terminal("/network allow x.example.com --project\n/network remove kept.example.com --project\n"
+                            + "/exit\n"),
+                    null);
+            try (Session session = Session.open(
+                    home,
+                    project.getParent(),
+                    Settings.defaults(),
+                    Session.Access.prompter(tui.prompter()).trusted(true),
+                    (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+                tui.run(session);
+            }
+            assertEquals("allow kept.example.com\n", Files.readString(general), screen());
+            assertEquals(3, screen().split("is a link", -1).length, screen());
+            assertFalse(screen().contains("Added ") || screen().contains("Removed "), screen());
+        }
+    }
+
     @Test
     void networkQuestion() throws Exception {
         Operation op = new Operation(
@@ -3217,6 +3269,81 @@ class TuiTest {
                 assertTrue(line.length() <= 79, "wider than the window: " + line);
             }
         }
+    }
+
+    /** Release test 4, F-A09: start-up notices wrap at words, commands to copy included. */
+    @Test
+    void startUpNoticesWrapAtWords() throws Exception {
+        for (int columns : new int[] {80, 120}) {
+            Path home = tmp.resolve("home-start-" + columns);
+            Path tools = Files.createDirectories(home.resolve(".jharness/tools"));
+            Files.writeString(tools.resolve("broken.json"), "{\"executable\": \"broken\", \"surprise\": true}");
+            screen.reset();
+            Terminal t = xterm("/exit\r");
+            t.setSize(org.jline.terminal.Size.of(columns, 40));
+            Tui tui = new Tui(t, null);
+            try (Session session =
+                    replaySession(home, Files.createDirectories(tmp.resolve("ws-start-" + columns)), "{}", tui)) {
+                tui.run(session);
+            }
+            String plain = screen().replaceAll("\u001b\\[[0-9;?]*[a-zA-Z]", "").replace("\r", "");
+            List<String> notice = plain.lines()
+                    .dropWhile(l -> !l.startsWith("This JHarness ships tools"))
+                    .limit(3)
+                    .toList();
+            assertTrue(notice.getFirst().length() < columns, "wider than the window: " + plain);
+            assertTrue(String.join(" ", notice).contains("Add one with: jharness tools reset NAME"), plain);
+            for (String l : plain.lines()
+                    .filter(l -> l.startsWith("Tool broken is unavailable"))
+                    .toList()) {
+                assertTrue(l.length() < columns, "wider than the window: " + l);
+            }
+            assertTrue(plain.contains("Tool broken is unavailable"), plain);
+        }
+    }
+
+    /** Release test 4, F-L11: a notice published while the session opens, before the screen listens, is still shown, once. */
+    @Test
+    void aNoticeFromTheSessionsOpeningShows() throws Exception {
+        String notice = "The OS sandbox can't bind paths by descriptor here";
+        Tui tui = new Tui(xterm("/exit\r"), null);
+        try (Session session = Session.open(
+                tmp.resolve("home-notice"),
+                Files.createDirectories(tmp.resolve("ws-notice")),
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> {
+                    bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", notice));
+                    return ReplayProvider.ofReplies(List.of(), bus, turns);
+                })) {
+            tui.run(session);
+            assertEquals(List.of(), session.takeStartNotices());
+        }
+        assertEquals(2, screen().split(notice, -1).length, "shown once: " + screen());
+    }
+
+    /** A notice published while the screen starts, before it is cleared, is shown under the banner and not wiped. */
+    @Test
+    void aNoticeFromTheScreensStartIsNotWiped() throws Exception {
+        String notice = "The rules file changed while the screen started";
+        Tui tui = new Tui(xterm("/exit\r"), null);
+        Session[] opened = new Session[1];
+        tui.newDictation = host -> {
+            opened[0].publish("session.log_notice", Json.object().put("notice", notice));
+            return new Dictation(host, () -> null);
+        };
+        try (Session session = Session.open(
+                tmp.resolve("home-start"),
+                Files.createDirectories(tmp.resolve("ws-start")),
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            opened[0] = session;
+            tui.run(session);
+        }
+        String sc = screen();
+        assertEquals(2, sc.split(notice, -1).length, "shown once: " + sc);
+        assertTrue(sc.indexOf(notice) > sc.lastIndexOf("\u001b[2J"), "after the screen was cleared: " + sc);
     }
 
     @Test
