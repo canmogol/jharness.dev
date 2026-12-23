@@ -484,6 +484,8 @@ class SessionFlowModelTest {
                     raw,
                     org.jline.terminal.Size.of(200, 50));
             tui = new Tui(t, null, Map.of());
+            // The model has no clock: each Esc is one of its own, never the double of the one before.
+            tui.stopAgainNanos = 0;
             Path ws = Files.createDirectories(dir.resolve("ws"));
             session = Session.open(
                     dir.resolve("home"),

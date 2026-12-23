@@ -433,11 +433,11 @@ class ToolDefinitionTest {
         assertTrue(lines.contains("npm: turns off your npm tool"), lines.toString());
         assertTrue(lines.stream().anyMatch(l -> l.startsWith("broken: ") && l.contains("bash")), lines.toString());
 
-        Map<String, String> hashes = ToolDefinitions.projectHashes(root);
+        Map<String, String> hashes = ToolDefinitions.projectHashes(home, root);
         assertEquals(List.of("broken", "go", "gradle", "npm"), List.copyOf(hashes.keySet()));
         assertTrue(ToolDefinitions.changed(hashes, hashes).isEmpty());
         Files.writeString(pd.resolve("go.json"), GO.replace("\"vet\"", "\"lint\""));
-        assertEquals(List.of("go"), ToolDefinitions.changed(ToolDefinitions.projectHashes(root), hashes));
+        assertEquals(List.of("go"), ToolDefinitions.changed(ToolDefinitions.projectHashes(home, root), hashes));
     }
 
     /**

@@ -102,7 +102,7 @@ public final class CommandRunner {
         CommandRunner r = new CommandRunner(settings, bus, turns, running);
         r.services = services;
         r.read(userFolder(home), "user");
-        if (trusted) {
+        if (trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "commands")) {
             r.read(projectFolder(workspace), "project");
         }
         var e = Json.object();

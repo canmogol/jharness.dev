@@ -36,7 +36,7 @@ final class LogFormat {
             Map.entry("lsp.stopped", List.of("server", "root", "reason", "message", "disabled")),
             Map.entry(
                     "lsp.diagnostics", List.of("server", "step", "files", "errors", "warnings", "outcome", "waitedMs")),
-            Map.entry("code.applied", List.of("op", "server", "files", "edits", "title")),
+            Map.entry("code.applied", List.of("op", "server", "files", "edits", "unchanged", "title")),
             Map.entry("code.refused", List.of("op", "server", "via", "reason")),
             Map.entry("code.command", List.of("server", "command", "outcome", "applyEdits", "durationMs", "error")),
             Map.entry("command.shadowed", List.of("name", "file", "from")),

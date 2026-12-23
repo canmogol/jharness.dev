@@ -66,7 +66,8 @@ Each on master's code, with the new classes there but unused; the exFAT row and 
 | `SpellingPolicyTest` (6) | The other spellings are open | Both |
 | `SpellingApiTest` | `writeFile` writes the file | Both |
 | `HostApiCodeTest#anEditOntoADeniedOrHiddenFileIsRefusedWhole` | The language server's edit is taken | Both |
-| `GitSwitchUpdateTest` (2 new), `GitNetworkTest` (pull) | The switch, restore and pull run | Both |
+| `GitSwitchUpdateTest#theQuestionForARestoreRefusesTheProjectFolderInAnotherSpelling`, with spec 227's restore | The question is asked as for any file | Linux |
+| `GitSwitchUpdateTest` (2 others new), `GitNetworkTest` (pull) | The switch, restore and pull run | Both |
 | `VolumeProjectFolderTest` | The child writes the file, on HFS+ and exFAT | macOS |
 | `HomeCredentialsPolicyTest#keychainsAndAppStoreKeysAreOutOfReach`, `ToolDefinitionTest#protectedHomeFoldersAreRefusedInEverySpelling`, `MountsTest#aCredentialFolderIsNeverMounted` | Allowed | Both |
 | `SessionTempTest#aFolderSwappedWhileItGoesTakesNothingOutside` | Files outside are deleted | Both |

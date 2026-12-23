@@ -301,11 +301,15 @@ class GitSwitchUpdateTest {
     /** AC-03: without update, switch runs as before: same argv, same refusals. */
     @Test
     void withoutUpdateNothingChanges() throws Exception {
-        assertEquals(List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         assertEquals(
-                List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":false}")));
+                List.of("switch", "--no-overwrite-ignore", "main"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         assertEquals(
-                List.of("switch", "-c", "x"), git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
+                List.of("switch", "--no-overwrite-ignore", "main"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":false}")));
+        assertEquals(
+                List.of("switch", "--no-overwrite-ignore", "-c", "x"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
         assertEquals("git switch main", git.summary(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         mergedPullRequest();
         assertEquals(
@@ -418,6 +422,24 @@ class GitSwitchUpdateTest {
             assertTrue(e.getMessage().contains("would change .jharness/"), p + ": " + e.getMessage());
         }
         assertEquals("{\"user\": 1}\n", Files.readString(ws.resolve(".JHARNESS/settings.json")));
+    }
+
+    /** The list of files a restore acts on, which the question shows, refuses the folder by itself in every spelling too. */
+    @Test
+    void theQuestionForARestoreRefusesTheProjectFolderInAnotherSpelling() throws Exception {
+        commitFile("A.java", "class A {}\n", "first");
+        String blob = blob("{}\n");
+        for (String folder : List.of(".jharness", ".JHARNESS", ".jharne\u017fs")) {
+            sh("update-index", "--add", "--cacheinfo", "100644," + blob + "," + folder + "/settings.json");
+            sh("commit", "-q", "-m", "config");
+            OperationException e = assertThrows(
+                    OperationException.class,
+                    () -> git.summary(req("{\"op\":\"restore\",\"paths\":[\".\"]}"), f -> false, null),
+                    folder);
+            assertTrue(e.getMessage().contains("/settings.json"), folder + ": " + e.getMessage());
+            sh("update-index", "--force-remove", folder + "/settings.json");
+            sh("commit", "-q", "-m", "no config");
+        }
     }
 
     /**

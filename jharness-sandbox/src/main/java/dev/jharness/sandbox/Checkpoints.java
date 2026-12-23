@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -38,18 +39,31 @@ public final class Checkpoints {
     /**
      * One file in one turn's checkpoint.
      *
-     * @param display the name the user and the model see; for a file on the deny list (spec 213, review R1 of PR #345)
+     * @param display the name the user and the model see; for a file on the deny list (spec 213)
      *     its folder and a number, never its own name
+     * @param perms spec 227: the file's permission bits when it was saved; null when it didn't exist or has none
+     * @param afterPerms the bits the agent left; null when it left no file
+     * @param mixed someone else changed the file between two of the agent's changes in this turn, so what the agent left
+     *     holds text that no copy has
      * @param hidden on the deny list: named as {@code display} only, its text never shown in a diff
      */
     record Entry(
-            String display, Path path, boolean existed, String blob, String after, boolean tooLarge, boolean hidden) {}
+            String display,
+            Path path,
+            boolean existed,
+            String blob,
+            String after,
+            boolean tooLarge,
+            boolean hidden,
+            Set<PosixFilePermission> perms,
+            Set<PosixFilePermission> afterPerms,
+            boolean mixed) {}
 
     /** Numbers the deny-listed files saved, so each masked name is its own. */
     private int masked;
 
     /**
-     * Spec 180 review I1: a file /undo can't restore until the user acts, since running it again gives the same result.
+     * A file /undo can't restore until the user acts, since running it again gives the same result.
      * {@code at} is the thing in the way, as the user sees it: the file itself, or a folder on its way that is a link or
      * a file now.
      */
@@ -82,7 +96,7 @@ public final class Checkpoints {
 
     /**
      * The outcome of {@link #restore}. {@code notes} say, one sentence each, why a file wasn't restored or what to know
-     * about one that was (spec 180 re-review A4).
+     * about one that was.
      */
     public record Restore(
             boolean done,
@@ -96,9 +110,9 @@ public final class Checkpoints {
             List<Blocked> blocked) {
 
         /**
-         * @param again re-review D1: files not restored this time because an open didn't finish or wasn't tried; the
+         * @param again files not restored this time because an open didn't finish or wasn't tried; the
          *     undone turns are then kept exactly as they were ({@code done} false)
-         * @param blocked review I1: the files, of {@code again} or {@code conflicts}, that even a forced rerun can't
+         * @param blocked the files, of {@code again} or {@code conflicts}, that even a forced rerun can't
          *     restore until the user acts
          */
         public Restore {
@@ -133,7 +147,7 @@ public final class Checkpoints {
             return text(false);
         }
 
-        /** Review I3: the message for the browser, whose undo never forces. */
+        /** The message for the browser, whose undo never forces. */
         public String browserMessage() {
             return text(true);
         }
@@ -334,7 +348,7 @@ public final class Checkpoints {
 
     /**
      * The file's state for the undo conflict check: its hash, {@code absent}, or {@code not a plain file} for a link or
-     * anything else, read without following a link (re-review S1), so a link never matches a saved hash.
+     * anything else, read without following a link, so a link never matches a saved hash.
      */
     private String hashOf(Path p) throws IOException {
         try {
@@ -369,7 +383,23 @@ public final class Checkpoints {
      */
     public synchronized boolean beforeChange(int turn, Path file, String display, boolean hidden) {
         Map<Path, Entry> t = turns.computeIfAbsent(turn, k -> new LinkedHashMap<>());
-        if (t.containsKey(file)) {
+        Entry had = t.get(file);
+        if (had != null) {
+            if (!had.mixed() && !asLeft(had, file)) {
+                t.put(
+                        file,
+                        new Entry(
+                                had.display(),
+                                had.path(),
+                                had.existed(),
+                                had.blob(),
+                                had.after(),
+                                had.tooLarge(),
+                                had.hidden(),
+                                had.perms(),
+                                had.afterPerms(),
+                                true));
+            }
             return false;
         }
         if (hidden) {
@@ -380,23 +410,25 @@ public final class Checkpoints {
             boolean existed = Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
             String blob = null;
             boolean large = false;
+            Set<PosixFilePermission> perms = null;
             if (existed) {
                 if (Files.size(file) > MAX_BYTES) {
                     large = true;
                 } else {
                     // Read without following a link (S1): a file swapped for one since the check is refused.
-                    byte[] saved = PlainFiles.read(workspace, file);
+                    PlainFiles.Kept saved = PlainFiles.keep(workspace, file);
                     if (saved == null) {
                         throw new IOException(display + " is gone");
                     }
+                    perms = saved.perms();
                     Path dir = privateDir(root.resolve(Integer.toString(turn)).resolve("blobs"));
                     blob = Integer.toString(++blobs);
                     Path b = dir.resolve(blob);
-                    Files.write(b, saved);
+                    Files.write(b, saved.data());
                     Files.setPosixFilePermissions(b, PosixFilePermissions.fromString("rw-------"));
                 }
             }
-            t.put(file, new Entry(display, file, existed, blob, null, large, hidden));
+            t.put(file, new Entry(display, file, existed, blob, null, large, hidden, perms, null, false));
             writeManifest(turn);
             bus.publish(
                     origin.get(),
@@ -413,7 +445,7 @@ public final class Checkpoints {
     }
 
     /**
-     * Spec 180 re-review N2: drops what {@link #beforeChange} just saved for a change that then didn't happen, so
+     * Drops what {@link #beforeChange} just saved for a change that then didn't happen, so
      * {@code /undo} never "restores" a file the agent didn't touch (such as deleting one someone else created meanwhile).
      */
     public synchronized void forget(int turn, Path file) {
@@ -441,13 +473,94 @@ public final class Checkpoints {
         }
         try {
             Entry e = t.get(file);
+            String after = hashOf(file);
             t.put(
                     file,
-                    new Entry(e.display(), e.path(), e.existed(), e.blob(), hashOf(file), e.tooLarge(), e.hidden()));
+                    new Entry(
+                            e.display(),
+                            e.path(),
+                            e.existed(),
+                            e.blob(),
+                            after,
+                            e.tooLarge(),
+                            e.hidden(),
+                            e.perms(),
+                            perms(file),
+                            e.mixed()));
             writeManifest(turn);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Spec 227: drops what {@link #beforeChange} saved for a file that the change then left as it was (git refused), so
+     * {@code /undo} doesn't name it.
+     */
+    public synchronized void forgetUnchanged(int turn, Path file) {
+        Entry e = turns.getOrDefault(turn, Map.of()).get(file);
+        try {
+            if (e != null
+                    && !e.tooLarge()
+                    && before(e).equals(hashOf(file))
+                    && java.util.Objects.equals(e.perms(), perms(file))) {
+                forget(turn, file);
+            }
+        } catch (IOException x) {
+            throw new UncheckedIOException(x);
+        }
+    }
+
+    /**
+     * Whether someone else changed the file in this turn after a change of the agent's: it no longer has the text and the
+     * permission bits that change left, or a later change of the agent's found it so. This turn's copy is from before that
+     * change, so replacing the file now would lose what it holds.
+     */
+    public synchronized boolean changedSince(int turn, Path file) {
+        Entry e = turns.getOrDefault(turn, Map.of()).get(file);
+        return e != null && (e.mixed() || e.after() == null || !asLeft(e, file));
+    }
+
+    /**
+     * Whether the file is as the agent's last change in the turn left it, or as it was saved when that change failed and
+     * recorded nothing. A file too large to save has no text to compare with then.
+     */
+    private boolean asLeft(Entry e, Path file) {
+        try {
+            if (e.after() == null) {
+                return e.tooLarge()
+                        || before(e).equals(hashOf(file)) && java.util.Objects.equals(e.perms(), perms(file));
+            }
+            return hashOf(file).equals(e.after()) && java.util.Objects.equals(e.afterPerms(), perms(file));
+        } catch (IOException x) {
+            throw new UncheckedIOException(x);
+        }
+    }
+
+    /** A plain file's permission bits, not following a link; null when there is none. */
+    private static Set<PosixFilePermission> perms(Path file) {
+        try {
+            var a = Files.readAttributes(
+                    file, java.nio.file.attribute.PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return a.isRegularFile() ? Set.copyOf(a.permissions()) : null;
+        } catch (IOException | UnsupportedOperationException x) {
+            return null;
+        }
+    }
+
+    /**
+     * Spec 227: the permission bits a restored file gets, from its entries in the undone turns, newest first. Each turn's
+     * own change of the bits is taken back; bits set since by someone else stay, as the guide says of an edited file. A file
+     * the agent deleted gets back the bits it had, whatever has its name now, so a private file comes back private.
+     */
+    private static Set<PosixFilePermission> wantedPerms(List<Entry> newestFirst, Set<PosixFilePermission> now) {
+        Set<PosixFilePermission> p = now;
+        for (Entry e : newestFirst) {
+            if (e.afterPerms() == null || e.afterPerms().equals(p)) {
+                p = e.perms();
+            }
+        }
+        return p;
     }
 
     public synchronized void touchedGit(int turn, String op) {
@@ -492,10 +605,11 @@ public final class Checkpoints {
     }
 
     /**
-     * Re-reviews G and H: every file is read and checked before anything is written, and undo is idempotent. A file is
+     * Every file is read and checked before anything is written, and undo is idempotent. A file is
      * fine when it holds what the agent left (the newest entry's "after", or that entry's "before" when its write never
      * happened, H3), so it is restored, or already holds the target text (restored by an earlier, partial run), so it
-     * counts as restored without a write. Anything else changed since: a conflict, named, and nothing is written unless
+     * counts as restored without a write. Anything else changed since, or between two of the agent's edits in one turn, whose text no
+     * copy has: a conflict, named, and nothing is written unless
      * forced. A FIFO or anything else that isn't a plain file is refused at once without
      * being read (spec 203) and counts as changed. A file that then isn't restored, for any reason, keeps the undone turns exactly as they were (D1, H2): running the same
      * command again finishes it. Only a file over 10 MB, which was never saved, doesn't hold a turn back.
@@ -505,10 +619,12 @@ public final class Checkpoints {
         // earliest entry per file (what to restore) and newest (what the agent left)
         Map<Path, Entry> firstOf = new LinkedHashMap<>();
         Map<Path, Entry> lastOf = new LinkedHashMap<>();
+        Map<Path, List<Entry>> newestFirst = new LinkedHashMap<>();
         for (int t : undone) {
             for (Entry e : turns.getOrDefault(t, Map.of()).values()) {
                 firstOf.putIfAbsent(e.path(), e);
                 lastOf.put(e.path(), e);
+                newestFirst.computeIfAbsent(e.path(), k -> new ArrayList<>()).addFirst(e);
             }
         }
         List<String> gitOps = new ArrayList<>();
@@ -521,6 +637,7 @@ public final class Checkpoints {
             List<String> conflicts = new ArrayList<>();
             List<Blocked> blocked = new ArrayList<>();
             java.util.Set<Path> already = new java.util.HashSet<>();
+            Map<Path, Set<PosixFilePermission>> perms = new java.util.HashMap<>();
             for (Entry e : firstOf.values()) {
                 if (e.tooLarge()) {
                     continue;
@@ -529,9 +646,15 @@ public final class Checkpoints {
                 Entry last = lastOf.get(e.path());
                 String left = last.after() != null ? last.after() : last.tooLarge() ? null : before(last);
                 String now = hashOf(e.path());
+                Set<PosixFilePermission> bits = perms(e.path());
+                Set<PosixFilePermission> wanted = wantedPerms(newestFirst.get(e.path()), bits);
+                perms.put(e.path(), wanted);
                 if (now.equals(target)) {
-                    already.add(e.path());
-                } else if (!now.equals(left)) {
+                    if (!e.existed() || wanted == null || wanted.equals(bits)) {
+                        already.add(e.path());
+                    }
+                } else if (!now.equals(left)
+                        || newestFirst.get(e.path()).stream().anyMatch(Entry::mixed)) {
                     conflicts.add(e.display());
                     Blocked b = blocker(e);
                     if (b != null) {
@@ -559,7 +682,7 @@ public final class Checkpoints {
                     restored.add(e.display());
                     continue;
                 }
-                // Re-review S1: written or removed only as a plain file, through folders opened without following a
+                // Written or removed only as a plain file, through folders opened without following a
                 // link. A4: a file with a second name is replaced under this name only, which never writes the others.
                 try {
                     boolean there = PlainFiles.exists(e.path());
@@ -567,12 +690,12 @@ public final class Checkpoints {
                         if (there) {
                             PlainFiles.delete(workspace, e.path(), true);
                         }
-                    } else if (PlainFiles.restore(workspace, e.path(), blob(e), !there)) {
+                    } else if (PlainFiles.restore(workspace, e.path(), blob(e), !there, perms.get(e.path()))) {
                         notes.add(e.display() + " had a second name (a hard link); only " + e.display()
                                 + " was restored, and the other name keeps the text it had.");
                     }
                     restored.add(e.display());
-                    // Review I2, R1: named as overwritten changes, without claiming whose (the user's, or text an
+                    // Named as overwritten changes, without claiming whose (the user's, or text an
                     // earlier, partial undo put back); only the turns being undone are read.
                     if (conflicts.contains(e.display())) {
                         overwrote.add(e.display());
@@ -619,7 +742,7 @@ public final class Checkpoints {
     }
 
     /**
-     * Review I1: what keeps this file from being restored until the user acts, as it is now: a link, a file or another
+     * What keeps this file from being restored until the user acts, as it is now: a link, a file or another
      * non-folder at a folder on its way; a folder, a link or another non-file at its name; or a setuid or setgid bit on a
      * file to be replaced. Null when nothing is in the way (a race, or an open that didn't finish), so a rerun may finish.
      * Read by path without following a link, only to word the message.

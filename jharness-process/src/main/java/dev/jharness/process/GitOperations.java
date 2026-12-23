@@ -40,53 +40,106 @@ public final class GitOperations {
     static final ChildSandbox.Grants LOCAL = ChildSandbox.Grants.NONE.withReads(ChildSandbox.Reads.DENIED_FILES);
 
     /**
+     * Settings that change what git prints, each set to git's own default: colors and columns that would stick to a name,
+     * text nobody asked for (a verbose commit prints a diff), prefixes, orders and shapes. What the agent gets, and what
+     * {@link GitOutputFilter} reads, then doesn't depend on the user's or the repository's configuration. A setting that
+     * chooses what is listed, such as status.showUntrackedFiles, stays the user's.
+     */
+    private static final List<String> PRINTED = List.of(
+            "color.ui=false",
+            "color.status=false",
+            "color.diff=false",
+            "color.branch=false",
+            "color.advice=false",
+            "color.push=false",
+            "color.remote=false",
+            "color.transport=false",
+            "column.ui=never",
+            "column.status=never",
+            "commit.verbose=0",
+            "status.displayCommentPrefix=false",
+            "status.submoduleSummary=false",
+            "status.showStash=false",
+            "status.short=false",
+            "status.branch=false",
+            "status.relativePaths=true",
+            "status.renames=true",
+            "status.aheadBehind=true",
+            "core.quotePath=true",
+            "core.abbrev=auto",
+            "diff.noprefix=false",
+            "diff.mnemonicPrefix=false",
+            "diff.srcPrefix=a/",
+            "diff.dstPrefix=b/",
+            "diff.relative=false",
+            "diff.orderFile=/dev/null",
+            "diff.renames=true",
+            "diff.context=3",
+            "diff.interHunkContext=0",
+            "diff.colorMoved=no",
+            "diff.statGraphWidth=0",
+            "diff.statNameWidth=0",
+            "diff.algorithm=default",
+            "diff.indentHeuristic=true",
+            "diff.suppressBlankEmpty=false",
+            "diff.submodule=short",
+            "log.date=default",
+            "log.decorate=false",
+            "log.abbrevCommit=false",
+            "log.showRoot=true",
+            "log.follow=false",
+            "log.diffMerges=separate",
+            "i18n.logOutputEncoding=UTF-8",
+            "fetch.output=full");
+
+    /**
      * Prefix on every call: no hooks, no fsmonitor, no transports, no pager, no signing or signature
      * checks (they run {@code gpg.program}), no submodule recursion, no background maintenance,
      * literal pathspecs (spec 015).
      */
-    static final List<String> HARDENING = List.of(
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "protocol.allow=never",
-            "-c",
-            "protocol.ext.allow=never",
-            "-c",
-            "core.pager=cat",
-            "-c",
-            "credential.helper=",
-            "-c",
-            "commit.gpgSign=false",
-            "-c",
-            "tag.gpgSign=false",
-            "-c",
-            "log.showSignature=false",
-            // Spec 193: a fast-forward merge (pull, switch with update) that verifies signatures runs gpg.program; so
-            // would
-            // a signed push that the server asks for.
-            "-c",
-            "merge.verifySignatures=false",
-            "-c",
-            "push.gpgSign=false",
-            // Review R1, R2: a repository can still ask for a signature check (branch.<name>.mergeOptions, a format
-            // with
-            // %G, branch.sort=signature); an empty program name makes git run nothing for it.
-            "-c",
-            "gpg.program=",
-            "-c",
-            "gpg.ssh.program=",
-            "-c",
-            "gpg.x509.program=",
-            "-c",
-            "submodule.recurse=false",
-            "-c",
-            "gc.auto=0",
-            "-c",
-            "maintenance.auto=false",
-            "--no-pager",
-            "--literal-pathspecs");
+    static final List<String> HARDENING = concat(
+            PRINTED.stream().flatMap(c -> java.util.stream.Stream.of("-c", c)).toList(),
+            List.of(
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "core.fsmonitor=false",
+                    "-c",
+                    "protocol.allow=never",
+                    "-c",
+                    "protocol.ext.allow=never",
+                    "-c",
+                    "core.pager=cat",
+                    "-c",
+                    "credential.helper=",
+                    "-c",
+                    "commit.gpgSign=false",
+                    "-c",
+                    "tag.gpgSign=false",
+                    "-c",
+                    "log.showSignature=false",
+                    // Spec 193: a fast-forward merge (pull, switch with update) that verifies signatures runs
+                    // gpg.program; so would a signed push that the server asks for.
+                    "-c",
+                    "merge.verifySignatures=false",
+                    "-c",
+                    "push.gpgSign=false",
+                    // A repository can still ask for a signature check (branch.<name>.mergeOptions, a format
+                    // with %G, branch.sort=signature); an empty program name makes git run nothing for it.
+                    "-c",
+                    "gpg.program=",
+                    "-c",
+                    "gpg.ssh.program=",
+                    "-c",
+                    "gpg.x509.program=",
+                    "-c",
+                    "submodule.recurse=false",
+                    "-c",
+                    "gc.auto=0",
+                    "-c",
+                    "maintenance.auto=false",
+                    "--no-pager",
+                    "--literal-pathspecs"));
 
     /**
      * Spec 216: the prefix without {@code --literal-pathspecs}, for a call that leaves hidden paths out with
@@ -95,11 +148,14 @@ public final class GitOperations {
     static final List<String> HARDENING_MAGIC =
             HARDENING.stream().filter(a -> !a.equals("--literal-pathspecs")).toList();
 
+    private static final List<String> STATUS =
+            List.of("status", "--porcelain=v1", "--branch", "--ignore-submodules=all");
+
     /** Spec 216: ops whose output can name or show files, which the file policy filters ({@link #run(ObjectNode, Predicate)}). */
     static final Set<String> FILTERED = Set.of("status", "diff", "show");
 
     /**
-     * Spec 216 (review R3-F2 of PR #348): a stat as wide as any name, so git never shortens one to {@code .../tail}, which no
+     * Spec 216: a stat as wide as any name, so git never shortens one to {@code .../tail}, which no
      * deny glob would match (without a terminal git fits a stat into 80 columns).
      */
     static final String STAT = "--stat=4096,4096";
@@ -108,6 +164,12 @@ public final class GitOperations {
             "GIT_CONFIG_NOSYSTEM", "1",
             "GIT_TERMINAL_PROMPT", "0",
             "GIT_OPTIONAL_LOCKS", "0");
+
+    /**
+     * Spec 227: git overwrites an ignored file without a word when the commit it moves to tracks one of that name; with this
+     * it refuses, as it does for any other file that isn't committed.
+     */
+    static final String KEEP_IGNORED = "--no-overwrite-ignore";
 
     private static final Map<String, Set<String>> FIELDS = Map.ofEntries(
             Map.entry("status", Set.of("paths")),
@@ -317,11 +379,11 @@ public final class GitOperations {
         List<String> a = new ArrayList<>();
         switch (op) {
             case "status" -> {
-                a.addAll(List.of("status", "--porcelain=v1", "--branch", "--ignore-submodules=all"));
+                a.addAll(STATUS);
                 paths(a, req, false);
             }
             case "diff" -> {
-                // Spec 216 (review F1): --submodule=short, so a user's diff.submodule=diff can't print a submodule's
+                // Spec 216: --submodule=short, so a user's diff.submodule=diff can't print a submodule's
                 // own files.
                 a.addAll(List.of(
                         "diff",
@@ -345,7 +407,7 @@ public final class GitOperations {
                     throw new OperationException("git log max must be 1 to 1000");
                 }
                 a.addAll(List.of("log", "--no-color", "--no-ext-diff", "--no-textconv", "-n", Integer.toString(max)));
-                // Review R2: a built-in format, so the repository's format.pretty can't ask for signatures.
+                // A built-in format, so the repository's format.pretty can't ask for signatures.
                 a.addAll(
                         bool(req, "oneline")
                                 ? List.of("--format=oneline", "--abbrev-commit")
@@ -354,7 +416,7 @@ public final class GitOperations {
                 paths(a, req, false);
             }
             case "show" -> {
-                // Spec 216 (review F1): no submodule's inner diff, whatever diff.submodule says.
+                // Spec 216: no submodule's inner diff, whatever diff.submodule says.
                 a.addAll(List.of(
                         "show",
                         "--no-color",
@@ -362,7 +424,7 @@ public final class GitOperations {
                         "--no-textconv",
                         "--ignore-submodules=all",
                         "--submodule=short",
-                        // Review F3 of round 2: a merge's combined diff, whatever log.diffMerges says.
+                        // A merge's combined diff, whatever log.diffMerges says.
                         "--diff-merges=dense-combined",
                         "--format=medium"));
                 if (bool(req, "stat")) {
@@ -370,7 +432,7 @@ public final class GitOperations {
                 }
                 rev(a, req, true);
             }
-            // Review F2: for-each-ref reads no branch.sort or format from config, on any git; the format has no
+            // for-each-ref reads no branch.sort or format from config, on any git; the format has no
             // signature
             // atom. A detached HEAD is a separate call (branchList).
             case "branch" -> a.addAll(BRANCH_LIST);
@@ -431,6 +493,7 @@ public final class GitOperations {
             case "switch" -> {
                 // Spec 114: git switch has no "--" before a branch name; branch() refuses a leading '-'.
                 a.add("switch");
+                a.add(KEEP_IGNORED);
                 boolean create = bool(req, "create");
                 boolean update = bool(req, "update");
                 if (create && update) {
@@ -913,7 +976,7 @@ public final class GitOperations {
         FastForward ff = fastForward(branch, t, env);
         if (ff == null || !ff.moves()) {
             refuseSwitchConfigChange(branch, t, env);
-            return runLocal(List.of("switch", branch), t, env);
+            return runLocal(List.of("switch", KEEP_IGNORED, branch), t, env);
         }
         refuseConfigChange(ff.to(), "switching to " + branch + " at " + ff.upstreamName(), "switch", t, env);
         String local = "refs/heads/" + branch;
@@ -930,7 +993,16 @@ public final class GitOperations {
                 + ff.to().substring(0, 12) + " (" + ff.counted() + ", " + ff.upstreamName() + ").\n";
         if (current) {
             ProcessResult m = runLocal(
-                    List.of("merge", "--ff-only", "--no-stat", "--no-verify-signatures", "--no-edit", ff.to()), t, env);
+                    List.of(
+                            "merge",
+                            "--ff-only",
+                            KEEP_IGNORED,
+                            "--no-stat",
+                            "--no-verify-signatures",
+                            "--no-edit",
+                            ff.to()),
+                    t,
+                    env);
             return m.exitCode() == 0 ? prefixed(m, moved) : m;
         }
         ProcessResult u = query(
@@ -946,7 +1018,7 @@ public final class GitOperations {
             throw new OperationException(branch + " changed while it was being fast-forwarded; nothing was switched ("
                     + u.output().strip() + ")");
         }
-        ProcessResult s = runLocal(List.of("switch", branch), t, env);
+        ProcessResult s = runLocal(List.of("switch", KEEP_IGNORED, branch), t, env);
         if (s.exitCode() == 0) {
             return prefixed(s, moved);
         }
@@ -975,6 +1047,19 @@ public final class GitOperations {
                 r.fullTruncated(),
                 r.timedOut(),
                 r.durationMs());
+    }
+
+    private static ProcessResult suffixed(ProcessResult r, String lines) {
+        String sep = lines.isEmpty() || r.full().isEmpty() || r.full().endsWith("\n") ? "" : "\n";
+        return new ProcessResult(
+                r.exitCode(),
+                r.output() + sep + lines,
+                r.truncated(),
+                r.full() + sep + lines,
+                r.fullTruncated(),
+                r.timedOut(),
+                r.durationMs(),
+                r.unlisted());
     }
 
     /** A local git write with the repository's filter drivers turned off. */
@@ -1016,11 +1101,67 @@ public final class GitOperations {
             return f;
         }
         Map<String, String> env = env();
-        refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
-        List<String> argv = new ArrayList<>(HARDENING);
-        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
-        argv.addAll(List.of("merge", "--ff-only", "--no-stat", "--no-verify-signatures", "--no-edit", "FETCH_HEAD"));
-        return runner.run(git, argv, workspace.root(), t, env, LOCAL);
+        String to = fetchedToMerge(t, env);
+        refuseConfigChange(to, "pulling from " + remote(req), "pull", t, env);
+        String branch = emptyBranch(t, env);
+        if (branch != null) {
+            // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't.
+            // And -c refuses when the branch got a commit meanwhile.
+            return runLocal(List.of("switch", KEEP_IGNORED, "--no-track", "-c", branch, to), t, env);
+        }
+        // The commit that was checked, not FETCH_HEAD, which can name several.
+        return runLocal(
+                List.of("merge", "--ff-only", KEEP_IGNORED, "--no-stat", "--no-verify-signatures", "--no-edit", to),
+                t,
+                env);
+    }
+
+    /**
+     * The one commit the last fetch marked to merge, as git's merge reads it. A fetch without a ref brings every branch and
+     * marks those the current branch names as its upstream: none, or more than one, is refused.
+     */
+    private String fetchedToMerge(Duration t, Map<String, String> env) {
+        Set<String> merge = new java.util.TreeSet<>();
+        ProcessResult at = query(t, env, "rev-parse", "--git-path", "FETCH_HEAD");
+        try {
+            java.nio.file.Path f = workspace.root().resolve(at.full().strip());
+            if (at.exitCode() == 0
+                    && java.nio.file.Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    && java.nio.file.Files.size(f) <= MAX_FETCH_HEAD) {
+                // "HASH<TAB>not-for-merge<TAB>branch 'x' of URL", the middle part empty for the one to merge.
+                try (var in = new java.io.BufferedReader(new java.io.InputStreamReader(
+                        java.nio.file.Files.newInputStream(f, java.nio.file.LinkOption.NOFOLLOW_LINKS),
+                        java.nio.charset.StandardCharsets.ISO_8859_1))) {
+                    for (String line = in.readLine(); line != null; line = in.readLine()) {
+                        String[] parts = line.split("\t", 3);
+                        if (parts.length == 3 && parts[1].isEmpty() && parts[0].matches("[0-9a-f]{40,64}")) {
+                            merge.add(parts[0]);
+                        }
+                    }
+                }
+            }
+        } catch (java.io.IOException | java.nio.file.InvalidPathException e) {
+            merge.clear();
+        }
+        String to = merge.size() == 1 ? commitOf(merge.iterator().next(), t, env) : null;
+        if (to == null) {
+            throw new OperationException("git can't tell which one branch to pull into this one (it has no upstream, or"
+                    + " several), so nothing was changed; name the branch to pull in \"ref\"");
+        }
+        return to;
+    }
+
+    /** One line for each branch of the remote; a repository can have tens of thousands. */
+    private static final long MAX_FETCH_HEAD = 64L << 20;
+
+    /** The current branch when it has no commit yet, else null. */
+    private String emptyBranch(Duration t, Map<String, String> env) {
+        if (query(t, env, "rev-parse", "--verify", "--quiet", "HEAD").exitCode() == 0) {
+            return null;
+        }
+        ProcessResult head = query(t, env, "symbolic-ref", "--quiet", "HEAD");
+        String ref = head.full().strip();
+        return head.exitCode() == 0 && ref.startsWith("refs/heads/") ? ref.substring("refs/heads/".length()) : null;
     }
 
     /**
@@ -1313,9 +1454,23 @@ public final class GitOperations {
      * {@code git push origin main → https://github.com/a/b.git}, which also checks it is HTTPS.
      */
     public String summary(ObjectNode req) {
+        return summary(req, null, null);
+    }
+
+    /**
+     * As {@link #summary(ObjectNode)}. Spec 227: add, restore and commit also say what they act on: the paths or the message,
+     * how many files, the names of the files a restore changes, and how many files {@code hidden} hides.
+     */
+    public String summary(ObjectNode req, Predicate<String> hidden, Undo undo) {
         String op = op(req);
         List<String> a = args(req);
         return switch (op) {
+            case "add", "restore" ->
+                "git " + op + (bool(req, "staged") ? " --staged " : " ") + GitWorkFiles.arguments(pathsOf(a))
+                        + acts(req, a, hidden, undo);
+            case "commit" ->
+                "git commit \"" + GitWorkFiles.clean(req.get("message").asText().strip(), MESSAGE_SHOWN) + "\""
+                        + acts(req, a, hidden, undo);
             case "fetch", "pull", "push" -> {
                 refuseOffline(op);
                 String remote = remote(req);
@@ -1354,6 +1509,295 @@ public final class GitOperations {
             }
             default -> "git " + op;
         };
+    }
+
+    /** Spec 227: the most characters of a commit message a question shows. */
+    static final int MESSAGE_SHOWN = 200;
+
+    /** The paths of an argument list {@link #args} built. */
+    private static List<String> pathsOf(List<String> args) {
+        return args.subList(args.indexOf("--") + 1, args.size());
+    }
+
+    /** Spec 227: what an add, restore or commit acts on, in brackets; empty when git can't list it (the run then says why). */
+    private String acts(ObjectNode req, List<String> a, Predicate<String> hidden, Undo undo) {
+        Duration t = CallTimeout.of(req, timeout, max);
+        Map<String, String> env = env();
+        try {
+            if (op(req).equals("commit")) {
+                GitOutputFilter f = filterFor("commit", shown(hidden), t, env, List.of());
+                int[] n = f.count(GitOutputFilter.STAGED);
+                return n == null || n[0] == 0
+                        ? ""
+                        : " (" + GitWorkFiles.count(n[0], "file")
+                                + (n[1] == 0 ? "" : ", " + n[1] + " of them " + GitWorkFiles.HIDDEN)
+                                + ")";
+            }
+            GitWorkFiles w = workFiles(op(req), hidden, t, env);
+            boolean staged = bool(req, "staged");
+            boolean discards = op(req).equals("restore") && !staged;
+            GitWorkFiles.Selection s = op(req).equals("add")
+                    ? w.toAdd(pathsOf(a)).files()
+                    : staged ? w.toUnstage(pathsOf(a)) : toRestore(w, pathsOf(a), undo);
+            if (s == null) {
+                return "";
+            }
+            int n = s.files().size();
+            StringBuilder b = new StringBuilder(" (");
+            if (discards) {
+                b.append(
+                        n == 0
+                                ? "no changes to discard"
+                                : "discards the changes in " + GitWorkFiles.count(n, "file") + ": "
+                                        + GitWorkFiles.names(s.files()));
+            } else {
+                b.append(GitWorkFiles.count(n, "file"));
+            }
+            int h = s.hidden().size();
+            if (h > 0) {
+                b.append("; ").append(h).append(h == 1 ? " hidden file is left out" : " hidden files are left out");
+            }
+            int c = s.changed().size();
+            if (c > 0) {
+                b.append("; ")
+                        .append(GitWorkFiles.count(c, "file"))
+                        .append(" also changed by someone else in this turn ")
+                        .append(c == 1 ? "is left as it is" : "are left as they are");
+            }
+            if (!s.tooBig().isEmpty()) {
+                b.append("; /undo can't bring back ")
+                        .append(GitWorkFiles.names(s.tooBig()))
+                        .append(": over ")
+                        .append(undo.maxBytes() >> 20)
+                        .append(" MB");
+            }
+            return b.append(')').toString();
+        } catch (GitWorkFiles.Unlisted e) {
+            return "";
+        }
+    }
+
+    private static Predicate<String> shown(Predicate<String> hidden) {
+        return hidden == null ? p -> false : hidden;
+    }
+
+    private GitWorkFiles workFiles(String op, Predicate<String> hidden, Duration t, Map<String, String> env) {
+        List<String> filters =
+                filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL)));
+        return new GitWorkFiles(gitFor(op, t, env, filters), shown(hidden), workspace.root());
+    }
+
+    /** Spec 227: how {@code /undo} saves the files a restore is about to change. */
+    public interface Undo {
+
+        /** The most files one call saves. */
+        int maxFiles();
+
+        /** The largest file it saves. */
+        long maxBytes();
+
+        /**
+         * Whether the agent changed this file earlier in the turn and it no longer holds what the agent left: {@code /undo}
+         * keeps one copy for each turn, so whoever's text it holds now would be lost.
+         */
+        boolean changedSince(String file);
+
+        /** Saves these workspace-relative files; called once, right before git changes them. What it throws stops the call. */
+        void save(List<String> files);
+    }
+
+    private static GitWorkFiles.Selection toRestore(GitWorkFiles w, List<String> paths, Undo undo) {
+        GitWorkFiles.Selection s = w.toRestore(
+                paths,
+                undo == null ? Integer.MAX_VALUE : undo.maxFiles(),
+                undo == null ? Long.MAX_VALUE : undo.maxBytes(),
+                f -> undo != null && undo.changedSince(f));
+        for (String f : s.files()) {
+            if (Spelling.inProjectFolder(f)) {
+                throw new OperationException(configMessage("restoring " + String.join(" ", paths), f, "restore it"));
+            }
+        }
+        return s;
+    }
+
+    /**
+     * Spec 227: stages the files an add covers, except hidden ones, each by its own name with {@code update-index}, which
+     * takes files only: a folder that appears at a checked name is an error, never walked. {@code git add --dry-run} runs
+     * first for git's own answers about paths it doesn't know or ignores.
+     */
+    private ProcessResult stage(List<String> paths, Predicate<String> hidden, Duration t, Map<String, String> env) {
+        GitWorkFiles.Add add = workFiles("add", hidden, t, env).toAdd(paths);
+        if (add.refused() != null) {
+            return add.refused();
+        }
+        GitWorkFiles.Selection s = add.files();
+        List<String> here = new ArrayList<>(s.files());
+        here.removeAll(new java.util.HashSet<>(s.gone()));
+        // What leaves the index goes first, by name alone: its folder may be a file or a link by now.
+        return changed(
+                s,
+                List.of(
+                        new Step(List.of("update-index", "--force-remove", "--"), s.gone()),
+                        new Step(List.of("update-index", "--add", "--remove", "--replace", "--"), here)),
+                new ProcessResult(add.exitCode(), add.warnings(), false, add.warnings(), false, false, 0),
+                "staged",
+                "stage",
+                t,
+                env);
+    }
+
+    /**
+     * Spec 227: restores or unstages the files the request covers, except hidden ones, each by its own name. Before files on
+     * disk change, {@code undo} saves them.
+     */
+    private ProcessResult restore(
+            List<String> paths,
+            boolean staged,
+            Predicate<String> hidden,
+            Undo undo,
+            Duration t,
+            Map<String, String> env) {
+        GitWorkFiles w = workFiles("restore", hidden, t, env);
+        List<String> known = new ArrayList<>(List.of("ls-files", "--error-unmatch"));
+        if (staged && query(t, env, "rev-parse", "--verify", "--quiet", "HEAD").exitCode() == 0) {
+            // A file whose deletion is staged is known too.
+            known.add("--with-tree=HEAD");
+        }
+        known.add("--");
+        ProcessResult refused = w.check(GitWorkFiles.with(known, paths), "Nothing was restored.\n")
+                .refused();
+        if (refused != null) {
+            return refused;
+        }
+        if (staged) {
+            // git reset of paths is restore --staged without its check that each path is still there, which fails where
+            // a
+            // file and a folder of one name take each other's place. It moves no branch and touches no file on disk.
+            GitWorkFiles.Selection u = w.toUnstage(paths);
+            return changed(
+                    u, List.of(new Step(List.of("reset", "-q", "--"), u.files())), DONE, "unstaged", "unstage", t, env);
+        }
+        GitWorkFiles.Selection s = toRestore(w, paths, undo);
+        List<String> kept = new ArrayList<>(s.files());
+        kept.removeAll(s.links());
+        if (undo != null && !kept.isEmpty()) {
+            undo.save(kept);
+        }
+        ProcessResult r =
+                changed(s, List.of(new Step(List.of("restore", "--"), s.files())), DONE, "restored", "restore", t, env);
+        return s.tooBig().isEmpty()
+                ? r
+                : suffixed(
+                        r,
+                        "/undo can't bring back " + GitWorkFiles.names(s.tooBig()) + ": over " + (undo.maxBytes() >> 20)
+                                + " MB, so it wasn't saved.\n");
+    }
+
+    private static final ProcessResult DONE = new ProcessResult(0, "", false, "", false, false, 0);
+
+    /**
+     * On macOS git composes accented letters in its arguments, so a name it listed as an index has it, decomposed, would
+     * mean another entry. These names are git's own and go back as they are.
+     */
+    private static final List<String> NAMES_AS_LISTED = List.of("-c", "core.precomposeunicode=false");
+
+    /** A git command and the files it gets. */
+    private record Step(List<String> command, List<String> files) {}
+
+    /** Runs the steps after {@code first}, whose exit code stands when they succeed, then says what was left out. */
+    private ProcessResult changed(
+            GitWorkFiles.Selection s,
+            List<Step> steps,
+            ProcessResult first,
+            String done,
+            String user,
+            Duration t,
+            Map<String, String> env) {
+        ProcessResult all = first;
+        int before = 0;
+        for (Step step : steps) {
+            for (List<String> group : GitWorkFiles.groups(step.files())) {
+                List<String> args = new ArrayList<>(NAMES_AS_LISTED);
+                args.addAll(step.command());
+                args.addAll(group);
+                ProcessResult r = runLocal(args, t, env);
+                all = prefixed(r, all.full());
+                if (r.exitCode() != 0) {
+                    return before == 0
+                            ? all
+                            : suffixed(
+                                    all, "The first " + GitWorkFiles.count(before, "file") + " were " + done + ".\n");
+                }
+                before += group.size();
+            }
+        }
+        if (first.exitCode() != 0) {
+            all = suffixed(
+                    new ProcessResult(
+                            first.exitCode(),
+                            all.output(),
+                            all.truncated(),
+                            all.full(),
+                            all.fullTruncated(),
+                            all.timedOut(),
+                            all.durationMs()),
+                    before == 0
+                            ? "Nothing was " + done + ".\n"
+                            : "The other " + GitWorkFiles.count(before, "file") + (before == 1 ? " was " : " were ")
+                                    + done + ".\n");
+        }
+        return suffixed(all, GitWorkFiles.leftOut(s, done, user));
+    }
+
+    /** Spec 227: a commit takes what is staged, the user's own hidden files too, and then says how many of those it holds. */
+    private ProcessResult commit(List<String> args, Predicate<String> hidden, Duration t, Map<String, String> env) {
+        long t0 = System.nanoTime();
+        ProcessResult r = runLocal(args, t, env);
+        if (hidden == null) {
+            return r;
+        }
+        if (r.exitCode() != 0) {
+            GitOutputFilter f = filterFor(
+                    "commit",
+                    hidden,
+                    t,
+                    env,
+                    filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
+            int[] staged = r.exitCode() == 1 && !r.timedOut() ? f.count(GitOutputFilter.STAGED) : null;
+            if (staged == null || staged[0] > 0) {
+                return r;
+            }
+            // git then prints a status for people to read; the agent gets the one that is read entry by entry.
+            ProcessResult status = f.status(STATUS);
+            String text = "Nothing is staged, so nothing was committed.\n" + status.full();
+            return new ProcessResult(
+                    r.exitCode(),
+                    "Nothing is staged, so nothing was committed.\n" + status.output(),
+                    status.truncated(),
+                    text,
+                    status.fullTruncated(),
+                    false,
+                    r.durationMs());
+        }
+        int[] n;
+        try {
+            n = filterFor("commit", hidden, left(t, t0), env, List.of()).count(GitOutputFilter.COMMITTED);
+        } catch (OperationException e) {
+            n = null; // out of time, but the commit is made
+        }
+        if (n == null) {
+            return suffixed(
+                    r,
+                    "This commit's files couldn't all be listed, so it may hold files " + GitWorkFiles.HIDDEN
+                            + ". Tell the user before anything is pushed.\n");
+        }
+        return n[1] == 0
+                ? r
+                : suffixed(
+                        r,
+                        GitWorkFiles.count(n[1], "file") + " in this commit " + (n[1] == 1 ? "is " : "are ")
+                                + GitWorkFiles.HIDDEN + " (the deny list, or a credential file): already staged, not by"
+                                + " api.git, which can't. Tell the user before anything is pushed.\n");
     }
 
     private void refuseOffline(String op) {
@@ -1472,7 +1916,7 @@ public final class GitOperations {
         GitCredentials.Target t = GitCredentials.Target.of(u);
         Forge f = forges.forHost(t.host());
         // Spec 134: a path that isn't plain names matches host keys only. The adapter reads only a plain one, and on
-        // Data Center one whose only other part is a leading ~USER owner (review R2).
+        // Data Center one whose only other part is a leading ~USER owner.
         if (f != null && (t.owner() != null || f == BitbucketDataCenterForge.INSTANCE && personalPlain(u))) {
             try {
                 return f.repository(GitRemote.parse(url)).target();
@@ -1568,7 +2012,7 @@ public final class GitOperations {
             "refs/heads/");
 
     /**
-     * Review F2: the branch list without {@code git branch}, which would sort by the repository's {@code branch.sort}
+     * The branch list without {@code git branch}, which would sort by the repository's {@code branch.sort}
      * (a signature check among them). A detached HEAD gets a first line {@code * (HEAD detached at <short sha>)} from two
      * typed queries; git itself may name a ref there ("detached at/from <name>", "(no branch, rebasing X)").
      */
@@ -1595,20 +2039,32 @@ public final class GitOperations {
      * workspace); null leaves the output as git wrote it.
      */
     public ProcessResult run(ObjectNode req, Predicate<String> hidden) {
-        ProcessResult r = run0(req, hidden);
+        return run(req, hidden, null);
+    }
+
+    /** Spec 227: as {@link #run(ObjectNode, Predicate)}; {@code undo} (or null) saves the files a restore changes. */
+    public ProcessResult run(ObjectNode req, Predicate<String> hidden, Undo undo) {
+        long t0 = System.nanoTime();
+        ProcessResult r = run0(req, hidden, undo);
         if (hidden != null && NAMING.contains(op(req))) {
-            // Spec 216 (review F5): what commit, switch and pull print about the files they changed.
-            Duration t = CallTimeout.of(req, timeout, max);
-            Map<String, String> env = env();
-            r = filterFor(op(req), hidden, t, env, List.of()).withoutHiddenNames(r);
+            // Spec 216: what commit, switch and pull print about the files they changed.
+            Duration t = left(CallTimeout.of(req, timeout, max), t0);
+            r = filterFor(op(req), hidden, t, env(), List.of()).withoutHiddenNames(r);
         }
         return r;
+    }
+
+    /** What is left of a call's time for checking its output: a second at least, so that a call that used it all can say why. */
+    private static Duration left(Duration t, long t0) {
+        Duration left = t.minusNanos(System.nanoTime() - t0);
+        Duration least = Duration.ofSeconds(1);
+        return left.compareTo(least) < 0 ? least : left;
     }
 
     /** Spec 216: ops whose output names changed files ({@code create mode ...}, {@code M\tpath}), with no file text. */
     static final Set<String> NAMING = Set.of("commit", "switch", "pull");
 
-    private ProcessResult run0(ObjectNode req, Predicate<String> hidden) {
+    private ProcessResult run0(ObjectNode req, Predicate<String> hidden, Undo undo) {
         if (op(req).equals("pr")) {
             throw new OperationException("git pr opens a pull request through GitHub, not git");
         }
@@ -1626,6 +2082,15 @@ public final class GitOperations {
         Map<String, String> env = env();
         if (op(req).equals("restore") && !bool(req, "staged")) {
             refuseConfigRestore(args.subList(args.indexOf("--") + 1, args.size()), t, env);
+        }
+        if (op(req).equals("add")) {
+            return stage(pathsOf(args), hidden, t, env);
+        }
+        if (op(req).equals("restore")) {
+            return restore(pathsOf(args), bool(req, "staged"), hidden, undo, t, env);
+        }
+        if (op(req).equals("commit")) {
+            return commit(args, hidden, t, env);
         }
         if (op(req).equals("branch")) {
             return branchList(args, t, env);
@@ -1664,24 +2129,29 @@ public final class GitOperations {
     /** Spec 216: a filter whose git runs share the call's time {@code t}, with these filter-driver overrides. */
     private GitOutputFilter filterFor(
             String op, Predicate<String> hidden, Duration t, Map<String, String> env, List<String> filters) {
+        return new GitOutputFilter(gitFor(op, t, env, filters), hidden, workspace.root(), runner.outputChars());
+    }
+
+    private GitOutputFilter.Git gitFor(String op, Duration t, Map<String, String> env, List<String> filters) {
         long deadline = System.nanoTime() + t.toNanos();
-        return new GitOutputFilter(
-                (literal, a) -> {
-                    long left = deadline - System.nanoTime();
-                    if (left <= 0) {
-                        throw new OperationException("git " + op + " ran out of time (" + t.toMillis() + " ms)");
-                    }
-                    List<String> argv = new ArrayList<>(literal ? HARDENING : HARDENING_MAGIC);
-                    argv.addAll(filters);
-                    // Paths from the top, as the exclusions name them; a root commit's changes listed as git shows
-                    // them.
-                    argv.addAll(List.of("-c", "diff.relative=false", "-c", "log.showRoot=true"));
-                    argv.addAll(a);
-                    return runner.runSeparate(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
-                },
-                hidden,
-                workspace.root(),
-                runner.outputChars());
+        return new GitOutputFilter.Git() {
+            @Override
+            public ProcessRunner.Separate run(boolean literal, List<String> a) {
+                long left = deadline - System.nanoTime();
+                if (left <= 0) {
+                    throw new OperationException("git " + op + " ran out of time (" + t.toMillis() + " ms)");
+                }
+                List<String> argv = new ArrayList<>(literal ? HARDENING : HARDENING_MAGIC);
+                argv.addAll(filters);
+                argv.addAll(a);
+                return runner.runSeparate(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
+            }
+
+            @Override
+            public long deadline() {
+                return deadline;
+            }
+        };
     }
 
     /** Lists every {@code filter.*} key with the scope it comes from. Exit 1 means none. */

@@ -2681,4 +2681,27 @@ class ChildSandboxTest {
         assertTrue(o.contains("VISIBLE") && o.contains("done"), o);
         assertFalse(o.contains("SECRET"), o);
     }
+
+    /** Spec 225: the host can ask a run's sandbox what it hides: the same paths its argv was built from. */
+    @Test
+    void theHiddenPathsTellWhatARunCantRead() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("hides-home")).toRealPath();
+        Path ws = Files.createDirectories(home.resolve("ws"));
+        Files.createDirectories(home.resolve(".ssh/given"));
+        Path target =
+                Files.writeString(Files.createDirectories(ws.resolve("certs")).resolve("current.txt"), "x");
+        Path other = Files.writeString(ws.resolve("certs/other.txt"), "x");
+        Files.createSymbolicLink(ws.resolve("server.pem"), target);
+        Path link = Files.createSymbolicLink(ws.resolve("link.txt"), target);
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, home.resolve("tmp"), home);
+        ChildSandbox.Grants reads = ChildSandbox.Grants.NONE.withReads(
+                new ChildSandbox.Reads(List.of(home.resolve(".ssh/given")), List.of(), false));
+        var hides = ChildSandbox.hidden(p, reads, false).hides();
+        for (Path f : List.of(target, link, home.resolve(".ssh/id"), home.resolve(".ssh"))) {
+            assertTrue(hides.test(f), f.toString());
+        }
+        for (Path f : List.of(other, ws.resolve("certs"), ws, home.resolve(".ssh/given/key"))) {
+            assertFalse(hides.test(f), f.toString());
+        }
+    }
 }

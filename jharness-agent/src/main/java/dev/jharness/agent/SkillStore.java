@@ -85,6 +85,11 @@ final class SkillStore {
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
+        if (scope.equals("project") && dev.jharness.config.ProjectFolder.savesToUsers(home, workspace, "skills")) {
+            // The workspace is the home folder: the file counts in every project, so the question names it as the
+            // user's.
+            scope = "user";
+        }
         if (scope.equals("project") && !trusted) {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its skills don't load; use scope \"user\"");

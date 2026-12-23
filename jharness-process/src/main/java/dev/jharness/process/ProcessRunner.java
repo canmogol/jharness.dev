@@ -557,6 +557,8 @@ public final class ProcessRunner {
         private boolean closed;
         /** Spec 197: names the folders a failed server's stderr points at outside its root ({@code process.unlisted}). */
         private java.util.function.Consumer<String> unlisted = err -> {};
+        /** What its sandbox hides from it, fixed when it started. */
+        private java.util.function.Predicate<Path> hides = f -> false;
 
         Live(Process process, String name) {
             this(process, name, false, List.of());
@@ -611,6 +613,14 @@ public final class ProcessRunner {
         /** Spec 166: the process, for watching its tree's memory and CPU time; never for starting or signalling another. */
         public ProcessHandle handle() {
             return process.toHandle();
+        }
+
+        /**
+         * Spec 225: whether the OS sandbox this process runs in hides {@code file} from it, so the host doesn't hand it the
+         * content either. What its sandbox was built with when it started: the same for as long as it runs.
+         */
+        public boolean hides(Path file) {
+            return hides.test(file);
         }
 
         /** The last 4 KB the process wrote to stderr. */
@@ -719,6 +729,7 @@ public final class ProcessRunner {
             }
             Live live =
                     new Live(launchKept(launch, cwd, childEnv, true, false), exe.name(), wrapsInBubblewrap(), hidden);
+            live.hides = launch.hidden().hides();
             live.unlisted = err -> {
                 var _ = unlisted(exe, argv, cwd, grants, childEnv, err);
             };

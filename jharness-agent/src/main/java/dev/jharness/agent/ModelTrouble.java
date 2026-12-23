@@ -13,6 +13,9 @@ public final class ModelTrouble {
 
     private ModelTrouble() {}
 
+    /** The reason of a request offline mode refused. */
+    static final String OFFLINE = "offline";
+
     private static final Pattern HTTP = Pattern.compile("HTTP ([0-9]{3})");
     /** The server's own words after the status, in a provider's message ({@code … returned HTTP 404: no such model}). */
     private static final Pattern SAID =
@@ -61,6 +64,10 @@ public final class ModelTrouble {
             return x.equalsIgnoreCase("connection refused")
                     ? "can't be reached; is the server running? (connection refused)"
                     : "can't be reached (" + x + ")";
+        }
+        if (r.equals(OFFLINE)) {
+            return "isn't allowed in offline mode, which reaches only models on this machine or a private IP address,"
+                    + " and hosts an allow rule names";
         }
         if (r.equals("stalled")) {
             return "stopped sending for longer than responseTimeout (stream stalled)";

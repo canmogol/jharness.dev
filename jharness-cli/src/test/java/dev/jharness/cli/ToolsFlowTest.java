@@ -118,6 +118,70 @@ class ToolsFlowTest {
                 o);
     }
 
+    /** Release test 4, F-A06: in the home folder, by any spelling, the user's own tools aren't the project's. */
+    @Test
+    void inTheHomeFolderTheUsersToolsStayTheirs() throws Exception {
+        Path link = Files.createSymbolicLink(tmp.resolve("link"), home);
+        for (Path at : List.of(home, link, home.resolve("../home"))) {
+            String where = at.toString();
+            assertEquals(0, run(null, "tools", "check", "--home", home.toString(), "--cwd", where), out + where);
+            assertTrue(out.toString(StandardCharsets.UTF_8).contains("All tool files are valid."), out + where);
+            // Trusted before, with a yes to "the project's tools" remembered by an earlier version.
+            Path real = at.toRealPath();
+            TrustStore.load(home).record(real, true, java.util.Map.of("npm", "0"));
+            assertEquals(
+                    0,
+                    run(
+                            terminal("/exit\n"),
+                            "--home",
+                            home.toString(),
+                            "--cwd",
+                            where,
+                            "--replay",
+                            replay().toString()));
+            String sc = screen();
+            assertFalse(sc.contains("This project's tools"), sc);
+            assertFalse(sc.contains("is unavailable"), sc);
+            ws = real;
+            List<String> tools = toolsInLastSession();
+            assertEquals(ToolDefinitions.DEFAULTS.size(), tools.size(), tools.toString());
+            assertTrue(tools.stream().allMatch(t -> t.endsWith(":user")), tools.toString());
+        }
+    }
+
+    /** The trust question for the home folder lists nothing of the user's own as the project's. */
+    @Test
+    void theHomeFoldersTrustQuestionListsNothingOfTheUsers() throws Exception {
+        assertEquals(0, run(null, "tools", "check", "--home", home.toString(), "--cwd", ws.toString()));
+        Path hooks = Files.createDirectories(home.resolve(".jharness/hooks"));
+        Files.writeString(hooks.resolve("guard.js"), "function preTool(call) { return null; }");
+        Path skill = Files.createDirectories(home.resolve(".jharness/skills/deploy"));
+        Files.writeString(skill.resolve("SKILL.md"), "---\nname: deploy\ndescription: d\n---\nBody.\n");
+        assertEquals(
+                0,
+                run(
+                        terminal("y\n/exit\n"),
+                        "--home",
+                        home.toString(),
+                        "--cwd",
+                        home.toString(),
+                        "--replay",
+                        replay().toString()));
+        String sc = screen();
+        assertTrue(sc.contains("Do you trust "), sc);
+        assertFalse(sc.contains("It also"), sc);
+    }
+
+    @Test
+    void aRealProjectsToolsKeepTheProjectsLimits() throws Exception {
+        Files.writeString(
+                ws.resolve(".jharness/tools/go.json"), GO.replace("\"proxy\"", "\"writable\": [\"~/x\"], \"proxy\""));
+        assertEquals(1, run(null, "tools", "check", "--home", home.toString(), "--cwd", ws.toString()));
+        assertTrue(
+                out.toString(StandardCharsets.UTF_8).contains("a project's tool can't set \"writable\""),
+                out::toString);
+    }
+
     @Test
     void theTrustQuestionListsTheProjectsToolsAndRecordsThem() throws Exception {
         assertEquals(
@@ -134,7 +198,8 @@ class ToolsFlowTest {
         assertTrue(sc.contains("It also lets JHarness run the tools the project defines in .jharness/tools/:"), sc);
         assertTrue(sc.contains("  go: runs go (build, vet)"), sc);
         assertTrue(sc.contains("Project tools: go: runs go (build, vet)"), "the banner names them: " + sc);
-        assertEquals(ToolDefinitions.projectHashes(ws), TrustStore.load(home).confirmedTools(ws));
+        assertEquals(
+                ToolDefinitions.projectHashes(home, ws), TrustStore.load(home).confirmedTools(ws));
         assertTrue(
                 toolsInLastSession().contains("go:project"),
                 toolsInLastSession().toString());
@@ -143,7 +208,7 @@ class ToolsFlowTest {
 
     @Test
     void changedProjectToolsAskAgain() throws Exception {
-        TrustStore.load(home).record(ws, true, ToolDefinitions.projectHashes(ws));
+        TrustStore.load(home).record(ws, true, ToolDefinitions.projectHashes(home, ws));
         Files.writeString(ws.resolve(".jharness/tools/go.json"), GO.replace("\"vet\"", "\"lint\""));
         Files.writeString(ws.resolve(".jharness/tools/rg2.json"), GO.replace("\"go\"", "\"rg\""));
         assertEquals(
@@ -160,7 +225,8 @@ class ToolsFlowTest {
         assertTrue(sc.contains("This project's tools are new or changed since you last confirmed them"), sc);
         assertTrue(sc.contains("  go: runs go (build, lint)") && sc.contains("  rg2: runs rg (build, vet)"), sc);
         assertFalse(toolsInLastSession().stream().anyMatch(t -> t.endsWith(":project")), "no: only the user's tools");
-        assertNotEquals(ToolDefinitions.projectHashes(ws), TrustStore.load(home).confirmedTools(ws), "not confirmed");
+        assertNotEquals(
+                ToolDefinitions.projectHashes(home, ws), TrustStore.load(home).confirmedTools(ws), "not confirmed");
 
         assertEquals(
                 0,
@@ -173,7 +239,8 @@ class ToolsFlowTest {
                         "--replay",
                         replay().toString()));
         assertTrue(toolsInLastSession().contains("go:project"));
-        assertEquals(ToolDefinitions.projectHashes(ws), TrustStore.load(home).confirmedTools(ws), "confirmed");
+        assertEquals(
+                ToolDefinitions.projectHashes(home, ws), TrustStore.load(home).confirmedTools(ws), "confirmed");
 
         assertEquals(
                 0,
@@ -215,7 +282,7 @@ class ToolsFlowTest {
                         "uv:user",
                         "yarn:user"),
                 toolsInLastSession());
-        TrustStore.load(home).confirmTools(ws, ToolDefinitions.projectHashes(ws));
+        TrustStore.load(home).confirmTools(ws, ToolDefinitions.projectHashes(home, ws));
         assertEquals(
                 0,
                 run(null, "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "tools"));
@@ -330,7 +397,7 @@ class ToolsFlowTest {
                 home.resolve(".jharness/tools/maven.json"),
                 ToolDefinitions.defaultText("maven").replace("\"clean\":", "\"cleanup\":"));
         Files.delete(ws.resolve(".jharness/tools/bad.json"));
-        TrustStore.load(home).record(ws, true, ToolDefinitions.projectHashes(ws));
+        TrustStore.load(home).record(ws, true, ToolDefinitions.projectHashes(home, ws));
         assertEquals(0, run(null, "tools", "--home", home.toString(), "--cwd", ws.toString()));
         assertTrue(
                 out.toString(java.nio.charset.StandardCharsets.UTF_8)

@@ -55,6 +55,16 @@ public final class EventBus {
         subscribers.add(subscriber);
     }
 
+    /**
+     * Subscribes {@code subscriber} and returns what {@code earlier} kept, with no event between the two: each event is
+     * either among the earlier ones or reaches the subscriber.
+     */
+    public synchronized <T> T subscribeAfter(java.util.function.Supplier<T> earlier, Consumer<Event> subscriber) {
+        T t = earlier.get();
+        subscribers.add(subscriber);
+        return t;
+    }
+
     /** Publishes a host event; the body must carry the type's required fields. */
     public Event publish(Origin origin, String type, ObjectNode body) {
         ObjectNode copy = body.deepCopy();

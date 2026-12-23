@@ -12,10 +12,12 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -110,6 +112,24 @@ public final class WorkspaceEdits {
             LanguageServerSettings.Edits limits,
             long deadlineNanos)
             throws Refused {
+        return plan(edit, workspace, sent, p -> true, limits, deadlineNanos);
+    }
+
+    /**
+     * As above.
+     *
+     * @param mayBeOld whether a file the server doesn't have open changed since the server last had a reason to read it.
+     *     LSP's version for such a file is null, "the content on disk is the truth"; gopls sends 0, a version the host
+     *     never gives. Both are edited as on disk, 0 only when the server must have read this very text (spec 225)
+     */
+    static Plan plan(
+            JsonNode edit,
+            Path workspace,
+            Function<Path, LspServer.Sent> sent,
+            java.util.function.Predicate<Path> mayBeOld,
+            LanguageServerSettings.Edits limits,
+            long deadlineNanos)
+            throws Refused {
         if (edit == null || edit.isNull() || edit.isMissingNode()) {
             return Plan.NONE;
         }
@@ -126,6 +146,7 @@ public final class WorkspaceEdits {
             }
             // Counted before any work, so a long list is refused without reading a file for it.
             budget.count(dc.size());
+            Set<Path> current = refuseOlder(dc, workspace, sent, mayBeOld, load, budget);
             for (JsonNode c : dc) {
                 budget.check();
                 if (c.has("kind")) {
@@ -135,7 +156,7 @@ public final class WorkspaceEdits {
                     Path p = path(td.path("uri"), workspace);
                     JsonNode v = td.get("version");
                     Integer version = v == null || v.isNull() ? null : v.isInt() ? v.asInt() : -1;
-                    text(load.get(p), c.path("edits"), version, sent.apply(p), budget);
+                    text(load.get(p), c.path("edits"), version, sent.apply(p), current.contains(p), budget);
                 }
             }
         } else if (edit.has("changes") && !edit.get("changes").isNull()) {
@@ -146,7 +167,7 @@ public final class WorkspaceEdits {
             for (var e : ch.properties()) {
                 budget.check();
                 Path p = path(new com.fasterxml.jackson.databind.node.TextNode(e.getKey()), workspace);
-                text(load.get(p), e.getValue(), null, sent.apply(p), budget);
+                text(load.get(p), e.getValue(), null, sent.apply(p), false, budget);
             }
         }
         List<FileChange> out = new ArrayList<>();
@@ -253,6 +274,23 @@ public final class WorkspaceEdits {
 
     /** As {@link #read(Path, Path, long)}; {@code beforeOpen} runs right before the file is opened, for tests. */
     static String read(Path workspace, Path p, long maxBytes, Runnable beforeOpen) throws Refused {
+        byte[] b = readBytes(workspace, p, maxBytes, beforeOpen);
+        try {
+            return b == null
+                    ? null
+                    : StandardCharsets.UTF_8
+                            .newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(CodingErrorAction.REPORT)
+                            .decode(ByteBuffer.wrap(b))
+                            .toString();
+        } catch (CharacterCodingException e) {
+            throw new Refused(p + " isn't UTF-8 text; api.code edits only UTF-8 files");
+        }
+    }
+
+    /** The file's bytes, read as {@link #read(Path, Path, long)} does; null when it doesn't exist. */
+    static byte[] readBytes(Path workspace, Path p, long maxBytes, Runnable beforeOpen) throws Refused {
         try (java.nio.channels.SeekableByteChannel ch = openPlain(workspace, p, beforeOpen)) {
             if (ch == null) {
                 return null;
@@ -273,15 +311,7 @@ public final class WorkspaceEdits {
             if (ch.read(ByteBuffer.allocate(1)) > 0) {
                 throw new Refused(p + " changed while it was read");
             }
-            buf.flip();
-            return StandardCharsets.UTF_8
-                    .newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(buf)
-                    .toString();
-        } catch (CharacterCodingException e) {
-            throw new Refused(p + " isn't UTF-8 text; api.code edits only UTF-8 files");
+            return java.util.Arrays.copyOf(buf.array(), buf.position());
         } catch (IOException e) {
             throw new Refused(p + " can't be read: " + e.getMessage());
         }
@@ -440,8 +470,54 @@ public final class WorkspaceEdits {
         }
     }
 
-    /** One file's text edits, all against its text before them, as LSP says. */
-    private static void text(Entry e, JsonNode edits, Integer version, LspServer.Sent sent, Budget budget)
+    /**
+     * Refuses an edit with version 0 for files that aren't open when the server may hold older texts of them. All of them
+     * are asked about first, since asking tells the server of the change: the next answer is then right for every file.
+     * Returns those with version 0 whose text on disk is the one the edit is for.
+     */
+    private static Set<Path> refuseOlder(
+            JsonNode changes,
+            Path workspace,
+            Function<Path, LspServer.Sent> sent,
+            java.util.function.Predicate<Path> mayBeOld,
+            Loader load,
+            Budget budget)
+            throws Refused {
+        List<Path> old = new ArrayList<>();
+        Set<Path> current = new HashSet<>();
+        for (JsonNode c : changes) {
+            budget.check();
+            JsonNode v = c.path("textDocument").path("version");
+            if (c.has("kind") || !v.isInt() || v.asInt() != 0) {
+                continue;
+            }
+            Path p = path(c.path("textDocument").path("uri"), workspace);
+            if (sent.apply(p) != null || old.contains(p) || current.contains(p)) {
+                continue;
+            }
+            // A file that doesn't exist yet, made by this same edit, has no older text.
+            if (load.get(p).original != null && mayBeOld.test(p)) {
+                old.add(p);
+            } else {
+                current.add(p);
+            }
+        }
+        if (!old.isEmpty()) {
+            throw new Refused("the server's edit of " + old.getFirst()
+                    + (old.size() == 1 ? "" : " and " + (old.size() - 1) + " more file" + (old.size() == 2 ? "" : "s"))
+                    + " may be for an older text: changed on disk after the server started; ask again");
+        }
+        return current;
+    }
+
+    /**
+     * One file's text edits, all against its text before them, as LSP says.
+     *
+     * @param current whether version 0 stands for the text on disk: the file isn't open, and {@link #refuseOlder} found no
+     *     older text the server may hold. A file closed only since then wasn't looked at
+     */
+    private static void text(
+            Entry e, JsonNode edits, Integer version, LspServer.Sent sent, boolean current, Budget budget)
             throws Refused {
         if (version != null && version < 0) {
             throw new Refused("the server's edit of " + e.path + " has a bad version");
@@ -450,7 +526,7 @@ public final class WorkspaceEdits {
             throw new Refused("the server's edit of " + e.path
                     + " is stale: the file changed since the server got it; ask again");
         }
-        if (version != null) {
+        if (version != null && !(version == 0 && sent == null && current)) {
             if (sent == null) {
                 throw new Refused("the server's edit is for version " + version + " of " + e.path
                         + ", which the server doesn't have open; ask again");

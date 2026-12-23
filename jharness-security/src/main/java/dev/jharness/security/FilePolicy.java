@@ -153,6 +153,16 @@ public final class FilePolicy {
         return mounts.stream().filter(m -> n.startsWith(m.root())).findFirst();
     }
 
+    /** Whether the agent may read this absolute workspace path and it is a real one, through no link. */
+    public boolean readsPlain(Path p) {
+        try {
+            Target t = read(p.toString());
+            return !t.mounted() && t.path().equals(p);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     /** A path the agent may read: in the workspace or a mount, and not denied. */
     public Target read(String path) {
         Optional<Workspace> mount = mountFor(path);

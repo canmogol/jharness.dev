@@ -36,7 +36,8 @@ public record LanguageServerSettings(Map<String, Server> servers) {
      * @param files globs of the files it checks: without {@code /} they match the file name at any depth
      * @param rootMarkers files whose folder is the server's root (nearest above the edited file); the workspace otherwise
      * @param programs other programs it runs (such as {@code go}); their {@code PATH} folders are added to its {@code PATH}
-     * @param env variables for it; {@code {cache}} works here too
+     * @param env variables for it; {@code {cache}} works here too, and {@code {home}} is the user's home. A value that is one
+     *     absolute path is readable to the server (spec 197)
      * @param writable folders below the home it may write, as {@code ~/…}
      * @param network whether it may reach the network, through the egress proxy; off by default
      * @param languageId the LSP language id; by file extension when null
@@ -132,18 +133,36 @@ public record LanguageServerSettings(Map<String, Server> servers) {
 
     /**
      * The shipped servers. Each needs its program on {@code PATH}; none downloads anything (network off, and Go's module
-     * proxy and toolchain downloads turned off).
+     * proxy and toolchain downloads turned off). Spec 225:
+     *
+     * <ul>
+     *   <li>jdtls keeps its configuration, and everything Java puts in the home ({@code user.home}), in its cache folder: the
+     *       home is read-only in the sandbox. Maven reads the user's {@code ~/.m2/repository} behind a repository of its own
+     *       there ({@code maven.repo.local.tail}); {@code M2_REPO} only makes that folder readable. Offline, no
+     *       {@code .project} files in the workspace, and no classes in {@code target}, where Maven would take them for its own.
+     *   <li>typescript-language-server's second, syntax-only server answers while the project loads, with a rename of the
+     *       open files alone; without it a request waits for the project.
+     *   <li>Go's module cache in its default place is readable: {@code JHARNESS_READS} means nothing to Go, which still
+     *       finds the cache by the user's {@code GOPATH}, {@code GOMODCACHE} or {@code go env -w}.
+     * </ul>
      */
     public static final String SHIPPED = """
             {
-              "java": {"command": "jdtls", "args": ["-data", "{cache}"], "files": ["*.java"],
+              "java": {"command": "jdtls", "args": ["-data", "{cache}/workspace", "-configuration", "{cache}/configuration"],
+                       "files": ["*.java"],
                        "rootMarkers": ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
-                       "programs": ["java", "python3"]},
+                       "programs": ["java", "python3"],
+                       "env": {"JAVA_TOOL_OPTIONS": "-Duser.home=\\"{cache}/home\\" -Dmaven.repo.local.tail=\\"{home}/.m2/repository\\" -Djava.import.generatesMetadataFilesAtProjectRoot=false",
+                               "M2_REPO": "{home}/.m2/repository"},
+                       "initializationOptions": {"settings": {"java": {"autobuild": {"enabled": false},
+                               "import": {"maven": {"offline": {"enabled": true}}, "gradle": {"offline": {"enabled": true}}}}}}},
               "typescript": {"command": "typescript-language-server", "args": ["--stdio"],
                        "files": ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"],
-                       "rootMarkers": ["tsconfig.json", "jsconfig.json", "package.json"], "programs": ["node"]},
+                       "rootMarkers": ["tsconfig.json", "jsconfig.json", "package.json"], "programs": ["node"],
+                       "initializationOptions": {"tsserver": {"useSyntaxServer": "never"}}},
               "go": {"command": "gopls", "files": ["*.go"], "rootMarkers": ["go.work", "go.mod"], "programs": ["go"],
-                       "env": {"GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly", "GOCACHE": "{cache}/go-build",
+                       "env": {"GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly", "JHARNESS_READS": "{home}/go/pkg/mod",
+                               "GOCACHE": "{cache}/go-build",
                                "GOPLSCACHE": "{cache}/gopls"}},
               "python": {"command": "pyright-langserver", "args": ["--stdio"], "files": ["*.py", "*.pyi"],
                        "rootMarkers": ["pyproject.toml", "pyrightconfig.json", "setup.py", "setup.cfg", "requirements.txt"],
@@ -224,7 +243,13 @@ public record LanguageServerSettings(Map<String, Server> servers) {
                     throw new ConfigException(source + ": languageServers." + e.getKey() + " must be an object");
                 }
                 ObjectNode into = all.has(e.getKey()) ? (ObjectNode) all.get(e.getKey()) : all.putObject(e.getKey());
-                e.getValue().properties().forEach(k -> into.set(k.getKey(), k.getValue()));
+                for (var k : e.getValue().properties()) {
+                    if (MERGED_KEYS.contains(k.getKey())) {
+                        merge(into, k.getKey(), k.getValue());
+                    } else {
+                        into.set(k.getKey(), k.getValue());
+                    }
+                }
             }
         }
         Map<String, Server> out = new LinkedHashMap<>();
@@ -232,6 +257,20 @@ public record LanguageServerSettings(Map<String, Server> servers) {
             out.put(e.getKey(), server(e.getKey(), e.getValue(), source + ": languageServers." + e.getKey()));
         }
         return new LanguageServerSettings(out);
+    }
+
+    /**
+     * Objects a user's entry adds to rather than replaces, name by name: setting {@code JAVA_HOME} or
+     * {@code tsserver.path} must not drop what the shipped entry needs to work (spec 225).
+     */
+    private static final Set<String> MERGED_KEYS = Set.of("env", "initializationOptions");
+
+    private static void merge(ObjectNode into, String key, JsonNode value) {
+        if (value.isObject() && into.get(key) instanceof ObjectNode have) {
+            value.properties().forEach(e -> merge(have, e.getKey(), e.getValue()));
+        } else {
+            into.set(key, value);
+        }
     }
 
     private static Server server(String name, JsonNode n, String where) throws ConfigException {

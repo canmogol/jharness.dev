@@ -89,7 +89,7 @@ class GitOperationsTest {
         args.forEach(n -> a.add(n.asText()));
         assertEquals(GitOperations.HARDENING, a.subList(0, GitOperations.HARDENING.size()));
         assertTrue(a.contains("protocol.allow=never"));
-        // Spec 216 (review R3-F2): stats never shorten names to .../tail.
+        // Spec 216: stats never shorten names to .../tail.
         assertTrue(git.args(req("{\"op\":\"diff\",\"stat\":true}")).contains("--stat=4096,4096"));
         assertTrue(git.args(req("{\"op\":\"show\",\"rev\":\"HEAD\",\"stat\":true}"))
                 .contains("--stat=4096,4096"));
@@ -160,9 +160,11 @@ class GitOperationsTest {
         assertEquals(
                 0, git.run(req("{\"op\":\"commit\",\"message\":\"first\"}")).exitCode());
         assertEquals(
-                List.of("switch", "-c", "docs-move"),
+                List.of("switch", "--no-overwrite-ignore", "-c", "docs-move"),
                 git.args(req("{\"op\":\"switch\",\"branch\":\"docs-move\",\"create\":true}")));
-        assertEquals(List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
+        assertEquals(
+                List.of("switch", "--no-overwrite-ignore", "main"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         ProcessResult made = git.run(req("{\"op\":\"switch\",\"branch\":\"docs-move\",\"create\":true}"));
         assertEquals(0, made.exitCode(), made.output());
         assertTrue(git.run(req("{\"op\":\"branch\"}")).output().contains("* docs-move"));

@@ -655,7 +655,7 @@ public final class ChildSandbox {
      * part of the child's root (spec 197).
      */
     List<String> wrap(List<String> argv, Path cwd, Grants g, Map<String, String> env) {
-        return wrap(argv, cwd, g, env, null);
+        return wrap(argv, cwd, g, env, null).argv();
     }
 
     /**
@@ -669,18 +669,18 @@ public final class ChildSandbox {
      */
     Launch prepare(List<String> argv, Path cwd, Grants g, Map<String, String> env, Runnable beforeOpen) {
         if (mechanism != Mechanism.BUBBLEWRAP) {
-            return new Launch(wrap(argv, cwd, g, env), null);
+            return wrap(argv, cwd, g, env, null);
         }
         ReadsDescriptors fds = new ReadsDescriptors(beforeOpen);
         try {
-            List<String> a = wrap(argv, cwd, g, env, fds);
+            Launch launch = wrap(argv, cwd, g, env, fds);
             if (!fds.isEmpty()) {
                 java.util.Optional<String> why = descriptorBindsUnsupported();
                 if (why.isPresent()) {
                     throw new OperationException("cannot run a program that reads back paths here: " + why.get());
                 }
             }
-            return new Launch(a, fds);
+            return launch;
         } catch (RuntimeException e) {
             fds.close();
             throw e;
@@ -690,8 +690,10 @@ public final class ChildSandbox {
     /**
      * Spec 201: a child's argv and the descriptors bubblewrap binds ({@code null} or empty when none). Closing it closes
      * JHarness's copies of them.
+     *
+     * @param hidden what the argv hides from the child
      */
-    record Launch(List<String> argv, ReadsDescriptors descriptors) implements AutoCloseable {
+    record Launch(List<String> argv, ReadsDescriptors descriptors, Hidden hidden) implements AutoCloseable {
         Launch {
             argv = List.copyOf(argv);
         }
@@ -762,7 +764,7 @@ public final class ChildSandbox {
 
     private static volatile String bubblewrapTooOld;
 
-    private List<String> wrap(List<String> argv, Path cwd, Grants g, Map<String, String> env, ReadsDescriptors fds) {
+    private Launch wrap(List<String> argv, Path cwd, Grants g, Map<String, String> env, ReadsDescriptors fds) {
         // The caller's route, taken once: the binds, the profile and the bridge all follow the caller on this thread,
         // as the run's environment and Maven settings do.
         ProxyRoute route = route();
@@ -782,12 +784,19 @@ public final class ChildSandbox {
                 g.confined());
         boolean hide = hidesWorkspace(policy, real, argv, cwd);
         List<String> out = new ArrayList<>();
+        Hidden hidden = null; // Either sandbox sets it.
         switch (mechanism) {
             case SEATBELT -> {
+                hidden = hidden(policy, real, hide);
                 out.add(SANDBOX_EXEC.toString());
                 out.add("-p");
                 out.add(seatbeltProfile(
-                        policy, real, route, real.userTemp() ? userTemp(policy) : java.util.Optional.empty(), hide));
+                        policy,
+                        real,
+                        route,
+                        real.userTemp() ? userTemp(policy) : java.util.Optional.empty(),
+                        hide,
+                        hidden));
                 out.add("--");
             }
             case BUBBLEWRAP -> {
@@ -814,6 +823,7 @@ public final class ChildSandbox {
                 boolean bridged = real.network() || real.serves() != 0;
                 RootAllowlist root = allowlist(
                         policy, given, bridged ? List.of(bridge, argv) : List.of(argv), env, sockets.folders());
+                hidden = hidden(policy, given, hide);
                 out.addAll(bubblewrapArgs(
                         policy,
                         cwd,
@@ -823,7 +833,8 @@ public final class ChildSandbox {
                         hide,
                         sockets,
                         root,
-                        fds));
+                        fds,
+                        hidden));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
                     if (bridge.isEmpty()) {
@@ -848,7 +859,7 @@ public final class ChildSandbox {
             case NONE -> throw new OperationException(reason);
         }
         out.addAll(argv);
-        return out;
+        return new Launch(out, fds, hidden);
     }
 
     /**
@@ -1129,6 +1140,32 @@ public final class ChildSandbox {
                     .anyMatch(w -> hn.startsWith(w) && !hn.equals(w));
         }
 
+        /**
+         * Spec 225: tells whether the run can't read a file: it is one of the {@link #paths} or lies in one, as named or
+         * where its links lead, and no path read back lies closer to it. The paths' own links are followed now, as they
+         * are when the run starts.
+         */
+        java.util.function.Predicate<Path> hides() {
+            List<Path> hide = resolvedToo(paths);
+            List<Path> shown = new ArrayList<>(resolvedToo(back));
+            shown.addAll(resolvedToo(readOnly));
+            return f -> hides(hide, shown, f.toAbsolutePath().normalize()) || hides(hide, shown, realOrAbsolute(f));
+        }
+
+        private static boolean hides(List<Path> hide, List<Path> shown, Path f) {
+            int h = deepest(hide, f);
+            return h >= 0 && h >= deepest(shown, f);
+        }
+
+        /** How many names the longest of {@code among} at or above {@code f} has, or -1. */
+        private static int deepest(List<Path> among, Path f) {
+            return among.stream()
+                    .filter(f::startsWith)
+                    .mapToInt(Path::getNameCount)
+                    .max()
+                    .orElse(-1);
+        }
+
         /** The folders above the {@link #paths}: a {@link #readOnly} one is bound before them, so they stay hidden in it. */
         java.util.Set<Path> above() {
             return foldersAbove(paths);
@@ -1273,8 +1310,8 @@ public final class ChildSandbox {
         return h.hide();
     }
 
-    /** Seatbelt matches resolved paths: each path, and where it leads when that differs. */
-    private static List<Path> seatbeltPaths(List<Path> paths) {
+    /** Each path, and where it leads when that differs: Seatbelt matches resolved paths. */
+    private static List<Path> resolvedToo(List<Path> paths) {
         java.util.LinkedHashSet<Path> out = new java.util.LinkedHashSet<>();
         for (Path x : paths) {
             out.add(x);
@@ -1323,6 +1360,17 @@ public final class ChildSandbox {
 
     static String seatbeltProfile(
             Policy p, Grants g, ProxyRoute route, java.util.Optional<Path> userTemp, boolean hideWorkspace) {
+        return seatbeltProfile(p, g, route, userTemp, hideWorkspace, hidden(p, g, hideWorkspace));
+    }
+
+    /** @param hidden what {@link #hidden} gives for this run */
+    private static String seatbeltProfile(
+            Policy p,
+            Grants g,
+            ProxyRoute route,
+            java.util.Optional<Path> userTemp,
+            boolean hideWorkspace,
+            Hidden hidden) {
         StringBuilder sb = new StringBuilder("""
                 (version 1)
                 (deny default)
@@ -1349,8 +1397,7 @@ public final class ChildSandbox {
                 (global-name "com.apple.security.agent") (global-name "com.apple.security.agent.login") \
                 (global-name "com.apple.ctkd.token-client") (global-name "com.apple.ctkd.slot-client"))
                 """);
-        Hidden hidden = hidden(p, g, hideWorkspace);
-        List<Path> named = seatbeltPaths(hidden.paths());
+        List<Path> named = resolvedToo(hidden.paths());
         if (!named.isEmpty() || hideWorkspace) {
             sb.append("(deny file-read*");
             for (Path h : named) {
@@ -1364,7 +1411,7 @@ public final class ChildSandbox {
         if (!hidden.back().isEmpty()) {
             // Spec 177: what the user's own tool file gives back, read-only; the last matching rule wins.
             sb.append("(allow file-read*");
-            for (Path b : seatbeltPaths(hidden.back())) {
+            for (Path b : resolvedToo(hidden.back())) {
                 sb.append(" (subpath ").append(quote(b)).append(')');
             }
             sb.append(")\n");
@@ -1382,7 +1429,7 @@ public final class ChildSandbox {
         sb.append(" (literal \"/dev/null\") (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n");
         // Spec 212: as written and where a link leads (a dotfile manager's ~/.jharness when the workspace is the home).
         sb.append("(deny file-write*");
-        for (Path j : seatbeltPaths(List.of(p.workspace().resolve(".jharness")))) {
+        for (Path j : resolvedToo(List.of(p.workspace().resolve(".jharness")))) {
             sb.append(" (subpath ").append(quote(j)).append(')');
         }
         sb.append(")\n");
@@ -1400,7 +1447,7 @@ public final class ChildSandbox {
             roots.addAll(g.writable());
             userTemp.ifPresent(roots::add);
             sb.append("(deny file-write-unlink");
-            for (Path r : seatbeltPaths(roots)) {
+            for (Path r : resolvedToo(roots)) {
                 sb.append(" (literal ").append(quote(r)).append(')');
             }
             sb.append(")\n");
@@ -1441,7 +1488,7 @@ public final class ChildSandbox {
             // chmod-ed
             // (file-write-unlink, file-write-mode); files inside them still can, and access(W_OK) still says writable.
             sb.append("(deny file-write-unlink file-write-mode");
-            for (Path d : seatbeltPaths(hidden.pins())) {
+            for (Path d : resolvedToo(hidden.pins())) {
                 sb.append(" (literal ").append(quote(d)).append(')');
             }
             sb.append(")\n");
@@ -1459,13 +1506,13 @@ public final class ChildSandbox {
             for (Path h : named) {
                 sb.append(" (subpath ").append(quote(h)).append(')');
             }
-            for (Path d : seatbeltPaths(List.copyOf(above))) {
+            for (Path d : resolvedToo(List.copyOf(above))) {
                 sb.append(" (literal ").append(quote(d)).append(')');
             }
             sb.append(")\n");
         }
         List<Path> unwritable = new ArrayList<>(named);
-        unwritable.addAll(seatbeltPaths(hidden.readOnly()));
+        unwritable.addAll(resolvedToo(hidden.readOnly()));
         if (!unwritable.isEmpty()) {
             // Spec 177: a hidden path, or a deny-listed file read back, is never written, even inside a writable
             // folder, as on
@@ -1548,7 +1595,7 @@ public final class ChildSandbox {
         // works;
         // the system keychain goes with securityd.
         sb.append("(deny file-read* file-write*");
-        for (Path k : seatbeltPaths(List.of(keychains()))) {
+        for (Path k : resolvedToo(List.of(keychains()))) {
             sb.append(" (subpath ").append(quote(k)).append(')');
         }
         sb.append(")\n");
@@ -1824,7 +1871,7 @@ public final class ChildSandbox {
             boolean hideWorkspace,
             HostSockets sockets,
             RootAllowlist root) {
-        return bubblewrapArgs(p, cwd, g, route, named, hideWorkspace, sockets, root, null);
+        return bubblewrapArgs(p, cwd, g, route, named, hideWorkspace, sockets, root, null, hidden(p, g, hideWorkspace));
     }
 
     /** A read-only bind of {@code path} at the same place: by descriptor when {@code fds} is given (spec 201). */
@@ -1834,8 +1881,9 @@ public final class ChildSandbox {
 
     /**
      * @param fds when given (spec 201), the paths read back are bound by descriptors opened into it; null binds them by path
+     * @param hidden what {@link #hidden} gives for this run
      */
-    static List<String> bubblewrapArgs(
+    private static List<String> bubblewrapArgs(
             Policy p,
             Path cwd,
             Grants g,
@@ -1844,7 +1892,8 @@ public final class ChildSandbox {
             boolean hideWorkspace,
             HostSockets sockets,
             RootAllowlist root,
-            ReadsDescriptors fds) {
+            ReadsDescriptors fds,
+            Hidden hidden) {
         String ws = p.workspace().toString();
         String jh = p.workspace().resolve(".jharness").toString();
         {
@@ -1943,7 +1992,6 @@ public final class ChildSandbox {
             String dir = g.serveSocket().getParent().toString();
             a.addAll(List.of("--bind", dir, dir));
         }
-        Hidden hidden = hidden(p, g, hideWorkspace);
         {
             // Spec 186: a session's stand-in is in ~/.jharness, which no child gets writable; a policy that isn't a
             // session's has it under the host's temp folder, made once before any child and never again. Either way a
