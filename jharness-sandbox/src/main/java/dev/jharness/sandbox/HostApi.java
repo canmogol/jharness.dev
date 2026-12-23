@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.graalvm.polyglot.HostAccess;
 
@@ -1644,7 +1645,7 @@ public final class HostApi {
                     if (symbol != null && (line != null || column != null)) {
                         throw new IllegalArgumentException("rename takes symbol or line and column, not both");
                     }
-                    edit = s.code().rename(t.path(), line, column, symbol, newName, project());
+                    edit = s.code().rename(t.path(), line, column, symbol, newName, this::uses);
                 }
                 case "organizeImports" ->
                     edit = s.code().organizeImports(codeTarget(a, true).path());
@@ -1684,33 +1685,44 @@ public final class HostApi {
         return t;
     }
 
-    /** Spec 225: what a rename asks about the workspace's files: {@code api.grep}'s search, and the agent's file policy. */
-    private dev.jharness.lsp.CodeEdits.Project project() {
-        Path root = s.workspace().root();
-        return new dev.jharness.lsp.CodeEdits.Project() {
-            @Override
-            public List<Path> uses(String word) {
-                String pattern = "(?:^|[^\\w$])" + word.replace("$", "\\$") + "(?:$|[^\\w$])";
-                ObjectNode r = s.search().grep(pattern, root, null, false, dev.jharness.process.Search.MAX, false);
-                if (r.path("truncated").asBoolean()) {
-                    return null; // Too many matches to know every file: the rename then says it couldn't check.
-                }
-                List<Path> out = new java.util.ArrayList<>();
-                r.path("matches")
-                        .forEach(m -> out.add(root.resolve(m.path("path").asText())));
-                return out;
-            }
+    /** Folders of installed packages: a rename opens nothing in them. */
+    private static final Set<String> PACKAGE_FOLDERS =
+            Set.of("node_modules", "bower_components", "site-packages", "dist-packages");
+    /** Folders that often hold a build's output, and sometimes sources: searched after the others. */
+    private static final Set<String> OUTPUT_FOLDERS = Set.of("target", "build", "dist", "out");
 
-            @Override
-            public boolean readable(Path file) {
-                try {
-                    FilePolicy.Target t = s.files().read(file.toString());
-                    return !t.mounted() && t.path().equals(file);
-                } catch (RuntimeException e) {
-                    return false;
-                }
+    /**
+     * Spec 225: the workspace files that hold a name a rename changes, by {@code api.grep}'s search. Outside a git
+     * repository, or without {@code rg}, that search doesn't leave out ignored folders, whose many files come before
+     * {@code src}: so the project's likely sources are searched for first, on their own.
+     */
+    private dev.jharness.lsp.CodeEdits.Uses uses(String word) {
+        String pattern = "(?:^|[^\\w$])" + word.replace("$", "\\$") + "(?:$|[^\\w$])";
+        int max = dev.jharness.process.Search.MAX;
+        Set<String> skipped = new java.util.HashSet<>(PACKAGE_FOLDERS);
+        skipped.addAll(OUTPUT_FOLDERS);
+        Set<Path> project = matched(s.search().grepOutside(pattern, skipped, max));
+        ObjectNode all = s.search().grep(pattern, s.workspace().root(), null, false, max, false);
+        Set<Path> others = new java.util.LinkedHashSet<>();
+        for (Path p : matched(all)) {
+            boolean installed = false;
+            for (Path name : s.workspace().root().relativize(p)) {
+                installed |= PACKAGE_FOLDERS.contains(name.toString());
             }
-        };
+            (installed ? others : project).add(p);
+        }
+        return new dev.jharness.lsp.CodeEdits.Uses(
+                List.copyOf(project),
+                List.copyOf(others),
+                !all.path("truncated").asBoolean());
+    }
+
+    private Set<Path> matched(ObjectNode found) {
+        Set<Path> out = new java.util.LinkedHashSet<>();
+        found.path("matches")
+                .forEach(
+                        m -> out.add(s.workspace().root().resolve(m.path("path").asText())));
+        return out;
     }
 
     private static int codeInt(ObjectNode a, String f, boolean required) {
@@ -1794,12 +1806,15 @@ public final class HostApi {
         if (checked.isEmpty() && e.commandName() == null) {
             result.putArray("files");
             result.put("edits", 0).put("message", "nothing to change");
-            return call(
-                    "code",
-                    Operation.Kind.READ,
-                    e.title() + ": nothing to change",
-                    Json.object(),
-                    () -> Json.write(result));
+            if (e.note() != null) {
+                result.put("note", e.note());
+            }
+            return call("code", Operation.Kind.READ, e.title() + ": nothing to change", Json.object(), () -> {
+                if (!e.unchanged().isEmpty()) {
+                    codeApplied(e, List.of());
+                }
+                return Json.write(result);
+            });
         }
         if (!checked.isEmpty()) {
             String r = call("code", Operation.Kind.WRITE, codeSummary(e, checked), codeDetail(checked), () -> {
@@ -2176,6 +2191,10 @@ public final class HostApi {
                         e,
                         new dev.jharness.lsp.WorkspaceEdits.Plan(
                                 checked.stream().map(Checked::change).toList(), 0));
+        codeApplied(e, checked);
+    }
+
+    private void codeApplied(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) {
         ObjectNode ev = Json.object()
                 .put("op", e.op())
                 .put("server", e.server())

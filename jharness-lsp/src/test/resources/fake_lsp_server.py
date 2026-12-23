@@ -29,6 +29,9 @@ Spec 225, as real servers do:
                      sees only the open documents
   --zero             a rename gives version 0 for a file that isn't open, as gopls does
   --signatures       document symbols carry their parameters, as jdtls gives them
+  --log PATH         append every text the client sends, one JSON line each
+  --swap REL=TARGET  before answering the first rename, make REL a link to TARGET; with --exit-after-swap, then exit
+  --empty-rename     a rename answers with an edit that changes nothing
   --project-error    on the first didOpen, publish an error for fake.root and never anything for the opened files
 
 A rename changes every whole word equal to the one at the position, in every *.fake file below the root: the open
@@ -49,7 +52,7 @@ opts = {}
 i = 0
 while i < len(args):
     a = args[i]
-    if a in ("--slow-init", "--read", "--hog", "--extra", "--slow-rename", "--loads", "--write"):
+    if a in ("--slow-init", "--read", "--hog", "--extra", "--slow-rename", "--loads", "--write", "--log", "--swap"):
         opts[a] = args[i + 1]
         i += 2
     else:
@@ -83,6 +86,25 @@ def read():
         if k.lower() == "content-length":
             length = int(v.strip())
     return json.loads(sys.stdin.buffer.read(length).decode("utf-8"))
+
+
+def log(uri, text):
+    if "--log" in opts:
+        with open(opts["--log"], "a") as f:
+            f.write(json.dumps([uri, text]) + "\n")
+
+
+def swap():
+    if "--swap" not in opts:
+        return
+    rel, _, target = opts["--swap"].partition("=")
+    path = os.path.join(path_of(root[0]), rel)
+    if os.path.islink(path):
+        return
+    os.rename(path, path + ".was")
+    os.symlink(target, path)
+    if "--exit-after-swap" in opts:
+        os._exit(3)
 
 
 def diagnostics(text):
@@ -342,6 +364,7 @@ while True:
         if "--crash-on-open" in opts:
             sys.exit(3)
         docs[td["uri"]] = td["text"]
+        log(td["uri"], td["text"])
         if "--loads" in opts and loaded_at[0] is None:
             loaded_at[0] = time.time() + float(opts["--loads"])
         if "--project-error" in opts:
@@ -386,6 +409,7 @@ while True:
         td = m["params"]["textDocument"]
         text = m["params"]["contentChanges"][-1]["text"]
         docs[td["uri"]] = text
+        log(td["uri"], text)
         versions[td["uri"]] = td["version"]
         publish(td["uri"], td["version"], text)
     elif method == "textDocument/didClose":
@@ -403,7 +427,9 @@ while True:
     elif method == "textDocument/rename":
         if "--slow-rename" in opts:
             time.sleep(float(opts["--slow-rename"]))
-        send({"jsonrpc": "2.0", "id": m["id"], "result": rename(m["params"])})
+        swap()
+        answer = {"changes": {}} if "--empty-rename" in opts else rename(m["params"])
+        send({"jsonrpc": "2.0", "id": m["id"], "result": answer})
     elif method == "textDocument/documentSymbol":
         send({"jsonrpc": "2.0", "id": m["id"], "result": symbols(m["params"])})
     elif method == "textDocument/codeAction":

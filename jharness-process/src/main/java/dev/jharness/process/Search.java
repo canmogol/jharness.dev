@@ -41,6 +41,12 @@ public interface Search {
         return listFiles(dir, glob, max, false);
     }
 
+    /**
+     * As {@link #grep(String, Path, String, boolean, int)} over the whole workspace, without what is in folders of these
+     * names, at any depth.
+     */
+    ObjectNode grepOutside(String pattern, java.util.Set<String> folders, int max);
+
     /** Which implementation, for events and tests: {@code rg} or {@code java}. */
     String engine();
 

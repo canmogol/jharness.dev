@@ -12,6 +12,8 @@ import dev.jharness.process.ChildSandbox;
 import dev.jharness.process.Executable;
 import dev.jharness.process.Executables;
 import dev.jharness.process.ProcessRunner;
+import dev.jharness.security.FilePolicy;
+import dev.jharness.security.Workspace;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,6 +24,7 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -77,7 +80,15 @@ class RealServersTest {
             // its own /tmp).
             copyTypescript(ws);
         }
-        try (LanguageServers l = new LanguageServers(settings, runner, ws, home, true, bus, () -> main)) {
+        try (LanguageServers l = new LanguageServers(
+                settings,
+                runner,
+                ws,
+                home,
+                true,
+                bus,
+                () -> main,
+                new FilePolicy(new Workspace(ws), List.of(), List.of(), home)::readsPlain)) {
             l.beginStep("main");
             bus.publish(
                     main,
@@ -128,7 +139,15 @@ class RealServersTest {
                                 + "\": {\"wait\": \"60s\", \"start\": \"2m\", \"request\": \"2m\"}}}",
                         "test")
                 .languageServers();
-        try (LanguageServers l = new LanguageServers(settings, runner, ws, home, true, bus, () -> main)) {
+        try (LanguageServers l = new LanguageServers(
+                settings,
+                runner,
+                ws,
+                home,
+                true,
+                bus,
+                () -> main,
+                new FilePolicy(new Workspace(ws), List.of(), List.of(), home)::readsPlain)) {
             l.beginStep("main");
             bus.publish(
                     main, "file.changed", Json.object().put("path", "b" + ext).put("diff", ""));
@@ -223,11 +242,13 @@ class RealServersTest {
     }
 
     /**
-     * Spec 225, AC-05: a Go module whose dependency is in {@code ~/go/pkg/mod}, as {@code go test} left it: no error that
-     * isn't the project's, and the server can't write that folder.
+     * Spec 225, AC-05: a Go module whose dependency is in the module cache, as {@code go test} left it: no error that isn't
+     * the project's, and the server can't write that folder. The cache is in its default place, or where the user's
+     * {@code GOPATH} or {@code GOMODCACHE} puts it.
      */
-    @Test
-    void goSeesTheModuleCache() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"home/go/pkg/mod, ", "data/pkg/mod, GOPATH=data", "mods, GOMODCACHE=mods"})
+    void goSeesTheModuleCache(String cache, String variable) throws Exception {
         assumeTrue(Executables.resolve("gopls", tmp).isPresent(), "gopls is not on PATH");
         Path go = Executables.resolve("go", tmp).map(Executable::path).orElse(null);
         assumeTrue(go != null, "go is not on PATH");
@@ -242,11 +263,11 @@ class RealServersTest {
                 ws.resolve("a_test.go"),
                 "package a\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\ttotal(1)\n}\n");
         // A module proxy in a folder, and the go tool filling the test home's cache from it.
-        Path v = Files.createDirectories(base.resolve("proxy/example.com/dep/@v"));
-        Files.writeString(v.resolve("list"), "v1.0.0\n");
-        Files.writeString(v.resolve("v1.0.0.info"), "{\"Version\": \"v1.0.0\"}");
-        Files.writeString(v.resolve("v1.0.0.mod"), "module example.com/dep\n\ngo 1.21\n");
-        try (var zip = new ZipOutputStream(Files.newOutputStream(v.resolve("v1.0.0.zip")))) {
+        Path proxy = Files.createDirectories(base.resolve("proxy/example.com/dep/@v"));
+        Files.writeString(proxy.resolve("list"), "v1.0.0\n");
+        Files.writeString(proxy.resolve("v1.0.0.info"), "{\"Version\": \"v1.0.0\"}");
+        Files.writeString(proxy.resolve("v1.0.0.mod"), "module example.com/dep\n\ngo 1.21\n");
+        try (var zip = new ZipOutputStream(Files.newOutputStream(proxy.resolve("v1.0.0.zip")))) {
             for (String[] f : List.of(
                     new String[] {"go.mod", "module example.com/dep\n\ngo 1.21\n"},
                     new String[] {"dep.go", "package dep\n\nfunc One() int { return 1 }\n"})) {
@@ -261,17 +282,26 @@ class RealServersTest {
                         "GOSUMDB", "off",
                         "GOTOOLCHAIN", "local",
                         "GOFLAGS", "-modcacherw",
-                        "GOMODCACHE", home.resolve("go/pkg/mod").toString()));
+                        "GOMODCACHE", base.resolve(cache).toString()));
         assertEquals(0, tidy.inheritIO().start().waitFor());
-        try (Session t = new Session(base, home, ws, "{}")) {
+        String settings = "{}";
+        if (variable != null) {
+            String[] v = variable.split("=");
+            settings = "{\"languageServers\": {\"go\": {\"env\": {\"" + v[0] + "\": \"" + base.resolve(v[1]) + "\"}}}}";
+        }
+        // Go finds its default folder from HOME, which children get from this property.
+        String realHome = System.setProperty("user.home", home.toString());
+        try (Session t = new Session(base, home, ws, settings)) {
             String out = t.step("a.go");
             assertTrue(out.contains("- go (gopls): no errors or warnings in a.go"), out);
             CodeEdits.Edit e =
                     t.servers.code().rename(ws.resolve("a.go"), null, null, "total", "sum", WordSearch.in(ws));
             assertEquals(List.of("a.go", "a_test.go"), names(ws, e));
             assertNull(e.note());
+        } finally {
+            System.setProperty("user.home", realHome);
         }
-        assertEquals(1, files(home.resolve("go/pkg/mod/example.com")).size(), "the server wrote nothing there");
+        assertEquals(1, files(base.resolve(cache).resolve("example.com")).size(), "the server wrote nothing there");
     }
 
     /**
@@ -384,7 +414,8 @@ class RealServersTest {
                     home,
                     true,
                     bus,
-                    () -> MAIN);
+                    () -> MAIN,
+                    new FilePolicy(new Workspace(ws), List.of(), List.of(), home)::readsPlain);
         }
 
         String step(String rel) {

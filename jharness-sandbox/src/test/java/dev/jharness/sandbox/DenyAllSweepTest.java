@@ -320,7 +320,8 @@ class DenyAllSweepTest {
                 Files.createDirectories(tmp.resolve("lsp-home")),
                 true,
                 fx.bus,
-                () -> Origin.main(1));
+                () -> Origin.main(1),
+                FilePolicy.workspaceOnly(fx.ws)::readsPlain);
         ApiServices services = new ApiServices(
                 FilePolicy.workspaceOnly(fx.ws),
                 denyAll,

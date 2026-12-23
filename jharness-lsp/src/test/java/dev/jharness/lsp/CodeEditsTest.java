@@ -20,7 +20,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +44,9 @@ class CodeEditsTest {
     Path script;
     Path extra;
     EventBus bus;
+    /** What the agent may read; a test narrows it. */
+    volatile Predicate<Path> readable = f -> true;
+
     final List<Event> events = new CopyOnWriteArrayList<>();
     ProcessRunner runner;
     final List<LanguageServers> opened = new ArrayList<>();
@@ -78,7 +84,7 @@ class CodeEditsTest {
         String json = "{\"languageServers\": {\"fake\": {\"command\": \"python3\", \"args\": [" + a
                 + "], \"files\": [\"*.fake\"]," + " \"settle\": \"200ms\", \"wait\": \"10s\"" + settings + "}}}";
         LanguageServerSettings s = Settings.parse(json, "test").languageServers();
-        LanguageServers l = new LanguageServers(s, runner, ws, home, trusted, bus, () -> MAIN);
+        LanguageServers l = new LanguageServers(s, runner, ws, home, trusted, bus, () -> MAIN, f -> readable.test(f));
         opened.add(l);
         return l;
     }
@@ -406,16 +412,8 @@ class CodeEditsTest {
         assertTrue(e.note().contains("the word foo is in: q/b.fake. Check"), e.note());
         assertTrue(e.note().contains("may not have finished loading"), e.note());
 
-        CodeEdits.Project broken = new CodeEdits.Project() {
-            @Override
-            public List<Path> uses(String word) {
-                throw new IllegalStateException("no search");
-            }
-
-            @Override
-            public boolean readable(Path file) {
-                return true;
-            }
+        CodeEdits.Project broken = word -> {
+            throw new IllegalStateException("no search");
         };
         String note = l.code().rename(a, null, null, "foo", "bar", broken).note();
         assertTrue(note.contains("couldn't check whether other files still use foo"), note);
@@ -428,32 +426,13 @@ class CodeEditsTest {
         Path a = write("a.fake", "def foo\n");
         Path b = write("b.fake", "foo()\n");
         // The search misses b: the server's answer names it, so it is opened and asked again.
-        CodeEdits.Project blind = new CodeEdits.Project() {
-            @Override
-            public List<Path> uses(String word) {
-                return List.of();
-            }
-
-            @Override
-            public boolean readable(Path file) {
-                return true;
-            }
-        };
+        CodeEdits.Project blind = word -> new CodeEdits.Uses(List.of(), List.of(), true);
         assertEquals(
                 "bar()\n",
                 after(l.code().rename(a, null, null, "foo", "bar", blind).plan(), b));
         // A file the agent may not read is never sent to the server; the edit is then for the text on disk.
-        CodeEdits.Project closed = new CodeEdits.Project() {
-            @Override
-            public List<Path> uses(String word) {
-                return List.of(b);
-            }
-
-            @Override
-            public boolean readable(Path file) {
-                return false;
-            }
-        };
+        CodeEdits.Project closed = word -> new CodeEdits.Uses(List.of(b), List.of(), true);
+        readable = f -> !f.equals(b);
         Thread.sleep(300); // real time: file times are compared with the server's start and what it was told
         var old = assertThrows(WorkspaceEdits.Refused.class, () -> {
             Files.writeString(b, "\nfoo()\n");
@@ -472,17 +451,7 @@ class CodeEditsTest {
         LanguageServers l = servers("", true);
         Path a = write("a.fake", "def foo\n");
         Path link = Files.createSymbolicLink(ws.resolve("b.fake"), secret);
-        CodeEdits.Project swapped = new CodeEdits.Project() {
-            @Override
-            public List<Path> uses(String word) {
-                return List.of(link);
-            }
-
-            @Override
-            public boolean readable(Path file) {
-                return true;
-            }
-        };
+        CodeEdits.Project swapped = word -> new CodeEdits.Uses(List.of(link), List.of(), true);
         try {
             l.code().rename(a, null, null, "foo", "bar", swapped);
         } catch (WorkspaceEdits.Refused | CodeEdits.Failed e) {
@@ -507,5 +476,90 @@ class CodeEditsTest {
                                 .rename(a, null, null, "foo", "bar", WordSearch.in(ws))
                                 .plan(),
                         a));
+    }
+
+    /** Spec 225: a rename doesn't close a file that another agent changed, and so uses, while the rename ran. */
+    @Test
+    void aRenameLeavesAFileAnotherAgentUsesOpen() throws Exception {
+        LanguageServers l = servers("", true, "--slow-rename", "2");
+        Path a = write("a.fake", "def foo\n");
+        write("b.fake", "foo()\n");
+        CompletableFuture<Object> rename = CompletableFuture.supplyAsync(() -> {
+            try {
+                return l.code().rename(a, null, null, "foo", "bar", WordSearch.in(ws));
+            } catch (CodeEdits.Failed | WorkspaceEdits.Refused e) {
+                return e; // Its text of b.fake is old by now.
+            }
+        });
+        Await.until("the rename to open b.fake", () -> describe(l).contains(", 2 files open"));
+        Origin other = new Origin("sub-1", 1);
+        l.beginStep("sub-1");
+        write("b.fake", "foo() ERROR\n");
+        bus.publish(other, "file.changed", Json.object().put("path", "b.fake").put("diff", ""));
+        String out = l.afterStep(other, 1, () -> false);
+        assertTrue(out.contains("b.fake:1:7: error: found ERROR"), out);
+        rename.get(20, TimeUnit.SECONDS);
+        assertTrue(describe(l).contains(", 2 files open"), describe(l));
+    }
+
+    /** Spec 225: when several files changed on disk, asking again once is enough. */
+    @Test
+    void anEditForOlderTextsIsRefusedOnceForAllItsFiles() throws Exception {
+        LanguageServers l = servers("", true, "--zero");
+        Path a = write("a.fake", "def foo\n");
+        readable = f -> f.equals(a); // so none of the others is opened, and the server gives version 0 for them
+        l.code().rename(a, null, null, "foo", "bar", WordSearch.in(ws));
+        for (int i = 1; i <= 4; i++) {
+            write("b" + i + ".fake", "foo()\n");
+        }
+        String why = assertThrows(
+                        WorkspaceEdits.Refused.class,
+                        () -> l.code().rename(a, null, null, "foo", "bar", WordSearch.in(ws)))
+                .getMessage();
+        assertTrue(why.contains("b1.fake") && why.contains("3 more files"), why);
+        assertEquals(
+                5,
+                l.code()
+                        .rename(a, null, null, "foo", "bar", WordSearch.in(ws))
+                        .plan()
+                        .changes()
+                        .size());
+    }
+
+    /** Spec 225: a server that ends during a rename starts again without the files opened only for that rename. */
+    @Test
+    void aRestartDoesntReopenARenamesFiles() throws Exception {
+        write("c.fake", "x\n");
+        LanguageServers l = servers("", true, "--swap", "c.fake=b0.fake", "--exit-after-swap");
+        write("a.fake", "def foo\n");
+        for (int i = 0; i < 20; i++) {
+            write("b" + i + ".fake", "foo()\n");
+        }
+        step(l, "a.fake", "def foo\n");
+        assertThrows(
+                CodeEdits.Failed.class,
+                () -> l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", WordSearch.in(ws)));
+        Await.until("the restart", () -> describe(l).contains("running in"));
+        step(l, "a.fake", "def foo\n");
+        assertTrue(describe(l).contains(", 1 file open"), describe(l));
+    }
+
+    /** Spec 225: a server that never publishes diagnostics holds up only the first rename. */
+    @Test
+    void aServerWithoutDiagnosticsHoldsUpOnlyTheFirstRename() throws Exception {
+        LanguageServers l = servers(", \"request\": \"3s\", \"wait\": \"2s\"", true, "--silent");
+        Path a = write("a.fake", "def foo\n");
+        Path b = write("b.fake", "foo()\n");
+        l.code().rename(a, null, null, "foo", "bar", WordSearch.in(ws));
+        long t0 = System.nanoTime();
+        CodeEdits.Edit e = l.code().rename(a, null, null, "foo", "bar", WordSearch.in(ws));
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        assertTrue(ms < 1500, "the second took " + ms + " ms");
+        assertEquals("bar()\n", after(e.plan(), b));
+        assertTrue(e.note().contains("may not have finished loading"), e.note());
+    }
+
+    private static String describe(LanguageServers l) {
+        return String.join("\n", l.describe());
     }
 }

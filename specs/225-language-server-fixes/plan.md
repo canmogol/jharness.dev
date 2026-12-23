@@ -31,6 +31,8 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-23
 | Shipped entries, key-by-key merge | `LanguageServerSettings`; `LanguageServerSettingsTest` |
 | `{home}`, the "no diagnostics yet" line | `LanguageServers`; `LanguageServersTest` |
 | Waiting, opening and closing files, `cause`, `mayHoldOldText` | `LspServer` |
+| Reading a file for a server | `LanguageServers.textFor`, `FilePolicy.readsPlain`; `LanguageServersTest` |
+| The project's files first | `HostApi.uses`, `Search.grepOutside`; `HostApiCodeTest`, `SearchTest` |
 | Rename | `CodeEdits.rename`, `CodeEdits.Project`; `CodeEditsTest` |
 | Version 0 | `WorkspaceEdits.plan`; `WorkspaceEditsTest` |
 | Search and read policy, `note`, `unchanged` | `HostApi`; `HostApiCodeTest` |
@@ -41,7 +43,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-23
 
 | Risk | Response |
 | --- | --- |
-| A first rename takes longer | It waits only until the server's first diagnostics; later ones don't wait again |
+| A first rename takes longer | It waits only until the server's first diagnostics, at most `request`. Later ones wait at most `wait`, for the files they open. A server that published nothing in the first wait isn't waited for until it publishes; its renames then say it may not have finished loading, so one that is only slow doesn't look complete |
 | The `note` names a file with an unrelated symbol of the same name | It says to check, not that the rename failed |
 | A clock or file time that lags hides a change made just as the server starts | Change times are compared with a margin of 100 ms, towards refusing |
 | A user's `JAVA_TOOL_OPTIONS` for jdtls replaces the shipped one | It is one key, so the user's value wins, as for any key |

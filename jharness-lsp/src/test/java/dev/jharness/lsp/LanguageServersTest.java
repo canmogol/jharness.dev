@@ -20,10 +20,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Spec 166: the session's language servers against a fake server (python3) in the real OS sandbox: diagnostics after a
@@ -38,6 +42,9 @@ class LanguageServersTest {
     Path ws;
     Path script;
     EventBus bus;
+    /** What the agent may read; a test narrows it. */
+    volatile Predicate<Path> readable = f -> true;
+
     final List<Event> events = new CopyOnWriteArrayList<>();
     ProcessRunner runner;
     final List<LanguageServers> opened = new ArrayList<>();
@@ -74,7 +81,7 @@ class LanguageServersTest {
                 + "], \"files\": [\"*.fake\"],"
                 + " \"rootMarkers\": [\"fake.root\"], \"settle\": \"200ms\", \"wait\": \"10s\"" + extra + "}}}";
         LanguageServerSettings s = Settings.parse(json, "test").languageServers();
-        LanguageServers l = new LanguageServers(s, runner, ws, home, trusted, bus, () -> MAIN);
+        LanguageServers l = new LanguageServers(s, runner, ws, home, trusted, bus, () -> MAIN, f -> readable.test(f));
         opened.add(l);
         return l;
     }
@@ -460,5 +467,82 @@ class LanguageServersTest {
         String wrote = step(servers(env, true, "--write", "$GOMODCACHE/new.txt"), 1, "a.fake", "x\n");
         assertTrue(wrote.contains("write refused"), wrote);
         assertFalse(Files.exists(mod.resolve("new.txt")));
+    }
+
+    /**
+     * Spec 225: the host reads a server's files again, on a change, for a request and after a restart, without following
+     * links: neither the file nor a folder above it. Files the agent edited ({@code b.fake}) and files opened only for a
+     * rename ({@code c.fake}).
+     */
+    @CsvSource({"d/b.fake, false", "d/b.fake, true", "d, false", "d, true", "d/c.fake, false", "d/c.fake, true"})
+    @ParameterizedTest
+    void aServersFilesAreReadWithoutFollowingLinks(String swapped, boolean exits) throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(outside.resolve("b.fake"), "foo CANARY\n");
+        Files.writeString(outside.resolve("c.fake"), "foo CANARY\n");
+        Path target = swapped.equals("d") ? outside : outside.resolve(swapped.substring(2));
+        Path log = Files.createFile(ws.resolve("received.log"));
+        List<String> args = new ArrayList<>(List.of("--log", log.toString(), "--swap", swapped + "=" + target));
+        if (exits) {
+            args.add("--exit-after-swap");
+        }
+        LanguageServers l = servers(", \"wait\": \"2s\"", true, args.toArray(String[]::new));
+        Files.createDirectories(ws.resolve("d"));
+        Files.writeString(ws.resolve("d/c.fake"), "foo()\n");
+        step(l, 1, "a.fake", "def foo\n");
+        step(l, 2, "d/b.fake", "foo()\n");
+        try {
+            l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", WordSearch.in(ws));
+        } catch (CodeEdits.Failed | WorkspaceEdits.Refused e) {
+            // It ended, or its edit names a file that is a link now.
+        }
+        assertTrue(Files.isSymbolicLink(ws.resolve(swapped)), "a link is there now");
+        if (exits) {
+            Await.until("the restart", () -> of("lsp.started").size() == 2);
+        }
+        step(l, 3, "a.fake", "def foo\n\n");
+        for (String f : List.of("d/b.fake", "d/c.fake")) {
+            l.beginStep("main");
+            bus.publish(MAIN, "file.changed", Json.object().put("path", f).put("diff", ""));
+            l.afterStep(MAIN, 4, () -> false);
+            try {
+                l.code().actions(ws.resolve(f), 1, null, null, null, null);
+            } catch (CodeEdits.Failed e) {
+                assertFalse(e.getMessage().contains("CANARY"), e.getMessage());
+            }
+        }
+        step(l, 5, "a.fake", "def foo\n");
+        String got = Files.readString(log);
+        assertTrue(got.contains("foo()"), got);
+        assertFalse(got.contains("CANARY"), got);
+    }
+
+    /** Spec 225: a file the agent may no longer read isn't sent to a server again, on a change or after a restart. */
+    @ValueSource(booleans = {false, true})
+    @ParameterizedTest
+    void aServersFilesAreReadUnderTheAgentsPolicy(boolean exits) throws Exception {
+        Path log = Files.createFile(ws.resolve("received.log"));
+        List<String> args = new ArrayList<>(List.of("--log", log.toString()));
+        if (exits) {
+            Files.writeString(ws.resolve("x"), "");
+            args.addAll(List.of("--swap", "x=a.fake", "--exit-after-swap"));
+        }
+        LanguageServers l = servers("", true, args.toArray(String[]::new));
+        step(l, 1, "a.fake", "def foo\n");
+        Path b = ws.resolve("b.fake");
+        step(l, 2, "b.fake", "foo()\n");
+        readable = f -> !f.equals(b);
+        Files.writeString(b, "foo CANARY\n");
+        if (exits) {
+            assertThrows(
+                    CodeEdits.Failed.class,
+                    () -> l.code().rename(ws.resolve("a.fake"), null, null, "foo", "bar", WordSearch.in(ws)));
+            Await.until("the restart", () -> of("lsp.started").size() == 2);
+        }
+        String out = step(l, 3, "b.fake", "foo CANARY\n");
+        assertFalse(out.contains("no diagnostics yet"), "nothing to wait for: " + out);
+        assertThrows(CodeEdits.Failed.class, () -> l.code().actions(b, 1, null, null, null, null));
+        step(l, 4, "a.fake", "def foo\n\n");
+        assertFalse(Files.readString(log).contains("CANARY"), Files.readString(log));
     }
 }

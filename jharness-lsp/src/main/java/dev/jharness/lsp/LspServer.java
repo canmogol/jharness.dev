@@ -8,10 +8,6 @@ import dev.jharness.events.Json;
 import dev.jharness.process.ProcessRunner;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -23,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 /**
  * One running language server for one root folder (spec 166, D-202): its process, its connection, the documents it has
@@ -83,6 +80,10 @@ final class LspServer {
         long syncedNanos;
         /** Spec 180: the text the server has, as the host last sent it. */
         String text;
+        /** Open for as long as the server runs, because an agent changed the file or asked about it. */
+        boolean kept;
+        /** Renames that have it open only while they run (spec 225). */
+        int borrowers;
     }
 
     /** Spec 180: a {@code workspace/applyEdit} the server sent while a command runs, waiting for its answer. */
@@ -120,11 +121,24 @@ final class LspServer {
     private final Map<Path, java.nio.file.attribute.FileTime> toldChanged = new LinkedHashMap<>();
     /** Spec 225: whether a request has waited for its first diagnostics, which come once it has loaded the project. */
     private boolean waitedToLoad;
+    /** Spec 225: whether it published anything yet. */
+    private boolean publishedAny;
+    /** Spec 225: whether it had published nothing when the longest wait for it ended: it may never publish. */
+    private boolean silent;
+
+    /** The text the host may give the server of a file, or null for none: {@link LanguageServers#textFor}. */
+    private final Function<Path, String> reader;
+    /**
+     * Held while a document message is made and sent, so the server gets them in the order of the versions and of opening
+     * and closing. Never taken by the thread that reads the server's output.
+     */
+    private final Object sending = new Object();
 
     private LspConnection conn;
     private ProcessRunner.Live live;
 
-    LspServer(LanguageServerSettings.Server config, Path root, Events events) {
+    LspServer(LanguageServerSettings.Server config, Path root, Function<Path, String> reader, Events events) {
+        this.reader = reader;
         this.config = config;
         this.root = root;
         this.events = events;
@@ -150,9 +164,14 @@ final class LspServer {
         return docs.size();
     }
 
-    /** The files it has open or waiting to open, for a restart. */
+    /** The files it has open or waiting to open, for a restart; not those only a rename opened. */
     synchronized List<Path> files() {
-        List<Path> out = new ArrayList<>(docs.keySet());
+        List<Path> out = new ArrayList<>();
+        docs.forEach((f, d) -> {
+            if (d.kept) {
+                out.add(f);
+            }
+        });
         queued.stream().filter(p -> !docs.containsKey(p)).forEach(out::add);
         return out;
     }
@@ -314,14 +333,28 @@ final class LspServer {
     }
 
     private void syncOne(LspConnection c, Path f) throws LspConnection.LspException {
-        syncOne(c, f, Files.isRegularFile(f) ? read(f) : null);
+        keep(c, f, reader.apply(f));
     }
 
+    /** Gives the server this text of a file, null to close it, and keeps it open for the agents. */
+    private void keep(LspConnection c, Path f, String text) throws LspConnection.LspException {
+        synchronized (sending) {
+            syncOne(c, f, text);
+            synchronized (this) {
+                Doc d = docs.get(f);
+                if (d != null) {
+                    d.kept = true;
+                }
+            }
+        }
+    }
+
+    /** Call holding {@link #sending}. */
     private void syncOne(LspConnection c, Path f, String text) throws LspConnection.LspException {
         ObjectNode id = Json.object().put("uri", uri(f));
         String method;
         ObjectNode params = Json.object();
-        // The message is built under the lock and sent outside it: a server blocked writing to us must not hold up our
+        // The message is built under this lock and sent outside it: a server blocked writing to us must not hold up our
         // reader.
         synchronized (this) {
             Doc d = docs.get(f);
@@ -401,7 +434,7 @@ final class LspServer {
      */
     Sent ensureSynced(Path f) throws LspConnection.LspException {
         lastUsedNanos = System.nanoTime();
-        String text = Files.isRegularFile(f) ? read(f) : null;
+        String text = reader.apply(f);
         LspConnection c;
         synchronized (this) {
             c = conn;
@@ -410,61 +443,89 @@ final class LspServer {
                 return null;
             }
             if (d != null && text.equals(d.text)) {
+                d.kept = true;
                 return new Sent(d.version, d.text);
             }
         }
         if (c == null) {
             throw new LspConnection.LspException("the server isn't running");
         }
-        syncOne(c, f);
+        keep(c, f, text);
         return sent(f);
     }
 
     /**
-     * Spec 225: gives the server this text of a file, read by the caller, when it has another or none. Returns whether that
-     * opened the file, for {@link #forget} afterwards.
+     * Spec 225: gives the server a file's text for one request, unless an agent has it open: then only when it changed.
+     * Whether the server has it now; false when the host may not read it. {@link #giveBack} after the request.
      */
-    boolean offer(Path f, String text) throws LspConnection.LspException {
-        LspConnection c;
-        boolean opens;
-        synchronized (this) {
-            c = conn;
-            Doc d = docs.get(f);
-            opens = d == null;
-            if (d != null && text.equals(d.text)) {
-                return false;
+    boolean borrow(Path f, Set<Path> borrowed) throws LspConnection.LspException {
+        String text = reader.apply(f);
+        if (text == null) {
+            return false;
+        }
+        synchronized (sending) {
+            LspConnection c;
+            boolean send;
+            synchronized (this) {
+                c = conn;
+                Doc d = docs.get(f);
+                send = d == null || !text.equals(d.text);
+            }
+            if (c == null) {
+                throw new LspConnection.LspException("the server isn't running");
+            }
+            if (send) {
+                syncOne(c, f, text);
+            }
+            synchronized (this) {
+                Doc d = docs.get(f);
+                if (d != null && !d.kept && borrowed.add(f)) {
+                    d.borrowers++;
+                }
             }
         }
-        if (c == null) {
-            throw new LspConnection.LspException("the server isn't running");
-        }
-        syncOne(c, f, text);
-        return opens;
+        return true;
     }
 
-    /** Spec 225: closes files opened for one request, so the server reads them from disk again. */
-    void forget(java.util.Collection<Path> files) {
-        LspConnection c;
-        synchronized (this) {
-            c = conn;
-        }
-        try {
-            for (Path f : files) {
-                syncOne(c, f, null);
+    /**
+     * Spec 225: closes the files a request borrowed, so the server reads them from disk again; not those another request
+     * has borrowed too, or that an agent uses by now.
+     */
+    void giveBack(java.util.Collection<Path> borrowed) {
+        for (Path f : borrowed) {
+            synchronized (sending) {
+                LspConnection c;
+                synchronized (this) {
+                    c = conn;
+                    Doc d = docs.get(f);
+                    if (d == null || --d.borrowers > 0 || d.kept) {
+                        continue;
+                    }
+                }
+                try {
+                    syncOne(c, f, null);
+                } catch (LspConnection.LspException e) {
+                    return; // It ended; so did its open files.
+                }
             }
-        } catch (LspConnection.LspException e) {
-            // It ended; so did its open files.
         }
     }
 
     /**
      * Spec 225: waits until these files have diagnostics for the text the server has and it was quiet for {@code settle}: a
      * server publishes them once it has loaded the project, and one asked earlier answers from the files it has seen. At
-     * most {@code wait}; the first time at most {@code request}, since loading takes longer than checking a file.
+     * most {@code wait}; the first time at most {@code request}, since loading takes longer than checking a file. A server
+     * that published nothing at all in that first wait may never do so: it isn't waited for until it does. Whether they
+     * have them.
      */
     boolean awaitLoaded(Set<Path> files) {
         Duration most;
+        boolean first;
         synchronized (this) {
+            if (silent && !publishedAny) {
+                return false;
+            }
+            first = !waitedToLoad;
             most = waitedToLoad ? config.maxWait() : config.edits().request();
             waitedToLoad = true;
         }
@@ -472,7 +533,12 @@ final class LspServer {
         long usual = now + config.maxWait().toNanos();
         // A project file with an error may be why nothing comes: then it isn't worth the longer wait.
         BooleanSupplier stop = () -> System.nanoTime() >= usual && projectError() != null;
-        return await(files, now + most.toNanos(), config.settle(), stop) == Waited.SETTLED;
+        Waited w = await(files, now + most.toNanos(), config.settle(), stop);
+        synchronized (this) {
+            // The whole wait went by, so it wasn't cut short by an interrupt.
+            silent |= first && w == Waited.PARTIAL && System.nanoTime() - now >= most.toNanos();
+        }
+        return w == Waited.SETTLED;
     }
 
     /** File times are coarser than the clock and can lag behind it. */
@@ -637,27 +703,6 @@ final class LspServer {
         events.applyEditRefused(this, why);
     }
 
-    /** The file's text: UTF-8, or Latin-1 when it isn't; null when it is too large or unreadable. */
-    static String read(Path f) {
-        try {
-            if (Files.size(f) > MAX_FILE) {
-                return null;
-            }
-            byte[] b = Files.readAllBytes(f);
-            try {
-                return StandardCharsets.UTF_8
-                        .newDecoder()
-                        .onMalformedInput(CodingErrorAction.REPORT)
-                        .decode(ByteBuffer.wrap(b))
-                        .toString();
-            } catch (CharacterCodingException e) {
-                return new String(b, StandardCharsets.ISO_8859_1);
-            }
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
     String languageId(Path f) {
         if (config.languageId() != null) {
             return config.languageId();
@@ -746,6 +791,7 @@ final class LspServer {
                                     ? params.get("diagnostics").deepCopy()
                                     : Json.array()));
             lastPublishNanos = now;
+            publishedAny = true;
             notifyAll();
         }
     }

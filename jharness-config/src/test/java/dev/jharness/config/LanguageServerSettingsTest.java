@@ -71,6 +71,21 @@ class LanguageServerSettingsTest {
         assertThrows(ConfigException.class, () -> parse("{\"go\": {\"env\": \"x\"}}"));
     }
 
+    /**
+     * Spec 225: where Go's module cache is stays Go's own decision, from the user's {@code GOPATH} or {@code go env -w}: the
+     * shipped entry only makes the default folder readable.
+     */
+    @Test
+    void goFindsItsModuleCacheFromTheUsersSettings() throws Exception {
+        var env = parse("{\"go\": {\"env\": {\"GOPATH\": \"/data/go\"}}}")
+                .servers()
+                .get("go")
+                .env();
+        assertEquals("/data/go", env.get("GOPATH"));
+        assertFalse(env.containsKey("GOMODCACHE"), env.toString());
+        assertTrue(env.containsValue("{home}/go/pkg/mod"), env.toString());
+    }
+
     @Test
     void theUsersEntriesChangeOrAddServers() throws Exception {
         LanguageServerSettings s = parse("""

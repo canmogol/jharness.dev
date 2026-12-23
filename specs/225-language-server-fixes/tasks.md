@@ -20,14 +20,27 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T009 User guide, agent guide and README, `docs/api.md`, threat model T-63, roadmap (AC-07)
 - [x] T010 The changed modules' tests on Linux and macOS
 
+## Group 4 — Review of PR #371 (each test failed first)
+- [x] T011 F1: files read for a server under the agent's policy and without following links; `LanguageServersTest#aServersFilesAreReadWithoutFollowingLinks`, `#aServersFilesAreReadUnderTheAgentsPolicy` (AC-08)
+- [x] T012 F2, F8: borrowed files; `CodeEditsTest#aRenameLeavesAFileAnotherAgentUsesOpen`, `#aRestartDoesntReopenARenamesFiles` (AC-09)
+- [x] T013 F3: Go finds its own module cache; `LanguageServerSettingsTest#goFindsItsModuleCacheFromTheUsersSettings`, `RealServersTest#goSeesTheModuleCache` (AC-05)
+- [x] T014 F4: `HostApiCodeTest#installedPackagesDontCrowdOutTheProjectsFiles`, `SearchTest` (AC-09)
+- [x] T015 F5: `HostApiCodeTest#anEmptyRenameSaysWhereTheNameStillIs` (AC-02)
+- [x] T016 F6: the guide names what isn't searched (AC-07)
+- [x] T017 F7: `CodeEditsTest#anEditForOlderTextsIsRefusedOnceForAllItsFiles` (AC-03)
+- [x] T018 F9: `CodeEditsTest#aServerWithoutDiagnosticsHoldsUpOnlyTheFirstRename` (AC-01)
+- [x] T019 F10: `HostApiCodeTest#aDeniedFileTheServerNamesIsntSentToIt`, red with the policy check taken out (AC-02)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T003 |
-| AC-02 | T004 |
-| AC-03 | T001, T005 |
+| AC-01 | T001, T003, T018 |
+| AC-02 | T004, T015, T019 |
+| AC-03 | T001, T005, T017 |
 | AC-04 | T002, T006 |
-| AC-05 | T007 |
+| AC-05 | T007, T013 |
 | AC-06 | T008 |
-| AC-07 | T009 |
+| AC-07 | T009, T016 |
+| AC-08 | T011 |
+| AC-09 | T012, T014 |

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * Spec 180 (D-229): the requests behind {@code api.code}. Each finds the language server spec 166 runs for the file (started
@@ -113,14 +114,21 @@ public final class CodeEdits {
             JsonNode action,
             String title) {}
 
-    /** Spec 225: what a rename asks the host about the project's files. */
+    /** Spec 225: the host's search of the workspace for a name, for a rename. */
+    @FunctionalInterface
     public interface Project {
         /** The workspace files that hold {@code word} as a whole word, or null when they can't be searched. */
-        List<Path> uses(String word);
-
-        /** Whether the agent may read {@code file}, a workspace path a server named: only then is its text sent anywhere. */
-        boolean readable(Path file);
+        Uses uses(String word);
     }
+
+    /**
+     * The files that hold a name.
+     *
+     * @param project files that may be the project's own, the likeliest first: a rename opens these in the server
+     * @param others files in folders of installed packages: only named, after the project's
+     * @param complete whether these are all of them; false when there were too many to list
+     */
+    public record Uses(List<Path> project, List<Path> others, boolean complete) {}
 
     /** The most file names a rename's note lists. */
     static final int MAX_NOTED = 20;
@@ -176,18 +184,19 @@ public final class CodeEdits {
         p.putObject("textDocument").put("uri", LspServer.uri(file));
         p.set("position", pos);
         p.put("newName", newName);
-        List<Path> uses = old.isEmpty() ? null : uses(project, at.config(), file, old);
+        Uses uses = old.isEmpty() ? null : uses(project, at.config(), file, old);
         Set<Path> opened = new LinkedHashSet<>();
         try {
             Set<Path> asked = new LinkedHashSet<>(Set.of(file));
             if (uses != null) {
-                List<Path> inRoot =
-                        uses.stream().filter(u -> u.startsWith(srv.root)).toList();
+                List<Path> inRoot = uses.project().stream()
+                        .filter(u -> u.startsWith(srv.root))
+                        .toList();
                 loaded &= open(srv, at.config(), inRoot, asked, opened);
             }
             JsonNode r = ask(srv, at.config(), "textDocument/rename", p);
             for (int i = 0; i < MAX_ASKED_AGAIN; i++) {
-                List<Path> named = named(r, srv, project);
+                List<Path> named = named(r, srv);
                 if (named.isEmpty()) {
                     break;
                 }
@@ -209,13 +218,13 @@ public final class CodeEdits {
             note(e, old, uses, loaded);
             return e;
         } finally {
-            srv.forget(opened);
+            srv.giveBack(opened);
         }
     }
 
     /** The server's files that hold {@code word}, without {@code file}; null when they couldn't be searched. */
-    private List<Path> uses(Project project, LanguageServerSettings.Server config, Path file, String word) {
-        List<Path> found;
+    private Uses uses(Project project, LanguageServerSettings.Server config, Path file, String word) {
+        Uses found;
         try {
             found = project.uses(word);
         } catch (RuntimeException e) {
@@ -223,19 +232,25 @@ public final class CodeEdits {
         }
         return found == null
                 ? null
-                : found.stream()
-                        .distinct()
-                        .filter(u -> !u.equals(file)
-                                && u.startsWith(workspace)
-                                && servers.checks(config, servers.shown(u))
-                                && project.readable(u))
-                        .toList();
+                : new Uses(
+                        checked(found.project(), config, file),
+                        checked(found.others(), config, file),
+                        found.complete());
+    }
+
+    private List<Path> checked(List<Path> files, LanguageServerSettings.Server config, Path without) {
+        return files.stream()
+                .distinct()
+                .filter(u -> !u.equals(without)
+                        && u.startsWith(workspace)
+                        && servers.checks(config, servers.shown(u))
+                        && servers.readable(u))
+                .toList();
     }
 
     /**
      * Opens these files in the server, at most as many as one edit may touch, and waits for it to check them all; whether
-     * it did. A file is read without following a link: a server may write the workspace, and one it swapped for a link
-     * must not make the host read another file to it.
+     * it did. One the host may not read for it ({@link LanguageServers}) is left out.
      */
     private boolean open(
             LspServer srv, LanguageServerSettings.Server config, List<Path> files, Set<Path> asked, Set<Path> opened)
@@ -245,15 +260,9 @@ public final class CodeEdits {
                 break;
             }
             try {
-                String text = WorkspaceEdits.read(workspace, f, LspServer.MAX_FILE);
-                if (text != null) {
-                    if (srv.offer(f, text)) {
-                        opened.add(f);
-                    }
+                if (srv.borrow(f, opened)) {
                     asked.add(f);
                 }
-            } catch (WorkspaceEdits.Refused e) {
-                // Not a plain text file: left to what the server reads itself.
             } catch (LspConnection.LspException e) {
                 throw new Failed(LanguageServers.label(config) + ": " + e.getMessage());
             }
@@ -262,7 +271,7 @@ public final class CodeEdits {
     }
 
     /** The workspace files a server's edit names that it doesn't have open and the agent may read. */
-    private List<Path> named(JsonNode edit, LspServer srv, Project project) {
+    private List<Path> named(JsonNode edit, LspServer srv) {
         Set<Path> out = new LinkedHashSet<>();
         if (edit != null) {
             for (JsonNode c : edit.path("documentChanges")) {
@@ -271,15 +280,18 @@ public final class CodeEdits {
             edit.path("changes").fieldNames().forEachRemaining(u -> out.add(LspServer.path(u)));
         }
         return out.stream()
-                .filter(f -> f != null && f.startsWith(workspace) && srv.sent(f) == null && project.readable(f))
+                .filter(f -> f != null && f.startsWith(workspace) && srv.sent(f) == null && servers.readable(f))
                 .toList();
     }
 
     /** Says which files hold the old name and weren't changed: a wrong rename must not read as a plain success. */
-    private void note(Edit e, String old, List<Path> uses, boolean loaded) {
-        String loading = loaded
-                ? ""
-                : " The server may not have finished loading the project; the same rename may find more later.";
+    private void note(Edit e, String old, Uses uses, boolean loaded) {
+        String loading = (uses == null || uses.complete()
+                        ? ""
+                        : " There were too many matches to list every file; search for " + old + ".")
+                + (loaded
+                        ? ""
+                        : " The server may not have finished loading the project; the same rename may find more later.");
         if (uses == null) {
             e.note = "JHarness couldn't check whether other files still use " + (old.isEmpty() ? "the old name" : old)
                     + "; search for it." + loading;
@@ -287,7 +299,7 @@ public final class CodeEdits {
         }
         Set<Path> changed = new LinkedHashSet<>();
         e.plan().changes().forEach(c -> changed.add(c.movedFrom() == null ? c.path() : c.movedFrom()));
-        e.unchanged = uses.stream()
+        e.unchanged = Stream.concat(uses.project().stream(), uses.others().stream())
                 .filter(u -> !changed.contains(u))
                 .map(servers::shown)
                 .toList();
@@ -298,7 +310,7 @@ public final class CodeEdits {
                     + (more > 0 ? " and " + more + " more" : "")
                     + ". Check whether they use the renamed symbol (a comment, a string or another symbol of that name"
                     + " doesn't)." + loading;
-        } else if (!loaded) {
+        } else if (!loading.isEmpty()) {
             e.note = loading.strip();
         }
     }

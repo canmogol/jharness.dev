@@ -11,9 +11,13 @@ import dev.jharness.process.Executable;
 import dev.jharness.process.Executables;
 import dev.jharness.process.ProcessRunner;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -35,6 +39,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -73,6 +78,7 @@ public final class LanguageServers implements AutoCloseable {
     private final boolean trusted;
     private final EventBus bus;
     private final Supplier<Origin> origin;
+    private final Predicate<Path> readable;
     private final Map<Key, LspServer> running = new LinkedHashMap<>();
     private final Map<String, Integer> crashes = new LinkedHashMap<>();
     private final Map<String, String> disabled = new LinkedHashMap<>();
@@ -102,6 +108,8 @@ public final class LanguageServers implements AutoCloseable {
      * @param home where {@code ~/…} folders and the servers' caches are
      * @param trusted whether the project is trusted: servers may run its code (a workspace {@code typescript}, Gradle build
      *     scripts, a {@code .venv}), so they start only in a trusted project
+     * @param readable whether the agent may read a workspace path and it goes through no link
+     *     ({@code FilePolicy.readsPlain}): asked before every read of a file for a server
      */
     public LanguageServers(
             LanguageServerSettings settings,
@@ -110,7 +118,9 @@ public final class LanguageServers implements AutoCloseable {
             Path home,
             boolean trusted,
             EventBus bus,
-            Supplier<Origin> origin) {
+            Supplier<Origin> origin,
+            Predicate<Path> readable) {
+        this.readable = readable;
         this.runner = runner;
         this.workspace = workspace;
         this.home = home;
@@ -284,7 +294,7 @@ public final class LanguageServers implements AutoCloseable {
             used.put(e.getKey(), srv);
             // A deleted or too large file is closed or never opened: there is nothing to wait for.
             Set<Path> checked = new LinkedHashSet<>();
-            e.getValue().stream().filter(LanguageServers::opens).forEach(checked::add);
+            e.getValue().stream().filter(this::opens).forEach(checked::add);
             if (!checked.isEmpty()) {
                 files.computeIfAbsent(e.getKey(), k -> new LinkedHashSet<>()).addAll(checked);
             } else {
@@ -335,10 +345,12 @@ public final class LanguageServers implements AutoCloseable {
         return "\n\n" + HEAD + "\n" + String.join("\n", lines);
     }
 
-    /** Whether a changed file is one a server opens: it exists and isn't too large. */
-    static boolean opens(Path f) {
+    /** Whether a changed file is one a server opens: the agent may read it, and it is a file that isn't too large. */
+    private boolean opens(Path f) {
         try {
-            return Files.isRegularFile(f) && Files.size(f) <= LspServer.MAX_FILE;
+            return readable(f)
+                    && Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)
+                    && Files.size(f) <= LspServer.MAX_FILE;
         } catch (IOException e) {
             return false;
         }
@@ -359,7 +371,7 @@ public final class LanguageServers implements AutoCloseable {
     /** Starts a server for {@code key} on the start thread; {@code reopen} are files a crashed one had open. Call holding this. */
     private LspServer launch(Key key, List<Path> reopen) {
         Config c = configs.get(key.server());
-        LspServer s = new LspServer(c.server(), key.root(), new LspServer.Events() {
+        LspServer s = new LspServer(c.server(), key.root(), this::textFor, new LspServer.Events() {
             @Override
             public void ready(LspServer srv, long durationMs) {
                 bus.publish(
@@ -652,6 +664,40 @@ public final class LanguageServers implements AutoCloseable {
     /** Spec 225: why the server has nothing to say about a file: its project file has an error. */
     String notLoaded(Map.Entry<Path, LspServer.Diagnostic> broken) {
         return "; the server couldn't load the project: " + line(broken.getKey(), broken.getValue());
+    }
+
+    /**
+     * The text of a file for a server: the only way the host reads one for it, on opening, changing and after a restart.
+     * Each time the file must be one the agent may read, and it is opened folder by folder without following a link. UTF-8,
+     * or Latin-1 when it isn't; null when it may not be read, isn't a plain file or is too large.
+     */
+    private String textFor(Path f) {
+        if (!readable(f)) {
+            return null;
+        }
+        byte[] b;
+        try {
+            b = WorkspaceEdits.readBytes(workspace, f, LspServer.MAX_FILE, () -> {});
+        } catch (WorkspaceEdits.Refused e) {
+            return null;
+        }
+        if (b == null) {
+            return null;
+        }
+        try {
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(b))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            return new String(b, StandardCharsets.ISO_8859_1);
+        }
+    }
+
+    /** Whether the agent may read this workspace path and it goes through no link. */
+    boolean readable(Path f) {
+        return f.startsWith(workspace) && !f.equals(workspace) && readable.test(f);
     }
 
     static String label(LanguageServerSettings.Server s) {

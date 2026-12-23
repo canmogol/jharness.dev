@@ -52,6 +52,16 @@ class SearchTest {
         var one = s.grep("TODO", ws.root(), null, false, 1);
         assertEquals(1, one.get("matches").size());
         assertTrue(one.get("truncated").asBoolean());
+        var outside =
+                s.grepOutside("TODO", java.util.Set.of("src", "none"), 100).get("matches");
+        assertEquals(1, outside.size(), outside.toString());
+        assertEquals("README.md", outside.get(0).get("path").asText());
+        assertEquals(
+                1,
+                s.grepOutside("class", java.util.Set.of("App.java", "none"), 1)
+                        .get("matches")
+                        .size(),
+                "folders, not files, of that name");
         var files = s.listFiles(ws.root(), null, 100);
         assertEquals(
                 "[\"README.md\",\"src/main/App.java\",\"src/main/Util.java\"]"

@@ -20,6 +20,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -81,7 +82,7 @@ public final class JavaSearch implements Search {
         return negate ? p -> !base.matches(p) : base;
     }
 
-    private List<Path> walk(Path dir, String glob, boolean givenInBuildFolder) {
+    private List<Path> walk(Path dir, String glob, boolean givenInBuildFolder, Set<String> without) {
         PathMatcher matcher = glob(glob);
         Path base = dir.startsWith(ws.root()) ? ws.root() : dir;
         Path denyRoot = denyRoot(dir);
@@ -92,7 +93,10 @@ public final class JavaSearch implements Search {
             Files.walkFileTree(dir, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
-                    return !d.equals(dir) && (hidden(d) || !open && deny.denied(rel(denyRoot, d)))
+                    return !d.equals(dir)
+                                    && (hidden(d)
+                                            || without.contains(String.valueOf(d.getFileName()))
+                                            || !open && deny.denied(rel(denyRoot, d)))
                             ? FileVisitResult.SKIP_SUBTREE
                             : FileVisitResult.CONTINUE;
                 }
@@ -130,7 +134,7 @@ public final class JavaSearch implements Search {
         ObjectNode out = Json.object();
         ArrayNode files = out.putArray("files");
         boolean truncated = false;
-        for (Path f : walk(dir, glob, givenInBuildFolder)) {
+        for (Path f : walk(dir, glob, givenInBuildFolder, Set.of())) {
             if (files.size() >= max) {
                 truncated = true;
                 break;
@@ -144,6 +148,19 @@ public final class JavaSearch implements Search {
     @Override
     public ObjectNode grep(
             String pattern, Path dir, String glob, boolean ignoreCase, int max, boolean givenInBuildFolder) {
+        return grep(
+                pattern,
+                Files.isRegularFile(dir) ? List.of(dir) : walk(dir, glob, givenInBuildFolder, Set.of()),
+                ignoreCase,
+                max);
+    }
+
+    @Override
+    public ObjectNode grepOutside(String pattern, Set<String> folders, int max) {
+        return grep(pattern, walk(ws.root(), null, false, folders), false, max);
+    }
+
+    private ObjectNode grep(String pattern, List<Path> files, boolean ignoreCase, int max) {
         Pattern p;
         try {
             p = Pattern.compile(pattern, ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0);
@@ -152,7 +169,6 @@ public final class JavaSearch implements Search {
         }
         ObjectNode out = Json.object();
         ArrayNode matches = out.putArray("matches");
-        List<Path> files = Files.isRegularFile(dir) ? List.of(dir) : walk(dir, glob, givenInBuildFolder);
         for (Path f : files) {
             try {
                 if (Files.size(f) > MAX_FILE_BYTES || binary(f)) {

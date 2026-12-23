@@ -573,7 +573,7 @@ public final class Session implements AutoCloseable {
         HookRunner hooks = HookRunner.load(home, ws.root(), access.trusted(), settings, bus, turns, base);
         // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
         dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(
-                settings.languageServers(), runner, ws.root(), home, access.trusted(), bus, turns);
+                settings.languageServers(), runner, ws.root(), home, access.trusted(), bus, turns, files::readsPlain);
         // Spec 180 (D-229): and api.code edits through them, for the main agent and its subagents.
         ApiServices services = new ApiServices(
                 files,

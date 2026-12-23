@@ -142,7 +142,8 @@ public record LanguageServerSettings(Map<String, Server> servers) {
      *       {@code .project} files in the workspace, and no classes in {@code target}, where Maven would take them for its own.
      *   <li>typescript-language-server's second, syntax-only server answers while the project loads, with a rename of the
      *       open files alone; without it a request waits for the project.
-     *   <li>Go reads the module cache the {@code go} tool fills.
+     *   <li>Go's module cache in its default place is readable: {@code JHARNESS_READS} means nothing to Go, which still
+     *       finds the cache by the user's {@code GOPATH}, {@code GOMODCACHE} or {@code go env -w}.
      * </ul>
      */
     public static final String SHIPPED = """
@@ -160,7 +161,7 @@ public record LanguageServerSettings(Map<String, Server> servers) {
                        "rootMarkers": ["tsconfig.json", "jsconfig.json", "package.json"], "programs": ["node"],
                        "initializationOptions": {"tsserver": {"useSyntaxServer": "never"}}},
               "go": {"command": "gopls", "files": ["*.go"], "rootMarkers": ["go.work", "go.mod"], "programs": ["go"],
-                       "env": {"GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly", "GOMODCACHE": "{home}/go/pkg/mod",
+                       "env": {"GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly", "JHARNESS_READS": "{home}/go/pkg/mod",
                                "GOCACHE": "{cache}/go-build",
                                "GOPLSCACHE": "{cache}/gopls"}},
               "python": {"command": "pyright-langserver", "args": ["--stdio"], "files": ["*.py", "*.pyi"],

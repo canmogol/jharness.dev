@@ -14,26 +14,32 @@ record WordSearch(Path root) implements CodeEdits.Project {
         return new WordSearch(root);
     }
 
-    @Override
-    public List<Path> uses(String word) {
-        Pattern p = Pattern.compile("(?<![\\w$])" + Pattern.quote(word) + "(?![\\w$])");
-        try (var walk = Files.walk(root)) {
-            return walk.filter(f -> !f.startsWith(root.resolve("node_modules"))
-                            && !root.relativize(f).toString().startsWith("."))
-                    .filter(Files::isRegularFile)
-                    .filter(f -> {
-                        String text = LspServer.read(f);
-                        return text != null && p.matcher(text).find();
-                    })
-                    .sorted()
-                    .toList();
+    private static String read(Path f) {
+        try {
+            return Files.readString(f);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            return null;
         }
     }
 
     @Override
-    public boolean readable(Path file) {
-        return true;
+    public CodeEdits.Uses uses(String word) {
+        Pattern p = Pattern.compile("(?<![\\w$])" + Pattern.quote(word) + "(?![\\w$])");
+        try (var walk = Files.walk(root)) {
+            return new CodeEdits.Uses(
+                    walk.filter(f -> !f.startsWith(root.resolve("node_modules"))
+                                    && !root.relativize(f).toString().startsWith("."))
+                            .filter(Files::isRegularFile)
+                            .filter(f -> {
+                                String text = read(f);
+                                return text != null && p.matcher(text).find();
+                            })
+                            .sorted()
+                            .toList(),
+                    List.of(),
+                    true);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }
