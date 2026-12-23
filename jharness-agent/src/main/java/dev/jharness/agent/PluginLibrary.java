@@ -86,7 +86,7 @@ final class PluginLibrary {
      */
     static List<String> projectPlugins(Path home, Path workspace) {
         List<String> out = new ArrayList<>();
-        if (dev.jharness.config.ProjectFolder.isUsers(home, workspace, "plugins")) {
+        if (!dev.jharness.config.ProjectFolder.loads(home, workspace, "plugins")) {
             return out;
         }
         for (Path dir : folders(projectFolder(workspace))) {
@@ -106,7 +106,7 @@ final class PluginLibrary {
         List<Plugin> plugins = new ArrayList<>();
         Map<String, String> errors = new TreeMap<>();
         read(userFolder(home), "user", disabled, plugins, errors);
-        if (trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "plugins")) {
+        if (trusted && dev.jharness.config.ProjectFolder.loads(home, workspace, "plugins")) {
             read(projectFolder(workspace), "project", disabled, plugins, errors);
         }
         return new Loaded(plugins, errors);
@@ -147,9 +147,9 @@ final class PluginLibrary {
 
     /** The project's plugin folder names on disk; none when the folder is the user's own. */
     static List<String> projectNames(Path home, Path workspace) {
-        return dev.jharness.config.ProjectFolder.isUsers(home, workspace, "plugins")
-                ? List.of()
-                : names(projectFolder(workspace));
+        return dev.jharness.config.ProjectFolder.loads(home, workspace, "plugins")
+                ? names(projectFolder(workspace))
+                : List.of();
     }
 
     /** Spec 175: the plugin folder names on disk in {@code dir}, read before anything is trusted; nothing runs. */

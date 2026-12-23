@@ -170,8 +170,8 @@ public record Settings(
 
     // --- Layers (D-043) ------------------------------------------------------------------------
 
-    /** Merged settings and the project keys ignored because the project is not trusted. */
-    public record Layered(Settings settings, List<String> ignored) {}
+    /** Merged settings and the project keys ignored, with why, such as that the project is not trusted. */
+    public record Layered(Settings settings, List<String> ignored, String reason) {}
 
     public static Path projectFile(Path workspace) {
         return workspace.resolve(".jharness").resolve("settings.json");
@@ -181,8 +181,8 @@ public record Settings(
      * User, then project, then session settings, merged key by key with later layers winning;
      * {@code files.deny} lists are joined. For an untrusted project only {@code files.deny} and
      * {@code permissions.mode: plan} are taken from its file (D-011, D-043), and {@code offline: true},
-     * which only tightens (D-055). A project never sets {@code git}: tokens are mapped in the user's
-     * settings only.
+     * which only tightens (D-055); the same for a trusted project's file behind a link (D-263). A project
+     * never sets {@code git}: tokens are mapped in the user's settings only.
      */
     public static Layered layered(Path home, Path workspace, boolean trusted, ObjectNode session)
             throws ConfigException {
@@ -217,7 +217,10 @@ public record Settings(
         // Spec 206 (D-235): only the user turns on the model body log; it can hold the user's files, so a repository
         // mustn't.
         project = withoutLogBodies(project, ignored);
-        if (!trusted) {
+        // Behind a link the file may be one the agent or a build can write, so it counts for no more than an untrusted
+        // project's. The user's own was left out above.
+        Path link = ProjectFolder.link(pf);
+        if (!trusted || link != null) {
             project = untrusted(project, ignored);
         } else if (project.has("languageServers")) {
             // Spec 166 (D-202): a trusted project may only turn on or off servers the user's settings or the shipped
@@ -237,7 +240,12 @@ public record Settings(
         }
         return new Layered(
                 parse(merged, uf + " + " + pf + (session == null || session.isEmpty() ? "" : " + command line"), true),
-                List.copyOf(ignored));
+                List.copyOf(ignored),
+                !trusted
+                        ? "the project is not trusted"
+                        : link != null
+                                ? workspace.relativize(link).toString().replace('\\', '/') + " is a link"
+                                : "a project can't set these");
     }
 
     /** Spec 206: a project layer without any profile's {@code logBodies}; a profile left empty by that is dropped. */

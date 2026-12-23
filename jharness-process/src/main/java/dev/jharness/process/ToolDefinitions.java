@@ -467,21 +467,19 @@ public final class ToolDefinitions {
         return out;
     }
 
-    /** The project's tool files; none when the folder is the user's own, as in a workspace at the home folder. */
+    /** The project's tool files; none when the folder is the user's own, as at the home folder, or behind a link. */
     private static Map<String, Object> readProject(Path home, Path workspace) {
-        return usersOwn(home, workspace)
-                ? Map.of()
-                : read(projectFolder(workspace), Source.PROJECT, ".jharness/tools/");
+        return loads(home, workspace) ? read(projectFolder(workspace), Source.PROJECT, ".jharness/tools/") : Map.of();
     }
 
-    private static boolean usersOwn(Path home, Path workspace) {
-        return dev.jharness.config.ProjectFolder.isUsers(home, workspace, "tools");
+    private static boolean loads(Path home, Path workspace) {
+        return dev.jharness.config.ProjectFolder.loads(home, workspace, "tools");
     }
 
     /** Each project tool file's SHA-256, by tool name: what the user confirms (D-066). */
     public static Map<String, String> projectHashes(Path home, Path workspace) {
         Map<String, String> out = new TreeMap<>();
-        if (usersOwn(home, workspace)) {
+        if (!loads(home, workspace)) {
             return out;
         }
         for (Path f : files(projectFolder(workspace))) {

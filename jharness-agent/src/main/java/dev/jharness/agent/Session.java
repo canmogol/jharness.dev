@@ -425,6 +425,10 @@ public final class Session implements AutoCloseable {
         GitHead.Head head = GitHead.read(ws.root());
         started.put("branch", head == null ? null : head.name()).put("detached", head != null && head.detached());
         bus.publish(turns.get(), "session.started", started);
+        String links = access.trusted() ? dev.jharness.config.ProjectFolder.linkNotice(home, ws.root()) : null;
+        if (links != null) {
+            bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", links));
+        }
         // Spec 193: a secret a child gets that is too short to redact from its output is named, never shown.
         publishShortSecrets(bus, turns, shortSecrets(settings, loaded));
         // Spec 066: how much context the server loaded the model with, when the provider can ask.
@@ -1089,11 +1093,14 @@ public final class Session implements AutoCloseable {
         boolean trusted = access.trusted();
         // In the home folder the project's rules are the general ones: counted once.
         boolean own = dev.jharness.config.ProjectFolder.isUsers(home, root, "network.rules");
+        // Asked at each load, a reload included: behind a link only the deny lines count, as in an untrusted project.
+        java.util.function.BooleanSupplier linked =
+                () -> !own && dev.jharness.config.ProjectFolder.link(project) != null;
         EgressProxy p = EgressProxy.start(
                 () -> new NetworkRules(
                         RulesFile.load(general),
                         own ? RulesFile.empty(project) : RulesFile.load(project),
-                        trusted,
+                        trusted && !linked.getAsBoolean(),
                         endpoints,
                         offline),
                 access.prompter(),
@@ -1357,7 +1364,9 @@ public final class Session implements AutoCloseable {
      */
     public synchronized CommandRunner commands() {
         String now = stamp(CommandRunner.userFolder(home)) + "|"
-                + (trusted ? stamp(CommandRunner.projectFolder(workspace.root())) : "");
+                + (trusted && dev.jharness.config.ProjectFolder.loads(home, workspace.root(), "commands")
+                        ? stamp(CommandRunner.projectFolder(workspace.root()))
+                        : "");
         if (commands == null || !now.equals(commandsStamp)) {
             commands = CommandRunner.load(
                     home, workspace.root(), trusted, settings, bus, turns, services, runningCommands);
@@ -2343,7 +2352,7 @@ public final class Session implements AutoCloseable {
     public String pluginNotLoaded(String name) {
         boolean user = Files.isDirectory(
                 PluginLibrary.userFolder(home).resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
-        boolean project = !dev.jharness.config.ProjectFolder.isUsers(home, workspace.root(), "plugins")
+        boolean project = dev.jharness.config.ProjectFolder.loads(home, workspace.root(), "plugins")
                 && Files.isDirectory(
                         PluginLibrary.projectFolder(workspace.root()).resolve(name),
                         java.nio.file.LinkOption.NOFOLLOW_LINKS);
@@ -2396,7 +2405,7 @@ public final class Session implements AutoCloseable {
     private List<ExtensionChange> hookChanges() {
         Map<String, String> disk = new java.util.TreeMap<>();
         readHookFiles(HookRunner.userFolder(home), "user", disk);
-        if (trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace.root(), "hooks")) {
+        if (trusted && dev.jharness.config.ProjectFolder.loads(home, workspace.root(), "hooks")) {
             readHookFiles(HookRunner.projectFolder(workspace.root()), "project", disk);
         }
         Map<String, String> loaded = new java.util.TreeMap<>();

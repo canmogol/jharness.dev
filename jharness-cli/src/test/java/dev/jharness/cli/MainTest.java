@@ -187,6 +187,26 @@ class MainTest {
         assertTrue(sessionLog().contains("\"trusted\":true"));
     }
 
+    /** A trusted project's settings behind a link loosen nothing; the notice and the log say that it is the link. */
+    @Test
+    void trustedProjectSettingsBehindALinkCantLoosenRules() throws Exception {
+        Files.createDirectories(ws.resolve(".jharness"));
+        Files.writeString(ws.resolve("shared.json"), "{\"permissions\":{\"mode\":\"auto\"}}");
+        Files.createSymbolicLink(ws.resolve(".jharness/settings.json"), Path.of("../shared.json"));
+        dev.jharness.security.TrustStore.load(home).record(ws, true);
+        Path r = replay("```js\napi.writeFile('a.txt', 'changed')\n```", "done");
+        assertEquals(
+                0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "change it"));
+        assertEquals("hello file", Files.readString(ws.resolve("a.txt")));
+        String log = sessionLog();
+        assertTrue(log.contains("\"type\":\"settings.ignored\"") && log.contains("permissions.mode"), log);
+        assertTrue(log.contains("\"reason\":\".jharness/settings.json is a link\""), log);
+        assertFalse(log.contains("not trusted"), log);
+        String shown = err.toString(java.nio.charset.StandardCharsets.UTF_8).replaceAll("\\s+", " ");
+        assertTrue(shown.contains(".jharness/settings.json is a link"), shown);
+        assertTrue(shown.contains("the real file or folder"), shown);
+    }
+
     @Test
     void settingsErrorsExitTwo() throws Exception {
         assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "-p", "x"));

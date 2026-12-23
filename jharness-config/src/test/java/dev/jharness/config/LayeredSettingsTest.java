@@ -185,4 +185,55 @@ class LayeredSettingsTest {
             assertThrows(ConfigException.class, () -> Settings.parse("{\"web\":" + bad + "}", "t"), bad);
         }
     }
+
+    /** A trusted project's settings behind a link, in the project or outside it, count as an untrusted project's do. */
+    @Test
+    void settingsBehindALinkOnlyTighten() throws Exception {
+        String json = """
+                {"model":"claude", "offline":true, "git":{},
+                 "permissions":{"mode":"auto"},
+                 "files":{"deny":["build/**"], "mounts":["/usr/share"]}}
+                """;
+        for (boolean inside : new boolean[] {true, false}) {
+            for (boolean folder : new boolean[] {true, false}) {
+                String at = (inside ? "inside" : "outside") + (folder ? "-folder" : "-file");
+                Path w = Files.createDirectories(tmp.resolve("w-" + at));
+                Path target = Files.createDirectories((inside ? w : tmp).resolve("t-" + at));
+                Files.writeString(target.resolve("settings.json"), json);
+                if (folder) {
+                    Files.createSymbolicLink(w.resolve(".jharness"), target);
+                } else {
+                    Files.createDirectories(w.resolve(".jharness"));
+                    Files.createSymbolicLink(Settings.projectFile(w), target.resolve("settings.json"));
+                }
+                var l = Settings.layered(home, w, true, null);
+                Settings s = l.settings();
+                assertEquals("local", s.models().defaultName(), at);
+                assertEquals("ask", s.permissions().mode(), at);
+                assertEquals(List.of(), s.files().mounts(), at);
+                assertEquals(List.of("user-secret/**", "build/**"), s.files().deny(), at);
+                assertTrue(s.offline(), at);
+                assertTrue(l.ignored().containsAll(List.of("model", "permissions.mode", "files.mounts")), at);
+                Files.writeString(target.resolve("settings.json"), "{\"permissions\":{\"mode\":\"plan\"}}");
+                assertEquals(
+                        "plan",
+                        Settings.layered(home, w, true, null)
+                                .settings()
+                                .permissions()
+                                .mode(),
+                        at);
+            }
+        }
+    }
+
+    /** A link that leads to the user's own file gives the project nothing and takes nothing from the user. */
+    @Test
+    void aLinkToTheUsersSettingsIsStillTheUsers() throws Exception {
+        Files.delete(Settings.projectFile(ws));
+        Files.createSymbolicLink(Settings.projectFile(ws), Settings.userFile(home));
+        var l = Settings.layered(home, ws, true, null);
+        assertEquals(List.of(), l.ignored());
+        assertEquals("local", l.settings().models().defaultName());
+        assertEquals(10, l.settings().agent().maxSteps());
+    }
 }

@@ -114,7 +114,7 @@ public record AgentDefinition(
         for (Found f : folders(home.resolve(".jharness").resolve("agents"), "user", false)) {
             m.put(f.name(), f);
         }
-        if (dev.jharness.config.ProjectFolder.isUsers(home, workspace, "agents")) {
+        if (!dev.jharness.config.ProjectFolder.loads(home, workspace, "agents")) {
             return List.copyOf(m.values());
         }
         for (Found f : folders(workspace.resolve(".jharness").resolve("agents"), "project", !trusted)) {
@@ -183,6 +183,10 @@ public record AgentDefinition(
             } catch (IOException e) {
                 throw new ConfigException(where + ": " + e.getMessage());
             }
+        }
+        if (f.source().equals("project") && dev.jharness.config.ProjectFolder.link(file) != null) {
+            throw new ConfigException(
+                    where + ": is behind a link; a project's agents load only from real folders and files");
         }
         JsonNode root;
         try {

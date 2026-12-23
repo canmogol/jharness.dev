@@ -94,7 +94,11 @@ final class TuiCommands {
                 listRules(
                         "Project rules",
                         r.project(),
-                        r.trusted() ? "" : " (project not trusted: only deny lines count)");
+                        r.trusted()
+                                ? ""
+                                : RulesEditor.link(r.project().path()) != null
+                                        ? " (is a link: only deny lines count)"
+                                        : " (project not trusted: only deny lines count)");
                 tui.out.println("Model endpoints, allowed automatically: "
                         + (r.automatic().isEmpty()
                                 ? "none"
@@ -121,7 +125,7 @@ final class TuiCommands {
                     tui.out.println("Usage: /network " + sub + " HOST|*.SUFFIX|IP|CIDR[:PORT] [--project]");
                     return;
                 }
-                if (project && !r.trusted()) {
+                if (project && !r.trusted() && RulesEditor.link(r.project().path()) == null) {
                     tui.out.println(
                             "This project isn't trusted, so its rules file can't be edited with --project; edit the general file instead.");
                     return;

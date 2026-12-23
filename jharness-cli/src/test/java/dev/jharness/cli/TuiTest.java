@@ -3105,6 +3105,29 @@ class TuiTest {
         }
     }
 
+    /** A trusted project's rules behind a link count only their deny lines, and {@code /network} says why. */
+    @Test
+    void networkSaysThatTheProjectsRulesAreALink() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home-link"));
+        Path ws = Files.createDirectories(tmp.resolve("ws-link/.jharness")).getParent();
+        Files.writeString(ws.resolve("shared.rules"), "allow a.example.com\n");
+        Files.createSymbolicLink(ws.resolve(".jharness/network.rules"), Path.of("../shared.rules"));
+        Tui tui = new Tui(terminal("/network\n/network allow x.example.com --project\n/exit\n"), null);
+        try (Session session = Session.open(
+                home,
+                ws,
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()).trusted(true),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("network.rules (is a link: only deny lines count)"), sc);
+        assertTrue(sc.contains("doesn't write through it"), sc);
+        assertFalse(sc.contains("trusted"), sc);
+        assertEquals("allow a.example.com\n", Files.readString(ws.resolve("shared.rules")));
+    }
+
     @Test
     void networkQuestion() throws Exception {
         Operation op = new Operation(
