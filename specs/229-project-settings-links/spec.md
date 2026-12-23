@@ -71,7 +71,7 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | A process of a trusted project can write a `.jharness` in a folder below the workspace | Processes may write the workspace; only its own `.jharness` is held read-only. It counts only when the user opens that folder as a project they trust. The guide says so |
 | `api.git` `clone` makes a new folder with whatever the repository holds, a `.jharness` included | The same; a clone always goes to a folder that was empty or not there |
 | What counts in a linked file can be taken out by whoever may write that file | The notice names the link; a real file closes it |
-| Between the check of a linked settings or rules file and opening it, a process that may write it could put a pipe there and hold up a start or a reload | It gains nothing else; a real file in `.jharness` closes it |
+| A process that may write a linked settings or rules file could hold up a start or a reload | It gains nothing else; a real file in `.jharness` closes it |
 | A hard link made outside a session is an ordinary file | Nothing tells it from one |
 | A switch or pull is the user's to run when the repository records over 10,000 others, or when over 1 MB of changed names have a part that starts with a dot or a character outside ASCII | What a check keeps is bounded, and it is done whole or not at all |
 | A sparse-checkout file that was edited but not applied takes effect at the next switch, for a `.jharness` too | The check compares commits, not what the checkout leaves out; applying the edit closes it |
