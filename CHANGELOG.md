@@ -13,7 +13,7 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Build folders.** In a real `node_modules` or `target` folder, deny-listed files are ordinary files to the agent and to every process: the agent can read them, and what it reads goes to the model (213, 217). Elsewhere they stay hidden. To hide one of these folders, name the folder in `files.deny`; a glob that only reaches into it, such as `target/*.key`, hides nothing there.
 - **Git output.** `api.git` `status`, `diff` and `show` leave hidden files out without saying so, and refuse some revisions they took before, such as a file by its hash (216). `git add .` is refused when the workspace is your home folder (212).
 - **`~/.jharness`.** The agent can't read, list, stage or change anything there, also when the workspace is your home folder or a folder above it (212). On Linux, if `~/.jharness` is a link and the workspace holds that link, no process runs.
-- **Credential files in the home.** Processes can't read many more of them, such as `~/.npmrc`, `~/.git-credentials`, `~/.docker/config.json` and `~/.config/gh` (177). With the home as the workspace the agent can't either (216). Maven no longer reads `~/.m2/settings.xml`, so your mirrors, profiles and server passwords there don't apply unless you give the file back with `reads` (186).
+- **Credential files in the home.** Processes can't read many more of them, such as `~/.npmrc`, `~/.git-credentials`, `~/.docker/config.json` and `~/.config/gh` (177), or the App Store Connect key folders `~/.appstoreconnect`, `~/.private_keys` and `~/private_keys` (228). With the home as the workspace the agent can't either (216). Maven no longer reads `~/.m2/settings.xml`, so your mirrors, profiles and server passwords there don't apply unless you give the file back with `reads` (186).
 - **macOS keychain.** Processes can't read it, so a tool that keeps its token there fails (184).
 - **Linux: what a process sees.** Only the system folders, its toolchain, the workspace and a few named folders (197). Add others with `processes.readable`. Docker, the session bus and SSH agents outside the sandbox can't be reached (194), and `/tmp` is the process's own (101).
 - **Linux: bubblewrap 0.8 and glibc 2.34.** With an older one, such as Ubuntu 22.04's bubblewrap 0.6, a tool with `reads` doesn't run (201).
@@ -31,7 +31,8 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - Security fix, macOS: a process JHarness starts could read the environment JHarness was started with, an API key in it included. JHarness now clears its own copy as it starts. What your other programs were started with stays readable there, so prefer `~/.jharness/secrets` for keys.
 - Security fix: `.jharness` and the home's credential places are refused in every spelling the file system takes for the same name, also before they exist.
 - Security fix, macOS: with the home folder as the workspace, the agent can't reach `~/Library/Keychains` or the folders for App Store Connect keys. `/mount` refuses credential folders such as `~/.ssh`.
-- Closing the window, `kill` and Ctrl+C stop a session's processes and remove its temp folder, also while it is still starting.
+- **Changed:** builds and tools can't read `~/.appstoreconnect`, `~/.private_keys` and `~/private_keys`. A tool's `reads` gives a file back.
+- Closing the window, `kill`, and Ctrl+C with `-p` stop a session's processes and remove its temp folder, also while it is still starting. On macOS a program that detached itself can keep running.
 - Decision: keys in the environment on macOS (D-262, Q273).
 
 ## 2026-12-23 · 227 Git and file safety
@@ -41,7 +42,7 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Changed:** a `restore` of more than 1,000 files is refused. `switch` and `pull` refuse to overwrite an ignored file.
 - **Changed:** `pull` merges only the commit it checked, and asks for `ref` when the branch has no upstream or several.
 - The questions for `add`, `commit` and `restore` say what they act on, with counts and names.
-- `/undo` and `/rewind` name a file you changed between two of the agent's edits in one turn, and write nothing without `--force`.
+- `/undo` and `/rewind` name a file you changed between two of the agent's edits in one turn, and write nothing without `--force`. The release notes for 0.0.4 list the cases they still miss.
 - Fix: moved files, and deleted ones that `/undo` brings back, keep their permission bits.
 - Decision: telling the user when a process changes a repository's hooks or settings, in a later version (D-261, Q272).
 
@@ -57,9 +58,9 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 
 ## 2026-12-23 · 225 Language server fixes
 
-- Fix: a rename right after a server starts reaches every file. When files still hold the old name, the result names them.
+- Fix: a rename right after a server starts no longer stops at the open files. When other files it searched still hold the old name, the result says so.
 - Fix: gopls's edits to files that aren't open are accepted, and gopls sees Go's module cache.
-- Fix: Java's server, jdtls, starts in the sandbox. It works offline: when a Maven plugin or dependency is missing, the message names it, and the user guide says how to download it.
+- Fix: Java's server, jdtls, starts in the sandbox. It works offline: when a Maven plugin or dependency is missing, the message usually names it, and the user guide says how to download it.
 - A server gets a file's text only while the agent may read that file.
 - Your own `env` and options for a shipped server are added to the shipped ones.
 
