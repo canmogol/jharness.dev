@@ -21,7 +21,9 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-23
 | Any depth | `Spelling.inAnyProjectFolder`; `FilePolicy.write`, `FilePolicy.keepsFolder`; `GitOperations` |
 | Git | Two more fixed patterns for names below a folder; on a branch without a commit the diff is against the empty tree, instead of a listing of the top level |
 | Checks | `GitOperations.answered`, `saidNo` and `checkTime`; `commitOf`, `switchTargets`, `fastForward`, `headRef` and `projectDiff` use them. "No such ref" is only git's exit code 1 without a word |
-| Nested repositories | `GitOperations.replacedRepository`: the files the target adds (index against target) where a folder is on disk, then the repositories the index holds there. The file system itself says which spellings are one name |
+| Nested repositories | `NestedRepositories`, asked by `GitOperations.replacedRepository`: the index's repositories first (`ls-files -s`, the whole repository), those whose folder has files kept; only when there is one, the names the target adds (index against target). Compared by `Spelling.key`, folder by folder; a part that isn't UTF-8 counts as any name |
+| Listings of any length | `ProcessRunner.runStreamed`: `runSeparate` with a reader that gets all of the output; same sandbox, limits, redaction and events, and it says when the reader didn't get everything |
+| Branch from a remote one | `GitOperations.plainSwitch`, `remotesWith`, `defaultRemote`; every other switch has `--no-guess` |
 
 ### What git does with a nested repository's folder
 
@@ -30,8 +32,10 @@ Measured with git 2.53 (Linux) and 2.56 (macOS), the same on both, with its data
 | The target has | The folder |
 | --- | --- |
 | A file or link of its name, or of a folder above it | Deleted with all it holds; so refused |
-| On macOS, the same in another case, also beside the recorded repository | Deleted; so refused |
-| Nothing there, or files below it | Kept |
+| On macOS, the same in another case or with accents written another way, also beside the recorded repository | Deleted; so refused, on Linux too |
+| A file or link below it, where the repository has a folder | That folder is deleted; so refused |
+| Files below it, where nothing stands | Kept, but refused too: one rule, without a look at each place |
+| Nothing there, or another commit of the repository | Kept |
 | Any of these, for a folder or repository the index doesn't hold | Kept: git refuses |
 
 ### Rejected alternatives
@@ -43,6 +47,7 @@ Measured with git 2.53 (Linux) and 2.56 (macOS), the same on both, with its data
 | Keep stricter limits (`sandbox`, `agent`, `processes`, `http`) behind a link too | Each needs its own comparison, and the notice couldn't say in a sentence what counts; none of them decides what the agent may do |
 | `Spelling.inProjectFolder` for any depth | Instruction files and tool definitions use it for what they read; reading stays as it is |
 | Compare modes in the diff between the two commits | It misses a repository that is only staged, a folder above it, and another spelling |
+| Ask git for what the index has at each added name | git's patterns miss some spellings and what is below a repository, and many names mean many runs or a limit on them |
 | Leave git at the top level | The same rule needs only wider patterns, and a switch changes files as a write does |
 
 ## Constitution check
@@ -52,7 +57,7 @@ Measured with git 2.53 (Linux) and 2.56 (macOS), the same on both, with its data
 | I One binary | No new binary, process type or runtime | Yes |
 | II Host owns side effects | Host code only | Yes |
 | III Untrusted | No isolate change | Yes |
-| IV No shell | No new process; a few more fixed git queries, a path among them only as a literal one | Yes |
+| IV No shell | No new process; a few more fixed git queries, none with a path from the request | Yes |
 | V Proxy | Unchanged; a project's rules only count for less | Yes |
 | VI Strings | No boundary change | Yes |
 | VII Safe by default | A project's side only ever loses files, and the agent's calls only get stricter | Yes |
@@ -78,7 +83,7 @@ Each on the code before the fix, on Linux.
 | `SpellingPolicyTest` (3 new), `SpellingApiTest#noCallReachesAProjectFolderFurtherDown` | The calls are allowed |
 | `GitSwitchUpdateTest` (2 new) | The switch and the restore run |
 | `REPO-16` | The nested file is written |
-| `GitSwitchChecksTest` (10 of 13), `GitNetworkTest#aPullIsCheckedOrRefused` | The switch, update, restore or pull runs; the call's own time limit ends the check |
+| `GitSwitchChecksTest` (19 of 22), `GitNetworkTest#aPullIsCheckedOrRefused` | The switch, update, restore or pull runs, or a large harmless one is refused; the call's own time limit ends the check |
 | `LayeredSettingsTest#theStricterModeCountsBehindALink`, `ProjectLinksTest#theStricterNetworkDefaultCountsBehindALink` | The user's looser value counts |
 | `LayeredSettingsTest#settingsThatLeadToNoPlainFileStopTheStart`, `ProjectLinksTest#networkRulesThatLeadToNoPlainFileStopTheStart`, `ProjectLinksTest#listingAProjectOpensNoLinkedEntry` | The read never returns |
 | `ProjectLinksTest#noListNamesWhatALinkedFolderHolds`, with each reader's check put back in turn | That reader's list names the linked entry |
@@ -86,7 +91,7 @@ Each on the code before the fix, on Linux.
 | `ProjectFolderTest#linksDeepInASkillAndBesideAnUnreadableFolderAreNamed` | The deep link isn't named |
 | `SpellingPolicyTest#aLinkIntoAProjectFolderIsRefusedByWhereItLeads`, with the real-path half of the check taken out | The write is allowed |
 
-Never seen failing, as it was right already: `GitSwitchChecksTest#gitStillAnswersForABranchItDoesntKnow` and `#aNestedRepositoryThatIsOnlyForgottenStays`; `#norOneUnderAnotherSpelling` can fail only where the file system ignores case; `ProjectFolderHardLinkTest` (both systems), `LayeredSettingsTest#aLinkToTheUsersSettingsIsStillTheUsers`, `ProjectLinksTest#theUsersOwnFolderMayBeALink`.
+Never seen failing, as it was right already: `GitSwitchChecksTest#gitStillAnswersForABranchItDoesntKnow`, `#aNestedRepositoryThatIsOnlyForgottenStays` and `#aBranchOnSeveralRemotesIsMadeOnlyFromTheDefaultOne`; `ProjectFolderHardLinkTest` (both systems), `LayeredSettingsTest#aLinkToTheUsersSettingsIsStillTheUsers`, `ProjectLinksTest#theUsersOwnFolderMayBeALink`.
 
 ## Checks
 

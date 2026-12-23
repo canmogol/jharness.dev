@@ -39,7 +39,8 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | Deleting a folder | Refused when it holds a `.jharness`, except in a real `node_modules` or `target` folder (D-249): packages may ship one, and those folders are made and removed whole |
 | Git | `switch`, `pull` and `restore` that would change a file in a `.jharness` at any depth are the user's to run, as for the workspace's own |
 | Checks before git runs | A check counts only when git finished it. One that fails, is stopped or runs out of time refuses the call and says that JHarness couldn't check. Each has JHarness's own limit (`timeouts`), not the call's `timeoutMs`. A branch that no check found isn't one git may look for |
-| Nested repositories | `switch` (with `update` too) and `pull` are refused when git would put a file or link in the place of a repository the index holds, or of a folder above it, while it has files: git deletes those without asking, its `.jharness` and what was never committed included, and `/undo` has no copy. An empty folder, and a commit that only stops recording the repository, lose nothing and stay allowed |
+| Nested repositories | `switch` (with `update` too) and `pull` are refused when the target adds a file or link at the place of a repository the index records, above it or anywhere below it, while its folder has files: git can delete what is there without asking, a `.jharness` and what was never committed included, and `/undo` has no copy. Names are compared in every spelling, on every system. A commit that only stops recording the repository, records another commit of it, or meets an empty folder is allowed. So a submodule that became an ordinary folder is the user's to switch |
+| Branch from a remote one | Made from exactly the ref that was checked, never from one git searches for. When several remotes have the branch, `checkout.defaultRemote` decides, as for git; without it the call is refused |
 | What JHarness saves itself | Unchanged: it doesn't go through the file policy, and already refused links |
 | Reading and staging | Unchanged |
 | Events | No new action |
@@ -59,7 +60,7 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | AC-09 | JHarness's own saves work as before |
 | AC-10 | User guide, threat model and security suites say it, with what remains |
 | AC-11 | A check for `switch`, `update`, `pull` or `restore` that fails, is stopped or runs out of time refuses the call, changes nothing and says that JHarness couldn't check; the call's `timeoutMs` doesn't shorten a check; an unknown branch still gets git's own message |
-| AC-12 | `switch`, `update` and `pull` never replace a nested repository that has files, committed or only staged, in any spelling the file system takes for its name; the error names it and leaves it to the user |
+| AC-12 | `switch`, `update` and `pull` never put a file or link in the place of a nested repository that has files, of a folder above it or of anything in it, recorded in a commit or only staged, in any spelling; the error names it and leaves it to the user. The number of files a target adds is no reason to refuse; a listing that isn't read to its end is |
 | AC-13 | Project settings or rules that don't lead to a regular file of at most 8 MB stop the start with an error that names the file; no other linked entry is opened or hashed, before the trust question either |
 | AC-14 | A linked agent or tool leaves the user's own of that name in use; without one the error says why it doesn't load |
 
@@ -72,7 +73,8 @@ JHarness keeps the agent and processes from changing a project's `.jharness`, be
 | What counts in a linked file can be taken out by whoever may write that file | The notice names the link; a real file closes it |
 | Between the check of a linked settings or rules file and opening it, a process that may write it could put a pipe there and hold up a start or a reload | It gains nothing else; a real file in `.jharness` closes it |
 | A hard link made outside a session is an ordinary file | Nothing tells it from one |
-| A switch or pull that adds very many files (their names over 1 MB) is the user's to run | The list is checked whole or not at all; before, only names in dot folders counted towards that |
+| A switch or pull is the user's to run when the repository records over 10,000 others, or when over 1 MB of changed names have a part that starts with a dot or a character outside ASCII | What a check keeps is bounded, and it is done whole or not at all |
+| A sparse-checkout file that was edited but not applied takes effect at the next switch, for a `.jharness` too | The check compares commits, not what the checkout leaves out; applying the edit closes it |
 
 ## Out of scope
 

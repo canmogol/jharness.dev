@@ -29,6 +29,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T016 `LayeredSettingsTest`, `ProjectFolderTest` and `ProjectLinksTest` for the loading half, seen failing (AC-01, AC-02, AC-04, AC-13, AC-14)
 - [x] T017 The stricter mode and network default behind a link; what the notice, `/network` and the docs say (AC-02, AC-04, AC-10)
 - [x] T018 Only regular files opened; every link named; the user's own kept (AC-04, AC-13, AC-14)
+- [x] T019 `GitSwitchChecksTest`, `NestedRepositoriesTest`, `ProcessRunnerSeparateTest` and the pull test for names below a nested repository, other spellings, many files and unreadable names, seen failing (AC-11, AC-12)
+- [x] T020 The index's repositories compared with every added name; a branch made from the ref that was checked (AC-11, AC-12)
 
 ## Traceability
 
@@ -44,7 +46,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-08 | T003, T011 |
 | AC-09 | T011 |
 | AC-10 | T010, T015, T017 |
-| AC-11 | T012, T013, T015 |
-| AC-12 | T012, T014, T015 |
+| AC-11 | T012, T013, T015, T019, T020 |
+| AC-12 | T012, T014, T015, T019, T020 |
 | AC-13 | T016, T018 |
 | AC-14 | T016, T018 |
