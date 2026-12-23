@@ -1,6 +1,6 @@
 # Spec 228 — macOS: keys out of a build's sight, and protected names in every spelling
 
-Status: Done · Phase: After v0.1 · Created: 2026-12-23 · Decision: D-262 (proposed, Q273 below)
+Status: Done · Phase: After v0.1 · Created: 2026-12-23 · Decision: D-262 (Q273 below)
 
 ## Summary
 
@@ -73,9 +73,11 @@ The macOS part of the 0.0.4 release test found four gaps.
 | On Linux the deny list keeps case, so on a disk there that ignores case (a USB stick) another spelling of `.env` opens it | As before (spec 216); part of the file-hiding redesign. `.jharness` and the home's places don't have the gap |
 | Browser profiles, cookies and password managers' own data under `~/Library` | Not on the list on either system; the list holds what developer tools keep |
 
-## Open questions
+## Questions
 
-| ID | Question | Recommendation, built |
+Confirmed by the user, 2026-12-23.
+
+| ID | Question | Answer, built |
 | --- | --- | --- |
 | Q273 | What should JHarness do about keys in the environment on macOS, where other programs' environments stay readable to a build? (a) Clear its own and say in the guide to use `~/.jharness/secrets`; (b) also show a notice at each start when a key comes from the environment; (c) refuse keys from the environment on macOS | (a). It closes what JHarness can close. (b) would show at each start for people whose shell is protected by macOS already; (c) breaks working setups and headless runs |
 
