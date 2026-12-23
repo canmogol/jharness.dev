@@ -64,7 +64,7 @@ class PluginLibraryTest {
         assertFalse(both.get(1).manifest().wants("turn.completed"));
         assertEquals(
                 List.of("theirs (api: readFile, tool:maven)"),
-                PluginLibrary.projectPlugins(tmp.resolve("ws")),
+                PluginLibrary.projectPlugins(tmp.resolve("home"), tmp.resolve("ws")),
                 "the trust question names its api");
     }
 

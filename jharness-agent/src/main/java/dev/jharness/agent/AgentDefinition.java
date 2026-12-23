@@ -114,6 +114,9 @@ public record AgentDefinition(
         for (Found f : folders(home.resolve(".jharness").resolve("agents"), "user", false)) {
             m.put(f.name(), f);
         }
+        if (dev.jharness.config.ProjectFolder.isUsers(home, workspace, "agents")) {
+            return List.copyOf(m.values());
+        }
         for (Found f : folders(workspace.resolve(".jharness").resolve("agents"), "project", !trusted)) {
             if (!f.ignored() || !m.containsKey(f.name())) {
                 m.put(f.name(), f);

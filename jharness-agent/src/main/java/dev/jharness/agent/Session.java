@@ -113,6 +113,39 @@ public final class Session implements AutoCloseable {
     private SubagentRunner subagents;
     private Path home;
     private boolean trusted;
+    private StartNotices startNotices;
+
+    /** Keeps each {@code session.log_notice} until the screen takes them; later ones reach it as events. */
+    private static final class StartNotices implements java.util.function.Consumer<dev.jharness.events.Event> {
+        private List<String> kept = new java.util.ArrayList<>();
+
+        @Override
+        public synchronized void accept(dev.jharness.events.Event e) {
+            if (kept != null && e.type().equals("session.log_notice")) {
+                kept.add(e.body().path("notice").asText());
+            }
+        }
+
+        synchronized List<String> take() {
+            List<String> l = kept == null ? List.of() : List.copyOf(kept);
+            kept = null;
+            return l;
+        }
+    }
+
+    /**
+     * Subscribes a screen and returns the notices published while this session opened, for it to print. Every notice is
+     * either in the list or goes to {@code screen}, never both.
+     */
+    public List<String> showOn(java.util.function.Consumer<dev.jharness.events.Event> screen) {
+        return bus.subscribeAfter(startNotices::take, screen);
+    }
+
+    /** The notices published while this session opened, for whoever shows it to print; empty the second time. */
+    public List<String> takeStartNotices() {
+        return startNotices.take();
+    }
+
     private volatile InstructionFiles.Loaded instructions;
     private PromptParts promptParts;
     private FilePolicy files;
@@ -245,7 +278,8 @@ public final class Session implements AutoCloseable {
                 workspace,
                 settings,
                 access,
-                (bus, turns, bodies) -> ModelProviders.create(p, bus, turns, secrets, null, bodies, access.clock()),
+                (bus, turns, bodies) ->
+                        ModelProviders.create(p, bus, turns, secrets, null, bodies, access.clock(), settings.offline()),
                 p.name());
         s.secrets = secrets;
         s.profile = p.name();
@@ -298,6 +332,9 @@ public final class Session implements AutoCloseable {
         EventBus bus = new EventBus(id);
         SessionLog log = SessionLog.open(home, ws.root(), bus.session());
         bus.subscribe(log);
+        // Notices published while the session opens, before a screen listens.
+        StartNotices starting = new StartNotices();
+        bus.subscribe(starting);
         TurnCounter turns = new TurnCounter("main");
         // Spec 163: a log that can't write (a full disk) says so on screen; published off the bus's thread, as the
         // notice
@@ -769,6 +806,7 @@ public final class Session implements AutoCloseable {
         s.home = home;
         s.theme = theme;
         s.trusted = access.trusted();
+        s.startNotices = starting;
         s.files = files;
         s.engine = engine;
         s.resumed = resume;
@@ -1002,12 +1040,20 @@ public final class Session implements AutoCloseable {
                 .filter(r -> !offline || NetworkRules.local(r.target().toString()))
                 .toList();
         boolean trusted = access.trusted();
+        // In the home folder the project's rules are the general ones: counted once.
+        boolean own = dev.jharness.config.ProjectFolder.isUsers(home, root, "network.rules");
         EgressProxy p = EgressProxy.start(
-                () -> new NetworkRules(RulesFile.load(general), RulesFile.load(project), trusted, endpoints, offline),
+                () -> new NetworkRules(
+                        RulesFile.load(general),
+                        own ? RulesFile.empty(project) : RulesFile.load(project),
+                        trusted,
+                        endpoints,
+                        offline),
                 access.prompter(),
                 bus,
                 turns,
                 project);
+        p.rulesCountEverywhere(() -> dev.jharness.config.ProjectFolder.savesToUsers(home, root, "network.rules"));
         HttpClients.useProxy(p.address(), p.credentials(), p::credentialsFor);
         return p;
     }
@@ -1157,7 +1203,7 @@ public final class Session implements AutoCloseable {
         ModelProfile p = settings.models().resolve(name);
         Secrets s =
                 secrets != null ? secrets : Secrets.load(Path.of(System.getProperty("user.home")), Environment::get);
-        ModelProvider provider = ModelProviders.create(p, bus, turns, s, null, bodies, clock);
+        ModelProvider provider = ModelProviders.create(p, bus, turns, s, null, bodies, clock, settings.offline());
         contextNotice = provider.discoverContext();
         boolean retried = false;
         if (now) {
@@ -1307,8 +1353,8 @@ public final class Session implements AutoCloseable {
     }
 
     /** Spec 122: the project's skills, for the trust question. */
-    public static List<String> projectSkills(Path workspace) {
-        return SkillLibrary.projectSkills(workspace);
+    public static List<String> projectSkills(Path home, Path workspace) {
+        return SkillLibrary.projectSkills(home, workspace);
     }
 
     /** Spec 079: the saved functions, for {@code /extensions functions}. */
@@ -1415,8 +1461,8 @@ public final class Session implements AutoCloseable {
     }
 
     /** The project's hook files, for the trust question (spec 034). */
-    public static List<String> projectHooks(Path workspace) {
-        return HookRunner.projectHooks(workspace);
+    public static List<String> projectHooks(Path home, Path workspace) {
+        return HookRunner.projectHooks(home, workspace);
     }
 
     /** Spec 081: one kind of extension for {@code /extensions}: name, description and where, then what didn't load. */
@@ -1761,7 +1807,10 @@ public final class Session implements AutoCloseable {
      * of its api calls refused) and says where it would be saved. Publishes {@code hook.proposed}, {@code hook.tested} and,
      * when it can't be saved, {@code hook.declined}. Writes nothing.
      */
-    public HookFromRule.Draft draftHook(String rule, String file, String reply, boolean project) {
+    public HookFromRule.Draft draftHook(String rule, String file, String reply, boolean forProject) {
+        // In the home folder a hook for the project is one for every project, and is named so.
+        boolean project =
+                forProject && !dev.jharness.config.ProjectFolder.savesToUsers(home, workspace.root(), "hooks");
         HookFromRule.Reply r = HookFromRule.parse(reply);
         String scope = project ? "project" : "user";
         var proposed = Json.object().put("rule", rule).put("file", file).put("scope", scope);
@@ -2237,8 +2286,10 @@ public final class Session implements AutoCloseable {
     public String pluginNotLoaded(String name) {
         boolean user = Files.isDirectory(
                 PluginLibrary.userFolder(home).resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
-        boolean project = Files.isDirectory(
-                PluginLibrary.projectFolder(workspace.root()).resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        boolean project = !dev.jharness.config.ProjectFolder.isUsers(home, workspace.root(), "plugins")
+                && Files.isDirectory(
+                        PluginLibrary.projectFolder(workspace.root()).resolve(name),
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS);
         if (!user && !project) {
             return null;
         }
@@ -2288,7 +2339,7 @@ public final class Session implements AutoCloseable {
     private List<ExtensionChange> hookChanges() {
         Map<String, String> disk = new java.util.TreeMap<>();
         readHookFiles(HookRunner.userFolder(home), "user", disk);
-        if (trusted) {
+        if (trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace.root(), "hooks")) {
             readHookFiles(HookRunner.projectFolder(workspace.root()), "project", disk);
         }
         Map<String, String> loaded = new java.util.TreeMap<>();
@@ -2399,7 +2450,7 @@ public final class Session implements AutoCloseable {
             Map<String, String> confirmed =
                     dev.jharness.security.TrustStore.load(home).confirmedTools(workspace.root());
             List<String> unconfirmed =
-                    ToolDefinitions.changed(ToolDefinitions.projectHashes(workspace.root()), confirmed);
+                    ToolDefinitions.changed(ToolDefinitions.projectHashes(home, workspace.root()), confirmed);
             if (!unconfirmed.isEmpty()) {
                 unconfirmed.forEach(n -> out.add(new ExtensionChange("tools", n, "project", "unconfirmed", "")));
                 return new ToolReload(null, out);
@@ -2707,8 +2758,8 @@ public final class Session implements AutoCloseable {
     }
 
     /** Spec 128: the project's plugins and the api methods each asks for, for the trust question; nothing runs. */
-    public static List<String> projectPlugins(Path workspace) {
-        return PluginLibrary.projectPlugins(workspace);
+    public static List<String> projectPlugins(Path home, Path workspace) {
+        return PluginLibrary.projectPlugins(home, workspace);
     }
 
     PluginRunner pluginRunner() {

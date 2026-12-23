@@ -73,7 +73,9 @@ public final class SkillLibrary {
 
     SkillLibrary(Path home, Path workspace, boolean trusted, EventBus bus, Supplier<Origin> origin) {
         this.userDir = userFolder(home);
-        this.projectDir = trusted ? projectFolder(workspace) : null;
+        this.projectDir = trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "skills")
+                ? projectFolder(workspace)
+                : null;
         this.bus = bus;
         this.origin = origin;
     }
@@ -87,9 +89,10 @@ public final class SkillLibrary {
     }
 
     /** The project's skill folders, by name, for the trust question; read before the project is trusted, so nothing runs. */
-    public static List<String> projectSkills(Path workspace) {
+    public static List<String> projectSkills(Path home, Path workspace) {
         Path root = projectFolder(workspace);
-        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+        if (dev.jharness.config.ProjectFolder.isUsers(home, workspace, "skills")
+                || !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
             return List.of();
         }
         List<String> out = new ArrayList<>();

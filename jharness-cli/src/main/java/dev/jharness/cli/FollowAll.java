@@ -90,11 +90,8 @@ final class FollowAll {
         if (shown == null) {
             return false;
         }
-        if (tui.lineOpen) {
-            // Main's partial line is on the screen: this one starts on its own.
-            tui.raw.println();
-            tui.lineOpen = false;
-        }
+        // Main's partial line may be on the screen: this one starts on its own.
+        tui.endOpenLine();
         tui.raw.println(tui.styler.step(tag(agent)) + " " + shown);
         return true;
     }

@@ -279,7 +279,11 @@ final class PlanState implements Planning {
             throw new IllegalArgumentException(real + " is already mounted; read its files by their absolute path");
         }
         MountStore.Scope scope = m.defaultScope();
-        String where = scope == MountStore.Scope.PROJECT ? "saved in .jharness/settings.json" : "for this session";
+        String where = switch (scope) {
+            case PROJECT -> "saved in .jharness/settings.json";
+            case USER -> "saved in ~/.jharness/settings.json for every project";
+            case SESSION -> "for this session";
+        };
         return Json.object()
                 .put("path", real.toString())
                 .put("scope", scope.wire())
@@ -288,13 +292,36 @@ final class PlanState implements Planning {
     }
 
     @Override
-    public String applyMount(String json) throws Exception {
+    public String applyMount(String json, com.fasterxml.jackson.databind.node.ObjectNode asked) throws Exception {
         MountStore m = mountStore;
-        var d = mountRequest(json);
-        return Json.write(Json.object()
-                .put("path", d.get("path").asText())
-                .put("scope", d.get("scope").asText())
-                .put("result", m.add(java.nio.file.Path.of(d.get("path").asText()), m.defaultScope(), "agent")));
+        String path = mountRequest(json).get("path").asText();
+        if (!path.equals(asked.path("path").asText())) {
+            throw changed();
+        }
+        MountStore.Added a = m.add(
+                java.nio.file.Path.of(path),
+                MountStore.Scope.valueOf(asked.path("scope").asText().toUpperCase(java.util.Locale.ROOT)),
+                "agent");
+        return Json.write(
+                Json.object().put("path", path).put("scope", a.scope().wire()).put("result", a.said()));
+    }
+
+    private static IllegalArgumentException changed() {
+        return new IllegalArgumentException(
+                "the files changed while the user read the question, so nothing was done; ask again");
+    }
+
+    /** The request with the scope the question named, so a second check can't choose another. */
+    private static String as(String json, com.fasterxml.jackson.databind.node.ObjectNode asked) {
+        return Json.write(
+                Json.parseObject(json).put("scope", asked.path("scope").asText()));
+    }
+
+    /** Refuses a change that the files' new state would make in another scope than the question named. */
+    private static void keepsTo(String scope, com.fasterxml.jackson.databind.node.ObjectNode asked) {
+        if (!scope.equals(asked.path("scope").asText())) {
+            throw changed();
+        }
     }
 
     /** Spec 069: the session's slash commands, for {@code api.commands} and its siblings; null until the session sets it. */
@@ -325,9 +352,14 @@ final class PlanState implements Planning {
     }
 
     @Override
-    public String applyCommandChange(String json, boolean delete, PermissionGate gate) throws Exception {
-        // Checked again: the files may have changed while the user read the question.
-        return store().apply(store().check(json, delete, gate));
+    public String applyCommandChange(
+            String json, boolean delete, PermissionGate gate, com.fasterxml.jackson.databind.node.ObjectNode asked)
+            throws Exception {
+        // Checked again: the files may have changed while the user read the question. Only the scope isn't: the user
+        // said yes to that one.
+        CommandStore.Change c = store().check(as(json, asked), delete, gate);
+        keepsTo(c.scope(), asked);
+        return store().apply(c);
     }
 
     /** Spec 080: the session's custom agents; null until the session sets it. */
@@ -357,9 +389,14 @@ final class PlanState implements Planning {
     }
 
     @Override
-    public String applyAgentChange(String json, boolean delete, String caller) throws Exception {
-        // Checked again: the files may have changed while the user read the question.
-        return agentStore().apply(agentStore().check(json, delete, caller));
+    public String applyAgentChange(
+            String json, boolean delete, String caller, com.fasterxml.jackson.databind.node.ObjectNode asked)
+            throws Exception {
+        // Checked again: the files may have changed while the user read the question. Only the scope isn't: the user
+        // said yes to that one.
+        AgentStore.Change c = agentStore().check(as(json, asked), delete, caller);
+        keepsTo(c.scope(), asked);
+        return agentStore().apply(c);
     }
 
     /** Spec 079: the session's functions; null until the session sets it. */
@@ -390,9 +427,14 @@ final class PlanState implements Planning {
     }
 
     @Override
-    public String applyFunctionChange(String json, boolean delete, PermissionGate gate) throws Exception {
-        // Checked again: the files may have changed while the user read the question.
-        return functionStore().apply(functionStore().check(json, delete, gate));
+    public String applyFunctionChange(
+            String json, boolean delete, PermissionGate gate, com.fasterxml.jackson.databind.node.ObjectNode asked)
+            throws Exception {
+        // Checked again: the files may have changed while the user read the question. Only the scope isn't: the user
+        // said yes to that one.
+        FunctionStore.Change c = functionStore().check(as(json, asked), delete, gate);
+        keepsTo(c.scope(), asked);
+        return functionStore().apply(c);
     }
 
     /** Spec 122: the session's skills; null until the session sets them. */
@@ -438,9 +480,12 @@ final class PlanState implements Planning {
     }
 
     @Override
-    public String applySkillChange(String json) throws Exception {
-        // Checked again: the files may have changed while the user read the question.
-        return skillStore().apply(skillStore().check(json));
+    public String applySkillChange(String json, com.fasterxml.jackson.databind.node.ObjectNode asked) throws Exception {
+        // Checked again: the files may have changed while the user read the question. Only the scope isn't: the user
+        // said yes to that one.
+        SkillStore.Change c = skillStore().check(as(json, asked));
+        keepsTo(c.scope(), asked);
+        return skillStore().apply(c);
     }
 
     /** Spec 086: the guide the system prompt no longer carries. */

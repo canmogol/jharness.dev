@@ -39,8 +39,8 @@ public interface Planning {
     }
 
     /** Makes a change {@link #commandChange} checked, after the user's yes; returns the result as JSON. */
-    default String applyCommandChange(String json, boolean delete, dev.jharness.security.PermissionGate gate)
-            throws Exception {
+    default String applyCommandChange(
+            String json, boolean delete, dev.jharness.security.PermissionGate gate, ObjectNode asked) throws Exception {
         throw new IllegalArgumentException("commands can't be changed in this session");
     }
 
@@ -53,8 +53,14 @@ public interface Planning {
         throw new IllegalArgumentException("requestMount is not available in this session");
     }
 
-    /** Spec 082: adds the mount {@link #mountRequest} checked, after the user's yes; returns the result as JSON. */
-    default String applyMount(String json) throws Exception {
+    /**
+     * Spec 082: adds the mount {@link #mountRequest} checked, after the user's yes; returns the result as JSON.
+     *
+     * <p>Here and in every {@code apply} method, {@code asked} is the detail the question showed. The files may have changed
+     * while it waited, so the request is checked again, but the change keeps to the {@code scope} and {@code path} the user
+     * said yes to: it is never made for more projects, or to another file.
+     */
+    default String applyMount(String json, ObjectNode asked) throws Exception {
         throw new IllegalArgumentException("requestMount is not available in this session");
     }
 
@@ -74,7 +80,7 @@ public interface Planning {
     }
 
     /** Spec 080: makes a change {@link #agentChange} checked, after the user's yes; returns the result as JSON. */
-    default String applyAgentChange(String json, boolean delete, String caller) throws Exception {
+    default String applyAgentChange(String json, boolean delete, String caller, ObjectNode asked) throws Exception {
         throw new IllegalArgumentException("agents can't be changed in this session");
     }
 
@@ -95,8 +101,8 @@ public interface Planning {
     }
 
     /** Spec 079: makes a change {@link #functionChange} checked, after the gate's yes; returns the result as JSON. */
-    default String applyFunctionChange(String json, boolean delete, dev.jharness.security.PermissionGate gate)
-            throws Exception {
+    default String applyFunctionChange(
+            String json, boolean delete, dev.jharness.security.PermissionGate gate, ObjectNode asked) throws Exception {
         throw new IllegalArgumentException("functions can't be changed in this session");
     }
 
@@ -123,7 +129,7 @@ public interface Planning {
     }
 
     /** Spec 122: makes a change {@link #skillChange} checked, after the user's yes; returns the result as JSON. */
-    default String applySkillChange(String json) throws Exception {
+    default String applySkillChange(String json, ObjectNode asked) throws Exception {
         throw new IllegalArgumentException("skills can't be changed in this session");
     }
 }

@@ -71,7 +71,9 @@ class ApprovalsTest {
         Path ws = ws();
         try (Session s = open(ws, "{}", Prompter.none(), "```js\napi.writeFile('a.txt', 'new')\n```", "ok")) {
             s.loop().turn("change", d -> {});
-            assertTrue(lastResult(replay).contains("denied by the user"), lastResult(replay));
+            // Release test 4, F-L13: no user said no.
+            assertTrue(lastResult(replay).contains("no one could answer"), lastResult(replay));
+            assertFalse(lastResult(replay).contains("denied by the user"), lastResult(replay));
         }
         assertEquals("old", Files.readString(ws.resolve("a.txt")));
     }

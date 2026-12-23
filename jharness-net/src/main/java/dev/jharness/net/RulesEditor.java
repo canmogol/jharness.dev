@@ -13,6 +13,27 @@ public final class RulesEditor {
 
     private RulesEditor() {}
 
+    /**
+     * The rules file or its folder, if it is a link; null when neither is. A project could bring one that leads to another
+     * file, so a project's rules are never written through it. The rest of the path, and links in the user's own folder,
+     * are the user's choice.
+     */
+    public static Path link(Path file) {
+        Path dir = file.getParent();
+        if (dir != null && Files.isSymbolicLink(dir)) {
+            return dir;
+        }
+        return Files.isSymbolicLink(file) ? file : null;
+    }
+
+    /** Throws when a project's rules file is behind a link (see {@link #link}). */
+    public static void refuseLink(Path file) throws IOException {
+        Path link = link(file);
+        if (link != null) {
+            throw new IOException(link + " is a link; JHarness doesn't write through it");
+        }
+    }
+
     /** Appends {@code allow X} or {@code deny X}; X is checked first. @return the line written */
     public static String add(Path file, Rule.Action action, String target) throws IOException {
         Rule r = RulesFile.rule(action, target, file.toString());
