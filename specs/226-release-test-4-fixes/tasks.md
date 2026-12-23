@@ -28,9 +28,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 
 - [x] T016 `docs/user-guide.md`, the roadmap row (AC-08)
-- [ ] T017 The full tests of the changed modules (AC-01 to AC-11)
-- [ ] T018 Terminal checks on a native build, on Linux and macOS (AC-05, AC-06, AC-07)
-- [ ] T019 Browser check on a native build (AC-01)
+- [x] T017 The full tests of the changed modules (AC-01 to AC-11)
+- [x] T018 Terminal checks on a native build, on Linux and macOS (AC-05, AC-06, AC-07)
+- [x] T019 Browser check on a native build (AC-01)
 - [ ] T020 CI green
 
 ## Traceability

@@ -1,6 +1,6 @@
 # Spec 226 — Release test 4 fixes
 
-Status: Draft · Phase: Before 0.0.4 · Created: 2026-12-23
+Status: Done · Phase: Before 0.0.4 · Created: 2026-12-23
 
 ## Summary
 
@@ -33,7 +33,7 @@ The 0.0.4 release test ran on several machines. This spec fixes eight of its fin
 | F-A06: saving | A save or delete with scope `project` there is one with scope `user`, and its question names `~/.jharness/…`, since the file counts in every project. When the workspace's folder is a link, the save is refused, as before |
 | F-A07 | An event published on another thread than the one the reply streams on no longer ends the reply's line or its thinking text. The notice prints as a line of its own above; the reply's unfinished line waits for its end |
 | F-A08 | The provider knows the session is offline; a request the egress proxy refused then fails with reason `offline`, in words that name what offline mode allows, with a hint of its own for the terminal and for `-p` |
-| F-A09 | The start-up output goes through `CommandWrap`, as slash commands' output does |
+| F-A09 | The start-up notices go through `CommandWrap`, as slash commands' output does; the banner and the log's path print as before, so a long path keeps its row |
 | F-L08 | The JDK's client, once it holds the proxy's credentials, throws on a 401 without `WWW-Authenticate` instead of returning it. The provider takes that exception as the HTTP 401 it is: not retried, `refused the API key (HTTP 401)`. A 403, and a 401 with the header, already came back as answers |
 | F-L11 | The notice is published while the session opens, before the screen listens. The session keeps such notices until the terminal, or `-p` on stderr, takes them |
 | F-L13 | `Prompter.none()` answers `NOBODY`, denied with "no one could answer, as this run has no prompt" and what allows it. "denied by the user" stays for a user's no |

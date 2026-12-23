@@ -834,6 +834,7 @@ class EgressProxyTest {
     void denyAndHeadlessBlock() throws Exception {
         start("", true, op -> Prompter.Answer.DENY);
         assertNull(proxy.check("api.example.com", 443));
+        assertEquals("denied by the user", blockedReason());
         proxy.close();
         events.clear();
         proxy = EgressProxy.start(
@@ -845,11 +846,17 @@ class EgressProxyTest {
                 tmp.resolve("p"),
                 EgressProxyTest::resolve);
         assertNull(proxy.check("api.example.com", 443), "no prompter (headless) blocks");
-        Event b = events.stream()
+        assertEquals("no one could answer, as this run has no prompt", blockedReason(), "no user said no");
+    }
+
+    private String blockedReason() {
+        return events.stream()
                 .filter(e -> e.type().equals("network.blocked"))
                 .findFirst()
-                .orElseThrow();
-        assertEquals("denied by the user", b.body().get("reason").asText());
+                .orElseThrow()
+                .body()
+                .get("reason")
+                .asText();
     }
 
     /** Spec 156: a Unix socket that can't be bound leaves no open channel behind, and a later serveUnix still works. */

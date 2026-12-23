@@ -450,6 +450,10 @@ final class Tui {
             dictation = d;
         }
         screen.clearScreen();
+        bannerLines(session);
+        // Out before the wrapping starts, so a long path in them isn't moved to a row of its own.
+        raw.flush();
+        out.flush();
         String badKey = keyWarning;
         // Wrapped at words, as a command's output is: these lines name commands to copy.
         commandWrap.during(() -> {
@@ -544,8 +548,7 @@ final class Tui {
         out.flush();
     }
 
-    /** The banner and the start-up notices; {@code notices} were published before this screen listened. */
-    private void startLines(Session session, List<String> notices, String keyWarning) {
+    private void bannerLines(Session session) {
         out.println("JHarness in " + session.workspace().root() + " · model " + CommandRouter.modelName(session)
                 + CommandRouter.cacheNote(session.loop().provider().cacheTtl())
                 + (session.agent() != null ? " · agent " + session.agent().name() : "")
@@ -555,6 +558,10 @@ final class Tui {
             // Spec 206: one dim line, so the user knows the bodies are being kept.
             raw.println(styler.dim(TerminalSafe.escape(bodiesLine(session.bodyLogPath()))));
         }
+    }
+
+    /** What the start has to say under the banner; {@code notices} were published before this screen listened. */
+    private void startLines(Session session, List<String> notices, String keyWarning) {
         var r = session.resumed();
         if (r != null) {
             var st = r.state();

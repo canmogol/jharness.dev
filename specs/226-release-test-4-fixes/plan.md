@@ -41,9 +41,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-23
 ## Checks
 
 - [x] The new tests fail before the fixes
-- [ ] The full tests of the changed modules
-- [ ] `scripts/tui-tmux-check.py` against a native build, on Linux and macOS
-- [ ] `scripts/viewer-check.mjs` against a native build
+- [x] The full tests of the changed modules
+- [x] `scripts/tui-tmux-check.py` against a native build, on Linux and macOS
+- [x] `scripts/viewer-check.mjs` against a native build
 - [ ] CI green
 
 ## Risks
