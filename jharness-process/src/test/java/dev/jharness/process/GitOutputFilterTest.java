@@ -355,4 +355,109 @@ class GitOutputFilterTest {
         ProcessResult r = f.withoutHiddenNames(new ProcessResult(0, text, false, text, false, false, 1));
         assertEquals("[main 1] m\n create mode 100644 a.txt\n", r.output());
     }
+
+    private static ProcessResult failed(String text) {
+        return new ProcessResult(1, text, false, text, false, false, 1);
+    }
+
+    /** Long text costs a bounded number of looks at the disk; its end, which the model gets, is checked first. */
+    @Test
+    void onlyCheckedLinesOfALongMessageAreShown() {
+        java.util.concurrent.atomic.AtomicInteger looks = new java.util.concurrent.atomic.AtomicInteger();
+        GitOutputFilter f = new GitOutputFilter(
+                (literal, args) -> ok("/ws\n\n"),
+                p -> {
+                    looks.incrementAndGet();
+                    return hidden(p);
+                },
+                ROOT,
+                1000);
+        StringBuilder text = new StringBuilder("remote: see .env\n");
+        for (int i = 0; i < 20_000; i++) {
+            text.append("remote: line w").append(i).append(" of many\n");
+        }
+        text.append("remote: at last .env\nremote: the end\n");
+        ProcessResult r = f.withoutHiddenNames(failed(text.toString()));
+        assertTrue(looks.get() <= 11_000, looks + " looks");
+        assertFalse(r.full().contains(".env"), "no hidden name");
+        assertTrue(r.output().endsWith(" of many\n(a line about a file hidden from the agent)\nremote: the end\n"));
+        assertTrue(r.output().lines().findFirst().orElse("").contains("lines not shown"), "says so");
+        String one = "remote: " + "x ".repeat(20_000) + ".env\nremote: after\n";
+        ProcessResult l = f.withoutHiddenNames(failed(one));
+        assertTrue(
+                l.output().contains("1 line not shown") && l.output().endsWith("remote: after\n"), "a very long line");
+        assertFalse(l.output().contains(".env"), "nor its end");
+    }
+
+    /** Esc interrupts the thread: no more looks at the disk. */
+    @Test
+    void anInterruptEndsTheCheck() {
+        java.util.concurrent.atomic.AtomicInteger looks = new java.util.concurrent.atomic.AtomicInteger();
+        GitOutputFilter f = new GitOutputFilter(
+                (literal, args) -> ok("/ws\n\n"),
+                p -> {
+                    if (looks.incrementAndGet() == 10) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return hidden(p);
+                },
+                ROOT,
+                1000);
+        ProcessResult r;
+        try {
+            r = f.withoutHiddenNames(
+                    failed("remote: .env\n" + "remote: a b c d\n".repeat(5) + "remote: " + "e f g ".repeat(50)));
+        } finally {
+            assertTrue(Thread.interrupted(), "the interrupt is kept");
+        }
+        assertEquals(10, looks.get());
+        assertFalse(r.output().contains(".env"), r.output());
+    }
+
+    /** When git can't say where the workspace is in time, a name can't be told, so only lines that hold none are shown. */
+    @Test
+    void withoutTheRepositoryNothingUncheckedIsShown() {
+        String text = "[main 1a2b3c4] m\n create mode 100644 .env\nremote: .env\n";
+        for (boolean thrown : List.of(false, true)) {
+            GitOutputFilter f = new GitOutputFilter(
+                    (literal, args) -> {
+                        if (thrown) {
+                            throw new OperationException("git pull ran out of time");
+                        }
+                        return new ProcessRunner.Separate(137, new byte[0], false, "", true, 1);
+                    },
+                    GitOutputFilterTest::hidden,
+                    ROOT,
+                    1000);
+            ProcessResult r = f.withoutHiddenNames(failed(text));
+            assertFalse(r.output().contains(".env") || r.full().contains(".env"), r.output());
+            assertTrue(r.output().startsWith("[main 1a2b3c4] m\n"), r.output());
+        }
+        GitOutputFilter outside = new GitOutputFilter(
+                (literal, args) ->
+                        new ProcessRunner.Separate(128, new byte[0], false, "fatal: not a git repository", false, 1),
+                GitOutputFilterTest::hidden,
+                ROOT,
+                1000);
+        assertEquals(
+                "fatal: not a git repository\n(a line about a file hidden from the agent)\n",
+                outside.withoutHiddenNames(failed("fatal: not a git repository\nerror: '.env'\n"))
+                        .output());
+    }
+
+    /** The model gets the end of a long output, which can start inside a name. */
+    @Test
+    void aLineCutInTheMiddleIsNotShown() {
+        GitOutputFilter f = filter(a -> ok(""));
+        String full = "error: 'src/.env' is odd\nerror: b\n";
+        String out = full.substring(full.indexOf("nv"));
+        ProcessResult r = f.withoutHiddenNames(new ProcessResult(1, out, true, full, false, false, 1));
+        assertFalse(r.output().contains("nv'"), r.output());
+        assertTrue(r.output().endsWith("error: b\n"), r.output());
+        String whole = full.substring(full.indexOf("error: b"));
+        assertEquals(
+                whole,
+                f.withoutHiddenNames(new ProcessResult(1, whole, true, full, false, false, 1))
+                        .output());
+    }
 }

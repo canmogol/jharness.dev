@@ -81,6 +81,168 @@ class GitNetworkTest {
         GitServer.sh(repo, srv.git.toString(), "config", "user.email", "test@example.invalid");
     }
 
+    /** Into a branch without a commit git's merge would overwrite ignored files without a word. */
+    @Test
+    void aPullIntoAnEmptyBranchKeepsIgnoredFiles() throws Exception {
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
+        Path b = ws.resolve("b");
+        identity(b);
+        Files.writeString(b.resolve(".env"), "theirs\n");
+        Files.writeString(b.resolve("local.txt"), "theirs\n");
+        GitServer.sh(b, srv.git.toString(), "add", "-f", ".env", "local.txt");
+        GitServer.sh(b, srv.git.toString(), "commit", "-q", "-m", "add files");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+
+        Path a = Files.createDirectories(ws.resolve("empty"));
+        GitServer.sh(a, srv.git.toString(), "init", "-q", "-b", "main");
+        identity(a);
+        GitServer.sh(a, srv.git.toString(), "remote", "add", "origin", srv.url());
+        Files.writeString(a.resolve(".git/info/exclude"), ".env\nlocal.txt\n");
+        Files.writeString(a.resolve(".env"), "mine\n");
+        Files.writeString(a.resolve("local.txt"), "mine\n");
+        GitOperations ga = ops(a);
+        java.util.function.Predicate<String> hidden = p -> p.endsWith(".env");
+        ProcessResult kept = ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"), hidden);
+        assertEquals("mine\n", Files.readString(a.resolve(".env")));
+        assertEquals("mine\n", Files.readString(a.resolve("local.txt")));
+        assertNotEquals(0, kept.exitCode(), kept.output());
+        assertTrue(kept.output().contains("local.txt") && !kept.output().contains(".env"), kept.output());
+
+        // With something staged too.
+        Files.writeString(a.resolve("staged.txt"), "mine\n");
+        ok(ga, "{\"op\":\"add\",\"paths\":[\"staged.txt\"]}");
+        assertNotEquals(
+                0, ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"), hidden).exitCode());
+        assertEquals("mine\n", Files.readString(a.resolve(".env")));
+
+        Files.delete(a.resolve(".env"));
+        Files.delete(a.resolve("local.txt"));
+        ProcessResult pulled = ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"), hidden);
+        assertEquals(0, pulled.exitCode(), pulled.output());
+        assertEquals("theirs\n", Files.readString(a.resolve("local.txt")));
+        String status = ok(ga, "{\"op\":\"status\"}").output();
+        assertTrue(status.startsWith("## main") && status.contains("A  staged.txt"), status);
+    }
+
+    private Path emptyClone(String name) throws Exception {
+        Path a = Files.createDirectories(ws.resolve(name));
+        GitServer.sh(a, srv.git.toString(), "init", "-q", "-b", "main");
+        identity(a);
+        GitServer.sh(a, srv.git.toString(), "remote", "add", "origin", srv.url());
+        return a;
+    }
+
+    /** Without "ref" git fetches every branch and marks none to merge, unless the branch names its upstream. */
+    @Test
+    void aPullIntoAnEmptyBranchNeedsToKnowWhichBranch() throws Exception {
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
+        Path b = ws.resolve("b");
+        identity(b);
+        ok(ops(b), "{\"op\":\"switch\",\"branch\":\"alpha\",\"create\":true}");
+        Files.writeString(b.resolve("alpha.txt"), "a\n");
+        ok(ops(b), "{\"op\":\"add\",\"paths\":[\"alpha.txt\"]}");
+        ok(ops(b), "{\"op\":\"commit\",\"message\":\"alpha\"}");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"alpha\"}");
+
+        Path a = emptyClone("empty");
+        GitOperations ga = ops(a);
+        OperationException e = assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"pull\"}")));
+        assertTrue(e.getMessage().contains("\"ref\""), e.getMessage());
+        assertFalse(Files.exists(a.resolve("alpha.txt")) || Files.exists(a.resolve("README.md")));
+
+        GitServer.sh(a, srv.git.toString(), "config", "branch.main.remote", "origin");
+        GitServer.sh(a, srv.git.toString(), "config", "branch.main.merge", "refs/heads/main");
+        ok(ga, "{\"op\":\"pull\"}");
+        assertTrue(Files.exists(a.resolve("README.md")) && !Files.exists(a.resolve("alpha.txt")));
+    }
+
+    /** A server can send any amount of text; checking it for hidden names keeps to the call's time, and the rest isn't shown. */
+    @Test
+    void aServersLongMessageIsCheckedInTimeOrNotShown() throws Exception {
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
+        StringBuilder text = new StringBuilder("look at vault.key first\n");
+        for (int i = 0; i < 300; i++) {
+            text.append("a b c d e f g h i j k l m n o p ".replace(" ", i + " "))
+                    .append('\n');
+        }
+        srv.failure = text.append("and vault.key\n").toString();
+        long t0 = System.nanoTime();
+        ProcessResult r = ops(ws.resolve("b")).run(req("{\"op\":\"pull\",\"ref\":\"main\",\"timeoutMs\":4000}"), p -> {
+            try {
+                Thread.sleep(1); // real time: a look at the disk takes some
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return p.endsWith(".key");
+        });
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertTrue(ms < 12_000, ms + " ms");
+        assertFalse(r.full().contains("vault.key") || r.output().contains("vault.key"), r.output());
+        assertTrue(r.output().contains("not shown"), r.output());
+    }
+
+    /** A branch can name two upstreams; the commit that is checked for project configuration is the one that is merged. */
+    @Test
+    void aPullMergesOnlyTheCommitItChecked() throws Exception {
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"a\"}");
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
+        Path b = ws.resolve("b");
+        identity(b);
+        ok(ops(b), "{\"op\":\"switch\",\"branch\":\"zeta\",\"create\":true}");
+        Files.createDirectories(b.resolve(".jharness"));
+        Files.writeString(b.resolve(".jharness/config.json"), "{}\n");
+        ok(ops(b), "{\"op\":\"add\",\"paths\":[\".jharness/config.json\"]}");
+        ok(ops(b), "{\"op\":\"commit\",\"message\":\"config\"}");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"zeta\"}");
+
+        Path a = ws.resolve("a");
+        String git = srv.git.toString();
+        GitServer.sh(a, git, "config", "--add", "branch.main.merge", "refs/heads/zeta");
+        String before = GitServer.sh(a, git, "rev-parse", "HEAD");
+        OperationException e = assertThrows(OperationException.class, () -> ops(a).run(req("{\"op\":\"pull\"}")));
+        assertTrue(e.getMessage().contains("\"ref\""), e.getMessage());
+        assertFalse(Files.exists(a.resolve(".jharness")), "nothing merged");
+        assertEquals(before, GitServer.sh(a, git, "rev-parse", "HEAD"));
+
+        // One upstream, or a ref: as before.
+        GitServer.sh(a, git, "config", "--replace-all", "branch.main.merge", "refs/heads/main");
+        GitServer.sh(b, git, "switch", "-q", "main");
+        Files.writeString(b.resolve("new.txt"), "n\n");
+        ok(ops(b), "{\"op\":\"add\",\"paths\":[\"new.txt\"]}");
+        ok(ops(b), "{\"op\":\"commit\",\"message\":\"new\"}");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+        ok(ops(a), "{\"op\":\"pull\"}");
+        assertTrue(Files.exists(a.resolve("new.txt")));
+    }
+
+    /** A commit made while the pull runs stays the branch's. */
+    @Test
+    void aPullIntoAnEmptyBranchMovesNoBranchThatGotACommit() throws Exception {
+        Path a = emptyClone("empty");
+        GitOperations ga = ops(a);
+        Files.writeString(a.resolve("mine.txt"), "mine\n");
+        java.util.concurrent.atomic.AtomicReference<String> mine = new java.util.concurrent.atomic.AtomicReference<>();
+        bus.subscribe(ev -> {
+            if (mine.get() == null
+                    && ev.type().equals("process.completed")
+                    && events.stream().anyMatch(x -> x.body().toString().contains("symbolic-ref"))) {
+                try {
+                    mine.set("");
+                    GitServer.sh(a, srv.git.toString(), "add", "mine.txt");
+                    GitServer.sh(a, srv.git.toString(), "commit", "-q", "-m", "mine");
+                    mine.set(Files.readString(a.resolve(".git/refs/heads/main")));
+                } catch (Exception x) {
+                    throw new AssertionError(x);
+                }
+            }
+        });
+        ProcessResult r = ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"));
+        assertNotNull(mine.get(), "a commit was made meanwhile");
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertEquals(mine.get(), Files.readString(a.resolve(".git/refs/heads/main")));
+    }
+
     @Test
     void cloneFetchPullAndPushThroughTheProxy() throws Exception {
         GitOperations top = ops(ws);
@@ -113,6 +275,14 @@ class GitNetworkTest {
         GitOperations ga = ops(a);
         ok(ga, "{\"op\":\"fetch\",\"prune\":true}");
         assertTrue(ok(ga, "{\"op\":\"status\"}").output().contains("behind 1"));
+        // Spec 227: a file git ignores here is kept, not overwritten by the one the pull brings.
+        Files.writeString(a.resolve(".git/info/exclude"), "B.txt\n");
+        Files.writeString(a.resolve("B.txt"), "mine\n");
+        ProcessResult kept = ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"));
+        assertNotEquals(0, kept.exitCode());
+        assertTrue(kept.output().contains("B.txt"), kept.output());
+        assertEquals("mine\n", Files.readString(a.resolve("B.txt")));
+        Files.delete(a.resolve("B.txt"));
         ok(ga, "{\"op\":\"pull\",\"ref\":\"main\"}");
         assertEquals("from b\n", Files.readString(a.resolve("B.txt")));
 

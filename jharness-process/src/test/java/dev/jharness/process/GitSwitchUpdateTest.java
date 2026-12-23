@@ -301,11 +301,15 @@ class GitSwitchUpdateTest {
     /** AC-03: without update, switch runs as before: same argv, same refusals. */
     @Test
     void withoutUpdateNothingChanges() throws Exception {
-        assertEquals(List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         assertEquals(
-                List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":false}")));
+                List.of("switch", "--no-overwrite-ignore", "main"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         assertEquals(
-                List.of("switch", "-c", "x"), git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
+                List.of("switch", "--no-overwrite-ignore", "main"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":false}")));
+        assertEquals(
+                List.of("switch", "--no-overwrite-ignore", "-c", "x"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
         assertEquals("git switch main", git.summary(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         mergedPullRequest();
         assertEquals(
