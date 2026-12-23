@@ -8,14 +8,12 @@ import dev.jharness.events.Json;
 import dev.jharness.process.ProcessRunner;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 /**
  * One running language server for one root folder (spec 166, D-202): its process, its connection, the documents it has
@@ -83,6 +82,8 @@ final class LspServer {
         long syncedNanos;
         /** Spec 180: the text the server has, as the host last sent it. */
         String text;
+        /** Open for as long as the server runs, because an agent changed the file or asked about it. */
+        boolean kept;
     }
 
     /** Spec 180: a {@code workspace/applyEdit} the server sent while a command runs, waiting for its answer. */
@@ -114,10 +115,36 @@ final class LspServer {
     private long lastPublishNanos;
     private volatile long lastUsedNanos = System.nanoTime();
     final long launchedNanos = System.nanoTime();
+    /** Spec 225: when it started, by the clock file times use. */
+    private final long launchedMillis = System.currentTimeMillis();
+    /** Spec 225: files it doesn't have open that it was told changed on disk, and the change time it was told about. */
+    private final Map<Path, java.nio.file.attribute.FileTime> toldChanged = new LinkedHashMap<>();
+    /** Spec 225: whether a request has waited for its first diagnostics, which come once it has loaded the project. */
+    private boolean waitedToLoad;
+    /** Spec 225: whether it published anything yet. */
+    private boolean publishedAny;
+    /** Spec 225: whether it had published nothing when the longest wait for it ended: it may never publish. */
+    private boolean silent;
+
+    /** The text the host may give a server of a file, or null for none: {@link LanguageServers#textFor}. */
+    private final Function<Path, String> reader;
+    /**
+     * Held from reading a file to sending its text, and while who uses it is decided: so the server never gets an older
+     * text after a newer one, and a file is never closed as someone starts to use it. Never taken by the thread that reads
+     * the server's output.
+     */
+    private final Object sending = new Object();
+    /**
+     * Spec 225: the renames that need a file open, each known by its own set of borrowed files. By path and not by
+     * document, so a file closed and opened again meanwhile is still theirs. Guarded by {@link #sending}.
+     */
+    private final Map<Path, Set<Object>> borrowers = new java.util.HashMap<>();
+
     private LspConnection conn;
     private ProcessRunner.Live live;
 
-    LspServer(LanguageServerSettings.Server config, Path root, Events events) {
+    LspServer(LanguageServerSettings.Server config, Path root, Function<Path, String> reader, Events events) {
+        this.reader = reader;
         this.config = config;
         this.root = root;
         this.events = events;
@@ -143,9 +170,14 @@ final class LspServer {
         return docs.size();
     }
 
-    /** The files it has open or waiting to open, for a restart. */
+    /** The files it has open or waiting to open, for a restart; not those only a rename opened. */
     synchronized List<Path> files() {
-        List<Path> out = new ArrayList<>(docs.keySet());
+        List<Path> out = new ArrayList<>();
+        docs.forEach((f, d) -> {
+            if (d.kept) {
+                out.add(f);
+            }
+        });
         queued.stream().filter(p -> !docs.containsKey(p)).forEach(out::add);
         return out;
     }
@@ -306,13 +338,42 @@ final class LspServer {
         }
     }
 
+    /** Gives the server the text of a file on disk, or closes it when there is none, and keeps it open for the agents. */
     private void syncOne(LspConnection c, Path f) throws LspConnection.LspException {
-        String text = Files.isRegularFile(f) ? read(f) : null;
+        synchronized (sending) {
+            give(c, f, textFor(f));
+            keep(f);
+        }
+    }
+
+    private synchronized void keep(Path f) {
+        Doc d = docs.get(f);
+        if (d != null) {
+            d.kept = true;
+        }
+    }
+
+    /** Whether the sandbox this server runs in hides a file from it; false before it runs. */
+    boolean hides(Path f) {
+        ProcessRunner.Live l = live();
+        return l != null && l.hides(f);
+    }
+
+    /**
+     * A file's text for this server, null for none: every text it gets of a file is read here. Nothing its sandbox hides,
+     * whichever way the file came up.
+     */
+    private String textFor(Path f) {
+        return live() == null || hides(f) ? null : reader.apply(f);
+    }
+
+    /** Sends a file's text, null to close it. Call holding {@link #sending}. */
+    private void give(LspConnection c, Path f, String text) throws LspConnection.LspException {
         ObjectNode id = Json.object().put("uri", uri(f));
         String method;
         ObjectNode params = Json.object();
-        // The message is built under the lock and sent outside it: a server blocked writing to us must not hold up our
-        // reader.
+        // The message is built under this lock and sent outside it: a server blocked writing to us must not hold up our
+        // reader, which takes it too.
         synchronized (this) {
             Doc d = docs.get(f);
             if (text == null) {
@@ -391,23 +452,162 @@ final class LspServer {
      */
     Sent ensureSynced(Path f) throws LspConnection.LspException {
         lastUsedNanos = System.nanoTime();
-        String text = Files.isRegularFile(f) ? read(f) : null;
+        synchronized (sending) {
+            Sent now = giveNewer(f);
+            if (now != null) {
+                keep(f);
+            }
+            return now;
+        }
+    }
+
+    /** Sends the text on disk unless the server has it; what it then has, null for none. Call holding {@link #sending}. */
+    private Sent giveNewer(Path f) throws LspConnection.LspException {
         LspConnection c;
         synchronized (this) {
             c = conn;
-            Doc d = docs.get(f);
-            if (text == null) {
-                return null;
-            }
-            if (d != null && text.equals(d.text)) {
-                return new Sent(d.version, d.text);
-            }
         }
         if (c == null) {
             throw new LspConnection.LspException("the server isn't running");
         }
-        syncOne(c, f);
+        String text = textFor(f);
+        if (text == null) {
+            return null;
+        }
+        Sent has = sent(f);
+        if (has == null || !text.equals(has.text())) {
+            give(c, f, text);
+        }
         return sent(f);
+    }
+
+    /**
+     * Spec 225: gives the server a file's text for one request, unless it has it. Whether the server has it now; false when
+     * the host may not read it. It stays open at least until {@link #giveBack} after the request.
+     *
+     * @param borrowed the request's own files, which this one is added to; the set itself stands for the request
+     */
+    boolean borrow(Path f, Set<Path> borrowed) throws LspConnection.LspException {
+        synchronized (sending) {
+            if (giveNewer(f) == null) {
+                return false;
+            }
+            borrowed.add(f);
+            borrowers
+                    .computeIfAbsent(f, k -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                    .add(borrowed);
+        }
+        return true;
+    }
+
+    /**
+     * Spec 225: closes the files a request borrowed, so the server reads them from disk again; not those another request
+     * has borrowed too, or that an agent uses by now.
+     */
+    void giveBack(Set<Path> borrowed) {
+        for (Path f : borrowed) {
+            synchronized (sending) {
+                Set<Object> by = borrowers.get(f);
+                if (by == null || !by.remove(borrowed) || !by.isEmpty()) {
+                    continue;
+                }
+                borrowers.remove(f);
+                LspConnection c;
+                synchronized (this) {
+                    c = conn;
+                    Doc d = docs.get(f);
+                    if (d == null || d.kept) {
+                        continue;
+                    }
+                }
+                try {
+                    give(c, f, null);
+                } catch (LspConnection.LspException e) {
+                    return; // It ended; so did its open files.
+                }
+            }
+        }
+    }
+
+    /**
+     * Spec 225: waits until these files have diagnostics for the text the server has and it was quiet for {@code settle}: a
+     * server publishes them once it has loaded the project, and one asked earlier answers from the files it has seen. At
+     * most {@code wait}; the first time at most {@code request}, since loading takes longer than checking a file. A server
+     * that published nothing at all in that first wait may never do so: it isn't waited for until it does. Whether they
+     * have them.
+     */
+    boolean awaitLoaded(Set<Path> files) {
+        Duration most;
+        boolean first;
+        synchronized (this) {
+            if (silent && !publishedAny) {
+                return false;
+            }
+            first = !waitedToLoad;
+            most = waitedToLoad ? config.maxWait() : config.edits().request();
+            waitedToLoad = true;
+        }
+        long now = System.nanoTime();
+        long usual = now + config.maxWait().toNanos();
+        // A project file with an error may be why nothing comes: then it isn't worth the longer wait.
+        BooleanSupplier stop = () -> System.nanoTime() >= usual && projectError() != null;
+        Waited w = await(files, now + most.toNanos(), config.settle(), stop);
+        synchronized (this) {
+            // The whole wait went by, so it wasn't cut short by an interrupt.
+            silent |= first && w == Waited.PARTIAL && System.nanoTime() - now >= most.toNanos();
+        }
+        return w == Waited.SETTLED;
+    }
+
+    /** File times are coarser than the clock and can lag behind it. */
+    private static final long FILE_TIME_LAG_MS = 100;
+
+    /**
+     * Spec 225: whether a file the server doesn't have open changed on disk since the server started or was last told so
+     * here, so that it may hold an older text. If so it is told now, and the next answer is for the new one.
+     */
+    boolean mayHoldOldText(Path f) {
+        java.nio.file.attribute.FileTime changed;
+        try {
+            // The status change time: tools that restore a file's modification time can't set this one.
+            changed = (java.nio.file.attribute.FileTime)
+                    Files.getAttribute(f, "unix:ctime", java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException | RuntimeException e) {
+            return true;
+        }
+        LspConnection c;
+        synchronized (this) {
+            if (changed.toMillis() < launchedMillis - FILE_TIME_LAG_MS || changed.equals(toldChanged.get(f))) {
+                return false;
+            }
+            c = conn;
+            toldChanged.put(f, changed);
+        }
+        try {
+            if (c != null) {
+                ObjectNode p = Json.object();
+                p.putArray("changes").addObject().put("uri", uri(f)).put("type", 2);
+                c.notify("workspace/didChangeWatchedFiles", p);
+            }
+        } catch (LspConnection.LspException e) {
+            // It ended; the next request starts it again.
+        }
+        return true;
+    }
+
+    /** Spec 225: a project file (one of the root markers) with an error, and the first one: the project didn't load. */
+    synchronized Map.Entry<Path, Diagnostic> projectError() {
+        for (var e : published.entrySet()) {
+            Path name = e.getKey().getFileName();
+            if (name != null && config.rootMarkers().contains(name.toString())) {
+                for (Diagnostic d : e.getValue().diagnostics()) {
+                    if (d.error()) {
+                        return Map.entry(e.getKey(), d);
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /** One request to the ready server. */
@@ -521,27 +721,6 @@ final class LspServer {
         events.applyEditRefused(this, why);
     }
 
-    /** The file's text: UTF-8, or Latin-1 when it isn't; null when it is too large or unreadable. */
-    static String read(Path f) {
-        try {
-            if (Files.size(f) > MAX_FILE) {
-                return null;
-            }
-            byte[] b = Files.readAllBytes(f);
-            try {
-                return StandardCharsets.UTF_8
-                        .newDecoder()
-                        .onMalformedInput(CodingErrorAction.REPORT)
-                        .decode(ByteBuffer.wrap(b))
-                        .toString();
-            } catch (CharacterCodingException e) {
-                return new String(b, StandardCharsets.ISO_8859_1);
-            }
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
     String languageId(Path f) {
         if (config.languageId() != null) {
             return config.languageId();
@@ -630,6 +809,7 @@ final class LspServer {
                                     ? params.get("diagnostics").deepCopy()
                                     : Json.array()));
             lastPublishNanos = now;
+            publishedAny = true;
             notifyAll();
         }
     }
@@ -657,7 +837,8 @@ final class LspServer {
             if (state == State.STOPPED) {
                 return Waited.STOPPED;
             }
-            boolean all = state == State.READY && files.stream().allMatch(this::fresh);
+            // A file its sandbox hides was never opened: there is nothing to wait for.
+            boolean all = state == State.READY && files.stream().allMatch(f -> fresh(f) || hides(f));
             if (all && now - lastPublishNanos >= settle.toNanos()) {
                 return Waited.SETTLED;
             }
@@ -710,6 +891,33 @@ final class LspServer {
         return endedFor;
     }
 
+    static final int STDERR_CHARS = 300;
+    /** A line that names an error, as Java, Python and Node write it. */
+    private static final java.util.regex.Pattern ERROR_LINE =
+            java.util.regex.Pattern.compile("(?:Caused by: )?[\\w.$]*(?:Exception|Error)\\b.*");
+
+    /**
+     * Spec 225: what a server's stderr says went wrong, at most {@link #STDERR_CHARS}: all of it when it is short, else
+     * the last line naming an error (a trace's last {@code Caused by} is its root), else its end. A long stack trace's end
+     * alone says nothing.
+     */
+    static String cause(String err) {
+        if (err.length() <= STDERR_CHARS) {
+            return err;
+        }
+        String found = null;
+        for (String line : err.split("\n")) {
+            String l = line.strip();
+            if (ERROR_LINE.matcher(l).matches()) {
+                found = l;
+            }
+        }
+        if (found == null) {
+            return "…" + err.substring(err.length() - STDERR_CHARS);
+        }
+        return found.length() > STDERR_CHARS ? found.substring(0, STDERR_CHARS) + "…" : found;
+    }
+
     private void ended(String reported) {
         String why = reported;
         if (!stopping) {
@@ -722,7 +930,7 @@ final class LspServer {
             }
             String err = l == null ? "" : l.stderr().strip();
             if (!err.isEmpty()) {
-                why += " (stderr: " + (err.length() > 300 ? "…" + err.substring(err.length() - 300) : err) + ")";
+                why += " (stderr: " + cause(err) + ")";
             }
             endedFor = why;
         }

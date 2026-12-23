@@ -11,6 +11,7 @@ import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.lsp.LanguageServers;
 import dev.jharness.process.Executables;
+import dev.jharness.process.JavaSearch;
 import dev.jharness.security.Decision;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Operation;
@@ -22,6 +23,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Spec 180 (D-229): {@code api.code} through the host against the fake language server: an applied edit asks one write
@@ -47,6 +50,8 @@ class HostApiCodeTest {
     volatile ThrowingRunnable onWrite;
     /** More keys for the fake server's entry, such as {@code , "request": "1s"}. */
     String entry = "";
+    /** Search as on a machine without {@code rg}. */
+    boolean javaSearch;
 
     interface ThrowingRunnable {
         void run() throws Exception;
@@ -78,8 +83,16 @@ class HostApiCodeTest {
                         "test")
                 .languageServers();
         assumeTrue(fx.runner.sandbox().available(), "needs the OS sandbox");
+        FilePolicy files = new FilePolicy(fx.ws, List.of(), List.of(), null);
         lsp = new LanguageServers(
-                s, fx.runner, root, Files.createDirectories(tmp.resolve("home")), true, fx.bus, () -> Origin.main(1));
+                s,
+                fx.runner,
+                root,
+                Files.createDirectories(tmp.resolve("home")),
+                true,
+                fx.bus,
+                () -> Origin.main(1),
+                files::readsPlain);
         checkpoints =
                 new Checkpoints(tmp.resolve("home/checkpoints/s-test"), fx.ws.root(), fx.bus, () -> Origin.main(1));
         PermissionGate gate = new PermissionGate() {
@@ -104,9 +117,14 @@ class HostApiCodeTest {
                 return null;
             }
         };
-        FilePolicy files = new FilePolicy(fx.ws, List.of(), List.of(), null);
         ApiServices services = new ApiServices(
-                        files, gate, fx.bus, () -> Origin.main(1), fx.search, fx.git, checkpoints)
+                        files,
+                        gate,
+                        fx.bus,
+                        () -> Origin.main(1),
+                        javaSearch ? new JavaSearch(fx.ws) : fx.search,
+                        fx.git,
+                        checkpoints)
                 .withCode(lsp.code());
         return new HostApi(services, new RunClock());
     }
@@ -630,5 +648,147 @@ class HostApiCodeTest {
             }
         }
         throw new AssertionError("no action " + title + " in " + list);
+    }
+
+    /**
+     * Spec 225, AC-02: a rename that leaves the old name in another file says so in its result and its event; a file on
+     * the deny list isn't named, and its text doesn't reach the server.
+     */
+    @Test
+    void aRenameThatMissesFilesSaysWhich() throws Exception {
+        entry = ", \"rootMarkers\": [\"fake.root\"]";
+        HostApi api = api();
+        write("p/fake.root", "");
+        write("p/a.fake", "def foo\n");
+        write("q/b.fake", "foo()\n");
+        write("secrets.pem/c.fake", "foo\n");
+        JsonNode r = value(
+                api.code("{\"op\": \"rename\", \"path\": \"p/a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}"));
+        assertEquals(1, r.get("files").size());
+        String note = r.get("note").asText();
+        assertTrue(note.contains("the word foo is in: q/b.fake. Check"), note);
+        assertEquals(1, of("code.applied").getFirst().body().get("unchanged").asInt());
+
+        write("q/b.fake", "nothing\n");
+        JsonNode whole = value(
+                api.code("{\"op\": \"rename\", \"path\": \"p/a.fake\", \"symbol\": \"bar\", \"newName\": \"baz\"}"));
+        assertFalse(whole.has("note"), whole.toString());
+    }
+
+    /** Spec 225: a server whose answer names a file the agent may not read doesn't get that file's text. */
+    @Test
+    void aDeniedFileTheServerNamesIsntSentToIt() throws Exception {
+        Path log = tmp.resolve("ws/received.log");
+        HostApi api = api("--log", log.toString());
+        write("a.fake", "def foo\n");
+        write("b.fake", "foo()\n");
+        write("secrets.pem/c.fake", "foo CANARY\n");
+        Files.writeString(
+                extra,
+                "[{\"textDocument\": {\"uri\": \"{root}/secrets.pem/c.fake\", \"version\": null}, \"edits\": []}]");
+        api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}");
+        String got = Files.readString(log);
+        assertTrue(got.contains("b.fake"), got);
+        assertFalse(got.contains("CANARY"), got);
+    }
+
+    /** Spec 225, AC-02: the files that still hold the old name are named when the server's edit changes nothing at all. */
+    @Test
+    void anEmptyRenameSaysWhereTheNameStillIs() throws Exception {
+        HostApi api = api("--empty-rename");
+        write("a.fake", "def foo\n");
+        write("q/b.fake", "foo()\n");
+        JsonNode r = value(
+                api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}"));
+        assertEquals("nothing to change", r.get("message").asText());
+        assertTrue(r.path("note").asText().contains("the word foo is in: q/b.fake. Check"), r.toString());
+        JsonNode ev = of("code.applied").getFirst().body();
+        assertEquals(0, ev.get("files").asInt());
+        assertEquals(1, ev.get("unchanged").asInt());
+    }
+
+    /**
+     * Spec 225: without {@code rg} nothing leaves out ignored folders, and installed packages must not take the project's
+     * places among the files a rename opens, nor the first places in its note, however many matches they have.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 200})
+    void installedPackagesDontCrowdOutTheProjectsFiles(int lines) throws Exception {
+        // Never loaded: it renames only in the files it has open.
+        entry = ", \"request\": \"2s\", \"wait\": \"1s\", \"rootMarkers\": [\"fake.root\"]";
+        javaSearch = true;
+        HostApi api = api("--loads", "600");
+        write("p/fake.root", "");
+        for (int i = 0; i < 60; i++) {
+            write("p/node_modules/m/" + i + ".fake", "foo\n".repeat(lines));
+        }
+        write("p/build/out.fake", "foo\n");
+        write("p/src/a.fake", "def foo\n");
+        Path b = write("p/src/b.fake", "foo()\n");
+        write("q/z.fake", "foo\n");
+        JsonNode r = value(api.code(
+                "{\"op\": \"rename\", \"path\": \"p/src/a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}"));
+        assertEquals("bar()\n", Files.readString(b));
+        String note = r.get("note").asText();
+        assertTrue(note.contains("the word foo is in: q/z.fake, p/node_modules/m/"), note);
+        assertEquals(lines > 1, note.contains("too many"), note);
+    }
+
+    /** Spec 225: without {@code rg} too, a rename says when files of the server's weren't searched for the old name. */
+    @Test
+    void aRenameSaysWhichFilesWerentSearched() throws Exception {
+        entry = ", \"rootMarkers\": [\"fake.root\"]";
+        javaSearch = true;
+        HostApi api = api();
+        write("p/fake.root", "");
+        write("p/a.fake", "def foo\n");
+        Files.write(
+                write("q/latin.fake", "").toAbsolutePath(),
+                "foo() \u00e9\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        String big = "foo()\n" + "x".repeat(10 << 20);
+        write("q/big.fake", big);
+        write("q/big.csv", big);
+        Path closed = write("q/closed/c.fake", "foo()\n").getParent();
+        Files.setPosixFilePermissions(closed, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
+        JsonNode r = value(
+                api.code("{\"op\": \"rename\", \"path\": \"p/a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}"));
+        Files.setPosixFilePermissions(closed, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        String note = r.get("note").asText();
+        assertTrue(note.contains("the word foo is in: q/latin.fake. Check"), note);
+        assertTrue(note.contains("the list may be incomplete: q/closed, q/big.fake."), note);
+        JsonNode found = value(api.grep("{\"pattern\": \"foo\"}"));
+        assertEquals(2, found.get("matches").size(), found.toString());
+        assertFalse(found.has("unsearched"), "api.grep's result keeps its shape: " + found);
+    }
+
+    /**
+     * Spec 225: names in either Unicode form and in capitals are read, sent and renamed as any other; macOS finds a file by
+     * another form or case of its name too, and the file policy compares names.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aRenameReachesFilesWithAnyName(boolean java) throws Exception {
+        assumeTrue(encodes("\u00e9"), "needs a locale whose file names hold any character");
+        javaSearch = java;
+        HostApi api = api();
+        write("a.fake", "def foo\n");
+        List<Path> others = List.of(
+                write("composed-\u00e9.fake", "foo()\n"),
+                write("decomposed-e\u0301.fake", "foo()\n"),
+                write("Folder-e\u0301/UPPER.fake", "foo()\n"));
+        JsonNode r = value(
+                api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}"));
+        for (Path f : others) {
+            assertEquals("bar()\n", Files.readString(f), f + ": " + r);
+        }
+        assertFalse(r.has("note"), r.toString());
+    }
+
+    private static boolean encodes(String name) {
+        try {
+            return Path.of(name) != null;
+        } catch (java.nio.file.InvalidPathException e) {
+            return false;
+        }
     }
 }

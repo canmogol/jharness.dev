@@ -296,7 +296,7 @@ type McpResultJson = string;
 /** @help
  * op "rename": path, newName, and line and column (from 1; columns count UTF-16 code units, as JavaScript does) or
  * symbol, a name declared in the file. "organizeImports": path. "actions": path and line, optionally column, endLine,
- * endColumn (default: the whole line) and only ("quickfix" | "refactor" | "source"). "apply": id, from "actions".
+ * endColumn (default: the whole line; a fix for one symbol may need its column) and only ("quickfix" | "refactor" | "source"). "apply": id, from "actions".
  * The server is the user's languageServers entry for the file, in a trusted project. Each edit asks once for all its
  * files; an action that runs a server command asks like a tool. The next step's diagnostics show the result.
  */
@@ -315,7 +315,8 @@ interface CodeRequest {
 
 /** @help rename, organizeImports and apply: {"op": string, "server": string, "title": string,
  *   "files": [{"path": string, "edits": number, "created"?: boolean, "movedFrom"?: string}], "edits": number,
- *   "message"?: "nothing to change", "command"?: {"name": string, "title": string, "edits": number}}. actions:
+ *   "message"?: "nothing to change", "note"?: string, "command"?: {"name": string, "title": string, "edits": number}}.
+ *   A rename's "note" names files that still hold the old name: check them. actions:
  *   {"server": string, "path": string, "diagnostics": string[], "actions": [{"id": string, "title": string, "kind": string,
  *   "preferred": boolean, "diagnostics": string[], "edit": boolean, "command": boolean, "disabled"?: string}]}
  *   — diagnostics read "12:5: error: message"; an id applies once, and not after its file changed */

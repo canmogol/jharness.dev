@@ -146,8 +146,21 @@ public final class RipgrepSearch implements Search {
     public ObjectNode grep(
             String pattern, Path dir, String glob, boolean ignoreCase, int max, boolean givenInBuildFolder) {
         boolean open = givenInBuildFolder && inBuildFolder.test(dir);
-        ProcessResult r = runner.run(
-                rg, grepArgs(pattern, dir, glob, ignoreCase, open), ws.root(), timeout, Map.of(), grants(open));
+        return grep(grepArgs(pattern, dir, glob, ignoreCase, open), max, open);
+    }
+
+    @Override
+    public ObjectNode grepOutside(String pattern, Set<String> folders, int max) {
+        List<String> a = grepArgs(pattern, ws.root(), null, false, false);
+        for (String f : new java.util.TreeSet<>(folders)) {
+            a.addAll(a.indexOf("-e"), List.of("-g", "!" + f + "/"));
+        }
+        check(a);
+        return grep(a, max, false);
+    }
+
+    private ObjectNode grep(List<String> args, int max, boolean open) {
+        ProcessResult r = runner.run(rg, args, ws.root(), timeout, Map.of(), grants(open));
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }

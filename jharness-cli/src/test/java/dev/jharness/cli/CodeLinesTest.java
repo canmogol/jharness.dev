@@ -28,6 +28,10 @@ class CodeLinesTest {
                 "code.applied", "{\"op\":\"apply\",\"server\":\"ts\",\"title\":\"Add import\",\"files\":1,\"edits\":1}"
             },
             new String[] {
+                "code.applied",
+                "{\"op\":\"rename\",\"server\":\"ts\",\"title\":\"rename a to b\",\"files\":1,\"edits\":1,\"unchanged\":2}"
+            },
+            new String[] {
                 "code.command",
                 "{\"server\":\"ts\",\"command\":\"_ts.organize\",\"title\":\"x\",\"applyEdits\":1,\"outcome\":\"ok\",\"durationMs\":400}"
             },
@@ -46,6 +50,7 @@ class CodeLinesTest {
     static final List<String> LINES = List.of(
             "code rename (go): 2 files, 3 edits \u2014 rename foo to bar",
             "code apply (ts): 1 file, 1 edit \u2014 Add import",
+            "code rename (ts): 1 file, 1 edit \u2014 rename a to b; the old name is still in 2 other files",
             "code command _ts.organize (ts): ok, 1 edit (0.4 s)",
             "code command c (ts): failed: slow (30.0 s)",
             "code refused go's edit: outside the workspace",
