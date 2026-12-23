@@ -479,7 +479,7 @@ public final class Main implements Callable<Integer> {
         // Headless runs can't ask: new or changed project tools are left out until confirmed in the UI (D-066).
         List<String> changed = trusted
                 ? ToolDefinitions.changed(
-                        ToolDefinitions.projectHashes(ws), TrustStore.load(h).confirmedTools(ws))
+                        ToolDefinitions.projectHashes(h, ws), TrustStore.load(h).confirmedTools(ws))
                 : List.of();
         if (!changed.isEmpty()) {
             err.println("jharness: the project's tools " + String.join(", ", changed)
@@ -496,6 +496,7 @@ public final class Main implements Callable<Integer> {
                         .projectTools(changed.isEmpty())
                         .resume(from))) {
             s.toolUpdates().lines().forEach(l -> err.println("jharness: " + l));
+            s.takeStartNotices().forEach(n -> err.println("jharness: " + TerminalSafe.escape(n)));
             s.instructions().refused().forEach(r -> err.println("jharness: " + r.line()));
             if (s.contextNotice() != null && !s.contextNotice().startsWith("Context window:")) {
                 err.println("jharness: " + s.contextNotice());
@@ -719,13 +720,13 @@ public final class Main implements Callable<Integer> {
             errColumns = t.getType().startsWith("dumb") ? 0 : t.getColumns();
             Tui tui = new Tui(t, Tui.historyFile(h, ws));
             var saved = trust.trusted(ws);
-            Map<String, String> hashes = ToolDefinitions.projectHashes(ws);
+            Map<String, String> hashes = ToolDefinitions.projectHashes(h, ws);
             boolean trusted = saved.orElseGet(() -> tui.askTrust(
                     ws,
                     ToolDefinitions.describeProject(h, ws),
-                    dev.jharness.agent.Session.projectHooks(ws),
-                    dev.jharness.agent.Session.projectSkills(ws),
-                    dev.jharness.agent.Session.projectPlugins(ws)));
+                    dev.jharness.agent.Session.projectHooks(h, ws),
+                    dev.jharness.agent.Session.projectSkills(h, ws),
+                    dev.jharness.agent.Session.projectPlugins(h, ws)));
             boolean projectTools = true;
             if (saved.isEmpty()) {
                 trust.record(ws, trusted, hashes);

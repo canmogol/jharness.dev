@@ -228,6 +228,7 @@ class TuiBrowserControlTest {
                     replies.add(post("stop", "{}").body());
                 }),
                 shows("Stopped step 1 while its code ran."),
+                shows("Queue done."),
                 Keys.settled(() -> tui[0]),
                 browser(() -> {
                     replies.add(post("stop", "{}").body());
@@ -239,7 +240,9 @@ class TuiBrowserControlTest {
                 }),
                 (BooleanSupplier) () -> replies.size() == 10,
                 "/exit\r");
-        try (Session s = open("stop", UNTIL_STOPPED, "Never.")) {
+        Path log;
+        try (Session s = open("stop", UNTIL_STOPPED, "Queue done.")) {
+            log = s.logPath();
             tui[0].run(s);
             assertEquals("auto", s.permissionMode());
         }
@@ -248,7 +251,7 @@ class TuiBrowserControlTest {
                         "{\"ok\":true,\"message\":\"Sent to the main agent.\"}",
                         "{\"ok\":true,\"message\":\"Queued: it goes to the main agent when this turn ends.\"}",
                         "{\"ok\":false,\"message\":\"/clear can't run during the main agent's turn; send it again when the turn ends, or stop the turn now.\"}",
-                        "{\"ok\":true,\"message\":\"Stopping the turn.\"}",
+                        "{\"ok\":true,\"message\":\"Stopping the turn; the queued message goes next.\"}",
                         "{\"ok\":false,\"message\":\"No turn is running.\"}",
                         "{\"ok\":true,\"message\":\"The mode is plan.\"}",
                         "{\"ok\":true,\"message\":\"The mode is auto.\"}",
@@ -260,7 +263,41 @@ class TuiBrowserControlTest {
         assertTrue(sc.contains("▸ from the browser: stop the turn"), sc);
         assertTrue(sc.contains("▸ from the browser: mode plan"), sc);
         assertTrue(sc.contains("▸ from the browser: mode auto: every change now runs without asking"), sc);
-        assertFalse(sc.contains("Never."), "stopping dropped the queued message: " + sc);
+        // Release test 4, F-A05: as with Esc, the queued message goes next.
+        assertEquals(List.of("spin", "and then this"), prompts(log));
+    }
+
+    private static List<String> prompts(Path log) throws Exception {
+        return SessionLog.read(log).stream()
+                .filter(e -> e.get("type").asText().equals("turn.started"))
+                .map(e -> e.get("prompt").asText())
+                .toList();
+    }
+
+    /** Release test 4, F-A05: Stop in the browser keeps a message queued at the prompt too. */
+    @Test
+    void theBrowsersStopKeepsAMessageQueuedInTheTerminal() throws Exception {
+        live(
+                "/view\r",
+                shows("Control: "),
+                "spin\r",
+                shows("running 2 lines"),
+                "typed here\r",
+                shows("▸ queued: typed here"),
+                browser(() -> {
+                    replies.add(post("send", "{\"text\":\"sent there\"}").body());
+                    replies.add(post("stop", "{}").body());
+                }),
+                shows("Queue done."),
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        Path log;
+        try (Session s = open("stop-typed", UNTIL_STOPPED, "Queue done.")) {
+            log = s.logPath();
+            tui[0].run(s);
+        }
+        assertEquals(List.of("spin", "typed here\n\nsent there"), prompts(log));
+        assertEquals("{\"ok\":true,\"message\":\"Stopping the turn; the 2 queued messages go next.\"}", replies.get(1));
     }
 
     /** Spec 115 AC-04: the state carries the terminal's status items for the page's header, and they follow the mode. */

@@ -72,7 +72,7 @@ final class AboveWriter extends Writer {
     }
 
     /** Spec 078: whether whole lines go above the prompt: during a main turn, or whenever the prompt reads. */
-    private boolean lines() {
+    boolean lines() {
         return above || reader != null && reader.isReading();
     }
 

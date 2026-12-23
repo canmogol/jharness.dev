@@ -279,7 +279,11 @@ final class PlanState implements Planning {
             throw new IllegalArgumentException(real + " is already mounted; read its files by their absolute path");
         }
         MountStore.Scope scope = m.defaultScope();
-        String where = scope == MountStore.Scope.PROJECT ? "saved in .jharness/settings.json" : "for this session";
+        String where = switch (scope) {
+            case PROJECT -> "saved in .jharness/settings.json";
+            case USER -> "saved in ~/.jharness/settings.json for every project";
+            case SESSION -> "for this session";
+        };
         return Json.object()
                 .put("path", real.toString())
                 .put("scope", scope.wire())

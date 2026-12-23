@@ -59,8 +59,11 @@ At each size, with a recorded reply, `/hook-from-rule` lists the rule in the pro
 drafted hook's test results and where it would be saved, the save question takes the prompt and a typed `y` saves it, and
 `/extensions hooks` says to restart; the status line stays on the last row (spec 167).
 
+At the first size, against a fake server whose reply comes in pieces cut inside words, `/mode plan` typed during the reply prints
+its notice on a line of its own, and the reply's lines stay whole and in order (spec 226).
+
 `--only` runs just the named checks (comma-separated: tui, waiting, subagent, waiting-line, dictation, dictation-key, plugins,
-plugin-reload, branch, reviewer, instructions, named-agent, model-errors, hook-from-rule, events, checks), and `--repeat N` runs them N times, for a stress
+plugin-reload, branch, reviewer, instructions, named-agent, model-errors, hook-from-rule, events, checks, beside-reply), and `--repeat N` runs them N times, for a stress
 run such as `--only plugins --repeat 30` (spec 151); the summary line counts the runs that failed.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
@@ -1448,8 +1451,60 @@ def check_model_errors(args, w, h, tmp):
     return fails
 
 
+def check_beside_reply(args, w, h, tmp):
+    """Spec 226: a command's notice during a streaming reply leaves the reply's lines whole and in order."""
+    home = os.path.join(tmp, "home-beside")
+    ws = os.path.join(tmp, "ws-beside")
+    os.makedirs(os.path.join(home, ".jharness"))
+    os.makedirs(ws)
+    port_file = os.path.join(tmp, "beside.port")
+    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "jharness-cli", "src", "test", "resources", "failing_model_server.py"),
+                               port_file], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        end = time.time() + 10
+        while time.time() < end and not (os.path.exists(port_file) and pathlib.Path(port_file).read_text(encoding="utf-8").strip()):
+            time.sleep(0.1)
+        base = "http://127.0.0.1:%s/words/v1" % pathlib.Path(port_file).read_text(encoding="utf-8").strip()
+        with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"model": "words", "models": {"words": {"provider": "openai-compatible", "baseUrl": base, "model": "words",
+                                                              "contextWindow": 32768}}}, f)
+        cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws])
+        tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+        tmux("set-option", "-t", "=t:", "remain-on-exit", "on")
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "=t:", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "=t:", "Say it.", "Enter")
+        # The first line is done, so the second is under way.
+        if not wait_for("Line 1 alpha", 15):
+            save(args.out, "beside-noreply", w, h)
+            return ["no first line of the reply"]
+        time.sleep(0.5)
+        tmux("send-keys", "-t", "=t:", "/mode plan", "Enter")
+        if not wait_for("The end.", 15):
+            save(args.out, "beside-noend", w, h)
+            return ["the reply didn't end"]
+        save(args.out, "beside", w, h)
+        lines = [r.strip() for r in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=t:").split("\n")]
+        fails = []
+        want = ["Line %d alpha bravo charlie delta echo." % i for i in (1, 2, 3)] + ["The end."]
+        if [r for r in lines if r in want] != want:
+            fails.append("the reply's lines aren't whole and in order")
+        notice = [i for i, r in enumerate(lines) if r.startswith("▸ plan mode on")]
+        if not notice or not lines.index(want[0]) < notice[0] < lines.index(want[-1]):
+            fails.append("the notice isn't on a line of its own during the reply")
+        return fails
+    finally:
+        tmux("kill-server", check=False)
+        server.kill()
+        server.wait()
+
+
 CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "plugin-reload", "branch", "reviewer", "instructions",
-          "named-agent", "model-errors", "hook-from-rule", "events", "checks"]
+          "named-agent", "model-errors", "hook-from-rule", "events", "checks",
+          "beside-reply"]
 
 
 def run_checks(args, sizes, only, tmp, run):
@@ -1571,6 +1626,13 @@ def run_checks(args, sizes, only, tmp, run):
                 fails = [str(e)]
             failed = failed or bool(fails)
             print("hook from rule %dx%d %s%s" % (hw, hh, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "beside-reply" in only:
+        try:
+            fails = check_beside_reply(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("beside reply %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     if "checks" in only:
         try:
             fails = check_checks(args, w, h, tmp)

@@ -177,9 +177,14 @@ public final class TurnStop {
 
     public static final String PRINT_HINT = "Check the server, or run again with --model NAME.";
 
+    /** The same when offline mode refused the model: the server isn't the problem. */
+    static final String OFFLINE_HINT = "Switch with /model NAME, or start again without offline mode.";
+
+    static final String OFFLINE_PRINT_HINT = "Run again with --model NAME, or without offline mode.";
+
     /** A notice for {@code -p}, where /model doesn't exist. */
     public static String forPrint(String notice) {
-        return notice.replace(HINT, PRINT_HINT);
+        return notice.replace(HINT, PRINT_HINT).replace(OFFLINE_HINT, OFFLINE_PRINT_HINT);
     }
 
     /** The message line of a turn whose message was taken back. */
@@ -195,7 +200,8 @@ public final class TurnStop {
         if (r.stopReason().equals("interrupted")) {
             notice = where(partialKept);
         } else if (r.stopReason().equals("error") && lastError != null) {
-            notice = ModelTrouble.failed(lastError) + " " + HINT;
+            notice = ModelTrouble.failed(lastError) + " "
+                    + (lastError.path("reason").asText().equals(ModelTrouble.OFFLINE) ? OFFLINE_HINT : HINT);
         } else {
             return null;
         }

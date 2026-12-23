@@ -1,0 +1,50 @@
+# Tasks 226 — Release test 4 fixes
+
+Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-23
+
+Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
+
+## Group 1 — Regression tests first
+
+- [x] T001 `TuiBrowserControlTest`: Stop with a message queued in the browser and in the terminal, red (AC-01)
+- [x] T002 [P] `ToolsFlowTest`, `HomeWorkspaceTest`: the home folder as the workspace, red; a real project and links (AC-02, AC-03, AC-04)
+- [x] T003 [P] `NoticeDuringReplyTest`, red (AC-05)
+- [x] T004 [P] `MainTest#offlineWithACloudModelSaysOfflineModeRefusedIt`, red (AC-06)
+- [x] T005 [P] `TuiTest#startUpNoticesWrapAtWords`, red (AC-07)
+- [x] T006 [P] `MainTest#aRefusedKeyIsSaidAtOnce`, red (AC-09)
+- [x] T007 [P] `TuiTest#aNoticeFromTheSessionsOpeningShows`, red (AC-10)
+- [x] T008 [P] `ApprovalsTest#deniedAndHeadless`, red (AC-11)
+
+## Group 2 — Fixes
+
+- [x] T009 Stop keeps the queue (AC-01)
+- [x] T010 `ProjectFolder`, asked where each kind is read and saved (AC-02, AC-03, AC-04)
+- [x] T011 Events beside a reply (AC-05)
+- [x] T012 The offline refusal's words (AC-06)
+- [x] T013 Start-up output through `CommandWrap`, with the opening's notices (AC-07, AC-10)
+- [x] T014 A 401 without a challenge (AC-09)
+- [x] T015 `Prompter.Answer.NOBODY` (AC-11)
+
+## Group 3 — Docs and checks
+
+- [x] T016 `docs/user-guide.md`, the roadmap row (AC-08)
+- [ ] T017 The full tests of the changed modules (AC-01 to AC-11)
+- [ ] T018 Terminal checks on a native build, on Linux and macOS (AC-05, AC-06, AC-07)
+- [ ] T019 Browser check on a native build (AC-01)
+- [ ] T020 CI green
+
+## Traceability
+
+| AC | Tasks |
+| --- | --- |
+| AC-01 | T001, T009, T017, T019 |
+| AC-02 | T002, T010, T017 |
+| AC-03 | T002, T010, T017 |
+| AC-04 | T002, T010, T017 |
+| AC-05 | T003, T011, T017, T018 |
+| AC-06 | T004, T012, T017, T018 |
+| AC-07 | T005, T013, T017, T018 |
+| AC-08 | T016 |
+| AC-09 | T006, T014, T017 |
+| AC-10 | T007, T013, T017 |
+| AC-11 | T008, T015, T017 |

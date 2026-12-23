@@ -83,6 +83,8 @@ Then (spec 179, `plugins-empty`) it starts a session with no plugin for each bro
 | --- | --- |
 | Plugins pane with no plugin (spec 179) | No **Reload plugins**, the pane or the header's Plugins button hidden, a line other than `No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.`, a plugin section, or the page not fitting; after the example plugin is copied into the home and Reload plugins is clicked: no `changes` section, the line still there, Reload gone, or the terminal not showing `from the browser:   new plugin changes (user), loaded`; a console error or CSP violation (the style Playwright's element screenshots add is left out). It saves the empty pane in Dracula and Solarized Light (`plugins-empty-BROWSER-THEME-OS.png`) |
 
+Then (spec 226, `stop`) it starts a session for each browser, sends a message while a reply streams and presses Stop on the control link: it fails if the reply goes on, or the queued message's reply doesn't come next.
+
 Then (spec 133) it starts another live session whose replay streams long replies a line every 25 ms (`"deltaMs": 25`), opens `/view`'s control link in a 1100 px window (menu beside the page) and its watch link in an 800 px one (menu open over the page), sends three messages from the control link and checks:
 
 | Check | Fails on |
@@ -128,7 +130,7 @@ With the option it neither starts nor stops a driver. If nothing answers there, 
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers safari --safaridriver-url http://127.0.0.1:4444 # a running safaridriver
-node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, target, plugins, plugins-empty, follow, dictation, events)
+node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, target, plugins, plugins-empty, follow, stop, dictation, events)
 ```
 
 ### Dictation with a real microphone (spec 145)
@@ -187,6 +189,8 @@ At each size it checks model errors (spec 171), against `jharness-cli/src/test/r
 4. On the down profile the retries run out: `✗ down at 127.0.0.1:PORT isn't answering properly (HTTP 502), after 3 attempts. Check the server, or switch with /model NAME.`; ↑ brings `Fail now.` back into the prompt.
 
 It also checks the checks (spec 164, `--only checks`): with a slow `afterEdit` check (a 4 s `sleep` tool) and a failing `beforeDone` one in a temporary home, a write shows `▸ check slow check: running`; meanwhile `/checks` answers at once (`slow check (*.txt) · not run yet`) and the prompt takes typing; then `▸ check slow check: passed (…)`, `▸ check bad ref: failed (exit …)` and `▸ checks still fail: bad ref`; `/checks off` says `Checks are off for this session`.
+
+At the first size it checks a notice during a reply (spec 226, `--only beside-reply`), against the same server's `/words/`, a slow reply cut inside words: `/mode plan` typed meanwhile prints on a line of its own, and the reply's lines stay whole and in order.
 
 At each size it checks event levels and `/follow all` (spec 176), with a replay whose main agent starts a background `sub-1` and works 8 s:
 

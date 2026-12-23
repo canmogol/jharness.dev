@@ -1280,7 +1280,7 @@ class TuiTest {
                 terminal(
                         "y\n/s-review src only\n/extensions skills\n/extensions skills review\n/help\n/s-nope\n/exit\n"),
                 null);
-        assertTrue(tui.askTrust(ws, List.of(), List.of(), dev.jharness.agent.Session.projectSkills(ws)));
+        assertTrue(tui.askTrust(ws, List.of(), List.of(), dev.jharness.agent.Session.projectSkills(home, ws)));
         ReplayProvider[] replay = new ReplayProvider[1];
         try (Session session = Session.open(
                 home,
@@ -3217,6 +3217,57 @@ class TuiTest {
                 assertTrue(line.length() <= 79, "wider than the window: " + line);
             }
         }
+    }
+
+    /** Release test 4, F-A09: start-up notices wrap at words, commands to copy included. */
+    @Test
+    void startUpNoticesWrapAtWords() throws Exception {
+        for (int columns : new int[] {80, 120}) {
+            Path home = tmp.resolve("home-start-" + columns);
+            Path tools = Files.createDirectories(home.resolve(".jharness/tools"));
+            Files.writeString(tools.resolve("broken.json"), "{\"executable\": \"broken\", \"surprise\": true}");
+            screen.reset();
+            Terminal t = xterm("/exit\r");
+            t.setSize(org.jline.terminal.Size.of(columns, 40));
+            Tui tui = new Tui(t, null);
+            try (Session session =
+                    replaySession(home, Files.createDirectories(tmp.resolve("ws-start-" + columns)), "{}", tui)) {
+                tui.run(session);
+            }
+            String plain = screen().replaceAll("\u001b\\[[0-9;?]*[a-zA-Z]", "").replace("\r", "");
+            List<String> notice = plain.lines()
+                    .dropWhile(l -> !l.startsWith("This JHarness ships tools"))
+                    .limit(3)
+                    .toList();
+            assertTrue(notice.getFirst().length() < columns, "wider than the window: " + plain);
+            assertTrue(String.join(" ", notice).contains("Add one with: jharness tools reset NAME"), plain);
+            for (String l : plain.lines()
+                    .filter(l -> l.startsWith("Tool broken is unavailable"))
+                    .toList()) {
+                assertTrue(l.length() < columns, "wider than the window: " + l);
+            }
+            assertTrue(plain.contains("Tool broken is unavailable"), plain);
+        }
+    }
+
+    /** Release test 4, F-L11: a notice published while the session opens, before the screen listens, is still shown, once. */
+    @Test
+    void aNoticeFromTheSessionsOpeningShows() throws Exception {
+        String notice = "The OS sandbox can't bind paths by descriptor here";
+        Tui tui = new Tui(xterm("/exit\r"), null);
+        try (Session session = Session.open(
+                tmp.resolve("home-notice"),
+                Files.createDirectories(tmp.resolve("ws-notice")),
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> {
+                    bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", notice));
+                    return ReplayProvider.ofReplies(List.of(), bus, turns);
+                })) {
+            tui.run(session);
+            assertEquals(List.of(), session.takeStartNotices());
+        }
+        assertEquals(2, screen().split(notice, -1).length, "shown once: " + screen());
     }
 
     @Test

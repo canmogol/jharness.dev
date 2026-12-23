@@ -756,6 +756,10 @@ public final class EgressProxy implements AutoCloseable {
                         "no one could answer (no turn was running, or a background subagent asked)");
                 return null;
             }
+            case NOBODY -> {
+                blocked(caller, host, port, ip, "no one could answer, as this run has no prompt");
+                return null;
+            }
             default -> {
                 blocked(caller, host, port, ip, "denied by the user");
                 return null;

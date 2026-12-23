@@ -516,17 +516,24 @@ final class BrowserControl implements dev.jharness.web.Control {
     @Override
     public String stop() {
         TerminalPrompter p = tui.prompter();
+        int queued;
         synchronized (tui.turns) {
             if (!tui.busy) {
                 throw new IllegalStateException("No turn is running.");
             }
-            tui.queued.clear();
+            // The queue stays, as with Esc: its messages go next, once the turn has stopped.
+            queued = tui.queued.size();
         }
         tui.screen.browserNote("stop the turn");
         logged("stop", "stopped");
         p.cancelHeld();
         session.loop().interrupt();
-        return "Stopping the turn.";
+        return "Stopping the turn"
+                + (queued == 0
+                        ? "."
+                        : queued == 1
+                                ? "; the queued message goes next."
+                                : "; the " + queued + " queued messages go next.");
     }
 
     private static dev.jharness.security.Prompter.Answer choice(String choice) {

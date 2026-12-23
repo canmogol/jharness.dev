@@ -149,18 +149,25 @@ final class EventPrinter {
                 if (!tui.thinkingOpen) {
                     tui.out.println();
                     tui.thinkingOpen = true;
+                    tui.replying = Thread.currentThread();
                 }
                 tui.raw.print(tui.styler.thinking(e.body().get("text").asText()));
                 tui.out.flush();
             }
             return;
         }
-        tui.closeThinking();
+        // An event from another thread than the reply's (a command typed meanwhile, the browser) is no part of the
+        // reply: it
+        // prints on its own line, and the reply's unfinished line waits for its end.
+        boolean beside = tui.besideReply();
+        if (!beside) {
+            tui.closeThinking();
+        }
         if (e.type().equals("model.delta")) {
             return;
         }
         // Spec 176: a tagged subagent's partial line ends here; main's stays where it is.
-        boolean flushed = tagged ? tui.followAll.flush(e.agent()) : tui.flushPending();
+        boolean flushed = tagged ? tui.followAll.flush(e.agent()) : !beside && tui.flushPending();
         if (tagged && e.type().equals("model.completed")) {
             tui.followAll.replyEnded(e.agent());
         }
@@ -174,10 +181,7 @@ final class EventPrinter {
         if (tier != null && !tierNoticed) {
             // Spec 204 (D-233): once a session, at every event level.
             tierNoticed = true;
-            if (tui.lineOpen) {
-                tui.raw.println();
-                tui.lineOpen = false;
-            }
+            tui.endOpenLine();
             tui.raw.println(tui.styler.dim(tier));
         }
         // Spec 176 (D-212): the host's level decides; the terminal doesn't classify events.
@@ -185,7 +189,9 @@ final class EventPrinter {
             tui.out.flush();
             return;
         }
-        if (!tui.events.equals("none")) {
+        if (beside) {
+            tui.endOpenLine();
+        } else if (!tui.events.equals("none")) {
             // Step lines start on a line of their own, as they did before spec 113.
             tui.lineOpen = false;
         }

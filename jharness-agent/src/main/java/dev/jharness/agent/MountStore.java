@@ -44,6 +44,9 @@ public final class MountStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
+    /** The workspace is the home folder: its settings are the user's, for every project. */
+    private final boolean users;
+
     private final FilePolicy files;
     private final EventBus bus;
     private final Supplier<Origin> origin;
@@ -60,6 +63,7 @@ public final class MountStore {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
+        this.users = dev.jharness.config.ProjectFolder.isUsers(home, workspace, "settings.json");
         this.files = files;
         this.bus = bus;
         this.origin = origin;
@@ -68,13 +72,13 @@ public final class MountStore {
 
     /** The scope a mount is saved in when none is asked for: the project's settings when trusted, else this session. */
     public Scope defaultScope() {
-        return trusted ? Scope.PROJECT : Scope.SESSION;
+        return !trusted ? Scope.SESSION : users ? Scope.USER : Scope.PROJECT;
     }
 
     /** The session's mounts and where each is saved. */
     public List<Mount> list() {
         List<Path> user = saved(Settings.userFile(home));
-        List<Path> project = trusted ? saved(Settings.projectFile(workspace)) : List.of();
+        List<Path> project = trusted && !users ? saved(Settings.projectFile(workspace)) : List.of();
         List<Mount> out = new ArrayList<>();
         for (Path p : files.mounts()) {
             out.add(new Mount(p, project.contains(p) ? Scope.PROJECT : user.contains(p) ? Scope.USER : Scope.SESSION));
@@ -165,7 +169,7 @@ public final class MountStore {
         Path real = resolve(path);
         boolean removed = files.removeMount(real);
         List<String> from = new ArrayList<>();
-        if (trusted && save(Settings.projectFile(workspace), real, false)) {
+        if (trusted && !users && save(Settings.projectFile(workspace), real, false)) {
             from.add(".jharness/settings.json");
         }
         if (save(Settings.userFile(home), real, false)) {

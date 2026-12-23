@@ -743,4 +743,92 @@ class MainTest {
             server.stop(0);
         }
     }
+
+    /** Release test 4, F-A08: --offline with a cloud model says offline mode refused it and what it allows. */
+    @Test
+    void offlineWithACloudModelSaysOfflineModeRefusedIt() throws Exception {
+        Files.createDirectories(home.resolve(".jharness"));
+        for (String base : List.of("https://api.example.com/v1", "http://api.example.com/v1")) {
+            Files.writeString(
+                    home.resolve(".jharness/settings.json"),
+                    "{\"model\":\"cloud\",\"models\":{\"cloud\":{\"provider\":\"openai-compatible\",\"baseUrl\":\""
+                            + base
+                            + "\",\"model\":\"q\",\"contextWindow\":32768,\"retries\":2,\"retryMaxWait\":\"1s\"}}}");
+            assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "--offline", "-p", "hi"));
+            String e = err.toString(java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(
+                    e.contains(
+                            "jharness: cloud at api.example.com isn't allowed in offline mode, which reaches only models"
+                                    + " on this machine or a private IP address, and hosts an allow rule names."
+                                    + " Run again with --model NAME, or without offline mode."),
+                    e);
+            assertFalse(e.contains("Check the server") || e.contains("trying again"), e);
+        }
+    }
+
+    /** Release test 4, F-L08: a refused key is said at once, not retried as a network failure, with or without a challenge. */
+    @Test
+    void aRefusedKeyIsSaidAtOnce() throws Exception {
+        for (String provider : List.of("anthropic", "openai-compatible")) {
+            for (int status : new int[] {401, 403}) {
+                for (boolean challenge : new boolean[] {false, true}) {
+                    var asked = new java.util.concurrent.atomic.AtomicInteger();
+                    var server = com.sun.net.httpserver.HttpServer.create(
+                            new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+                    server.createContext("/", x -> {
+                        x.getRequestBody().readAllBytes();
+                        // The model's requests, not the context probe's.
+                        if (x.getRequestURI().getPath().matches(".*/(messages|chat/completions)")) {
+                            asked.incrementAndGet();
+                        }
+                        if (challenge) {
+                            x.getResponseHeaders().add("WWW-Authenticate", "Bearer");
+                        }
+                        x.sendResponseHeaders(status, -1);
+                        x.close();
+                    });
+                    server.start();
+                    try {
+                        String at = "127.0.0.1:" + server.getAddress().getPort();
+                        Files.createDirectories(home.resolve(".jharness"));
+                        // PATH stands for a key: any variable that is set.
+                        Files.writeString(
+                                home.resolve(".jharness/settings.json"),
+                                "{\"model\":\"m\",\"models\":{\"m\":{\"provider\":\"" + provider
+                                        + "\",\"baseUrl\":\"http://" + at
+                                        + "\",\"apiKeyEnv\":\"PATH\",\"model\":\"q\",\"contextWindow\":32768,\"retries\":2,\"retryMaxWait\":\"1s\"}}}");
+                        String what = provider + " " + status + " " + challenge;
+                        assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "-p", "hi"), what);
+                        String e = err.toString(java.nio.charset.StandardCharsets.UTF_8);
+                        assertTrue(
+                                e.contains("jharness: m at " + at + " refused the API key (HTTP " + status + ")"),
+                                what + ": " + e);
+                        assertFalse(e.contains("trying again") || e.contains("attempts"), what + ": " + e);
+                        assertEquals(1, asked.get(), what);
+                    } finally {
+                        server.stop(0);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Release test 4, F-L11: an old bubblewrap's notice, published while the session opens, is on stderr with {@code -p}. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.LINUX)
+    void anOldBubblewrapIsSaidOnStderr() throws Exception {
+        var old = dev.jharness.process.ChildSandbox.class.getDeclaredMethod("descriptorBindsForTests", String.class);
+        old.setAccessible(true);
+        old.invoke(null, "bubblewrap 0.6.1");
+        try {
+            Path replay = Files.writeString(ws.resolve("r.jsonl"), "{\"reply\":\"Hi.\"}\n");
+            assertEquals(
+                    0,
+                    run("--home", home.toString(), "--cwd", ws.toString(), "--replay", replay.toString(), "-p", "hi"));
+            String e = err.toString(java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(2, e.split("jharness: The OS sandbox can't bind paths by descriptor", -1).length, e);
+        } finally {
+            old.invoke(null, (Object) null);
+        }
+    }
 }

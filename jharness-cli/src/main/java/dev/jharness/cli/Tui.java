@@ -423,6 +423,7 @@ final class Tui {
         showThinking = debug || session.settings().ui().thinking().equals("show");
         // Spec 121: a missing or broken theme falls back to the default, with a notice under the banner.
         styler.theme(session.theme().theme());
+        List<String> notices = session.takeStartNotices();
         session.bus().subscribe(this::onEvent);
         Completion.current = session;
         logPath = session.logPath();
@@ -449,82 +450,12 @@ final class Tui {
             dictation = d;
         }
         screen.clearScreen();
-        out.println("JHarness in " + session.workspace().root() + " · model " + CommandRouter.modelName(session)
-                + CommandRouter.cacheNote(session.loop().provider().cacheTtl())
-                + (session.agent() != null ? " · agent " + session.agent().name() : "")
-                + (session.offline() ? " · offline" : "") + " · /help for commands");
-        raw.println(styler.dim("Session log: " + session.logPath()));
-        if (session.bodyLogPath() != null) {
-            // Spec 206: one dim line, so the user knows the bodies are being kept.
-            raw.println(styler.dim(TerminalSafe.escape(bodiesLine(session.bodyLogPath()))));
-        }
-        var r = session.resumed();
-        if (r != null) {
-            var st = r.state();
-            String last = st.conversation().stream()
-                    .filter(m -> m.role().equals("assistant"))
-                    .reduce((x, y) -> y)
-                    .map(m -> m.content().strip().replaceAll("\\s+", " "))
-                    .orElse("");
-            out.println((r.fork() ? "Forked from " : "Resumed ") + st.session() + ": " + st.turn()
-                    + (st.turn() == 1 ? " turn, " : " turns, ")
-                    + st.conversation().size() + " messages"
-                    + (st.firstPrompt() != null ? "; it began with \"" + cut(st.firstPrompt(), 80) + "\"" : "") + ".");
-            if (!last.isEmpty()) {
-                raw.println(styler.dim(TerminalSafe.escape("Last reply: " + cut(last, 300))));
-            }
-            out.println("Earlier turns can't be undone with /undo or /rewind here.");
-        }
-        String reviewer = session.describeReviewer();
-        if (reviewer != null) {
-            out.println(reviewer);
-        }
-        var project = session.tools().project();
-        if (!project.isEmpty()) {
-            out.println("Project tools: "
-                    + String.join(
-                            "; ",
-                            project.stream()
-                                    .map(dev.jharness.process.ToolDefinitions.ProjectTool::line)
-                                    .toList()));
-        }
-        session.tools()
-                .errors()
-                .forEach((n, err) -> raw.println(styler.error("Tool " + n + " is unavailable: " + err)));
-        session.toolUpdates().lines().forEach(l -> raw.println(styler.dim(TerminalSafe.escape(l))));
-        // Spec 144: a listed instruction file that isn't read is a warning, never a stop.
-        session.instructions().refused().forEach(x -> raw.println(styler.error(TerminalSafe.escape(x.line()))));
-        contextLine(session);
-        session.describeHooks().stream()
-                .filter(l -> l.contains("  broken: "))
-                .forEach(l -> raw.println(styler.error("Hook " + l)));
-        // Spec 128: what plugins run, and the folders that aren't loaded.
-        if (!session.plugins().isEmpty()) {
-            out.println(TerminalSafe.escape("Plugins: "
-                    + String.join(
-                            ", ",
-                            session.plugins().stream().map(Session.Plugin::name).toList()) + " (/plugins)"));
-        }
-        session.pluginErrors()
-                .forEach((f, err) ->
-                        raw.println(styler.error(TerminalSafe.escape("Plugin " + f + " isn't loaded: " + err))));
-        var theme = session.theme();
-        if (theme.problem() != null) {
-            raw.println(styler.error(
-                    TerminalSafe.escape("Theme " + session.settings().ui().theme()
-                            + " is unavailable, so the default is used: " + theme.problem())));
-        } else if (theme.theme().textContrast() < dev.jharness.config.Theme.AA) {
-            raw.println(styler.error(String.format(
-                    "Theme %s: text on its background is %.1f:1, under WCAG AA's 4.5:1.",
-                    theme.theme().name(), theme.theme().textContrast())));
-        }
-        if (keyWarning != null) {
-            raw.println(styler.error(wrap(TerminalSafe.escape(keyWarning))));
-        }
-        if (screen.statusProblem != null) {
-            raw.println(styler.error(screen.statusProblem));
-            screen.statusProblem = null;
-        }
+        String badKey = keyWarning;
+        // Wrapped at words, as a command's output is: these lines name commands to copy.
+        commandWrap.during(() -> {
+            startLines(session, notices, badKey);
+            return null;
+        });
         out.flush();
         screen.startAtBottom();
         // Spec 055: the main agent's questions during a background turn wait. Spec 067: while the prompt talks to the
@@ -611,6 +542,87 @@ final class Tui {
             out.println("could not save history: " + e.getMessage());
         }
         out.flush();
+    }
+
+    /** The banner and the start-up notices; {@code notices} were published before this screen listened. */
+    private void startLines(Session session, List<String> notices, String keyWarning) {
+        out.println("JHarness in " + session.workspace().root() + " · model " + CommandRouter.modelName(session)
+                + CommandRouter.cacheNote(session.loop().provider().cacheTtl())
+                + (session.agent() != null ? " · agent " + session.agent().name() : "")
+                + (session.offline() ? " · offline" : "") + " · /help for commands");
+        raw.println(styler.dim("Session log: " + session.logPath()));
+        if (session.bodyLogPath() != null) {
+            // Spec 206: one dim line, so the user knows the bodies are being kept.
+            raw.println(styler.dim(TerminalSafe.escape(bodiesLine(session.bodyLogPath()))));
+        }
+        var r = session.resumed();
+        if (r != null) {
+            var st = r.state();
+            String last = st.conversation().stream()
+                    .filter(m -> m.role().equals("assistant"))
+                    .reduce((x, y) -> y)
+                    .map(m -> m.content().strip().replaceAll("\\s+", " "))
+                    .orElse("");
+            out.println((r.fork() ? "Forked from " : "Resumed ") + st.session() + ": " + st.turn()
+                    + (st.turn() == 1 ? " turn, " : " turns, ")
+                    + st.conversation().size() + " messages"
+                    + (st.firstPrompt() != null ? "; it began with \"" + cut(st.firstPrompt(), 80) + "\"" : "") + ".");
+            if (!last.isEmpty()) {
+                raw.println(styler.dim(TerminalSafe.escape("Last reply: " + cut(last, 300))));
+            }
+            out.println("Earlier turns can't be undone with /undo or /rewind here.");
+        }
+        String reviewer = session.describeReviewer();
+        if (reviewer != null) {
+            out.println(reviewer);
+        }
+        var project = session.tools().project();
+        if (!project.isEmpty()) {
+            out.println("Project tools: "
+                    + String.join(
+                            "; ",
+                            project.stream()
+                                    .map(dev.jharness.process.ToolDefinitions.ProjectTool::line)
+                                    .toList()));
+        }
+        session.tools()
+                .errors()
+                .forEach((n, err) -> raw.println(styler.error("Tool " + n + " is unavailable: " + err)));
+        session.toolUpdates().lines().forEach(l -> raw.println(styler.dim(TerminalSafe.escape(l))));
+        // Spec 144: a listed instruction file that isn't read is a warning, never a stop.
+        session.instructions().refused().forEach(x -> raw.println(styler.error(TerminalSafe.escape(x.line()))));
+        contextLine(session);
+        session.describeHooks().stream()
+                .filter(l -> l.contains("  broken: "))
+                .forEach(l -> raw.println(styler.error("Hook " + l)));
+        // Spec 128: what plugins run, and the folders that aren't loaded.
+        if (!session.plugins().isEmpty()) {
+            out.println(TerminalSafe.escape("Plugins: "
+                    + String.join(
+                            ", ",
+                            session.plugins().stream().map(Session.Plugin::name).toList()) + " (/plugins)"));
+        }
+        session.pluginErrors()
+                .forEach((f, err) ->
+                        raw.println(styler.error(TerminalSafe.escape("Plugin " + f + " isn't loaded: " + err))));
+        var theme = session.theme();
+        if (theme.problem() != null) {
+            raw.println(styler.error(
+                    TerminalSafe.escape("Theme " + session.settings().ui().theme()
+                            + " is unavailable, so the default is used: " + theme.problem())));
+        } else if (theme.theme().textContrast() < dev.jharness.config.Theme.AA) {
+            raw.println(styler.error(String.format(
+                    "Theme %s: text on its background is %.1f:1, under WCAG AA's 4.5:1.",
+                    theme.theme().name(), theme.theme().textContrast())));
+        }
+        notices.forEach(n -> raw.println(styler.error(TerminalSafe.escape("▸ " + n))));
+        if (keyWarning != null) {
+            raw.println(styler.error(TerminalSafe.escape(keyWarning)));
+        }
+        if (screen.statusProblem != null) {
+            raw.println(styler.error(screen.statusProblem));
+            screen.statusProblem = null;
+        }
     }
 
     /**
@@ -1573,6 +1585,7 @@ final class Tui {
 
     /** Prints whole lines of the streamed reply, styled; the rest waits for its newline (AC-02). Package-private for tests. */
     synchronized void stream(String delta) {
+        replying = Thread.currentThread();
         pending.append(delta);
         int nl;
         boolean printed = false;
@@ -1590,6 +1603,34 @@ final class Tui {
         }
         if (printed) {
             out.flush();
+        }
+    }
+
+    /** The thread the reply or its thinking text last streamed on. */
+    volatile Thread replying;
+
+    /** Whether a reply is unfinished on another thread, so this one's text is a line beside it, not what follows it. */
+    boolean besideReply() {
+        Thread t = replying;
+        return t != null
+                && t != Thread.currentThread()
+                && t.isAlive()
+                && (!pending.isEmpty() || thinkingOpen || lineOpen);
+    }
+
+    /**
+     * Ends the reply's or the thinking's open line before other text. Above a live prompt, another thread's text needs no
+     * such end: the open line waits in the reply's own thread and isn't on the screen yet.
+     */
+    void endOpenLine() {
+        boolean beside = besideReply();
+        if (!lineOpen && !(beside && thinkingOpen) || beside && above.lines()) {
+            return;
+        }
+        raw.println();
+        lineOpen = false;
+        if (beside) {
+            thinkingOpen = false;
         }
     }
 
