@@ -16,7 +16,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T007 `Spelling` in the file policy, deny list, tools, instruction files and git (AC-04, AC-05, AC-06)
 - [x] T008 `.jharness` made at the start on HFS+ and exFAT (AC-04)
 - [x] T009 Hidden places and mounts (AC-07)
-- [x] T010 `Ending`, `SessionTemp`, `deleteTree` (AC-08, AC-10)
+- [x] T010 `Ending`, `Opening`, `SessionTemp`, `deleteTree` (AC-08, AC-10)
 
 ## Group 3 — Docs and checks
 - [x] T011 Threat model, security suites, user guide, roadmap row (AC-09)

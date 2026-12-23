@@ -1,5 +1,6 @@
 package dev.jharness.cli;
 
+import dev.jharness.agent.Opening;
 import dev.jharness.agent.Session;
 import java.io.IOException;
 import java.time.Duration;
@@ -29,6 +30,7 @@ final class Ending {
     private static final Duration NUDGE = Duration.ofMillis(100);
 
     private final Supplier<Session> session;
+    private final Opening opening;
     private final Runnable nudge;
     private final Consumer<Integer> exit;
     private final Duration finish;
@@ -38,14 +40,22 @@ final class Ending {
 
     /**
      * @param session the open session, null while it opens
+     * @param opening breaks that off
      * @param nudge ends what the main thread waits for at the terminal; called again until the main thread has finished
      */
-    Ending(Supplier<Session> session, Runnable nudge) {
-        this(session, nudge, System::exit, FINISH, CLOSE);
+    Ending(Supplier<Session> session, Opening opening, Runnable nudge) {
+        this(session, opening, nudge, System::exit, FINISH, CLOSE);
     }
 
-    Ending(Supplier<Session> session, Runnable nudge, Consumer<Integer> exit, Duration finish, Duration close) {
+    Ending(
+            Supplier<Session> session,
+            Opening opening,
+            Runnable nudge,
+            Consumer<Integer> exit,
+            Duration finish,
+            Duration close) {
         this.session = session;
+        this.opening = opening;
         this.nudge = nudge;
         this.exit = exit;
         this.finish = finish;
@@ -123,9 +133,14 @@ final class Ending {
             while (done.getCount() > 0) {
                 Session s = session.get();
                 nudge.run();
-                if (s != null && !stopped) {
-                    stopped = true;
-                    s.stopWork();
+                if (s == null) {
+                    opening.end();
+                } else {
+                    if (!stopped) {
+                        stopped = true;
+                        s.stopWork();
+                    }
+                    s.stopCommands();
                 }
                 if (done.await(NUDGE.toMillis(), TimeUnit.MILLISECONDS)) {
                     return;
@@ -144,6 +159,8 @@ final class Ending {
             } catch (IOException | RuntimeException e) {
                 // The program ends either way.
             }
+        } else {
+            opening.close();
         }
     }
 }

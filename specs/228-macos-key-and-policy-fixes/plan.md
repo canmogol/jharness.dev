@@ -25,7 +25,8 @@ Spec: `spec.md` · Status: Done (D-262 proposed) · Created: 2026-12-23
 | Git | The changed names that could be `.jharness` are listed with two fixed patterns (names that start with a dot, names with characters outside ASCII) and compared by `Spelling`; a list too long to read refuses the call |
 | HFS+, exFAT | `ChildSandbox.projectFolderWhereNamesDiffer`, at `detect` |
 | Hidden places | `HiddenHome` |
-| `Ending` (new) | `jharness-cli`; installed by `Main` around a session; `Tui.end`, `TerminalPrompter.endAsking`, `Session.stopWork` |
+| `Ending` (new) | `jharness-cli`; installed by `Main` around a session, its opening included; `Tui.end`, `TerminalPrompter.endAsking`, `Session.stopWork` |
+| `Opening` (new) | `jharness-agent`; passed to `Session.open` in `Access`; `ProcessRunner.end` kills what runs and refuses more |
 | `SessionTemp` (new) | `jharness-agent`; used by `Session`, whose `close` runs once, a second caller waiting |
 | `deleteTree`, `deleteFolder` | `NonBlockingFolder` (`jharness-lsp`); `PlainFiles.removeFolder` for `HostApi.deleteFolder` |
 
@@ -57,7 +58,7 @@ Spec: `spec.md` · Status: Done (D-262 proposed) · Created: 2026-12-23
 
 ## Regression runs
 
-Each on master's code, with the new classes there but unused; the exFAT row and the last four, written after the review, on this branch with each fix taken out.
+Each on master's code, with the new classes there but unused; the exFAT row and the rows from `SessionTempTest` on, written after the reviews, on this branch with each fix taken out.
 
 | Test | Without the fix | Seen on |
 | --- | --- | --- |
@@ -71,6 +72,7 @@ Each on master's code, with the new classes there but unused; the exFAT row and 
 | `SessionTempTest#aFolderSwappedWhileItGoesTakesNothingOutside` | Files outside are deleted | Both |
 | `PathSwapApiTest#anEmptiedFolderSwappedForALinkLeadsNowhere` | The empty folder elsewhere is deleted | Both |
 | `MainEndingTest#aSignalEndsTheSessionInOrder` (4) | The turn doesn't end in order and the temp folder stays | Both |
+| `MainEndingTest#aSignalBreaksASlowOpeningOff` (4), `#anOpeningThatFailsLeavesNoFolder`, `#aSignalStopsARunningCommand` | It waits its 8 s, or the folder stays | Both |
 | `scripts/tui-pty-check.py`, the `end-` checks | With an older binary the temp folder stays, and SIGTERM leaves the terminal's modes on | Linux |
 
 Never seen failing, as what they hold was right already: `OutsideProcessesTest` (both systems), `ESC-10` on Linux, `SessionTempTest#linksGoAndWhatTheyLeadToStays` (but for its read-only folder) and `#aFolderSwappedForALinkItselfStays`, `MainEndingTest#anIgnoredHangupStaysIgnored`.

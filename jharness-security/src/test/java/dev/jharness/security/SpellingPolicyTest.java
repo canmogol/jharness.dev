@@ -25,7 +25,9 @@ class SpellingPolicyTest {
             ".jhar\u200cness",
             "\ufeff.jharness",
             ".jharness\uf000",
-            ".jharness\uf02a");
+            ".jharness\uf02a",
+            ".jharness\uf000x",
+            ".jharness\uf02a.txt");
 
     @TempDir
     Path t;

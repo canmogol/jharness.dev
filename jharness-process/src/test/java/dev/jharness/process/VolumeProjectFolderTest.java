@@ -40,7 +40,8 @@ class VolumeProjectFolderTest {
 
     /** The character ignored is given as {@code printf} writes its UTF-8. */
     @ParameterizedTest
-    @CsvSource({"HFS+, .jhar\\xe2\\x80\\x8cness", "ExFAT, .jharness\\xef\\x80\\x80"})
+    @CsvSource({"HFS+, .jhar\\xe2\\x80\\x8cness", "ExFAT, .jharness\\xef\\x80\\x80", "ExFAT, .jharness\\xef\\x80\\xaax"
+    })
     void aChildCantMakeTheProjectFolderUnderANameTheVolumeTakesForIt(String type, String name) throws Exception {
         Path image = tmp.toRealPath().resolve("volume.dmg");
         Path volume = Files.createDirectories(tmp.toRealPath().resolve("volume"));

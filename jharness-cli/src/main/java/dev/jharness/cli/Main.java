@@ -1,5 +1,6 @@
 package dev.jharness.cli;
 
+import dev.jharness.agent.Opening;
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
 import dev.jharness.config.ConfigException;
@@ -177,6 +178,7 @@ public final class Main implements Callable<Integer> {
     private boolean signals;
 
     private volatile Ending ending;
+    private Opening opening = new Opening();
     private volatile Path homeDir;
     /** The running command, for crashes on other threads. */
     private static volatile Main active;
@@ -371,6 +373,9 @@ public final class Main implements Callable<Integer> {
             err.println(Tui.wrapText("jharness: " + e.getMessage(), errColumns));
             startFailed(e.getMessage());
             return 2;
+        } catch (Opening.Ended e) {
+            // A signal, which says the exit code.
+            return 1;
         } catch (IOException | java.io.UncheckedIOException e) {
             err.println(Tui.wrapText("jharness: " + e.getMessage(), errColumns));
             startFailed(e.getMessage());
@@ -454,15 +459,17 @@ public final class Main implements Callable<Integer> {
     }
 
     private void endOn(Map<String, Integer> names, Runnable nudge) {
+        opening = new Opening();
         if (signals) {
-            Ending e = new Ending(() -> current, nudge);
+            Ending e = new Ending(() -> current, opening, nudge);
             ending = e;
             e.on(names);
         }
     }
 
-    private Session open(Path h, Path ws, Settings.Layered layered, Session.Access access)
+    private Session open(Path h, Path ws, Settings.Layered layered, Session.Access wanted)
             throws ConfigException, IOException {
+        Session.Access access = wanted.opening(opening);
         Session s;
         if (replay != null) {
             Path file = replay.toAbsolutePath();

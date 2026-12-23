@@ -82,6 +82,35 @@ public final class ProcessRunner {
      * @param pipeStdin stdin as a pipe (a server), else {@code /dev/null}
      * @param merge stderr into stdout
      */
+    private final java.util.Set<Process> running = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private volatile boolean ended;
+
+    /** Kills every process that runs, with its tree, and starts no other: the session is breaking off. */
+    public void end() {
+        ended = true;
+        for (Process p : running) {
+            if (p.isAlive()) {
+                kill(p);
+            }
+        }
+    }
+
+    /** Starts a process that {@link #end} finds. */
+    private Process launchKept(
+            ChildSandbox.Launch launch, Path cwd, Map<String, String> env, boolean pipeStdin, boolean merge)
+            throws IOException {
+        Process p = launch(launch, cwd, env, pipeStdin, merge);
+        running.removeIf(x -> !x.isAlive());
+        running.add(p);
+        if (ended) {
+            // Looked at after the add, so that this or end() sees it.
+            kill(p);
+            throw new IOException("the session is ending");
+        }
+        return p;
+    }
+
     private Process launch(
             ChildSandbox.Launch launch, Path cwd, Map<String, String> env, boolean pipeStdin, boolean merge)
             throws IOException {
@@ -235,7 +264,7 @@ public final class ProcessRunner {
         long t0 = System.nanoTime();
         Process p;
         try {
-            p = launch(launch, cwd, childEnv, false, true);
+            p = launchKept(launch, cwd, childEnv, false, true);
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }
@@ -364,7 +393,7 @@ public final class ProcessRunner {
         long t0 = System.nanoTime();
         Process p;
         try {
-            p = launch(launch, cwd, childEnv, false, false);
+            p = launchKept(launch, cwd, childEnv, false, false);
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }
@@ -688,7 +717,8 @@ public final class ProcessRunner {
             if (route != null) {
                 hidden.add(route.password());
             }
-            Live live = new Live(launch(launch, cwd, childEnv, true, false), exe.name(), wrapsInBubblewrap(), hidden);
+            Live live =
+                    new Live(launchKept(launch, cwd, childEnv, true, false), exe.name(), wrapsInBubblewrap(), hidden);
             live.unlisted = err -> {
                 var _ = unlisted(exe, argv, cwd, grants, childEnv, err);
             };
@@ -908,7 +938,7 @@ public final class ProcessRunner {
         bus.publish(by, "process.started", started);
         Process p;
         try {
-            p = launch(launch, cwd, childEnv, false, true);
+            p = launchKept(launch, cwd, childEnv, false, true);
         } catch (IOException ex) {
             if (served != null) {
                 served.close();
