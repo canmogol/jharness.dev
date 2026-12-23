@@ -126,6 +126,9 @@ interface HttpRequest {
  * forces. clone's dir defaults to the URL's last part. They fail offline. Token setup: api.help("jharness").
  * switch with update: true fast-forwards the branch to its upstream as last fetched (fetch first), then
  * switches; it refuses a branch with local commits or no upstream, and never forces.
+ * add and restore take files or folders. In a folder, files hidden from you (the deny list, credential files) are left
+ * as they are, and output says how many: tell the user. commit takes everything staged, the user's own files too.
+ * restore discards changes; /undo brings them back, except in files over 10 MB, and it takes at most 1,000 files.
  */
 type GitRequest = Timed & (
   | { op: "status"; paths?: string[] }
@@ -457,7 +460,8 @@ declare const api: {
   /** Deletes one file in the workspace. Needs approval like writeFile; /undo brings it back. Not for folders. */
   deleteFile(path: string | { path: string }): DeleteFileResultJson;
   /**
-   * Moves or renames one file; the target must not exist. Needs approval like writing both paths; /undo brings both back.
+   * Moves or renames one file, keeping its permission bits; the target must not exist. Needs approval like writing both
+   * paths; /undo brings both back.
    * Also moveFile({from, to}).
    */
   moveFile(from: string | { from: string; to: string }, to?: string): MoveResultJson;

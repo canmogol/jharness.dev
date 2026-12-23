@@ -505,12 +505,15 @@ class HostApiCodeTest {
     void aFileRenameAndACreateAreAppliedAndUndone() throws Exception {
         HostApi api = api("--rename-files");
         Path w = write("Widget.fake", "def Widget\n");
+        var bits = java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
+        Files.setPosixFilePermissions(w, bits);
         extraCreate("made.fake");
         JsonNode r = value(api.code(
                 "{\"op\": \"rename\", \"path\": \"Widget.fake\", \"symbol\": \"Widget\", \"newName\": \"Gadget\"}"));
         Path g = fx.ws.root().resolve("Gadget.fake");
         assertFalse(Files.exists(w));
         assertEquals("def Gadget\n", Files.readString(g));
+        assertEquals(bits, Files.getPosixFilePermissions(g), "spec 227: a renamed file keeps its permission bits");
         assertEquals("", Files.readString(fx.ws.root().resolve("made.fake")));
         String files = r.get("files").toString();
         assertTrue(files.contains("\"movedFrom\":\"Widget.fake\"") && files.contains("\"created\":true"), files);
@@ -533,6 +536,7 @@ class HostApiCodeTest {
         Checkpoints.Restore undo = checkpoints.restore(0, false);
         assertTrue(undo.done(), undo.message());
         assertEquals("def Widget\n", Files.readString(w));
+        assertEquals(bits, Files.getPosixFilePermissions(w));
         assertFalse(Files.exists(g));
         assertFalse(Files.exists(fx.ws.root().resolve("made.fake")));
     }

@@ -175,7 +175,7 @@ final class GitOutputFilter {
     }
 
     /** The NUL-terminated tokens of {@code -z} output; refuses text after the last NUL unless the output was cut. */
-    private static List<byte[]> tokens(ProcessRunner.Separate r, String what) {
+    static List<byte[]> tokens(ProcessRunner.Separate r, String what) {
         List<byte[]> out = new ArrayList<>();
         byte[] b = r.stdout();
         int start = 0;
@@ -347,6 +347,39 @@ final class GitOutputFilter {
     // ---------------------------------------------------------------------------------------------------------------
     // commit, switch, pull
 
+    /** Spec 227: lists the files the next commit changes. */
+    static final List<String> STAGED =
+            List.of("diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff");
+
+    /** Spec 227: lists the files the last commit changed, against each parent of a merge. */
+    static final List<String> COMMITTED = List.of(
+            "diff-tree",
+            "--root",
+            "-r",
+            "-m",
+            "-z",
+            "--name-only",
+            "--no-commit-id",
+            "--no-renames",
+            "--no-ext-diff",
+            "HEAD");
+
+    /** How many files a listing names, and how many of them are hidden; null when git can't list them all. */
+    int[] count(List<String> listing) {
+        if (repository() != null) {
+            return null;
+        }
+        ProcessRunner.Separate r = git.run(true, listing);
+        if (r.exitCode() != 0 || r.timedOut() || r.stdoutCut()) {
+            return null;
+        }
+        Set<String> all = new LinkedHashSet<>();
+        for (byte[] t : tokens(r, "git commit")) {
+            all.add(new String(t, StandardCharsets.UTF_8));
+        }
+        return new int[] {all.size(), (int) all.stream().filter(this::hides).count()};
+    }
+
     /**
      * Review F5 of round 1: the output of a commit, switch or pull without the lines that name a hidden path. Only lines in
      * the forms git prints about changed files are looked at ({@code  create mode 100644 src/.env}, {@code M\t.env}, a stat
@@ -374,10 +407,18 @@ final class GitOutputFilter {
             java.util.regex.Pattern.compile("^ (.+?) +\\| +(?:[0-9]+ ?[+-]*|Bin .*)$");
     private static final java.util.regex.Pattern STATUS_LINE = java.util.regex.Pattern.compile("^[MADRCTU]\t(.+)$");
 
+    /** A file git lists under "would be overwritten by checkout:" and the like. */
+    private static final java.util.regex.Pattern LISTED_LINE = java.util.regex.Pattern.compile("^\t(.+)$");
+
     private String withoutNames(String text) {
         StringBuilder b = new StringBuilder();
         for (String line : text.split("(?<=\\n)", -1)) {
-            if (!namesHiddenFile(line.endsWith("\n") ? line.substring(0, line.length() - 1) : line)) {
+            String l = line.endsWith("\n") ? line.substring(0, line.length() - 1) : line;
+            java.util.regex.Matcher listed = LISTED_LINE.matcher(l);
+            if (listed.matches() && hides(unquoted(listed.group(1)))) {
+                // git refused because of this file; without a word on it the refusal would name no reason.
+                b.append("\t(a file ").append(GitWorkFiles.HIDDEN).append(")\n");
+            } else if (!namesHiddenFile(l)) {
                 b.append(line);
             }
         }

@@ -160,9 +160,11 @@ class GitOperationsTest {
         assertEquals(
                 0, git.run(req("{\"op\":\"commit\",\"message\":\"first\"}")).exitCode());
         assertEquals(
-                List.of("switch", "-c", "docs-move"),
+                List.of("switch", "--no-overwrite-ignore", "-c", "docs-move"),
                 git.args(req("{\"op\":\"switch\",\"branch\":\"docs-move\",\"create\":true}")));
-        assertEquals(List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
+        assertEquals(
+                List.of("switch", "--no-overwrite-ignore", "main"),
+                git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
         ProcessResult made = git.run(req("{\"op\":\"switch\",\"branch\":\"docs-move\",\"create\":true}"));
         assertEquals(0, made.exitCode(), made.output());
         assertTrue(git.run(req("{\"op\":\"branch\"}")).output().contains("* docs-move"));

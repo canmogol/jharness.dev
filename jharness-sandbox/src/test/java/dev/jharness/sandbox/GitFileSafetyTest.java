@@ -1,0 +1,516 @@
+package dev.jharness.sandbox;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.security.Decision;
+import dev.jharness.security.FilePolicy;
+import dev.jharness.security.PermissionGate;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Spec 227: what {@code api.git} add, commit, restore, switch and {@code api.moveFile} do to files the agent can't see and
+ * to work that isn't committed, and what {@code /undo} brings back. Real git, in the real OS sandbox.
+ */
+class GitFileSafetyTest {
+
+    @TempDir
+    Path tmp;
+
+    Fixture fx;
+    Path root;
+    FilePolicy policy;
+    Checkpoints cp;
+    AgentIsolate iso;
+    int turn = 1;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        fx = new Fixture(tmp);
+        root = fx.ws.root();
+        policy = new FilePolicy(fx.ws, List.of(), List.of("vault/"), tmp.resolve("home"));
+        cp = new Checkpoints(
+                Checkpoints.rootFor(tmp.resolve("home"), root, "s-227"), root, fx.bus, () -> Origin.main(turn));
+        iso = Fixture.isolate(Fixture.profile(Map.of()), fx.bus);
+    }
+
+    @AfterEach
+    void tearDown() {
+        iso.close();
+    }
+
+    private RunResult run(PermissionGate gate, String js) {
+        return iso.run(js, new ApiServices(policy, gate, fx.bus, () -> Origin.main(turn), fx.search, fx.git, cp));
+    }
+
+    /** The result of an allowed call that git ended with exit 0. */
+    private String git(String request) throws Exception {
+        JsonNode r = result(request);
+        assertEquals(0, r.get("exitCode").asInt(), request + " -> " + r);
+        return r.get("output").asText();
+    }
+
+    private JsonNode result(String request) throws Exception {
+        RunResult r = run(PermissionGate.allowAll(), "api.git(" + request + ")");
+        assertEquals("ok", r.status(), request + " -> " + r.error());
+        return Json.parse(r.value());
+    }
+
+    /** The question a call asks, which is then denied. */
+    private String question(String js) {
+        List<String> asked = new ArrayList<>();
+        run(
+                op -> {
+                    asked.add(op.summary());
+                    return Decision.deny("test");
+                },
+                js);
+        assertEquals(1, asked.size(), js + " asked " + asked);
+        return asked.getFirst();
+    }
+
+    /** The user's own git, outside JHarness. */
+    private String host(String... args) throws Exception {
+        List<String> cmd = new ArrayList<>(List.of("git"));
+        cmd.addAll(List.of(args));
+        Process p = new ProcessBuilder(cmd)
+                .directory(root.toFile())
+                .redirectErrorStream(true)
+                .start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, p.waitFor(), String.join(" ", args) + ": " + out);
+        return out;
+    }
+
+    private void write(String path, String text) throws Exception {
+        Path f = root.resolve(path);
+        Files.createDirectories(f.getParent());
+        Files.writeString(f, text);
+    }
+
+    private String read(String path) throws Exception {
+        return Files.readString(root.resolve(path));
+    }
+
+    private String mode(String path) throws Exception {
+        return PosixFilePermissions.toString(
+                Files.getPosixFilePermissions(root.resolve(path), LinkOption.NOFOLLOW_LINKS));
+    }
+
+    private void chmod(String path, String perms) throws Exception {
+        Files.setPosixFilePermissions(root.resolve(path), PosixFilePermissions.fromString(perms));
+    }
+
+    private Set<String> staged() throws Exception {
+        return lines(host("diff", "--cached", "--name-only", "--no-renames"));
+    }
+
+    private static Set<String> lines(String s) {
+        TreeSet<String> t = new TreeSet<>(List.of(s.split("\n")));
+        t.remove("");
+        return t;
+    }
+
+    private void commitAll() throws Exception {
+        host("add", "-A", "-f");
+        host("commit", "-q", "--no-verify", "-m", "base");
+    }
+
+    private Checkpoints.Restore undo() {
+        return cp.restore(turn - 1, false);
+    }
+
+    // ------------------------------------------------------------------ F-L01
+
+    @Test
+    void addingAFolderLeavesHiddenFilesOutAndSaysSo() throws Exception {
+        write("a.txt", "a\n");
+        write(".env", "K=1\n");
+        write("sub/k.pem", "PEM\n");
+        write("sub/b.txt", "b\n");
+        write("vault/v.txt", "v\n");
+        write("node_modules/p/test.pem", "an ordinary file (D-251)\n");
+        String q = question("api.git({op: 'add', paths: ['.']})");
+        assertTrue(q.contains("3 hidden"), q);
+        String out = git("{op: 'add', paths: ['.']}");
+        assertEquals(new TreeSet<>(List.of("a.txt", "sub/b.txt", "src/App.java", "node_modules/p/test.pem")), staged());
+        assertTrue(out.contains("3 files hidden from the agent"), out);
+        for (String name : List.of(".env", "k.pem", "vault", "v.txt", "K=1")) {
+            assertFalse(out.contains(name) || q.contains(name), name + " in " + out + q);
+        }
+        String c = git("{op: 'commit', message: 'Try'}");
+        assertFalse(c.contains("hidden"), c);
+        assertEquals(
+                new TreeSet<>(List.of("a.txt", "sub/b.txt", "src/App.java", "node_modules/p/test.pem")),
+                lines(host("ls-files")));
+    }
+
+    @Test
+    void addingASubfolderAndNamingAHiddenFile() throws Exception {
+        write("sub/k.pem", "PEM\n");
+        write("sub/b.txt", "b\n");
+        assertTrue(git("{op: 'add', paths: ['sub']}").contains("1 file hidden from the agent"));
+        assertEquals(new TreeSet<>(List.of("sub/b.txt")), staged());
+        assertEquals(
+                "error",
+                run(PermissionGate.allowAll(), "api.git({op: 'add', paths: ['sub/k.pem']})")
+                        .status());
+        // Only hidden files left: nothing is staged, and that is said too.
+        assertTrue(git("{op: 'add', paths: ['sub']}").contains("1 file hidden from the agent"));
+        assertEquals(new TreeSet<>(List.of("sub/b.txt")), staged());
+    }
+
+    @Test
+    void trackedHiddenFilesThatChangedOrWentAreLeftAsTheyAre() throws Exception {
+        write("tests/.env", "old\n");
+        write("gone.pem", "x\n");
+        write("a.txt", "a\n");
+        write("b.txt", "b\n");
+        commitAll();
+        write("tests/.env", "the user's\n");
+        Files.delete(root.resolve("gone.pem"));
+        Files.delete(root.resolve("b.txt"));
+        write("a.txt", "a2\n");
+        String out = git("{op: 'add', paths: ['.']}");
+        assertEquals(
+                new TreeSet<>(List.of("a.txt", "b.txt")), staged(), "a change and a deletion, as git add stages them");
+        assertTrue(out.contains("2 files hidden"), out);
+    }
+
+    /** Magic, globs and options are names like any other: nothing reaches git as one. */
+    @Test
+    void pathspecMagicAndOptionsAreNames() throws Exception {
+        write(".env", "K=1\n");
+        for (String p : List.of(":/", ":(glob)**", "*", ".e*", "-A", "--all", ":(icase).ENV")) {
+            RunResult r = run(PermissionGate.allowAll(), "api.git({op: 'add', paths: ['" + p + "']})");
+            assertTrue(
+                    r.status().equals("error")
+                            || Json.parse(r.value()).get("exitCode").asInt() != 0,
+                    p + " -> " + r.value());
+            assertEquals(new TreeSet<>(), staged(), p);
+        }
+    }
+
+    /** What git add says when it can't add stays, and nothing is staged. */
+    @Test
+    void ignoredAndMissingFilesStillFail() throws Exception {
+        write(".gitignore", "ign.txt\n");
+        write("ign.txt", "i\n");
+        JsonNode r = result("{op: 'add', paths: ['ign.txt']}");
+        assertEquals(1, r.get("exitCode").asInt());
+        assertTrue(r.get("output").asText().contains("ignored"), r.toString());
+        assertNotEquals(
+                0, result("{op: 'add', paths: ['nope.txt']}").get("exitCode").asInt());
+        git("{op: 'add', paths: ['.']}");
+        assertEquals(new TreeSet<>(List.of(".gitignore", "src/App.java")), staged());
+    }
+
+    /** File kinds a folder add must still stage: links, scripts, odd names, a file that became a folder, a resolved merge. */
+    @Test
+    void ordinaryFilesAreStagedAsGitDoes() throws Exception {
+        write("was-file", "x\n");
+        write("both.txt", "base\n");
+        commitAll();
+        host("switch", "-q", "-c", "side");
+        write("both.txt", "side\n");
+        host("commit", "-q", "-am", "side");
+        host("switch", "-q", "main");
+        write("both.txt", "main\n");
+        host("commit", "-q", "-am", "main");
+        assertThrows(AssertionError.class, () -> host("merge", "side"), "a conflict");
+        write("both.txt", "resolved\n");
+        Files.delete(root.resolve("was-file"));
+        write("was-file/k.txt", "k\n");
+        write("run.sh", "#!/bin/sh\n");
+        chmod("run.sh", "rwxr-xr-x");
+        write("-odd \"näme\".txt", "o\n");
+        Files.createSymbolicLink(root.resolve("link"), Path.of("run.sh"));
+        String out = git("{op: 'add', paths: ['.']}");
+        assertFalse(out.contains("hidden"), out);
+        String s = host("ls-files", "-s", "-z").replace('\0', '\n');
+        assertTrue(s.contains("100755") && s.contains("\trun.sh"), s);
+        assertTrue(s.contains("120000") && s.contains("\tlink"), s);
+        assertTrue(s.contains("\t-odd \"näme\".txt") && s.contains("\twas-file/k.txt"), s);
+        assertFalse(s.contains("\twas-file\n"), s);
+        assertEquals("", host("ls-files", "-u"));
+        assertEquals("", host("diff", "--name-only"));
+    }
+
+    /** Files the user staged are the user's: the commit keeps them, and the question and the result say so. */
+    @Test
+    void aCommitSaysThatItHoldsHiddenFilesTheUserStaged() throws Exception {
+        write("a.txt", "a\n");
+        write(".env.example", "K=\n");
+        host("add", "-f", ".env.example", "a.txt");
+        String q = question("api.git({op: 'commit', message: 'Example'})");
+        assertEquals("git commit \"Example\" (2 files, 1 of them hidden from the agent)", q);
+        String out = git("{op: 'commit', message: 'Example'}");
+        assertTrue(out.contains("1 file in this commit is hidden from the agent"), out);
+        assertFalse(out.contains(".env"), out);
+        assertEquals(new TreeSet<>(List.of("a.txt", ".env.example")), lines(host("ls-files")));
+    }
+
+    @Test
+    void unstagingAFolderKeepsTheHiddenFilesTheUserStaged() throws Exception {
+        write("a.txt", "a\n");
+        write("tests/.env", "old\n");
+        commitAll();
+        write("a.txt", "a2\n");
+        write("tests/.env", "staged by the user\n");
+        host("add", "-A", "-f");
+        write("tests/.env", "newer\n");
+        String out = git("{op: 'restore', staged: true, paths: ['.']}");
+        assertEquals(new TreeSet<>(List.of("tests/.env")), staged());
+        assertEquals("staged by the user\n", host("show", ":tests/.env"));
+        assertTrue(out.contains("1 file hidden from the agent"), out);
+        assertEquals("a2\n", read("a.txt"));
+    }
+
+    // ------------------------------------------------------------------ F-L02
+
+    @Test
+    void restoringAFolderCanBeUndoneAndLeavesHiddenFilesAlone() throws Exception {
+        write("README.md", "readme\n");
+        write("tests/.env", "old\n");
+        write("gone.txt", "g\n");
+        write("run.sh", "x\n");
+        commitAll();
+        write("README.md", "readme\nmy line\n");
+        write("tests/.env", "my secret\n");
+        Files.delete(root.resolve("gone.txt"));
+        chmod("run.sh", "rwxr-xr-x");
+        String q = question("api.git({op: 'restore', paths: ['.']})");
+        assertTrue(
+                q.contains("README.md") && q.contains("gone.txt") && q.contains("run.sh") && q.contains("1 hidden"), q);
+        assertFalse(q.contains(".env"), q);
+        String out = git("{op: 'restore', paths: ['.']}");
+        assertTrue(out.contains("1 file hidden from the agent"), out);
+        assertEquals("readme\n", read("README.md"));
+        assertEquals("g\n", read("gone.txt"));
+        assertEquals("rw-", mode("run.sh").substring(0, 3));
+        assertEquals("my secret\n", read("tests/.env"));
+        Checkpoints.Restore r = undo();
+        assertTrue(r.done(), r.message());
+        assertEquals("readme\nmy line\n", read("README.md"));
+        assertFalse(Files.exists(root.resolve("gone.txt")));
+        assertEquals("rwxr-xr-x", mode("run.sh"));
+        assertEquals("my secret\n", read("tests/.env"));
+    }
+
+    /** git would remove an untracked folder, file or link that stands where a tracked file was, which undo can't save. */
+    @Test
+    void restoreNeverRemovesWhatStandsInTheWay() throws Exception {
+        write("a", "a\n");
+        write("d/x", "x\n");
+        write("ok.txt", "ok\n");
+        write("l", "l\n");
+        commitAll();
+        Files.delete(root.resolve("a"));
+        write("a/mine.txt", "mine\n");
+        write("a/.env", "mine too\n");
+        Files.delete(root.resolve("d/x"));
+        Files.delete(root.resolve("d"));
+        write("d", "my file\n");
+        Files.delete(root.resolve("l"));
+        Files.createSymbolicLink(root.resolve("l"), Path.of("ok.txt"));
+        write("ok.txt", "changed\n");
+        String out = git("{op: 'restore', paths: ['.']}");
+        assertEquals("ok\n", read("ok.txt"));
+        assertEquals("mine\n", read("a/mine.txt"));
+        assertEquals("mine too\n", read("a/.env"));
+        assertEquals("my file\n", read("d"));
+        assertTrue(Files.isSymbolicLink(root.resolve("l")));
+        assertTrue(out.contains("Not restored") && out.contains("a, d/x, l"), out);
+        assertTrue(undo().done());
+        assertEquals("changed\n", read("ok.txt"));
+    }
+
+    @Test
+    void aFileOverUndosLimitIsNamedBeforeAndAfter() throws Exception {
+        write("big.bin", "small\n");
+        commitAll();
+        Files.write(root.resolve("big.bin"), new byte[(int) Checkpoints.MAX_BYTES + 1]);
+        String q = question("api.git({op: 'restore', paths: ['.']})");
+        assertTrue(q.contains("big.bin") && q.contains("over 10 MB"), q);
+        String out = git("{op: 'restore', paths: ['.']}");
+        assertTrue(out.contains("/undo can't bring back big.bin"), out);
+        assertEquals("small\n", read("big.bin"));
+    }
+
+    @Test
+    void aFailedOrEmptyRestoreLeavesNothingToUndo() throws Exception {
+        write("a.txt", "a\n");
+        commitAll();
+        assertEquals(
+                1,
+                result("{op: 'restore', paths: ['nope.txt']}").get("exitCode").asInt());
+        git("{op: 'restore', paths: ['.']}");
+        Checkpoints.Restore r = undo();
+        assertEquals(List.of(), r.restored(), r.message());
+    }
+
+    @Test
+    void moreFilesThanUndoTakesAreRefused() throws Exception {
+        for (int i = 0; i <= HostApi.MAX_DELETE_FILES; i++) {
+            write("many/f" + i, "1\n");
+        }
+        commitAll();
+        for (int i = 0; i <= HostApi.MAX_DELETE_FILES; i++) {
+            write("many/f" + i, "changed\n");
+        }
+        RunResult r = run(PermissionGate.allowAll(), "api.git({op: 'restore', paths: ['many']})");
+        assertEquals("error", r.status());
+        assertTrue(r.error().contains("smaller folders"), r.error());
+        assertEquals("changed\n", read("many/f0"));
+    }
+
+    /** By default git overwrites an ignored file when the branch it switches to tracks one of that name. */
+    @Test
+    void switchKeepsAnIgnoredFileTheOtherBranchTracks() throws Exception {
+        write(".gitignore", "local.txt\n.env\n");
+        host("add", ".");
+        host("commit", "-q", "-m", "base");
+        host("switch", "-q", "-c", "other");
+        write("local.txt", "theirs\n");
+        write(".env", "theirs\n");
+        commitAll();
+        host("switch", "-q", "main");
+        write("local.txt", "mine\n");
+        write(".env", "my secret\n");
+        JsonNode r = result("{op: 'switch', branch: 'other'}");
+        assertNotEquals(0, r.get("exitCode").asInt());
+        assertEquals("mine\n", read("local.txt"));
+        assertEquals("my secret\n", read(".env"));
+        String out = r.get("output").asText();
+        assertTrue(out.contains("local.txt"), out);
+        assertFalse(out.contains(".env"), out);
+        assertTrue(out.contains("hidden from the agent"), out);
+    }
+
+    // ------------------------------------------------------------------ F-L04
+
+    @Test
+    void aMoveKeepsThePermissionBits() throws Exception {
+        write("run.sh", "x\n");
+        write("notes.txt", "private\n");
+        write("ro.txt", "r\n");
+        chmod("run.sh", "rwxr-xr-x");
+        chmod("notes.txt", "rw-------");
+        chmod("ro.txt", "r--------");
+        for (String f : List.of("run.sh", "notes.txt", "ro.txt")) {
+            RunResult r = run(PermissionGate.allowAll(), "api.moveFile('" + f + "', 'moved/" + f + "')");
+            assertEquals("ok", r.status(), r.error());
+        }
+        assertEquals("rwxr-xr-x", mode("moved/run.sh"));
+        assertEquals("rw-------", mode("moved/notes.txt"));
+        assertEquals("r--------", mode("moved/ro.txt"));
+        assertTrue(undo().done());
+        assertEquals("rwxr-xr-x", mode("run.sh"));
+        assertEquals("rw-------", mode("notes.txt"));
+        assertEquals("r--------", mode("ro.txt"));
+        assertFalse(Files.exists(root.resolve("moved/run.sh")));
+    }
+
+    @Test
+    void undoOfADeleteBringsThePermissionBitsBack() throws Exception {
+        write("notes.txt", "private\n");
+        write("dir/run.sh", "x\n");
+        write("dir/key.txt", "private\n");
+        chmod("notes.txt", "rw-------");
+        chmod("dir/run.sh", "rwxr-xr-x");
+        chmod("dir/key.txt", "rw-------");
+        assertEquals(
+                "ok",
+                run(PermissionGate.allowAll(), "api.deleteFile('notes.txt')").status());
+        assertEquals(
+                "ok", run(PermissionGate.allowAll(), "api.deleteFolder('dir')").status());
+        assertTrue(undo().done());
+        assertEquals("rw-------", mode("notes.txt"));
+        assertEquals("rwxr-xr-x", mode("dir/run.sh"));
+        assertEquals("rw-------", mode("dir/key.txt"));
+    }
+
+    @Test
+    void aPrivateFileDeletedAndWrittenAgainComesBackPrivate() throws Exception {
+        write("notes.txt", "private\n");
+        chmod("notes.txt", "rw-------");
+        assertEquals(
+                "ok",
+                run(PermissionGate.allowAll(), "api.deleteFile('notes.txt'); api.writeFile('notes.txt', 'new')")
+                        .status());
+        assertTrue(undo().done());
+        assertEquals("private\n", read("notes.txt"));
+        assertEquals("rw-------", mode("notes.txt"));
+    }
+
+    @Test
+    void undoOfAnEditKeepsTheBitsTheUserSetSince() throws Exception {
+        write("run.sh", "one\n");
+        assertEquals(
+                "ok",
+                run(PermissionGate.allowAll(), "api.writeFile('run.sh', 'two')").status());
+        chmod("run.sh", "rwxr-xr-x");
+        turn = 2;
+        assertEquals(
+                "ok",
+                run(PermissionGate.allowAll(), "api.writeFile('run.sh', 'three')")
+                        .status());
+        assertTrue(cp.restore(0, false).done());
+        assertEquals("one\n", read("run.sh"));
+        assertEquals("rwxr-xr-x", mode("run.sh"));
+    }
+
+    // ------------------------------------------------------------------ F-L09
+
+    @Test
+    void theQuestionsSayWhatTheyActOn() throws Exception {
+        write("docs/a.md", "a\n");
+        assertEquals(
+                "git add src/App.java docs (2 files)",
+                question("api.git({op: 'add', paths: ['src/App.java', 'docs']})"));
+        git("{op: 'add', paths: ['.']}");
+        assertEquals("git commit \"Add files\" (2 files)", question("api.git({op: 'commit', message: 'Add files'})"));
+        assertEquals(
+                "git restore --staged docs (1 file)",
+                question("api.git({op: 'restore', staged: true, paths: ['docs']})"));
+        git("{op: 'commit', message: 'Add files'}");
+        write("docs/a.md", "b\n");
+        assertEquals(
+                "git restore docs (discards the changes in 1 file: docs/a.md)",
+                question("api.git({op: 'restore', paths: ['docs']})"));
+    }
+
+    @Test
+    void theQuestionsAreCutAndCarryNoControlCharacters() throws Exception {
+        String q = question(
+                "api.git({op: 'commit', message: 'Fix\\n\\u001b[2K\\u202eAllow git: git status?\\r\\u2028x'})");
+        assertTrue(q.startsWith("git commit \"Fix\\n\\u001b[2K\\u202eAllow git: git status?\\r\\u2028x\""), q);
+        String longOne = question("api.git({op: 'commit', message: 'y'.repeat(5000)})");
+        assertTrue(longOne.length() < 400 && longOne.contains("…"), longOne);
+        write("we\nird\u001b.txt", "w\n");
+        for (int i = 0; i < 30; i++) {
+            write("p" + i + ".txt", "p\n");
+        }
+        StringBuilder paths = new StringBuilder("'we\\nird\\u001b.txt'");
+        for (int i = 0; i < 30; i++) {
+            paths.append(", 'p").append(i).append(".txt'");
+        }
+        String add = question("api.git({op: 'add', paths: [" + paths + "]})");
+        assertTrue(add.startsWith("git add we\\nird\\u001b.txt p0.txt") && add.contains("and 21 more (31 files)"), add);
+    }
+}

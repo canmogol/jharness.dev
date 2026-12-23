@@ -71,7 +71,22 @@ final class PlainFiles {
      * @return whether the file replaced had other names
      */
     static boolean restore(Path root, Path file, byte[] data, boolean create) throws IOException {
-        return write(root, file, data, create, true, PlainFiles::noHook);
+        return restore(root, file, data, create, null);
+    }
+
+    /**
+     * Spec 227: as above, the file getting these permission bits from its creation, so its text is never readable by more
+     * people than they say; null for the old file's, or the default for a new one.
+     */
+    static boolean restore(Path root, Path file, byte[] data, boolean create, Set<PosixFilePermission> perms)
+            throws IOException {
+        return write(root, file, data, create, true, perms, PlainFiles::noHook);
+    }
+
+    /** Spec 227: as {@link #write(Path, Path, byte[], boolean)}, with the permission bits {@link #restore} describes. */
+    static void write(Path root, Path file, byte[] data, boolean create, Set<PosixFilePermission> perms)
+            throws IOException {
+        write(root, file, data, create, false, perms, PlainFiles::noHook);
     }
 
     private static void noHook(String stage) {
@@ -90,7 +105,7 @@ final class PlainFiles {
     @SuppressWarnings("ReferenceEquality")
     static void write(Path root, Path file, byte[] data, boolean create, java.util.function.Consumer<String> at)
             throws IOException {
-        write(root, file, data, create, false, at);
+        write(root, file, data, create, false, null, at);
     }
 
     // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
@@ -102,6 +117,7 @@ final class PlainFiles {
             byte[] data,
             boolean create,
             boolean otherNames,
+            Set<PosixFilePermission> perms,
             java.util.function.Consumer<String> at)
             throws IOException {
         List<Path> parts = parts(root, file);
@@ -110,10 +126,10 @@ final class PlainFiles {
             try {
                 Path name = parts.getLast();
                 if (create) {
-                    create(dir, name, file, data, at);
+                    create(dir, name, file, data, perms, at);
                     return false;
                 }
-                return replace(dir, name, file, data, otherNames, otherNames, at);
+                return replace(dir, name, file, data, otherNames, otherNames, perms, at);
             } finally {
                 if (dir != top) {
                     dir.close();
@@ -136,11 +152,16 @@ final class PlainFiles {
      * followed.
      */
     private static void create(
-            NonBlockingFolder dir, Path name, Path file, byte[] data, java.util.function.Consumer<String> at)
+            NonBlockingFolder dir,
+            Path name,
+            Path file,
+            byte[] data,
+            Set<PosixFilePermission> perms,
+            java.util.function.Consumer<String> at)
             throws IOException {
         SeekableByteChannel ch;
         try {
-            ch = dir.createNew(name, null);
+            ch = dir.createNew(name, perms);
         } catch (FileAlreadyExistsException e) {
             throw new NotPlain(file + " appeared while the edit waited");
         }
@@ -157,6 +178,17 @@ final class PlainFiles {
             unlinkIfNotAFile(dir, name);
             throw new NotPlain(file + " was swapped while the edit was written; nothing was written there");
         }
+        if (perms != null) {
+            // The umask may have narrowed them at creation, never widened.
+            PosixFileAttributes made = dir.posixAttributes(name);
+            if (made != null && !made.permissions().equals(perms)) {
+                try {
+                    dir.setPermissions(name, perms, key);
+                } catch (NonBlockingFolder.NotAFile | NonBlockingFolder.NotTheFileChecked e) {
+                    throw new NotPlain(file + " was swapped while its permission bits were set");
+                }
+            }
+        }
     }
 
     /**
@@ -164,6 +196,7 @@ final class PlainFiles {
      * one's permission bits from its creation; a file with setuid or setgid is refused, as the rename would drop them.
      *
      * @param otherNames whether a file with a second name is replaced too, rather than refused
+     * @param wanted the new file's permission bits, or null for the old one's
      * @param restoring for {@code /undo} (re-review G): the old text isn't read, since what is put back after a swap
      *     is the restored text itself; that avoids an open the restore doesn't need
      * @return whether it had other names
@@ -175,6 +208,7 @@ final class PlainFiles {
             byte[] data,
             boolean otherNames,
             boolean restoring,
+            Set<PosixFilePermission> wanted,
             java.util.function.Consumer<String> at)
             throws IOException {
         BasicFileAttributes before = plainFile(dir, name, file, otherNames);
@@ -185,7 +219,7 @@ final class PlainFiles {
         Set<PosixFilePermission> perms = null;
         PosixFileAttributes posix = dir.posixAttributes(name);
         if (posix != null) {
-            perms = posix.permissions();
+            perms = wanted != null ? wanted : posix.permissions();
         }
         // The old text, read through the folder, to put back if the name is swapped while it is replaced.
         byte[] old;
@@ -395,6 +429,56 @@ final class PlainFiles {
         }
     }
 
+    /** Spec 227: a file's bytes and its permission bits (null where the file system has none). */
+    @SuppressWarnings("ArrayRecordComponent") // handed from one read to one write
+    record Kept(byte[] data, Set<PosixFilePermission> perms) {}
+
+    /**
+     * Spec 227: as {@link #read(Path, Path)}, with the permission bits the same file has once it is read, so bits narrowed
+     * meanwhile count; null when nothing has the name.
+     */
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
+    // it.
+    @SuppressWarnings("ReferenceEquality")
+    static Kept keep(Path root, Path file) throws IOException {
+        List<Path> parts = parts(root, file);
+        try (NonBlockingFolder top = top(root)) {
+            NonBlockingFolder dir;
+            try {
+                dir = folder(top, root, parts, false, PlainFiles::noHook);
+            } catch (NoSuchFileException e) {
+                return null;
+            }
+            try {
+                Path name = parts.getLast();
+                BasicFileAttributes a;
+                try {
+                    a = attributes(dir, name);
+                } catch (NoSuchFileException e) {
+                    return null;
+                }
+                if (!a.isRegularFile()) {
+                    throw new NotPlain(file + " isn't a plain file");
+                }
+                byte[] data = readOpen(dir, name, file, a.fileKey());
+                PosixFileAttributes p;
+                try {
+                    p = dir.posixAttributes(name);
+                } catch (NoSuchFileException e) {
+                    throw new NotPlain(file + " changed while it was read");
+                }
+                if (p != null && !Objects.equals(p.fileKey(), a.fileKey())) {
+                    throw new NotPlain(file + " changed while it was read");
+                }
+                return new Kept(data, p == null ? null : Set.copyOf(p.permissions()));
+            } finally {
+                if (dir != top) {
+                    dir.close();
+                }
+            }
+        }
+    }
+
     /**
      * Review R4 of PR #343 (spec 212, F-22): the plain file {@code file} opened for reading through the folders from
      * {@code root} down, none followed if it is a link, so the file read is at the very path the file policy checked: a
@@ -441,6 +525,11 @@ final class PlainFiles {
      * replaced. Where the platform has no non-blocking open, by path as before.
      */
     static void save(Path root, Path file, byte[] data) throws IOException {
+        save(root, file, data, null);
+    }
+
+    /** Spec 227: as above, with the permission bits {@link #restore} describes. */
+    static void save(Path root, Path file, byte[] data, Set<PosixFilePermission> perms) throws IOException {
         if (!NonBlockingFolder.supported()) {
             Path parent = file.getParent();
             if (parent != null) {
@@ -454,7 +543,7 @@ final class PlainFiles {
             // The rename would replace a file its mode keeps from being written, as Files.write never did.
             throw new java.nio.file.AccessDeniedException(file.toString(), null, "the file isn't writable");
         }
-        restore(root, file, data, create);
+        restore(root, file, data, create, perms);
     }
 
     /** Review R4 of PR #343: deletes the plain file {@code file} as {@link #delete(Path, Path, boolean)} does, any number of names. */

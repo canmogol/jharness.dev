@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -40,10 +41,20 @@ public final class Checkpoints {
      *
      * @param display the name the user and the model see; for a file on the deny list (spec 213, review R1 of PR #345)
      *     its folder and a number, never its own name
+     * @param perms spec 227: the file's permission bits when it was saved; null when it didn't exist or has none
+     * @param afterPerms the bits the agent left; null when it left no file
      * @param hidden on the deny list: named as {@code display} only, its text never shown in a diff
      */
     record Entry(
-            String display, Path path, boolean existed, String blob, String after, boolean tooLarge, boolean hidden) {}
+            String display,
+            Path path,
+            boolean existed,
+            String blob,
+            String after,
+            boolean tooLarge,
+            boolean hidden,
+            Set<PosixFilePermission> perms,
+            Set<PosixFilePermission> afterPerms) {}
 
     /** Numbers the deny-listed files saved, so each masked name is its own. */
     private int masked;
@@ -382,23 +393,25 @@ public final class Checkpoints {
             boolean existed = Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
             String blob = null;
             boolean large = false;
+            Set<PosixFilePermission> perms = null;
             if (existed) {
                 if (Files.size(file) > MAX_BYTES) {
                     large = true;
                 } else {
                     // Read without following a link (S1): a file swapped for one since the check is refused.
-                    byte[] saved = PlainFiles.read(workspace, file);
+                    PlainFiles.Kept saved = PlainFiles.keep(workspace, file);
                     if (saved == null) {
                         throw new IOException(display + " is gone");
                     }
+                    perms = saved.perms();
                     Path dir = privateDir(root.resolve(Integer.toString(turn)).resolve("blobs"));
                     blob = Integer.toString(++blobs);
                     Path b = dir.resolve(blob);
-                    Files.write(b, saved);
+                    Files.write(b, saved.data());
                     Files.setPosixFilePermissions(b, PosixFilePermissions.fromString("rw-------"));
                 }
             }
-            t.put(file, new Entry(display, file, existed, blob, null, large, hidden));
+            t.put(file, new Entry(display, file, existed, blob, null, large, hidden, perms, null));
             writeManifest(turn);
             bus.publish(
                     origin.get(),
@@ -443,13 +456,67 @@ public final class Checkpoints {
         }
         try {
             Entry e = t.get(file);
+            String after = hashOf(file);
             t.put(
                     file,
-                    new Entry(e.display(), e.path(), e.existed(), e.blob(), hashOf(file), e.tooLarge(), e.hidden()));
+                    new Entry(
+                            e.display(),
+                            e.path(),
+                            e.existed(),
+                            e.blob(),
+                            after,
+                            e.tooLarge(),
+                            e.hidden(),
+                            e.perms(),
+                            perms(file)));
             writeManifest(turn);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Spec 227: drops what {@link #beforeChange} saved for a file that the change then left as it was (git refused), so
+     * {@code /undo} doesn't name it.
+     */
+    public synchronized void forgetUnchanged(int turn, Path file) {
+        Entry e = turns.getOrDefault(turn, Map.of()).get(file);
+        try {
+            if (e != null
+                    && !e.tooLarge()
+                    && before(e).equals(hashOf(file))
+                    && java.util.Objects.equals(e.perms(), perms(file))) {
+                forget(turn, file);
+            }
+        } catch (IOException x) {
+            throw new UncheckedIOException(x);
+        }
+    }
+
+    /** A plain file's permission bits, not following a link; null when there is none. */
+    private static Set<PosixFilePermission> perms(Path file) {
+        try {
+            var a = Files.readAttributes(
+                    file, java.nio.file.attribute.PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return a.isRegularFile() ? Set.copyOf(a.permissions()) : null;
+        } catch (IOException | UnsupportedOperationException x) {
+            return null;
+        }
+    }
+
+    /**
+     * Spec 227: the permission bits a restored file gets, from its entries in the undone turns, newest first. Each turn's
+     * own change of the bits is taken back; bits set since by someone else stay, as the guide says of an edited file. A file
+     * the agent deleted gets back the bits it had, whatever has its name now, so a private file comes back private.
+     */
+    private static Set<PosixFilePermission> wantedPerms(List<Entry> newestFirst, Set<PosixFilePermission> now) {
+        Set<PosixFilePermission> p = now;
+        for (Entry e : newestFirst) {
+            if (e.afterPerms() == null || e.afterPerms().equals(p)) {
+                p = e.perms();
+            }
+        }
+        return p;
     }
 
     public synchronized void touchedGit(int turn, String op) {
@@ -507,10 +574,12 @@ public final class Checkpoints {
         // earliest entry per file (what to restore) and newest (what the agent left)
         Map<Path, Entry> firstOf = new LinkedHashMap<>();
         Map<Path, Entry> lastOf = new LinkedHashMap<>();
+        Map<Path, List<Entry>> newestFirst = new LinkedHashMap<>();
         for (int t : undone) {
             for (Entry e : turns.getOrDefault(t, Map.of()).values()) {
                 firstOf.putIfAbsent(e.path(), e);
                 lastOf.put(e.path(), e);
+                newestFirst.computeIfAbsent(e.path(), k -> new ArrayList<>()).addFirst(e);
             }
         }
         List<String> gitOps = new ArrayList<>();
@@ -523,6 +592,7 @@ public final class Checkpoints {
             List<String> conflicts = new ArrayList<>();
             List<Blocked> blocked = new ArrayList<>();
             java.util.Set<Path> already = new java.util.HashSet<>();
+            Map<Path, Set<PosixFilePermission>> perms = new java.util.HashMap<>();
             for (Entry e : firstOf.values()) {
                 if (e.tooLarge()) {
                     continue;
@@ -531,8 +601,13 @@ public final class Checkpoints {
                 Entry last = lastOf.get(e.path());
                 String left = last.after() != null ? last.after() : last.tooLarge() ? null : before(last);
                 String now = hashOf(e.path());
+                Set<PosixFilePermission> bits = perms(e.path());
+                Set<PosixFilePermission> wanted = wantedPerms(newestFirst.get(e.path()), bits);
+                perms.put(e.path(), wanted);
                 if (now.equals(target)) {
-                    already.add(e.path());
+                    if (!e.existed() || wanted == null || wanted.equals(bits)) {
+                        already.add(e.path());
+                    }
                 } else if (!now.equals(left)) {
                     conflicts.add(e.display());
                     Blocked b = blocker(e);
@@ -569,7 +644,7 @@ public final class Checkpoints {
                         if (there) {
                             PlainFiles.delete(workspace, e.path(), true);
                         }
-                    } else if (PlainFiles.restore(workspace, e.path(), blob(e), !there)) {
+                    } else if (PlainFiles.restore(workspace, e.path(), blob(e), !there, perms.get(e.path()))) {
                         notes.add(e.display() + " had a second name (a hard link); only " + e.display()
                                 + " was restored, and the other name keeps the text it had.");
                     }

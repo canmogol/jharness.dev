@@ -113,6 +113,14 @@ class GitNetworkTest {
         GitOperations ga = ops(a);
         ok(ga, "{\"op\":\"fetch\",\"prune\":true}");
         assertTrue(ok(ga, "{\"op\":\"status\"}").output().contains("behind 1"));
+        // Spec 227: a file git ignores here is kept, not overwritten by the one the pull brings.
+        Files.writeString(a.resolve(".git/info/exclude"), "B.txt\n");
+        Files.writeString(a.resolve("B.txt"), "mine\n");
+        ProcessResult kept = ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"));
+        assertNotEquals(0, kept.exitCode());
+        assertTrue(kept.output().contains("B.txt"), kept.output());
+        assertEquals("mine\n", Files.readString(a.resolve("B.txt")));
+        Files.delete(a.resolve("B.txt"));
         ok(ga, "{\"op\":\"pull\",\"ref\":\"main\"}");
         assertEquals("from b\n", Files.readString(a.resolve("B.txt")));
 

@@ -1,0 +1,79 @@
+# Spec 227 — Git and file safety fixes from release test 4
+
+Status: Draft · Phase: After v0.1 · Created: 2026-12-23
+
+## Summary
+
+Release test 4 (0.0.4) found that `api.git` `add` of a folder stages and commits deny-listed files without a word (F-L01, high), that `restore` of a folder discards work `/undo` can't bring back (F-L02, high), that `moveFile` and `/undo` of a delete give files default permission bits (F-L04), and that the questions for `add`, `commit` and `restore` don't say what they act on (F-L09). All four are fixed. F-L10 (a process can write the repository's `.git/` settings) needs a decision and is a proposal below.
+
+The cause of the first two is the same: the file policy checked the paths of the request, then git walked the folder, and its walk knows nothing of the policy or of checkpoints. Now git only lists, JHarness checks each file, and git gets files by name, never a folder.
+
+## Roadmap items
+
+- Git and file safety from release test 4 (spec 227)
+
+## User stories
+
+| ID | Story | From |
+| --- | --- | --- |
+| — | A user who lets the agent run `git add .` finds no `.env` or key in the commit, and is told that some files were left out | F-L01 |
+| — | A user whose uncommitted work a `restore` discarded gets it back with `/undo` | F-L02 |
+| — | A user's private file stays private, and a script stays executable, after a move or an undo | F-L04 |
+| — | A user asked about a git add, commit or restore sees the paths or the message | F-L09 |
+
+## Design
+
+| Part | Choice |
+| --- | --- |
+| `add` | `git add --dry-run` first, for git's own answers (an unknown path, an ignored one); then the changed, deleted, unmerged and new files from `ls-files -z`; each checked with the file policy's `hidden` (D-250, build folders open as D-251 says); the rest staged by name with `update-index --add --remove --replace`. That takes files only, so a folder that appears at a checked name is an error and a file made after the listing is never seen |
+| Hidden files in a folder | Left out, not refused: most projects hold a `.env`, and refusing would make `git add .` useless. The output says how many and that only the user can stage them. It doesn't name them, as D-250's outputs don't. A file named itself is refused as before |
+| Tracked hidden files | Changed or deleted ones are left as they are in the index |
+| `commit` | Has no `all` option, so it takes what is staged. Hidden files the user staged are the user's: they are committed, and the question and the output say how many. Nothing through `api.git` can stage one. Leaving them out would make a commit the user didn't ask for |
+| `restore` with `staged` | The same: hidden files the user staged stay staged |
+| `restore` | The changed files from `git diff --raw -z`, hidden ones left out and counted; each saved for `/undo`, then restored by name. D-044's limits: a file over 10 MB is restored but not saved, and the question and the output name it. At most 1,000 files, as `deleteFolder` |
+| What git would remove | A folder standing where a tracked file was, a file or link where a folder was, and links: left as they are and named, since `/undo` can bring none back |
+| `switch`, `pull` | git already refuses when changes in tracked or untracked files would be lost, but overwrites ignored ones; `--no-overwrite-ignore` makes it refuse those too. A hidden file in git's list shows as `(a file hidden from the agent)`. A clean tracked hidden file still changes with the branch: its text is in git |
+| Names that can't be checked | Not UTF-8, or not in the locale's character set: left out and counted |
+| Too many files | A listing over 1 MiB (some 20,000 names) is refused with "name smaller folders" |
+| Permission bits | A checkpoint keeps them. A moved file, one `/undo` brings back and one a language server renames is created with its own bits, so its text is never readable by more people. After an edit, bits the user set since stay, as the guide says; after a delete the saved ones count. Setuid and setgid are dropped, as before |
+| Questions | `git add PATHS (N files; N hidden files are left out)`, `git commit "MESSAGE" (N files)`, `git restore PATHS (discards the changes in N files: NAMES)`. At most 10 names of 100 characters and 200 characters of message; line breaks, control, format and bidi characters written out. A saved "always" rule covers the operation as before |
+
+## Proposal: processes and `.git/` (F-L10)
+
+**What is decided today.** Nothing accepts or refuses it by name. D-213 leaves `.git/` visible to processes, the sandbox lets them write the whole workspace, and the agent's own calls can't write there (T-11). JHarness's own git ignores hooks and risky settings (D-052). Threat model F-29 records the gap.
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. `.git/hooks` and `.git/config` read-only to processes | Closes the gap for these two places | Measured on Linux: `git config` in a process then fails ("could not write config file"). Tools that install hooks (husky, lefthook, pre-commit, build plugins) run it or write hooks at install, so an ordinary install could fail. Hooks kept in the working tree stay writable. Worktrees and submodules keep their settings elsewhere |
+| B. Tell the user when a process changed them | Breaks nothing; the user learns of it at once | Tells, doesn't prevent |
+| C. Leave it | — | The user can't tell |
+
+**Recommendation.** B after 0.0.4, in a spec of its own: compare hooks and settings before and after each process, and show a notice and an event that name what changed. A could follow as a setting. Proposed as D-261, Q272: "Should JHarness block processes from changing a repository's hooks and settings, or tell the user?"
+
+## Also proposed for `decisions.md`
+
+D-261 could also record what this spec settles, since it extends D-044 and D-250: hidden files are left out of a folder `add` or `restore` and counted; the user's own staged ones are committed and counted; `restore` takes at most 1,000 files.
+
+## Acceptance criteria
+
+| ID | Criterion |
+| --- | --- |
+| AC-01 | `add` of `.` or a folder stages no hidden file, new, changed or deleted, in any case on macOS, and the output says how many it left out without naming them; other files are staged as git stages them |
+| AC-02 | A hidden file or a folder that appears between the check and the staging isn't staged |
+| AC-03 | A commit that holds hidden files the user staged says how many, in the question and the output; unstaging a folder keeps them staged |
+| AC-04 | After `restore` of a folder `/undo` brings back every file it changed, deletions and permission bits too; hidden files aren't changed |
+| AC-05 | `restore` removes no folder, file or link that stands in the way; a file over 10 MB is named in the question and the output; more than 1,000 files are refused; a failed restore leaves nothing to undo |
+| AC-06 | `switch` and `pull` refuse to overwrite an ignored file |
+| AC-07 | `moveFile`, a language server's file rename, and `/undo` of a delete, folder delete or move keep the permission bits, from the file's creation |
+| AC-08 | The three questions show paths or message, counts and names, cut to length, on one line without control characters |
+| AC-09 | The guide, the api reference, the threat model and the roadmap say so; F-L10 is a proposal and a gap in general words |
+
+## Out of scope
+
+- F-L10's fix.
+- Undoing staging, commits or a switched branch (D-044).
+- A file git writes gets git's own default bits (a restored or switched file); `/undo` sets the old ones again.
+
+## Dependencies and assumptions
+
+- No new dependency. `--no-overwrite-ignore` on `switch` and fast-forward merges was checked with git 2.53 on Linux and 2.56 on macOS.
