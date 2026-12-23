@@ -12,7 +12,11 @@ import java.lang.foreign.MemorySegment;
  * Spec 228: on macOS the kernel gives any process of the same user the environment and arguments another was started with,
  * and no Seatbelt rule stops a sandboxed child from asking. It reads them from the memory where it put them at the start,
  * so {@link #hide} moves them elsewhere and clears that memory: a child finds the program's path and name, and no key. On
- * Linux a child has its own process namespace and sees no process outside it, so nothing is done there.
+ * Linux a child has its own process namespace and sees no process outside it, so nothing is done there. Until
+ * {@link #hide} ran, right at the start of {@code main}, another process can still read them.
+ *
+ * <p>This holds for the native binary. On a JVM, Java starts each child through a helper process of its own, which gets
+ * the whole environment for a moment.
  *
  * <p>The downcall is registered for Native Image in this module's {@code reachability-metadata.json}.
  */
@@ -20,6 +24,7 @@ public final class ProcessBlock {
 
     private ProcessBlock() {}
 
+    private static final Object LOCK = new Object();
     private static boolean hidden;
 
     /**
@@ -28,17 +33,19 @@ public final class ProcessBlock {
      *
      * @throws IllegalStateException if it can't be done; JHarness then doesn't start, as a build could read its keys
      */
-    public static synchronized void hide() {
-        if (hidden || !System.getProperty("os.name", "").startsWith("Mac")) {
-            return;
+    public static void hide() {
+        synchronized (LOCK) {
+            if (hidden || !System.getProperty("os.name", "").startsWith("Mac")) {
+                return;
+            }
+            try {
+                moveEnvironment();
+                clearArguments();
+            } catch (Throwable t) {
+                throw new IllegalStateException("can't hide the environment from other processes: " + t, t);
+            }
+            hidden = true;
         }
-        try {
-            moveEnvironment();
-            clearArguments();
-        } catch (Throwable t) {
-            throw new IllegalStateException("can't hide the environment from other processes: " + t, t);
-        }
-        hidden = true;
     }
 
     /** {@code environ} points at copies from now on; the strings it pointed at are cleared. */

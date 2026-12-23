@@ -880,7 +880,11 @@ public final class HostApi {
             }
             // Deepest first, so each folder is empty when it goes.
             for (int i = folders.size() - 1; i >= 0; i--) {
-                Files.deleteIfExists(folders.get(i));
+                try {
+                    PlainFiles.removeFolder(s.workspace().root(), folders.get(i));
+                } catch (java.nio.file.NoSuchFileException e) {
+                    // Gone already.
+                }
             }
             s.bus()
                     .publish(

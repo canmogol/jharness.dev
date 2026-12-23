@@ -34,7 +34,7 @@ class MainProcessBlockTest {
                                         "```js\nconst t = Date.now(); while (Date.now() - t < 8000) {} 'end'\n```"))
                         + "\n" + Json.write(Json.object().put("reply", "Done.")) + "\n");
         ProcessBuilder pb = new ProcessBuilder(
-                        System.getProperty("java.home") + "/bin/java",
+                        Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                         "--enable-native-access=ALL-UNNAMED",
                         "-cp",
                         System.getProperty("java.class.path"),

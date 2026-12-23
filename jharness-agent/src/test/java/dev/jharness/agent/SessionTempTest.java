@@ -2,121 +2,101 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import org.junit.jupiter.api.BeforeEach;
+import java.nio.file.attribute.PosixFilePermissions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Spec 228: the temp folder of a session that was killed goes at a later start; a running session's never does. */
+/** Spec 228: a session's temp folder goes at close, and nothing outside it with it. */
 class SessionTempTest {
 
+    private static final int MANY = 3000;
+
     @TempDir
-    Path t;
+    Path tmp;
 
-    Path parent;
-
-    @BeforeEach
-    void setUp() throws Exception {
-        parent = Files.createDirectories(t.resolve("tmp")).toRealPath();
-    }
-
-    /** Another JHarness: makes its folder, says where, and waits to be killed. */
-    static final class Other {
-        public static void main(String[] args) throws Exception {
-            SessionTemp s = SessionTemp.create(Path.of(args[0]));
-            Files.createDirectories(s.dir().resolve("tmp/build"));
-            Files.writeString(s.dir().resolve("tmp/build/x"), "x");
-            System.out.println(s.dir());
-            System.in.readAllBytes();
+    /**
+     * A process of the session still writes there while the folder goes: as soon as the first files are gone it swaps the
+     * folders that are left for links to one outside, whose files have the same names.
+     */
+    @Test
+    void aFolderSwappedWhileItGoesTakesNothingOutside() throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        for (int i = 0; i < MANY; i++) {
+            Files.writeString(outside.resolve("f" + i), "mine");
+        }
+        SessionTemp temp = SessionTemp.create();
+        for (String d : new String[] {"a", "b", "c"}) {
+            Path dir = Files.createDirectories(temp.dir().resolve("tmp").resolve(d));
+            for (int i = 0; i < MANY; i++) {
+                Files.writeString(dir.resolve("f" + i), "theirs");
+            }
+        }
+        Path aside = Files.createDirectories(tmp.resolve("aside"));
+        Thread swaps = Thread.ofPlatform().start(() -> {
+            Path in = temp.dir().resolve("tmp");
+            while (Files.exists(in, LinkOption.NOFOLLOW_LINKS)) {
+                for (String d : new String[] {"a", "b", "c"}) {
+                    Path dir = in.resolve(d);
+                    if (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) && started(in)) {
+                        try {
+                            Files.move(dir, aside.resolve(d));
+                            Files.createSymbolicLink(dir, outside);
+                        } catch (IOException e) {
+                            // It went meanwhile.
+                        }
+                    }
+                }
+            }
+        });
+        temp.close();
+        swaps.interrupt();
+        // Whatever the swaps left; a second close ends their loop.
+        temp.close();
+        swaps.join();
+        try (var left = Files.list(outside)) {
+            assertEquals(MANY, left.count(), "every file outside is still there");
         }
     }
 
-    @Test
-    void aKilledSessionsFolderIsRemovedAndARunningOnesIsNot() throws Exception {
-        Process p = new ProcessBuilder(
-                        System.getProperty("java.home") + "/bin/java",
-                        "-cp",
-                        System.getProperty("java.class.path"),
-                        Other.class.getName(),
-                        parent.toString())
-                .redirectErrorStream(true)
-                .start();
-        Path dir;
-        try {
-            dir = Path.of(
-                    new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8)).readLine());
-            assertTrue(Files.isDirectory(dir), dir.toString());
-            assertEquals(0, SessionTemp.sweep(parent));
-            assertTrue(Files.exists(dir.resolve("tmp/build/x")), "it is running");
-        } finally {
-            p.destroyForcibly().waitFor();
+    /** Whether the delete began: a folder of the three has fewer files than it was made with. */
+    private static boolean started(Path in) {
+        for (String d : new String[] {"a", "b", "c"}) {
+            Path dir = in.resolve(d);
+            if (!Files.isSymbolicLink(dir) && !(Files.exists(dir.resolve("f0")) && Files.exists(dir.resolve("f1")))) {
+                return true;
+            }
         }
-        assertTrue(Files.isDirectory(dir), "killed: nothing cleaned up");
-        assertEquals(1, SessionTemp.sweep(parent));
-        try (var left = Files.list(parent)) {
-            assertEquals(0, left.count());
-        }
+        return false;
     }
 
     @Test
-    void sessionsOfThisProcessKeepTheirs() throws Exception {
-        try (SessionTemp a = SessionTemp.create(parent)) {
-            assertEquals(0, SessionTemp.sweep(parent));
-            assertEquals(0, SessionTemp.sweep(parent), "the first sweep didn't let go of the lock");
-            assertTrue(Files.isDirectory(a.dir()));
-            assertEquals(
-                    "rwx------",
-                    java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(a.dir())));
-        }
-        try (var left = Files.list(parent)) {
-            assertEquals(0, left.count(), "close removes it");
-        }
-    }
-
-    /** Without the lock file nothing says whether a session still runs (an earlier version's), so the folder stays. */
-    @Test
-    void whatIsntSurelyALeftoverStays() throws Exception {
-        Path old = Files.createDirectories(parent.resolve("jharness-123/tmp"));
-        Path keep = Files.createDirectories(t.resolve("keep"));
-        Files.writeString(keep.resolve(SessionTemp.LOCK), "");
-        Files.writeString(keep.resolve("mine"), "x");
-        Files.createSymbolicLink(parent.resolve("jharness-link"), keep);
-        Path linkedLock = Files.createDirectories(parent.resolve("jharness-456"));
-        Files.createSymbolicLink(linkedLock.resolve(SessionTemp.LOCK), keep.resolve(SessionTemp.LOCK));
-        Path other = Files.createDirectories(parent.resolve("other-789"));
-        Files.writeString(other.resolve(SessionTemp.LOCK), "");
-        assertEquals(0, SessionTemp.sweep(parent));
-        assertTrue(Files.isDirectory(old) && Files.isDirectory(linkedLock) && Files.isDirectory(other));
-        assertTrue(Files.exists(keep.resolve("mine")));
+    void linksGoAndWhatTheyLeadToStays() throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(outside.resolve("keep.txt"), "mine");
+        SessionTemp temp = SessionTemp.create();
+        Files.createSymbolicLink(temp.dir().resolve("link"), outside);
+        Files.createSymbolicLink(temp.dir().resolve("file"), outside.resolve("keep.txt"));
+        Path readOnly = Files.createDirectories(temp.dir().resolve("tmp/mod/pkg"));
+        Files.writeString(readOnly.resolve("x.go"), "x");
+        Files.setPosixFilePermissions(readOnly, PosixFilePermissions.fromString("r-xr-xr-x"));
+        temp.close();
+        assertFalse(Files.exists(temp.dir()), "the folder is gone, its read-only one too");
+        assertEquals("mine", Files.readString(outside.resolve("keep.txt")));
     }
 
     @Test
-    void anotherUsersFolderStays() throws Exception {
-        Path dir = leftover();
-        var root = dir.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName("root");
-        assertFalse(SessionTemp.remove(dir, root), "it isn't root's");
-        assertTrue(Files.isDirectory(dir));
-    }
-
-    @Test
-    void aLinkInALeftoverIsntFollowed() throws Exception {
-        Path keep = Files.createDirectories(t.resolve("keep"));
-        Files.writeString(keep.resolve("mine"), "x");
-        Path dir = leftover();
-        Files.createSymbolicLink(dir.resolve("tmp/out"), keep);
-        assertEquals(1, SessionTemp.sweep(parent));
-        assertFalse(Files.exists(dir));
-        assertTrue(Files.exists(keep.resolve("mine")));
-    }
-
-    private Path leftover() throws Exception {
-        Path dir = Files.createDirectories(parent.resolve("jharness-left"));
-        Files.createDirectories(dir.resolve("tmp"));
-        Files.writeString(dir.resolve(SessionTemp.LOCK), "");
-        return dir;
+    void aFolderSwappedForALinkItselfStays() throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(outside.resolve("keep.txt"), "mine");
+        SessionTemp temp = SessionTemp.create();
+        Files.delete(temp.dir());
+        Files.createSymbolicLink(temp.dir(), outside);
+        temp.close();
+        assertEquals("mine", Files.readString(outside.resolve("keep.txt")));
+        Files.deleteIfExists(temp.dir());
     }
 }

@@ -356,8 +356,7 @@ public final class Session implements AutoCloseable {
         String contextNotice = provider.discoverContext();
         // <sessionDir>/tmp is the children's TMPDIR; <sessionDir>/net holds the proxy socket and Maven's settings
         // (D-049).
-        SessionTemp temp = SessionTemp.create(Path.of(System.getProperty("java.io.tmpdir")));
-        SessionTemp.sweepInBackground();
+        SessionTemp temp = SessionTemp.create();
         Path sessionDir = temp.dir();
         Path childTmp = Files.createDirectory(sessionDir.resolve("tmp"), OWNER_ONLY);
         Path netDir = Files.createDirectory(sessionDir.resolve("net"), OWNER_ONLY);
@@ -2175,9 +2174,10 @@ public final class Session implements AutoCloseable {
     private Runnable pendingReload;
     /**
      * Where reloads of MCP servers, tools and instruction files run: one long-lived thread, since a stdio server started on a
-     * thread that ends would end with it (bubblewrap's {@code --die-with-parent}).
+     * thread that ends would end with it (bubblewrap's {@code --die-with-parent}). Volatile, so that closing needn't wait
+     * for the session's lock.
      */
-    private java.util.concurrent.ExecutorService reloader;
+    private volatile java.util.concurrent.ExecutorService reloader;
 
     private void turnEnded() {
         Runnable r = null;
@@ -2959,8 +2959,30 @@ public final class Session implements AutoCloseable {
         return settings;
     }
 
+    /**
+     * Stops the main agent's turn and every subagent, for good: the program is ending. {@link #close} then finds nothing
+     * that starts another process.
+     */
+    public void stopWork() {
+        loop.cancel();
+        subagents.stopAll();
+    }
+
+    private final Object closing = new Object();
+    private boolean closed;
+
+    /** Closes the session once; a second caller waits until the first has. */
     @Override
     public void close() throws IOException {
+        synchronized (closing) {
+            if (!closed) {
+                closed = true;
+                closeAll();
+            }
+        }
+    }
+
+    private void closeAll() throws IOException {
         // Not under branchLock: a check holding it may be publishing; shutdownNow only interrupts it.
         var timer = branchTimer;
         if (timer != null) {

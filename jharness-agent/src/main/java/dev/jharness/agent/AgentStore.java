@@ -281,12 +281,7 @@ final class AgentStore {
             throw new IllegalArgumentException("the agent can't be checked: " + e.getMessage());
         } finally {
             if (tmp != null) {
-                try (var s = Files.walk(tmp)) {
-                    s.sorted(java.util.Comparator.reverseOrder())
-                            .forEach(p -> p.toFile().delete());
-                } catch (IOException e) {
-                    // A temporary folder left behind.
-                }
+                dev.jharness.lsp.NonBlockingFolder.deleteTree(tmp);
             }
         }
     }

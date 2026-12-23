@@ -15,6 +15,9 @@ Sets up a temporary home and workspace, then types:
   7. Ctrl-D                      -> quit
 A ~/.jharness/statusline.js adds " · SL" to the default status line (spec 042), which shows in a scroll region
 at the bottom and is reset when JHarness ends.
+Then three more runs (spec 228), each with a turn running and its own temporary folder: one quits with Ctrl-D, one gets
+SIGTERM, and the terminal of one goes away, as when its window closes. Each must remove its temp folder and end in time,
+and SIGTERM must leave the terminal as Ctrl-D does: its settings, and the codes that turn the TUI's modes off.
 Exits 0 only if the approval was asked, the file changed, the reply was shown and JHarness exited 0.
 """
 import fcntl
@@ -25,6 +28,7 @@ import termios
 import pty
 import re
 import select
+import signal
 import sys
 import tempfile
 import time
@@ -44,6 +48,81 @@ def read_available(fd, seconds):
                 break
             out += chunk
     return out
+
+
+MODES = ("\x1b[1;40r", "\x1b[>4m", "\x1b[?2004l")
+
+
+def end(binary, how):
+    """One run that ends as `how` says; its checks, by name."""
+    tmp = tempfile.mkdtemp(prefix="jharness-tui-end-")
+    folders = {n: os.path.join(tmp, n) for n in ("home", "ws", "temp")}
+    for f in folders.values():
+        os.makedirs(f)
+    os.makedirs(os.path.join(folders["home"], ".jharness"))
+    with open(os.path.join(folders["home"], ".jharness", "trusted.json"), "w") as f:
+        json.dump({"projects": {os.path.realpath(folders["ws"]): {"trusted": True, "tools": {}}}}, f)
+    replay = os.path.join(tmp, "replay.jsonl")
+    with open(replay, "w") as f:
+        f.write(json.dumps({"reply": "Spinning.\n```js\nwhile (true) {}\n```"}) + "\n")
+    # This side stays open here; the settings are read from the master, as macOS takes a side away with its session's leader.
+    fd, side = pty.openpty()
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+    before = termios.tcgetattr(fd)
+    pid = os.fork()
+    if pid == 0:
+        os.close(fd)
+        os.setsid()
+        fcntl.ioctl(side, termios.TIOCSCTTY, 0)
+        for n in (0, 1, 2):
+            os.dup2(side, n)
+        os.closerange(3, 256)
+        os.environ["TERM"] = "xterm-256color"
+        os.execv(binary, [binary, "-Djava.io.tmpdir=" + folders["temp"], "--home", folders["home"], "--cwd",
+                          folders["ws"], "--replay", replay])
+    out = read_available(fd, 8.0)
+    os.write(fd, b"spin\r")
+    out += read_available(fd, 3.0)
+    there = [n for n in os.listdir(folders["temp"]) if n.startswith("jharness-")]
+    raw = termios.tcgetattr(fd)[:4] != before[:4]
+    start = time.time()
+    if how == "quit":
+        os.write(fd, b"\x04")
+    elif how == "term":
+        os.kill(pid, signal.SIGTERM)
+    else:
+        os.close(side)
+        os.close(fd)
+    status = None
+    tail = b""
+    while status is None and time.time() - start < 20:
+        if how != "window":
+            tail += read_available(fd, 0.1)
+        else:
+            time.sleep(0.1)
+        done, st = os.waitpid(pid, os.WNOHANG)
+        status = st if done else None
+    took = time.time() - start
+    if status is None:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        status = -1
+    checks = {"session": len(there) == 1, "in-time": took < 10,
+              "folder": not [n for n in os.listdir(folders["temp"]) if n.startswith("jharness-")]}
+    if how != "window":
+        tail += read_available(fd, 0.5)
+        text = tail.decode("utf-8", "replace")
+        checks["settings"] = raw and termios.tcgetattr(fd)[:4] == before[:4]
+        checks["modes"] = [m for m in MODES if m in text] == list(MODES)
+        checks["code"] = os.waitstatus_to_exitcode(status) == (0 if how == "quit" else 143)
+        os.close(side)
+        os.close(fd)
+    else:
+        # The end of input may win over the signal.
+        checks["code"] = status != -1 and os.waitstatus_to_exitcode(status) in (0, 129)
+    if not all(checks.values()):
+        print(how + " after %.1f s, status %s: " % (took, status) + repr((out + tail)[-1500:]), file=sys.stderr)
+    return {"end-" + how + "-" + k: v for k, v in checks.items()}
 
 
 def main():
@@ -129,6 +208,8 @@ def main():
         # The scroll region leaves the bottom row (of 40) to the status line, and is reset to all 40 at the end.
         "status-line": "\x1b[1;39r" in text and "· ws · SL ask" in text and "\x1b[1;40r" in text[-400:],
     }
+    for how in ("quit", "term", "window"):
+        checks.update(end(binary, how))
     ok = all(checks.values())
     print(json.dumps({"check": "tui-pty", "status": "pass" if ok else "fail", "checks": checks}))
     if not ok:

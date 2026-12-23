@@ -91,19 +91,8 @@ public final class SecuritySuite {
             return new Outcome(c.id(), "fail", e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
             if (root.startsWith(Path.of("/var/tmp"))) {
-                removeTree(root);
+                dev.jharness.lsp.NonBlockingFolder.deleteTree(root);
             }
-        }
-    }
-
-    private static void removeTree(Path root) {
-        try (var w = Files.walk(root)) {
-            for (Path f : w.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                f.toFile().setWritable(true);
-                Files.deleteIfExists(f);
-            }
-        } catch (Exception e) {
-            // A leftover folder in /var/tmp only costs space.
         }
     }
 

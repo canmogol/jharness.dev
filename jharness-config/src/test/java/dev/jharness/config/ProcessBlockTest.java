@@ -41,7 +41,8 @@ class ProcessBlockTest {
     /** What {@code ps} shows of the probe's arguments and environment once it is ready. */
     private static String block(String mode) throws Exception {
         List<String> cmd = new ArrayList<>(List.of(
-                System.getProperty("java.home") + "/bin/java",
+                java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java")
+                        .toString(),
                 "--enable-native-access=ALL-UNNAMED",
                 "-cp",
                 System.getProperty("java.class.path"),

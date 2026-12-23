@@ -5,7 +5,8 @@ import java.util.Locale;
 
 /**
  * Spec 228: names compared as the file systems that ignore case compare them. APFS folds case fully ({@code ſ} is
- * {@code s}, {@code ß} is {@code ss}) and ignores normalization; HFS+ also ignores some invisible characters. Two names
+ * {@code s}, {@code ß} is {@code ss}) and ignores normalization; HFS+ also ignores some invisible characters, and exFAT on
+ * macOS two of the private use area at a name's end. Two names
  * with one {@link #key} may be one file there, whether or not it exists yet, so a protected name is refused in every
  * spelling, and on every system: a repository made on one is checked out on another.
  */
@@ -31,7 +32,10 @@ public final class Spelling {
         return s.toLowerCase(Locale.ROOT).toUpperCase(Locale.ROOT);
     }
 
-    /** {@code s} without the characters HFS+ ignores in a name: joiners, direction marks and the byte order mark. */
+    /**
+     * {@code s} without the characters HFS+ ignores in a name (joiners, direction marks, the byte order mark), and the two
+     * that macOS drops from the end of one on exFAT.
+     */
     static String withoutIgnored(String s) {
         StringBuilder b = null;
         for (int i = 0; i < s.length(); i++) {
@@ -39,7 +43,9 @@ public final class Spelling {
             boolean ignored = c >= 0x200c && c <= 0x200f
                     || c >= 0x202a && c <= 0x202e
                     || c >= 0x206a && c <= 0x206f
-                    || c == 0xfeff;
+                    || c == 0xfeff
+                    || c == 0xf000
+                    || c == 0xf02a;
             if (ignored && b == null) {
                 b = new StringBuilder(s.substring(0, i));
             } else if (!ignored && b != null) {

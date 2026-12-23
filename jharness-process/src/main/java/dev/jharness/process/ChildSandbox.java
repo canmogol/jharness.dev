@@ -484,7 +484,7 @@ public final class ChildSandbox {
                 return unavailable(real, m, SANDBOX_EXEC + " is missing");
             }
             try {
-                projectFolderOnHfs(real.workspace());
+                projectFolderWhereNamesDiffer(real.workspace());
             } catch (IOException e) {
                 return unavailable(
                         real, m, "cannot create " + real.workspace().resolve(".jharness") + ": " + e.getMessage());
@@ -553,12 +553,12 @@ public final class ChildSandbox {
     }
 
     /**
-     * Spec 228: on an HFS+ volume (an older external disk, a disk image) the project's {@code .jharness} is made when it
-     * isn't there. HFS+ ignores some invisible characters in a name and Seatbelt doesn't, so a child could make the folder
-     * under such a name; one that exists is matched by where it is. APFS needs nothing: Seatbelt folds names as it does.
+     * Spec 228: on an HFS+ or exFAT volume (an external disk, a disk image) the project's {@code .jharness} is made when it
+     * isn't there. Both ignore some characters in a name that Seatbelt doesn't, so a child could make the folder under such
+     * a name; one that exists is matched by where it is. APFS needs nothing: Seatbelt folds names as it does.
      */
-    static void projectFolderOnHfs(Path workspace) throws IOException {
-        if (Files.getFileStore(workspace).type().equals("hfs")) {
+    static void projectFolderWhereNamesDiffer(Path workspace) throws IOException {
+        if (List.of("hfs", "exfat").contains(Files.getFileStore(workspace).type())) {
             Files.createDirectories(workspace.resolve(".jharness"));
         }
     }

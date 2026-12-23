@@ -4,7 +4,7 @@ Spec: `spec.md` · Status: Done (D-262 proposed) · Created: 2026-12-23
 
 ## Approach
 
-- Measure first, with made-up keys: what macOS answers about another process, which Seatbelt rules change that, and which names APFS and HFS+ take for one.
+- Measure first, with made-up keys: what macOS answers about another process, which Seatbelt rules change that, and which names APFS, HFS+, exFAT and FAT take for one.
 - One place for each rule: `ProcessBlock`, `Spelling`, `HiddenHome`, `SessionTemp`.
 
 ## What was tried against F-M01
@@ -23,9 +23,11 @@ Spec: `spec.md` · Status: Done (D-262 proposed) · Created: 2026-12-23
 | `ProcessBlock` (new) | `jharness-config`; called first in `Main.main` and in `Smoke.main`; native access entry in `reachability-metadata.json`; `ArchitectureTest` names it |
 | `Spelling` (new) | `jharness-security`; used by `FilePolicy`, `DenyList`, `MountStore`, `InstructionFiles`, `FolderInstructions`, `BuildOperations`, `ToolDefinition`, `GitOperations` |
 | Git | The changed names that could be `.jharness` are listed with two fixed patterns (names that start with a dot, names with characters outside ASCII) and compared by `Spelling`; a list too long to read refuses the call |
-| HFS+ | `ChildSandbox.projectFolderOnHfs`, at `detect` |
+| HFS+, exFAT | `ChildSandbox.projectFolderWhereNamesDiffer`, at `detect` |
 | Hidden places | `HiddenHome` |
-| `SessionTemp` (new) | `jharness-agent`; used by `Session` |
+| `Ending` (new) | `jharness-cli`; installed by `Main` around a session; `Tui.end`, `TerminalPrompter.endAsking`, `Session.stopWork` |
+| `SessionTemp` (new) | `jharness-agent`; used by `Session`, whose `close` runs once, a second caller waiting |
+| `deleteTree`, `deleteFolder` | `NonBlockingFolder` (`jharness-lsp`); `PlainFiles.removeFolder` for `HostApi.deleteFolder` |
 
 ### Rejected alternatives
 
@@ -33,7 +35,8 @@ Spec: `spec.md` · Status: Done (D-262 proposed) · Created: 2026-12-23
 | --- | --- |
 | Start JHarness again without the key and hand it over a pipe | A second process start each time, and the first one keeps the key unless it is replaced; clearing does the same with less |
 | Remove temp folders by age | A session may run for days |
-| Remove the temp folder when the terminal goes | It doesn't cover a kill or a crash; the start-up pass covers all three |
+| Remove leftovers at a later start, by a lock in the folder | Built first and taken out after the review: a build can write what such a pass trusts, for a low finding |
+| Clean up in a shutdown hook | JLine's own hook closes the terminal at the same time, so it isn't left as a normal end leaves it |
 | Compare `.jharness` by asking the file system | There is nothing to ask while the folder doesn't exist |
 
 ## Constitution check
@@ -54,7 +57,7 @@ Spec: `spec.md` · Status: Done (D-262 proposed) · Created: 2026-12-23
 
 ## Regression runs
 
-Each on master's code, with the new classes there but unused.
+Each on master's code, with the new classes there but unused; the exFAT row and the last four, written after the review, on this branch with each fix taken out.
 
 | Test | Without the fix | Seen on |
 | --- | --- | --- |
@@ -63,15 +66,20 @@ Each on master's code, with the new classes there but unused.
 | `SpellingApiTest` | `writeFile` writes the file | Both |
 | `HostApiCodeTest#anEditOntoADeniedOrHiddenFileIsRefusedWhole` | The language server's edit is taken | Both |
 | `GitSwitchUpdateTest` (2 new), `GitNetworkTest` (pull) | The switch, restore and pull run | Both |
-| `HfsProjectFolderTest` | The child writes the file | macOS |
+| `VolumeProjectFolderTest` | The child writes the file, on HFS+ and exFAT | macOS |
 | `HomeCredentialsPolicyTest#keychainsAndAppStoreKeysAreOutOfReach`, `ToolDefinitionTest#protectedHomeFoldersAreRefusedInEverySpelling`, `MountsTest#aCredentialFolderIsNeverMounted` | Allowed | Both |
-| `SessionTempWiringTest`, 3 of `SessionTempTest` | The folder stays | Both |
+| `SessionTempTest#aFolderSwappedWhileItGoesTakesNothingOutside` | Files outside are deleted | Both |
+| `PathSwapApiTest#anEmptiedFolderSwappedForALinkLeadsNowhere` | The empty folder elsewhere is deleted | Both |
+| `MainEndingTest#aSignalEndsTheSessionInOrder` (4) | The turn doesn't end in order and the temp folder stays | Both |
+| `scripts/tui-pty-check.py`, the `end-` checks | With an older binary the temp folder stays, and SIGTERM leaves the terminal's modes on | Linux |
 
-Never seen failing, as what they hold was right already: `OutsideProcessesTest` (both systems), `ESC-10` on Linux, `SessionTempTest#whatIsntSurelyALeftoverStays` and `#anotherUsersFolderStays`.
+Never seen failing, as what they hold was right already: `OutsideProcessesTest` (both systems), `ESC-10` on Linux, `SessionTempTest#linksGoAndWhatTheyLeadToStays` (but for its read-only folder) and `#aFolderSwappedForALinkItselfStays`, `MainEndingTest#anIgnoredHangupStaysIgnored`.
 
 ## Checks
 
 - [x] `mvn verify` on Linux and macOS, every module
-- [x] The native `jharness` on macOS with a made-up key: a sandboxed `npm test` that asks about every process above it finds no key and no argument of JHarness; `ps` shows the program's path only; another spelling of `.jharness` is refused; a killed session's temp folder stays while it is locked and goes at the next start
+- [x] The native `jharness` on macOS with a made-up key: a sandboxed `npm test` that asks about every process above it finds no key and no argument of JHarness; `ps` shows the program's path only; another spelling of `.jharness` is refused
+- [x] The same binary in a real terminal multiplexer window, with a sandboxed `npm test` running: closing the window, with and without a shell in it, and SIGTERM end JHarness and its children in under a second and leave no temp folder; after `kill -9` the folder stays, as documented
+- [x] `scripts/tui-pty-check.py` with that binary on macOS, and with the JVM build on Linux: closed window, SIGTERM and Ctrl-D
 - [x] The native smoke binary on macOS, with the security suites (`ESC-10` included)
 - [ ] CI green

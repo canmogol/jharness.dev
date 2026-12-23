@@ -287,17 +287,15 @@ public final class Checkpoints {
         for (Path d : old) {
             try {
                 long size = 0;
-                List<Path> all;
                 try (var walk = Files.walk(d)) {
-                    all = walk.sorted(java.util.Comparator.reverseOrder()).toList();
-                }
-                for (Path x : all) {
-                    if (Files.isRegularFile(x, LinkOption.NOFOLLOW_LINKS)) {
-                        size += Files.size(x);
+                    for (Path x : (Iterable<Path>) walk::iterator) {
+                        if (Files.isRegularFile(x, LinkOption.NOFOLLOW_LINKS)) {
+                            size += Files.size(x);
+                        }
                     }
                 }
-                for (Path x : all) {
-                    Files.delete(x);
+                if (!dev.jharness.lsp.NonBlockingFolder.deleteTree(d)) {
+                    continue;
                 }
                 sessions++;
                 bytes += size;
