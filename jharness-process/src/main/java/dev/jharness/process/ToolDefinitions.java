@@ -485,7 +485,7 @@ public final class ToolDefinitions {
         return dev.jharness.config.ProjectFolder.loads(home, workspace, "tools");
     }
 
-    /** Each project tool file's SHA-256, by tool name: what the user confirms (D-066). */
+    /** Each project tool file's SHA-256, by tool name: what the user confirms (D-066). A link never loads, so it isn't one. */
     public static Map<String, String> projectHashes(Path home, Path workspace) {
         Map<String, String> out = new TreeMap<>();
         if (!loads(home, workspace)) {
@@ -493,7 +493,9 @@ public final class ToolDefinitions {
         }
         for (Path f : files(projectFolder(workspace))) {
             String n = f.getFileName().toString();
-            out.put(n.substring(0, n.length() - 5), hashOf(f));
+            if (!Files.isSymbolicLink(f)) {
+                out.put(n.substring(0, n.length() - 5), hashOf(f));
+            }
         }
         return out;
     }

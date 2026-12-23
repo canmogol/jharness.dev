@@ -473,9 +473,8 @@ class ProjectLinksTest {
             var tools = ToolDefinitions.describeProject(home, ws);
             assertEquals(2, tools.size());
             tools.forEach(t -> assertTrue(t.error().contains("not a link"), t.toString()));
-            assertEquals(
-                    java.util.Set.of("t", "zero"),
-                    ToolDefinitions.projectHashes(home, ws).keySet());
+            // One that can't load needs no confirming, which would leave out the project's other tools too.
+            assertEquals(Map.of(), ToolDefinitions.projectHashes(home, ws));
             assertEquals(List.of("h.js"), Session.projectHooks(home, ws));
             assertEquals(List.of(), Session.projectSkills(home, ws));
             List<String> plugins = Session.projectPlugins(home, ws);
