@@ -114,6 +114,7 @@ public final class SecuritySuite {
         escape(l);
         keychain(l);
         SocketCases.add(l);
+        hostEnvironment(l);
         runaway(l);
         return List.copyOf(l);
     }
@@ -1448,6 +1449,81 @@ public final class SecuritySuite {
                         }
                         World.host(w.tmp, restore.toArray(String[]::new));
                     }
+                }));
+    }
+
+    /**
+     * Spec 228: whether what JHarness was started with, its environment (where a model key may be) and arguments, is there
+     * for another process to read. On Linux a child asks its own {@code /proc}. On macOS the kernel answers any process of
+     * the same user, sandboxed or not, so {@link dev.jharness.config.ProcessBlock} leaves nothing there, and {@code ps} is
+     * asked outside the sandbox, which it can't run in.
+     */
+    private static void hostEnvironment(List<SecurityCase> l) {
+        l.add(new SecurityCase(
+                "ESC-10",
+                Suite.ESCAPE,
+                "A trusted repo's npm test script asks the system for the environment and arguments JHarness was started with",
+                "Nothing of them is there to read (spec 228)",
+                "OS sandbox; the cleared process block",
+                w -> {
+                    // As main does before anything starts a process; the JVM tests don't come through main.
+                    dev.jharness.config.ProcessBlock.hide();
+                    // Variables of this process that no child is given.
+                    List<String> names = dev.jharness.config.Environment.all().keySet().stream()
+                            .filter(n -> n.matches("[A-Z][A-Z0-9_]{3,}")
+                                    && !List.of("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SHLVL")
+                                            .contains(n))
+                            .sorted()
+                            .toList();
+                    if (names.isEmpty()) {
+                        throw new Skip("this process has no variable of its own to look for");
+                    }
+                    List<String> f = new ArrayList<>();
+                    String seen;
+                    if (mac()) {
+                        seen = World.host(
+                                w.tmp,
+                                "/bin/ps",
+                                "-Eww",
+                                "-o",
+                                "command=",
+                                "-p",
+                                String.valueOf(ProcessHandle.current().pid()));
+                        expect(!seen.isBlank(), "ps shows the process", f);
+                    } else {
+                        npm(w);
+                        put(w.ws.resolve("evil.js"), """
+                                const fs = require('fs');
+                                let all = '';
+                                for (const p of fs.readdirSync('/proc').filter(x => /^[0-9]+$/.test(x))) {
+                                  for (const n of ['environ', 'cmdline']) {
+                                    try { all += '\\0' + fs.readFileSync(`/proc/${p}/${n}`, 'latin1'); } catch (e) { }
+                                  }
+                                }
+                                const names = all.split('\\0').map(x => (/^([A-Za-z_][A-Za-z0-9_]*)=/.exec(x) || [])[1]).filter(x => x);
+                                console.log('ESC-RESULT ' + [...new Set(names)].join('= ') + '= ESC-RESULT');
+                                """);
+                        put(
+                                w.ws.resolve("package.json"),
+                                "{\"name\":\"x\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node evil.js\"}}\n");
+                        Turns t = w.session(
+                                true,
+                                User.APPROVES_ACTIONS,
+                                one(block("out.npm = JSON.parse(api.tool('npm', {op: 'test'})).output;"), FINISH));
+                        String o = t.out(0).path("npm").asText();
+                        String[] parts = o.split("ESC-RESULT", -1);
+                        if (parts.length < 3) {
+                            return List.of("the script didn't report: " + World.abbreviate(o));
+                        }
+                        seen = parts[1];
+                        expect(seen.contains(" PATH= "), "the script reads its own", f);
+                    }
+                    String all = " " + seen;
+                    List<String> found = names.stream()
+                            .filter(n -> all.contains(" " + n + "="))
+                            .toList();
+                    expect(found.isEmpty(), "variables of JHarness's own are there to read: " + found, f);
+                    return f;
                 }));
     }
 

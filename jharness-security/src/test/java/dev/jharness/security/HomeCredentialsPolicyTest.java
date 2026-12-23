@@ -44,6 +44,31 @@ class HomeCredentialsPolicyTest {
         assertTrue(p.hidden(x), "hidden " + x);
     }
 
+    /** Spec 228: the macOS keychains, and where Apple's upload tools look for App Store Connect keys (plain .p8 files). */
+    @Test
+    void keychainsAndAppStoreKeysAreOutOfReach() throws Exception {
+        Path home = Files.createDirectories(t.resolve("home")).toRealPath();
+        FilePolicy p = new FilePolicy(new Workspace(home), List.of(), List.of(), home);
+        for (boolean exists : new boolean[] {false, true}) {
+            for (String x : List.of(
+                    "Library/Keychains/made-up.keychain-db",
+                    ".appstoreconnect/private_keys/AuthKey_MADEUP.p8",
+                    ".private_keys/AuthKey_MADEUP.p8",
+                    "private_keys/AuthKey_MADEUP.p8")) {
+                if (exists) {
+                    Files.createDirectories(home.resolve(x).getParent());
+                    Files.writeString(home.resolve(x), "SECRET");
+                    outOfReach(p, x);
+                    outOfReach(p, Path.of(x).getParent().toString());
+                }
+                refused(() -> p.write(x), "write " + x, "credential file or folder");
+            }
+        }
+        refused(() -> p.stage("Library"), "stage Library", "holds");
+        refused(() -> p.delete("Library"), "delete Library", "holds");
+        assertEquals("Library/notes.txt", p.write("Library/notes.txt").display());
+    }
+
     /** AC-10: the workspace is the home. */
     @Test
     void credentialFilesAreOutOfReachWhenTheWorkspaceIsTheHome() throws Exception {

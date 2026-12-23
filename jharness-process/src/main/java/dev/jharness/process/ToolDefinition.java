@@ -3,6 +3,10 @@ package dev.jharness.process;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.Json;
+import dev.jharness.security.FilePolicy;
+import dev.jharness.security.HiddenHome;
+import dev.jharness.security.Spelling;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -862,9 +866,13 @@ public final class ToolDefinition {
             }
             return v;
         }
-        if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
+        if (Spelling.inProjectFolder(rel)) {
             throw new DefinitionException(
                     at + ": ~/.jharness holds JHarness's own settings and secrets; no tool reads it");
+        }
+        if (FilePolicy.under(Path.of(rel), Path.of(HiddenHome.KEYCHAINS))) {
+            throw new DefinitionException(
+                    at + ": ~/" + HiddenHome.KEYCHAINS + " holds your keychains; no tool reads it");
         }
         // Spec 197 (D-227): any other path under the home too. On Linux a child's root holds only the system's and its
         // toolchain's folders, so a file the tool reads by itself, such as its own config, is given here.
@@ -882,7 +890,7 @@ public final class ToolDefinition {
                     where + ": writable entry " + n.asText() + " must be a folder below your home");
         }
         String first = rel.split("/")[0];
-        if (SENSITIVE.contains(first)) {
+        if (SENSITIVE.stream().anyMatch(s -> Spelling.same(s, first))) {
             throw new DefinitionException(where + ": " + n.asText()
                     + " can't be made writable (keys, settings and JHarness's own files live there)");
         }

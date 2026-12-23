@@ -13,6 +13,7 @@ import dev.jharness.net.forge.GitHubForge;
 import dev.jharness.net.forge.GitRemote;
 import dev.jharness.net.forge.Proposal;
 import dev.jharness.security.Operation;
+import dev.jharness.security.Spelling;
 import dev.jharness.security.Workspace;
 import java.net.URI;
 import java.nio.file.Path;
@@ -722,39 +723,57 @@ public final class GitOperations {
                 + "), JHarness project configuration, which the agent can't change; ask the user to " + verb;
     }
 
+    /**
+     * What a diff is asked for to find changes to {@code .jharness/} in any spelling ({@link #projectFile} then picks them):
+     * every name that starts with a dot, or with a character outside ASCII, as one HFS+ ignores may come first.
+     */
+    private static final List<String> PROJECT_CANDIDATES = List.of(".*", "[^ -~]*");
+
+    /**
+     * The first path of a {@code -z} list that lies in {@code .jharness/}, in any spelling, or null when none does. A line
+     * break ends a name too, as git's warnings come in the same output.
+     */
+    private static String projectFile(String names) {
+        for (String n : names.split("[\0\n]")) {
+            if (Spelling.inProjectFolder(n)) {
+                return n;
+            }
+        }
+        return null;
+    }
+
     /** The first file under {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
     private String configChange(String rev, Duration t, Map<String, String> env) {
-        ProcessResult d = runner.run(
-                git,
-                concat(
-                        HARDENING,
-                        List.of(
-                                "diff",
-                                "--name-only",
-                                "--no-ext-diff",
-                                "--no-textconv",
-                                "HEAD",
-                                rev,
-                                "--",
-                                ".jharness")),
-                workspace.root(),
-                t,
-                env,
-                LOCAL);
+        ProcessResult d = projectDiff(List.of("HEAD", rev), t, env);
         if (d.exitCode() != 0) {
             // No HEAD yet (or no such rev): everything the target holds under .jharness/ would be new.
-            d = runner.run(
-                    git,
-                    concat(HARDENING, List.of("ls-tree", "-r", "--name-only", rev, "--", ".jharness")),
-                    workspace.root(),
-                    t,
-                    env,
-                    LOCAL);
+            d = query(t, env, "ls-tree", "--name-only", "-z", rev);
             if (d.exitCode() != 0) {
                 return null;
             }
         }
-        return d.full().isBlank() ? null : d.full().strip().lines().findFirst().orElse("");
+        return firstProjectFile(d);
+    }
+
+    /** The changed names among {@link #PROJECT_CANDIDATES}, relative to the workspace, a rename as both its names. */
+    private ProcessResult projectDiff(List<String> between, Duration t, Map<String, String> env) {
+        List<String> all = new ArrayList<>(
+                List.of("diff", "--name-only", "-z", "--relative", "--no-renames", "--no-ext-diff", "--no-textconv"));
+        all.addAll(between);
+        all.add("--");
+        all.addAll(PROJECT_CANDIDATES);
+        // Patterns, so without --literal-pathspecs; they are fixed, and nothing of the request is among the paths.
+        return runner.run(git, concat(HARDENING_MAGIC, all), workspace.root(), t, env, LOCAL);
+    }
+
+    /** {@link #projectFile} of a git answer; one too long to have been kept whole is refused rather than half checked. */
+    private static String firstProjectFile(ProcessResult r) {
+        String f = projectFile(r.full());
+        if (f == null && r.fullTruncated()) {
+            throw new OperationException(
+                    "too many changed files to check that .jharness/ stays as it is; ask the user to do it");
+        }
+        return f;
     }
 
     /** Spec 136: a branch, its upstream and the commits between them; {@code from} and {@code to} are full hashes. */
@@ -971,25 +990,15 @@ public final class GitOperations {
      * project configuration; then the agent names the files to restore, or the user restores.
      */
     private void refuseConfigRestore(List<String> paths, Duration t, Map<String, String> env) {
-        boolean covers = paths.stream()
-                .anyMatch(p -> p.isEmpty()
-                        || p.equals(".")
-                        || ".jharness".startsWith(p.endsWith("/") ? p : p + "/")
-                        || p.equals(".jharness"));
+        boolean covers = paths.stream().anyMatch(p -> p.isEmpty() || p.equals(".") || Spelling.inProjectFolder(p));
         if (!covers) {
             return;
         }
-        ProcessResult d = runner.run(
-                git,
-                concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "--", ".jharness")),
-                workspace.root(),
-                t,
-                env,
-                LOCAL);
-        if (d.exitCode() == 0 && !d.full().isBlank()) {
+        ProcessResult d = projectDiff(List.of(), t, env);
+        String changed = d.exitCode() == 0 ? firstProjectFile(d) : null;
+        if (changed != null) {
             throw new OperationException(
-                    "restoring " + String.join(" ", paths) + " would change .jharness/ ("
-                            + d.full().strip().lines().findFirst().orElse("")
+                    "restoring " + String.join(" ", paths) + " would change .jharness/ (" + changed
                             + "), JHarness project configuration, which the agent can't change; name the files to restore, or ask the user");
         }
     }

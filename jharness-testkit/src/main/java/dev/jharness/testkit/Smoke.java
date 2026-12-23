@@ -43,6 +43,7 @@ public final class Smoke {
         if (args.length > 0 && args[0].equals(dev.jharness.process.ProxyBridge.FLAG)) {
             System.exit(dev.jharness.process.ProxyBridge.run(java.util.Arrays.copyOfRange(args, 1, args.length)));
         }
+        dev.jharness.config.ProcessBlock.hide();
         if (args.length > 0 && args[0].equals("--bench")) {
             int n = args.length > 1 ? Integer.parseInt(args[1]) : 20;
             System.out.println(Json.write(Bench.run(n, Files.createTempDirectory("jharness-bench"))));

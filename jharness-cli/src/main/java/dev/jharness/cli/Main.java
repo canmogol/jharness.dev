@@ -194,6 +194,13 @@ public final class Main implements Callable<Integer> {
             // Inside the Linux sandbox: forward the proxy port and run the build tool (D-049).
             System.exit(dev.jharness.process.ProxyBridge.run(java.util.Arrays.copyOfRange(args, 1, args.length)));
         }
+        // Before anything starts a process (the bridge above runs with its own environment, in the sandbox).
+        try {
+            dev.jharness.config.ProcessBlock.hide();
+        } catch (IllegalStateException e) {
+            System.err.println("jharness: " + e.getMessage());
+            System.exit(1);
+        }
         Thread.setDefaultUncaughtExceptionHandler(Main::uncaughtAnywhere);
         System.exit(run(new Main(), args));
     }

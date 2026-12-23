@@ -131,6 +131,11 @@ public final class MountStore {
             throw new IllegalArgumentException(real + (FilePolicy.under(real, own.get()) ? " is in" : " holds")
                     + " JHarness's own folder " + own.get() + ", which the agent can't read");
         }
+        var credential = files.credential(real, false);
+        if (credential.isPresent()) {
+            throw new IllegalArgumentException(real + " is in " + credential.get()
+                    + ", a credential file or folder JHarness hides from the agent and every process");
+        }
         return real;
     }
 

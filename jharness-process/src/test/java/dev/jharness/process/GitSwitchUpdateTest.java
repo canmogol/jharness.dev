@@ -370,6 +370,57 @@ class GitSwitchUpdateTest {
     }
 
     /**
+     * Spec 228: a branch that holds the project's folder in another spelling, which macOS takes for the same one, is the
+     * user's to switch to, as with {@code .jharness/} itself.
+     */
+    @Test
+    void anotherSpellingOfTheProjectFolderIsRefusedToo() throws Exception {
+        commitFile("A.java", "class A {}\n", "first");
+        sh("push", "-q", "-u", "origin", "main");
+        int n = 0;
+        for (String name : List.of(".JHARNESS", ".jharne\u017fs", "\u200c.jharness")) {
+            String branch = "other" + n++;
+            // Written into the index only, so the test needs no such folder on disk.
+            String blob = blob("{}\n");
+            sh("switch", "-q", "-c", branch);
+            sh("update-index", "--add", "--cacheinfo", "100644," + blob + "," + name + "/settings.json");
+            sh("commit", "-q", "-m", "config");
+            sh("push", "-q", "origin", branch);
+            sh("reset", "-q", "--hard", "main");
+            sh("switch", "-q", "main");
+            sh("branch", "-q", "-D", branch);
+            sh("fetch", "-q", "origin");
+            String js = "{\"op\":\"switch\",\"branch\":\"" + branch + "\"}";
+            OperationException e = assertThrows(OperationException.class, () -> git.run(req(js)), name);
+            assertTrue(e.getMessage().contains("would change .jharness/"), name + ": " + e.getMessage());
+            assertEquals("main", sh("rev-parse", "--abbrev-ref", "HEAD"));
+        }
+    }
+
+    private String blob(String text) throws Exception {
+        Path f = tmp.resolve("blob.txt");
+        Files.writeString(f, text);
+        return sh("hash-object", "-w", f.toString());
+    }
+
+    /** Spec 228: as {@code .jharness/}: a restore of the whole workspace keeps the user's change to it. */
+    @Test
+    void aRestoreKeepsTheProjectFolderInAnotherSpelling() throws Exception {
+        commitFile("A.java", "class A {}\n", "first");
+        String blob = blob("{}\n");
+        sh("update-index", "--add", "--cacheinfo", "100644," + blob + ",.JHARNESS/settings.json");
+        sh("commit", "-q", "-m", "config");
+        Files.createDirectories(ws.resolve(".JHARNESS"));
+        Files.writeString(ws.resolve(".JHARNESS/settings.json"), "{\"user\": 1}\n");
+        for (String p : List.of(".", ".JHARNESS")) {
+            OperationException e = assertThrows(
+                    OperationException.class, () -> git.run(req("{\"op\":\"restore\",\"paths\":[\"" + p + "\"]}")), p);
+            assertTrue(e.getMessage().contains("would change .jharness/"), p + ": " + e.getMessage());
+        }
+        assertEquals("{\"user\": 1}\n", Files.readString(ws.resolve(".JHARNESS/settings.json")));
+    }
+
+    /**
      * Security regression (found while specifying 136): a plain switch to a branch that exists only as origin/rules
      * made git create it from the remote branch, and the .jharness/ check, which looked for a local "rules", let it pass.
      */

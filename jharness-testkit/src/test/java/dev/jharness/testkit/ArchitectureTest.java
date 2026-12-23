@@ -110,6 +110,7 @@ class ArchitectureTest {
                     "native calls",
                     Pattern.compile("\\bnativeLinker\\s*\\(|SymbolLookup\\s*\\.\\s*(libraryLookup|loaderLookup)\\b"),
                     List.of(
+                            "jharness-config/src/main/java/dev/jharness/config/ProcessBlock.java",
                             "jharness-process/src/main/java/dev/jharness/process/Libc.java",
                             "jharness-lsp/src/main/java/dev/jharness/lsp/Posix.java",
                             "jharness-lsp/src/main/java/dev/jharness/lsp/ProcessUsage.java",

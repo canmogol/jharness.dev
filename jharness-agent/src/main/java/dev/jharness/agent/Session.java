@@ -57,7 +57,7 @@ public final class Session implements AutoCloseable {
     private final TurnCounter turns;
     private final Settings settings;
     private EgressProxy proxy;
-    private Path sessionDir;
+    private SessionTemp temp;
     private volatile Secrets secrets;
     /** Spec 183: what the session's timed waits read; the real clock but in tests. */
     private volatile dev.jharness.events.HostClock clock = dev.jharness.events.HostClock.SYSTEM;
@@ -356,7 +356,9 @@ public final class Session implements AutoCloseable {
         String contextNotice = provider.discoverContext();
         // <sessionDir>/tmp is the children's TMPDIR; <sessionDir>/net holds the proxy socket and Maven's settings
         // (D-049).
-        Path sessionDir = Files.createTempDirectory("jharness-");
+        SessionTemp temp = SessionTemp.create(Path.of(System.getProperty("java.io.tmpdir")));
+        SessionTemp.sweepInBackground();
+        Path sessionDir = temp.dir();
         Path childTmp = Files.createDirectory(sessionDir.resolve("tmp"), OWNER_ONLY);
         Path netDir = Files.createDirectory(sessionDir.resolve("net"), OWNER_ONLY);
         // Spec 177: the deny list's workspace files are hidden from children too (F-02), as the wider home list is
@@ -849,7 +851,7 @@ public final class Session implements AutoCloseable {
         plans.useSkills(skills, new SkillStore(home, ws.root(), access.trusted(), bus, turns));
         s.skills = skills;
         s.proxy = proxy;
-        s.sessionDir = sessionDir;
+        s.temp = temp;
         return s;
     }
 
@@ -3006,8 +3008,8 @@ public final class Session implements AutoCloseable {
             HttpClients.stopProxy(proxy.address());
             proxy.close();
         }
-        if (sessionDir != null) {
-            deleteTree(sessionDir);
+        if (temp != null) {
+            temp.close();
         }
         if (bodies != null) {
             bodies.close();
@@ -3018,19 +3020,4 @@ public final class Session implements AutoCloseable {
     private static final java.nio.file.attribute.FileAttribute<?> OWNER_ONLY =
             java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
                     java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-
-    /** Removes the session folder (children's temp folder, proxy socket, Maven settings); best effort. */
-    private static void deleteTree(Path root) {
-        try (var walk = Files.walk(root)) {
-            walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> {
-                try {
-                    Files.deleteIfExists(f);
-                } catch (IOException e) {
-                    // left for the OS to clean
-                }
-            });
-        } catch (IOException e) {
-            // already gone
-        }
-    }
 }
