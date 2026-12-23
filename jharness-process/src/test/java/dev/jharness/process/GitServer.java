@@ -52,6 +52,9 @@ final class GitServer implements AutoCloseable {
 
     volatile boolean requireAuth = true;
 
+    /** When set, every request fails with this text, which git prints as {@code remote:} lines. */
+    volatile String failure;
+
     GitServer(Path tmp, Path workspace, EventBus bus) throws Exception {
         git = Executables.resolve("git", workspace).orElseThrow().path();
         root = Files.createDirectories(tmp.resolve("srv"));
@@ -222,6 +225,13 @@ final class GitServer implements AutoCloseable {
             String query = x.getRequestURI().getRawQuery();
             String path = x.getRequestURI().getPath();
             requests.add(path + " " + (auth == null ? "-" : auth));
+            if (failure != null) {
+                byte[] b = failure.getBytes(StandardCharsets.UTF_8);
+                x.getResponseHeaders().add("Content-Type", "text/plain; charset=utf-8");
+                x.sendResponseHeaders(500, b.length);
+                x.getResponseBody().write(b);
+                return;
+            }
             for (Map.Entry<String, String> r : redirects.entrySet()) {
                 if (path.startsWith(r.getKey())) {
                     x.getResponseHeaders()

@@ -28,7 +28,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-23
 
 | Piece | Where |
 | --- | --- |
-| git's output | `GitOperations` (`PRINTED`), `GitOutputFilter` (`mentions`) |
+| git's output | `GitOperations` (`PRINTED`), `GitOutputFilter` (`mentions`), `NameChecks` (bounds) |
 | Listing, checking, wording | `GitWorkFiles` (new) |
 | add, restore, commit, the questions, ignored files | `GitOperations` (`add`, `restore`, `commit`, `changed`, `acts`, `Undo`, `KEEP_IGNORED`) |
 | Counting hidden files in a commit, git's refusal lists | `GitOutputFilter` (`count`, `withoutNames`) |

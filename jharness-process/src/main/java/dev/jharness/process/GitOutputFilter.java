@@ -45,6 +45,11 @@ final class GitOutputFilter {
     /** Runs git with these arguments after the executable; {@code literal} keeps {@code --literal-pathspecs}. */
     interface Git {
         ProcessRunner.Separate run(boolean literal, List<String> args);
+
+        /** When the time these runs share ends, as {@link System#nanoTime}. */
+        default long deadline() {
+            return System.nanoTime() + java.time.Duration.ofDays(1).toNanos();
+        }
     }
 
     private final Git git;
@@ -53,6 +58,7 @@ final class GitOutputFilter {
     private final int outputChars;
     private Path top;
     private String prefix;
+    private boolean outside;
 
     /**
      * @param hidden the file policy's {@code hidden}: a workspace-relative path, or an absolute one outside the workspace
@@ -89,13 +95,15 @@ final class GitOutputFilter {
     /** Review (a): a run that failed is refused; git's message goes with it unless a line of it names a hidden path. */
     private OperationException failed(String what, ProcessRunner.Separate r) {
         String err = r.stderr().strip();
+        NameChecks checks = new NameChecks(this::hides, git.deadline(), NameChecks.MAX_LOOKS);
         boolean names = false;
         for (String line : err.split("\n")) {
-            names |= namesHidden(line);
+            names = names || namesHidden(line, checks);
         }
         // Any word of it that is a hidden path keeps the message out too ("fatal: bad object .env").
         for (String word : err.split("[\\s'\"(),]+")) {
-            names |= !word.isEmpty() && hides(word.endsWith(":") ? word.substring(0, word.length() - 1) : word);
+            names = names
+                    || !word.isEmpty() && checks.test(word.endsWith(":") ? word.substring(0, word.length() - 1) : word);
         }
         return new OperationException(what
                 + (r.timedOut() ? " ran out of time" : " failed (exit " + r.exitCode() + ")")
@@ -103,17 +111,17 @@ final class GitOutputFilter {
     }
 
     /** Whether one of git's message lines names a hidden path: its text before {@code ": "}, or a quoted part. */
-    private boolean namesHidden(String line) {
+    private static boolean namesHidden(String line, NameChecks checks) {
         int colon = line.indexOf(": ");
         if (colon > 0) {
             String head = line.substring(0, colon);
-            if (!List.of("error", "warning", "fatal").contains(head) && hides(head)) {
+            if (!List.of("error", "warning", "fatal").contains(head) && checks.test(head)) {
                 return true;
             }
         }
         var m = QUOTED.matcher(line);
         while (m.find()) {
-            if (hides(m.group(1))) {
+            if (checks.test(m.group(1))) {
                 return true;
             }
         }
@@ -132,6 +140,7 @@ final class GitOutputFilter {
     private ProcessResult repository() {
         ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--show-toplevel", "--show-prefix"));
         if (r.exitCode() != 0 || r.stdoutCut() || r.timedOut()) {
+            outside = r.exitCode() == 128 && !r.timedOut();
             String err = r.stderr().strip();
             String msg = (err.isEmpty() ? "git found no repository" : err) + "\n";
             return new ProcessResult(r.exitCode() == 0 ? 128 : r.exitCode(), msg, false, msg, false, r.timedOut(), 0);
@@ -377,22 +386,43 @@ final class GitOutputFilter {
         for (byte[] t : tokens(r, "git commit")) {
             all.add(new String(t, StandardCharsets.UTF_8));
         }
-        return new int[] {all.size(), (int) all.stream().filter(this::hides).count()};
+        NameChecks checks = new NameChecks(this::hides, git.deadline(), Integer.MAX_VALUE);
+        int hide = (int) all.stream().filter(checks).count();
+        return checks.missed() ? null : new int[] {all.size(), hide};
     }
 
     /**
-     * The output of a commit, switch or pull without the lines that name a hidden path. Only lines in
-     * the forms git prints about changed files go without a word ({@code  create mode 100644 src/.env}, {@code M\t.env}, a stat
-     * line {@code  .env | 2 +-}, {@code  rename src/{a => .env} (100%)}); another line that mentions one is replaced, except those that
-     * hold a commit's subject or a branch ({@code [main 1a2b3c] ...}). These ops print no file text. Unchanged when git finds no repository.
+     * The output of a commit, switch or pull without the lines that name a hidden path. Lines in the forms git prints about
+     * changed files go without a word ({@code  create mode 100644 src/.env}, {@code M\t.env}, a stat line
+     * {@code  .env | 2 +-}, {@code  rename src/{a => .env} (100%)}); another line that mentions one is replaced, except those
+     * that hold a commit's subject or a branch ({@code [main 1a2b3c] ...}). These ops print no file text. A line that can't
+     * be checked, within {@link NameChecks}' bounds or because git can't say where the workspace is, isn't shown.
      */
     ProcessResult withoutHiddenNames(ProcessResult r) {
-        if (repository() != null) {
-            return r;
+        boolean found;
+        try {
+            found = repository() == null;
+        } catch (OperationException e) {
+            found = false; // out of time
         }
-        String full = withoutNames(r.full());
-        String out = withoutNames(r.output());
-        if (full.equals(r.full()) && out.equals(r.output())) {
+        if (!found && outside) {
+            // No repository: git's message, whose names can only be the workspace's.
+            top = root;
+            prefix = "";
+            found = true;
+        }
+        NameChecks checks = new NameChecks(this::hides, git.deadline(), found ? NameChecks.MAX_LOOKS : 0);
+        String all = r.full();
+        boolean same = !r.truncated() && r.output().equals(all);
+        int at = all.length() - r.output().length();
+        boolean whole = !r.truncated()
+                || !r.fullTruncated() && at > 0 && all.endsWith(r.output()) && all.charAt(at - 1) == '\n';
+        String out = same ? null : withoutNames(r.output(), !whole, false, checks);
+        String full = withoutNames(all, false, r.fullTruncated(), checks);
+        if (same) {
+            out = full;
+        }
+        if (full.equals(all) && out.equals(r.output())) {
             return r;
         }
         return new ProcessResult(
@@ -419,22 +449,25 @@ final class GitOutputFilter {
     /** A file git lists under "would be overwritten by checkout:", or in the status a commit of nothing prints. */
     private static final java.util.regex.Pattern LISTED_LINE = java.util.regex.Pattern.compile("^\t(.+)$");
 
-    private String withoutNames(String text) {
-        StringBuilder b = new StringBuilder();
-        for (String line : text.split("(?<=\\n)", -1)) {
-            String l = line.endsWith("\n") ? line.substring(0, line.length() - 1) : line;
-            if (LISTED_LINE.matcher(l).matches() && mentions(l, this::hides)) {
-                // git refused because of this file; without a word on it the refusal would name no reason.
-                b.append("\t(a file ").append(GitWorkFiles.HIDDEN).append(")\n");
-            } else if (namesHiddenFile(l)) {
-                continue;
-            } else if (!isFileLine(l) && !NOT_ABOUT_FILES.matcher(l).matches() && mentions(l, this::hides)) {
-                b.append(GitWorkFiles.HIDDEN_LINE).append('\n');
-            } else {
-                b.append(line);
+    private static String withoutNames(String text, boolean cutStart, boolean cutEnd, NameChecks checks) {
+        return checks.lines(text, cutStart, cutEnd, l -> {
+            if (NOT_ABOUT_FILES.matcher(l).matches()) {
+                return l;
             }
-        }
-        return b.toString();
+            if (!checks.fits(l)) {
+                return null;
+            }
+            if (isFileLine(l)) {
+                return namesHiddenFile(l, checks) ? null : l;
+            }
+            if (!mentions(l, checks)) {
+                return l;
+            }
+            // git refused because of this file; without a word on it the refusal would name no reason.
+            return LISTED_LINE.matcher(l).matches()
+                    ? "\t(a file " + GitWorkFiles.HIDDEN + ")"
+                    : GitWorkFiles.HIDDEN_LINE;
+        });
     }
 
     private static final List<java.util.regex.Pattern> FILE_LINES =
@@ -447,6 +480,10 @@ final class GitOutputFilter {
 
     /** Whether a line of commit, switch or pull output names a hidden path, in the forms git prints them. */
     boolean namesHiddenFile(String line) {
+        return namesHiddenFile(line, this::hides);
+    }
+
+    private static boolean namesHiddenFile(String line, Predicate<String> hides) {
         List<String> candidates = new ArrayList<>();
         for (java.util.regex.Pattern p : FILE_LINES) {
             java.util.regex.Matcher m = p.matcher(line);
@@ -460,7 +497,7 @@ final class GitOutputFilter {
                 return true;
             }
             for (String side : sides(unquoted(c))) {
-                if (!side.isEmpty() && hides(side)) {
+                if (!side.isEmpty() && hides.test(side)) {
                     return true;
                 }
             }

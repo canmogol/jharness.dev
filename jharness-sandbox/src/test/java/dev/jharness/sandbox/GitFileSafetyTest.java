@@ -410,6 +410,33 @@ class GitFileSafetyTest {
         assertEquals("agent again\nthe user's\n", read("docs/a.md"));
     }
 
+    /** /undo has no copy of that text either: it names the file and writes nothing, unless forced. */
+    @Test
+    void undoNamesAFileTheUserChangedBetweenTwoEdits() throws Exception {
+        write("a.md", "old\n");
+        write("b.md", "old\n");
+        PermissionGate all = PermissionGate.allowAll();
+        run(all, "api.writeFile('a.md', 'agent\\n'); api.writeFile('b.md', 'agent\\n')");
+        write("a.md", "agent\nthe user's\n");
+        run(all, "api.editFile('a.md', 'agent', 'agent again')");
+        Checkpoints.Restore r = undo();
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of("a.md"), r.conflicts());
+        assertTrue(r.message().contains("a.md") && r.message().contains("--force"), r.message());
+        assertEquals("agent again\nthe user's\n", read("a.md"));
+        assertEquals("agent\n", read("b.md"), "nothing is written");
+
+        // The same when a later turn changed the file too and /rewind goes back over both.
+        turn++;
+        run(all, "api.editFile('a.md', 'agent again', 'later')");
+        assertFalse(cp.restore(0, false).done());
+        assertEquals("later\nthe user's\n", read("a.md"));
+        Checkpoints.Restore forced = cp.restore(0, true);
+        assertTrue(forced.done() && forced.message().contains("Overwrote"), forced.message());
+        assertEquals("old\n", read("a.md"));
+        assertEquals("old\n", read("b.md"));
+    }
+
     /** The same when the agent's first edit failed, so nothing recorded what it left. */
     @Test
     void restoreLeavesAFileTheUserChangedAfterAFailedEdit() throws Exception {

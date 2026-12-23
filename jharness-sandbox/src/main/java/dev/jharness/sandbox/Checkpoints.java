@@ -610,7 +610,8 @@ public final class Checkpoints {
      * Every file is read and checked before anything is written, and undo is idempotent. A file is
      * fine when it holds what the agent left (the newest entry's "after", or that entry's "before" when its write never
      * happened, H3), so it is restored, or already holds the target text (restored by an earlier, partial run), so it
-     * counts as restored without a write. Anything else changed since: a conflict, named, and nothing is written unless
+     * counts as restored without a write. Anything else changed since, or between two of the agent's edits in one turn, whose text no
+     * copy has: a conflict, named, and nothing is written unless
      * forced. A FIFO or anything else that isn't a plain file is refused at once without
      * being read (spec 203) and counts as changed. A file that then isn't restored, for any reason, keeps the undone turns exactly as they were (D1, H2): running the same
      * command again finishes it. Only a file over 10 MB, which was never saved, doesn't hold a turn back.
@@ -654,7 +655,8 @@ public final class Checkpoints {
                     if (!e.existed() || wanted == null || wanted.equals(bits)) {
                         already.add(e.path());
                     }
-                } else if (!now.equals(left)) {
+                } else if (!now.equals(left)
+                        || newestFirst.get(e.path()).stream().anyMatch(Entry::mixed)) {
                     conflicts.add(e.display());
                     Blocked b = blocker(e);
                     if (b != null) {

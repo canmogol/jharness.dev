@@ -94,7 +94,9 @@ final class GitWorkFiles {
             if (rest.exitCode() <= 1
                     && !rest.timedOut()
                     && rest.stderr().length() < ProcessRunner.FULL_OUTPUT_CHARS
-                    && withoutHidden(rest.stderr()).lines().noneMatch(l -> l.matches("(error|fatal): .*"))) {
+                    && withoutHidden(rest.stderr())
+                            .lines()
+                            .noneMatch(l -> l.matches("(error|fatal): .*") || l.contains(NameChecks.NOT_SHOWN))) {
                 dry = rest;
                 exit = 0;
                 unreadable = true;
@@ -473,19 +475,29 @@ final class GitWorkFiles {
         return new Unlisted(what + " got a listing that can't be read, so nothing was changed");
     }
 
-    /** git's messages with each line that names a hidden file replaced. */
+    /** git's messages with each line that names a hidden file, or can't be checked, replaced. */
     private String withoutHidden(String text) {
         if (text.isBlank()) {
             return text;
         }
-        ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--show-prefix"));
-        String top = r.exitCode() == 0 ? r.text().strip() : "";
-        StringBuilder b = new StringBuilder();
-        for (String line : text.lines().toList()) {
-            b.append(GitOutputFilter.mentions(line, p -> hides(p, top)) ? HIDDEN_LINE : line)
-                    .append('\n');
+        String top = null;
+        try {
+            ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--show-prefix"));
+            if (!r.timedOut()) {
+                // 128: no repository, so a name can only be the workspace's.
+                top = r.exitCode() == 0 ? r.text().strip() : r.exitCode() == 128 ? "" : null;
+            }
+        } catch (OperationException e) {
+            // Out of time: without the workspace's place no name can be told.
         }
-        return b.toString();
+        String at = top;
+        NameChecks checks = new NameChecks(p -> hides(p, at), git.deadline(), at == null ? 0 : NameChecks.MAX_LOOKS);
+        String all = text.lines().map(l -> l + "\n").collect(java.util.stream.Collectors.joining());
+        return checks.lines(
+                all,
+                false,
+                text.length() >= ProcessRunner.FULL_OUTPUT_CHARS,
+                l -> !checks.fits(l) || GitOutputFilter.mentions(l, checks) ? HIDDEN_LINE : l);
     }
 
     /** git's messages name a path from the repository's top or from the workspace. */

@@ -1092,61 +1092,58 @@ public final class GitOperations {
             return f;
         }
         Map<String, String> env = env();
+        String to = fetchedToMerge(t, env);
+        refuseConfigChange(to, "pulling from " + remote(req), "pull", t, env);
         String branch = emptyBranch(t, env);
         if (branch != null) {
             // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't.
             // And -c refuses when the branch got a commit meanwhile.
-            String to = fetchedToMerge(t, env);
-            refuseConfigChange(to, "pulling from " + remote(req), "pull", t, env);
             return runLocal(List.of("switch", KEEP_IGNORED, "--no-track", "-c", branch, to), t, env);
         }
-        refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
+        // The commit that was checked, not FETCH_HEAD, which can name several.
         return runLocal(
-                List.of(
-                        "merge",
-                        "--ff-only",
-                        KEEP_IGNORED,
-                        "--no-stat",
-                        "--no-verify-signatures",
-                        "--no-edit",
-                        "FETCH_HEAD"),
+                List.of("merge", "--ff-only", KEEP_IGNORED, "--no-stat", "--no-verify-signatures", "--no-edit", to),
                 t,
                 env);
     }
 
     /**
      * The one commit the last fetch marked to merge, as git's merge reads it. A fetch without a ref brings every branch and
-     * marks none of them, unless the current branch names its upstream.
+     * marks those the current branch names as its upstream: none, or more than one, is refused.
      */
     private String fetchedToMerge(Duration t, Map<String, String> env) {
-        List<String> merge = new ArrayList<>();
+        Set<String> merge = new java.util.TreeSet<>();
         ProcessResult at = query(t, env, "rev-parse", "--git-path", "FETCH_HEAD");
         try {
             java.nio.file.Path f = workspace.root().resolve(at.full().strip());
             if (at.exitCode() == 0
                     && java.nio.file.Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                    && java.nio.file.Files.size(f) <= 1 << 20) {
+                    && java.nio.file.Files.size(f) <= MAX_FETCH_HEAD) {
                 // "HASH<TAB>not-for-merge<TAB>branch 'x' of URL", the middle part empty for the one to merge.
-                for (String line : new String(
-                                java.nio.file.Files.readAllBytes(f), java.nio.charset.StandardCharsets.UTF_8)
-                        .split("\n")) {
-                    String[] parts = line.split("\t", 3);
-                    if (parts.length == 3 && parts[1].isEmpty() && parts[0].matches("[0-9a-f]{40,64}")) {
-                        merge.add(parts[0]);
+                try (var in = new java.io.BufferedReader(new java.io.InputStreamReader(
+                        java.nio.file.Files.newInputStream(f, java.nio.file.LinkOption.NOFOLLOW_LINKS),
+                        java.nio.charset.StandardCharsets.ISO_8859_1))) {
+                    for (String line = in.readLine(); line != null; line = in.readLine()) {
+                        String[] parts = line.split("\t", 3);
+                        if (parts.length == 3 && parts[1].isEmpty() && parts[0].matches("[0-9a-f]{40,64}")) {
+                            merge.add(parts[0]);
+                        }
                     }
                 }
             }
         } catch (java.io.IOException | java.nio.file.InvalidPathException e) {
             merge.clear();
         }
-        String to = merge.size() == 1 ? commitOf(merge.getFirst(), t, env) : null;
+        String to = merge.size() == 1 ? commitOf(merge.iterator().next(), t, env) : null;
         if (to == null) {
-            throw new OperationException(
-                    "this branch has no commit yet, and the fetch found no one branch meant for it, so nothing was"
-                            + " changed; name the branch to pull in \"ref\"");
+            throw new OperationException("git can't tell which one branch to pull into this one (it has no upstream, or"
+                    + " several), so nothing was changed; name the branch to pull in \"ref\"");
         }
         return to;
     }
+
+    /** One line for each branch of the remote; a repository can have tens of thousands. */
+    private static final long MAX_FETCH_HEAD = 64L << 20;
 
     /** The current branch when it has no commit yet, else null. */
     private String emptyBranch(Duration t, Map<String, String> env) {
@@ -1745,6 +1742,7 @@ public final class GitOperations {
 
     /** Spec 227: a commit takes what is staged, the user's own hidden files too, and then says how many of those it holds. */
     private ProcessResult commit(List<String> args, Predicate<String> hidden, Duration t, Map<String, String> env) {
+        long t0 = System.nanoTime();
         ProcessResult r = runLocal(args, t, env);
         if (hidden == null) {
             return r;
@@ -1772,7 +1770,12 @@ public final class GitOperations {
                     false,
                     r.durationMs());
         }
-        int[] n = filterFor("commit", hidden, t, env, List.of()).count(GitOutputFilter.COMMITTED);
+        int[] n;
+        try {
+            n = filterFor("commit", hidden, left(t, t0), env, List.of()).count(GitOutputFilter.COMMITTED);
+        } catch (OperationException e) {
+            n = null; // out of time, but the commit is made
+        }
         if (n == null) {
             return suffixed(
                     r,
@@ -2032,14 +2035,21 @@ public final class GitOperations {
 
     /** Spec 227: as {@link #run(ObjectNode, Predicate)}; {@code undo} (or null) saves the files a restore changes. */
     public ProcessResult run(ObjectNode req, Predicate<String> hidden, Undo undo) {
+        long t0 = System.nanoTime();
         ProcessResult r = run0(req, hidden, undo);
         if (hidden != null && NAMING.contains(op(req))) {
             // Spec 216: what commit, switch and pull print about the files they changed.
-            Duration t = CallTimeout.of(req, timeout, max);
-            Map<String, String> env = env();
-            r = filterFor(op(req), hidden, t, env, List.of()).withoutHiddenNames(r);
+            Duration t = left(CallTimeout.of(req, timeout, max), t0);
+            r = filterFor(op(req), hidden, t, env(), List.of()).withoutHiddenNames(r);
         }
         return r;
+    }
+
+    /** What is left of a call's time for checking its output: a second at least, so that a call that used it all can say why. */
+    private static Duration left(Duration t, long t0) {
+        Duration left = t.minusNanos(System.nanoTime() - t0);
+        Duration least = Duration.ofSeconds(1);
+        return left.compareTo(least) < 0 ? least : left;
     }
 
     /** Spec 216: ops whose output names changed files ({@code create mode ...}, {@code M\tpath}), with no file text. */
@@ -2115,15 +2125,23 @@ public final class GitOperations {
 
     private GitOutputFilter.Git gitFor(String op, Duration t, Map<String, String> env, List<String> filters) {
         long deadline = System.nanoTime() + t.toNanos();
-        return (literal, a) -> {
-            long left = deadline - System.nanoTime();
-            if (left <= 0) {
-                throw new OperationException("git " + op + " ran out of time (" + t.toMillis() + " ms)");
+        return new GitOutputFilter.Git() {
+            @Override
+            public ProcessRunner.Separate run(boolean literal, List<String> a) {
+                long left = deadline - System.nanoTime();
+                if (left <= 0) {
+                    throw new OperationException("git " + op + " ran out of time (" + t.toMillis() + " ms)");
+                }
+                List<String> argv = new ArrayList<>(literal ? HARDENING : HARDENING_MAGIC);
+                argv.addAll(filters);
+                argv.addAll(a);
+                return runner.runSeparate(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
             }
-            List<String> argv = new ArrayList<>(literal ? HARDENING : HARDENING_MAGIC);
-            argv.addAll(filters);
-            argv.addAll(a);
-            return runner.runSeparate(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
+
+            @Override
+            public long deadline() {
+                return deadline;
+            }
         };
     }
 
