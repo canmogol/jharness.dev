@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ---
 
@@ -267,6 +267,9 @@ Last updated: 2026-12-22
 | D-256 | Amends D-245 (spec 205): Opus 5.6 and Sonnet 5.6 also read the cache at 0.05 × input; a later version reads at 0.1 × until its price is checked | Accepted |
 | D-257 | A file that only a deny-listed link leads to: 0.0.4 documents the limit (name the real file in `files.deny`); the file-hiding redesign then hides a denied link's file from the agent and from processes alike | Accepted |
 | D-258 | Amends D-095, D-143 and D-214: JHarness's version is only in `jharness.version`; the modules' Maven version is always `internal-SNAPSHOT`, so the artifact pins skip them; each binary's SBOM names the real version | Accepted |
+| D-260 | With the home folder as the workspace, `~/.jharness` is the user's for every kind of file in it; the project has none, and a save for the project there is a save for the user, named so in the question (spec 226) | Accepted |
+| D-261 | Processes may still write a repository's `.git/hooks` and `.git/config`; JHarness tells the user when one changed them, in a spec of its own after 0.0.4 | Accepted |
+| D-262 | On macOS JHarness clears its own copy of its environment and arguments at start, and the guide recommends `~/.jharness/secrets` for keys (spec 228) | Accepted |
 
 ---
 
@@ -4785,6 +4788,34 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-22, on PR #365's wording; adjusted to PR #367 after its deep reviews, as recommended.
 
+## D-260 — `~/.jharness` when the home folder is the workspace
+
+**Decision.** The folder is the user's, for every kind of file in it: settings, tools, commands, agents, skills, functions, mounts and network rules. The project has none. A save for the project there is a save for the user, and the question says so.
+
+**Why.** The same file read twice got the project's limits, which turned the user's own tools off. A file there counts in every project, so the question must name that scope.
+
+**Source.** User, 2026-12-23, on spec 226.
+
+## D-261 — A process that changes a repository's hooks or settings
+
+**Decision.** Processes can still write `.git/hooks` and `.git/config`. JHarness compares them before and after a process and tells the user what changed, with a notice and an event. This gets a spec of its own after 0.0.4; until then the gap is F-29 in the threat model.
+
+**Why.** Telling the user breaks nothing, and they learn of it at once.
+
+**Rejected.** Read-only to processes: `git config` fails there, and so could an install that sets up hooks (husky, lefthook, pre-commit). It could follow as a setting. Leaving it as it is: the user can't tell.
+
+**Source.** User, 2026-12-23, on spec 227.
+
+## D-262 — Keys in the environment on macOS
+
+**Decision.** JHarness clears its own copy of its environment and arguments as the first thing it does, so a process it starts can't read them. The guide recommends `~/.jharness/secrets` for keys.
+
+**Why.** It closes what JHarness can close. What the user's other programs were started with stays readable on macOS, and so do the other cases listed in F-31.
+
+**Rejected.** A notice at each start when a key comes from the environment (shown at each start also to people whose shell macOS protects). Refusing such keys on macOS (breaks working setups and headless runs).
+
+**Source.** User, 2026-12-23, on spec 228.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -5055,6 +5086,9 @@ Questions raised during design, the answers given, and why each mattered.
 | Q267 | JHarness prices cache reads on Opus 5.6 and Sonnet 5.6 at 0.1 × input, Anthropic at 0.05 ×: add them to the default table? | Yes; later versions stay at 0.1 × until their price is checked | The user, 2026-12-22 | D-256 |
 | Q268 | A process can uncover a file that is hidden only through a deny-listed link by changing the link, and the agent can open that file by its own name: remember where links lead before 0.0.4, or document it and fix both in the redesign? | Document it for 0.0.4; the fix goes into the file-hiding redesign | The user, 2026-12-22 | D-257 |
 | Q269 | Maven's artifact pins refuse our own modules at a release version: may the modules keep a snapshot version, with JHarness's version in one property? | Yes | The user, 2026-12-22 | D-258 |
+| Q271 | With the home folder as the workspace, whose is `~/.jharness`? | The user's, for every kind of file | The user, 2026-12-23 | D-260 |
+| Q272 | Should JHarness block processes from changing a repository's hooks and settings, or tell the user? | Tell the user; its own spec after 0.0.4 | The user, 2026-12-23 | D-261 |
+| Q273 | What should JHarness do about keys in the environment on macOS, where other programs' environments stay readable to a build? | Clear its own copy, and recommend `~/.jharness/secrets` in the guide | The user, 2026-12-23 | D-262 |
 
 ---
 

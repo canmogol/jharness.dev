@@ -31,7 +31,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T017 The full tests of the changed modules (AC-01 to AC-11)
 - [x] T018 Terminal checks on a native build, on Linux and macOS (AC-05, AC-06, AC-07)
 - [x] T019 Browser check on a native build (AC-01)
-- [ ] T020 CI green
+- [x] T020 CI green
 
 ## Group 4 — Review of PR #372 (each test failed first)
 

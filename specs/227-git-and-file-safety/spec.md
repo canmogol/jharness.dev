@@ -1,10 +1,10 @@
 # Spec 227 — Git and file safety fixes from release test 4
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-23
+Status: Done · Phase: After v0.1 · Created: 2026-12-23
 
 ## Summary
 
-Release test 4 (0.0.4) found that `api.git` `add` of a folder stages and commits deny-listed files without a word (F-L01, high), that `restore` of a folder discards work `/undo` can't bring back (F-L02, high), that `moveFile` and `/undo` of a delete give files default permission bits (F-L04), and that the questions for `add`, `commit` and `restore` don't say what they act on (F-L09). All four are fixed. F-L10 (a process can write the repository's `.git/` settings) needs a decision and is a proposal below.
+Release test 4 (0.0.4) found that `api.git` `add` of a folder stages and commits deny-listed files without a word (F-L01, high), that `restore` of a folder discards work `/undo` can't bring back (F-L02, high), that `moveFile` and `/undo` of a delete give files default permission bits (F-L04), and that the questions for `add`, `commit` and `restore` don't say what they act on (F-L09). All four are fixed. F-L10 (a process can write the repository's `.git/` settings) is decided in D-261 and gets a spec of its own.
 
 The cause of the first two is the same: the file policy checked the paths of the request, then git walked the folder, and its walk knows nothing of the policy or of checkpoints. Now git only lists, JHarness checks each file, and git gets files by name, never a folder.
 
@@ -42,9 +42,9 @@ The cause of the first two is the same: the file policy checked the paths of the
 | Permission bits | A checkpoint keeps them. A moved file, one `/undo` brings back and one a language server renames is created with its own bits, so its text is never readable by more people. After an edit, bits the user set since stay, as the guide says; after a delete the saved ones count. Setuid and setgid are dropped, as before |
 | Questions | `git add PATHS (N files; N hidden files are left out)`, `git commit "MESSAGE" (N files)`, `git restore PATHS (discards the changes in N files: NAMES)`. At most 10 names of 100 characters and 200 characters of message; line breaks, control, format and bidi characters written out, quotes and backslashes escaped, and a name with spaces, quotes, brackets or commas in quotes. A saved "always" rule covers the operation as before |
 
-## Proposal: processes and `.git/` (F-L10)
+## Processes and `.git/` (F-L10, D-261)
 
-**What is decided today.** Nothing accepts or refuses it by name. D-213 leaves `.git/` visible to processes, the sandbox lets them write the whole workspace, and the agent's own calls can't write there (T-11). JHarness's own git ignores hooks and risky settings (D-052). Threat model F-29 records the gap.
+**Before D-261.** Nothing accepted or refused it by name. D-213 leaves `.git/` visible to processes, the sandbox lets them write the whole workspace, and the agent's own calls can't write there (T-11). JHarness's own git ignores hooks and risky settings (D-052). Threat model F-29 records the gap.
 
 | Option | For | Against |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ The cause of the first two is the same: the file policy checked the paths of the
 | B. Tell the user when a process changed them | Breaks nothing; the user learns of it at once | Tells, doesn't prevent |
 | C. Leave it | — | The user can't tell |
 
-**Recommendation.** B after 0.0.4, in a spec of its own: compare hooks and settings before and after each process, and show a notice and an event that name what changed. A could follow as a setting. Proposed as D-261, Q272: "Should JHarness block processes from changing a repository's hooks and settings, or tell the user?"
+**Decided (D-261, Q272; the user, 2026-12-23).** B after 0.0.4, in a spec of its own: compare hooks and settings before and after each process, and show a notice and an event that name what changed. A could follow as a setting.
 
 ## Also proposed for `decisions.md`
 

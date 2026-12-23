@@ -58,11 +58,11 @@ The 0.0.4 release test ran on several machines. This spec fixes eight of its fin
 | AC-11 | With no one to ask, a denial's reason says no one could answer, not that the user denied it (failed first) |
 | AC-12 | A yes is carried out in the scope its question named or a narrower one, never a wider one, when the files change while it waits; when it wasn't saved, or was saved in a file that doesn't load, the notice says which (failed first) |
 
-## Proposed decision (D-260, Q271)
+## Decision (D-260, Q271)
 
-Not in `product/decisions.md` until the user confirms it.
+Confirmed by the user, 2026-12-23.
 
-| Question | Proposal | Why |
+| Question | Decision | Why |
 | --- | --- | --- |
 | Q271: With the home folder as the workspace, whose is `~/.jharness`? | The user's, for every kind. The project has none, and a save for the project there is a save for the user, named so in the question | The same file read twice got the project's limits, which turned the user's own tools off. A file there counts in every project, so the question must say so |
 

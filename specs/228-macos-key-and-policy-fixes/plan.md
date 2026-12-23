@@ -1,6 +1,6 @@
 # Plan 228 — macOS: keys out of a build's sight, and protected names in every spelling
 
-Spec: `spec.md` · Status: Done (D-262 proposed) · Created: 2026-12-23
+Spec: `spec.md` · Status: Done · Created: 2026-12-23
 
 ## Approach
 
