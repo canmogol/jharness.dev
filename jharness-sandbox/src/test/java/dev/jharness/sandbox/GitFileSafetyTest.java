@@ -410,6 +410,29 @@ class GitFileSafetyTest {
         assertEquals("agent again\nthe user's\n", read("docs/a.md"));
     }
 
+    /** The same when the agent's first edit failed, so nothing recorded what it left. */
+    @Test
+    void restoreLeavesAFileTheUserChangedAfterAFailedEdit() throws Exception {
+        write("docs/a.md", "old\n");
+        commitAll();
+        PermissionGate all = PermissionGate.allowAll();
+        Path docs = root.resolve("docs");
+        var usual = Files.getPosixFilePermissions(docs);
+        Files.setPosixFilePermissions(docs, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            run(all, "try { api.writeFile('docs/a.md', 'agent\\n') } catch (e) { }");
+        } finally {
+            Files.setPosixFilePermissions(docs, usual);
+        }
+        assertEquals("old\n", read("docs/a.md"), "the edit failed");
+        write("docs/a.md", "old\nthe user's\n");
+        run(all, "api.editFile('docs/a.md', 'old', 'agent')");
+        assertEquals("agent\nthe user's\n", read("docs/a.md"));
+        String out = git("{op: 'restore', paths: ['docs']}");
+        assertTrue(out.contains("Not restored: docs/a.md"), out);
+        assertEquals("agent\nthe user's\n", read("docs/a.md"));
+    }
+
     /** Nothing stands in a deleted link's place, so it comes back; no text is lost by it and /undo has nothing to do. */
     @Test
     void aDeletedLinkIsRestored() throws Exception {

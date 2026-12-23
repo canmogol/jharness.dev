@@ -387,7 +387,7 @@ public final class Checkpoints {
         Map<Path, Entry> t = turns.computeIfAbsent(turn, k -> new LinkedHashMap<>());
         Entry had = t.get(file);
         if (had != null) {
-            if (!had.mixed() && had.after() != null && changedSince(turn, file)) {
+            if (!had.mixed() && !asLeft(had, file)) {
                 t.put(
                         file,
                         new Entry(
@@ -515,16 +515,25 @@ public final class Checkpoints {
 
     /**
      * Whether someone else changed the file in this turn after a change of the agent's: it no longer has the text and the
-     * permission bits that change left, or a later change of the agent's found it so. This
-     * turn's copy is from before that change, so replacing the file now would lose what it holds.
+     * permission bits that change left, or a later change of the agent's found it so. This turn's copy is from before that
+     * change, so replacing the file now would lose what it holds.
      */
     public synchronized boolean changedSince(int turn, Path file) {
         Entry e = turns.getOrDefault(turn, Map.of()).get(file);
+        return e != null && (e.mixed() || e.after() == null || !asLeft(e, file));
+    }
+
+    /**
+     * Whether the file is as the agent's last change in the turn left it, or as it was saved when that change failed and
+     * recorded nothing. A file too large to save has no text to compare with then.
+     */
+    private boolean asLeft(Entry e, Path file) {
         try {
-            return e != null
-                    && (e.mixed()
-                            || !(hashOf(file).equals(e.after())
-                                    && java.util.Objects.equals(e.afterPerms(), perms(file))));
+            if (e.after() == null) {
+                return e.tooLarge()
+                        || before(e).equals(hashOf(file)) && java.util.Objects.equals(e.perms(), perms(file));
+            }
+            return hashOf(file).equals(e.after()) && java.util.Objects.equals(e.afterPerms(), perms(file));
         } catch (IOException x) {
             throw new UncheckedIOException(x);
         }
