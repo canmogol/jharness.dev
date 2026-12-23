@@ -169,7 +169,7 @@ class GitNetworkTest {
         long t0 = System.nanoTime();
         ProcessResult r = ops(ws.resolve("b")).run(req("{\"op\":\"pull\",\"ref\":\"main\",\"timeoutMs\":4000}"), p -> {
             try {
-                Thread.sleep(1); // the file policy looks at the disk
+                Thread.sleep(1); // real time: a look at the disk takes some
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
