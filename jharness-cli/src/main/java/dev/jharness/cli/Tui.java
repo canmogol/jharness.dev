@@ -241,7 +241,7 @@ final class Tui {
     TerminalPrompter prompter;
     String events = UiSettings.defaults().events();
     boolean showThinking;
-    boolean thinkingOpen;
+    volatile boolean thinkingOpen;
     private volatile boolean debug;
     /** Background subagents, by name: only their start and end lines are shown (spec 027). */
     final java.util.Set<String> background = java.util.concurrent.ConcurrentHashMap.newKeySet();
