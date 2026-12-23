@@ -423,6 +423,9 @@ final class Tui {
         showThinking = debug || session.settings().ui().thinking().equals("show");
         // Spec 121: a missing or broken theme falls back to the default, with a notice under the banner.
         styler.theme(session.theme().theme());
+        synchronized (this) {
+            untilCleared = new java.util.ArrayList<>();
+        }
         List<String> notices = session.showOn(this::onEvent);
         Completion.current = session;
         logPath = session.logPath();
@@ -459,6 +462,7 @@ final class Tui {
             startLines(session, notices, badKey);
             return null;
         });
+        showKept();
         out.flush();
         screen.startAtBottom();
         // Spec 055: the main agent's questions during a background turn wait. Spec 067: while the prompt talks to the
@@ -787,16 +791,17 @@ final class Tui {
     }
 
     /**
-     * Whether a stop may stop the running turn. A queued message's turn starts at once after a stop, so a double click or a
-     * second Esc would stop it too, unread.
+     * The turn a stop may stop, for {@link dev.jharness.agent.AgentLoop#interrupt(long)}; empty for none: a queued
+     * message's turn starts at once after a stop, so a double click or a second Esc would stop it too, unread. The turn is
+     * named here, under the lock, so a stop that comes as its turn ends never stops the queued one that starts next.
      */
-    boolean mayStop() {
+    java.util.OptionalLong mayStop(Session session) {
         synchronized (turns) {
             if (afterStop.isPresent() && System.nanoTime() - afterStop.getAsLong() < stopAgainNanos) {
-                return false;
+                return java.util.OptionalLong.empty();
             }
             stopAsked = busy;
-            return true;
+            return java.util.OptionalLong.of(session.loop().turnGen());
         }
     }
 
@@ -1154,13 +1159,14 @@ final class Tui {
         if (busy && s != null) {
             TerminalPrompter p = prompter();
             Thread.ofPlatform().daemon().name("esc").start(() -> {
-                if (!mayStop()) {
+                var turn = mayStop(s);
+                if (turn.isEmpty()) {
                     raw.println(styler.dim(wrap(STOPPED_ALREADY)));
                     out.flush();
                     return;
                 }
                 p.cancelHeld();
-                s.loop().interrupt();
+                s.loop().interrupt(turn.getAsLong());
             });
         }
     }
@@ -1760,7 +1766,25 @@ final class Tui {
 
     /** Package-private for tests. Events come from any thread: background subagents run on their own (spec 027). */
     synchronized void onEvent(Event e) {
+        if (untilCleared != null) {
+            untilCleared.add(e);
+            return;
+        }
         printer.onEvent(e);
+    }
+
+    /**
+     * Under this Tui's lock: the events that come while the screen starts, before it is cleared, which would wipe them. They
+     * show under the banner; the status area and the plugins' rows, which exist by then, follow them too. Null once shown.
+     */
+    private List<Event> untilCleared;
+
+    private synchronized void showKept() {
+        List<Event> kept = untilCleared;
+        untilCleared = null;
+        if (kept != null) {
+            kept.forEach(printer::onEvent);
+        }
     }
 
     static String eventLine(Event e) {

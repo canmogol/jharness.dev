@@ -3070,6 +3070,41 @@ class TuiTest {
         assertEquals("default ask\nallow api.example.com:443\n", Files.readString(Session.generalNetworkRules(home)));
     }
 
+    /** {@code /network ... --project} changes no file outside the project: not through a link in it, to add or to remove. */
+    @Test
+    void networkCommandsDoNotWriteThroughAProjectsLink() throws Exception {
+        for (boolean folder : new boolean[] {true, false}) {
+            Path home = Files.createDirectories(tmp.resolve("home-linked-" + folder));
+            Path general = Session.generalNetworkRules(home);
+            Files.createDirectories(general.getParent());
+            Files.writeString(general, "allow kept.example.com\n");
+            Path project =
+                    Files.createDirectories(tmp.resolve("ws-linked-" + folder)).resolve(".jharness");
+            if (folder) {
+                Files.createSymbolicLink(project, general.getParent());
+            } else {
+                Files.createDirectories(project);
+                Files.createSymbolicLink(project.resolve("network.rules"), general);
+            }
+            screen.reset();
+            Tui tui = new Tui(
+                    terminal("/network allow x.example.com --project\n/network remove kept.example.com --project\n"
+                            + "/exit\n"),
+                    null);
+            try (Session session = Session.open(
+                    home,
+                    project.getParent(),
+                    Settings.defaults(),
+                    Session.Access.prompter(tui.prompter()).trusted(true),
+                    (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+                tui.run(session);
+            }
+            assertEquals("allow kept.example.com\n", Files.readString(general), screen());
+            assertEquals(3, screen().split("is a link", -1).length, screen());
+            assertFalse(screen().contains("Added ") || screen().contains("Removed "), screen());
+        }
+    }
+
     @Test
     void networkQuestion() throws Exception {
         Operation op = new Operation(
@@ -3285,6 +3320,30 @@ class TuiTest {
             assertEquals(List.of(), session.takeStartNotices());
         }
         assertEquals(2, screen().split(notice, -1).length, "shown once: " + screen());
+    }
+
+    /** A notice published while the screen starts, before it is cleared, is shown under the banner and not wiped. */
+    @Test
+    void aNoticeFromTheScreensStartIsNotWiped() throws Exception {
+        String notice = "The rules file changed while the screen started";
+        Tui tui = new Tui(xterm("/exit\r"), null);
+        Session[] opened = new Session[1];
+        tui.newDictation = host -> {
+            opened[0].publish("session.log_notice", Json.object().put("notice", notice));
+            return new Dictation(host, () -> null);
+        };
+        try (Session session = Session.open(
+                tmp.resolve("home-start"),
+                Files.createDirectories(tmp.resolve("ws-start")),
+                Settings.defaults(),
+                Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            opened[0] = session;
+            tui.run(session);
+        }
+        String sc = screen();
+        assertEquals(2, sc.split(notice, -1).length, "shown once: " + sc);
+        assertTrue(sc.indexOf(notice) > sc.lastIndexOf("\u001b[2J"), "after the screen was cleared: " + sc);
     }
 
     @Test

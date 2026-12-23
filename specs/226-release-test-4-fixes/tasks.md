@@ -42,18 +42,31 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T025 R5: the notices' hand-over; `HomeWorkspaceTest#theHandOverToTheScreenLosesNoNotice` (AC-10)
 - [x] T026 A second stop; `TuiBrowserControlTest#aSecondStopLeavesTheQueuedMessagesTurn`, `#aSecondEscLeavesTheQueuedMessagesTurnUntilLater` (AC-01)
 
+## Group 5 — Second review of PR #372 (each test failed first)
+
+- [x] T027 N1: the reason beside a test's sleep; `ArchitectureTest` (AC-06)
+- [x] T028 N2: a mount keeps to the scope and folder its question named; `HomeWorkspaceTest#aMountForTheSessionIsNotSavedOnceTheLinkIsGone`, `#aMountThatCanNotBeSavedAsAskedLastsTheSession`, `#aMountIsTheFolderTheQuestionNamed`, `#aMountsScopeFollowsTheFiles`, `#aSessionMountIsRemovedInALinkedProject` (AC-04, AC-12)
+- [x] T029 The same for saves and deletes of agents, skills, functions and commands; `HomeWorkspaceTest#aDeleteStaysWithTheFileTheQuestionNamed` (AC-12)
+- [x] T030 N3: `/network … --project` isn't written through a link; `TuiTest#networkCommandsDoNotWriteThroughAProjectsLink` (AC-04)
+- [x] T031 N4: an "always" keeps to its question, and the notice says what happened; `EgressProxyTest#aYesForTheSessionIsNotSavedOnceTheLinkIsGone`, `#aYesForTheProjectIsNotSavedForEveryProject`, `#aSavedRuleInAFileThatDoesNotLoadIsNotCalledUnsaved` (AC-12)
+- [x] T032 N5: notices from the screen's start; `TuiTest#aNoticeFromTheScreensStartIsNotWiped` (AC-10)
+- [x] T033 N6: a stop names its turn; `TuiBrowserControlTest#aStopThatComesAsItsTurnEndsLeavesTheQueuedOne` (AC-01)
+- [x] T034 N7: "always" in an untrusted project; `EgressProxyTest#alwaysInAnUntrustedProjectSaysItWaitsForTrust` (AC-08)
+- [x] T035 The full tests of the changed modules, SpotBugs, unused code and format; the terminal and browser checks on a Linux native build (AC-01 to AC-12)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T009, T017, T019, T026 |
+| AC-01 | T001, T009, T017, T019, T026, T033, T035 |
 | AC-02 | T002, T010, T017 |
 | AC-03 | T002, T010, T017 |
-| AC-04 | T002, T010, T017, T022, T023 |
+| AC-04 | T002, T010, T017, T022, T023, T028, T030 |
 | AC-05 | T003, T011, T017, T018 |
-| AC-06 | T004, T012, T017, T018, T021 |
+| AC-06 | T004, T012, T017, T018, T021, T027 |
 | AC-07 | T005, T013, T017, T018 |
-| AC-08 | T016, T024 |
+| AC-08 | T016, T024, T034 |
 | AC-09 | T006, T014, T017 |
-| AC-10 | T007, T013, T017, T025 |
+| AC-10 | T007, T013, T017, T025, T032 |
 | AC-11 | T008, T015, T017 |
+| AC-12 | T028, T029, T031, T035 |

@@ -1174,7 +1174,7 @@ class EgressProxyTest {
                 () -> {
                     while (System.nanoTime() - from < 20_000_000_000L) {
                         out.write('x');
-                        Thread.sleep(50);
+                        Thread.sleep(50); // real time: a client that sends its body a byte at a time
                     }
                 },
                 "the proxy still reads");
@@ -1244,5 +1244,99 @@ class EgressProxyTest {
                                     && e.body().path("notice").asText().contains("this session only")),
                     "" + events);
         }
+    }
+
+    /** One "always" from a project's folder, whose files {@code meanwhile} changes while the question waits. */
+    private String always(
+            Path dir, boolean trusted, java.util.function.BooleanSupplier everywhere, Change meanwhile, String key)
+            throws Exception {
+        Path file = dir.resolve("network.rules");
+        events.clear();
+        EventBus own = new EventBus("s-always");
+        own.subscribe(events::add);
+        List<Operation> asked = new ArrayList<>();
+        try (EgressProxy p = EgressProxy.start(
+                () -> new NetworkRules(RulesFile.empty(file), RulesFile.load(file), trusted, List.of()),
+                op -> {
+                    asked.add(op);
+                    try {
+                        meanwhile.run();
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                    return Prompter.Answer.ALWAYS;
+                },
+                own,
+                () -> Origin.main(1),
+                file,
+                EgressProxyTest::resolve)) {
+            p.rulesCountEverywhere(everywhere);
+            assertNotNull(p.check(key, 443));
+            assertNotNull(p.check(key, 443));
+        }
+        assertEquals(1, asked.size(), "it counts for the session");
+        return asked.getFirst().detail().path("always").asText("for this project");
+    }
+
+    private interface Change {
+        void run() throws IOException;
+    }
+
+    private String notices() {
+        return events.stream()
+                .filter(e -> e.type().equals("session.log_notice"))
+                .map(e -> e.body().path("notice").asText())
+                .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    /** The question said "for this session": a yes saves nothing, even when the link it was about is gone by then. */
+    @Test
+    void aYesForTheSessionIsNotSavedOnceTheLinkIsGone() throws Exception {
+        Path other = Files.createDirectories(tmp.resolve("elsewhere"));
+        Path dir = Files.createDirectories(tmp.resolve("ws-gone")).resolve(".jharness");
+        Files.createSymbolicLink(dir, other);
+        String said = always(
+                dir,
+                true,
+                () -> false,
+                () -> {
+                    Files.delete(dir);
+                    Files.createDirectories(dir);
+                },
+                "api.example.com");
+        assertTrue(said.startsWith("for this session"), said);
+        assertFalse(Files.exists(dir.resolve("network.rules")), "nothing saved for the project");
+        assertTrue(notices().contains("this session only"), notices());
+    }
+
+    /** The question said "for this project": a yes is never saved for every project. */
+    @Test
+    void aYesForTheProjectIsNotSavedForEveryProject() throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("ws-wider/.jharness"));
+        boolean[] everywhere = new boolean[1];
+        String said = always(dir, true, () -> everywhere[0], () -> everywhere[0] = true, "api.example.com");
+        assertEquals("for this project", said);
+        assertFalse(Files.exists(dir.resolve("network.rules")), "nothing saved");
+        assertTrue(notices().contains("this session only"), notices());
+    }
+
+    /** A saved rule in a file that doesn't load: the notice says it was saved, and what keeps it from counting. */
+    @Test
+    void aSavedRuleInAFileThatDoesNotLoadIsNotCalledUnsaved() throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("ws-bad/.jharness"));
+        Path file = dir.resolve("network.rules");
+        always(dir, true, () -> false, () -> Files.writeString(file, "frobnicate\n"), "api.example.com");
+        assertEquals("frobnicate\nallow api.example.com:443\n", Files.readString(file));
+        assertFalse(notices().contains("wasn't saved"), notices());
+        assertTrue(notices().contains("was saved to " + file), notices());
+    }
+
+    /** An untrusted project's allow lines don't count yet, so the question doesn't promise that they do. */
+    @Test
+    void alwaysInAnUntrustedProjectSaysItWaitsForTrust() throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("ws-untrusted/.jharness"));
+        assertEquals(
+                "for this project, once you trust it", always(dir, false, () -> false, () -> {}, "api.example.com"));
+        assertEquals("allow api.example.com:443\n", Files.readString(dir.resolve("network.rules")));
     }
 }

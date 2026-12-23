@@ -168,6 +168,7 @@ class HomeWorkspaceTest {
                 MountStore m = s.mounts();
                 assertEquals(MountStore.Scope.SESSION, m.defaultScope(), ws.toString());
                 assertTrue(m.add(m.check(docs.toString()), m.defaultScope(), "user")
+                        .said()
                         .endsWith("for this session."));
                 assertEquals("{}", Files.readString(settings), ws.toString());
             }
@@ -286,6 +287,155 @@ class HomeWorkspaceTest {
                 all.addAll(seen);
                 assertEquals(sent, all, "round " + round);
             }
+        }
+    }
+
+    private interface Change {
+        void run() throws Exception;
+    }
+
+    /** A session whose one question is answered yes, after {@code meanwhile} changed the files it is about. */
+    private String answeredAfter(Path home, Path ws, String code, Change meanwhile) throws Exception {
+        asked.clear();
+        try (Session s = Session.open(
+                home,
+                ws,
+                Settings.layered(home, ws, true, null).settings(),
+                Session.Access.prompter(op -> {
+                            asked.add(op);
+                            try {
+                                meanwhile.run();
+                            } catch (Exception e) {
+                                throw new IllegalStateException(e);
+                            }
+                            return Prompter.Answer.ONCE;
+                        })
+                        .trusted(true),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(
+                        List.of("```js\ntry { " + code + " } catch (e) { 'refused: ' + e.message }\n```", "done"),
+                        bus,
+                        turns))) {
+            s.turn("go", d -> {});
+            assertEquals(1, asked.size(), "asked once: " + asked);
+            mounted = s.mounts().list();
+        }
+        return replay.requests().getLast().messages().getLast().content();
+    }
+
+    private List<MountStore.Mount> mounted = List.of();
+
+    private static String mount(Path p) {
+        return "JSON.parse(api.requestMount({path: '" + p + "', reason: 'docs'})).result";
+    }
+
+    /** A yes to "for this session" is for the session, even when the link the question was about is a real file by then. */
+    @Test
+    void aMountForTheSessionIsNotSavedOnceTheLinkIsGone() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path users = home.resolve(".jharness/settings.json");
+        write(users, "{}");
+        Path projects = Files.createDirectories(tmp.resolve("ws/.jharness")).resolve("settings.json");
+        Files.createSymbolicLink(projects, users);
+        Path docs = Files.createDirectories(tmp.resolve("docs"));
+        String said = answeredAfter(home, tmp.resolve("ws"), mount(docs), () -> {
+            Files.delete(projects);
+            Files.writeString(projects, "{}");
+        });
+        assertTrue(asked.getFirst().summary().endsWith("(for this session)"), asked.toString());
+        assertEquals("{}", Files.readString(users), "not for every project");
+        assertEquals("{}", Files.readString(projects), "nor for this one");
+        assertTrue(said.contains("read-only for this session"), said);
+        assertEquals(List.of(new MountStore.Mount(docs.toRealPath(), MountStore.Scope.SESSION)), mounted);
+    }
+
+    /** A yes to "saved in the project" that can't be saved there lasts the session, and the result says so. */
+    @Test
+    void aMountThatCanNotBeSavedAsAskedLastsTheSession() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path users = home.resolve(".jharness/settings.json");
+        write(users, "{}");
+        Path projects = Files.createDirectories(tmp.resolve("ws/.jharness")).resolve("settings.json");
+        Path docs = Files.createDirectories(tmp.resolve("docs"));
+        String said =
+                answeredAfter(home, tmp.resolve("ws"), mount(docs), () -> Files.createSymbolicLink(projects, users));
+        assertTrue(asked.getFirst().summary().contains("saved in .jharness/settings.json"), asked.toString());
+        assertEquals("{}", Files.readString(users));
+        assertTrue(said.contains("read-only for this session; it wasn't saved"), said);
+        assertEquals(List.of(new MountStore.Mount(docs.toRealPath(), MountStore.Scope.SESSION)), mounted);
+    }
+
+    /** The folder mounted is the one the question named, not where its link leads after the yes. */
+    @Test
+    void aMountIsTheFolderTheQuestionNamed() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Path docs = Files.createDirectories(tmp.resolve("docs"));
+        Path other = Files.createDirectories(tmp.resolve("other"));
+        Path link = Files.createSymbolicLink(tmp.resolve("link"), docs);
+        String said = answeredAfter(home, ws, mount(link), () -> {
+            Files.delete(link);
+            Files.createSymbolicLink(link, other);
+        });
+        assertTrue(said.contains("refused: "), said);
+        assertEquals(List.of(), mounted);
+    }
+
+    /** Whose settings the project's file is, is read as it is now, not as it was when the session opened. */
+    @Test
+    void aMountsScopeFollowsTheFiles() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path users = home.resolve(".jharness/settings.json");
+        write(users, "{}");
+        Path projects = Files.createDirectories(tmp.resolve("ws/.jharness")).resolve("settings.json");
+        Files.createSymbolicLink(projects, users);
+        Path docs = Files.createDirectories(tmp.resolve("docs"));
+        try (Session s = open(home, tmp.resolve("ws"), true)) {
+            MountStore m = s.mounts();
+            Files.delete(projects);
+            assertEquals(MountStore.Scope.PROJECT, m.defaultScope());
+            m.add(m.check(docs.toString()), m.defaultScope(), "user");
+            assertEquals("{}", Files.readString(users));
+            assertEquals(List.of(new MountStore.Mount(docs.toRealPath(), MountStore.Scope.PROJECT)), m.list());
+            assertTrue(m.remove(docs.toString(), "user").contains("removed from .jharness/settings.json"));
+        }
+    }
+
+    /** A mount for the session in a project whose folder is a link is taken back without an error. */
+    @Test
+    void aSessionMountIsRemovedInALinkedProject() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path other = Files.createDirectories(tmp.resolve("elsewhere"));
+        write(other.resolve("settings.json"), "{}");
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Files.createSymbolicLink(ws.resolve(".jharness"), other);
+        Path docs = Files.createDirectories(tmp.resolve("docs"));
+        try (Session s = open(home, ws, true)) {
+            MountStore m = s.mounts();
+            m.add(m.check(docs.toString()), m.defaultScope(), "user");
+            assertEquals("Unmounted " + docs.toRealPath() + ".", m.remove(docs.toString(), "user"));
+        }
+    }
+
+    /** A yes to deleting the project's file never deletes the user's of the same name, though the project's is gone by then. */
+    @Test
+    void aDeleteStaysWithTheFileTheQuestionNamed() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        fill(home, "both");
+        fill(ws, "both");
+        for (String[] k : new String[][] {
+            {"deleteCommand", "commands/both.md"},
+            {"deleteFunction", "functions/both.js"},
+            {"deleteAgent", "agents/both/agent.json"}
+        }) {
+            String said = answeredAfter(
+                    home,
+                    ws,
+                    "api." + k[0] + "({name: 'both'})",
+                    () -> Files.delete(ws.resolve(".jharness").resolve(k[1])));
+            assertTrue(asked.getFirst().summary().contains("(.jharness/"), asked.toString());
+            assertTrue(Files.exists(home.resolve(".jharness").resolve(k[1])), k[0] + " deleted the user's file");
+            assertTrue(said.contains("refused: "), k[0] + ": " + said);
         }
     }
 }

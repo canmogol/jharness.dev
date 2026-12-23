@@ -128,6 +128,9 @@ final class TuiCommands {
                 }
                 Path file = project ? r.project().path() : r.general().path();
                 try {
+                    if (project) {
+                        RulesEditor.refuseLink(file);
+                    }
                     if (sub.equals("remove")) {
                         int n = RulesEditor.remove(file, targets.getFirst());
                         tui.out.println(
@@ -909,14 +912,15 @@ final class TuiCommands {
             path = path.substring(0, path.length() - 10).strip();
         }
         try {
-            tui.out.println(TerminalSafe.escape(store.add(store.check(path), scope, "user")));
+            tui.out.println(TerminalSafe.escape(
+                    store.add(store.check(path), scope, "user").said()));
             if (scope == dev.jharness.agent.MountStore.Scope.SESSION
                     && store.defaultScope() == scope
                     && !arg.endsWith(" --session")) {
                 tui.out.println(
                         store.notSavedWhy() + ", so the mount lasts this session; --user saves it for every project.");
             }
-        } catch (IllegalArgumentException | IOException e) {
+        } catch (IllegalArgumentException e) {
             tui.raw.println(tui.styler.error(TerminalSafe.escape(String.valueOf(e.getMessage()))));
         }
         tui.out.flush();

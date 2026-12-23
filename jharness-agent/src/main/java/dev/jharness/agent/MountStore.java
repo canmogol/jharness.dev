@@ -44,8 +44,6 @@ public final class MountStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
-    /** The workspace's settings are the user's: it is the home folder, or links to the user's file. */
-    private final boolean users;
 
     private final FilePolicy files;
     private final EventBus bus;
@@ -63,7 +61,6 @@ public final class MountStore {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
-        this.users = dev.jharness.config.ProjectFolder.isUsers(home, workspace, "settings.json");
         this.files = files;
         this.bus = bus;
         this.origin = origin;
@@ -78,7 +75,14 @@ public final class MountStore {
         if (!trusted || linked()) {
             return Scope.SESSION;
         }
-        return users ? Scope.USER : Scope.PROJECT;
+        return dev.jharness.config.ProjectFolder.savesToUsers(home, workspace, "settings.json")
+                ? Scope.USER
+                : Scope.PROJECT;
+    }
+
+    /** Whether the project's settings file is one of its own: not the user's, reached as the home folder or by a link. */
+    private boolean projectHasOwn() {
+        return trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "settings.json");
     }
 
     /** Whether the project's settings file or its folder is a link, so nothing is saved there. */
@@ -97,7 +101,7 @@ public final class MountStore {
     /** The session's mounts and where each is saved. */
     public List<Mount> list() {
         List<Path> user = saved(Settings.userFile(home));
-        List<Path> project = trusted && !users ? saved(Settings.projectFile(workspace)) : List.of();
+        List<Path> project = projectHasOwn() ? saved(Settings.projectFile(workspace)) : List.of();
         List<Mount> out = new ArrayList<>();
         for (Path p : files.mounts()) {
             out.add(new Mount(p, project.contains(p) ? Scope.PROJECT : user.contains(p) ? Scope.USER : Scope.SESSION));
@@ -157,18 +161,34 @@ public final class MountStore {
         return real;
     }
 
-    /** Adds a mount now and saves it in {@code scope}; returns what happened, for the user or the model. */
-    public synchronized String add(Path real, Scope scope, String by) throws IOException {
+    /** What {@link #add} did: the scope the mount got, and the words for the user or the model. */
+    public record Added(Scope scope, String said) {}
+
+    /**
+     * Adds a mount now and saves it in {@code scope}, and only there. When it can't be saved there, it lasts this session
+     * and the words say why: the folder is readable, and nothing is saved for more projects than the user agreed to.
+     */
+    public synchronized Added add(Path real, Scope scope, String by) {
         if (scope == Scope.PROJECT && !trusted) {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its settings can't add mounts; use --user or --session");
         }
         boolean added = files.addMount(real);
+        String notSaved = null;
         if (scope != Scope.SESSION) {
-            save(scope == Scope.USER ? Settings.userFile(home) : Settings.projectFile(workspace), real, true);
+            try {
+                if (scope == Scope.PROJECT && defaultScope() == Scope.USER) {
+                    throw new IOException("the project's settings are now the ones for every project");
+                }
+                save(scope == Scope.USER ? Settings.userFile(home) : Settings.projectFile(workspace), real, true);
+            } catch (IOException | IllegalArgumentException e) {
+                notSaved = String.valueOf(e.getMessage());
+                scope = Scope.SESSION;
+            }
         }
         if (!added && scope == Scope.SESSION) {
-            return real + " is already mounted.";
+            return new Added(
+                    scope, real + " is already mounted" + (notSaved == null ? "." : "; it wasn't saved: " + notSaved));
         }
         bus.publish(
                 origin.get(),
@@ -180,7 +200,10 @@ public final class MountStore {
                         .put("by", by));
         note.accept("[" + (by.equals("user") ? "The user" : "With the user's yes, you") + " mounted " + real
                 + " read-only: read files there by their absolute path.]");
-        return "Mounted " + real + " read-only" + where(scope) + ".";
+        return new Added(
+                scope,
+                "Mounted " + real + " read-only" + where(scope)
+                        + (notSaved == null ? "." : "; it wasn't saved: " + notSaved));
     }
 
     /** Removes a mount now and from the settings that hold it; returns what happened. */
@@ -188,7 +211,10 @@ public final class MountStore {
         Path real = resolve(path);
         boolean removed = files.removeMount(real);
         List<String> from = new ArrayList<>();
-        if (trusted && !users && save(Settings.projectFile(workspace), real, false)) {
+        Path project = Settings.projectFile(workspace);
+        // Behind a link nothing is changed; that is an error only when the mount is listed there and so would come
+        // back.
+        if (projectHasOwn() && (!linked() || saved(project).contains(real)) && save(project, real, false)) {
             from.add(".jharness/settings.json");
         }
         if (save(Settings.userFile(home), real, false)) {

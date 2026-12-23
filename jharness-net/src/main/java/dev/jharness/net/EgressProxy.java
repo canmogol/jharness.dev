@@ -712,12 +712,12 @@ public final class EgressProxy implements AutoCloseable {
                     .put("port", port)
                     .put("ip", ip.getHostAddress())
                     .put("caller", caller);
-            alwaysCountsFor(detail);
+            Always offered = offer(detail);
             Prompter.Answer a = asker.ask(
                     caller,
                     new Operation(
                             "network", Operation.Kind.NETWORK, "connect " + key + " (for " + caller + ")", detail));
-            return answered(a, caller, host, port, ip, key);
+            return answered(a, offered, caller, host, port, ip, key);
         }
         synchronized (asking) {
             if (sessionAllows.contains(key)) {
@@ -725,9 +725,10 @@ public final class EgressProxy implements AutoCloseable {
             }
             bus.publish(origin.get(), "network.asked", event(host, port, ip, "no rule matched"));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress());
-            alwaysCountsFor(detail);
+            Always offered = offer(detail);
             return answered(
                     prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail)),
+                    offered,
                     caller,
                     host,
                     port,
@@ -736,7 +737,9 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
-    private String answered(Prompter.Answer a, String caller, String host, int port, InetAddress ip, String key) {
+    /** @param offered what the question said an "always" counts for; the save keeps to it */
+    private String answered(
+            Prompter.Answer a, Always offered, String caller, String host, int port, InetAddress ip, String key) {
         switch (a) {
             case ONCE -> {
                 sessionAllows.add(key);
@@ -745,18 +748,23 @@ public final class EgressProxy implements AutoCloseable {
             case ALWAYS -> {
                 sessionAllows.add(key);
                 try {
+                    keepTo(offered);
                     appendProjectRule("allow " + ruleTarget(host, port));
-                } catch (IOException | ConfigException e) {
-                    bus.publish(
-                            originOf(caller),
-                            "session.log_notice",
-                            Json.object()
-                                    .put(
-                                            "notice",
-                                            "The rule for " + key
-                                                    + " wasn't saved, so it counts for this session only: "
-                                                    + e.getMessage()));
+                } catch (IOException e) {
+                    notice(
+                            caller,
+                            "The rule for " + key + " wasn't saved, so it counts for this session only: "
+                                    + e.getMessage());
                     return "allowed by the user for this session (could not save the rule: " + e.getMessage() + ")";
+                }
+                try {
+                    reload();
+                } catch (ConfigException e) {
+                    notice(
+                            caller,
+                            "The rule for " + key + " was saved to " + projectRules
+                                    + ", but the rules can't be read again, so for now it counts for this session: "
+                                    + e.getMessage());
                 }
                 return "allowed by the user; saved to " + projectRules;
             }
@@ -787,31 +795,52 @@ public final class EgressProxy implements AutoCloseable {
 
     private volatile java.util.function.BooleanSupplier everywhere = () -> false;
 
-    /** Puts what an "always" would count for into the question, when it isn't this project. */
-    private void alwaysCountsFor(com.fasterxml.jackson.databind.node.ObjectNode detail) {
-        Path link = link();
-        if (link != null) {
-            detail.put("always", "for this session (" + link.getFileName() + " is a link)");
-        } else if (everywhere.getAsBoolean()) {
-            detail.put("always", "for every project");
+    /** What an "always" counts for. */
+    private enum Always {
+        SESSION,
+        PROJECT,
+        EVERY_PROJECT
+    }
+
+    private Always always() {
+        return RulesEditor.link(projectRules) != null
+                ? Always.SESSION
+                : everywhere.getAsBoolean() ? Always.EVERY_PROJECT : Always.PROJECT;
+    }
+
+    /** Decides what an "always" would count for, and says so in the question unless it is simply this project. */
+    private Always offer(com.fasterxml.jackson.databind.node.ObjectNode detail) {
+        Always a = always();
+        switch (a) {
+            case SESSION -> {
+                Path link = RulesEditor.link(projectRules);
+                detail.put(
+                        "always", "for this session" + (link == null ? "" : " (" + link.getFileName() + " is a link)"));
+            }
+            case EVERY_PROJECT -> detail.put("always", "for every project");
+            case PROJECT -> {
+                if (!rules.trusted()) {
+                    detail.put("always", "for this project, once you trust it");
+                }
+            }
+        }
+        return a;
+    }
+
+    /** Throws unless a save now counts for what the question said: the files may have changed while it waited. */
+    private void keepTo(Always offered) throws IOException {
+        RulesEditor.refuseLink(projectRules);
+        if (always() != offered) {
+            throw new IOException(projectRules + " changed while the question waited");
         }
     }
 
-    /** The rules file or its folder, if it is a link; null when neither is. The rest of the path is the user's choice. */
-    private Path link() {
-        Path dir = projectRules.getParent();
-        if (dir != null && Files.isSymbolicLink(dir)) {
-            return dir;
-        }
-        return Files.isSymbolicLink(projectRules) ? projectRules : null;
+    private void notice(String caller, String text) {
+        bus.publish(originOf(caller), "session.log_notice", Json.object().put("notice", text));
     }
 
-    /** Appends a line to the project's rules file and reloads (D-047); never through a link, which a project could bring. */
-    void appendProjectRule(String line) throws IOException, ConfigException {
-        Path link = link();
-        if (link != null) {
-            throw new IOException(link + " is a link; JHarness doesn't write through it");
-        }
+    /** Appends a line to the project's rules file (D-047); never through a link, which a project could bring. */
+    private void appendProjectRule(String line) throws IOException {
         Files.createDirectories(projectRules.getParent());
         String prefix = Files.exists(projectRules)
                         && Files.size(projectRules) > 0
@@ -826,7 +855,6 @@ public final class EgressProxy implements AutoCloseable {
                 StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND,
                 java.nio.file.LinkOption.NOFOLLOW_LINKS);
-        reload();
     }
 
     static String key(String host, int port) {

@@ -388,6 +388,95 @@ class TuiBrowserControlTest {
         assertFalse(screen().contains("Never."), screen());
     }
 
+    @Test
+    void aStopThatComesAsItsTurnEndsLeavesTheQueuedOne() throws Exception {
+        stopAsTheTurnEnds(false);
+    }
+
+    @Test
+    void anEscThatComesAsItsTurnEndsLeavesTheQueuedOne() throws Exception {
+        stopAsTheTurnEnds(true);
+    }
+
+    /**
+     * A Stop, or an Esc, that comes as its turn ends: the queued message's turn, which starts before the stop is sent on,
+     * runs. The lock of the held questions keeps the stop back between the two.
+     */
+    private void stopAsTheTurnEnds(boolean esc) throws Exception {
+        GatedModel[] model = new GatedModel[1];
+        live(
+                "/view\r",
+                shows("Control: "),
+                "first\r",
+                (BooleanSupplier)
+                        () -> model[0].calls("main") == 1 && !model[0].waiting().isEmpty(),
+                "queued one\r",
+                shows("▸ queued: queued one"),
+                browser(() -> {
+                    Thread stop;
+                    synchronized (heldLock(tui[0].prompter())) {
+                        stop = Thread.ofPlatform().daemon().start(() -> {
+                            if (esc) {
+                                tui[0].escStopsMainTurn();
+                            } else {
+                                try {
+                                    post("stop", "{}");
+                                } catch (Exception e) {
+                                    failed = e;
+                                }
+                            }
+                        });
+                        Await.until("the stop to be on its way", TuiBrowserControlTest::stopIsHeldBack);
+                        model[0].reply("main", "First done.");
+                        Await.until(
+                                "the queued turn to ask the model",
+                                () -> model[0].calls("main") == 2
+                                        && !model[0].waiting().isEmpty());
+                    }
+                    stop.join();
+                    Await.until("the stop to be through", () -> !stopRuns());
+                    if (!model[0].waiting().isEmpty()) {
+                        model[0].reply("main", "Queue done.");
+                    }
+                }),
+                (BooleanSupplier) () -> screen().contains("Queue done.") || screen().contains("Stopped "),
+                Keys.settled(() -> tui[0]),
+                "/exit\r");
+        Path ws = Files.createDirectories(tmp.resolve("ws-late-" + esc));
+        try (Session s = Session.open(
+                tmp.resolve("home-late-" + esc),
+                ws,
+                Settings.parse("{}", "t"),
+                Session.Access.prompter(tui[0].prompter()).trusted(true),
+                (bus, turns) -> model[0] = new GatedModel(bus, turns))) {
+            tui[0].run(s);
+        }
+        assertTrue(screen().contains("Queue done."), "esc " + esc + ": " + screen());
+        assertFalse(screen().contains("Stopped "), "esc " + esc + ": " + screen());
+    }
+
+    /** The lock the held questions are under, which {@link TerminalPrompter#cancelHeld} takes; private to the prompter. */
+    private static Object heldLock(TerminalPrompter p) throws ReflectiveOperationException {
+        var held = TerminalPrompter.class.getDeclaredField("held");
+        held.setAccessible(true);
+        return held.get(p);
+    }
+
+    /** Whether a thread waits in {@link TerminalPrompter#cancelHeld}. */
+    private static boolean stopIsHeldBack() {
+        return Thread.getAllStackTraces().entrySet().stream()
+                .anyMatch(e -> e.getKey().getState() == Thread.State.BLOCKED && in(e.getValue(), "cancelHeld"));
+    }
+
+    private static boolean stopRuns() {
+        return Thread.getAllStackTraces().entrySet().stream()
+                .anyMatch(e -> e.getKey().getName().equals("esc") || in(e.getValue(), "cancelHeld"));
+    }
+
+    private static boolean in(StackTraceElement[] stack, String method) {
+        return java.util.Arrays.stream(stack).anyMatch(f -> f.getMethodName().equals(method));
+    }
+
     /** Spec 115 AC-04: the state carries the terminal's status items for the page's header, and they follow the mode. */
     @Test
     void theStateCarriesTheStatusItems() throws Exception {

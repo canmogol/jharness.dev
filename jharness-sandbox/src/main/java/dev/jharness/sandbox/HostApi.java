@@ -2315,7 +2315,7 @@ public final class HostApi {
                 Operation.Kind.CONFIG,
                 summary,
                 change,
-                () -> s.planning().applyCommandChange(json, delete, s.gate()));
+                () -> s.planning().applyCommandChange(json, delete, s.gate(), change));
     }
 
     /** {@code api.requestMount(request)} (spec 082): asks the user to make a folder readable, always. */
@@ -2337,7 +2337,7 @@ public final class HostApi {
                 Operation.Kind.CONFIG,
                 summary,
                 change,
-                () -> s.planning().applyMount(json));
+                () -> s.planning().applyMount(json, change));
     }
 
     /** {@code api.customAgents()} (spec 080). */
@@ -2384,7 +2384,11 @@ public final class HostApi {
         }
         String summary = change.remove("summary").asText();
         return call(
-                api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyAgentChange(json, delete, caller));
+                api,
+                Operation.Kind.CONFIG,
+                summary,
+                change,
+                () -> s.planning().applyAgentChange(json, delete, caller, change));
     }
 
     /** {@code api.messageAgent(request)} (spec 080): a follow-up for an idle subagent, in its own conversation. */
@@ -2478,7 +2482,7 @@ public final class HostApi {
                 user ? Operation.Kind.CONFIG : Operation.Kind.WRITE,
                 summary,
                 change,
-                () -> s.planning().applyFunctionChange(json, delete, s.gate()));
+                () -> s.planning().applyFunctionChange(json, delete, s.gate(), change));
     }
 
     /** {@code api.skills()} (spec 122): every skill, and folders that didn't load. */
@@ -2550,7 +2554,7 @@ public final class HostApi {
                 Operation.Kind.CONFIG,
                 summary,
                 change,
-                () -> s.planning().applySkillChange(json));
+                () -> s.planning().applySkillChange(json, change));
     }
 
     /** {@code api.proposePlan(text)} (spec 036): in plan mode, asks the user to approve the plan. */

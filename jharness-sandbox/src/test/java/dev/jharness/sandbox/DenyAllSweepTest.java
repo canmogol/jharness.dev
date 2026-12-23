@@ -156,7 +156,7 @@ class DenyAllSweepTest {
             }
 
             @Override
-            public String applyCommandChange(String json, boolean delete, PermissionGate gate) {
+            public String applyCommandChange(String json, boolean delete, PermissionGate gate, ObjectNode asked) {
                 return record("applyCommandChange");
             }
 
@@ -166,7 +166,7 @@ class DenyAllSweepTest {
             }
 
             @Override
-            public String applyMount(String json) {
+            public String applyMount(String json, ObjectNode asked) {
                 return record("applyMount");
             }
 
@@ -181,7 +181,7 @@ class DenyAllSweepTest {
             }
 
             @Override
-            public String applyAgentChange(String json, boolean delete, String caller) {
+            public String applyAgentChange(String json, boolean delete, String caller, ObjectNode asked) {
                 return record("applyAgentChange");
             }
 
@@ -196,7 +196,7 @@ class DenyAllSweepTest {
             }
 
             @Override
-            public String applyFunctionChange(String json, boolean delete, PermissionGate gate) {
+            public String applyFunctionChange(String json, boolean delete, PermissionGate gate, ObjectNode asked) {
                 return record("applyFunctionChange");
             }
 
@@ -216,7 +216,7 @@ class DenyAllSweepTest {
             }
 
             @Override
-            public String applySkillChange(String json) {
+            public String applySkillChange(String json, ObjectNode asked) {
                 return record("applySkillChange");
             }
         };
