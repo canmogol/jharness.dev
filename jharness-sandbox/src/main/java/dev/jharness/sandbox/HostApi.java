@@ -1644,7 +1644,7 @@ public final class HostApi {
                     if (symbol != null && (line != null || column != null)) {
                         throw new IllegalArgumentException("rename takes symbol or line and column, not both");
                     }
-                    edit = s.code().rename(t.path(), line, column, symbol, newName);
+                    edit = s.code().rename(t.path(), line, column, symbol, newName, project());
                 }
                 case "organizeImports" ->
                     edit = s.code().organizeImports(codeTarget(a, true).path());
@@ -1682,6 +1682,35 @@ public final class HostApi {
         }
         touch(t, false);
         return t;
+    }
+
+    /** Spec 225: what a rename asks about the workspace's files: {@code api.grep}'s search, and the agent's file policy. */
+    private dev.jharness.lsp.CodeEdits.Project project() {
+        Path root = s.workspace().root();
+        return new dev.jharness.lsp.CodeEdits.Project() {
+            @Override
+            public List<Path> uses(String word) {
+                String pattern = "(?:^|[^\\w$])" + word.replace("$", "\\$") + "(?:$|[^\\w$])";
+                ObjectNode r = s.search().grep(pattern, root, null, false, dev.jharness.process.Search.MAX, false);
+                if (r.path("truncated").asBoolean()) {
+                    return null; // Too many matches to know every file: the rename then says it couldn't check.
+                }
+                List<Path> out = new java.util.ArrayList<>();
+                r.path("matches")
+                        .forEach(m -> out.add(root.resolve(m.path("path").asText())));
+                return out;
+            }
+
+            @Override
+            public boolean readable(Path file) {
+                try {
+                    FilePolicy.Target t = s.files().read(file.toString());
+                    return !t.mounted() && t.path().equals(file);
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            }
+        };
     }
 
     private static int codeInt(ObjectNode a, String f, boolean required) {
@@ -1775,7 +1804,11 @@ public final class HostApi {
         if (!checked.isEmpty()) {
             String r = call("code", Operation.Kind.WRITE, codeSummary(e, checked), codeDetail(checked), () -> {
                 writePlan(e, checked);
-                return Json.write(codeResult(result.deepCopy(), checked));
+                ObjectNode done = codeResult(result.deepCopy(), checked);
+                if (e.note() != null) {
+                    done.put("note", e.note());
+                }
+                return Json.write(done);
             });
             JsonNode v = Json.parse(r);
             if (!v.has("value") || e.commandName() == null) {
@@ -2154,6 +2187,9 @@ public final class HostApi {
         checked.stream().filter(c -> c.change().after() != null).limit(20).forEach(c -> paths.add(c.rel()));
         if (e.commandName() != null) {
             ev.put("command", e.commandName());
+        }
+        if (!e.unchanged().isEmpty()) {
+            ev.put("unchanged", e.unchanged().size());
         }
         s.bus().publish(s.origin().get(), "code.applied", ev);
     }

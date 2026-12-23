@@ -114,6 +114,13 @@ final class LspServer {
     private long lastPublishNanos;
     private volatile long lastUsedNanos = System.nanoTime();
     final long launchedNanos = System.nanoTime();
+    /** Spec 225: when it started, by the clock file times use. */
+    private final long launchedMillis = System.currentTimeMillis();
+    /** Spec 225: files it doesn't have open that it was told changed on disk, and the change time it was told about. */
+    private final Map<Path, java.nio.file.attribute.FileTime> toldChanged = new LinkedHashMap<>();
+    /** Spec 225: whether a request has waited for its first diagnostics, which come once it has loaded the project. */
+    private boolean waitedToLoad;
+
     private LspConnection conn;
     private ProcessRunner.Live live;
 
@@ -307,7 +314,10 @@ final class LspServer {
     }
 
     private void syncOne(LspConnection c, Path f) throws LspConnection.LspException {
-        String text = Files.isRegularFile(f) ? read(f) : null;
+        syncOne(c, f, Files.isRegularFile(f) ? read(f) : null);
+    }
+
+    private void syncOne(LspConnection c, Path f, String text) throws LspConnection.LspException {
         ObjectNode id = Json.object().put("uri", uri(f));
         String method;
         ObjectNode params = Json.object();
@@ -408,6 +418,112 @@ final class LspServer {
         }
         syncOne(c, f);
         return sent(f);
+    }
+
+    /**
+     * Spec 225: gives the server this text of a file, read by the caller, when it has another or none. Returns whether that
+     * opened the file, for {@link #forget} afterwards.
+     */
+    boolean offer(Path f, String text) throws LspConnection.LspException {
+        LspConnection c;
+        boolean opens;
+        synchronized (this) {
+            c = conn;
+            Doc d = docs.get(f);
+            opens = d == null;
+            if (d != null && text.equals(d.text)) {
+                return false;
+            }
+        }
+        if (c == null) {
+            throw new LspConnection.LspException("the server isn't running");
+        }
+        syncOne(c, f, text);
+        return opens;
+    }
+
+    /** Spec 225: closes files opened for one request, so the server reads them from disk again. */
+    void forget(java.util.Collection<Path> files) {
+        LspConnection c;
+        synchronized (this) {
+            c = conn;
+        }
+        try {
+            for (Path f : files) {
+                syncOne(c, f, null);
+            }
+        } catch (LspConnection.LspException e) {
+            // It ended; so did its open files.
+        }
+    }
+
+    /**
+     * Spec 225: waits until these files have diagnostics for the text the server has and it was quiet for {@code settle}: a
+     * server publishes them once it has loaded the project, and one asked earlier answers from the files it has seen. At
+     * most {@code wait}; the first time at most {@code request}, since loading takes longer than checking a file.
+     */
+    boolean awaitLoaded(Set<Path> files) {
+        Duration most;
+        synchronized (this) {
+            most = waitedToLoad ? config.maxWait() : config.edits().request();
+            waitedToLoad = true;
+        }
+        long now = System.nanoTime();
+        long usual = now + config.maxWait().toNanos();
+        // A project file with an error may be why nothing comes: then it isn't worth the longer wait.
+        BooleanSupplier stop = () -> System.nanoTime() >= usual && projectError() != null;
+        return await(files, now + most.toNanos(), config.settle(), stop) == Waited.SETTLED;
+    }
+
+    /** File times are coarser than the clock and can lag behind it. */
+    private static final long FILE_TIME_LAG_MS = 100;
+
+    /**
+     * Spec 225: whether a file the server doesn't have open changed on disk since the server started or was last told so
+     * here, so that it may hold an older text. If so it is told now, and the next answer is for the new one.
+     */
+    boolean mayHoldOldText(Path f) {
+        java.nio.file.attribute.FileTime changed;
+        try {
+            // The status change time: tools that restore a file's modification time can't set this one.
+            changed = (java.nio.file.attribute.FileTime)
+                    Files.getAttribute(f, "unix:ctime", java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException | RuntimeException e) {
+            return true;
+        }
+        LspConnection c;
+        synchronized (this) {
+            if (changed.toMillis() < launchedMillis - FILE_TIME_LAG_MS || changed.equals(toldChanged.get(f))) {
+                return false;
+            }
+            c = conn;
+            toldChanged.put(f, changed);
+        }
+        try {
+            if (c != null) {
+                ObjectNode p = Json.object();
+                p.putArray("changes").addObject().put("uri", uri(f)).put("type", 2);
+                c.notify("workspace/didChangeWatchedFiles", p);
+            }
+        } catch (LspConnection.LspException e) {
+            // It ended; the next request starts it again.
+        }
+        return true;
+    }
+
+    /** Spec 225: a project file (one of the root markers) with an error, and the first one: the project didn't load. */
+    synchronized Map.Entry<Path, Diagnostic> projectError() {
+        for (var e : published.entrySet()) {
+            Path name = e.getKey().getFileName();
+            if (name != null && config.rootMarkers().contains(name.toString())) {
+                for (Diagnostic d : e.getValue().diagnostics()) {
+                    if (d.error()) {
+                        return Map.entry(e.getKey(), d);
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /** One request to the ready server. */
@@ -710,6 +826,33 @@ final class LspServer {
         return endedFor;
     }
 
+    static final int STDERR_CHARS = 300;
+    /** A line that names an error, as Java, Python and Node write it. */
+    private static final java.util.regex.Pattern ERROR_LINE =
+            java.util.regex.Pattern.compile("(?:Caused by: )?[\\w.$]*(?:Exception|Error)\\b.*");
+
+    /**
+     * Spec 225: what a server's stderr says went wrong, at most {@link #STDERR_CHARS}: all of it when it is short, else
+     * the last line naming an error (a trace's last {@code Caused by} is its root), else its end. A long stack trace's end
+     * alone says nothing.
+     */
+    static String cause(String err) {
+        if (err.length() <= STDERR_CHARS) {
+            return err;
+        }
+        String found = null;
+        for (String line : err.split("\n")) {
+            String l = line.strip();
+            if (ERROR_LINE.matcher(l).matches()) {
+                found = l;
+            }
+        }
+        if (found == null) {
+            return "…" + err.substring(err.length() - STDERR_CHARS);
+        }
+        return found.length() > STDERR_CHARS ? found.substring(0, STDERR_CHARS) + "…" : found;
+    }
+
     private void ended(String reported) {
         String why = reported;
         if (!stopping) {
@@ -722,7 +865,7 @@ final class LspServer {
             }
             String err = l == null ? "" : l.stderr().strip();
             if (!err.isEmpty()) {
-                why += " (stderr: " + (err.length() > 300 ? "…" + err.substring(err.length() - 300) : err) + ")";
+                why += " (stderr: " + cause(err) + ")";
             }
             endedFor = why;
         }

@@ -436,7 +436,9 @@ public final class LanguageServers implements AutoCloseable {
         dirs.forEach(d -> path.append(d).append(':'));
         path.append("/usr/bin:/bin:/usr/sbin:/sbin");
         env.put("PATH", path.toString());
-        s.env().forEach((k, v) -> env.put(k, v.replace("{cache}", cache.toString())));
+        s.env()
+                .forEach((k, v) ->
+                        env.put(k, v.replace("{cache}", cache.toString()).replace("{home}", home.toString())));
         List<Path> writable = new ArrayList<>();
         writable.add(cache);
         for (String w : s.writable()) {
@@ -590,9 +592,11 @@ public final class LanguageServers implements AutoCloseable {
         String counts = count(errors, "error") + ", " + count(warnings, "warning");
         String where = mine.size() == 1 ? shown(mine.keySet().iterator().next()) : mine.size() + " files";
         String head = "- " + label(s) + (onlyLate ? " (for earlier edits)" : "") + ": ";
+        Map.Entry<Path, LspServer.Diagnostic> broken = srv.projectError();
         if (errors + warnings == 0) {
             head += mine.isEmpty()
-                    ? "no diagnostics yet within " + seconds(s.maxWait().toMillis()) + "; they come with a later step"
+                    ? "no diagnostics yet within " + seconds(s.maxWait().toMillis())
+                            + (broken == null ? "; they come with a later step" : notLoaded(broken))
                     : "no errors or warnings in " + where;
         } else {
             head += counts + (mine.isEmpty() ? "" : " (checked " + where + ")");
@@ -643,6 +647,11 @@ public final class LanguageServers implements AutoCloseable {
         String tag = (d.source() + " " + d.code()).strip();
         return shown(file) + ":" + d.line() + ":" + d.column() + ": " + (d.error() ? "error" : "warning") + ": " + msg
                 + (tag.isEmpty() ? "" : " [" + tag + "]");
+    }
+
+    /** Spec 225: why the server has nothing to say about a file: its project file has an error. */
+    String notLoaded(Map.Entry<Path, LspServer.Diagnostic> broken) {
+        return "; the server couldn't load the project: " + line(broken.getKey(), broken.getValue());
     }
 
     static String label(LanguageServerSettings.Server s) {

@@ -388,4 +388,77 @@ class LanguageServersTest {
             l.close();
         }
     }
+
+    /** Spec 225, AC-04: when the project file has an error, a file without diagnostics says that instead of "later". */
+    @Test
+    void aProjectThatDoesntLoadSaysWhy() throws Exception {
+        Files.writeString(ws.resolve("fake.root"), "x\n");
+        LanguageServers l = servers(", \"wait\": \"1s\"", true, "--project-error");
+        String out = step(l, 1, "a.fake", "fine\n");
+        assertTrue(out.contains("fake.root:1:1: error: Plugin p:1 could not be resolved"), out);
+        String again = step(l, 2, "a.fake", "still fine\n");
+        assertTrue(
+                again.contains(
+                        "no diagnostics yet within 1.0 s; the server couldn't load the project: fake.root:1:1: error: "
+                                + "Plugin p:1 could not be resolved"),
+                again);
+        assertFalse(again.contains("come with a later step"), again);
+    }
+
+    /** Spec 225, AC-04: a long stack trace gives its cause, not its last frames. */
+    @Test
+    void aStackTraceGivesItsCause() {
+        String frames = "\tat org.eclipse.equinox.launcher.Main.run(Main.java:1415)\n".repeat(20);
+        assertEquals(
+                "java.io.FileNotFoundException: /home/u/.eclipse/x.log (Read-only file system)",
+                LspServer.cause(
+                        "Picked up JAVA_TOOL_OPTIONS: -Dx\nAn exception occurred while writing to the platform log:\n"
+                                + "java.io.FileNotFoundException: /home/u/.eclipse/x.log (Read-only file system)\n"
+                                + frames
+                                + "Logging to the console instead.\n"));
+        assertEquals(
+                "Caused by: java.nio.file.FileSystemException: /home/u/.m2: Read-only",
+                LspServer.cause("java.io.UncheckedIOException: x\n" + frames
+                        + "Caused by: java.nio.file.FileSystemException: /home/u/.m2: Read-only\n" + frames));
+        assertEquals("short", LspServer.cause("short"));
+        String words = "no error named here ".repeat(40);
+        assertEquals("…" + words.substring(words.length() - 300), LspServer.cause(words));
+    }
+
+    /**
+     * Spec 225, AC-05: a folder of the home that an entry's variable names, as Go's module cache, can be read and not
+     * written, and a hidden folder stays hidden, by its name or through a link.
+     */
+    @Test
+    void aVariableNamingAHomeFolderMakesItReadableOnly() throws Exception {
+        // Outside /tmp, which is private to the sandbox and has its own rules.
+        Path base = Files.createDirectories(
+                Path.of("target").toAbsolutePath().resolve("readable-home-" + System.nanoTime()));
+        home = Files.createDirectories(base.resolve("home")).toRealPath();
+        ws = Files.createDirectories(base.resolve("ws")).toRealPath();
+        script = Files.copy(script, ws.resolve("fake_lsp_server.py"));
+        runner = new ProcessRunner(
+                bus,
+                () -> MAIN,
+                4000,
+                ChildSandbox.detect(
+                        ChildSandbox.Policy.forSession(ws, Files.createDirectories(base.resolve("ctmp")), home)));
+        Path mod = Files.createDirectories(home.resolve("go/pkg/mod"));
+        Files.writeString(mod.resolve("dep.txt"), "DEP");
+        Files.createDirectories(home.resolve(".ssh"));
+        Files.writeString(home.resolve(".ssh/id"), "CANARY");
+        Files.createSymbolicLink(home.resolve("linked"), home.resolve(".ssh"));
+        String env =
+                ", \"env\": {\"GOMODCACHE\": \"{home}/go/pkg/mod\", \"L\": \"{home}/linked\", \"S\": \"{home}/.ssh\"}";
+        String out = step(servers(env, true, "--read", "$GOMODCACHE/dep.txt"), 1, "a.fake", "x\n");
+        assertTrue(out.contains("read content 'DEP'"), out);
+        for (String p : List.of("$S/id", "$L/id")) {
+            String hidden = step(servers(env, true, "--read", p), 1, "a.fake", "x\n");
+            assertTrue(hidden.contains("warning: read "), hidden);
+            assertFalse(hidden.contains("CANARY"), p + ": " + hidden);
+        }
+        String wrote = step(servers(env, true, "--write", "$GOMODCACHE/new.txt"), 1, "a.fake", "x\n");
+        assertTrue(wrote.contains("write refused"), wrote);
+        assertFalse(Files.exists(mod.resolve("new.txt")));
+    }
 }

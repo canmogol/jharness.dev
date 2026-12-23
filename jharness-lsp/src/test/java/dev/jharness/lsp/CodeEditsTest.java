@@ -112,7 +112,7 @@ class CodeEditsTest {
         LanguageServers l = servers("", true);
         Path a = write("src/a.fake", "def foo\nfoo()\nfood\n");
         Path b = write("src/b.fake", "x = foo()\n");
-        CodeEdits.Edit e = l.code().rename(a, 2, 2, null, "bar");
+        CodeEdits.Edit e = l.code().rename(a, 2, 2, null, "bar", WordSearch.in(ws));
         assertEquals("rename foo to bar", e.title());
         assertEquals("fake", e.server());
         assertEquals(2, e.plan().changes().size());
@@ -122,20 +122,21 @@ class CodeEditsTest {
         assertEquals("def foo\nfoo()\nfood\n", Files.readString(a), "the host applies edits, not the planner");
         assertNull(e.commandName());
 
-        CodeEdits.Edit bySymbol = l.code().rename(a, null, null, "foo", "baz");
+        CodeEdits.Edit bySymbol = l.code().rename(a, null, null, "foo", "baz", WordSearch.in(ws));
         assertEquals("x = baz()\n", after(bySymbol.plan(), b));
-        var none = assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, null, null, "nope", "x"));
+        var none = assertThrows(
+                CodeEdits.Failed.class, () -> l.code().rename(a, null, null, "nope", "x", WordSearch.in(ws)));
         assertTrue(none.getMessage().contains("no symbol nope in src/a.fake (its symbols: foo)"), none.getMessage());
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 9, 1, null, "x"))
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 9, 1, null, "x", WordSearch.in(ws)))
                 .getMessage()
                 .contains("has 4 lines"));
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 99, null, "x"))
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 99, null, "x", WordSearch.in(ws)))
                 .getMessage()
                 .contains("isn't on it"));
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 1, null, "a\nb"))
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 1, null, "a\nb", WordSearch.in(ws)))
                 .getMessage()
                 .contains("one line"));
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, null, 1, null, "x"))
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, null, 1, null, "x", WordSearch.in(ws)))
                 .getMessage()
                 .contains("line and column"));
     }
@@ -145,7 +146,7 @@ class CodeEditsTest {
     void aRenameCanRenameTheFile() throws Exception {
         LanguageServers l = servers("", true, "--rename-files");
         Path w = write("Widget.fake", "def Widget\n");
-        CodeEdits.Edit e = l.code().rename(w, 1, 5, null, "Gadget");
+        CodeEdits.Edit e = l.code().rename(w, 1, 5, null, "Gadget", WordSearch.in(ws));
         assertEquals(2, e.plan().changes().size());
         assertNull(e.plan().changes().get(0).after(), "the old name is gone");
         WorkspaceEdits.FileChange moved = e.plan().changes().get(1);
@@ -305,10 +306,12 @@ class CodeEditsTest {
         LanguageServers l = servers("", true);
         Path a = write("a.fake", "foo\n");
         Files.writeString(extra, "[{\"kind\": \"delete\", \"uri\": \"{root}/a.fake\"}]");
-        var e = assertThrows(WorkspaceEdits.Refused.class, () -> l.code().rename(a, 1, 1, null, "bar"));
+        var e = assertThrows(
+                WorkspaceEdits.Refused.class, () -> l.code().rename(a, 1, 1, null, "bar", WordSearch.in(ws)));
         assertTrue(e.getMessage().contains("doesn't let a server delete"), e.getMessage());
         Files.writeString(extra, "[{\"kind\": \"create\", \"uri\": \"file:///tmp/jharness-180-evil.fake\"}]");
-        assertTrue(assertThrows(WorkspaceEdits.Refused.class, () -> l.code().rename(a, 1, 1, null, "bar"))
+        assertTrue(assertThrows(
+                        WorkspaceEdits.Refused.class, () -> l.code().rename(a, 1, 1, null, "bar", WordSearch.in(ws)))
                 .getMessage()
                 .contains("outside the workspace"));
         assertEquals("foo\n", Files.readString(a));
@@ -321,7 +324,7 @@ class CodeEditsTest {
         step(l, "a.fake", "foo\n");
         Path a = ws.resolve("a.fake");
         Files.writeString(a, "foo foo\n");
-        CodeEdits.Edit e = l.code().rename(a, 1, 1, null, "bar");
+        CodeEdits.Edit e = l.code().rename(a, 1, 1, null, "bar", WordSearch.in(ws));
         assertEquals("bar bar\n", after(e.plan(), a));
     }
 
@@ -331,29 +334,30 @@ class CodeEditsTest {
         Path a = write("a.fake", "foo\n");
         Path txt = write("a.txt", "foo\n");
         LanguageServers l = servers("", true);
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(txt, 1, 1, null, "x"))
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(txt, 1, 1, null, "x", WordSearch.in(ws)))
                 .getMessage()
                 .contains("no language server checks a.txt"));
         LanguageServers u = servers("", false);
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> u.code().rename(a, 1, 1, null, "x"))
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> u.code().rename(a, 1, 1, null, "x", WordSearch.in(ws)))
                 .getMessage()
                 .contains("untrusted project"));
         l.turn(false, "user");
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 1, null, "x"))
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> l.code().rename(a, 1, 1, null, "x", WordSearch.in(ws)))
                 .getMessage()
                 .contains("/lsp off"));
         LanguageServers bare = servers("", true, "--no-edits");
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> bare.code().rename(a, 1, 1, null, "x"))
+        assertTrue(assertThrows(CodeEdits.Failed.class, () -> bare.code().rename(a, 1, 1, null, "x", WordSearch.in(ws)))
                 .getMessage()
                 .contains("doesn't offer rename"));
         assertTrue(assertThrows(CodeEdits.Failed.class, () -> bare.code().organizeImports(a))
                 .getMessage()
                 .contains("doesn't offer code actions"));
         LanguageServers slow = servers(", \"request\": \"1s\"", true, "--slow-rename", "3");
-        var t = assertThrows(CodeEdits.Failed.class, () -> slow.code().rename(a, 1, 1, null, "x"));
+        var t = assertThrows(CodeEdits.Failed.class, () -> slow.code().rename(a, 1, 1, null, "x", WordSearch.in(ws)));
         assertTrue(t.getMessage().contains("took longer than 1 s (languageServers.fake.request)"), t.getMessage());
         LanguageServers starting = servers(", \"request\": \"1s\"", true, "--slow-init", "5");
-        assertTrue(assertThrows(CodeEdits.Failed.class, () -> starting.code().rename(a, 1, 1, null, "x"))
+        assertTrue(assertThrows(
+                        CodeEdits.Failed.class, () -> starting.code().rename(a, 1, 1, null, "x", WordSearch.in(ws)))
                 .getMessage()
                 .contains("still starting"));
     }
@@ -365,5 +369,143 @@ class CodeEditsTest {
             }
         }
         throw new AssertionError("no action " + title + " in " + actions);
+    }
+
+    /**
+     * Spec 225, AC-01: a server that is still loading the project knows only the open files; the first use of it renames in
+     * every file all the same, and leaves none of the others open.
+     */
+    @Test
+    void aRenameWaitsForAServerThatIsStillLoading() throws Exception {
+        LanguageServers l = servers("", true, "--loads", "1");
+        Path a = write("a.fake", "def foo\n");
+        Path b = write("b.fake", "foo()\n");
+        CodeEdits.Edit e = l.code().rename(a, null, null, "foo", "bar", WordSearch.in(ws));
+        assertEquals(2, e.plan().changes().size(), e.plan().toString());
+        assertEquals("bar()\n", after(e.plan(), b));
+        assertNull(e.note());
+        assertTrue(
+                String.join("\n", l.describe()).contains(", 1 file open"),
+                l.describe().toString());
+    }
+
+    /** Spec 225, AC-02: a rename that leaves the old name in another file says so. */
+    @Test
+    void aRenameThatMissesAFileSaysSo() throws Exception {
+        // It never finishes loading, so it sees only what is open, and only this root's files are opened in it.
+        LanguageServers l = servers(
+                ", \"request\": \"2s\", \"wait\": \"1s\", \"rootMarkers\": [\"fake.root\"]", true, "--loads", "600");
+        write("p/fake.root", "");
+        Path a = write("p/a.fake", "def foo\n");
+        write("q/b.fake", "foo()\n");
+        write("q/other.fake", "food\n");
+        write("q/notes.txt", "foo\n");
+        CodeEdits.Edit e = l.code().rename(a, null, null, "foo", "bar", WordSearch.in(ws));
+        assertEquals(1, e.plan().changes().size());
+        assertEquals(List.of("q/b.fake"), e.unchanged(), "only files this server checks, with the whole word");
+        assertTrue(e.note().contains("the word foo is in: q/b.fake. Check"), e.note());
+        assertTrue(e.note().contains("may not have finished loading"), e.note());
+
+        CodeEdits.Project broken = new CodeEdits.Project() {
+            @Override
+            public List<Path> uses(String word) {
+                throw new IllegalStateException("no search");
+            }
+
+            @Override
+            public boolean readable(Path file) {
+                return true;
+            }
+        };
+        String note = l.code().rename(a, null, null, "foo", "bar", broken).note();
+        assertTrue(note.contains("couldn't check whether other files still use foo"), note);
+    }
+
+    /** Spec 225, AC-03: a server that gives version 0 for files that aren't open can rename in them. */
+    @Test
+    void aRenameInFilesThatArentOpenIsntRefused() throws Exception {
+        LanguageServers l = servers("", true, "--zero");
+        Path a = write("a.fake", "def foo\n");
+        Path b = write("b.fake", "foo()\n");
+        // The search misses b: the server's answer names it, so it is opened and asked again.
+        CodeEdits.Project blind = new CodeEdits.Project() {
+            @Override
+            public List<Path> uses(String word) {
+                return List.of();
+            }
+
+            @Override
+            public boolean readable(Path file) {
+                return true;
+            }
+        };
+        assertEquals(
+                "bar()\n",
+                after(l.code().rename(a, null, null, "foo", "bar", blind).plan(), b));
+        // A file the agent may not read is never sent to the server; the edit is then for the text on disk.
+        CodeEdits.Project closed = new CodeEdits.Project() {
+            @Override
+            public List<Path> uses(String word) {
+                return List.of(b);
+            }
+
+            @Override
+            public boolean readable(Path file) {
+                return false;
+            }
+        };
+        Thread.sleep(300); // real time: file times are compared with the server's start and what it was told
+        var old = assertThrows(WorkspaceEdits.Refused.class, () -> {
+            Files.writeString(b, "\nfoo()\n");
+            l.code().rename(a, null, null, "foo", "bar", closed);
+        });
+        assertTrue(old.getMessage().contains("older text"), old.getMessage());
+        assertEquals(
+                "\nbar()\n",
+                after(l.code().rename(a, null, null, "foo", "bar", closed).plan(), b));
+    }
+
+    /** Spec 225: a file swapped for a link after the search isn't read to the server. */
+    @Test
+    void aLinkIsNeverOpenedInTheServer() throws Exception {
+        Path secret = Files.writeString(tmp.resolve("secret.txt"), "foo CANARY\n");
+        LanguageServers l = servers("", true);
+        Path a = write("a.fake", "def foo\n");
+        Path link = Files.createSymbolicLink(ws.resolve("b.fake"), secret);
+        CodeEdits.Project swapped = new CodeEdits.Project() {
+            @Override
+            public List<Path> uses(String word) {
+                return List.of(link);
+            }
+
+            @Override
+            public boolean readable(Path file) {
+                return true;
+            }
+        };
+        try {
+            l.code().rename(a, null, null, "foo", "bar", swapped);
+        } catch (WorkspaceEdits.Refused | CodeEdits.Failed e) {
+            // The fake server can't read the link's target in the sandbox, and stops.
+            assertFalse(e.getMessage().contains("CANARY"));
+        }
+        assertFalse(events.toString().contains("CANARY"));
+        assertFalse(
+                String.join("\n", l.describe()).contains("2 files open"),
+                l.describe().toString());
+    }
+
+    /** Spec 225: jdtls names a method with its parameters. */
+    @Test
+    void aSymbolMatchesWithoutItsParameters() throws Exception {
+        LanguageServers l = servers("", true, "--signatures");
+        Path a = write("a.fake", "def foo\nfoo()\n");
+        assertEquals(
+                "def bar\nbar()\n",
+                after(
+                        l.code()
+                                .rename(a, null, null, "foo", "bar", WordSearch.in(ws))
+                                .plan(),
+                        a));
     }
 }

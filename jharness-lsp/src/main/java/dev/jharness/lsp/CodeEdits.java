@@ -8,6 +8,7 @@ import dev.jharness.events.Json;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +48,8 @@ public final class CodeEdits {
         private final JsonNode command;
         final LspServer server;
         final LanguageServerSettings.Server config;
+        private List<String> unchanged = List.of();
+        private String note;
 
         Edit(
                 String op,
@@ -80,6 +83,16 @@ public final class CodeEdits {
             return plan;
         }
 
+        /** Spec 225: files that hold a renamed name as a word and that the rename doesn't change, as the workspace names them. */
+        public List<String> unchanged() {
+            return unchanged;
+        }
+
+        /** Spec 225: what the agent should check after the edit, or null: a rename that may have missed files. */
+        public String note() {
+            return note;
+        }
+
         /** The command's name, or null when there is none. */
         public String commandName() {
             return command == null ? null : command.path("command").asText();
@@ -100,6 +113,21 @@ public final class CodeEdits {
             JsonNode action,
             String title) {}
 
+    /** Spec 225: what a rename asks the host about the project's files. */
+    public interface Project {
+        /** The workspace files that hold {@code word} as a whole word, or null when they can't be searched. */
+        List<Path> uses(String word);
+
+        /** Whether the agent may read {@code file}, a workspace path a server named: only then is its text sent anywhere. */
+        boolean readable(Path file);
+    }
+
+    /** The most file names a rename's note lists. */
+    static final int MAX_NOTED = 20;
+
+    /** How often a rename is asked again because its answer named files the server didn't have open. */
+    static final int MAX_ASKED_AGAIN = 2;
+
     private final LanguageServers servers;
     private final Path workspace;
     private final Map<String, Stored> ids = new LinkedHashMap<>();
@@ -114,8 +142,13 @@ public final class CodeEdits {
 
     /**
      * Renames the symbol at a position ({@code line} and {@code column} from 1) or the one named {@code symbol} in the file.
+     *
+     * <p>Spec 225: a server that is still loading the project answers from the files it has seen, and one answers for a
+     * file that isn't open with whatever it last read. So the files that hold the name are opened in it first, then those
+     * its answer names, and it is asked once it has checked them: the answer is then for the text the host has. They are
+     * closed again after it. Files that hold the name and stay as they are, are named in the edit's note.
      */
-    public Edit rename(Path file, Integer line, Integer column, String symbol, String newName)
+    public Edit rename(Path file, Integer line, Integer column, String symbol, String newName, Project project)
             throws Failed, WorkspaceEdits.Refused {
         if (newName == null
                 || newName.isBlank()
@@ -131,9 +164,10 @@ public final class CodeEdits {
         LspServer srv = at.server();
         need(srv, at.config(), "renameProvider", "rename");
         LspServer.Sent sent = synced(srv, file, at.rel());
+        boolean loaded = srv.awaitLoaded(Set.of(file));
         ObjectNode pos;
         if (symbol != null) {
-            pos = symbolPosition(srv, at, file, sent.text(), symbol);
+            pos = symbolPosition(srv, at, file, sent.text(), symbol, loaded);
         } else {
             pos = position(sent.text(), line, column, at.rel());
         }
@@ -142,19 +176,131 @@ public final class CodeEdits {
         p.putObject("textDocument").put("uri", LspServer.uri(file));
         p.set("position", pos);
         p.put("newName", newName);
-        JsonNode r = ask(srv, at.config(), "textDocument/rename", p);
-        if (r == null || r.isNull() || r.isMissingNode()) {
-            throw new Failed(LanguageServers.label(at.config()) + " found nothing to rename at " + at.rel() + ":"
-                    + (pos.get("line").asInt() + 1) + ":"
-                    + (pos.get("character").asInt() + 1));
+        List<Path> uses = old.isEmpty() ? null : uses(project, at.config(), file, old);
+        Set<Path> opened = new LinkedHashSet<>();
+        try {
+            Set<Path> asked = new LinkedHashSet<>(Set.of(file));
+            if (uses != null) {
+                List<Path> inRoot =
+                        uses.stream().filter(u -> u.startsWith(srv.root)).toList();
+                loaded &= open(srv, at.config(), inRoot, asked, opened);
+            }
+            JsonNode r = ask(srv, at.config(), "textDocument/rename", p);
+            for (int i = 0; i < MAX_ASKED_AGAIN; i++) {
+                List<Path> named = named(r, srv, project);
+                if (named.isEmpty()) {
+                    break;
+                }
+                loaded &= open(srv, at.config(), named, asked, opened);
+                r = ask(srv, at.config(), "textDocument/rename", p);
+            }
+            if (r == null || r.isNull() || r.isMissingNode()) {
+                throw new Failed(LanguageServers.label(at.config()) + " found nothing to rename at " + at.rel() + ":"
+                        + (pos.get("line").asInt() + 1) + ":"
+                        + (pos.get("character").asInt() + 1));
+            }
+            Edit e = new Edit(
+                    "rename",
+                    "rename " + (old.isEmpty() ? "the symbol" : old) + " to " + newName,
+                    plan(srv, at.config(), r),
+                    null,
+                    srv,
+                    at.config());
+            note(e, old, uses, loaded);
+            return e;
+        } finally {
+            srv.forget(opened);
         }
-        return new Edit(
-                "rename",
-                "rename " + (old.isEmpty() ? "the symbol" : old) + " to " + newName,
-                plan(srv, at.config(), r),
-                null,
-                srv,
-                at.config());
+    }
+
+    /** The server's files that hold {@code word}, without {@code file}; null when they couldn't be searched. */
+    private List<Path> uses(Project project, LanguageServerSettings.Server config, Path file, String word) {
+        List<Path> found;
+        try {
+            found = project.uses(word);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return found == null
+                ? null
+                : found.stream()
+                        .distinct()
+                        .filter(u -> !u.equals(file)
+                                && u.startsWith(workspace)
+                                && servers.checks(config, servers.shown(u))
+                                && project.readable(u))
+                        .toList();
+    }
+
+    /**
+     * Opens these files in the server, at most as many as one edit may touch, and waits for it to check them all; whether
+     * it did. A file is read without following a link: a server may write the workspace, and one it swapped for a link
+     * must not make the host read another file to it.
+     */
+    private boolean open(
+            LspServer srv, LanguageServerSettings.Server config, List<Path> files, Set<Path> asked, Set<Path> opened)
+            throws Failed {
+        for (Path f : files) {
+            if (opened.size() >= config.edits().maxFiles()) {
+                break;
+            }
+            try {
+                String text = WorkspaceEdits.read(workspace, f, LspServer.MAX_FILE);
+                if (text != null) {
+                    if (srv.offer(f, text)) {
+                        opened.add(f);
+                    }
+                    asked.add(f);
+                }
+            } catch (WorkspaceEdits.Refused e) {
+                // Not a plain text file: left to what the server reads itself.
+            } catch (LspConnection.LspException e) {
+                throw new Failed(LanguageServers.label(config) + ": " + e.getMessage());
+            }
+        }
+        return srv.awaitLoaded(asked);
+    }
+
+    /** The workspace files a server's edit names that it doesn't have open and the agent may read. */
+    private List<Path> named(JsonNode edit, LspServer srv, Project project) {
+        Set<Path> out = new LinkedHashSet<>();
+        if (edit != null) {
+            for (JsonNode c : edit.path("documentChanges")) {
+                out.add(LspServer.path(c.path("textDocument").path("uri").asText("")));
+            }
+            edit.path("changes").fieldNames().forEachRemaining(u -> out.add(LspServer.path(u)));
+        }
+        return out.stream()
+                .filter(f -> f != null && f.startsWith(workspace) && srv.sent(f) == null && project.readable(f))
+                .toList();
+    }
+
+    /** Says which files hold the old name and weren't changed: a wrong rename must not read as a plain success. */
+    private void note(Edit e, String old, List<Path> uses, boolean loaded) {
+        String loading = loaded
+                ? ""
+                : " The server may not have finished loading the project; the same rename may find more later.";
+        if (uses == null) {
+            e.note = "JHarness couldn't check whether other files still use " + (old.isEmpty() ? "the old name" : old)
+                    + "; search for it." + loading;
+            return;
+        }
+        Set<Path> changed = new LinkedHashSet<>();
+        e.plan().changes().forEach(c -> changed.add(c.movedFrom() == null ? c.path() : c.movedFrom()));
+        e.unchanged = uses.stream()
+                .filter(u -> !changed.contains(u))
+                .map(servers::shown)
+                .toList();
+        if (!e.unchanged.isEmpty()) {
+            int more = e.unchanged.size() - MAX_NOTED;
+            e.note = "not changed, but the word " + old + " is in: "
+                    + String.join(", ", e.unchanged.stream().limit(MAX_NOTED).toList())
+                    + (more > 0 ? " and " + more + " more" : "")
+                    + ". Check whether they use the renamed symbol (a comment, a string or another symbol of that name"
+                    + " doesn't)." + loading;
+        } else if (!loaded) {
+            e.note = loading.strip();
+        }
     }
 
     /** The position from a line and column from 1 (UTF-16 code units, as JavaScript counts), checked against the text. */
@@ -199,7 +345,8 @@ public final class CodeEdits {
     }
 
     /** Where {@code symbol} is declared in the file, from the server's document symbols; exactly one must match. */
-    private ObjectNode symbolPosition(LspServer srv, LanguageServers.Located at, Path file, String text, String symbol)
+    private ObjectNode symbolPosition(
+            LspServer srv, LanguageServers.Located at, Path file, String text, String symbol, boolean loaded)
             throws Failed {
         if (!truthy(srv.capabilities().get("documentSymbolProvider"))) {
             throw new Failed(LanguageServers.label(at.config())
@@ -219,7 +366,7 @@ public final class CodeEdits {
                                     + String.join(
                                             ", ",
                                             names.stream().distinct().limit(30).toList()) + ")")
-                    + "; give line and column instead");
+                    + "; give line and column instead" + (loaded ? "" : notLoaded(srv)));
         }
         if (found.size() > 1) {
             throw new Failed(symbol + " names " + found.size() + " symbols in " + at.rel() + " (lines "
@@ -247,6 +394,19 @@ public final class CodeEdits {
                 .put("character", start.path("character").asInt());
     }
 
+    /** What to add to a failure when the server never finished loading the project. */
+    private String notLoaded(LspServer srv) {
+        var broken = srv.projectError();
+        return broken == null
+                ? " (the server hasn't finished loading the project; try again later)"
+                : servers.notLoaded(broken);
+    }
+
+    /** Whether a server's symbol is the one asked for: jdtls lists a method as {@code add(int, int)}. */
+    private static boolean isNamed(String symbol, String name) {
+        return symbol.equals(name) || symbol.startsWith(name + "(");
+    }
+
     /** The start of every symbol named {@code name}: {@code DocumentSymbol} trees or {@code SymbolInformation} lists. */
     private static void collect(JsonNode list, Path file, String name, List<JsonNode> found, List<String> names) {
         if (list == null || !list.isArray()) {
@@ -257,11 +417,11 @@ public final class CodeEdits {
             names.add(n);
             if (s.has("location")) {
                 Path p = LspServer.path(s.path("location").path("uri").asText(""));
-                if (n.equals(name) && file.equals(p)) {
+                if (isNamed(n, name) && file.equals(p)) {
                     found.add(s.path("location").path("range").path("start"));
                 }
             } else {
-                if (n.equals(name)) {
+                if (isNamed(n, name)) {
                     JsonNode r = s.has("selectionRange") ? s.get("selectionRange") : s.path("range");
                     found.add(r.path("start"));
                 }
@@ -283,6 +443,7 @@ public final class CodeEdits {
                     + " doesn't offer source.organizeImports (its code action kinds: " + Json.write(kinds) + ")");
         }
         LspServer.Sent sent = synced(srv, file, at.rel());
+        srv.awaitLoaded(Set.of(file));
         ObjectNode p = actionParams(file, wholeRange(sent.text()), Json.array(), "source.organizeImports");
         JsonNode r = ask(srv, at.config(), "textDocument/codeAction", p);
         if (r != null && r.isArray()) {
@@ -578,6 +739,7 @@ public final class CodeEdits {
                     edit,
                     workspace,
                     srv::sent,
+                    srv::mayHoldOldText,
                     config.edits(),
                     System.nanoTime() + config.edits().request().toNanos());
         } catch (WorkspaceEdits.Refused r) {

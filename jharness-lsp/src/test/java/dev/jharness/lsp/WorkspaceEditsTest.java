@@ -446,4 +446,37 @@ class WorkspaceEditsTest {
             swapper.join();
         }
     }
+
+    /** Spec 225: gopls's version 0 for a file that isn't open counts as LSP's null, unless the text may be older. */
+    @Test
+    void versionZeroOfAFileThatIsntOpenIsTheTextOnDisk() throws Exception {
+        String zero = "{\"documentChanges\": [{\"textDocument\": {\"uri\": \""
+                + ws.resolve("b.txt").toUri() + "\", \"version\": 0}, \"edits\": [" + edit(0, 0, 0, 3, "2") + "]}]}";
+        long later = System.nanoTime() + Duration.ofMinutes(1).toNanos();
+        WorkspaceEdits.Plan p = WorkspaceEdits.plan(Json.parse(zero), ws, open::get, f -> false, limits, later);
+        assertEquals("2\n", p.changes().getFirst().after());
+        String old = assertThrows(
+                        WorkspaceEdits.Refused.class,
+                        () -> WorkspaceEdits.plan(Json.parse(zero), ws, open::get, f -> true, limits, later))
+                .getMessage();
+        assertTrue(old.contains("may be for an older text"), old);
+        // Open in the server, 0 is a version the host never gave: stale as before.
+        open.put(ws.resolve("b.txt"), new LspServer.Sent(1, "two\n"));
+        String open0 = assertThrows(
+                        WorkspaceEdits.Refused.class,
+                        () -> WorkspaceEdits.plan(Json.parse(zero), ws, open::get, f -> false, limits, later))
+                .getMessage();
+        assertTrue(open0.contains("version 0 of") && open0.contains("has version 1"), open0);
+        // A file the same edit creates has no older text.
+        String created = "{\"documentChanges\": [{\"kind\": \"create\", \"uri\": \""
+                + ws.resolve("n.txt").toUri()
+                + "\"}, {\"textDocument\": {\"uri\": \"" + ws.resolve("n.txt").toUri()
+                + "\", \"version\": 0}, \"edits\": [" + edit(0, 0, 0, 0, "hi") + "]}]}";
+        assertEquals(
+                "hi",
+                WorkspaceEdits.plan(Json.parse(created), ws, open::get, f -> true, limits, later)
+                        .changes()
+                        .getFirst()
+                        .after());
+    }
 }

@@ -902,7 +902,11 @@ final class EventPrinter {
                 "code " + b.path("op").asText() + " (" + server + "): "
                         + count(b.path("files").asInt(), "file") + ", "
                         + count(b.path("edits").asInt(), "edit") + " \u2014 "
-                        + b.path("title").asText();
+                        + b.path("title").asText()
+                        + (b.path("unchanged").asInt() == 0
+                                ? ""
+                                : "; the old name is still in "
+                                        + count(b.path("unchanged").asInt(), "other file"));
             case "code.command" ->
                 "code command " + b.path("command").asText() + " (" + server + "): "
                         + (b.path("outcome").asText().equals("ok")

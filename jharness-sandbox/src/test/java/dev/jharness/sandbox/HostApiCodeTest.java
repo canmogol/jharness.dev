@@ -631,4 +631,29 @@ class HostApiCodeTest {
         }
         throw new AssertionError("no action " + title + " in " + list);
     }
+
+    /**
+     * Spec 225, AC-02: a rename that leaves the old name in another file says so in its result and its event; a file on
+     * the deny list isn't named, and its text doesn't reach the server.
+     */
+    @Test
+    void aRenameThatMissesFilesSaysWhich() throws Exception {
+        entry = ", \"rootMarkers\": [\"fake.root\"]";
+        HostApi api = api();
+        write("p/fake.root", "");
+        write("p/a.fake", "def foo\n");
+        write("q/b.fake", "foo()\n");
+        write("secrets.pem/c.fake", "foo\n");
+        JsonNode r = value(
+                api.code("{\"op\": \"rename\", \"path\": \"p/a.fake\", \"symbol\": \"foo\", \"newName\": \"bar\"}"));
+        assertEquals(1, r.get("files").size());
+        String note = r.get("note").asText();
+        assertTrue(note.contains("the word foo is in: q/b.fake. Check"), note);
+        assertEquals(1, of("code.applied").getFirst().body().get("unchanged").asInt());
+
+        write("q/b.fake", "nothing\n");
+        JsonNode whole = value(
+                api.code("{\"op\": \"rename\", \"path\": \"p/a.fake\", \"symbol\": \"bar\", \"newName\": \"baz\"}"));
+        assertFalse(whole.has("note"), whole.toString());
+    }
 }

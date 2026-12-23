@@ -110,6 +110,24 @@ public final class WorkspaceEdits {
             LanguageServerSettings.Edits limits,
             long deadlineNanos)
             throws Refused {
+        return plan(edit, workspace, sent, p -> true, limits, deadlineNanos);
+    }
+
+    /**
+     * As above.
+     *
+     * @param mayBeOld whether a file the server doesn't have open changed since the server last had a reason to read it.
+     *     LSP's version for such a file is null, "the content on disk is the truth"; gopls sends 0, a version the host
+     *     never gives. Both are edited as on disk, 0 only when the server must have read this very text (spec 225)
+     */
+    static Plan plan(
+            JsonNode edit,
+            Path workspace,
+            Function<Path, LspServer.Sent> sent,
+            java.util.function.Predicate<Path> mayBeOld,
+            LanguageServerSettings.Edits limits,
+            long deadlineNanos)
+            throws Refused {
         if (edit == null || edit.isNull() || edit.isMissingNode()) {
             return Plan.NONE;
         }
@@ -135,7 +153,7 @@ public final class WorkspaceEdits {
                     Path p = path(td.path("uri"), workspace);
                     JsonNode v = td.get("version");
                     Integer version = v == null || v.isNull() ? null : v.isInt() ? v.asInt() : -1;
-                    text(load.get(p), c.path("edits"), version, sent.apply(p), budget);
+                    text(load.get(p), c.path("edits"), version, sent.apply(p), mayBeOld, budget);
                 }
             }
         } else if (edit.has("changes") && !edit.get("changes").isNull()) {
@@ -146,7 +164,7 @@ public final class WorkspaceEdits {
             for (var e : ch.properties()) {
                 budget.check();
                 Path p = path(new com.fasterxml.jackson.databind.node.TextNode(e.getKey()), workspace);
-                text(load.get(p), e.getValue(), null, sent.apply(p), budget);
+                text(load.get(p), e.getValue(), null, sent.apply(p), mayBeOld, budget);
             }
         }
         List<FileChange> out = new ArrayList<>();
@@ -441,7 +459,13 @@ public final class WorkspaceEdits {
     }
 
     /** One file's text edits, all against its text before them, as LSP says. */
-    private static void text(Entry e, JsonNode edits, Integer version, LspServer.Sent sent, Budget budget)
+    private static void text(
+            Entry e,
+            JsonNode edits,
+            Integer version,
+            LspServer.Sent sent,
+            java.util.function.Predicate<Path> mayBeOld,
+            Budget budget)
             throws Refused {
         if (version != null && version < 0) {
             throw new Refused("the server's edit of " + e.path + " has a bad version");
@@ -450,7 +474,12 @@ public final class WorkspaceEdits {
             throw new Refused("the server's edit of " + e.path
                     + " is stale: the file changed since the server got it; ask again");
         }
-        if (version != null) {
+        if (version != null && version == 0 && sent == null) {
+            if (e.original != null && mayBeOld.test(e.path)) {
+                throw new Refused("the server's edit of " + e.path
+                        + " may be for an older text: the file changed on disk after the server started; ask again");
+            }
+        } else if (version != null) {
             if (sent == null) {
                 throw new Refused("the server's edit is for version " + version + " of " + e.path
                         + ", which the server doesn't have open; ask again");

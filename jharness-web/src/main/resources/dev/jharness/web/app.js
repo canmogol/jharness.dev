@@ -96,7 +96,8 @@ function jharnessCodeLine(type, ev) {
   const n = (k, w) => k + " " + w + (k === 1 ? "" : "s");
   const server = String(ev.server || "");
   if (type === "code.applied") {
-    return "code " + ev.op + " (" + server + "): " + n(Number(ev.files) || 0, "file") + ", " + n(Number(ev.edits) || 0, "edit") + " \u2014 " + ev.title;
+    return "code " + ev.op + " (" + server + "): " + n(Number(ev.files) || 0, "file") + ", " + n(Number(ev.edits) || 0, "edit") + " \u2014 " + ev.title
+      + (Number(ev.unchanged) ? "; the old name is still in " + n(Number(ev.unchanged), "other file") : "");
   }
   if (type === "code.command") {
     return "code command " + ev.command + " (" + server + "): " + (ev.outcome === "ok" ? "ok, " + n(Number(ev.applyEdits) || 0, "edit")
