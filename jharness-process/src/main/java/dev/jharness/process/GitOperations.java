@@ -1233,6 +1233,11 @@ public final class GitOperations {
         if (!covers) {
             return;
         }
+        ProcessResult repo = query(checkTime(), env, "rev-parse", "--git-dir");
+        if (!repo.timedOut() && repo.exitCode() == 128 && repo.output().contains("not a git repository")) {
+            return; // nothing to restore from: the restore gives git's own message
+        }
+        answered(repo);
         String changed = firstProjectFile(projectDiff(List.of(), env));
         if (changed != null) {
             throw new OperationException(
