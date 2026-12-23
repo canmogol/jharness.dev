@@ -21,7 +21,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Spec 180 review F1: writes and deletes a workspace file without following a link in any part of its path, for edits a
+ * Writes and deletes a workspace file without following a link in any part of its path, for edits a
  * language server proposed. The server's own process may change the workspace while the user decides, so the path is
  * checked again as it is written: every folder from the workspace root down must be a plain folder, and the file a plain
  * file or new. Each folder is opened relative to its parent ({@link NonBlockingFolder}), never following a link and never
@@ -29,13 +29,13 @@ import java.util.Set;
  * is refused at once (spec 203). Linux and macOS on AArch64 have it; elsewhere the edit is refused rather than written by
  * path.
  *
- * <p>Re-review N3: an existing file is never opened. Its new text goes to a new file in the same folder (created with
+ * <p>An existing file is never opened. Its new text goes to a new file in the same folder (created with
  * {@code CREATE_NEW}, so it can't be a link, a FIFO or another name of a file elsewhere), which then replaces it by a
- * rename inside the folder. A target with more than one name ({@code unix:nlink} above 1) is refused. Re-review N1: a
+ * rename inside the folder. A target with more than one name ({@code unix:nlink} above 1) is refused. A
  * missing folder is made by path, so its parent's identity is checked right before and after; in a race between them an
  * empty folder may still be made where a swapped parent leads, but nothing is written there.
  *
- * <p>A write or delete either completes or leaves the target as it was (re-review N2): a file this call created and then
+ * <p>A write or delete either completes or leaves the target as it was: a file this call created and then
  * failed to fill is removed again, through the folder it was created in.
  */
 final class PlainFiles {
@@ -64,19 +64,13 @@ final class PlainFiles {
     }
 
     /**
-     * Spec 180 re-review A4, for {@code /undo}: as {@link #write(Path, Path, byte[], boolean)}, but a file with a second
+     * For {@code /undo}: as {@link #write(Path, Path, byte[], boolean)}, but a file with a second
      * name (a hard link) is replaced too. That is safe: the rename gives only this name the new text and never writes the
      * file's other names, which keep the text they have.
      *
+     * @param perms the permission bits the file gets from its creation, so its text is never readable by more people than
+     *     they say; null for the old file's, or the default for a new one
      * @return whether the file replaced had other names
-     */
-    static boolean restore(Path root, Path file, byte[] data, boolean create) throws IOException {
-        return restore(root, file, data, create, null);
-    }
-
-    /**
-     * Spec 227: as above, the file getting these permission bits from its creation, so its text is never readable by more
-     * people than they say; null for the old file's, or the default for a new one.
      */
     static boolean restore(Path root, Path file, byte[] data, boolean create, Set<PosixFilePermission> perms)
             throws IOException {
@@ -148,7 +142,7 @@ final class PlainFiles {
 
     /**
      * A new file: refused, changing nothing, when anything has the name; removed again when it can't be filled. Once
-     * written, the name must still be the very file created (re-review S1); a link put there meanwhile is removed, never
+     * written, the name must still be the very file created; a link put there meanwhile is removed, never
      * followed.
      */
     private static void create(
@@ -197,7 +191,7 @@ final class PlainFiles {
      *
      * @param otherNames whether a file with a second name is replaced too, rather than refused
      * @param wanted the new file's permission bits, or null for the old one's
-     * @param restoring for {@code /undo} (re-review G): the old text isn't read, since what is put back after a swap
+     * @param restoring for {@code /undo}: the old text isn't read, since what is put back after a swap
      *     is the restored text itself; that avoids an open the restore doesn't need
      * @return whether it had other names
      */
@@ -245,12 +239,12 @@ final class PlainFiles {
             }
             fill(dir, tmp, ch, data);
             at.accept("filled");
-            // Re-review S1: the temporary name must still be the file written, and the target the file checked.
+            // The temporary name must still be the file written, and the target the file checked.
             if (!ours(dir, tmp, key)) {
                 throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
             }
             if (perms != null) {
-                // The umask may have narrowed them at creation (never widened). Set again only then (re-review G: no
+                // The umask may have narrowed them at creation (never widened). Set again only then (no
                 // open a write doesn't need); the name must still be the file written, read without opening it.
                 at.accept("chmod");
                 PosixFileAttributes made;
@@ -266,7 +260,7 @@ final class PlainFiles {
                 }
                 if (!made.permissions().equals(perms)) {
                     try {
-                        // Re-review A3, spec 203: non-blocking, so a FIFO swapped in at the name is refused at once.
+                        // Non-blocking, so a FIFO swapped in at the name is refused at once.
                         dir.setPermissions(tmp, perms, key);
                     } catch (NonBlockingFolder.NotAFile | NonBlockingFolder.NotTheFileChecked e) {
                         throw new NotPlain(
@@ -333,7 +327,7 @@ final class PlainFiles {
     /**
      * After a swap at {@code name}: removes a link put there and writes the old text back as a new plain file.
      *
-     * @return null when the old text is back; otherwise why not (re-review A6), such as another file holding the name
+     * @return null when the old text is back; otherwise why not, such as another file holding the name
      */
     private static String putOldBack(NonBlockingFolder dir, Path name, byte[] old, Set<PosixFilePermission> perms) {
         unlinkIfNotAFile(dir, name);
@@ -350,7 +344,7 @@ final class PlainFiles {
 
     /**
      * Reads the plain file {@code name} through {@code dir} without following a link, refusing a FIFO or another
-     * non-file at once: the open never blocks (re-review A1, spec 203, {@link NonBlockingFolder#forReading}).
+     * non-file at once: the open never blocks ({@link NonBlockingFolder#forReading}).
      */
     private static byte[] readOpen(NonBlockingFolder dir, Path name, Path file, Object key) throws IOException {
         SeekableByteChannel opened;
@@ -385,7 +379,7 @@ final class PlainFiles {
     }
 
     /**
-     * Spec 180 re-review S1: the plain file's bytes, read through folders opened from the root without following a link;
+     * The plain file's bytes, read through folders opened from the root without following a link;
      * null when nothing has the name; refused ({@link NotPlain}) for a link, a FIFO or anything else.
      */
     // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
@@ -480,7 +474,7 @@ final class PlainFiles {
     }
 
     /**
-     * Review R4 of PR #343 (spec 212, F-22): the plain file {@code file} opened for reading through the folders from
+     * The plain file {@code file} opened for reading through the folders from
      * {@code root} down, none followed if it is a link, so the file read is at the very path the file policy checked: a
      * folder swapped since for a link (to the JHarness folder, or out of the workspace) is refused, never followed. Where
      * the platform has no non-blocking open (none JHarness ships for), by path as before.
@@ -520,15 +514,12 @@ final class PlainFiles {
     }
 
     /**
-     * Review R4 of PR #343: writes {@code data} to {@code file} as {@link #restore} does, through folders opened from
+     * Writes {@code data} to {@code file} as {@link #restore} does, through folders opened from
      * {@code root} without following a link, creating the missing ones; a file with other names gets only this one
-     * replaced. Where the platform has no non-blocking open, by path as before.
+     * replaced. Where the platform has no non-blocking open, by path and with default permission bits.
+     *
+     * @param perms the file's permission bits, as {@link #restore} takes them
      */
-    static void save(Path root, Path file, byte[] data) throws IOException {
-        save(root, file, data, null);
-    }
-
-    /** Spec 227: as above, with the permission bits {@link #restore} describes. */
     static void save(Path root, Path file, byte[] data, Set<PosixFilePermission> perms) throws IOException {
         if (!NonBlockingFolder.supported()) {
             Path parent = file.getParent();
@@ -546,7 +537,7 @@ final class PlainFiles {
         restore(root, file, data, create, perms);
     }
 
-    /** Review R4 of PR #343: deletes the plain file {@code file} as {@link #delete(Path, Path, boolean)} does, any number of names. */
+    /** Deletes the plain file {@code file} as {@link #delete(Path, Path, boolean)} does, any number of names. */
     static void remove(Path root, Path file) throws IOException {
         if (!NonBlockingFolder.supported()) {
             Files.delete(file);
@@ -596,7 +587,7 @@ final class PlainFiles {
     }
 
     /**
-     * As {@link #delete(Path, Path)}; with {@code otherNames} (for {@code /undo}, re-review A4) a file with a second name is
+     * As {@link #delete(Path, Path)}; with {@code otherNames} (for {@code /undo}) a file with a second name is
      * deleted too, which removes only this name.
      */
     // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes
@@ -650,7 +641,7 @@ final class PlainFiles {
                 NonBlockingFolder next;
                 at.accept("folder");
                 try {
-                    // Re-review A1, spec 203: non-blocking, so a FIFO swapped in for the folder is refused at once.
+                    // Non-blocking, so a FIFO swapped in for the folder is refused at once.
                     next = dir.folder(name);
                 } catch (NoSuchFileException e) {
                     if (!create) {

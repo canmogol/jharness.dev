@@ -17,7 +17,7 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`writeFile(path, content?)`](#writefile) | Creates or replaces a file in the workspace; creates missing folders. |
 | [`editFile(path, oldText?, newText?)`](#editfile) | Replaces oldText, which must occur exactly once, with newText. |
 | [`deleteFile(path)`](#deletefile) | Deletes one file in the workspace. |
-| [`moveFile(from, to?)`](#movefile) | Moves or renames one file, keeping its permission bits; the target must not exist. |
+| [`moveFile(from, to?)`](#movefile) | Moves or renames one file; the target must not exist. |
 | [`stat(path)`](#stat) | Whether a path exists, and its type, size and time; never fails for a missing path. |
 | [`deleteFolder(path)`](#deletefolder) | Deletes a folder and everything in it. |
 | [`listFiles(query?)`](#listfiles) | Lists files, skipping hidden and git-ignored ones. |
@@ -129,7 +129,7 @@ Types: [`DeleteFileResultJson`](#deletefileresultjson)
 api.moveFile(from: string | { from: string; to: string }, to?: string): MoveResultJson
 ```
 
-Moves or renames one file, keeping its permission bits; the target must not exist. Needs approval like writing both paths; /undo brings both back. Also moveFile({from, to}).
+Moves or renames one file; the target must not exist. Needs approval like writing both paths; /undo brings both back. Also moveFile({from, to}).
 
 Types: [`MoveResultJson`](#moveresultjson)
 
@@ -707,9 +707,6 @@ interface HttpRequest {
  * forces. clone's dir defaults to the URL's last part. They fail offline. Token setup: api.help("jharness").
  * switch with update: true fast-forwards the branch to its upstream as last fetched (fetch first), then
  * switches; it refuses a branch with local commits or no upstream, and never forces.
- * add and restore take files or folders. In a folder, files hidden from you (the deny list, credential files) are left
- * as they are, and output says how many: tell the user. commit takes everything staged, the user's own files too.
- * restore discards changes; /undo brings them back, except in files over 10 MB, and it takes at most 1,000 files.
  */
 type GitRequest = Timed & (
   | { op: "status"; paths?: string[] }

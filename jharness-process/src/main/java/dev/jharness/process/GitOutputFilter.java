@@ -305,7 +305,7 @@ final class GitOutputFilter {
         return quote(path.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** Review F4: from the bytes git printed, so a name that isn't UTF-8 is written as git writes it. */
+    /** From the bytes git printed, so a name that isn't UTF-8 is written as git writes it. */
     static String quote(byte[] path) {
         boolean plain = true;
         for (byte raw : path) {
@@ -381,7 +381,7 @@ final class GitOutputFilter {
     }
 
     /**
-     * Review F5 of round 1: the output of a commit, switch or pull without the lines that name a hidden path. Only lines in
+     * The output of a commit, switch or pull without the lines that name a hidden path. Only lines in
      * the forms git prints about changed files are looked at ({@code  create mode 100644 src/.env}, {@code M\t.env}, a stat
      * line {@code  .env | 2 +-}, {@code  rename src/{a => .env} (100%)}); the commit's own line ({@code [main 1a2b3c] ...})
      * and git's other messages are left as they are. These ops print no file text. Unchanged when git finds no repository.
@@ -436,7 +436,7 @@ final class GitOutputFilter {
         }
         for (String c : candidates) {
             if (unquoted(c).startsWith(".../")) {
-                // Review R3-F2: a name git shortened can't be checked whole; it may be a hidden one, so it goes.
+                // A name git shortened can't be checked whole; it may be a hidden one, so it goes.
                 return true;
             }
             for (String side : sides(unquoted(c))) {
@@ -596,7 +596,7 @@ final class GitOutputFilter {
             return noRepo;
         }
         String listed = target.contains("..") ? target : target + "^{commit}";
-        // Review F3: --diff-merges=separate, whatever log.diffMerges says, so every parent's changes of a merge count.
+        // --diff-merges=separate, whatever log.diffMerges says, so every parent's changes of a merge count.
         List<String> listing = List.of(
                 "show",
                 "--format=",

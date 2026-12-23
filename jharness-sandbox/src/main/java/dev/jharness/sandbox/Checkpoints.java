@@ -39,7 +39,7 @@ public final class Checkpoints {
     /**
      * One file in one turn's checkpoint.
      *
-     * @param display the name the user and the model see; for a file on the deny list (spec 213, review R1 of PR #345)
+     * @param display the name the user and the model see; for a file on the deny list (spec 213)
      *     its folder and a number, never its own name
      * @param perms spec 227: the file's permission bits when it was saved; null when it didn't exist or has none
      * @param afterPerms the bits the agent left; null when it left no file
@@ -60,7 +60,7 @@ public final class Checkpoints {
     private int masked;
 
     /**
-     * Spec 180 review I1: a file /undo can't restore until the user acts, since running it again gives the same result.
+     * A file /undo can't restore until the user acts, since running it again gives the same result.
      * {@code at} is the thing in the way, as the user sees it: the file itself, or a folder on its way that is a link or
      * a file now.
      */
@@ -93,7 +93,7 @@ public final class Checkpoints {
 
     /**
      * The outcome of {@link #restore}. {@code notes} say, one sentence each, why a file wasn't restored or what to know
-     * about one that was (spec 180 re-review A4).
+     * about one that was.
      */
     public record Restore(
             boolean done,
@@ -107,9 +107,9 @@ public final class Checkpoints {
             List<Blocked> blocked) {
 
         /**
-         * @param again re-review D1: files not restored this time because an open didn't finish or wasn't tried; the
+         * @param again files not restored this time because an open didn't finish or wasn't tried; the
          *     undone turns are then kept exactly as they were ({@code done} false)
-         * @param blocked review I1: the files, of {@code again} or {@code conflicts}, that even a forced rerun can't
+         * @param blocked the files, of {@code again} or {@code conflicts}, that even a forced rerun can't
          *     restore until the user acts
          */
         public Restore {
@@ -144,7 +144,7 @@ public final class Checkpoints {
             return text(false);
         }
 
-        /** Review I3: the message for the browser, whose undo never forces. */
+        /** The message for the browser, whose undo never forces. */
         public String browserMessage() {
             return text(true);
         }
@@ -347,7 +347,7 @@ public final class Checkpoints {
 
     /**
      * The file's state for the undo conflict check: its hash, {@code absent}, or {@code not a plain file} for a link or
-     * anything else, read without following a link (re-review S1), so a link never matches a saved hash.
+     * anything else, read without following a link, so a link never matches a saved hash.
      */
     private String hashOf(Path p) throws IOException {
         try {
@@ -428,7 +428,7 @@ public final class Checkpoints {
     }
 
     /**
-     * Spec 180 re-review N2: drops what {@link #beforeChange} just saved for a change that then didn't happen, so
+     * Drops what {@link #beforeChange} just saved for a change that then didn't happen, so
      * {@code /undo} never "restores" a file the agent didn't touch (such as deleting one someone else created meanwhile).
      */
     public synchronized void forget(int turn, Path file) {
@@ -561,7 +561,7 @@ public final class Checkpoints {
     }
 
     /**
-     * Re-reviews G and H: every file is read and checked before anything is written, and undo is idempotent. A file is
+     * Every file is read and checked before anything is written, and undo is idempotent. A file is
      * fine when it holds what the agent left (the newest entry's "after", or that entry's "before" when its write never
      * happened, H3), so it is restored, or already holds the target text (restored by an earlier, partial run), so it
      * counts as restored without a write. Anything else changed since: a conflict, named, and nothing is written unless
@@ -636,7 +636,7 @@ public final class Checkpoints {
                     restored.add(e.display());
                     continue;
                 }
-                // Re-review S1: written or removed only as a plain file, through folders opened without following a
+                // Written or removed only as a plain file, through folders opened without following a
                 // link. A4: a file with a second name is replaced under this name only, which never writes the others.
                 try {
                     boolean there = PlainFiles.exists(e.path());
@@ -649,7 +649,7 @@ public final class Checkpoints {
                                 + " was restored, and the other name keeps the text it had.");
                     }
                     restored.add(e.display());
-                    // Review I2, R1: named as overwritten changes, without claiming whose (the user's, or text an
+                    // Named as overwritten changes, without claiming whose (the user's, or text an
                     // earlier, partial undo put back); only the turns being undone are read.
                     if (conflicts.contains(e.display())) {
                         overwrote.add(e.display());
@@ -696,7 +696,7 @@ public final class Checkpoints {
     }
 
     /**
-     * Review I1: what keeps this file from being restored until the user acts, as it is now: a link, a file or another
+     * What keeps this file from being restored until the user acts, as it is now: a link, a file or another
      * non-folder at a folder on its way; a folder, a link or another non-file at its name; or a setuid or setgid bit on a
      * file to be replaced. Null when nothing is in the way (a race, or an open that didn't finish), so a rerun may finish.
      * Read by path without following a link, only to word the message.

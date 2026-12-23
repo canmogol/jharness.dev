@@ -69,7 +69,7 @@ public final class GitOperations {
             "merge.verifySignatures=false",
             "-c",
             "push.gpgSign=false",
-            // Review R1, R2: a repository can still ask for a signature check (branch.<name>.mergeOptions, a format
+            // A repository can still ask for a signature check (branch.<name>.mergeOptions, a format
             // with
             // %G, branch.sort=signature); an empty program name makes git run nothing for it.
             "-c",
@@ -98,7 +98,7 @@ public final class GitOperations {
     static final Set<String> FILTERED = Set.of("status", "diff", "show");
 
     /**
-     * Spec 216 (review R3-F2 of PR #348): a stat as wide as any name, so git never shortens one to {@code .../tail}, which no
+     * Spec 216: a stat as wide as any name, so git never shortens one to {@code .../tail}, which no
      * deny glob would match (without a terminal git fits a stat into 80 columns).
      */
     static final String STAT = "--stat=4096,4096";
@@ -326,7 +326,7 @@ public final class GitOperations {
                 paths(a, req, false);
             }
             case "diff" -> {
-                // Spec 216 (review F1): --submodule=short, so a user's diff.submodule=diff can't print a submodule's
+                // Spec 216: --submodule=short, so a user's diff.submodule=diff can't print a submodule's
                 // own files.
                 a.addAll(List.of(
                         "diff",
@@ -350,7 +350,7 @@ public final class GitOperations {
                     throw new OperationException("git log max must be 1 to 1000");
                 }
                 a.addAll(List.of("log", "--no-color", "--no-ext-diff", "--no-textconv", "-n", Integer.toString(max)));
-                // Review R2: a built-in format, so the repository's format.pretty can't ask for signatures.
+                // A built-in format, so the repository's format.pretty can't ask for signatures.
                 a.addAll(
                         bool(req, "oneline")
                                 ? List.of("--format=oneline", "--abbrev-commit")
@@ -359,7 +359,7 @@ public final class GitOperations {
                 paths(a, req, false);
             }
             case "show" -> {
-                // Spec 216 (review F1): no submodule's inner diff, whatever diff.submodule says.
+                // Spec 216: no submodule's inner diff, whatever diff.submodule says.
                 a.addAll(List.of(
                         "show",
                         "--no-color",
@@ -367,7 +367,7 @@ public final class GitOperations {
                         "--no-textconv",
                         "--ignore-submodules=all",
                         "--submodule=short",
-                        // Review F3 of round 2: a merge's combined diff, whatever log.diffMerges says.
+                        // A merge's combined diff, whatever log.diffMerges says.
                         "--diff-merges=dense-combined",
                         "--format=medium"));
                 if (bool(req, "stat")) {
@@ -375,7 +375,7 @@ public final class GitOperations {
                 }
                 rev(a, req, true);
             }
-            // Review F2: for-each-ref reads no branch.sort or format from config, on any git; the format has no
+            // for-each-ref reads no branch.sort or format from config, on any git; the format has no
             // signature
             // atom. A detached HEAD is a separate call (branchList).
             case "branch" -> a.addAll(BRANCH_LIST);
@@ -1488,7 +1488,7 @@ public final class GitOperations {
      * takes files only: a folder that appears at a checked name is an error, never walked. {@code git add --dry-run} runs
      * first for git's own answers about paths it doesn't know or ignores.
      */
-    private ProcessResult add(List<String> paths, Predicate<String> hidden, Duration t, Map<String, String> env) {
+    private ProcessResult stage(List<String> paths, Predicate<String> hidden, Duration t, Map<String, String> env) {
         GitWorkFiles w = workFiles("add", hidden, t, env);
         GitWorkFiles.Check dry =
                 w.check(GitWorkFiles.with(List.of("add", "--dry-run", "--"), paths), "Nothing was staged.\n");
@@ -1707,7 +1707,7 @@ public final class GitOperations {
         GitCredentials.Target t = GitCredentials.Target.of(u);
         Forge f = forges.forHost(t.host());
         // Spec 134: a path that isn't plain names matches host keys only. The adapter reads only a plain one, and on
-        // Data Center one whose only other part is a leading ~USER owner (review R2).
+        // Data Center one whose only other part is a leading ~USER owner.
         if (f != null && (t.owner() != null || f == BitbucketDataCenterForge.INSTANCE && personalPlain(u))) {
             try {
                 return f.repository(GitRemote.parse(url)).target();
@@ -1803,7 +1803,7 @@ public final class GitOperations {
             "refs/heads/");
 
     /**
-     * Review F2: the branch list without {@code git branch}, which would sort by the repository's {@code branch.sort}
+     * The branch list without {@code git branch}, which would sort by the repository's {@code branch.sort}
      * (a signature check among them). A detached HEAD gets a first line {@code * (HEAD detached at <short sha>)} from two
      * typed queries; git itself may name a ref there ("detached at/from <name>", "(no branch, rebasing X)").
      */
@@ -1837,7 +1837,7 @@ public final class GitOperations {
     public ProcessResult run(ObjectNode req, Predicate<String> hidden, Undo undo) {
         ProcessResult r = run0(req, hidden, undo);
         if (hidden != null && NAMING.contains(op(req))) {
-            // Spec 216 (review F5): what commit, switch and pull print about the files they changed.
+            // Spec 216: what commit, switch and pull print about the files they changed.
             Duration t = CallTimeout.of(req, timeout, max);
             Map<String, String> env = env();
             r = filterFor(op(req), hidden, t, env, List.of()).withoutHiddenNames(r);
@@ -1868,7 +1868,7 @@ public final class GitOperations {
             refuseConfigRestore(args.subList(args.indexOf("--") + 1, args.size()), t, env);
         }
         if (op(req).equals("add")) {
-            return add(pathsOf(args), hidden, t, env);
+            return stage(pathsOf(args), hidden, t, env);
         }
         if (op(req).equals("restore")) {
             return restore(pathsOf(args), bool(req, "staged"), hidden, undo, t, env);

@@ -156,7 +156,7 @@ public final class HostApi {
     }
 
     /**
-     * Security review of spec 128: the refusals the caller's gate makes without a question (a narrowed agent's or a plugin's
+     * The refusals the caller's gate makes without a question (a narrowed agent's or a plugin's
      * tools, plan mode for a plugin), checked before a method does any work ahead of the gate, such as loading submitted code
      * to check it. Null when the method may go on; else the error to return, published as a denial.
      */
@@ -184,7 +184,7 @@ public final class HostApi {
     }
 
     /**
-     * Security review of spec 128: runs an allowed call's body as this caller, so what it starts carries the caller: the
+     * Runs an allowed call's body as this caller, so what it starts carries the caller: the
      * egress proxy's questions for its HTTP requests and its processes' connections name it and go where its other
      * questions go (a plugin's are held and take yes or no).
      */
@@ -317,7 +317,7 @@ public final class HostApi {
     }
 
     /**
-     * Review R4 of PR #343 (spec 212, F-22): the file a checked path names, opened through the folders from its root (the
+     * The file a checked path names, opened through the folders from its root (the
      * workspace or its mount) without following a link, so a folder swapped since the check for a link to the JHarness
      * folder or out of the workspace is refused, never read through.
      */
@@ -361,7 +361,7 @@ public final class HostApi {
         if (s.checkpoints() != null) {
             s.checkpoints().beforeChange(turn(), p, rel);
         }
-        // Review R4 of PR #343: through the folders from the workspace root, none followed if it is a link.
+        // Through the folders from the workspace root, none followed if it is a link.
         try {
             PlainFiles.save(s.workspace().root(), p, bytes, perms);
         } catch (PlainFiles.NotPlain e) {
@@ -918,7 +918,7 @@ public final class HostApi {
         if (s.checkpoints() != null) {
             s.checkpoints().beforeChange(turn(), p, rel, hidden);
         }
-        // Review R4 of PR #343: through the folders from the workspace root, none followed if it is a link.
+        // Through the folders from the workspace root, none followed if it is a link.
         try {
             PlainFiles.remove(s.workspace().root(), p);
         } catch (PlainFiles.NotPlain e) {
@@ -1872,7 +1872,7 @@ public final class HostApi {
         try {
             r = s.code().runCommand(e, we -> serverEdit(e, we, edits));
         } catch (dev.jharness.lsp.CodeEdits.Failed x) {
-            // Review F5: the edits it sent and the user allowed were written; say so, here and in the event.
+            // The edits it sent and the user allowed were written; say so, here and in the event.
             s.bus()
                     .publish(
                             s.origin().get(),
@@ -2103,11 +2103,11 @@ public final class HostApi {
 
     /**
      * Writes a checked plan, all or none. Right before writing, every file is checked again as {@link #checkPlan} did
-     * (review F1: {@code FilePolicy}, a plain path through no link, the nearest existing folder where the path says) and
+     * ({@code FilePolicy}, a plain path through no link, the nearest existing folder where the path says) and
      * must still hold the text the plan was made from. Each file is then written or removed through checkpoints by
      * {@link PlainFiles}, which follows no link and changes a file whole or not at all; a failure puts back every file the
      * plan changed, a later failure (its checkpoint record) the file itself too, and records what is left, so
-     * {@code /undo} stays consistent (review F4). A file it didn't change is never touched again (re-review N2). Then
+     * {@code /undo} stays consistent. A file it didn't change is never touched again. Then
      * {@code file.changed} for each, the server gets the new text, and {@code code.applied}.
      */
     private void writePlan(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) throws IOException {

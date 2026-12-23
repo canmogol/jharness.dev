@@ -363,7 +363,7 @@ class HostApiCodeTest {
     }
 
     /**
-     * Review F1: a folder of a planned file that becomes a link while the question is open, existing or new, is refused
+     * A folder of a planned file that becomes a link while the question is open, existing or new, is refused
      * whole when the edit is written: nothing lands outside the workspace and no file of the edit changes.
      */
     @Test
@@ -394,7 +394,7 @@ class HostApiCodeTest {
     }
 
     /**
-     * Review F1 and F4: a folder swapped for a link after the checks, while the edit's files are being written, is refused
+     * A folder swapped for a link after the checks, while the edit's files are being written, is refused
      * by the write itself; the file already written is put back and its checkpoint records it, so /undo has no conflict.
      */
     @Test
@@ -425,7 +425,7 @@ class HostApiCodeTest {
         assertTrue(undo.done() && undo.conflicts().isEmpty(), undo.message());
     }
 
-    /** Review F1: a command's applyEdit gets the same check when it is written. */
+    /** A command's applyEdit gets the same check when it is written. */
     @Test
     void aCommandsEditThroughASwappedFolderIsRefused() throws Exception {
         HostApi api = api();
@@ -445,7 +445,7 @@ class HostApiCodeTest {
     }
 
     /**
-     * Review F4: a write that fails after the file was written (its checkpoint record fails) puts that file back too, and
+     * A write that fails after the file was written (its checkpoint record fails) puts that file back too, and
      * every other file of the edit.
      */
     @Test
@@ -476,7 +476,7 @@ class HostApiCodeTest {
         assertTrue(of("file.changed").isEmpty());
     }
 
-    /** Review F5: the user's time on a command's edit question doesn't count against the server's request limit. */
+    /** The user's time on a command's edit question doesn't count against the server's request limit. */
     @Test
     void aSlowAnswerToACommandsEditStillApplies() throws Exception {
         entry = ", \"request\": \"1s\"";
@@ -560,7 +560,7 @@ class HostApiCodeTest {
     }
 
     /**
-     * Re-review N2: someone else creates a file the edit was to create, after the checks and before the write; the edit
+     * Someone else creates a file the edit was to create, after the checks and before the write; the edit
      * is refused, the file the edit wrote first is put back, and the other file survives the rollback and /undo.
      */
     @Test

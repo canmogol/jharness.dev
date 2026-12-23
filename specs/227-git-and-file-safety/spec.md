@@ -66,7 +66,7 @@ D-261 could also record what this spec settles, since it extends D-044 and D-250
 | AC-06 | `switch` and `pull` refuse to overwrite an ignored file |
 | AC-07 | `moveFile`, a language server's file rename, and `/undo` of a delete, folder delete or move keep the permission bits, from the file's creation |
 | AC-08 | The three questions show paths or message, counts and names, cut to length, on one line without control characters |
-| AC-09 | The guide, the api reference, the threat model and the roadmap say so; F-L10 is a proposal and a gap in general words |
+| AC-09 | The guide, the threat model and the roadmap say so (the api reference is unchanged: the system prompt has no room, and the outputs tell the agent); F-L10 is a proposal and a gap in general words |
 
 ## Out of scope
 
