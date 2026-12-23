@@ -493,6 +493,20 @@ public final class Checkpoints {
         }
     }
 
+    /**
+     * Whether the file was changed in this turn and no longer has the text and the permission bits that change left. This
+     * turn's copy is from before that change, so replacing the file now would lose what it holds.
+     */
+    public synchronized boolean changedSince(int turn, Path file) {
+        Entry e = turns.getOrDefault(turn, Map.of()).get(file);
+        try {
+            return e != null
+                    && !(hashOf(file).equals(e.after()) && java.util.Objects.equals(e.afterPerms(), perms(file)));
+        } catch (IOException x) {
+            throw new UncheckedIOException(x);
+        }
+    }
+
     /** A plain file's permission bits, not following a link; null when there is none. */
     private static Set<PosixFilePermission> perms(Path file) {
         try {

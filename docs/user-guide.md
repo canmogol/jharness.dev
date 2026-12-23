@@ -606,7 +606,8 @@ allow localhost:8080
 - **Undo and git.** `/undo` brings back the files a `restore` changed, those it covered through a folder too; it doesn't undo staging, commits or a switched branch, and says so.
   - **Over 10 MB.** Such a file isn't saved, so `/undo` can't bring your changes back; the question and the result name it.
   - **Over 1,000 files.** The restore is refused; name smaller folders.
-  - **In the way.** A link, or a folder or file that stands where a tracked file belongs, is left as it is and named, since git would remove it and `/undo` couldn't bring it back.
+  - **In the way.** A link, or a folder or file that stands where a tracked file belongs, is left as it is and named, since git would remove it and `/undo` couldn't bring it back. A deleted link comes back, and `/undo` leaves it there.
+  - **Changed after the agent.** `/undo` keeps one copy of a file for each turn. When the agent changed a file and it was changed again in the same turn, by you say, that newer text has no copy; so a `restore` leaves the file as it is, and the question and the result say so. In the next turn it can be restored.
 - **Switching to an updated branch.** `switch` with `update: true` fast-forwards the branch to its upstream, then switches, as `git switch main && git pull --ff-only` would, without the stop at the old commit. After you merge a pull request on GitHub, the agent runs `fetch`, then `api.git({op: "switch", branch: "main", update: true})`.
   - **No network.** It moves the branch to the upstream as the last `fetch` left it, so it works offline. The question names it: `git switch main (fast-forward to origin/main: 6 commits)`.
   - **Fast-forward only.** A branch with commits its upstream doesn't have is refused, and nothing moves. So is a branch with no upstream, `update` with `create`, and a branch checked out in another worktree.

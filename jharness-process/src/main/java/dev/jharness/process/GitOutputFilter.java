@@ -351,12 +351,12 @@ final class GitOutputFilter {
     static final List<String> STAGED =
             List.of("diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff");
 
-    /** Spec 227: lists the files the last commit changed, against each parent of a merge. */
+    /** Spec 227: lists the files the last commit changed; for a merge, what it brings to the branch. */
     static final List<String> COMMITTED = List.of(
             "diff-tree",
             "--root",
             "-r",
-            "-m",
+            "--diff-merges=first-parent",
             "-z",
             "--name-only",
             "--no-commit-id",
@@ -384,7 +384,7 @@ final class GitOutputFilter {
      * The output of a commit, switch or pull without the lines that name a hidden path. Only lines in
      * the forms git prints about changed files are looked at ({@code  create mode 100644 src/.env}, {@code M\t.env}, a stat
      * line {@code  .env | 2 +-}, {@code  rename src/{a => .env} (100%)}); the commit's own line ({@code [main 1a2b3c] ...})
-     * and git's other messages are left as they are. These ops print no file text. Unchanged when git finds no repository.
+     * is left as it is. These ops print no file text. Unchanged when git finds no repository.
      */
     ProcessResult withoutHiddenNames(ProcessResult r) {
         if (repository() != null) {
@@ -407,17 +407,22 @@ final class GitOutputFilter {
             java.util.regex.Pattern.compile("^ (.+?) +\\| +(?:[0-9]+ ?[+-]*|Bin .*)$");
     private static final java.util.regex.Pattern STATUS_LINE = java.util.regex.Pattern.compile("^[MADRCTU]\t(.+)$");
 
-    /** A file git lists under "would be overwritten by checkout:" and the like. */
+    /** One of git's own messages. Others, such as the commit's own line with its message, stay as they are. */
+    private static final java.util.regex.Pattern MESSAGE_LINE =
+            java.util.regex.Pattern.compile("^(?:error|warning|fatal|hint): .*$");
+
+    /** A file git lists under "would be overwritten by checkout:", or in the status a commit of nothing prints. */
     private static final java.util.regex.Pattern LISTED_LINE = java.util.regex.Pattern.compile("^\t(.+)$");
 
     private String withoutNames(String text) {
         StringBuilder b = new StringBuilder();
         for (String line : text.split("(?<=\\n)", -1)) {
             String l = line.endsWith("\n") ? line.substring(0, line.length() - 1) : line;
-            java.util.regex.Matcher listed = LISTED_LINE.matcher(l);
-            if (listed.matches() && hides(unquoted(listed.group(1)))) {
+            if (LISTED_LINE.matcher(l).matches() && mentions(l, this::hides)) {
                 // git refused because of this file; without a word on it the refusal would name no reason.
                 b.append("\t(a file ").append(GitWorkFiles.HIDDEN).append(")\n");
+            } else if (MESSAGE_LINE.matcher(l).matches() && mentions(l, this::hides)) {
+                b.append(GitWorkFiles.HIDDEN_LINE).append('\n');
             } else if (!namesHiddenFile(l)) {
                 b.append(line);
             }
@@ -446,6 +451,87 @@ final class GitOutputFilter {
             }
         }
         return false;
+    }
+
+    private static final String BEFORE_A_NAME = " \t'\"(,:{=>";
+    private static final String AFTER_A_NAME = " \t'\"),:;}";
+    private static final java.util.regex.Pattern C_QUOTED =
+            java.util.regex.Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"");
+
+    /**
+     * Whether one of git's messages names a hidden file. git words them in many ways ({@code modified:   .env},
+     * {@code open(".env")}, {@code file '.env' would be}), so every stretch of the line that could be a name is tried, spaces
+     * inside it included. git's own folder doesn't count: "not a git repository" and a lock file's message name it.
+     */
+    static boolean mentions(String line, Predicate<String> hides) {
+        Predicate<String> h = p -> {
+            String s = p;
+            while (s.endsWith("/")) {
+                s = s.substring(0, s.length() - 1);
+            }
+            return !s.isBlank()
+                    && !s.equals(".git")
+                    && !s.startsWith(".git/")
+                    && !s.contains("/.git/")
+                    && !s.endsWith("/.git")
+                    && hides.test(s);
+        };
+        java.util.regex.Matcher q = C_QUOTED.matcher(line);
+        while (q.find()) {
+            if (h.test(unescaped(q.group(1)))) {
+                return true;
+            }
+        }
+        List<Integer> starts = new ArrayList<>();
+        List<Integer> ends = new ArrayList<>();
+        for (int i = 0; i < line.length(); i++) {
+            if (i == 0 || BEFORE_A_NAME.indexOf(line.charAt(i - 1)) >= 0) {
+                starts.add(i);
+            }
+            if (AFTER_A_NAME.indexOf(line.charAt(i)) >= 0) {
+                ends.add(i);
+            }
+        }
+        ends.add(line.length());
+        // A name holds a few of these characters at most, so a long line costs no more than its length.
+        int next = 0;
+        for (int start : starts) {
+            while (next < ends.size() && ends.get(next) <= start) {
+                next++;
+            }
+            for (int e = next; e < Math.min(ends.size(), next + 24); e++) {
+                if (h.test(line.substring(start, ends.get(e)))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The name inside git's double quotes, its C escapes undone. */
+    private static String unescaped(String s) {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        for (int i = 0; i < s.length(); ) {
+            int c = s.codePointAt(i);
+            i += Character.charCount(c);
+            if (c != '\\' || i == s.length()) {
+                b.writeBytes(Character.toString(c).getBytes(StandardCharsets.UTF_8));
+                continue;
+            }
+            char e = s.charAt(i++);
+            if (e >= '0'
+                    && e <= '3'
+                    && i + 2 <= s.length()
+                    && s.substring(i, i + 2).matches("[0-7]{2}")) {
+                b.write((e - '0') * 64 + Integer.parseInt(s.substring(i, i + 2), 8));
+                i += 2;
+                continue;
+            }
+            int at = "abtnvfr".indexOf(e);
+            b.writeBytes(
+                    (at >= 0 ? String.valueOf((char) (7 + at)) : String.valueOf(e)).getBytes(StandardCharsets.UTF_8));
+        }
+        return b.toString(StandardCharsets.UTF_8);
     }
 
     /** A path as git may quote it, with its quotes taken off (escapes left as they are). */

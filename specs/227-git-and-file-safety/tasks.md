@@ -16,6 +16,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T007 The questions (AC-08)
 - [x] T008 `GitWorkFilesTest`: races, repositories inside, many files, case on macOS (AC-01, AC-02)
 
+## Group 2b — Review findings
+- [x] T013 A regression test for each of the 11 findings, run red, then the fixes (AC-01, AC-03, AC-04, AC-05, AC-06, AC-08, AC-11)
+- [x] T014 `GitDifferentialTest`: random repositories and names that differ in case or accents, against plain git (AC-10)
+
 ## Group 3 — Docs and checks
 - [x] T009 User guide, threat model (T-12, T-57, F-27 to F-29), roadmap (AC-09)
 - [x] T010 F-L10 weighed and written up as a proposal (AC-09)
@@ -35,3 +39,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-07 | T001, T006 |
 | AC-08 | T001, T007 |
 | AC-09 | T009, T010 |
+| AC-10 | T014 |
+| AC-11 | T013 |

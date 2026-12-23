@@ -352,6 +352,57 @@ class GitFileSafetyTest {
         assertEquals("small\n", read("big.bin"));
     }
 
+    /** /undo keeps one copy of a file for each turn, so what the user saves over the agent's text has none. */
+    @Test
+    void restoreLeavesWhatTheUserSavedOverTheAgentsText() throws Exception {
+        write("docs/a.md", "old\n");
+        write("docs/b.md", "old\n");
+        write("docs/gone.md", "old\n");
+        write("docs/bits.md", "old\n");
+        commitAll();
+        run(
+                PermissionGate.allowAll(),
+                "api.writeFile('docs/a.md', 'agent\\n'); api.writeFile('docs/b.md', 'agent\\n');"
+                        + "api.writeFile('docs/bits.md', 'agent\\n'); api.deleteFile('docs/gone.md')");
+        write("docs/a.md", "the user's\n");
+        write("docs/gone.md", "the user's\n");
+        chmod("docs/bits.md", "rw-------");
+        String q = question("api.git({op: 'restore', paths: ['.']})");
+        assertTrue(q.contains("1 file: docs/b.md"), q);
+        assertTrue(q.contains("3 files changed since the agent's edit are left as they are"), q);
+        String out = git("{op: 'restore', paths: ['.']}");
+        assertTrue(out.contains("Not restored: docs/a.md, docs/bits.md, docs/gone.md"), out);
+        assertEquals("the user's\n", read("docs/a.md"));
+        assertEquals("the user's\n", read("docs/gone.md"));
+        assertEquals("agent\n", read("docs/bits.md"));
+        assertEquals("old\n", read("docs/b.md"));
+
+        // In a later turn the file is saved again, so it can be restored and undone.
+        turn++;
+        git("{op: 'restore', paths: ['docs/a.md']}");
+        assertEquals("old\n", read("docs/a.md"));
+        undo();
+        assertEquals("the user's\n", read("docs/a.md"));
+    }
+
+    /** Nothing stands in a deleted link's place, so it comes back; no text is lost by it and /undo has nothing to do. */
+    @Test
+    void aDeletedLinkIsRestored() throws Exception {
+        Files.createSymbolicLink(root.resolve("l"), Path.of("src/App.java"));
+        write("docs/a.md", "old\n");
+        commitAll();
+        Files.delete(root.resolve("l"));
+        write("docs/a.md", "mine\n");
+        String out = git("{op: 'restore', paths: ['.']}");
+        assertTrue(Files.isSymbolicLink(root.resolve("l")), out);
+        assertFalse(out.contains("Not restored"), out);
+        assertTrue(out.contains("/undo doesn't remove l"), out);
+        Checkpoints.Restore r = undo();
+        assertEquals("mine\n", read("docs/a.md"));
+        assertTrue(Files.isSymbolicLink(root.resolve("l")), r.toString());
+        assertFalse(r.toString().contains("l is"), r.toString());
+    }
+
     @Test
     void aFailedOrEmptyRestoreLeavesNothingToUndo() throws Exception {
         write("a.txt", "a\n");
@@ -511,6 +562,8 @@ class GitFileSafetyTest {
             paths.append(", 'p").append(i).append(".txt'");
         }
         String add = question("api.git({op: 'add', paths: [" + paths + "]})");
-        assertTrue(add.startsWith("git add we\\nird\\u001b.txt p0.txt") && add.contains("and 21 more (31 files)"), add);
+        assertTrue(
+                add.startsWith("git add \"we\\nird\\u001b.txt\" p0.txt") && add.contains("and 21 more (31 files)"),
+                add);
     }
 }

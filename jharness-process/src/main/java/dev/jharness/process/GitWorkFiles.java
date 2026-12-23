@@ -38,11 +38,31 @@ final class GitWorkFiles {
      * @param files what git gets, by name
      * @param hidden the files left out because the file policy hides them; counted, never named
      * @param unnamed how many files are left out because their names can't be passed on (not UTF-8)
-     * @param inTheWay restore only: files left as they are because something git would remove stands there, or because
-     *     they are links: {@code /undo} can bring neither back
+     * @param gone add only: those of {@code files} that leave the index
+     * @param inTheWay restore only: files left as they are because something git would remove stands there, or because a
+     *     link would take a file's place: {@code /undo} can bring neither back
+     * @param changed restore only: files left as they are because they changed after the agent's own edit in this turn
      * @param tooBig restore only: the files of {@code files} that are too large for {@code /undo}
+     * @param links restore only: those of {@code files} that are deleted links, which {@code /undo} doesn't save
      */
-    record Selection(List<String> files, Set<String> hidden, int unnamed, List<String> inTheWay, List<String> tooBig) {}
+    record Selection(
+            List<String> files,
+            Set<String> hidden,
+            int unnamed,
+            List<String> gone,
+            List<String> inTheWay,
+            List<String> changed,
+            List<String> tooBig,
+            List<String> links) {}
+
+    /**
+     * What an add would do.
+     *
+     * @param refused the call's answer when git refuses all of it; {@code files} is null then
+     * @param exitCode git's own: 1 when it leaves out a path for its own reasons (ignored, outside a sparse checkout)
+     * @param warnings git's messages, without the lines that name a hidden file
+     */
+    record Add(ProcessResult refused, Selection files, int exitCode, String warnings) {}
 
     private final GitOutputFilter.Git git;
     private final Predicate<String> hidden;
@@ -57,25 +77,92 @@ final class GitWorkFiles {
     // ---------------------------------------------------------------------------------------------------------------
     // selections
 
-    /** What {@code git add} of these paths would stage: changed, deleted, unmerged and new files git doesn't ignore. */
-    Selection toAdd(List<String> paths) {
-        List<byte[]> names = new ArrayList<>(
-                list("git add", with(List.of("ls-files", "-z", "-m", "-d", "-o", "--exclude-standard", "--"), paths)));
-        for (byte[] t : list("git add", with(List.of("ls-files", "-z", "-u", "--"), paths))) {
-            // "MODE HASH STAGE<TAB>PATH"
-            int tab = 0;
-            while (tab < t.length && t[tab] != '\t') {
-                tab++;
+    /**
+     * What {@code git add} of these paths would stage. {@code git add --dry-run} says what it is, but in lines that can't be
+     * told apart when a name holds a line break; so the names come from two listings, and each counts only if the dry run
+     * has a line for it.
+     */
+    Add toAdd(List<String> paths) {
+        ProcessRunner.Separate dry = git.run(true, with(List.of("add", "--dry-run", "--"), paths));
+        int exit = dry.exitCode();
+        boolean unreadable = false;
+        String said = dry.stderr();
+        if (exit > 1 && !dry.timedOut()) {
+            // One file git can't read ends it. If only hidden ones are to blame, the others can still be staged.
+            ProcessRunner.Separate rest =
+                    git.run(true, with(List.of("add", "--dry-run", "--ignore-errors", "--"), paths));
+            if (rest.exitCode() <= 1
+                    && !rest.timedOut()
+                    && rest.stderr().length() < ProcessRunner.FULL_OUTPUT_CHARS
+                    && withoutHidden(rest.stderr()).lines().noneMatch(l -> l.matches("(error|fatal): .*"))) {
+                dry = rest;
+                exit = 0;
+                unreadable = true;
+            } else if (rest.exitCode() <= 1) {
+                // It names every file git can't read, not only the first.
+                said = rest.stderr();
             }
-            if (tab == t.length) {
-                throw unreadable("git add");
-            }
-            names.add(java.util.Arrays.copyOfRange(t, tab + 1, t.length));
         }
-        return select(names);
+        if (exit > 1 || dry.timedOut()) {
+            String all = withoutHidden(said) + "Nothing was staged.\n";
+            return new Add(
+                    new ProcessResult(exit, all, false, all, false, dry.timedOut(), dry.durationMs()), null, exit, all);
+        }
+        if (dry.stdoutCut()) {
+            throw tooMany("git add");
+        }
+        List<byte[]> names = new ArrayList<>(list(
+                "git add",
+                with(
+                        List.of(
+                                "diff-files",
+                                "-z",
+                                "--name-only",
+                                "--no-renames",
+                                "--ignore-submodules=dirty",
+                                "--relative",
+                                "--"),
+                        paths)));
+        names.addAll(list("git add", with(List.of("ls-files", "-z", "-o", "--exclude-standard", "--"), paths)));
+        String out = "\n" + new String(dry.stdout(), StandardCharsets.ISO_8859_1);
+        Set<String> lines = new HashSet<>(List.of(out.split("\n")));
+        List<byte[]> staged = new ArrayList<>();
+        List<String> gone = new ArrayList<>();
+        for (byte[] n : names) {
+            String raw = new String(n, StandardCharsets.ISO_8859_1);
+            if (says(out, lines, "remove", raw)) {
+                staged.add(n);
+                gone.add(new String(n, StandardCharsets.UTF_8));
+            } else if (says(out, lines, "add", raw) || unreadable && isUnreadable(n)) {
+                staged.add(n);
+            }
+        }
+        Selection s = select(staged);
+        gone.retainAll(new HashSet<>(s.files()));
+        return new Add(
+                null,
+                new Selection(s.files(), s.hidden(), s.unnamed(), gone, List.of(), List.of(), List.of(), List.of()),
+                exit,
+                withoutHidden(dry.stderr()));
     }
 
-    /** What {@code git restore --staged} of these paths would unstage. */
+    /** Whether the dry run has the line {@code add 'NAME'} or {@code remove 'NAME'}. */
+    private static boolean says(String all, Set<String> lines, String verb, String name) {
+        String line = verb + " '" + name + "'";
+        return name.indexOf('\n') < 0 ? lines.contains(line) : all.contains("\n" + line + "\n");
+    }
+
+    private boolean isUnreadable(byte[] name) {
+        String f = GitOutputFilter.utf8(name);
+        try {
+            BasicFileAttributes a = f == null ? null : attributes(root.resolve(f));
+            return a != null && a.isRegularFile() && !Files.isReadable(root.resolve(f));
+        } catch (IOException | java.nio.file.InvalidPathException e) {
+            return false;
+        }
+    }
+
+    /** What {@code git restore --staged} of these paths would unstage, a file only marked to be added (add -N) too. */
     Selection toUnstage(List<String> paths) {
         return select(list(
                 "git restore",
@@ -85,6 +172,7 @@ final class GitWorkFiles {
                                 "--cached",
                                 "--name-only",
                                 "-z",
+                                "--ita-visible-in-index",
                                 "--no-renames",
                                 "--no-ext-diff",
                                 "--relative",
@@ -95,12 +183,13 @@ final class GitWorkFiles {
     /**
      * What {@code git restore} of these paths would change. git replaces whatever stands at a file's place: it removes a
      * folder there with all it holds, and a file or link where a folder of the path should be. Those are left out, as are
-     * links, since {@code /undo} saves plain files only.
+     * files where a link would come, since {@code /undo} saves plain files only. A deleted link comes back: nothing is lost.
      *
+     * @param changedSince whether a file changed after the agent's own edit in this turn, so /undo has no copy of it
      * @param maxFiles the most files one call changes
      * @param maxBytes the largest file {@code /undo} saves
      */
-    Selection toRestore(List<String> paths, int maxFiles, long maxBytes) {
+    Selection toRestore(List<String> paths, int maxFiles, long maxBytes, Predicate<String> changedSince) {
         List<byte[]> t = list(
                 "git restore",
                 with(
@@ -137,11 +226,21 @@ final class GitWorkFiles {
         Selection all = select(names);
         List<String> files = new ArrayList<>();
         List<String> inTheWay = new ArrayList<>();
+        List<String> changed = new ArrayList<>();
         List<String> tooBig = new ArrayList<>();
+        List<String> back = new ArrayList<>();
         for (String f : all.files()) {
-            if (links.contains(f) || !plainOrGone(f)) {
+            boolean link = links.contains(f);
+            if (!plainOrGone(f) || link && Files.exists(root.resolve(f), LinkOption.NOFOLLOW_LINKS)) {
                 inTheWay.add(f);
                 continue;
+            }
+            if (changedSince.test(f)) {
+                changed.add(f);
+                continue;
+            }
+            if (link) {
+                back.add(f);
             }
             files.add(f);
             if (size(root.resolve(f)) > maxBytes) {
@@ -153,7 +252,7 @@ final class GitWorkFiles {
                     + " files, and /undo saves at most " + maxFiles
                     + " a call; name smaller folders, or ask the user to restore them");
         }
-        return new Selection(files, all.hidden(), all.unnamed(), inTheWay, tooBig);
+        return new Selection(files, all.hidden(), all.unnamed(), List.of(), inTheWay, changed, tooBig, back);
     }
 
     private Selection select(List<byte[]> names) {
@@ -186,7 +285,7 @@ final class GitWorkFiles {
         hide.addAll(with);
         // A file before what its folder of the same name holds: update-index drops the one entry, then adds the others.
         files.sort(null);
-        return new Selection(files, hide, unnamed.size(), List.of(), List.of());
+        return new Selection(files, hide, unnamed.size(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     private static final Charset ARGUMENTS = arguments();
@@ -280,42 +379,32 @@ final class GitWorkFiles {
                             : " failed: " + withoutHidden(r.stderr()).strip()));
         }
         if (r.stdoutCut()) {
-            throw new Unlisted(what + " covers too many files to check them one by one, so nothing was changed;"
-                    + " name smaller folders in \"paths\"");
+            throw tooMany(what);
         }
         return GitOutputFilter.tokens(r, what);
+    }
+
+    private static Unlisted tooMany(String what) {
+        return new Unlisted(what + " covers too many files to check them one by one, so nothing was changed;"
+                + " name smaller folders in \"paths\"");
     }
 
     private static OperationException unreadable(String what) {
         return new Unlisted(what + " got a listing that can't be read, so nothing was changed");
     }
 
-    private static final java.util.regex.Pattern WORD =
-            java.util.regex.Pattern.compile("'([^']+)'|\"([^\"]+)\"|(\\S+)");
-
     /** git's messages with each line that names a hidden file replaced. */
     private String withoutHidden(String text) {
         StringBuilder b = new StringBuilder();
         for (String line : text.lines().toList()) {
-            boolean names = !line.isBlank() && hides(line.strip());
-            java.util.regex.Matcher m = WORD.matcher(line);
-            while (!names && m.find()) {
-                String w = m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3);
-                names = hides(w);
-            }
-            b.append(names ? "(a line about a file " + HIDDEN + ")" : line).append('\n');
+            b.append(GitOutputFilter.mentions(line, p -> !p.startsWith("/") && hidden.test(p)) ? HIDDEN_LINE : line)
+                    .append('\n');
         }
         return b.toString();
     }
 
-    private boolean hides(String path) {
-        String p = path;
-        while (p.endsWith("/") || p.endsWith(":")) {
-            p = p.substring(0, p.length() - 1);
-        }
-        // Every "not a git repository" names .git, which is no file these calls list.
-        return !p.isEmpty() && !p.equals(".git") && !p.startsWith("/") && hidden.test(p);
-    }
+    /** What stands for a line of git's that names a hidden file. */
+    static final String HIDDEN_LINE = "(a line about a file hidden from the agent)";
 
     static List<String> with(List<String> args, Collection<String> paths) {
         List<String> a = new ArrayList<>(args);
@@ -382,6 +471,15 @@ final class GitWorkFiles {
                     .append(" (a link, or something else stands in its place that git would remove and /undo couldn't"
                             + " bring back). Move that away first, or ask the user.\n");
         }
+        if (!s.changed().isEmpty()) {
+            b.append("Not restored: ")
+                    .append(names(s.changed()))
+                    .append(" (changed since your last edit of it in this turn, perhaps by the user; /undo has no copy"
+                            + " of that). Ask the user, or restore it in a later turn.\n");
+        }
+        if (!s.links().isEmpty()) {
+            b.append("/undo doesn't remove ").append(names(s.links())).append(", which came back as a link.\n");
+        }
         return b.toString();
     }
 
@@ -398,12 +496,15 @@ final class GitWorkFiles {
         return joined(files, " ");
     }
 
+    /** A name with none of the characters the questions use around names; any other is shown in double quotes. */
+    private static final java.util.regex.Pattern PLAIN = java.util.regex.Pattern.compile("[^\\s\"'\\\\(),;:]+");
+
     private static String joined(List<String> files, String between) {
         List<String> some = files.stream()
                 .limit(NAMES)
                 .map(f -> {
                     String c = clean(f, NAME_CHARS);
-                    return c.indexOf(' ') >= 0 ? "\"" + c + "\"" : c;
+                    return PLAIN.matcher(f).matches() ? c : "\"" + c + "\"";
                 })
                 .toList();
         return String.join(between, some) + (files.size() > NAMES ? " and " + (files.size() - NAMES) + " more" : "");
@@ -411,7 +512,8 @@ final class GitWorkFiles {
 
     /**
      * Text the model chose, fit for a question: one line, at most {@code max} characters, with line breaks, escape codes and
-     * characters that reorder or hide text written out, so none of it can pass for part of the question.
+     * characters that reorder or hide text written out, and a double quote or backslash escaped, so none of it can pass for
+     * part of the question around it.
      */
     static String clean(String text, int max) {
         StringBuilder b = new StringBuilder();
@@ -422,6 +524,8 @@ final class GitWorkFiles {
                 case '\n' -> "\\n";
                 case '\r' -> "\\r";
                 case '\t' -> "\\t";
+                case '"' -> "\\\"";
+                case '\\' -> "\\\\";
                 default ->
                     switch (Character.getType(c)) {
                         case Character.CONTROL,

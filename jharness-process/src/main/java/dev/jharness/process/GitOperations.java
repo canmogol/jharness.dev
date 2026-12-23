@@ -1037,11 +1037,36 @@ public final class GitOperations {
         }
         Map<String, String> env = env();
         refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
-        List<String> argv = new ArrayList<>(HARDENING);
-        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
-        argv.addAll(List.of(
-                "merge", "--ff-only", KEEP_IGNORED, "--no-stat", "--no-verify-signatures", "--no-edit", "FETCH_HEAD"));
-        return runner.run(git, argv, workspace.root(), t, env, LOCAL);
+        String branch = emptyBranch(t, env);
+        if (branch != null) {
+            // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't.
+            String to = commitOf("FETCH_HEAD", t, env);
+            if (to == null) {
+                throw new OperationException("the fetched ref is no commit; nothing was pulled");
+            }
+            return runLocal(List.of("switch", KEEP_IGNORED, "--no-track", "-C", branch, to), t, env);
+        }
+        return runLocal(
+                List.of(
+                        "merge",
+                        "--ff-only",
+                        KEEP_IGNORED,
+                        "--no-stat",
+                        "--no-verify-signatures",
+                        "--no-edit",
+                        "FETCH_HEAD"),
+                t,
+                env);
+    }
+
+    /** The current branch when it has no commit yet, else null. */
+    private String emptyBranch(Duration t, Map<String, String> env) {
+        if (query(t, env, "rev-parse", "--verify", "--quiet", "HEAD").exitCode() == 0) {
+            return null;
+        }
+        ProcessResult head = query(t, env, "symbolic-ref", "--quiet", "HEAD");
+        String ref = head.full().strip();
+        return head.exitCode() == 0 && ref.startsWith("refs/heads/") ? ref.substring("refs/heads/".length()) : null;
     }
 
     /**
@@ -1417,8 +1442,11 @@ public final class GitOperations {
             boolean staged = bool(req, "staged");
             boolean discards = op(req).equals("restore") && !staged;
             GitWorkFiles.Selection s = op(req).equals("add")
-                    ? w.toAdd(pathsOf(a))
+                    ? w.toAdd(pathsOf(a)).files()
                     : staged ? w.toUnstage(pathsOf(a)) : toRestore(w, pathsOf(a), undo);
+            if (s == null) {
+                return "";
+            }
             int n = s.files().size();
             StringBuilder b = new StringBuilder(" (");
             if (discards) {
@@ -1433,6 +1461,13 @@ public final class GitOperations {
             int h = s.hidden().size();
             if (h > 0) {
                 b.append("; ").append(h).append(h == 1 ? " hidden file is left out" : " hidden files are left out");
+            }
+            int c = s.changed().size();
+            if (c > 0) {
+                b.append("; ")
+                        .append(GitWorkFiles.count(c, "file"))
+                        .append(" changed since the agent's edit ")
+                        .append(c == 1 ? "is left as it is" : "are left as they are");
             }
             if (!s.tooBig().isEmpty()) {
                 b.append("; /undo can't bring back ")
@@ -1466,6 +1501,12 @@ public final class GitOperations {
         /** The largest file it saves. */
         long maxBytes();
 
+        /**
+         * Whether the agent changed this file earlier in the turn and it no longer holds what the agent left: {@code /undo}
+         * keeps one copy for each turn, so whoever's text it holds now would be lost.
+         */
+        boolean changedSince(String file);
+
         /** Saves these workspace-relative files; called once, right before git changes them. What it throws stops the call. */
         void save(List<String> files);
     }
@@ -1474,7 +1515,8 @@ public final class GitOperations {
         GitWorkFiles.Selection s = w.toRestore(
                 paths,
                 undo == null ? Integer.MAX_VALUE : undo.maxFiles(),
-                undo == null ? Long.MAX_VALUE : undo.maxBytes());
+                undo == null ? Long.MAX_VALUE : undo.maxBytes(),
+                f -> undo != null && undo.changedSince(f));
         for (String f : s.files()) {
             if (f.startsWith(".jharness/")) {
                 throw new OperationException(configMessage("restoring " + String.join(" ", paths), f, "restore it"));
@@ -1489,17 +1531,20 @@ public final class GitOperations {
      * first for git's own answers about paths it doesn't know or ignores.
      */
     private ProcessResult stage(List<String> paths, Predicate<String> hidden, Duration t, Map<String, String> env) {
-        GitWorkFiles w = workFiles("add", hidden, t, env);
-        GitWorkFiles.Check dry =
-                w.check(GitWorkFiles.with(List.of("add", "--dry-run", "--"), paths), "Nothing was staged.\n");
-        if (dry.refused() != null) {
-            return dry.refused();
+        GitWorkFiles.Add add = workFiles("add", hidden, t, env).toAdd(paths);
+        if (add.refused() != null) {
+            return add.refused();
         }
-        GitWorkFiles.Selection s = w.toAdd(paths);
+        GitWorkFiles.Selection s = add.files();
+        List<String> here = new ArrayList<>(s.files());
+        here.removeAll(new java.util.HashSet<>(s.gone()));
+        // What leaves the index goes first, by name alone: its folder may be a file or a link by now.
         return changed(
                 s,
-                List.of("update-index", "--add", "--remove", "--replace", "--"),
-                dry.warnings(),
+                List.of(
+                        new Step(List.of("update-index", "--force-remove", "--"), s.gone()),
+                        new Step(List.of("update-index", "--add", "--remove", "--replace", "--"), here)),
+                new ProcessResult(add.exitCode(), add.warnings(), false, add.warnings(), false, false, 0),
                 "staged",
                 "stage",
                 t,
@@ -1530,13 +1575,21 @@ public final class GitOperations {
             return refused;
         }
         if (staged) {
-            return changed(w.toUnstage(paths), List.of("restore", "--staged", "--"), "", "unstaged", "unstage", t, env);
+            // git reset of paths is restore --staged without its check that each path is still there, which fails where
+            // a
+            // file and a folder of one name take each other's place. It moves no branch and touches no file on disk.
+            GitWorkFiles.Selection u = w.toUnstage(paths);
+            return changed(
+                    u, List.of(new Step(List.of("reset", "-q", "--"), u.files())), DONE, "unstaged", "unstage", t, env);
         }
         GitWorkFiles.Selection s = toRestore(w, paths, undo);
-        if (undo != null && !s.files().isEmpty()) {
-            undo.save(s.files());
+        List<String> kept = new ArrayList<>(s.files());
+        kept.removeAll(s.links());
+        if (undo != null && !kept.isEmpty()) {
+            undo.save(kept);
         }
-        ProcessResult r = changed(s, List.of("restore", "--"), "", "restored", "restore", t, env);
+        ProcessResult r =
+                changed(s, List.of(new Step(List.of("restore", "--"), s.files())), DONE, "restored", "restore", t, env);
         return s.tooBig().isEmpty()
                 ? r
                 : suffixed(
@@ -1545,26 +1598,58 @@ public final class GitOperations {
                                 + " MB, so it wasn't saved.\n");
     }
 
-    /** Runs {@code command} on the selected files, then says what was left out. */
+    private static final ProcessResult DONE = new ProcessResult(0, "", false, "", false, false, 0);
+
+    /**
+     * On macOS git composes accented letters in its arguments, so a name it listed as an index has it, decomposed, would
+     * mean another entry. These names are git's own and go back as they are.
+     */
+    private static final List<String> NAMES_AS_LISTED = List.of("-c", "core.precomposeunicode=false");
+
+    /** A git command and the files it gets. */
+    private record Step(List<String> command, List<String> files) {}
+
+    /** Runs the steps after {@code first}, whose exit code stands when they succeed, then says what was left out. */
     private ProcessResult changed(
             GitWorkFiles.Selection s,
-            List<String> command,
-            String warnings,
+            List<Step> steps,
+            ProcessResult first,
             String done,
             String user,
             Duration t,
             Map<String, String> env) {
-        ProcessResult all = new ProcessResult(0, warnings, false, warnings, false, false, 0);
+        ProcessResult all = first;
         int before = 0;
-        for (List<String> group : GitWorkFiles.groups(s.files())) {
-            ProcessResult r = runLocal(GitWorkFiles.with(command, group), t, env);
-            all = prefixed(r, all.full());
-            if (r.exitCode() != 0) {
-                return before == 0
-                        ? all
-                        : suffixed(all, "The first " + GitWorkFiles.count(before, "file") + " were " + done + ".\n");
+        for (Step step : steps) {
+            for (List<String> group : GitWorkFiles.groups(step.files())) {
+                List<String> args = new ArrayList<>(NAMES_AS_LISTED);
+                args.addAll(step.command());
+                args.addAll(group);
+                ProcessResult r = runLocal(args, t, env);
+                all = prefixed(r, all.full());
+                if (r.exitCode() != 0) {
+                    return before == 0
+                            ? all
+                            : suffixed(
+                                    all, "The first " + GitWorkFiles.count(before, "file") + " were " + done + ".\n");
+                }
+                before += group.size();
             }
-            before += group.size();
+        }
+        if (first.exitCode() != 0) {
+            all = suffixed(
+                    new ProcessResult(
+                            first.exitCode(),
+                            all.output(),
+                            all.truncated(),
+                            all.full(),
+                            all.fullTruncated(),
+                            all.timedOut(),
+                            all.durationMs()),
+                    before == 0
+                            ? "Nothing was " + done + ".\n"
+                            : "The other " + GitWorkFiles.count(before, "file") + (before == 1 ? " was " : " were ")
+                                    + done + ".\n");
         }
         return suffixed(all, GitWorkFiles.leftOut(s, done, user));
     }

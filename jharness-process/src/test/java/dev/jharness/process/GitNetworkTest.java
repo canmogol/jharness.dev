@@ -81,6 +81,49 @@ class GitNetworkTest {
         GitServer.sh(repo, srv.git.toString(), "config", "user.email", "test@example.invalid");
     }
 
+    /** Into a branch without a commit git's merge would overwrite ignored files without a word. */
+    @Test
+    void aPullIntoAnEmptyBranchKeepsIgnoredFiles() throws Exception {
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
+        Path b = ws.resolve("b");
+        identity(b);
+        Files.writeString(b.resolve(".env"), "theirs\n");
+        Files.writeString(b.resolve("local.txt"), "theirs\n");
+        GitServer.sh(b, srv.git.toString(), "add", "-f", ".env", "local.txt");
+        GitServer.sh(b, srv.git.toString(), "commit", "-q", "-m", "add files");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+
+        Path a = Files.createDirectories(ws.resolve("empty"));
+        GitServer.sh(a, srv.git.toString(), "init", "-q", "-b", "main");
+        identity(a);
+        GitServer.sh(a, srv.git.toString(), "remote", "add", "origin", srv.url());
+        Files.writeString(a.resolve(".git/info/exclude"), ".env\nlocal.txt\n");
+        Files.writeString(a.resolve(".env"), "mine\n");
+        Files.writeString(a.resolve("local.txt"), "mine\n");
+        GitOperations ga = ops(a);
+        java.util.function.Predicate<String> hidden = p -> p.endsWith(".env");
+        ProcessResult kept = ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"), hidden);
+        assertEquals("mine\n", Files.readString(a.resolve(".env")));
+        assertEquals("mine\n", Files.readString(a.resolve("local.txt")));
+        assertNotEquals(0, kept.exitCode(), kept.output());
+        assertTrue(kept.output().contains("local.txt") && !kept.output().contains(".env"), kept.output());
+
+        // With something staged too.
+        Files.writeString(a.resolve("staged.txt"), "mine\n");
+        ok(ga, "{\"op\":\"add\",\"paths\":[\"staged.txt\"]}");
+        assertNotEquals(
+                0, ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"), hidden).exitCode());
+        assertEquals("mine\n", Files.readString(a.resolve(".env")));
+
+        Files.delete(a.resolve(".env"));
+        Files.delete(a.resolve("local.txt"));
+        ProcessResult pulled = ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"), hidden);
+        assertEquals(0, pulled.exitCode(), pulled.output());
+        assertEquals("theirs\n", Files.readString(a.resolve("local.txt")));
+        String status = ok(ga, "{\"op\":\"status\"}").output();
+        assertTrue(status.startsWith("## main") && status.contains("A  staged.txt"), status);
+    }
+
     @Test
     void cloneFetchPullAndPushThroughTheProxy() throws Exception {
         GitOperations top = ops(ws);

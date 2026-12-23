@@ -1020,6 +1020,11 @@ public final class HostApi {
         }
 
         @Override
+        public boolean changedSince(String file) {
+            return s.checkpoints().changedSince(turn(), s.workspace().root().resolve(file));
+        }
+
+        @Override
         public void save(List<String> names) {
             for (String n : names) {
                 FilePolicy.Target t = s.files().write(n);

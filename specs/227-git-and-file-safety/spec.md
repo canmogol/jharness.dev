@@ -25,18 +25,20 @@ The cause of the first two is the same: the file policy checked the paths of the
 
 | Part | Choice |
 | --- | --- |
-| `add` | `git add --dry-run` first, for git's own answers (an unknown path, an ignored one); then the changed, deleted, unmerged and new files from `ls-files -z`; each checked with the file policy's `hidden` (D-250, build folders open as D-251 says); the rest staged by name with `update-index --add --remove --replace`. That takes files only, so a folder that appears at a checked name is an error and a file made after the listing is never seen |
+| `add` | `git add --dry-run` says what git would stage and refuse (an unknown path, an ignored one, one outside a sparse checkout, with git's exit code); the names come from `diff-files -z` and `ls-files -o -z`; each checked with the file policy's `hidden` (D-250, build folders open as D-251 says); the rest staged by name: `update-index --force-remove` for what leaves the index, then `--add --remove --replace`. That takes files only, so a folder that appears at a checked name is an error and a file made after the listing is never seen |
 | Hidden files in a folder | Left out, not refused: most projects hold a `.env`, and refusing would make `git add .` useless. The output says how many and that only the user can stage them. It doesn't name them, as D-250's outputs don't. A file named itself is refused as before |
 | Tracked hidden files | Changed or deleted ones are left as they are in the index |
 | `commit` | Has no `all` option, so it takes what is staged. Hidden files the user staged are the user's: they are committed, and the question and the output say how many. Nothing through `api.git` can stage one. Leaving them out would make a commit the user didn't ask for |
-| `restore` with `staged` | The same: hidden files the user staged stay staged |
+| `restore` with `staged` | The same: hidden files the user staged stay staged. By name with `git reset -q --`, since `git restore --staged` refuses all when a file and a folder of one name changed places |
 | `restore` | The changed files from `git diff --raw -z`, hidden ones left out and counted; each saved for `/undo`, then restored by name. D-044's limits: a file over 10 MB is restored but not saved, and the question and the output name it. At most 1,000 files, as `deleteFolder` |
-| What git would remove | A folder standing where a tracked file was, a file or link where a folder was, and links: left as they are and named, since `/undo` can bring none back |
-| `switch`, `pull` | git already refuses when changes in tracked or untracked files would be lost, but overwrites ignored ones; `--no-overwrite-ignore` makes it refuse those too. A hidden file in git's list shows as `(a file hidden from the agent)`. A clean tracked hidden file still changes with the branch: its text is in git |
+| What git would remove | A folder standing where a tracked file was, a file or link where a folder was, and what stands where a link was: left as they are and named, since `/undo` can bring none back. A deleted link is restored; nothing is lost by it |
+| A file changed after the agent's edit in the same turn | Left as it is and named, in the question and the output: `/undo` keeps one copy for each turn, from before the agent's edit, so the newer text would be lost. Text or permission bits other than the agent left count as changed. The next turn saves the file anew |
+| git's messages | A line that names a hidden file, in any of git's wordings, is replaced; a hidden file git can't read doesn't stop the others |
+| `switch`, `pull` | git already refuses when changes in tracked or untracked files would be lost, but overwrites ignored ones; `--no-overwrite-ignore` makes it refuse those too. Into a branch without a commit a merge ignores that option, so `pull` uses `switch -C` there. A hidden file in git's list shows as `(a file hidden from the agent)`. A clean tracked hidden file still changes with the branch: its text is in git |
 | Names that can't be checked | Not UTF-8, or not in the locale's character set: left out and counted |
 | Too many files | A listing over 1 MiB (some 20,000 names) is refused with "name smaller folders" |
 | Permission bits | A checkpoint keeps them. A moved file, one `/undo` brings back and one a language server renames is created with its own bits, so its text is never readable by more people. After an edit, bits the user set since stay, as the guide says; after a delete the saved ones count. Setuid and setgid are dropped, as before |
-| Questions | `git add PATHS (N files; N hidden files are left out)`, `git commit "MESSAGE" (N files)`, `git restore PATHS (discards the changes in N files: NAMES)`. At most 10 names of 100 characters and 200 characters of message; line breaks, control, format and bidi characters written out. A saved "always" rule covers the operation as before |
+| Questions | `git add PATHS (N files; N hidden files are left out)`, `git commit "MESSAGE" (N files)`, `git restore PATHS (discards the changes in N files: NAMES)`. At most 10 names of 100 characters and 200 characters of message; line breaks, control, format and bidi characters written out, quotes and backslashes escaped, and a name with spaces, quotes, brackets or commas in quotes. A saved "always" rule covers the operation as before |
 
 ## Proposal: processes and `.git/` (F-L10)
 
@@ -61,12 +63,14 @@ D-261 could also record what this spec settles, since it extends D-044 and D-250
 | AC-01 | `add` of `.` or a folder stages no hidden file, new, changed or deleted, in any case on macOS, and the output says how many it left out without naming them; other files are staged as git stages them |
 | AC-02 | A hidden file or a folder that appears between the check and the staging isn't staged |
 | AC-03 | A commit that holds hidden files the user staged says how many, in the question and the output; unstaging a folder keeps them staged |
-| AC-04 | After `restore` of a folder `/undo` brings back every file it changed, deletions and permission bits too; hidden files aren't changed |
+| AC-04 | After `restore` of a folder `/undo` brings back every file it changed, deletions and permission bits too, except those AC-05 names; a file changed after the agent's edit in the same turn isn't restored, and is named; hidden files aren't changed |
 | AC-05 | `restore` removes no folder, file or link that stands in the way; a file over 10 MB is named in the question and the output; more than 1,000 files are refused; a failed restore leaves nothing to undo |
-| AC-06 | `switch` and `pull` refuse to overwrite an ignored file |
+| AC-06 | `switch` and `pull` refuse to overwrite an ignored file, also on a branch without a commit |
 | AC-07 | `moveFile`, a language server's file rename, and `/undo` of a delete, folder delete or move keep the permission bits, from the file's creation |
 | AC-08 | The three questions show paths or message, counts and names, cut to length, on one line without control characters |
 | AC-09 | The guide, the threat model and the roadmap say so (the api reference is unchanged: the system prompt has no room, and the outputs tell the agent); F-L10 is a proposal and a gap in general words |
+| AC-10 | `add`, `restore` and unstaging of a folder leave what plain git leaves, hidden files apart; where plain git refuses to unstage (no commit yet) or would empty a file marked with `add -N`, `api.git` unstages it or leaves it alone |
+| AC-11 | No output of `add`, `restore`, `commit`, `switch` or `pull` names a hidden file in a line git prints about files |
 
 ## Out of scope
 
