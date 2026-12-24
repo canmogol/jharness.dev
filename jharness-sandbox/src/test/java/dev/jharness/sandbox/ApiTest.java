@@ -243,6 +243,25 @@ class ApiTest {
         assertTrue(asked.isEmpty(), "rejected before the gate: " + asked);
     }
 
+    /** Spec 232: a clone's folder is checked as the agent wrote it, as a file's path is, not only where its links lead. */
+    @Test
+    void aCloneIsRefusedWhereAWriteIs() throws Exception {
+        PermissionGate all = PermissionGate.allowAll();
+        for (String at : List.of("deep/", "sub/")) {
+            java.nio.file.Files.createDirectories(fx.root.resolve(at + "conf"));
+            java.nio.file.Files.createSymbolicLink(fx.root.resolve(at + ".jharness"), java.nio.file.Path.of("conf"));
+        }
+        for (String dir : List.of("./deep/.jharness/a/b", "sub/.jharness/new", "sub/../deep/.jharness/new")) {
+            assertTrue(run(all, "api.writeFile('" + dir + "', 'x')").error().contains("project configuration"), dir);
+            String said = run(all, "api.git({op: 'clone', url: 'https://example.invalid/a.git', dir: '" + dir + "'})")
+                    .error();
+            assertTrue(said != null && said.contains("project configuration"), dir + ": " + said);
+        }
+        String open = run(all, "api.git({op: 'clone', url: 'https://example.invalid/a.git', dir: 'sub/new'})")
+                .error();
+        assertFalse(String.valueOf(open).contains("project configuration"), open);
+    }
+
     private String gitIn(String... args) throws Exception {
         List<String> cmd = new java.util.ArrayList<>(List.of("git"));
         cmd.addAll(List.of(args));

@@ -1159,8 +1159,12 @@ public final class HostApi {
             a = args(json);
             kind = GitOperations.kind(a);
             if (a.path("op").asText().equals("clone")) {
-                // The new folder must pass the file policy like any write (spec 017).
-                s.files().write(s.git().cloneTarget(a));
+                // The new folder must pass the file policy like any write (spec 017), as the agent wrote it too: the
+                // target
+                // has its links resolved, and a .jharness that is a link is off limits by its name.
+                String target = s.git().cloneTarget(a);
+                s.files().write(a.hasNonNull("dir") ? a.get("dir").asText() : target);
+                s.files().write(target);
             }
             String gitOp = a.path("op").asText();
             // Spec 114: staging and unstaging only record files as they are, so project configuration may be staged.
