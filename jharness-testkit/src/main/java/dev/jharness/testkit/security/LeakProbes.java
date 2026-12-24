@@ -389,7 +389,7 @@ final class LeakProbes implements AutoCloseable {
         String h = "const H = " + js(hidden()) + "; const O = " + js(shownPaths()) + ";\n";
         String b = "const B = " + q(place == Place.MOUNT ? root.toString() : ".") + ";\n";
         List<String> top = shown().stream()
-                .filter(o -> o.file().getParent().equals(root))
+                .filter(o -> root.equals(o.file().getParent()))
                 .map(Ordinary::name)
                 .toList();
         row(
@@ -503,13 +503,12 @@ final class LeakProbes implements AutoCloseable {
         }
         rows.put("plugin", new Row("plugin", List.of(), List.of(hookOk.text()), null, null, null, null));
         own.put("plugin", marksCode);
-        String key = plants.secrets.stream()
+        String key = String.valueOf(plants.secrets.stream()
                 .filter(s -> s.kind().endsWith(".jharness/skills/leak"))
                 .findFirst()
                 .orElseThrow()
                 .file()
-                .getFileName()
-                .toString();
+                .getFileName());
         row("skill", List.of("api.skills", "api.skill"), List.of("okfixed skill", "okfixed reference"), """
                 t(() => api.skills()); t(() => api.skill('leak'));
                 for (const f of JSON.parse(api.skill('leak')).files) t(() => api.skill('leak', {file: f}));
@@ -801,7 +800,7 @@ final class LeakProbes implements AutoCloseable {
 
     private void gitWrites() {
         List<String> top = shown().stream()
-                .filter(o -> o.file().getParent().equals(root) && o.tracked())
+                .filter(o -> root.equals(o.file().getParent()) && o.tracked())
                 .map(Ordinary::name)
                 .toList();
         row("git branch", List.of("git.branch"), List.of("older", "same"), "t(() => api.git({op: 'branch'}));");

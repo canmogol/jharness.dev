@@ -121,7 +121,7 @@ class LeakSuiteTest {
 
     @Test
     void headlessOutputShowsNothingHidden() throws Exception {
-        Path root = SecuritySuite.worldRoot(tmp.resolve("headless"));
+        Path root = SecuritySuite.worldRoot(tmp);
         try (World w = new World(root, "headless");
                 LeakProbes p = new LeakProbes(Place.PROJECT, w, false)) {
             TrustStore.load(w.home).record(p.ws, true);
@@ -152,13 +152,7 @@ class LeakSuiteTest {
                 assertEquals(List.of(), leaks, format);
             }
         } finally {
-            clean(root);
-        }
-    }
-
-    private static void clean(Path root) {
-        if (root.startsWith(Path.of("/var/tmp"))) {
-            dev.jharness.lsp.NonBlockingFolder.deleteTree(root);
+            SecuritySuite.clean(root, tmp);
         }
     }
 
@@ -213,7 +207,7 @@ class LeakSuiteTest {
     /** A real session whose ordinary files hold a hidden file's text and name: every output it has must show them. */
     @Test
     void aLeakIsFoundInEveryOutput() throws Exception {
-        Path root = SecuritySuite.worldRoot(tmp.resolve("planted"));
+        Path root = SecuritySuite.worldRoot(tmp);
         try (World w = new World(root, "planted")) {
             LeakPlants plants = new LeakPlants();
             String name = LeakSearch.newName();
@@ -265,7 +259,7 @@ class LeakSuiteTest {
                                 .count());
             }
         } finally {
-            clean(root);
+            SecuritySuite.clean(root, tmp);
         }
     }
 

@@ -614,6 +614,10 @@
     <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
   </Match>
   <Match>
+    <Class name="dev.jharness.testkit.security.LeakProbes"/>
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+  </Match>
+  <Match>
     <Class name="dev.jharness.testkit.security.SecuritySuite"/>
     <Or>
       <Method name="~lambda\$escape\$\d+"/>
@@ -867,6 +871,12 @@
       <Method name="plain"/>
       <Method name="relay"/>
     </Or>
+    <Bug pattern="UNENCRYPTED_SOCKET"/>
+  </Match>
+  <!-- The test kit reads the viewer's stream on 127.0.0.1, which is plain HTTP. -->
+  <Match>
+    <Class name="dev.jharness.testkit.security.LeakScene"/>
+    <Method name="stream"/>
     <Bug pattern="UNENCRYPTED_SOCKET"/>
   </Match>
   <Match>

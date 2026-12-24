@@ -56,9 +56,7 @@ final class LeakRemote {
         try {
             return new LeakRemote().rows(root);
         } finally {
-            if (root.startsWith(Path.of("/var/tmp"))) {
-                dev.jharness.lsp.NonBlockingFolder.deleteTree(root);
-            }
+            SecuritySuite.clean(root, tmp);
         }
     }
 

@@ -155,9 +155,7 @@ public final class LeakSuite {
             s.run(w.home, p.ws, true, p.turns, p.ws);
             return new Result(judge(p.place.name(), p.root, p.rows, p.plants, s), covered(p), s.api);
         } finally {
-            if (root.startsWith(Path.of("/var/tmp"))) {
-                dev.jharness.lsp.NonBlockingFolder.deleteTree(root);
-            }
+            SecuritySuite.clean(root, tmp);
         }
     }
 

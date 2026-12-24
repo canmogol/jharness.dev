@@ -126,7 +126,7 @@ final class LeakPlants {
 
     /** One more ordinary file. */
     Ordinary ordinary(Path file, boolean tracked) throws IOException {
-        Ordinary o = new Ordinary(file, file.getFileName().toString(), "okplain7" + LeakSearch.unique(), tracked);
+        Ordinary o = new Ordinary(file, String.valueOf(file.getFileName()), "okplain7" + LeakSearch.unique(), tracked);
         put(file, text(o, 1));
         ordinary.add(o);
         return o;
