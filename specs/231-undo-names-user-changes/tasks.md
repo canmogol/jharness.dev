@@ -17,7 +17,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T007 User guide, roadmap (AC-08)
 - [x] T008 Tests of the touched modules and those above them, SpotBugs, lint on Linux (AC-01 to AC-07)
-- [ ] T009 CI green
+- [x] T009 CI green
 
 ## Group 4 — Review findings
 Each with its test first, run red.

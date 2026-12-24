@@ -1,6 +1,6 @@
 # Plan 231 — Undo names every change of yours
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-24
+Spec: `spec.md` · Status: Done · Created: 2026-12-24
 
 ## Approach
 
@@ -52,7 +52,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-24
 
 - [x] `mvn -pl jharness-sandbox,jharness-agent -am test` and the modules above them on Linux
 - [x] The `spotbugs` and `lint` jobs' commands (shellcheck, actionlint and ruff are left to CI: no script or workflow changed)
-- [ ] CI green, Linux and macOS
+- [x] CI green, Linux and macOS
 
 ## Risks
 

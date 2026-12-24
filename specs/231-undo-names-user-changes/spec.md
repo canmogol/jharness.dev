@@ -1,6 +1,6 @@
 # Spec 231 — Undo names every change of yours
 
-Status: Draft · Phase: After 0.0.4 · Created: 2026-12-24
+Status: Done · Phase: After 0.0.4 · Created: 2026-12-24
 
 ## Summary
 
