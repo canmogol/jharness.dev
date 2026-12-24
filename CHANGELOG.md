@@ -1,8 +1,8 @@
 # Changelog
 
-<!-- last-commit: 2ff7fc574cfbf4ddefc83e9afb8922682e9c7297 -->
+<!-- last-commit: 73d42ac5646bf4d5f8f55686856694e4982bf316 -->
 
-## 2026-12-22 · Upgrading from v0.0.3
+## 2026-12-23 · Upgrading from v0.0.3
 
 Changes since v0.0.3 that can surprise someone who upgrades. The entries below, back to v0.0.3, have the details.
 
@@ -12,18 +12,87 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Deny list, folders.** A folder that `files.deny` names by its path, such as `a/vault`, is denied with everything in it, and `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore` (222). Lists with such globs can hide more than before: `vault/` also denies a file named `vault`, and `*/` and `**/` deny everything.
 - **Build folders.** In a real `node_modules` or `target` folder, deny-listed files are ordinary files to the agent and to every process: the agent can read them, and what it reads goes to the model (213, 217). Elsewhere they stay hidden. To hide one of these folders, name the folder in `files.deny`; a glob that only reaches into it, such as `target/*.key`, hides nothing there.
 - **Git output.** `api.git` `status`, `diff` and `show` leave hidden files out without saying so, and refuse some revisions they took before, such as a file by its hash (216). `git add .` is refused when the workspace is your home folder (212).
+- **Links in a project's `.jharness`.** Nothing loads through a link, except a few settings that make JHarness stricter, such as `files.deny` and network `deny` lines; your own limits (`sandbox`, `agent`) in a linked file no longer count (229). On Linux, no process runs when `.jharness` itself is a link. Replace the link with the real file or folder.
 - **`~/.jharness`.** The agent can't read, list, stage or change anything there, also when the workspace is your home folder or a folder above it (212). On Linux, if `~/.jharness` is a link and the workspace holds that link, no process runs.
-- **Credential files in the home.** Processes can't read many more of them, such as `~/.npmrc`, `~/.git-credentials`, `~/.docker/config.json` and `~/.config/gh` (177). With the home as the workspace the agent can't either (216). Maven no longer reads `~/.m2/settings.xml`, so your mirrors, profiles and server passwords there don't apply unless you give the file back with `reads` (186).
+- **Credential files in the home.** Processes can't read many more of them, such as `~/.npmrc`, `~/.git-credentials`, `~/.docker/config.json` and `~/.config/gh` (177), or the App Store Connect key folders `~/.appstoreconnect`, `~/.private_keys` and `~/private_keys` (228). With the home as the workspace the agent can't either (216). Maven no longer reads `~/.m2/settings.xml`, so your mirrors, profiles and server passwords there don't apply unless you give the file back with `reads` (186).
+- **macOS: one project, one path.** A project opened with `--cwd /System/Volumes/Data/...` is now the one at the short path: trust is asked again, and its older sessions and saved approvals aren't found (230).
 - **macOS keychain.** Processes can't read it, so a tool that keeps its token there fails (184).
 - **Linux: what a process sees.** Only the system folders, its toolchain, the workspace and a few named folders (197). Add others with `processes.readable`. Docker, the session bus and SSH agents outside the sandbox can't be reached (194), and `/tmp` is the process's own (101).
-- **Linux: bubblewrap 0.8 and glibc 2.34.** With older ones, such as Ubuntu 22.04's, a tool with `reads` doesn't run (201).
+- **Linux: bubblewrap 0.8 and glibc 2.34.** With an older one, such as Ubuntu 22.04's bubblewrap 0.6, a tool with `reads` doesn't run (201).
 - **Compaction.** Claude Opus 5.5 and Sonnet 5.5 get their 1,000,000-token window instead of 200,000, so compaction starts much later and late requests cost more (109). `contextWindow` or a profile's `compactAt` keeps it lower. A profile whose `price` lists tiers compacts below the first one (204).
 - **Prompt cache.** Requests don't change unless you set `promptCacheTtl`. The cost shown for cached tokens is lower on Opus and Sonnet 5.5 and 5.6, and on Fable and Mythos 5.1 and later, because the default read price was too high (205, D-256).
 - **File writes.** The agent's writes replace the file with a new one. A hard link's other names keep the old text, and extended attributes and ACLs are lost (212).
+- **Git, folders.** `api.git` `add` and `restore` of a folder leave hidden files alone and say how many. A `restore` of more than 1,000 files is refused, `switch` and `pull` refuse to overwrite an ignored file, and `pull` needs `ref` when the branch has no upstream or several (227). Both are refused when a name in another spelling would replace a `.jharness` or uncommitted changes (230).
 - **Git tokens.** A token in `git.credentials` with a space, a control character or a non-ASCII character stops start-up (200). A remote URL with a user name or password in it is refused (134).
 - **Instruction files and history.** The repository's `AGENTS.md` is read by default (144), and so are instruction files in subfolders (165). Prompt history is per project, and the old shared history isn't read (129).
 - **Language servers.** In a trusted project, the first edit of a file starts its language server when one is on `PATH`, for Java, TypeScript, Go and Python (166). `/lsp` turns it off.
 - **Extensions.** Agents, skills, functions, hooks, commands, plugins and tool definitions that others can write, or that another user owns, are refused (177, 179).
+
+## 2026-12-24 · 230 One folder at two paths, one name in two spellings
+
+- Security fix, macOS: `~/.jharness`, the login files in your home and a project's hidden files stay hidden however a path to them is written, for the agent and for builds. Mounts, `--cwd` and `--home` follow the same rule.
+- **Changed:** on macOS, `/System/Volumes/Data/Users/me/src` and `/Users/me/src` are one project. One you opened by the long path is asked about trust once more, and its older sessions and saved approvals stay under the long path.
+- **Changed:** on macOS, a path that starts with one of the names the system keeps for itself at the top of the disk is refused everywhere. No process runs when a hidden link's resolved path starts with one, or when the sandbox's rules don't cover the project or your home; the message says why.
+- Fix: on a disk that takes `DOCS` and `docs` for one name, as macOS does, `api.git` `switch` and `pull` are refused when a name on the other branch would replace a `.jharness` or uncommitted changes of yours.
+
+## 2026-12-23 · 229 Project settings only from a real folder
+
+- Security fix: a project's settings, network rules, tools, agents, hooks, commands, functions, skills and plugins load only from a real `.jharness` folder with real files. Through a link, the agent could change them. A notice at start names each link.
+- **Changed:** of a linked `settings.json` or `network.rules`, only `files.deny`, a stricter permission mode, `offline: true`, `folderInstructions: false`, `deny` lines and a stricter `default` count.
+- Security fix: the agent can't write, move or delete anything in a `.jharness` in any subfolder. It can't delete a folder that holds one either, unless that folder is in a real `node_modules` or `target`.
+- Security fix: `api.git` `switch`, `pull` and `restore` don't run when JHarness couldn't finish checking them. They are refused when they would change a `.jharness` anywhere. `switch` and `pull` are also refused when they would replace a repository inside yours whose folder has files.
+- **Changed:** when a submodule whose folder has files became an ordinary folder on the other branch, `switch` and `pull` are refused. Run them yourself, after you save uncommitted work in that folder: git can delete it. With a custom fetch refspec, `switch` no longer finds a remote branch by itself: make the local branch yourself.
+- Fix: a project settings or rules file that is a device, a pipe or over 8 MB stops the start with a clear message, instead of a hang or a crash.
+- Decision: project configuration only from a real folder (D-263, Q274).
+
+## 2026-12-23 · 228 macOS: keys and protected names
+
+- Security fix, macOS: a process JHarness starts could read the environment JHarness was started with, an API key in it included. JHarness now clears its own copy as it starts. What your other programs were started with stays readable there, so prefer `~/.jharness/secrets` for keys.
+- Security fix: `.jharness` and the home's credential places are refused in every spelling the file system takes for the same name, also before they exist.
+- Security fix, macOS: with the home folder as the workspace, the agent can't reach `~/Library/Keychains` or the folders for App Store Connect keys. `/mount` refuses credential folders such as `~/.ssh`.
+- **Changed:** builds and tools can't read `~/.appstoreconnect`, `~/.private_keys` and `~/private_keys`. A tool's `reads` gives a file back.
+- Closing the window, `kill`, and Ctrl+C with `-p` stop a session's processes and remove its temp folder, also while it is still starting. On macOS a program that detached itself can keep running.
+- Decision: keys in the environment on macOS (D-262, Q273).
+
+## 2026-12-23 · 227 Git and file safety
+
+- Security fix: `api.git` `add` of a folder staged deny-listed files such as `.env` without a word. It now leaves them out and says how many. Files you staged yourself stay staged, and the question for a commit counts them.
+- Fix: `/undo` brings back what a `restore` of a folder changed. A file you changed after the agent did in the same turn is left as it is and named.
+- **Changed:** a `restore` of more than 1,000 files is refused. `switch` and `pull` refuse to overwrite an ignored file.
+- **Changed:** `pull` merges only the commit it checked, and asks for `ref` when the branch has no upstream or several.
+- The questions for `add`, `commit` and `restore` say what they act on, with counts and names.
+- `/undo` and `/rewind` name a file you changed between two of the agent's edits in one turn, and write nothing without `--force`. The release notes for 0.0.4 list the cases they still miss.
+- Fix: moved files, and deleted ones that `/undo` brings back, keep their permission bits.
+- Decision: telling the user when a process changes a repository's hooks or settings, in a later version (D-261, Q272).
+
+## 2026-12-23 · 226 Terminal, queue and messages
+
+- Fix: Stop in the browser sends the queued message next, as Esc does. It used to drop it. A second Stop or Esc right after counts as a double press.
+- Fix: with your home folder as the workspace, `~/.jharness` is read once, as yours. Your own tools were taken for a project's and turned off.
+- Fix: a notice that comes while a reply streams prints on a line of its own, and start-up notices wrap at words.
+- Fix: a refused API key says so at once, instead of being retried as a network failure. A cloud model with `--offline` says that offline mode doesn't allow it.
+- With `-p`, a denial says that no one could answer, not that you denied it.
+- A yes is saved only where its question said. When a network rule can't be saved, a notice says so. "Always" for a move, or for a rename over several files, still saves nothing, and nothing says so.
+- Decision: `~/.jharness` when the home folder is the workspace (D-260, Q271).
+
+## 2026-12-23 · 225 Language server fixes
+
+- Fix: a rename right after a server starts no longer stops at the open files. When other files it searched still hold the old name, the result says so.
+- Fix: gopls's edits to files that aren't open are accepted, and gopls sees Go's module cache.
+- Fix: Java's server, jdtls, starts in the sandbox. It works offline: when a Maven plugin or dependency is missing, the message usually names it, and the user guide says how to download it.
+- A server gets a file's text only while the agent may read that file.
+- Your own `env` and options for a shipped server are added to the shipped ones.
+
+## 2026-12-22 · Building at a release version
+
+- JHarness builds at a version that isn't a `-SNAPSHOT` again. Since dependency checksums became required (178), Maven refused the project's own modules at a release version.
+- The version is one property, `jharness.version` in the root `pom.xml`. The SBOM in each binary names it, and every native build checks that.
+- Decision: building at a release version (D-258, Q269).
+
+## 2026-12-22 · Fixes from the manual checks
+
+- Fix: in a narrow terminal, the line that says a model request is being retried gets shorter instead of losing its end, so `Esc stops` stays readable.
+- The README, which the agent also gets as its guide, says that `/view` prints two links: one that only shows the session, and one that can control it. The examples use Claude Opus 5.6.
 
 ## 2026-12-22 · Cache-read price of the 5.6 models
 
@@ -143,7 +212,7 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 ## 2026-12-19 · 201 Files given back to a tool are bound by descriptor
 
 - Security fix, Linux: a link swapped in as a process starts can't make a tool's `reads` entry or a `processes.readable` folder show a hidden file.
-- **Changed:** this needs bubblewrap 0.8 and glibc 2.34. With older ones, such as Ubuntu 22.04's, JHarness says so at start and a tool with `reads` doesn't run. `processes.readable` folders still work, without the protection.
+- **Changed:** this needs bubblewrap 0.8 and glibc 2.34. With an older one, such as Ubuntu 22.04's bubblewrap 0.6, JHarness says so at start and a tool with `reads` doesn't run. `processes.readable` folders still work, without the protection.
 - Decision: spec 201's defaults (D-246, Q257).
 
 ## 2026-12-19 · 200 Listing and viewing pull requests

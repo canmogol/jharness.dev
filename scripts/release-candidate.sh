@@ -3,8 +3,9 @@
 # SHA256SUMS and install.sh, laid out like a GitHub release, so install.sh can install from it with
 # JHARNESS_DOWNLOAD_BASE=file://OUTDIR on a clean machine.
 # Usage: scripts/release-candidate.sh RUN_ID OUTDIR
-#   RUN_ID: a successful `ci` run, e.g. from `gh run list --workflow ci --branch release-vX.Y.Z`; the macOS archive
-#   comes from the successful `ci-macos` run of the same commit (spec 116).
+#   RUN_ID: a successful `ci` run, e.g. from `gh run list --workflow ci --branch release-vX.Y.Z --event workflow_dispatch`;
+#   the macOS archive comes from the successful `ci-macos` run of the same commit (spec 116) that was started the same
+#   way: a pull request's builds aren't fully optimized (D-143).
 set -eu
 if [ $# -ne 2 ]; then
   echo "usage: scripts/release-candidate.sh RUN_ID OUTDIR" >&2
@@ -18,9 +19,10 @@ if [ "$conclusion" != "success" ]; then
   exit 1
 fi
 sha=$(gh run view "$run" --json headSha --jq .headSha)
-mac=$(gh run list --workflow ci-macos --commit "$sha" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+event=$(gh run view "$run" --json event --jq .event)
+mac=$(gh run list --workflow ci-macos --commit "$sha" --event "$event" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
 if [ -z "$mac" ]; then
-  echo "release-candidate: no successful ci-macos run for commit $sha" >&2
+  echo "release-candidate: no successful ci-macos run ($event) for commit $sha" >&2
   exit 1
 fi
 work=$(mktemp -d)

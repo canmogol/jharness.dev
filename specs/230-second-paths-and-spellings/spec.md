@@ -27,8 +27,8 @@ Two gaps in what JHarness takes for the same file, found by the 0.0.4 release te
 | Piece | What it does |
 | --- | --- |
 | One form | `RealPath`: links resolved, then the prefix `/System/Volumes/Data` taken off when the short path is the same file and no link. Of a path that isn't there yet, its longest existing part decides. What only the volume has (`/System/Volumes/Data/mnt`), what is another folder at the short path (`.../usr`), what the short path only links to (`.../home`) and other volumes keep their path |
-| Paths without a form | macOS keeps a few names at the top of the disk for itself; a path that starts with one can stand for any other. Every way in refuses it, before links are resolved and after: calls, mounts, `files.mounts`, `processes.readable`, tool files, `PATH`, a server's edits. With such a `--cwd`, `--home` or home JHarness ends with a plain message. A denied link that leads to one stops processes until it is gone |
-| A folder known by the disk | A hidden place, the home and what holds it are also recognised by what the disk says a folder is, on every system, so another path to one, a bind mount say, is refused or hidden too |
+| Paths without a form | macOS keeps a few names at the top of the disk for itself; a path that starts with one can stand for any other. Every way in refuses it, before links are resolved and after: calls, mounts, `files.mounts`, `processes.readable`, tool files, `PATH`, a server's edits. With such a `--cwd`, `--home` or home JHarness ends with a plain message. A denied link whose resolved path starts with one stops processes until it is gone |
+| A folder known by the disk | A hidden place, the home and what holds it are also recognised by what the disk says a folder is, on every system, so another path to one, a bind mount say, is refused or hidden from the agent's calls too |
 | Where it is used | Whatever becomes a workspace, a mount, a home or a hidden place, or is compared with one (`plan.md` lists every place). On Linux only the line above changes anything |
 | Hidden places | `~/.jharness` and the home's credential places are known by both paths, so a folder above the volume, such as `/System`, is known to hold them too |
 | The workspace | `--cwd` by either path gives the short one, and the agent's absolute paths may have either form. With the volume itself or a folder above it as the workspace, files keep the names they have there |
@@ -63,6 +63,7 @@ Two gaps in what JHarness takes for the same file, found by the 0.0.4 release te
 | Gap | Why, and what to do |
 | --- | --- |
 | Sessions, saved approvals and checkpoints of a project that was opened by the long path are not found any more | They are under the long path's key in `~/.jharness`; `jharness log PATH` still shows such a log |
+| On Linux a process can read the home's hidden places by a second path, when the workspace is a bind mount of the home | Bubblewrap hides them by path. Only an administrator can make such a mount |
 | A process's own rules name a denied link's target by its path; a target reached by a second path nobody listed isn't recognised there | No such path is known. The home and the project are checked with Seatbelt itself at the start |
 | With the data volume itself, or a folder above it other than `/`, as the workspace, processes can't write there | Seatbelt compares the short paths, which aren't in that workspace |
 

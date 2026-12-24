@@ -20,10 +20,10 @@ Without the secret a release still publishes; the workflow warns that the tap wa
 2. On a branch `release-vX.Y.Z`:
    1. Run `scripts/set-version.sh X.Y.Z`. It changes one line of the root `pom.xml`.
    2. Write the release notes in `docs/releases/vX.Y.Z.md`, from `CHANGELOG.md`.
-   3. Open a PR and wait for CI to be green.
+   3. Push the branch once and open the PR right away: a push alone doesn't start `ci`, and the live eval that the push starts waits at most an hour for it. Every push to `release-*` starts another paid live eval, also one that changes only Markdown. Then start the fully optimized builds for the release test, since pull requests build with `-Ob` (D-143): `gh workflow run ci --ref release-vX.Y.Z` and `gh workflow run ci-macos --ref release-vX.Y.Z`. Wait for all of it to be green.
    4. Live eval (spec 214, D-252): the push to `release-vX.Y.Z` starts the live eval job on that CI run's candidate, with Sonnet 5.6 and Opus 5.6 ([evals.md](testing/evals.md#the-live-eval-job)). It must end green, or each regression it names must be fixed or explained in the release notes. A run that ends with `no verdict` clears nothing: start another (or use "Re-run all jobs").
-   5. Release test (spec 104, D-137, D-252): a separate tester installs the candidate from that CI run on clean machines and writes `findings/vX.Y.Z.md`, as [release-test.md](testing/release-test.md) says, with a real model: a round with `Model: none` can't clear the tag. Triage each finding; fix the `high` ones on the branch, then test a new candidate.
-   6. Merge the PR, with the findings file.
+   5. Release test (spec 104, D-137, D-252): a separate tester installs the candidate from the two runs started by hand on clean machines and writes `findings/vX.Y.Z.md`, as [release-test.md](testing/release-test.md) says, with a real model: a round with `Model: none` can't clear the tag. Triage each finding; fix the `high` ones on the branch, then test a new candidate.
+   6. Merge the PR. Before tagging, put the findings file and any later change to the release notes on `master` too, in a PR from a branch whose name doesn't start with `release-`.
 3. Tag the merge commit on `master` and push the tag:
    ```bash
    git checkout master && git pull
