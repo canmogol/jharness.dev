@@ -28,6 +28,7 @@ Status: Draft · Phase: After 0.0.4 · Created: 2026-12-24
 | Text goes along with a move | Someone else's text in a file is followed to the file's new name, for `api.moveFile` and for a language server's file rename, along chains of moves within a turn and over several. Only for a move that stayed, and only text: changed permission bits don't go along |
 | Between turns | When several turns are undone, what each turn found in a file is compared with what the undone turn before it that changed the file left. Another text, a file gone or one that came back is a change by someone else |
 | When that is no conflict | The text found is the one the undo goes back to, so nothing is lost; or the file already holds that text though the agent left another, as after an undo that stopped part way or when the user put it back |
+| A move that can't remove the old file | It is taken back: the new file goes, no event says it came, and the checkpoint is as before the move. When the new file can't be removed either, for a code rename too, the text is in both files, and undo names each one it would change or delete |
 | A file moved in a later turn | The file that holds the text now is named whenever the undo would change or delete it, whatever its old name holds. When the agent has deleted that file too, so that only a copy has the text, the last name it had is named |
 | Changed within a turn, then changed or deleted in a later one | The later turn's copy may hold the user's text and the undo would drop it: named |
 | A saved copy that can't be read | Each turn's states are kept as hashes, so a later turn's copy isn't read: a missing one stops no undo, and what the user changed is still named. A missing copy that must be written back stops the undo before it writes anything, forced or not |
@@ -55,9 +56,10 @@ Status: Draft · Phase: After 0.0.4 · Created: 2026-12-24
 
 | Gap | Why, and what to do |
 | --- | --- |
-| A formatter or build the agent ran between its edits counts as someone else | The checkpoint sees that the text changed, not who changed it. The file is named; `--force` or one `/undo` at a time goes on |
+| A formatter or build the agent ran between its edits counts as someone else | The checkpoint sees that the text changed, not who changed it. The file is named. When it ran between two turns, one `/undo` at a time goes on; between two edits of one turn only `--force` does |
 | A file that existed before the turn, was changed by the agent and then by the user, and was deleted by the agent in the same turn | `/undo` still stops and names it, as before, though the text is gone already |
 | After an undo that stopped part way, a file it had put back and the agent then changed again can be named | Safe: nothing is written; `--force` goes on |
+| A forced undo that stopped part way, run again without `--force` | It can refuse over a file that is restored already, so the browser can't finish it. Safe: nothing is written; the same command with `--force` finishes it |
 | A copy the agent made itself, such as `writeFile(b, readFile(a))` and then `deleteFile(a)` | It can't be told from a new file: `b` isn't named. The undo says that `a` changed and that the change wasn't saved, or stops and names `a` when a copy has it |
 | The user deleted the file, or put its first text back, after a later turn changed it | That counts as undone, so the undo runs, and the later turn's copy of the user's text goes without being named |
 | Only the permission bits changed between two of the agent's changes of a file in one turn | `/undo` stops and names the file, as before (spec 227) |

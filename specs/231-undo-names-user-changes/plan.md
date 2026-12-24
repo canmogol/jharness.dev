@@ -40,6 +40,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-24
 | A file moved in a later turn, its old name put back by hand | The new name still holds the text and is named |
 | Two files that swap names in one rename | All texts leave before any arrives |
 | A move or rename that fails half way and is put back | The text goes along only for a move that stayed; a rename of which neither name could be put back counts as one |
+| A move whose old file can't be removed | Taken back only while both files hold just the moved text; else both stay and both count as holding it |
 | An undo that stopped part way, run again | A file that holds the target text though the agent left another counts as restored |
 | The user puts the text back by hand after the refusal | The same rule, so the browser can finish |
 | The agent switched branches between the turns | The file's text differs from what it left: named |
