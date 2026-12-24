@@ -67,4 +67,17 @@ public final class Spelling {
         int slash = relative.indexOf('/');
         return same(slash < 0 ? relative : relative.substring(0, slash), ".jharness");
     }
+
+    /**
+     * Whether the path is or lies in a {@code .jharness} folder at any depth. A folder of the workspace may be a workspace of
+     * its own, one the user trusts, so the agent changes none of them.
+     */
+    public static boolean inAnyProjectFolder(String relative) {
+        for (String name : relative.split("/")) {
+            if (same(name, ".jharness")) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

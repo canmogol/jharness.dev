@@ -80,15 +80,14 @@ public final class MountStore {
                 : Scope.PROJECT;
     }
 
-    /** Whether the project's settings file is one of its own: not the user's, reached as the home folder or by a link. */
+    /** Whether the project's settings file loads as its own: it isn't the user's, nor behind a link. */
     private boolean projectHasOwn() {
-        return trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "settings.json");
+        return trusted && dev.jharness.config.ProjectFolder.loads(home, workspace, "settings.json");
     }
 
     /** Whether the project's settings file or its folder is a link, so nothing is saved there. */
     private boolean linked() {
-        Path file = Settings.projectFile(workspace);
-        return Files.isSymbolicLink(file) || Files.isSymbolicLink(workspace.resolve(".jharness"));
+        return dev.jharness.config.ProjectFolder.link(workspace, "settings.json") != null;
     }
 
     /** Why a mount lasts only this session by default, to tell the user; null when it is saved. */
@@ -217,9 +216,7 @@ public final class MountStore {
         boolean removed = files.removeMount(real);
         List<String> from = new ArrayList<>();
         Path project = Settings.projectFile(workspace);
-        // Behind a link nothing is changed; that is an error only when the mount is listed there and so would come
-        // back.
-        if (projectHasOwn() && (!linked() || saved(project).contains(real)) && save(project, real, false)) {
+        if (projectHasOwn() && save(project, real, false)) {
             from.add(".jharness/settings.json");
         }
         if (save(Settings.userFile(home), real, false)) {

@@ -358,6 +358,36 @@ public final class ProcessRunner {
             Duration timeout,
             Map<String, String> env,
             ChildSandbox.Grants grants) {
+        return runSeparate(exe, args, cwd, timeout, env, grants, null);
+    }
+
+    /** What is kept of a streamed run's standard output, for its event. */
+    private static final int STREAMED_KEPT = 65_536;
+
+    /**
+     * Spec 229: the same for output of any length. {@code each} gets all of standard output, redacted, in pieces as it
+     * comes, on another thread; the result keeps only its start. There {@link Separate#stdoutCut} says that {@code each}
+     * didn't get everything, or failed; otherwise that thread is done with it when this returns.
+     */
+    public Separate runStreamed(
+            Executable exe,
+            List<String> args,
+            Path cwd,
+            Duration timeout,
+            Map<String, String> env,
+            ChildSandbox.Grants grants,
+            java.util.function.Consumer<byte[]> each) {
+        return runSeparate(exe, args, cwd, timeout, env, grants, java.util.Objects.requireNonNull(each));
+    }
+
+    private Separate runSeparate(
+            Executable exe,
+            List<String> args,
+            Path cwd,
+            Duration timeout,
+            Map<String, String> env,
+            ChildSandbox.Grants grants,
+            java.util.function.Consumer<byte[]> each) {
         if (!sandbox.available()) {
             throw new OperationException("cannot run " + exe.name() + ": no OS sandbox (" + sandbox.reason() + ")");
         }
@@ -401,6 +431,8 @@ public final class ProcessRunner {
         List<String> secrets = route == null ? List.of() : List.of(route.password());
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         boolean[] outCut = {false};
+        boolean[] streamed = {false};
+        int keep = each == null ? FULL_OUTPUT_CHARS : STREAMED_KEPT;
         // Review R4-F2 of PR #348 (T-34, D-025): standard output is redacted as run()'s is, before the cap cuts it. It
         // is
         // read as bytes, so the redactor sees each byte as one ISO-8859-1 character and each secret as its UTF-8 bytes.
@@ -409,18 +441,31 @@ public final class ProcessRunner {
                 .toList());
         Thread outReader = Thread.ofVirtual().name("jharness-process-stdout").start(() -> {
             byte[] buf = new byte[8192];
+            boolean ended = false;
             try (var in = p.getInputStream()) {
                 int n;
                 while ((n = in.read(buf)) > 0) {
+                    byte[] b = outRedactor
+                            .feed(new String(buf, 0, n, StandardCharsets.ISO_8859_1))
+                            .getBytes(StandardCharsets.ISO_8859_1);
                     synchronized (out) {
-                        keepBytes(out, outCut, outRedactor.feed(new String(buf, 0, n, StandardCharsets.ISO_8859_1)));
+                        keepBytes(out, keep, outCut, b);
+                    }
+                    if (each != null) {
+                        each.accept(b);
                     }
                 }
+                ended = true;
             } catch (IOException ignored) {
                 // The stream closes when the process ends.
             }
+            byte[] last = outRedactor.finish().getBytes(StandardCharsets.ISO_8859_1);
+            if (each != null) {
+                each.accept(last);
+            }
             synchronized (out) {
-                keepBytes(out, outCut, outRedactor.finish());
+                keepBytes(out, keep, outCut, last);
+                streamed[0] = ended;
             }
         });
         Capture err = new Capture(FULL_OUTPUT_CHARS, secrets);
@@ -468,9 +513,11 @@ public final class ProcessRunner {
         long ms = (System.nanoTime() - t0) / 1_000_000;
         byte[] bytes;
         boolean cut;
+        boolean all;
         synchronized (out) {
             bytes = out.toByteArray();
             cut = outCut[0];
+            all = streamed[0];
         }
         String errText;
         synchronized (err) {
@@ -489,13 +536,12 @@ public final class ProcessRunner {
                                 "output",
                                 shown.length() > FULL_OUTPUT_CHARS ? shown.substring(0, FULL_OUTPUT_CHARS) : shown)
                         .put("outputTruncated", cut || shown.length() > FULL_OUTPUT_CHARS));
-        return new Separate(code, bytes, cut, errText, timedOut, ms);
+        return new Separate(code, bytes, each == null ? cut : !all, errText, timedOut, ms);
     }
 
-    /** Spec 216: redacted standard output, one byte per ISO-8859-1 character, kept up to {@link #FULL_OUTPUT_CHARS} bytes. */
-    private static void keepBytes(java.io.ByteArrayOutputStream out, boolean[] cut, String redacted) {
-        byte[] b = redacted.getBytes(StandardCharsets.ISO_8859_1);
-        int room = FULL_OUTPUT_CHARS - out.size();
+    /** Spec 216: redacted standard output, kept up to {@code most} bytes. */
+    private static void keepBytes(java.io.ByteArrayOutputStream out, int most, boolean[] cut, byte[] b) {
+        int room = most - out.size();
         if (b.length > room) {
             cut[0] = true;
         }

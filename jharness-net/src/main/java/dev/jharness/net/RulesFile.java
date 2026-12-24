@@ -1,6 +1,7 @@
 package dev.jharness.net;
 
 import dev.jharness.config.ConfigException;
+import dev.jharness.config.ProjectFolder;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -31,6 +32,12 @@ public record RulesFile(Path path, Optional<Rule.Action> defaultAction, List<Rul
             throw new ConfigException("cannot read " + path + ": " + e.getMessage());
         }
         return parse(text, path);
+    }
+
+    /** {@link #load} for a project's file, which may lead anywhere ({@link ProjectFolder#read}). */
+    public static RulesFile loadProject(Path path) throws ConfigException {
+        String text = ProjectFolder.read(path);
+        return text == null ? empty(path) : parse(text, path);
     }
 
     public static RulesFile parse(String text, Path path) throws ConfigException {

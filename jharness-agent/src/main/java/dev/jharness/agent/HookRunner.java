@@ -93,7 +93,7 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
 
     /** The project's hook files, for the trust question (read before the project is trusted). */
     static List<String> projectHooks(Path home, Path workspace) {
-        if (dev.jharness.config.ProjectFolder.isUsers(home, workspace, "hooks")) {
+        if (!dev.jharness.config.ProjectFolder.loads(home, workspace, "hooks")) {
             return List.of();
         }
         return files(projectFolder(workspace)).stream()
@@ -141,7 +141,7 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
         r.services = services;
         r.maker = maker;
         r.read(userFolder(home), "user", parent);
-        if (trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "hooks")) {
+        if (trusted && dev.jharness.config.ProjectFolder.loads(home, workspace, "hooks")) {
             r.read(projectFolder(workspace), "project", parent);
         }
         var loaded = Json.object();

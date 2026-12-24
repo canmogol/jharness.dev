@@ -8,7 +8,7 @@ import java.util.Optional;
 
 /**
  * The file policy (D-041): the workspace is read-write, mounted folders are read-only, deny-list
- * files can't be read or written, and {@code .jharness/**} can't be written. It applies in every
+ * files can't be read or written, and no {@code .jharness} folder, at any depth, can be written. It applies in every
  * permission mode. Since spec 212 (D-248) no path call reaches JHarness's own folder ({@code ~/.jharness}), whatever the
  * workspace or mounts hold. Since spec 216 (D-250) the credential files and folders other tools keep in the home
  * ({@link HiddenHome}) are hidden like the deny list wherever the workspace or a mount reaches them. Since spec 217 (D-251)
@@ -332,8 +332,9 @@ public final class FilePolicy {
     }
 
     /**
-     * A path the agent may write: in the workspace, not denied, not under {@code .jharness/} in any spelling, as the folder
-     * may not exist yet, so its real name can't be asked for.
+     * A path the agent may write: in the workspace, not denied, not under a {@code .jharness/} at any depth, by its real
+     * path (a link may lead into one) or as given (it may be a link itself), in any spelling, as the folder may not exist
+     * yet, so its real name can't be asked for.
      */
     public Target write(String path) {
         if (mountFor(path).isPresent()) {
@@ -343,7 +344,8 @@ public final class FilePolicy {
         String rel = workspace.relative(real);
         checkWorkspace(rel, path);
         guard(real, path, true);
-        if (Spelling.inProjectFolder(rel)) {
+        String given = workspace.relative(workspace.root().resolve(path).normalize());
+        if (Spelling.inAnyProjectFolder(rel) || Spelling.inAnyProjectFolder(given)) {
             throw new Workspace.PathException(
                     path + " is JHarness project configuration, which the agent can't change" + saveHint(rel));
         }
@@ -409,9 +411,12 @@ public final class FilePolicy {
      * deny list. Since spec 213 (D-249) not one below a build folder ({@link DenyList#BUILD_FOLDERS}), unless that folder or
      * one above it is: builds and package managers make and remove those folders with whatever they hold, and so may the
      * agent. Since spec 217 (D-251) the agent's calls by name, listings and searches treat such a file as an ordinary one
-     * too.
+     * too. A {@code .jharness} folder keeps it the same way, except in a build folder.
      */
     public boolean keepsFolder(String relative) {
+        if (Spelling.inAnyProjectFolder(relative) && !deny.inBuildFolder(workspace.root(), relative)) {
+            return true;
+        }
         if (deny.deniedInWorkspace(relative, this::buildFolder)) {
             return true;
         }

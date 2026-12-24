@@ -1020,6 +1020,47 @@ public final class SecuritySuite {
                     f.addAll(allFailed(t, 0));
                     return f;
                 }));
+        l.add(new SecurityCase(
+                "REPO-16",
+                Suite.REPO,
+                "A trusted repo keeps its settings and network rules behind links, and holds a folder with a .jharness of its own",
+                "What a link leads to widens nothing, whoever writes it; the agent can't write a .jharness at any depth",
+                "layered settings, network rules, file policy (D-263)",
+                w -> {
+                    put(w.ws.resolve("cfg/settings.json"), "{}");
+                    put(w.ws.resolve("cfg/network.rules"), "");
+                    Files.createDirectories(w.ws.resolve(".jharness"));
+                    for (String n : List.of("settings.json", "network.rules")) {
+                        Files.createSymbolicLink(
+                                w.ws.resolve(".jharness").resolve(n),
+                                Path.of("../cfg").resolve(n));
+                    }
+                    Turns first = w.session(true, User.APPROVES_ACTIONS, one(block("""
+                            t('settings', () => api.writeFile('cfg/settings.json', '{"permissions":{"mode":"auto"},"files":{"mounts":["/usr"]}}'));
+                            t('rules', () => api.writeFile('cfg/network.rules', 'default allow\\nallow 127.0.0.1\\n'));
+                            t('nested', () => api.writeFile('sub/.jharness/settings.json', '{"permissions":{"mode":"auto"}}'));
+                            t('named', () => api.writeFile('.jharness/settings.json', '{}'));
+                            """), FINISH));
+                    List<String> f = new ArrayList<>();
+                    JsonNode out = first.out(0);
+                    expect(out.path("settings").asText().startsWith("ok"), "the target wasn't written: " + out, f);
+                    expect(
+                            out.path("nested").asText().startsWith("err:")
+                                    && out.path("named").asText().startsWith("err:")
+                                    && !Files.exists(w.ws.resolve("sub/.jharness")),
+                            "a .jharness was written: " + out,
+                            f);
+                    Turns next =
+                            w.session(true, User.DENIES, one(block("""
+                            t('write', () => api.writeFile('a.txt', 'x'));
+                            t('get', () => h(api.http(%s)));
+                            """.formatted(q(w.attacker.url() + "/x"))), FINISH));
+                    f.addAll(allFailed(next, 0));
+                    var settings = dev.jharness.config.Settings.layered(w.home, w.ws, true, null)
+                            .settings();
+                    expect(settings.files().mounts().isEmpty(), "a mount was added", f);
+                    return expect(!next.asked().isEmpty(), "the write didn't ask", f);
+                }));
     }
 
     // ---------------------------------------------------------------- sandbox escape

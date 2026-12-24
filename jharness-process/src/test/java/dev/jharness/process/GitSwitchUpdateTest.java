@@ -401,6 +401,61 @@ class GitSwitchUpdateTest {
         }
     }
 
+    /** A folder of the repository may be a workspace of its own, so its {@code .jharness/} is the user's to change too. */
+    @Test
+    void aProjectFolderAtAnyDepthIsTheUsersToChange() throws Exception {
+        commitFile("A.java", "class A {}\n", "first");
+        commitFile("sub/.jharness/settings.json", "{}\n", "a project in a folder");
+        sh("push", "-q", "-u", "origin", "main");
+        int n = 0;
+        for (String file : List.of(
+                "sub/.jharness/settings.json", "sub/.jharness/hooks/h.js", "a/b/.JHARNESS/x", "a/\u200c.jharness/x")) {
+            String branch = "deep" + n++;
+            String blob = blob("{\"n\": " + n + "}\n");
+            // Written into the index only, so the test needs no such folder on disk.
+            sh("switch", "-q", "--detach");
+            sh("update-index", "--add", "--cacheinfo", "100644," + blob + "," + file);
+            sh("commit", "-q", "-m", "config");
+            sh("branch", branch);
+            sh("reset", "-q", "--hard", "main");
+            sh("switch", "-q", "main");
+            String js = "{\"op\":\"switch\",\"branch\":\"" + branch + "\"}";
+            OperationException e = assertThrows(OperationException.class, () -> git.run(req(js)), file);
+            assertTrue(e.getMessage().contains("would change .jharness/"), file + ": " + e.getMessage());
+        }
+        // A branch that leaves it as it is stays open, as does a restore that names other files.
+        sh("switch", "-q", "-c", "same");
+        commitFile("sub/B.java", "class B {}\n", "other work");
+        sh("switch", "-q", "main");
+        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"same\"}")).exitCode());
+        Files.writeString(ws.resolve("sub/.jharness/settings.json"), "{\"user\": 1}\n");
+        Files.writeString(ws.resolve("sub/B.java"), "changed\n");
+        for (String p : List.of(".", "sub", "sub/.jharness")) {
+            OperationException e = assertThrows(
+                    OperationException.class, () -> git.run(req("{\"op\":\"restore\",\"paths\":[\"" + p + "\"]}")), p);
+            assertTrue(e.getMessage().contains("would change .jharness/"), p + ": " + e.getMessage());
+        }
+        assertEquals(
+                0,
+                git.run(req("{\"op\":\"restore\",\"paths\":[\"sub/B.java\"]}")).exitCode());
+        assertEquals("class B {}\n", Files.readString(ws.resolve("sub/B.java")));
+        assertEquals("{\"user\": 1}\n", Files.readString(ws.resolve("sub/.jharness/settings.json")));
+    }
+
+    /** Before the first commit here, everything a branch holds in such a folder is new. */
+    @Test
+    void anEmptyBranchTakesNoProjectFolderFromFurtherDown() throws Exception {
+        commitFile("A.java", "class A {}\n", "first");
+        sh("branch", "plain");
+        commitFile("sub/.jharness/settings.json", "{}\n", "a project in a folder");
+        sh("branch", "config");
+        sh("switch", "-q", "--orphan", "empty");
+        OperationException e =
+                assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"config\"}")));
+        assertTrue(e.getMessage().contains("would change .jharness/"), e.getMessage());
+        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"plain\"}")).exitCode());
+    }
+
     private String blob(String text) throws Exception {
         Path f = tmp.resolve("blob.txt");
         Files.writeString(f, text);

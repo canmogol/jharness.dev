@@ -185,4 +185,121 @@ class LayeredSettingsTest {
             assertThrows(ConfigException.class, () -> Settings.parse("{\"web\":" + bad + "}", "t"), bad);
         }
     }
+
+    /** A trusted project's settings behind a link, in the project or outside it, count as an untrusted project's do. */
+    @Test
+    void settingsBehindALinkOnlyTighten() throws Exception {
+        String json = """
+                {"model":"claude", "offline":true, "git":{},
+                 "permissions":{"mode":"auto"},
+                 "files":{"deny":["build/**"], "mounts":["/usr/share"]}}
+                """;
+        for (boolean inside : new boolean[] {true, false}) {
+            for (boolean folder : new boolean[] {true, false}) {
+                String at = (inside ? "inside" : "outside") + (folder ? "-folder" : "-file");
+                Path w = Files.createDirectories(tmp.resolve("w-" + at));
+                Path target = Files.createDirectories((inside ? w : tmp).resolve("t-" + at));
+                Files.writeString(target.resolve("settings.json"), json);
+                if (folder) {
+                    Files.createSymbolicLink(w.resolve(".jharness"), target);
+                } else {
+                    Files.createDirectories(w.resolve(".jharness"));
+                    Files.createSymbolicLink(Settings.projectFile(w), target.resolve("settings.json"));
+                }
+                var l = Settings.layered(home, w, true, null);
+                Settings s = l.settings();
+                assertEquals("local", s.models().defaultName(), at);
+                assertEquals("ask", s.permissions().mode(), at);
+                assertEquals(List.of(), s.files().mounts(), at);
+                assertEquals(List.of("user-secret/**", "build/**"), s.files().deny(), at);
+                assertTrue(s.offline(), at);
+                assertTrue(l.ignored().containsAll(List.of("model", "permissions.mode", "files.mounts")), at);
+                Files.writeString(target.resolve("settings.json"), "{\"permissions\":{\"mode\":\"plan\"}}");
+                assertEquals(
+                        "plan",
+                        Settings.layered(home, w, true, null)
+                                .settings()
+                                .permissions()
+                                .mode(),
+                        at);
+            }
+        }
+    }
+
+    /** A link that leads to the user's own file gives the project nothing and takes nothing from the user. */
+    @Test
+    void aLinkToTheUsersSettingsIsStillTheUsers() throws Exception {
+        Files.delete(Settings.projectFile(ws));
+        Files.createSymbolicLink(Settings.projectFile(ws), Settings.userFile(home));
+        var l = Settings.layered(home, ws, true, null);
+        assertEquals(List.of(), l.ignored());
+        assertEquals("local", l.settings().models().defaultName());
+        assertEquals(10, l.settings().agent().maxSteps());
+    }
+
+    /** Of the two modes the stricter one counts, so a link neither loosens the user's nor loses a project's caution. */
+    @Test
+    void theStricterModeCountsBehindALink() throws Exception {
+        List<String> strictFirst = List.of("plan", "ask", "accept-edits", "auto");
+        Path target = tmp.resolve("shared.json");
+        Files.delete(Settings.projectFile(ws));
+        Files.createSymbolicLink(Settings.projectFile(ws), target);
+        for (String user : strictFirst.reversed()) {
+            Files.writeString(Settings.userFile(home), "{\"permissions\":{\"mode\":\"" + user + "\"}}");
+            for (String project : strictFirst) {
+                Files.writeString(target, "{\"permissions\":{\"mode\":\"" + project + "\"}}");
+                String what = "user " + user + ", project " + project;
+                boolean stricter = strictFirst.indexOf(project) <= strictFirst.indexOf(user);
+                var l = Settings.layered(home, ws, true, null);
+                assertEquals(
+                        stricter ? project : user, l.settings().permissions().mode(), what);
+                assertEquals(stricter ? List.of() : List.of("permissions.mode"), l.ignored(), what);
+                // An untrusted project's file only turns plan mode on, as before.
+                assertEquals(
+                        project.equals("plan") ? "plan" : user,
+                        Settings.layered(home, ws, false, null)
+                                .settings()
+                                .permissions()
+                                .mode(),
+                        what);
+            }
+        }
+        Files.writeString(Settings.userFile(home), "{}");
+        Files.writeString(target, "{\"permissions\":{\"mode\":\"accept-edits\"}}");
+        assertEquals(
+                "ask",
+                Settings.layered(home, ws, true, null).settings().permissions().mode(),
+                "the user's mode when none is set is ask");
+    }
+
+    /**
+     * What can't be read safely stops the start, trusted or not: leaving the file out could leave out what it denies. A link
+     * to nothing is a missing file.
+     */
+    @Test
+    void settingsThatLeadToNoPlainFileStopTheStart() throws Exception {
+        Path f = Settings.projectFile(ws);
+        Path fifo = tmp.resolve("fifo");
+        assertEquals(0, new ProcessBuilder("mkfifo", fifo.toString()).start().waitFor());
+        Path big = tmp.resolve("big.json");
+        try (var out = new java.io.RandomAccessFile(big.toFile(), "rw")) {
+            out.setLength(ProjectFolder.MAX_FILE_BYTES + 1);
+        }
+        for (Path to : List.of(fifo, tmp, big, Path.of("/dev/zero"), f)) {
+            Files.deleteIfExists(f);
+            Files.createSymbolicLink(f, to);
+            for (boolean trusted : new boolean[] {true, false}) {
+                ConfigException e = assertTimeoutPreemptively(
+                        java.time.Duration.ofSeconds(20),
+                        () -> assertThrows(
+                                ConfigException.class, () -> Settings.layered(home, ws, trusted, null), "to " + to));
+                assertTrue(
+                        e.getMessage().contains(f.toString()) && e.getMessage().contains("a real file"),
+                        to + ": " + e.getMessage());
+            }
+        }
+        Files.delete(f);
+        Files.createSymbolicLink(f, tmp.resolve("nothing"));
+        assertEquals(List.of(), Settings.layered(home, ws, true, null).ignored());
+    }
 }

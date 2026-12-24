@@ -429,7 +429,7 @@ public final class Main implements Callable<Integer> {
             // Spec 206 (D-235): every profile's requests and responses, and the reviewer's, go to the body log this
             // run.
             l = new Settings.Layered(
-                    l.settings().withModels(l.settings().models().logAllBodies()), l.ignored());
+                    l.settings().withModels(l.settings().models().logAllBodies()), l.ignored(), l.reason());
         }
         return l;
     }
@@ -488,7 +488,7 @@ public final class Main implements Callable<Integer> {
             layered.ignored().forEach(keys::add);
             var body = dev.jharness.events.Json.object();
             body.set("keys", keys);
-            body.put("reason", "the project is not trusted");
+            body.put("reason", layered.reason());
             s.bus().publish(dev.jharness.events.Origin.main(0), "settings.ignored", body);
         }
         return s;

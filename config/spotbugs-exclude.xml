@@ -426,11 +426,13 @@
     <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
   </Match>
   <Match>
+    <!-- The services one agent's api shares on purpose. GitOperations has final fields only. -->
     <Class name="dev.jharness.sandbox.ApiServices"/>
     <Or>
       <Field name="builds"/>
       <Field name="checkpoints"/>
       <Field name="files"/>
+      <Field name="git"/>
     </Or>
     <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
   </Match>

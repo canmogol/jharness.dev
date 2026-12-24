@@ -61,6 +61,11 @@ public final class FunctionLibrary {
                 : null;
     }
 
+    /** Whether the project's folder is behind a link now, so nothing in it loads. */
+    private boolean linked() {
+        return dev.jharness.config.ProjectFolder.link(projectDir) != null;
+    }
+
     static Path userFolder(Path home) {
         return home.resolve(".jharness").resolve("functions");
     }
@@ -110,14 +115,14 @@ public final class FunctionLibrary {
     }
 
     private void refresh() {
-        String now = stamp(userDir) + "|" + (projectDir == null ? "" : stamp(projectDir));
+        String now = stamp(userDir) + "|" + (projectDir == null ? "" : linked() ? "link" : stamp(projectDir));
         if (now.equals(stamp)) {
             return;
         }
         Map<String, Function> fs = new TreeMap<>();
         Map<String, String> errs = new TreeMap<>();
         read(userDir, "user", fs, errs);
-        if (projectDir != null) {
+        if (projectDir != null && !linked()) {
             read(projectDir, "project", fs, errs);
         }
         if (fs.size() > MAX_FUNCTIONS) {
