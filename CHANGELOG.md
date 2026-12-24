@@ -12,6 +12,7 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Deny list, folders.** A folder that `files.deny` names by its path, such as `a/vault`, is denied with everything in it, and `vault/`, `/vault`, `./vault` and `**/vault` mean what they do in `.gitignore` (222). Lists with such globs can hide more than before: `vault/` also denies a file named `vault`, and `*/` and `**/` deny everything.
 - **Build folders.** In a real `node_modules` or `target` folder, deny-listed files are ordinary files to the agent and to every process: the agent can read them, and what it reads goes to the model (213, 217). Elsewhere they stay hidden. To hide one of these folders, name the folder in `files.deny`; a glob that only reaches into it, such as `target/*.key`, hides nothing there.
 - **Git output.** `api.git` `status`, `diff` and `show` leave hidden files out without saying so, and refuse some revisions they took before, such as a file by its hash (216). `git add .` is refused when the workspace is your home folder (212).
+- **Links in a project's `.jharness`.** Nothing loads through a link, except a few settings that make JHarness stricter, such as `files.deny` and network `deny` lines; your own limits (`sandbox`, `agent`) in a linked file no longer count (229). On Linux, no process runs when `.jharness` itself is a link. Replace the link with the real file or folder.
 - **`~/.jharness`.** The agent can't read, list, stage or change anything there, also when the workspace is your home folder or a folder above it (212). On Linux, if `~/.jharness` is a link and the workspace holds that link, no process runs.
 - **Credential files in the home.** Processes can't read many more of them, such as `~/.npmrc`, `~/.git-credentials`, `~/.docker/config.json` and `~/.config/gh` (177), or the App Store Connect key folders `~/.appstoreconnect`, `~/.private_keys` and `~/private_keys` (228). With the home as the workspace the agent can't either (216). Maven no longer reads `~/.m2/settings.xml`, so your mirrors, profiles and server passwords there don't apply unless you give the file back with `reads` (186).
 - **macOS keychain.** Processes can't read it, so a tool that keeps its token there fails (184).
@@ -25,6 +26,16 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Instruction files and history.** The repository's `AGENTS.md` is read by default (144), and so are instruction files in subfolders (165). Prompt history is per project, and the old shared history isn't read (129).
 - **Language servers.** In a trusted project, the first edit of a file starts its language server when one is on `PATH`, for Java, TypeScript, Go and Python (166). `/lsp` turns it off.
 - **Extensions.** Agents, skills, functions, hooks, commands, plugins and tool definitions that others can write, or that another user owns, are refused (177, 179).
+
+## 2026-12-23 · 229 Project settings only from a real folder
+
+- Security fix: a project's settings, network rules, tools, agents, hooks, commands, functions, skills and plugins load only from a real `.jharness` folder with real files. Through a link, the agent could change them. A notice at start names each link.
+- **Changed:** of a linked `settings.json` or `network.rules`, only `files.deny`, a stricter permission mode, `offline: true`, `folderInstructions: false`, `deny` lines and a stricter `default` count.
+- Security fix: the agent can't write, move or delete anything in a `.jharness` in any subfolder. It can't delete a folder that holds one either, unless that folder is in a real `node_modules` or `target`.
+- Security fix: `api.git` `switch`, `pull` and `restore` don't run when JHarness couldn't finish checking them. They are refused when they would change a `.jharness` anywhere. `switch` and `pull` are also refused when they would replace a repository inside yours whose folder has files.
+- **Changed:** when a submodule whose folder has files became an ordinary folder on the other branch, `switch` and `pull` are refused. Run them yourself, after you save uncommitted work in that folder: git can delete it. With a custom fetch refspec, `switch` no longer finds a remote branch by itself: make the local branch yourself.
+- Fix: a project settings or rules file that is a device, a pipe or over 8 MB stops the start with a clear message, instead of a hang or a crash.
+- Decision: project configuration only from a real folder (D-263, Q274).
 
 ## 2026-12-23 · 228 macOS: keys and protected names
 
@@ -53,7 +64,7 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - Fix: a notice that comes while a reply streams prints on a line of its own, and start-up notices wrap at words.
 - Fix: a refused API key says so at once, instead of being retried as a network failure. A cloud model with `--offline` says that offline mode doesn't allow it.
 - With `-p`, a denial says that no one could answer, not that you denied it.
-- A yes is saved only where its question said. When it can't be, a notice says so.
+- A yes is saved only where its question said. When a network rule can't be saved, a notice says so. "Always" for a move, or for a rename over several files, still saves nothing, and nothing says so.
 - Decision: `~/.jharness` when the home folder is the workspace (D-260, Q271).
 
 ## 2026-12-23 · 225 Language server fixes

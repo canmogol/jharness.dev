@@ -97,4 +97,4 @@ Never seen failing, as it was right already: `GitSwitchChecksTest#gitStillAnswer
 
 - [x] `mvn verify` on Linux, every module
 - [x] The touched tests on macOS, the real-sandbox ones included
-- [ ] CI green
+- [x] CI green
