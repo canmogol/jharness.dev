@@ -112,7 +112,7 @@ public final class RealPath {
         if (s == null || !absolute.startsWith(s.volume())) {
             return absolute;
         }
-        for (Path at = absolute; !at.equals(s.volume()); at = at.getParent()) {
+        for (Path at = absolute; at != null && !at.equals(s.volume()); at = at.getParent()) {
             if (Files.exists(at, LinkOption.NOFOLLOW_LINKS)) {
                 return s.same().test(at, s.top().resolve(s.volume().relativize(at)))
                         ? s.top().resolve(s.volume().relativize(absolute))

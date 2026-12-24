@@ -85,10 +85,9 @@ class GitNetworkTest {
         GitServer.sh(b, git, "update-ref", "refs/heads/main", at);
         GitServer.sh(b, git, "read-tree", "HEAD");
         Files.writeString(f, "mine\n");
-        GitOperations g = ops(b);
-        if (!Files.exists(b.resolve(".GIT"))) {
-            g.samePlace = (x, y) -> dev.jharness.security.Spelling.same(x.toString(), y.toString());
-        }
+        GitOperations g = Files.exists(b.resolve(".GIT"))
+                ? ops(b)
+                : ops(b).withSamePlace((x, y) -> dev.jharness.security.Spelling.same(x.toString(), y.toString()));
         String said = assertThrows(OperationException.class, () -> g.run(req("{\"op\":\"pull\",\"ref\":\"main\"}")))
                 .getMessage();
         assertTrue(said.contains("put DOCS in the place of docs,") && said.contains("ask the user to pull"), said);

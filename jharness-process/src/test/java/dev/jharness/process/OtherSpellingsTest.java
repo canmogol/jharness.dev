@@ -74,11 +74,11 @@ class OtherSpellingsTest {
 
     /** JHarness as on a disk where spellings are one name. */
     private GitOperations git() {
-        GitOperations g = asHere();
-        if (!oneName) {
-            g.samePlace = (a, b) -> Spelling.same(a.toString(), b.toString());
-        }
-        return g;
+        return oneNameEverywhere(asHere());
+    }
+
+    private GitOperations oneNameEverywhere(GitOperations g) {
+        return oneName ? g : g.withSamePlace((a, b) -> Spelling.same(a.toString(), b.toString()));
     }
 
     private GitOperations asHere() {
@@ -217,14 +217,11 @@ class OtherSpellingsTest {
     void theWholeRepositoryCounts() throws Exception {
         other(FILE, "SUB");
         Files.writeString(ws.resolve("sub/s.txt"), "mine\n");
-        GitOperations g = new GitOperations(
+        GitOperations g = oneNameEverywhere(new GitOperations(
                 new ProcessRunner(new EventBus("s-spell"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws)),
                 Executables.resolve("git", ws).orElseThrow(),
                 new Workspace(ws.resolve("conf")),
-                Duration.ofSeconds(60));
-        if (!oneName) {
-            g.samePlace = (a, b) -> Spelling.same(a.toString(), b.toString());
-        }
+                Duration.ofSeconds(60)));
         String said =
                 assertThrows(OperationException.class, () -> run(g, SWITCH)).getMessage();
         assertTrue(said.contains("uncommitted changes in sub/s.txt"), said);

@@ -257,6 +257,8 @@ public final class GitOperations {
     private final List<Map.Entry<String, String>> extraConfig;
     /** Spec 172: which pull request adapter serves a remote's host. */
     private final Forges forges;
+    /** Whether two paths are one file or folder on this disk. */
+    private final java.util.function.BiPredicate<Path, Path> samePlace;
 
     public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout) {
         this(runner, git, workspace, timeout, Duration.ofMinutes(10));
@@ -345,6 +347,27 @@ public final class GitOperations {
         this.workspace = workspace;
         this.timeout = timeout;
         this.max = max;
+        this.samePlace = OtherSpellings::samePlace;
+    }
+
+    private GitOperations(GitOperations o, java.util.function.BiPredicate<Path, Path> samePlace) {
+        this.runner = o.runner;
+        this.git = o.git;
+        this.workspace = o.workspace;
+        this.timeout = o.timeout;
+        this.max = o.max;
+        this.offline = o.offline;
+        this.tokens = o.tokens;
+        this.byKey = o.byKey;
+        this.secretNames = o.secretNames;
+        this.extraConfig = o.extraConfig;
+        this.forges = o.forges;
+        this.samePlace = samePlace;
+    }
+
+    /** The same, on a disk that takes other names for one: for tests on a disk that tells them apart. */
+    GitOperations withSamePlace(java.util.function.BiPredicate<Path, Path> same) {
+        return new GitOperations(this, same);
     }
 
     public static Set<String> operations() {
@@ -824,9 +847,6 @@ public final class GitOperations {
         boolean hides = hidden.test(p.startsWith(workspace.root()) ? workspace.relative(p) : p.toString());
         return hides ? "a file hidden from the agent" : path;
     }
-
-    /** Whether two paths are one file or folder on this disk; tests on a disk that tells names apart replace it. */
-    java.util.function.BiPredicate<Path, Path> samePlace = OtherSpellings::samePlace;
 
     /**
      * What git would lose on a disk that takes two spellings for one name, because {@code rev} adds the other: a

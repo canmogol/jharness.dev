@@ -53,7 +53,6 @@ class SecondPathSandboxTest {
             ChildSandbox sandbox = ChildSandbox.detect(
                     ChildSandbox.Policy.forSession(w, Files.createDirectories(top.resolve("child-tmp-" + project)), h));
             assertTrue(sandbox.available(), sandbox.reason());
-            assertEquals(ws, sandbox.policy().workspace());
             Path f = ws.resolve("s.sh");
             Files.writeString(f, """
                     #!/bin/bash
@@ -82,6 +81,7 @@ class SecondPathSandboxTest {
             assertEquals(2, out.split("wrote out", -1).length - 1, out);
             assertEquals(2, out.split("notes\n", -1).length - 1, out);
             assertEquals("{}\n", Files.readString(ws.resolve(".jharness/settings.json")));
+            assertEquals(ws, sandbox.policy().workspace());
         }
     }
 }
