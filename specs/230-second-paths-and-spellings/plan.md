@@ -105,7 +105,7 @@ Measured with git 2.56 and the flags JHarness uses, the target adding the name a
 
 ## Regression runs
 
-Each new test with `RealPath` leaving every path as `toRealPath` gives it, and without the check for other spellings, on both systems.
+Each new test with `RealPath` leaving every path as `toRealPath` gives it, and without the check for other spellings, on both systems (`GitNetworkTest` on Linux only).
 
 | Test | Without the fix |
 | --- | --- |
@@ -124,5 +124,5 @@ Never seen failing, as it was right already: `SecondPathPolicyTest#whatIsOnlyOnT
 ## Checks
 
 - [x] `mvn verify` on Linux, every module
-- [x] Every module on macOS but the model helper; four tests of `BackgroundProcessApiTest` fail there with and without the change, as the machine has no Java outside the build's own
+- [x] Every module on macOS but the model helper; four tests of `BackgroundProcessApiTest` fail with and without the change where no system Java is installed
 - [ ] CI green
