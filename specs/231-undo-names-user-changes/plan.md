@@ -46,8 +46,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-24
 
 ## Checks
 
-- [ ] `mvn -pl jharness-sandbox,jharness-agent -am test` and the modules above them on Linux
-- [ ] The `spotbugs` and `lint` jobs' commands
+- [x] `mvn -pl jharness-sandbox,jharness-agent -am test` and the modules above them on Linux
+- [x] The `spotbugs` and `lint` jobs' commands (shellcheck, actionlint and ruff are left to CI: no script or workflow changed)
 - [ ] CI green, Linux and macOS
 
 ## Risks
