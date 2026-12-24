@@ -1,6 +1,11 @@
 # Changelog
 
-<!-- last-commit: 73d42ac5646bf4d5f8f55686856694e4982bf316 -->
+<!-- last-commit: a52a4c029103d70088343629bbf6dc7b2b0b7f7b -->
+
+## 2026-12-24 · v0.0.4
+
+- v0.0.4, a fourth preview, is released with everything below down to v0.0.3. `docs/releases/v0.0.4.md` lists what's new, the security fixes and the known limits. The macOS programs aren't signed yet.
+- Its live eval solved 24 of 24 tasks with Claude Opus 5.6 and 24 of 24 with Claude Sonnet 5.6. The release test ran in four rounds on clean Linux and macOS machines; `findings/v0.0.4.md` has its 44 findings.
 
 ## 2026-12-23 · Upgrading from v0.0.3
 
