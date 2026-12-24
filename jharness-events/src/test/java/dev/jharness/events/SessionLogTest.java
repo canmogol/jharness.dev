@@ -97,6 +97,17 @@ class SessionLogTest {
         }
     }
 
+    /** Spec 230: and one that macOS shows at two paths has one log folder. */
+    @Test
+    void aProjectShownAtTwoPathsHasOneFolder() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("shown/project")).toRealPath();
+        String folder = SessionLog.projectFolder(ws);
+        try (SecondPath second = new SecondPath(ws.getParent())) {
+            second.show();
+            assertEquals(folder, SessionLog.projectFolder(second.of(ws)));
+        }
+    }
+
     /** Spec 031 AC-01, AC-06: the folder is the real path as a slug plus 7 hex characters. */
     @Test
     void projectFolderIsAReadableSlugOfTheRealPath() throws Exception {

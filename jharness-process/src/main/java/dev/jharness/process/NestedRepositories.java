@@ -29,7 +29,7 @@ final class NestedRepositories {
     private static final int MAX_NAME = 65_536;
 
     /** @param keys each folder's {@link Spelling#key}, or null when it isn't UTF-8 and may be any name */
-    private record Name(String shown, List<String> keys) {
+    record Name(String shown, List<String> keys) {
 
         static Name of(byte[] path) {
             List<String> keys = new ArrayList<>();

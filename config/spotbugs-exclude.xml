@@ -165,6 +165,7 @@
     <Class name="dev.jharness.process.ChildSandbox"/>
     <Or>
       <Method name="bubblewrapArgs"/>
+      <Method name="bubblewrapTooOld"/>
       <Method name="detect"/>
     </Or>
     <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
@@ -934,6 +935,12 @@
   <Match>
     <Class name="dev.jharness.process.RootAllowlist"/>
     <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+  </Match>
+  <!-- Spec 230: / and /System/Volumes/Data, where macOS shows its data volume, are fixed by the platform. -->
+  <Match>
+    <Class name="dev.jharness.events.RealPath"/>
+    <Method name="host"/>
     <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
   </Match>
   <!-- Spec 194: the runtime folders, /proc/net/unix and /etc/resolv.conf are fixed by the platform. -->

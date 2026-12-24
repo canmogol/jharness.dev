@@ -83,7 +83,7 @@ public final class Executable {
 
     private boolean pointsAtPath() {
         try {
-            return link.toRealPath().equals(path);
+            return dev.jharness.events.RealPath.of(link).equals(path);
         } catch (java.io.IOException e) {
             return false;
         }

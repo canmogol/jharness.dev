@@ -388,7 +388,7 @@ public final class WorkspaceEdits {
         if (p == null) {
             throw new Refused("the server's edit names " + cut(uri.asText()) + ", which isn't a file: URI");
         }
-        if (!p.startsWith(workspace) || p.equals(workspace)) {
+        if (!p.startsWith(workspace) || p.equals(workspace) || dev.jharness.events.RealPath.reserved(p)) {
             throw new Refused("the server's edit names " + cut(p.toString()) + ", which is outside the workspace");
         }
         // Through links neither: the nearest folder that exists must be where the path says, so nothing is read or

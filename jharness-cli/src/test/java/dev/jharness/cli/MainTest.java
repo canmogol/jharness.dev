@@ -851,4 +851,39 @@ class MainTest {
             old.invoke(null, (Object) null);
         }
     }
+
+    /** Spec 230: a folder by a path that starts with a name the system reserves starts nothing and says what to do. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.MAC)
+    void aFolderByAReservedNameEndsWithAPlainMessage() throws Exception {
+        Path r = replay("hi");
+        String user = System.getProperty("user.home");
+        for (int i = 0; i < 3; i++) {
+            for (Path alias : dev.jharness.events.OtherNames.of((i == 0 ? ws : home).toRealPath())) {
+                List<String> args = new java.util.ArrayList<>();
+                if (i < 2) {
+                    args.addAll(List.of("--home", (i == 1 ? alias : home).toString()));
+                } else {
+                    System.setProperty("user.home", alias.toString());
+                }
+                args.addAll(List.of("--cwd", (i == 0 ? alias : ws).toString()));
+                try {
+                    for (List<String> more : List.of(
+                            List.of("--replay", r.toString(), "-p", "x"), List.of("tools", "list"), List.of("log"))) {
+                        List<String> a = new java.util.ArrayList<>(args);
+                        a.addAll(more);
+                        out.reset();
+                        err.reset();
+                        assertEquals(2, run(a.toArray(String[]::new)), a + ": " + out + err);
+                        assertTrue(
+                                err.toString(java.nio.charset.StandardCharsets.UTF_8)
+                                        .contains("plain path"),
+                                a + ": " + err);
+                    }
+                } finally {
+                    System.setProperty("user.home", user);
+                }
+            }
+        }
+    }
 }

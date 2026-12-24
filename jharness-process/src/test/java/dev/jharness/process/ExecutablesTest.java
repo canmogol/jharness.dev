@@ -36,6 +36,31 @@ class ExecutablesTest {
         assertTrue(Executables.resolve("git", ws.resolve("bin") + ":bin", ws).isEmpty());
     }
 
+    /** Spec 230: a folder macOS shows at two paths is in the workspace by both. */
+    @Test
+    void skipsTheWorkspaceAtItsSecondPath() throws Exception {
+        Path top = tmp.toRealPath();
+        Path planted = Files.createDirectories(top.resolve("ws/bin")).resolve("git");
+        Files.writeString(planted, "#!/bin/sh\necho planted\n");
+        Files.setPosixFilePermissions(planted, PosixFilePermissions.fromString("rwx------"));
+        Path tool = Files.createDirectories(top.resolve("tools")).resolve("git");
+        Files.writeString(tool, "#!/bin/sh\n");
+        Files.setPosixFilePermissions(tool, PosixFilePermissions.fromString("rwx------"));
+        try (var second = new dev.jharness.events.SecondPath(top)) {
+            second.show();
+            Path ws = top.resolve("ws");
+            assertTrue(Executables.resolve("git", second.of(ws.resolve("bin")).toString(), ws)
+                    .isEmpty());
+            assertTrue(Executables.resolve("git", ws.resolve("bin").toString(), second.of(ws))
+                    .isEmpty());
+            Executable e = Executables.resolve(
+                            "git", second.of(tool.getParent()).toString(), ws)
+                    .orElseThrow();
+            assertEquals(tool, e.path());
+            assertDoesNotThrow(e::verify);
+        }
+    }
+
     /** Spec 118: rustup's cargo is a link to rustup, which acts on its name, so it starts through the link; a moved link is refused. */
     @Test
     void aMultiCallBinaryStartsThroughItsLink() throws Exception {
@@ -107,5 +132,22 @@ class ExecutablesTest {
         assertTrue(Executables.modelHelper(ws).isEmpty());
         // PATH lookups never name it: it isn't a built-in tool.
         assertFalse(Executables.BUILT_IN.contains(Executables.MODEL_HELPER));
+    }
+
+    /** Spec 230: a PATH entry that starts with a name the system reserves finds nothing, in the workspace or out of it. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.MAC)
+    void aPathEntryThatStartsWithAReservedNameFindsNothing() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        Path planted = Files.createDirectories(ws.resolve("bin")).resolve("git");
+        Files.writeString(planted, "#!/bin/sh\n");
+        Files.setPosixFilePermissions(planted, PosixFilePermissions.fromString("rwx------"));
+        for (Path alias : dev.jharness.events.OtherNames.of(planted.getParent())) {
+            assertTrue(Executables.resolve("git", alias.toString(), ws).isEmpty(), alias + "");
+            assertTrue(
+                    Executables.resolve("git", alias.toString(), tmp.resolve("none"))
+                            .isEmpty(),
+                    alias + "");
+        }
     }
 }
