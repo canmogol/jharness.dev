@@ -935,20 +935,22 @@ public final class HostApi {
                             || r.contains("/.git/")
                             || r.startsWith(".git/")) {
                         throw new IllegalArgumentException(
-                                rel + " holds " + r + ", which is off limits; the folder can't be deleted");
+                                rel + " holds " + shown(r) + ", which is off limits; the folder can't be deleted");
                     }
                     if (Files.isSymbolicLink(x)) {
                         throw new IllegalArgumentException(
-                                rel + " holds the link " + r + "; delete it with api.deleteFile first");
+                                s.files().hidden(r)
+                                        ? rel + " holds " + shown(r) + "; the folder can't be deleted"
+                                        : rel + " holds the link " + r + "; delete it with api.deleteFile first");
                     }
                     if (Files.isDirectory(x, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         folders.add(x);
                     } else if (Files.isRegularFile(x, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         long n = Files.size(x);
                         if (n > Checkpoints.MAX_BYTES) {
-                            throw new IllegalArgumentException(
-                                    r + " is " + n + " bytes; a folder can be deleted only if every file is up to "
-                                            + Checkpoints.MAX_BYTES + ", so that undo can bring it back");
+                            throw new IllegalArgumentException(shown(r) + " is " + n
+                                    + " bytes; a folder can be deleted only if every file is up to "
+                                    + Checkpoints.MAX_BYTES + ", so that undo can bring it back");
                         }
                         bytes += n;
                         files.add(x);
@@ -957,7 +959,8 @@ public final class HostApi {
                                     rel + " has more than " + MAX_DELETE_FILES + " files; delete smaller folders");
                         }
                     } else {
-                        throw new IllegalArgumentException(rel + " holds " + r + ", which is not a file or folder");
+                        throw new IllegalArgumentException(
+                                rel + " holds " + shown(r) + ", which is not a file or folder");
                     }
                 }
             }
@@ -1004,6 +1007,11 @@ public final class HostApi {
                             Json.object().put("path", rel).put("files", count).put("bytes", total));
             return Json.write(Json.object().put("path", rel).put("files", count).put("bytes", total));
         });
+    }
+
+    /** What a message about a folder's content calls the workspace path {@code r}: a file the policy hides isn't named. */
+    private String shown(String r) {
+        return s.files().hidden(r) ? "something hidden from the agent" : r;
     }
 
     /** Saves a checkpoint, then deletes the file (spec 056). */

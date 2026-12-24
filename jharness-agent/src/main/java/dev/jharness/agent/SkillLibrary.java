@@ -4,6 +4,7 @@ import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.security.DenyList;
 import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -63,6 +64,9 @@ public final class SkillLibrary {
 
     private final Path userDir;
     private final Path projectDir;
+    /** The session's deny list: a skill's files are no way around it. */
+    private final DenyList deny;
+
     private final EventBus bus;
     private final Supplier<Origin> origin;
     private Map<String, Skill> skills = Map.of();
@@ -71,7 +75,8 @@ public final class SkillLibrary {
     /** The helpers of the skills each agent loaded, by agent, then skill: defined before each of its later blocks. */
     private final Map<String, Map<String, String>> loaded = new ConcurrentHashMap<>();
 
-    SkillLibrary(Path home, Path workspace, boolean trusted, EventBus bus, Supplier<Origin> origin) {
+    SkillLibrary(Path home, Path workspace, boolean trusted, DenyList deny, EventBus bus, Supplier<Origin> origin) {
+        this.deny = deny;
         this.userDir = userFolder(home);
         this.projectDir = trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "skills")
                 ? projectFolder(workspace)
@@ -188,7 +193,7 @@ public final class SkillLibrary {
                     .put("path", s.shown())
                     .put("body", s.body());
             var fs = o.putArray("files");
-            files(s.dir()).forEach(fs::add);
+            files(s.dir()).stream().filter(f -> !denied(s, f)).forEach(fs::add);
             o.put("helpers", s.helpers() != null);
             if (s.helpers() != null) {
                 loaded.computeIfAbsent(agent, a -> Collections.synchronizedMap(new LinkedHashMap<>()))
@@ -201,6 +206,10 @@ public final class SkillLibrary {
             return Json.write(o);
         }
         Path f = inside(s, file);
+        if (denied(s, file)) {
+            throw new IllegalArgumentException(
+                    file + " is on the deny list (secrets, keys and .git internals are off limits)");
+        }
         String text = text(f, file);
         bus.publish(
                 new Origin(agent, origin.get().turn()),
@@ -243,6 +252,12 @@ public final class SkillLibrary {
                     + (names.isEmpty() ? "" : " (skills: " + String.join(", ", names) + ")"));
         }
         return s;
+    }
+
+    /** Whether the deny list names a skill's file, by its path in the skill's folder or, for a project's, in the workspace. */
+    private boolean denied(Skill s, String file) {
+        return deny.denied(file)
+                || s.scope().equals("project") && deny.denied(".jharness/skills/" + s.name() + "/" + file);
     }
 
     /** The skill's files, relative to its folder: no links, no hidden names, at most {@value #MAX_FILES}. */

@@ -679,7 +679,7 @@ public final class Session implements AutoCloseable {
         isolate.useFunctions(functions::sources);
         subagents.useFunctions(functions);
         // Spec 122: skills; the prompt lists their names, api.skill loads one and its helpers.
-        SkillLibrary skills = new SkillLibrary(home, ws.root(), access.trusted(), bus, turns);
+        SkillLibrary skills = new SkillLibrary(home, ws.root(), access.trusted(), files.denyList(), bus, turns);
         isolate.useSkillHelpers(() -> skills.helpers("main"));
         subagents.useSkills(skills);
         RunResult ctx = isolate.run("api.readContext()", services);

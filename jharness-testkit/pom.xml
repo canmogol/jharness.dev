@@ -15,10 +15,21 @@
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-sandbox</artifactId></dependency>
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-llm</artifactId></dependency>
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-agent</artifactId></dependency>
+    <dependency><groupId>dev.jharness</groupId><artifactId>jharness-web</artifactId></dependency>
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-events</artifactId><version>${project.version}</version><type>test-jar</type><scope>test</scope></dependency>
   </dependencies>
 
   <profiles>
+    <!-- Spec 220: the canary leak test also runs the command line's headless mode. Not under -Pnative, where -am would then
+         build the jharness image too, with every build of the smoke binary; that profile compiles no tests. A profile that is
+         active by default is off when another of this file is on, so -Pcoverage names the module itself. -->
+    <profile>
+      <id>command-line</id>
+      <activation><activeByDefault>true</activeByDefault></activation>
+      <dependencies>
+        <dependency><groupId>dev.jharness</groupId><artifactId>jharness-cli</artifactId><version>${project.version}</version><scope>test</scope></dependency>
+      </dependencies>
+    </profile>
     <!-- Spec 193, D-225: under -Pcoverage, one report over every module this one depends on, from all their tests
          (target/site/jacoco-aggregate/); scripts/coverage-summary.py checks its floors for the security packages. -->
     <profile>
@@ -32,6 +43,7 @@
         <dependency><groupId>dev.jharness</groupId><artifactId>jharness-net</artifactId></dependency>
         <dependency><groupId>dev.jharness</groupId><artifactId>jharness-mcp</artifactId></dependency>
         <dependency><groupId>dev.jharness</groupId><artifactId>jharness-lsp</artifactId></dependency>
+        <dependency><groupId>dev.jharness</groupId><artifactId>jharness-cli</artifactId><version>${project.version}</version><scope>test</scope></dependency>
       </dependencies>
       <build>
         <plugins>
@@ -53,6 +65,9 @@
     <!-- mvn -Pnative -pl jharness-testkit -am package -DskipTests: the native smoke binary (AC-14). -->
     <profile>
       <id>native</id>
+      <properties>
+        <maven.test.skip>true</maven.test.skip>
+      </properties>
       <build>
         <plugins>
           <plugin>
