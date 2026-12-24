@@ -704,7 +704,7 @@ class GitFileSafetyTest {
         js("['a', 'b', 'c'].forEach(n => api.moveFile(n + '.md', n + '2.md'))");
         turn++;
         js("api.editFile('a2.md', 'agent', 'later'); api.deleteFile('b2.md'); api.moveFile('c2.md', 'c3.md')");
-        refused(0, "a2.md", "b2.md", "c2.md");
+        refused(0, "a2.md", "b2.md", "c3.md");
         assertEquals("later\nmine\n", read("a2.md"));
         assertEquals("agent\nmine\n", read("c3.md"));
         assertTrue(undo().done());
@@ -712,17 +712,68 @@ class GitFileSafetyTest {
         assertEquals("agent\nmine\n", read("c2.md"));
     }
 
-    /** A file the user changed between two turns, which the later one moved away, is named under its old name. */
+    /** A file the user changed between two turns, which the later one moved, is named where it is now. */
     @Test
-    void rewindNamesTheOldNameOfAFileMovedInALaterTurn() throws Exception {
+    void rewindNamesTheFileThatALaterMoveLeftTheTextIn() throws Exception {
         js("api.writeFile('a.md', 'agent\\n')");
         write("a.md", "agent\nmine\n");
         turn++;
         js("api.moveFile('a.md', 'b.md')");
-        refused(0, "a.md");
+        refused(0, "b.md");
         assertEquals("agent\nmine\n", read("b.md"));
         assertTrue(undo().done());
         assertEquals("agent\nmine\n", read("a.md"));
+    }
+
+    /** The first text put back under the old name changes nothing: the moved file still holds the user's. */
+    @Test
+    void aFileMovedInALaterTurnStaysNamedWhateverItsOldNameHolds() throws Exception {
+        write("a.md", "old\n");
+        js("api.writeFile('a.md', 'agent\\n'); api.writeFile('n.md', 'agent\\n')");
+        write("a.md", "agent\nmine\n");
+        write("n.md", "agent\nmine too\n");
+        turn++;
+        js("api.moveFile('a.md', 'b.md'); api.editFile('b.md', 'agent', 'later')");
+        js("api.moveFile('n.md', 'n2.md'); api.writeFile('n.md', 'another')");
+        write("a.md", "old\n");
+        Files.delete(root.resolve("n.md"));
+        refused(0, "b.md", "n2.md");
+        assertEquals("later\nmine\n", read("b.md"));
+        assertEquals("agent\nmine too\n", read("n2.md"));
+        Checkpoints.Restore r = cp.restore(0, true);
+        assertTrue(r.done(), r.message());
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: b.md, n2.md."), r.message());
+    }
+
+    /** Along moves of several turns the last name is named; once the agent deleted that file, the name it had. */
+    @Test
+    void theTextIsFollowedAlongMovesOfSeveralTurns() throws Exception {
+        write("a.md", "old\n");
+        js("api.writeFile('a.md', 'agent\\n')");
+        write("a.md", "agent\nmine\n");
+        turn++;
+        js("api.moveFile('a.md', 'b.md')");
+        turn++;
+        js("api.moveFile('b.md', 'c.md'); api.moveFile('c.md', 'd.md')");
+        write("a.md", "old\n");
+        refused(0, "d.md");
+        turn++;
+        js("api.deleteFile('d.md')");
+        refused(0, "d.md");
+        assertTrue(undo().done());
+        assertEquals("agent\nmine\n", read("d.md"));
+    }
+
+    /** Permission bits the user set don't go along with a move: no text is at stake. */
+    @Test
+    void changedBitsDontGoAlongWithAMove() throws Exception {
+        js("api.writeFile('run.sh', 'agent\\n')");
+        chmod("run.sh", "rwxr-xr-x");
+        js("api.moveFile('run.sh', 'bin.sh')");
+        Checkpoints.Restore r = undo();
+        assertTrue(r.done(), r.message());
+        assertFalse(r.message().contains("changed before"), r.message());
+        assertFalse(Files.exists(root.resolve("bin.sh")));
     }
 
     /** Moved, then deleted in the same turn: the user's text is gone, and /undo says so of the name it last had. */
@@ -736,7 +787,7 @@ class GitFileSafetyTest {
         assertTrue(
                 r.message()
                         .contains("b.md changed before the agent deleted or replaced it in the same turn; that change"
-                                + " is in no copy."),
+                                + " wasn't saved."),
                 r.message());
     }
 

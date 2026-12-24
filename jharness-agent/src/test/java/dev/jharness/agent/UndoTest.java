@@ -297,7 +297,7 @@ class UndoTest {
             Checkpoints.Restore r = s.loop().rewind(0, false);
             assertFalse(r.done(), r.message());
             assertEquals(List.of("a.txt"), r.conflicts(), r.message());
-            assertTrue(r.message().contains("/undo, one turn at a time, brings that text back"), r.message());
+            assertTrue(r.message().contains("/undo, one turn at a time, may bring that text back"), r.message());
             assertEquals("v2", Files.readString(ws.resolve("a.txt")));
             assertEquals(List.of(1, 2), s.loop().turns(), "the conversation is kept");
 
@@ -307,7 +307,7 @@ class UndoTest {
         }
     }
 
-    /** Spec 231: the message that a change is in no copy reaches the user through the loop. */
+    /** Spec 231: the message that a change was not saved reaches the user through the loop. */
     @Test
     void undoSaysThatAChangeToADeletedFileIsGone() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));

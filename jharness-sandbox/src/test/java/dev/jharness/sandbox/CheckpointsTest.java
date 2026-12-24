@@ -669,7 +669,7 @@ class CheckpointsTest {
         assertEquals(turns, cp.turns());
     }
 
-    private static final String ONE_AT_A_TIME = "/undo, one turn at a time, brings that text back";
+    private static final String ONE_AT_A_TIME = "/undo, one turn at a time, may bring that text back";
 
     /** Spec 231: text the user added between two undone turns is named, and one /undo at a time gives it back. */
     @Test
@@ -801,7 +801,7 @@ class CheckpointsTest {
         agentWrites(1, "a.txt", "v1b\nmine\n");
         agentDeletes(2, "a.txt");
         refused(0, "a.txt");
-        assertTrue(cp.restore(0, false).message().contains(ONE_AT_A_TIME));
+        assertFalse(cp.restore(0, false).message().contains(ONE_AT_A_TIME), "the agent changed the text since");
         assertTrue(cp.restore(1, false).done());
         assertEquals("v1b\nmine\n", text("a.txt"));
         refused(0, "a.txt");
@@ -850,8 +850,106 @@ class CheckpointsTest {
         assertTrue(
                 r.message()
                         .contains("a.txt, vault/(file on the deny list 1) changed before the agent deleted or replaced"
-                                + " them in the same turn; that change is in no copy."),
+                                + " them in the same turn; that change wasn't saved."),
                 r.message());
         assertFalse(r.message().contains("hidden-name"), r.message());
+    }
+
+    private void deleteCopies(int turn) throws Exception {
+        try (var blobs = Files.list(root.resolve(turn + "/blobs"))) {
+            for (Path b : blobs.toList()) {
+                Files.delete(b);
+            }
+        }
+    }
+
+    /** Spec 231: only the copy to be written back is read, so a later turn's missing copy stops no undo. */
+    @Test
+    void aLaterTurnsMissingCopyStopsNoUndo() throws Exception {
+        userWrites("a.txt", "v0");
+        agentWrites(1, "a.txt", "v1");
+        agentWrites(2, "a.txt", "v2");
+        deleteCopies(2);
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals("v0", text("a.txt"));
+
+        agentWrites(3, "a.txt", "v3");
+        userWrites("a.txt", "mine");
+        agentWrites(4, "a.txt", "v4");
+        deleteCopies(4);
+        refused(2, "a.txt");
+        assertTrue(cp.restore(2, true).done());
+        assertEquals("v0", text("a.txt"));
+    }
+
+    /** A copy that must be written back and is missing stops the undo, forced or not, before any file is written. */
+    @Test
+    void aMissingCopyToWriteBackStopsTheUndoBeforeItWrites() throws Exception {
+        userWrites("a.txt", "v0");
+        userWrites("b.txt", "v0");
+        agentWrites(1, "a.txt", "v1");
+        agentWrites(1, "b.txt", "v1");
+        Files.delete(root.resolve("1/blobs/2"));
+        for (boolean force : List.of(false, true)) {
+            assertThrows(java.io.UncheckedIOException.class, () -> cp.restore(0, force));
+            assertEquals("v1", text("a.txt"));
+            assertEquals(List.of(1), cp.turns());
+        }
+    }
+
+    /** Spec 231: no hint where one /undo at a time is known not to give the text back. */
+    @Test
+    void theHintIsGivenOnlyWhereItCanHold() throws Exception {
+        // The user deleted the file after a later turn, so /undo stops there.
+        userWrites("a.txt", "v0");
+        agentWrites(1, "a.txt", "v1");
+        userWrites("a.txt", "mine");
+        agentWrites(2, "a.txt", "v2");
+        Files.delete(ws.resolve("a.txt"));
+        agentWrites(3, "a.txt", "v3");
+        refused(0, "a.txt");
+        assertFalse(cp.restore(0, false).message().contains(ONE_AT_A_TIME));
+        assertTrue(cp.restore(0, true).done());
+
+        // The agent wrote over the text in the turn it was written in.
+        agentWrites(4, "b.txt", "v1");
+        userWrites("b.txt", "mine");
+        agentWrites(4, "b.txt", "v1 again");
+        agentWrites(5, "b.txt", "v2");
+        refused(3, "b.txt");
+        assertFalse(cp.restore(3, false).message().contains(ONE_AT_A_TIME));
+        assertTrue(cp.restore(3, true).done());
+
+        // Only the permission bits changed.
+        agentWrites(6, "c.txt", "v1");
+        Files.setPosixFilePermissions(ws.resolve("c.txt"), PosixFilePermissions.fromString("rwx------"));
+        agentWrites(6, "c.txt", "v1 again");
+        agentWrites(7, "c.txt", "v2");
+        refused(5, "c.txt");
+        assertFalse(cp.restore(5, false).message().contains(ONE_AT_A_TIME));
+        assertTrue(cp.restore(5, true).done());
+
+        // Another file the user changed since makes the first /undo stop.
+        agentWrites(8, "d.txt", "v1");
+        userWrites("d.txt", "mine");
+        agentWrites(9, "d.txt", "v2");
+        agentWrites(9, "e.txt", "v2");
+        userWrites("e.txt", "mine");
+        refused(7, "d.txt", "e.txt");
+        assertFalse(cp.restore(7, false).message().contains(ONE_AT_A_TIME));
+    }
+
+    /** Spec 231: a change lost in the turn that created and deleted the file holds no later turn back. */
+    @Test
+    void aFileCreatedAgainAfterALostChangeIsNoConflict() throws Exception {
+        agentWrites(1, "a.txt", "v1");
+        userWrites("a.txt", "mine");
+        agentDeletes(1, "a.txt");
+        agentWrites(2, "a.txt", "v2");
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertTrue(r.message().contains("a.txt changed before the agent deleted"), r.message());
+        assertNull(text("a.txt"));
     }
 }
