@@ -1315,8 +1315,8 @@ public final class GitOperations {
             s = changeFiles(List.of("switch", KEEP_IGNORED, "--no-guess", branch), t, env);
         } catch (ProcessRunner.StillRunning e) {
             // What HEAD says now may change yet, so the branch stays.
-            throw new OperationException(e.getMessage() + ". " + branch + " was moved to "
-                    + GitClosing.brief(ff.to()) + " for the switch; it was at " + GitClosing.brief(ff.from()) + ".");
+            throw new OperationException(e.getMessage() + ". " + branch + " was moved to " + GitClosing.brief(ff.to())
+                    + " for the switch; it was at " + GitClosing.brief(ff.from()) + ".");
         } catch (OperationException e) {
             throw new OperationException(e.getMessage() + ". " + goesBack(ff, env, closing));
         }
