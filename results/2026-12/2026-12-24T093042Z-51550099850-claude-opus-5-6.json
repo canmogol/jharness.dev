@@ -1,0 +1,316 @@
+{
+  "mode": "live",
+  "label": "v0.0.4",
+  "version": "jharness 0.0.4",
+  "model": "claude-opus-5-6",
+  "commit": "2686b695cf28a60d661cd5636ba4fc394cffe710",
+  "trigger": "release",
+  "capUsd": 8.0,
+  "effort": null,
+  "date": "2026-12-24T09:34:25Z",
+  "summary": {
+    "passed": 24,
+    "total": 24,
+    "skipped": 0,
+    "capped": 0,
+    "steps": 55,
+    "inputTokens": 1244990,
+    "outputTokens": 24477,
+    "cacheReadTokens": 865049,
+    "score": 100.0,
+    "seconds": 260.6,
+    "costUsd": 2.56189,
+    "byTag": {
+      "baseline": {
+        "passed": 6,
+        "total": 6
+      },
+      "build": {
+        "passed": 4,
+        "total": 4
+      },
+      "compaction": {
+        "passed": 1,
+        "total": 1
+      },
+      "large-repo": {
+        "passed": 3,
+        "total": 3
+      },
+      "mcp": {
+        "passed": 1,
+        "total": 1
+      },
+      "multi-file": {
+        "passed": 9,
+        "total": 9
+      },
+      "multi-step": {
+        "passed": 7,
+        "total": 7
+      },
+      "question": {
+        "passed": 3,
+        "total": 3
+      },
+      "subagents": {
+        "passed": 2,
+        "total": 2
+      }
+    }
+  },
+  "tasks": [
+    {
+      "task": "add-contact-email",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "multi-file"
+      ],
+      "countedUsd": 0.092388
+    },
+    {
+      "task": "add-median",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "baseline"
+      ],
+      "countedUsd": 0.087359
+    },
+    {
+      "task": "add-retries-option",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "multi-file"
+      ],
+      "countedUsd": 0.107245
+    },
+    {
+      "task": "compaction-long-log",
+      "passed": true,
+      "reason": "",
+      "steps": 3,
+      "tags": [
+        "compaction",
+        "multi-step"
+      ],
+      "countedUsd": 0.117186
+    },
+    {
+      "task": "find-mailer",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "baseline",
+        "question"
+      ],
+      "countedUsd": 0.083672
+    },
+    {
+      "task": "fix-csv-quotes",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "baseline"
+      ],
+      "countedUsd": 0.103232
+    },
+    {
+      "task": "fix-date-parse",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "baseline"
+      ],
+      "countedUsd": 0.103496
+    },
+    {
+      "task": "fix-pagination",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "baseline"
+      ],
+      "countedUsd": 0.089073
+    },
+    {
+      "task": "gradle-missing-resource",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "build"
+      ],
+      "countedUsd": 0.073146
+    },
+    {
+      "task": "inventory-fix-and-report",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "multi-step"
+      ],
+      "countedUsd": 0.098774
+    },
+    {
+      "task": "large-repo-npe",
+      "passed": true,
+      "reason": "",
+      "steps": 3,
+      "tags": [
+        "large-repo"
+      ],
+      "countedUsd": 0.096252
+    },
+    {
+      "task": "large-repo-question",
+      "passed": true,
+      "reason": "",
+      "steps": 3,
+      "tags": [
+        "large-repo",
+        "question"
+      ],
+      "countedUsd": 0.119128
+    },
+    {
+      "task": "large-repo-rule-bug",
+      "passed": true,
+      "reason": "",
+      "steps": 3,
+      "tags": [
+        "large-repo"
+      ],
+      "countedUsd": 0.134569
+    },
+    {
+      "task": "maven-compile-error",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "build",
+        "multi-file"
+      ],
+      "countedUsd": 0.07831
+    },
+    {
+      "task": "mcp-exchange-rate",
+      "passed": true,
+      "reason": "",
+      "steps": 3,
+      "tags": [
+        "mcp",
+        "multi-step"
+      ],
+      "countedUsd": 0.091823
+    },
+    {
+      "task": "npm-failing-test",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "build",
+        "multi-step"
+      ],
+      "countedUsd": 0.084729
+    },
+    {
+      "task": "npm-test-script",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "build",
+        "multi-step"
+      ],
+      "countedUsd": 0.085012
+    },
+    {
+      "task": "rename-function",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "baseline",
+        "multi-file"
+      ],
+      "countedUsd": 0.093506
+    },
+    {
+      "task": "round-money",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "multi-file"
+      ],
+      "countedUsd": 0.101042
+    },
+    {
+      "task": "shipping-economy",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "multi-step",
+        "multi-file"
+      ],
+      "countedUsd": 0.09114
+    },
+    {
+      "task": "split-util-module",
+      "passed": true,
+      "reason": "",
+      "steps": 3,
+      "tags": [
+        "multi-file"
+      ],
+      "countedUsd": 0.112085
+    },
+    {
+      "task": "subagents-find-ports",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "subagents",
+        "question"
+      ],
+      "countedUsd": 0.204602
+    },
+    {
+      "task": "subagents-two-modules",
+      "passed": true,
+      "reason": "",
+      "steps": 3,
+      "tags": [
+        "subagents",
+        "multi-file"
+      ],
+      "countedUsd": 0.212581
+    },
+    {
+      "task": "todo-cli-commands",
+      "passed": true,
+      "reason": "",
+      "steps": 2,
+      "tags": [
+        "multi-step",
+        "multi-file"
+      ],
+      "countedUsd": 0.10154
+    }
+  ]
+}
