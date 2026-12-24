@@ -19,20 +19,26 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 3 — Docs and checks
 - [x] T010 User guide, `docs/api.md`, roadmap (AC-10)
-- [ ] T011 Full verify and the static checks on Linux; the kill tests on macOS (AC-01 to AC-09)
+- [x] T011 Full verify and the static checks on Linux; the kill tests on macOS (AC-01 to AC-09)
 - [ ] T012 CI green
+
+## Group 4 — Review findings
+- [x] T013 "Nothing was switched" only for git's own refusal; a switch or merge that fails on its way says that files may be half changed (AC-01, AC-03, AC-08)
+- [x] T014 Only a signal's exit code counts as one (AC-08)
+- [x] T015 A clone that stays is told by its state (AC-08, AC-10)
+- [x] T016 The branch goes back whatever keeps the switch from starting (AC-01)
 
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T006 |
+| AC-01 | T001, T006, T013, T016 |
 | AC-02 | T001, T006 |
-| AC-03 | T001, T006 |
+| AC-03 | T001, T006, T013 |
 | AC-04 | T002, T005 |
 | AC-05 | T002, T005 |
 | AC-06 | T008 |
 | AC-07 | T003, T007 |
-| AC-08 | T008 |
+| AC-08 | T008, T013, T014, T015 |
 | AC-09 | T004, T009 |
-| AC-10 | T010 |
+| AC-10 | T010, T015 |

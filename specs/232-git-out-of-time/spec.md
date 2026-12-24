@@ -27,7 +27,7 @@ A git call of the agent that runs out of time says what happened, leaves git usa
 
 | Piece | What it does |
 | --- | --- |
-| Ending git | A git process that runs out of time, or that the user stops with Esc, first gets SIGTERM, on which git removes its lock files and an unfinished clone. After at most 2 seconds everything left of it is killed, as today. JHarness goes on only when the processes are gone. Other tools are killed at once, as today |
+| Ending git | A git process that runs out of time, or that the user stops with Esc, first gets SIGTERM, on which git removes its lock files and a clone whose commits haven't all arrived; one stopped while it checks out files stays. After at most 2 seconds everything left of it is killed, as today. JHarness goes on only when the processes are gone. Other tools are killed at once, as today |
 | `switch` with `update` | The branch goes back only when git has ended and HEAD is confirmed to be elsewhere. When HEAD can't be read, the branch stays, and the text says so |
 | What the result says | A call that ran out of time keeps `timedOut: true`, and its `output` ends with a line that says so and what is known: see below |
 | A lock that stayed | When `.git/index.lock` is there after a git write failed, the result names it and says that the user may delete it once no git runs. JHarness never deletes it: it may belong to a git of the user's |
@@ -41,7 +41,7 @@ A git call of the agent that runs out of time says what happened, leaves git usa
 | `commit` | Whether the commit was made |
 | `add`, `restore` | How many files were done for certain, and that more may be |
 | `push` | The remote may have taken it: `fetch` before pushing again |
-| `clone` | Whether the folder is there, unfinished |
+| `clone` | Whether the folder is there, and what it is: complete, without all its files, unfinished, or not known |
 | `fetch`, reads | That time ran out |
 
 ## Acceptance criteria

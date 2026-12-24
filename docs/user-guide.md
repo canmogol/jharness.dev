@@ -684,7 +684,7 @@ allow localhost:8080
   - **Undo.** `/undo` doesn't move the branch back; it says the turn ran `git switch with update`, and the result names the commit the branch was at.
 - **Project configuration.** The agent can stage and commit `.jharness/` (`add`, `restore` with `staged: true`), since that records the files as they are. It still can't change them, in any spelling of the name (`.JHARNESS/`): `restore`, `switch` and `pull` are refused when they would change a file under a `.jharness/`, at any depth of the workspace, and the error says so; then you run that one yourself. A branch that `switch` makes from a remote one is checked against that one, `refs/remotes/REMOTE/BRANCH`; if your fetch settings keep a remote's branches elsewhere, make the branch yourself. When the target is only behind an upstream whose `.jharness/` matches yours, the error suggests `update: true`. When JHarness can't check this, because git fails or runs out of time, the call is refused too; a call's `timeoutMs` doesn't shorten the check.
 - **Repositories inside yours.** When the repository records another one in a folder (a submodule, say), git can delete what is in that folder, uncommitted work included, to put files of the new commit in its place. `switch` and `pull` are refused when the commit has a file or link there, above it or below it, as `/undo` couldn't bring the rest back; the error names the folder. So when a submodule became an ordinary folder, you run that one yourself. A commit that only moves the submodule or stops recording it, or an empty folder, doesn't stop them.
-- **When time runs out.** A git call may take 2 minutes, or what the agent sets with `timeoutMs`. When its time is up, or you press Esc, git is asked to end first, so that it removes its lock file and an unfinished clone. If it hasn't ended after 2 seconds, it is killed. A call that ran out of time has `timedOut: true`, and its output ends with a line on what it did:
+- **When time runs out.** A git call may take 2 minutes, or what the agent sets with `timeoutMs`. When its time is up, or you press Esc, git is asked to end first, so that it removes its lock file and a clone whose commits haven't all arrived. If it hasn't ended after 2 seconds, it is killed. A call that ran out of time has `timedOut: true`, and its output ends with a line on what it did:
 
   | Call | What the line says |
   | --- | --- |
@@ -693,10 +693,11 @@ allow localhost:8080
   | `commit` | Whether the commit was made |
   | `add`, `restore` | How many files were done for certain; more may be |
   | `push` | The remote may have taken it: `fetch` before pushing again |
-  | `clone` | Whether the folder is there, unfinished; then you delete it |
+  | `clone` | Whether the folder is there: complete, without all its files (you run `git reset --hard` in it), or unfinished (you delete it) |
   | `fetch`, reads | That time ran out |
 
   - **Before git starts.** When JHarness runs out of time looking something up, such as the remote's URL, the call fails with "ran out of time" and changes nothing (a `pull` may have fetched by then).
+  - **Other failures.** A `switch` or `pull` that fails once git has begun to change files says so in the same way.
   - **A lock that stays.** When a git write fails and `.git/index.lock` is there, the result names it. JHarness doesn't delete it, as it may belong to a git of yours. Once no git runs, you can.
 - **Remotes.** `fetch`, `pull` (fast-forward only; it needs `ref` when the branch has no upstream, or several), `push` and `clone` use HTTPS through the proxy and its rules; ssh and plain-HTTP remotes don't work. `pull`, `push` and `clone` ask, plan mode denies them, and push never forces.
 - **Tokens.** git never runs a credential helper or asks for a password. To push, reach private repositories or open pull requests, set up a token:
