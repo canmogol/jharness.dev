@@ -745,13 +745,7 @@ public final class GitOperations {
         }
         String head = branch(req, "head", false);
         if (head == null) {
-            ProcessResult r = runner.run(
-                    git,
-                    concat(HARDENING, List.of("rev-parse", "--abbrev-ref", "HEAD")),
-                    workspace.root(),
-                    t,
-                    env(),
-                    LOCAL);
+            ProcessResult r = local(concat(HARDENING, List.of("rev-parse", "--abbrev-ref", "HEAD")), t, env());
             head = r.full().strip();
             if (r.exitCode() != 0 || head.equals("HEAD") || !head.matches(REF)) {
                 throw new OperationException(
@@ -782,7 +776,7 @@ public final class GitOperations {
     private String pullRequestUrl(String remote, Duration t) {
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(List.of("remote", "get-url", "--push", remote));
-        ProcessResult r = runner.run(git, argv, workspace.root(), t, env(), LOCAL);
+        ProcessResult r = local(argv, t, env());
         if (r.exitCode() != 0) {
             throw new OperationException(
                     "no remote named \"" + remote + "\" (" + r.output().strip() + ")");
@@ -868,8 +862,7 @@ public final class GitOperations {
         if (!names.meets()) {
             return null;
         }
-        List<String> changed = new ArrayList<>(
-                filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), checkTime(), env, LOCAL))));
+        List<String> changed = new ArrayList<>(filterOverrides(repoFilters(local(FILTER_QUERY, checkTime(), env))));
         changed.addAll(List.of(
                 "diff",
                 "--name-only",
@@ -990,7 +983,7 @@ public final class GitOperations {
         all.add("--");
         all.addAll(PROJECT_CANDIDATES);
         // Patterns, so without --literal-pathspecs; they are fixed, and nothing of the request is among the paths.
-        return answered(runner.run(git, concat(HARDENING_MAGIC, all), workspace.root(), checkTime(), env, LOCAL));
+        return answered(local(concat(HARDENING_MAGIC, all), checkTime(), env));
     }
 
     /**
@@ -1037,7 +1030,14 @@ public final class GitOperations {
     private void eachName(Map<String, String> env, java.util.function.Consumer<byte[]> each, String... args) {
         NestedRepositories.Tokens names = new NestedRepositories.Tokens(each);
         ProcessRunner.Separate r = runner.runStreamed(
-                git, concat(HARDENING_MAGIC, List.of(args)), workspace.root(), checkTime(), env, LOCAL, names);
+                git,
+                concat(HARDENING_MAGIC, List.of(args)),
+                workspace.root(),
+                checkTime(),
+                env,
+                LOCAL,
+                names,
+                ProcessRunner.Ending.ASK_FIRST);
         if (r.timedOut() || r.exitCode() != 0) {
             throw unchecked(r.timedOut(), r.exitCode(), r.stderr());
         }
@@ -1075,9 +1075,14 @@ public final class GitOperations {
         }
     }
 
+    /** Runs git with no network. */
+    private ProcessResult local(List<String> argv, Duration t, Map<String, String> env) {
+        return runner.run(git, argv, workspace.root(), t, env, LOCAL, List.of(), ProcessRunner.Ending.ASK_FIRST);
+    }
+
     /** Runs a read-only git query; the result is checked by the caller. */
     private ProcessResult query(Duration t, Map<String, String> env, String... args) {
-        return runner.run(git, concat(HARDENING, List.of(args)), workspace.root(), t, env, LOCAL);
+        return local(concat(HARDENING, List.of(args)), t, env);
     }
 
     /** The commit a full ref name points at, or null when git says there is no such ref; any other answer throws. */
@@ -1315,9 +1320,9 @@ public final class GitOperations {
     /** A local git write with the repository's filter drivers turned off. */
     private ProcessResult runLocal(List<String> args, Duration t, Map<String, String> env) {
         List<String> argv = new ArrayList<>(HARDENING);
-        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
+        argv.addAll(filterOverrides(repoFilters(local(FILTER_QUERY, t, env))));
         argv.addAll(args);
-        return runner.run(git, argv, workspace.root(), t, env, LOCAL);
+        return local(argv, t, env);
     }
 
     /**
@@ -1837,8 +1842,7 @@ public final class GitOperations {
     }
 
     private GitWorkFiles workFiles(String op, Predicate<String> hidden, Duration t, Map<String, String> env) {
-        List<String> filters =
-                filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL)));
+        List<String> filters = filterOverrides(repoFilters(local(FILTER_QUERY, t, env)));
         return new GitWorkFiles(gitFor(op, t, env, filters), shown(hidden), workspace.root());
     }
 
@@ -2012,12 +2016,8 @@ public final class GitOperations {
             return r;
         }
         if (r.exitCode() != 0) {
-            GitOutputFilter f = filterFor(
-                    "commit",
-                    hidden,
-                    t,
-                    env,
-                    filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
+            GitOutputFilter f =
+                    filterFor("commit", hidden, t, env, filterOverrides(repoFilters(local(FILTER_QUERY, t, env))));
             int[] staged = r.exitCode() == 1 && !r.timedOut() ? f.count(GitOutputFilter.STAGED) : null;
             if (staged == null || staged[0] > 0) {
                 return r;
@@ -2065,7 +2065,7 @@ public final class GitOperations {
     String remoteUrl(String remote, boolean push, Duration t) {
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(push ? List.of("remote", "get-url", "--push", remote) : List.of("remote", "get-url", remote));
-        ProcessResult r = runner.run(git, argv, workspace.root(), t, env(), LOCAL);
+        ProcessResult r = local(argv, t, env());
         if (r.exitCode() != 0) {
             throw new OperationException(
                     "no remote named \"" + remote + "\" (" + r.output().strip() + ")");
@@ -2208,13 +2208,13 @@ public final class GitOperations {
         argv.addAll(NETWORK);
         String url;
         if (!op.equals("clone")) {
-            List<String> risky = riskyRepoKeys(runner.run(git, RISKY_QUERY, workspace.root(), t, env(), LOCAL));
+            List<String> risky = riskyRepoKeys(local(RISKY_QUERY, t, env()));
             if (!risky.isEmpty()) {
                 throw new OperationException("the repository's own config sets " + String.join(", ", risky)
                         + ", which git network operations don't allow; remove it from .git/config");
             }
             url = remoteUrl(remoteArg(args), op.equals("push"), t);
-            argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env(), LOCAL))));
+            argv.addAll(filterOverrides(repoFilters(local(FILTER_QUERY, t, env()))));
         } else {
             url = args.get(args.indexOf("--") + 1);
         }
@@ -2246,7 +2246,8 @@ public final class GitOperations {
                         left,
                         fixed,
                         new ChildSandbox.Grants(List.of(), true).withReads(ChildSandbox.Reads.DENIED_FILES),
-                        secrets));
+                        secrets,
+                        ProcessRunner.Ending.ASK_FIRST));
     }
 
     static final int PROXY_CONNECT_ATTEMPTS = ProcessRunner.PROXY_ATTEMPTS;
@@ -2369,8 +2370,7 @@ public final class GitOperations {
      */
     private ProcessResult filtered(
             ObjectNode req, List<String> args, Predicate<String> hidden, Duration t, Map<String, String> env) {
-        List<String> filters =
-                filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL)));
+        List<String> filters = filterOverrides(repoFilters(local(FILTER_QUERY, t, env)));
         String op = op(req);
         GitOutputFilter f = filterFor(op, hidden, t, env, filters);
         String rev = req.hasNonNull("rev") ? req.get("rev").asText() : null;
@@ -2399,7 +2399,14 @@ public final class GitOperations {
                 List<String> argv = new ArrayList<>(literal ? HARDENING : HARDENING_MAGIC);
                 argv.addAll(filters);
                 argv.addAll(a);
-                return runner.runSeparate(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
+                return runner.runSeparate(
+                        git,
+                        argv,
+                        workspace.root(),
+                        Duration.ofNanos(left),
+                        env,
+                        LOCAL,
+                        ProcessRunner.Ending.ASK_FIRST);
             }
 
             @Override
