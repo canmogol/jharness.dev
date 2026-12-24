@@ -3,11 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-N1/GzOwfJABXYpcz4RSxpC+CL2dpa45n/8v0S/NQRdY='; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-N1/GzOwfJABXYpcz4RSxpC+CL2dpa45n/8v0S/NQRdY='; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>JHarness — a sandboxed terminal coding agent</title>
 <meta name="description" content="JHarness is an open-source terminal coding agent in one native binary. The model acts only by writing JavaScript, and that code runs in a sandbox.">
 <meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://jharness.dev/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="JHarness">
+<meta property="og:title" content="JHarness — a sandboxed terminal coding agent">
+<meta property="og:description" content="An open-source terminal coding agent in one native binary. No shell: the model acts only by writing JavaScript against one typed api, in a sandbox.">
+<meta property="og:url" content="https://jharness.dev/">
+<meta property="og:image" content="https://jharness.dev/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="JHarness: a coding agent that can't touch what you didn't allow.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script>try{var t=localStorage.getItem("jharness-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <script src="site.js" defer></script>
@@ -20,18 +34,20 @@
 <a href="#top" class="brand mono">jharness</a>
 <ul class="menu">
 <li><a href="#features">Features</a></li>
-<li><a href="#security">Security</a></li>
+<li><a href="#security">How it works</a></li>
 <li><a href="#api">API</a></li>
 <li><a href="#reviewer">Reviewer</a></li>
 <li><a href="#models">Models</a></li>
 <li><a href="#extend">Extend</a></li>
 <li><a href="#install">Install</a></li>
 </ul>
+<div class="head-end">
 <a class="gh" href="https://github.com/canmogol/jharness.dev">GitHub ↗</a>
 <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch between light and dark mode" hidden>
 <svg class="sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
 <svg class="moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
 </button>
+</div>
 </nav>
 </header>
 
@@ -39,11 +55,12 @@
 
 <section class="hero" aria-labelledby="hero-title">
 <h1 id="hero-title">A coding agent that can't touch what you didn't allow.</h1>
-<p class="sub">One native binary for your terminal. The model acts only by writing JavaScript, and that code runs in a sandbox.</p>
+<p class="sub"><b>No shell. One typed <code>api</code>.</b> One native binary for your terminal: the model acts only by writing JavaScript, and that code runs in a sandbox.</p>
+<p class="status">Open source (<a href="https://github.com/canmogol/jharness.dev/blob/master/LICENSE">MIT</a>) · v0.0.4 preview · Linux and macOS</p>
 <div class="actions">
 <div class="cmd mono">
 <span class="prompt" aria-hidden="true">$</span>
-<code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh</code>
+<code id="install-cmd">curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh</code>
 <button type="button" class="btn" id="copy" aria-describedby="install-cmd" hidden>Copy</button>
 </div>
 <a class="btn big" href="#install">Get started</a>
@@ -56,14 +73,14 @@
 <button type="button" role="tab" id="tab-web" aria-selected="false" aria-controls="panel-web" tabindex="-1">Web UI</button>
 </div>
 <div role="tabpanel" id="panel-tui" aria-labelledby="tab-tui">
-<video muted playsinline controls loop preload="none" poster="media/demo-tui.webp" width="960" height="600" aria-describedby="caption-tui">
+<video muted playsinline controls loop preload="none" poster="media/demo-tui.webp" width="960" height="600" aria-label="Demo: the terminal UI" aria-describedby="caption-tui">
 <source src="media/demo-tui.webm" type="video/webm">
 <source src="media/demo-tui.mp4" type="video/mp4">
 </video>
 <p class="caption" id="caption-tui">In the terminal: asked to fix the failing test, the agent reads the code, asks before its edit, and runs the test in the OS sandbox until it passes; then <code>/diff</code> shows the change and <code>/undo</code> puts the file back.</p>
 </div>
 <div role="tabpanel" id="panel-web" aria-labelledby="tab-web" hidden>
-<video muted playsinline controls loop preload="none" poster="media/demo-web.webp" width="960" height="600" aria-describedby="caption-web">
+<video muted playsinline controls loop preload="none" data-poster="media/demo-web.webp" width="960" height="600" aria-label="Demo: the Web UI" aria-describedby="caption-web">
 <source src="media/demo-web.webm" type="video/webm">
 <source src="media/demo-web.mp4" type="video/mp4">
 </video>
@@ -83,7 +100,7 @@
 <li><span class="num mono">06</span><h3>System One reviewer</h3><p>An optional second model checks each action against your request: <a href="https://huggingface.co/ggml-org/Laya-GGUF">Laya</a> on your machine, or Jev hosted.</p></li>
 <li><span class="num mono">07</span><h3>Language servers</h3><p>Diagnostics after edits; rename, organize imports and quick-fixes through <code>api.code</code>.</p></li>
 <li><span class="num mono">08</span><h3>Subagents</h3><p>Helpers in the foreground or background. Follow, switch to and answer them.</p></li>
-<li><span class="num mono">09</span><h3>TUI, Web UI, headless</h3><p>A terminal UI, a Web UI in your browser (<code>jharness view</code>), or no UI at all with <code>jharness -p</code> for scripts and CI.</p></li>
+<li><span class="num mono">09</span><h3>TUI, Web UI, headless</h3><p>A terminal UI, a Web UI in your browser (<code>/view</code>), or no UI at all with <code>jharness -p</code> for scripts and CI.</p></li>
 </ul>
 </section>
 
@@ -104,7 +121,7 @@
 <p class="note n-1">The turn ends; any checks you set run first.</p>
 </div>
 <div class="binary">
-<p class="binary-label">inside the jharness binary</p>
+<p class="binary-label">enforced by the jharness binary</p>
 <div class="lane lane-2">
 <h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg>Run</h3>
 <div class="cell in out"><p class="node"><b>GraalJS isolate</b><span>runs it</span></p></div>
@@ -141,8 +158,9 @@
 </div>
 </div>
 </div>
+<p class="more threat"><a href="https://github.com/canmogol/jharness.dev/blob/master/docs/testing/threat-model.md">What it defends against: the threat model ↗</a></p>
 <div class="two rules">
-<pre id="network-rules"><span class="c"># ~/.jharness/network.rules</span>
+<pre id="network-rules" tabindex="0" role="region" aria-label="Example network.rules"><span class="c"># ~/.jharness/network.rules</span>
 default ask
 
 <span class="c"># package registries</span>
@@ -160,7 +178,7 @@ deny 10.0.0.0/8</pre>
 <li>Your model endpoints are allowed for you; loopback and private addresses are denied unless a rule names them.</li>
 <li>With <code>default ask</code>, a new host asks; "always" saves the line.</li>
 <li>A project's own rules can only add <code>deny</code> lines until you trust it.</li>
-<li><code>jharness --offline</code> denies everything no rule allows.</li>
+<li><code>jharness --offline</code> denies everything no rule allows; of the models, only those on your machine or LAN answer.</li>
 </ul>
 <p class="more"><a href="https://github.com/canmogol/jharness.dev/blob/master/examples/network.rules">Example rules file ↗</a></p>
 </div>
@@ -179,7 +197,7 @@ deny 10.0.0.0/8</pre>
 <li><h3>Extend itself</h3><p class="names"><code>functions</code>&nbsp;· <code>saveFunction</code>&nbsp;· <code>deleteFunction</code>&nbsp;· <code>commands</code>&nbsp;· <code>saveCommand</code>&nbsp;· <code>deleteCommand</code>&nbsp;· <code>skills</code>&nbsp;· <code>skill</code>&nbsp;· <code>saveSkill</code></p></li>
 </ul>
 <div class="two api-sample">
-<pre id="api-sample"><span class="c">// a step the model writes</span>
+<pre id="api-sample" tabindex="0" role="region" aria-label="A step the model writes"><span class="c">// a step the model writes</span>
 const hits = api.grep({pattern: "TODO", glob: "src/**"});
 api.editFile("src/App.java", "// TODO", "log.info(start);");
 api.tool("maven", {op: "test"});</pre>
@@ -196,7 +214,7 @@ api.tool("maven", {op: "test"});</pre>
 <div class="card"><a href="https://github.com/canmogol/jharness.dev/blob/master/docs/user-guide.md#mcp-servers-and-the-reviewer">Jev ↗</a> <span class="mute">— hosted, behind the System One API (TypeSafe or DigitalOcean).</span></div>
 </div>
 </div>
-<pre>$ jharness models pull laya
+<pre tabindex="0" role="region" aria-label="Turning on the local reviewer">$ jharness models pull laya
 <span class="c"># ~/.jharness/settings.json</span>
 "reviewer": {
   "enabled": true,
@@ -205,10 +223,12 @@ api.tool("maven", {op: "test"});</pre>
 </section>
 
 <section id="models" class="two" aria-labelledby="models-title">
-<pre>"models": {
+<pre tabindex="0" role="region" aria-label="Model profiles"><span class="c"># ~/.jharness/settings.json</span>
+"model": "claude",
+"models": {
   "claude": {
     "provider": "anthropic",
-    "model": "claude-opus-5-5"
+    "model": "claude-opus-5-6"
   },
   "local": {
     "provider": "openai-compatible",
@@ -225,10 +245,10 @@ api.tool("maven", {op: "test"});</pre>
 
 <section id="extend" aria-labelledby="extend-title">
 <h2 id="extend-title">Make it yours</h2>
-<p class="lead">Plain files in your project's <code>.jharness/</code> folder. Reload without restarting.</p>
+<p class="lead">Plain files and settings, in <code>~/.jharness/</code> or a project's <code>.jharness/</code>. Most reload without a restart.</p>
 <ul class="ext">
 <li><b>agents/</b><span>Custom agents with their own prompt and tools</span></li>
-<li><b>hooks/</b><span>JavaScript hooks around every step</span></li>
+<li><b>hooks/</b><span>JavaScript hooks around every <code>api</code> call</span></li>
 <li><b>commands/</b><span>Your own slash commands</span></li>
 <li><b>plugins/</b><span>Rows under the input, actions you pick</span></li>
 <li><b>skills/</b><span>Instructions the agent loads on demand</span></li>
@@ -268,23 +288,53 @@ api.tool("maven", {op: "test"});</pre>
 
 <section id="install" aria-labelledby="install-title">
 <h2 id="install-title">Install</h2>
-<p class="lead">Linux x86-64 and ARM64, Apple silicon Macs. Needs bubblewrap on Linux.</p>
+<p class="lead">Linux x86-64 and ARM64, Apple silicon Macs. Needs bubblewrap on Linux; Ubuntu 24.04 also needs an AppArmor profile for it: <a href="https://github.com/canmogol/jharness.dev/blob/master/docs/user-guide.md#install">see the guide ↗</a></p>
 <p class="verify"><b>Verified install.</b> <span id="install-verify">SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in. <code>--require-attestation</code> installs nothing without it.</span></p>
+<p class="verify"><b>macOS.</b> The binaries aren't signed yet: installs with the script or Homebrew run as they are, but an archive downloaded in a browser needs <code class="long">xattr <span>-d com.apple.quarantine</span> jharness <span>jharness-model-helper</span></code> in its unpacked folder.</p>
 <div class="install">
-<pre><span class="c"># script: SHA-256; the attestation when the GitHub CLI is installed and logged in</span>
-curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh
-
-<span class="c"># install nothing without the attestation</span>
-curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh -s -- --require-attestation
-
-<span class="c"># Homebrew</span>
-brew install canmogol/jharness/jharness</pre>
-<pre><span class="c"># start in your project</span>
-export ANTHROPIC_API_KEY=...
-cd my-project &amp;&amp; jharness
-
-<span class="c"># one prompt, for scripts and CI</span>
-jharness -p "fix the failing test"</pre>
+<div class="code wide">
+<pre tabindex="0" role="region" aria-label="Install script"><span class="c"># script: SHA-256; the attestation when the GitHub CLI is installed and logged in
+</span>curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh</pre>
+<button type="button" class="btn copy" data-copy aria-label="Copy: Install script" hidden>Copy</button>
+</div>
+<div class="code wide">
+<pre tabindex="0" role="region" aria-label="Install script, verified builds only"><span class="c"># install nothing without the attestation
+</span>curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh -s -- --require-attestation</pre>
+<button type="button" class="btn copy" data-copy aria-label="Copy: Install script, verified builds only" hidden>Copy</button>
+</div>
+<div class="code wide">
+<pre tabindex="0" role="region" aria-label="Install with Homebrew"><span class="c"># Homebrew
+</span>brew install canmogol/jharness/jharness</pre>
+<button type="button" class="btn copy" data-copy aria-label="Copy: Install with Homebrew" hidden>Copy</button>
+</div>
+<div class="code wide">
+<pre tabindex="0" role="region" aria-label="Model settings"><span class="c"># then a model: a new settings file (an existing one is kept)
+</span>mkdir -p ~/.jharness
+[ -e ~/.jharness/settings.json ] || cat &gt; ~/.jharness/settings.json &lt;&lt;'EOF'
+{
+  "model": "claude",
+  "models": {
+    "claude": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-6",
+      "apiKeyEnv": "ANTHROPIC_API_KEY"
+    }
+  }
+}
+EOF</pre>
+<button type="button" class="btn copy" data-copy aria-label="Copy: Model settings" hidden>Copy</button>
+</div>
+<div class="code run">
+<pre tabindex="0" role="region" aria-label="Start in your project"><span class="c"># start in your project
+</span>export ANTHROPIC_API_KEY=...
+cd my-project &amp;&amp; jharness</pre>
+<button type="button" class="btn copy" data-copy aria-label="Copy: Start in your project" hidden>Copy</button>
+</div>
+<div class="code run">
+<pre tabindex="0" role="region" aria-label="One prompt"><span class="c"># one prompt, for scripts and CI
+</span>jharness -p "fix the failing test"</pre>
+<button type="button" class="btn copy" data-copy aria-label="Copy: One prompt" hidden>Copy</button>
+</div>
 </div>
 </section>
 </main>

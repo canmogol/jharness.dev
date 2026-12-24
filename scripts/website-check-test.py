@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks scripts/website-check.py on small repository trees (specs 207 and 211). Run by the lint job:
+"""Checks scripts/website-check.py on small repository trees (specs 207, 211 and 219). Run by the lint job:
 `python3 -I scripts/website-check-test.py`."""
 import base64
 import hashlib
@@ -8,7 +8,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import struct
 import unittest
+import zlib
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "website-check.py")
 THEMES = "jharness-config/src/main/resources/dev/jharness/config/themes/"
@@ -83,6 +85,28 @@ DEMO_SLOT = demo_video("tui") + demo_video("web")
 MEDIA = {f"website/media/demo-{t}.{e}": b"v" for t in ("tui", "web") for e in ("webm", "mp4", "webp")}
 
 
+def png(width=1200, height=630, color_type=0, pad=0):
+    """A tiny PNG header with the given size and color type, padded to make the file larger."""
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+    chunk = struct.pack(">I", len(ihdr)) + b"IHDR" + ihdr + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr))
+    return b"\x89PNG\r\n\x1a\n" + chunk + b"\0" * pad
+
+
+HEAD_META = """<link rel="canonical" href="https://jharness.dev/">
+<meta property="og:title" content="T"><meta property="og:description" content="D">
+<meta property="og:url" content="https://jharness.dev/"><meta property="og:image" content="https://jharness.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">"""
+
+
+def not_found(inline=INLINE, extra=""):
+    h = base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
+    return f"""<!doctype html><html><head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-{h}'; style-src 'self'">
+<link rel="stylesheet" href="/style.css"><script>{inline}</script>{extra}
+</head><body><a href="/">home</a></body></html>
+"""
+
+
 def theme_li(name, c):
     rects = "".join(f'<rect class="{r}" fill="{c[r]}"/>' for r in ("background", "keyword", "string", "heading", "function"))
     return f'<li data-theme-name="{name}"><svg>{rects}</svg><span>{name}</span></li>'
@@ -91,7 +115,7 @@ def theme_li(name, c):
 def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "api", "reviewer", "models", "extend", "install"),
          themes=None, count=3, rules="default ask\nallow *.npmjs.org\ndeny 10.0.0.0/8\nallow pypi.org:443",
          extra_head="", extra_body="", demo_hidden=True, demo=DEMO_SLOT, csp_media="; media-src 'self'", csp_extra="",
-         csp_prefix="", verify=VERIFY,
+         csp_prefix="", verify=VERIFY, head_meta=HEAD_META,
          install_extra=INSTALL_EXTRA, script_comment=SCRIPT_COMMENT, api=None):
     if themes is None:
         themes = [("default", WEB_DEFAULT), ("dracula", DRACULA), ("github-light", GITHUB)]
@@ -103,6 +127,7 @@ def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "a
     lis = "".join(theme_li(n, c) for n, c in themes)
     return f"""<!doctype html><html lang="en"><head>
 <meta http-equiv="Content-Security-Policy" content="{csp_prefix}default-src 'self'; script-src 'self' 'sha256-{h}'; style-src 'self'{csp_media}{csp_extra}">
+{head_meta}
 <link rel="stylesheet" href="style.css">
 <script>{inline}</script>
 <script src="site.js" defer></script>{extra_head}
@@ -132,6 +157,10 @@ def run(tree=None, index=None, css="body{color:#000}\n"):
         "website/index.html": index if index is not None else page(),
         "website/style.css": css,
         "website/site.js": "// js\n",
+        "website/og.png": png(),
+        "website/404.html": not_found(),
+        "website/sitemap.xml": "<urlset><url><loc>https://jharness.dev/</loc></url></urlset>\n",
+        "website/robots.txt": "User-agent: *\nSitemap: https://jharness.dev/sitemap.xml\n",
     }
     base.update(tree or {})
     with tempfile.TemporaryDirectory() as root:
@@ -389,7 +418,87 @@ class WebsiteCheckTest(unittest.TestCase):
         self.fails(run(MEDIA, index=page(demo_hidden=False, demo=demo_video("tui"))), "#panel-web needs exactly one <video>")
 
     def test_a_shown_demo_without_media_src_fails(self):
-        self.fails(run(MEDIA, index=page(demo_hidden=False, csp_media="")), "the CSP's media-src must be 'self' alone")
+        self.fails(run(MEDIA, index=page(demo_hidden=False, csp_media="")), "the CSP's media-src must be 'self', or 'self' blob:")
+
+    # Spec 219 (D-254): link previews, the canonical URL, the sitemap, Copy blocks and the 404 page.
+    def test_a_missing_canonical_fails(self):
+        self.fails(run(index=page(head_meta=HEAD_META.replace('<link rel="canonical" href="https://jharness.dev/">', ""))),
+                   'needs exactly one <link rel="canonical" href="https://jharness.dev/">')
+
+    def test_another_canonical_fails(self):
+        meta = HEAD_META.replace('href="https://jharness.dev/"', 'href="https://example.com/"')
+        self.fails(run(index=page(head_meta=meta)), "found ['https://example.com/']")
+
+    def test_a_wrong_og_url_or_image_fails(self):
+        meta = HEAD_META.replace('og:url" content="https://jharness.dev/"', 'og:url" content="https://jharness.dev/x"')
+        meta = meta.replace("https://jharness.dev/og.png", "https://cdn.example/og.png")
+        self.fails(run(index=page(head_meta=meta)), '<meta property="og:url"> must be', '<meta property="og:image"> must be')
+
+    def test_missing_preview_tags_fail(self):
+        meta = HEAD_META.replace('<meta property="og:title" content="T">', "").replace("summary_large_image", "summary")
+        self.fails(run(index=page(head_meta=meta)), '<meta property="og:title"> is missing', '"twitter:card"> must be')
+
+    def test_a_missing_preview_image_fails(self):
+        self.fails(run({"website/og.png": None}), "website/og.png is missing")
+
+    def test_a_preview_image_of_the_wrong_size_fails(self):
+        self.fails(run({"website/og.png": png(1200, 600)}), "website/og.png is 1200 x 600, not 1200 x 630")
+
+    def test_a_colour_preview_image_fails(self):
+        self.fails(run({"website/og.png": png(color_type=2)}), "website/og.png isn't greyscale")
+
+    def test_a_preview_image_that_isnt_a_png_fails(self):
+        self.fails(run({"website/og.png": b"GIF89a" + b"0" * 40}), "website/og.png isn't a PNG")
+
+    def test_a_preview_image_over_40_kb_fails(self):
+        self.fails(run({"website/og.png": png(pad=41_000)}), "website/og.png is", "over 40960")
+
+    def test_the_preview_image_is_outside_the_page_budget(self):
+        tree = {"website/og.png": png(pad=40_000), "website/fonts/a.woff2": b"0" * (370 * 1024)}
+        self.ok(run(tree))
+
+    def test_a_sitemap_without_the_url_fails(self):
+        self.fails(run({"website/sitemap.xml": "<urlset></urlset>\n"}), "website/sitemap.xml doesn't say")
+
+    def test_a_missing_robots_txt_fails(self):
+        self.fails(run({"website/robots.txt": None}), "website/robots.txt is missing")
+
+    def test_a_copy_button_without_a_pre_fails(self):
+        body = '<div class="code"><button data-copy>Copy</button></div>'
+        self.fails(run(index=page(extra_body=body)), "a Copy button (data-copy) has no <pre> beside it")
+
+    def test_a_copy_button_beside_its_pre_passes(self):
+        body = '<div class="code"><pre>brew install x</pre><button data-copy>Copy</button></div>'
+        self.ok(run(index=page(extra_body=body)))
+
+    def test_a_missing_404_page_fails(self):
+        self.fails(run({"website/404.html": None}), "website/404.html is missing")
+
+    def test_a_404_page_loading_from_another_host_fails(self):
+        self.fails(run({"website/404.html": not_found(extra='<script src="https://cdn.example/x.js"></script>')}),
+                   "website/404.html", "loads from another host")
+
+    def test_a_404_page_with_a_stale_hash_fails(self):
+        page404 = not_found().replace("<script>" + INLINE, "<script>" + INLINE + ";")
+        self.fails(run({"website/404.html": page404}), "website/404.html", "isn't in the CSP's script-src")
+
+    def test_a_404_page_with_a_missing_file_fails(self):
+        self.fails(run({"website/404.html": not_found(extra='<link rel="icon" href="/nope.ico">')}),
+                   "website/404.html", "/nope.ico doesn't exist")
+
+    def test_blob_in_media_src_passes(self):
+        self.ok(run(MEDIA, index=page(demo_hidden=False, csp_media="; media-src 'self' blob:")))
+
+    def test_blob_outside_media_src_fails(self):
+        self.fails(run(index=page(csp_extra="; img-src 'self' blob:")), "img-src allows blob:")
+
+    def test_media_src_with_more_than_blob_fails(self):
+        self.fails(run(MEDIA, index=page(demo_hidden=False, csp_media="; media-src 'self' blob: data:")),
+                   "media-src allows data:")
+
+    def test_a_poster_set_when_the_tab_opens_passes(self):
+        demo = demo_video("tui") + demo_video("web").replace(' poster="', ' data-poster="')
+        self.ok(run(MEDIA, index=page(demo_hidden=False, demo=demo)))
 
     def test_the_page_budget_fails_over_150_kb(self):
         self.fails(run({"website/big.js": "x" * (150 * 1024)}), "without fonts, over the 153600-byte budget")
