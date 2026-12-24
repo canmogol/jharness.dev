@@ -1,0 +1,38 @@
+# Tasks 232 — Git calls that run out of time
+
+Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-24
+
+Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
+
+## Group 1 — Regression tests first
+- [ ] T001 `switch` with `update`: stopped during the checkout, stopped just after HEAD moved, refused; run red where the behaviour is new (AC-01, AC-02, AC-03)
+- [ ] T002 [P] A stopped git leaves no lock, by time limit and by interrupt, in the sandbox and outside; one that ignores SIGTERM is killed (AC-04, AC-05)
+- [ ] T003 [P] Lookups that run out of time, for each network call and pull request call (AC-07)
+- [ ] T004 [P] `clone` through a linked project folder (AC-09)
+
+## Group 2 — Fixes
+- [ ] T005 SIGTERM before the kill, for git only (AC-04, AC-05)
+- [ ] T006 `switchUpdate` reads HEAD before it sets the branch back (AC-01, AC-02, AC-03)
+- [ ] T007 Lookups (AC-07)
+- [ ] T008 The closing line of each call and the named lock, with a test for each row (AC-06, AC-08)
+- [ ] T009 `clone`'s check (AC-09)
+
+## Group 3 — Docs and checks
+- [ ] T010 User guide, `docs/api.md`, roadmap (AC-10)
+- [ ] T011 Full verify and the static checks on Linux; the kill tests on macOS (AC-01 to AC-09)
+- [ ] T012 CI green
+
+## Traceability
+
+| AC | Tasks |
+| --- | --- |
+| AC-01 | T001, T006 |
+| AC-02 | T001, T006 |
+| AC-03 | T001, T006 |
+| AC-04 | T002, T005 |
+| AC-05 | T002, T005 |
+| AC-06 | T008 |
+| AC-07 | T003, T007 |
+| AC-08 | T008 |
+| AC-09 | T004, T009 |
+| AC-10 | T010 |
