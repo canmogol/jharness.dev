@@ -66,6 +66,36 @@ class GitNetworkTest {
         return ops(root, false, Map.of(srv.hostKey(), GitServer.TOKEN));
     }
 
+    /** Spec 230: nor does a pull put a file in the place of one the disk takes for the same name. */
+    @Test
+    void aPullLosesNothingToAnotherSpelling() throws Exception {
+        String git = srv.git.toString();
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
+        Path b = ws.resolve("b");
+        identity(b);
+        Path f = Files.createDirectories(b.resolve("docs")).resolve("a.txt");
+        Files.writeString(f, "committed\n");
+        GitServer.sh(b, git, "add", "docs");
+        GitServer.sh(b, git, "commit", "-q", "-m", "docs");
+        String at = GitServer.sh(b, git, "rev-parse", "HEAD").strip();
+        String blob = GitServer.sh(b, git, "hash-object", "-w", "README.md").strip();
+        GitServer.sh(b, git, "update-index", "--add", "--cacheinfo", "100644," + blob + ",DOCS");
+        GitServer.sh(b, git, "commit", "-q", "-m", "a file");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+        GitServer.sh(b, git, "update-ref", "refs/heads/main", at);
+        GitServer.sh(b, git, "read-tree", "HEAD");
+        Files.writeString(f, "mine\n");
+        GitOperations g = ops(b);
+        if (!Files.exists(b.resolve(".GIT"))) {
+            g.samePlace = (x, y) -> dev.jharness.security.Spelling.same(x.toString(), y.toString());
+        }
+        String said = assertThrows(OperationException.class, () -> g.run(req("{\"op\":\"pull\",\"ref\":\"main\"}")))
+                .getMessage();
+        assertTrue(said.contains("put DOCS in the place of docs,") && said.contains("ask the user to pull"), said);
+        assertEquals("mine\n", Files.readString(f));
+        assertEquals(at, GitServer.sh(b, git, "rev-parse", "HEAD").strip());
+    }
+
     /** Spec 229: a pull whose check gets no answer, or that would replace a nested repository, merges nothing. */
     @Test
     void aPullIsCheckedOrRefused() throws Exception {

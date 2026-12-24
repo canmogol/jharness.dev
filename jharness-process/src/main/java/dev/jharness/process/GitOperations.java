@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.config.GitCredentials;
 import dev.jharness.events.Json;
+import dev.jharness.events.RealPath;
 import dev.jharness.net.forge.BitbucketDataCenterForge;
 import dev.jharness.net.forge.Forge;
 import dev.jharness.net.forge.ForgeClient;
@@ -776,8 +777,9 @@ public final class GitOperations {
      * Spec 114: switching to a branch whose {@code .jharness/} differs from the current commit's would change project
      * configuration, which the agent can't change (D-041); the user switches then.
      */
-    private void refuseConfigChange(String rev, String doing, String verb, Map<String, String> env) {
-        String no = refusal(rev, doing, verb, env);
+    private void refuseConfigChange(
+            String rev, String doing, String verb, Map<String, String> env, Predicate<String> hidden) {
+        String no = refusal(rev, doing, verb, env, hidden);
         if (no != null) {
             throw new OperationException(no);
         }
@@ -785,19 +787,102 @@ public final class GitOperations {
 
     /**
      * Why the agent can't move the workspace to {@code rev}: it changes project configuration, or puts something in the
-     * place of a repository nested in this one or of what that holds. Null when it may; a check that gets no answer throws.
+     * place of a repository nested in this one or of what that holds, or of what this disk takes for the same name. Null when
+     * it may; a check that gets no answer throws.
      */
-    private String refusal(String rev, String doing, String verb, Map<String, String> env) {
+    private String refusal(String rev, String doing, String verb, Map<String, String> env, Predicate<String> hidden) {
         String changed = configChange(rev, env);
         if (changed != null) {
             return configMessage(doing, changed, verb);
         }
         String nested = replacedRepository(rev, env);
-        return nested == null
-                ? null
-                : doing + " would put files in the place of " + nested
-                        + "/, a repository of its own, or of what it holds, which git may delete"
-                        + " and /undo can't bring back; ask the user to " + verb;
+        if (nested != null) {
+            return doing + " would put files in the place of " + nested
+                    + "/, a repository of its own, or of what it holds, which git may delete"
+                    + " and /undo can't bring back; ask the user to " + verb;
+        }
+        OtherSpellings.Lost lost = lostToAnotherSpelling(rev, env);
+        if (lost == null) {
+            return null;
+        }
+        Path top = topFolder(env);
+        String named = shownFromTop(lost.entry(), top, hidden);
+        return doing + " would put " + shownFromTop(lost.by(), top, hidden) + " in the place of "
+                + shownFromTop(lost.place(), top, hidden) + ", which is the same name on this disk, and "
+                + (lost.project()
+                        ? "delete " + named + ", JHarness project configuration, which the agent can't change"
+                        : "lose the uncommitted changes in " + named)
+                + "; ask the user to " + verb;
+    }
+
+    /** A path from the repository's top as a message may name it. */
+    private String shownFromTop(String path, Path top, Predicate<String> hidden) {
+        if (hidden == null) {
+            return path;
+        }
+        Path p = RealPath.orAbsolute(top).resolve(path);
+        boolean hides = hidden.test(p.startsWith(workspace.root()) ? workspace.relative(p) : p.toString());
+        return hides ? "a file hidden from the agent" : path;
+    }
+
+    /** Whether two paths are one file or folder on this disk; tests on a disk that tells names apart replace it. */
+    java.util.function.BiPredicate<Path, Path> samePlace = OtherSpellings::samePlace;
+
+    /**
+     * What git would lose on a disk that takes two spellings for one name, because {@code rev} adds the other: a
+     * {@code .jharness} or uncommitted changes. git compares what it replaces with the index by its own rules, and goes on
+     * where a folder's files are only known there under the other name. Null when nothing is lost.
+     */
+    private OtherSpellings.Lost lostToAnotherSpelling(String rev, Map<String, String> env) {
+        OtherSpellings names = new OtherSpellings();
+        eachName(env, names::added, addedBy(rev));
+        if (names.isEmpty()) {
+            return null;
+        }
+        eachName(env, names::entry, "ls-files", "-v", "-z", "--full-name", "--", ":/");
+        if (!names.meets()) {
+            return null;
+        }
+        List<String> changed = new ArrayList<>(
+                filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), checkTime(), env, LOCAL))));
+        changed.addAll(List.of(
+                "diff",
+                "--name-only",
+                "-z",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-submodules=all",
+                headOrEmpty(env),
+                "--"));
+        eachName(env, names::changed, changed.toArray(String[]::new));
+        if (names.tooMany()) {
+            throw new OperationException("too many files (over " + OtherSpellings.MAX
+                    + ") would meet another spelling of their name to check that none is lost; ask the user to do it");
+        }
+        if (names.nothingAtRisk()) {
+            return null;
+        }
+        eachName(env, names::replacing, addedBy(rev));
+        return names.lost(topFolder(env), samePlace);
+    }
+
+    /** Lists the names that {@code rev} has and the index doesn't, or has as something else, from the repository's top. */
+    private static String[] addedBy(String rev) {
+        return new String[] {
+            "diff",
+            "--cached",
+            "-R",
+            "--name-only",
+            "-z",
+            "--diff-filter=AT",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            rev,
+            "--"
+        };
     }
 
     /**
@@ -856,16 +941,20 @@ public final class GitOperations {
 
     /** The first file under a {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
     private String configChange(String rev, Map<String, String> env) {
-        String from = commitOf("HEAD", env);
-        if (from == null) {
-            // No commit yet: everything the target holds under a .jharness/ would be new, so it is compared with the
-            // empty
-            // tree, whose name depends on the repository's hash.
-            from = answered(query(checkTime(), env, "hash-object", "-t", "tree", "/dev/null"))
-                    .full()
-                    .strip();
-        }
-        return firstProjectFile(projectDiff(List.of("--ignore-submodules=none", from, rev), env));
+        return firstProjectFile(projectDiff(List.of("--ignore-submodules=none", headOrEmpty(env), rev), env));
+    }
+
+    /**
+     * The current commit, or without one the empty tree, whose name depends on the repository's hash: everything compared
+     * with it is new.
+     */
+    private String headOrEmpty(Map<String, String> env) {
+        String head = commitOf("HEAD", env);
+        return head != null
+                ? head
+                : answered(query(checkTime(), env, "hash-object", "-t", "tree", "/dev/null"))
+                        .full()
+                        .strip();
     }
 
     /** The changed names among {@link #PROJECT_CANDIDATES}, relative to the workspace, a rename as both its names. */
@@ -898,21 +987,7 @@ public final class GitOperations {
         if (nested.isEmpty()) {
             return null;
         }
-        eachName(
-                env,
-                nested::added,
-                "diff",
-                "--cached",
-                "-R",
-                "--name-only",
-                "-z",
-                "--diff-filter=AT",
-                "--no-renames",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--ignore-submodules=none",
-                rev,
-                "--");
+        eachName(env, nested::added, addedBy(rev));
         return nested.replaced();
     }
 
@@ -1078,7 +1153,7 @@ public final class GitOperations {
      * Without a local branch it is made from the remote one that was checked: git never searches for one itself, as its
      * search follows the remotes' own settings and could find another.
      */
-    private ProcessResult plainSwitch(String branch, Duration t, Map<String, String> env) {
+    private ProcessResult plainSwitch(String branch, Duration t, Map<String, String> env, Predicate<String> hidden) {
         String target = commitOf("refs/heads/" + branch, env);
         String from = null;
         if (target == null) {
@@ -1093,7 +1168,7 @@ public final class GitOperations {
                 }
             }
         }
-        String no = target == null ? null : refusal(target, "switching to " + branch, "switch", env);
+        String no = target == null ? null : refusal(target, "switching to " + branch, "switch", env, hidden);
         if (no != null) {
             throw new OperationException(no + updateHint(branch, env));
         }
@@ -1108,7 +1183,7 @@ public final class GitOperations {
     private String updateHint(String branch, Map<String, String> env) {
         try {
             FastForward ff = fastForward(branch, env);
-            if (ff != null && ff.moves() && refusal(ff.to(), "", "", env) == null) {
+            if (ff != null && ff.moves() && refusal(ff.to(), "", "", env, null) == null) {
                 return ". " + branch + " is " + ff.counted() + " behind " + ff.upstreamName()
                         + ", whose .jharness/ matches the current one:"
                         + " switch with update: true to fast-forward it and switch";
@@ -1124,12 +1199,12 @@ public final class GitOperations {
      * {@code .jharness/} check against the final commit, and other worktrees. The branch ref then moves with the old
      * value checked (never forced); if git then refuses the switch (local changes), it moves back.
      */
-    private ProcessResult switchUpdate(String branch, Duration t, Map<String, String> env) {
+    private ProcessResult switchUpdate(String branch, Duration t, Map<String, String> env, Predicate<String> hidden) {
         FastForward ff = fastForward(branch, env);
         if (ff == null || !ff.moves()) {
-            return plainSwitch(branch, t, env);
+            return plainSwitch(branch, t, env, hidden);
         }
-        refuseConfigChange(ff.to(), "switching to " + branch + " at " + ff.upstreamName(), "switch", env);
+        refuseConfigChange(ff.to(), "switching to " + branch + " at " + ff.upstreamName(), "switch", env, hidden);
         String local = "refs/heads/" + branch;
         boolean current = local.equals(headRef(env));
         if (!current) {
@@ -1246,7 +1321,7 @@ public final class GitOperations {
      * Spec 114: pull is a fetch, a check that the fetched commit leaves {@code .jharness/} as it is, then a fast-forward
      * merge; a pull that would change project configuration is the user's.
      */
-    private ProcessResult pull(ObjectNode req) {
+    private ProcessResult pull(ObjectNode req, Predicate<String> hidden) {
         Duration t = CallTimeout.of(req, timeout, max);
         List<String> fetch = new ArrayList<>(List.of("fetch", "--no-recurse-submodules", remote(req)));
         ref(fetch, req);
@@ -1256,7 +1331,7 @@ public final class GitOperations {
         }
         Map<String, String> env = env();
         String to = fetchedToMerge(env);
-        refuseConfigChange(to, "pulling from " + remote(req), "pull", env);
+        refuseConfigChange(to, "pulling from " + remote(req), "pull", env, hidden);
         String branch = emptyBranch(env);
         if (branch != null) {
             // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't.
@@ -2228,7 +2303,7 @@ public final class GitOperations {
         }
         List<String> args = args(req);
         if (op(req).equals("pull")) {
-            return pull(req);
+            return pull(req, hidden);
         }
         if (NETWORK_OPS.contains(op(req))) {
             return runNetwork(op(req), args, CallTimeout.of(req, timeout, max));
@@ -2251,10 +2326,10 @@ public final class GitOperations {
             return branchList(args, t, env);
         }
         if (op(req).equals("switch") && bool(req, "update")) {
-            return switchUpdate(args.get(args.size() - 1), t, env);
+            return switchUpdate(args.get(args.size() - 1), t, env, hidden);
         }
         if (op(req).equals("switch") && !bool(req, "create")) {
-            return plainSwitch(args.get(args.size() - 1), t, env);
+            return plainSwitch(args.get(args.size() - 1), t, env, hidden);
         }
         if (hidden != null && FILTERED.contains(op(req))) {
             return filtered(req, args, hidden, t, env);
