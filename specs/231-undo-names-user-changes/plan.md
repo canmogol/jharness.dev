@@ -35,8 +35,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-24
 
 | Case | Answer |
 | --- | --- |
-| Moves a → b → c, or a → b → a, in one turn | The mark is joined with the target's own, never cleared |
-| A move or rename that fails half way and is put back | The mark is set only for a move that stayed |
+| Moves a → b → c, or a → b → a, in one turn | The mark goes along with the text, so only the file that holds it is named; a mark the target has of its own stays |
+| A move or rename that fails half way and is put back | The mark goes along only for a move that stayed; a rename of which neither name could be put back counts as one |
 | An undo that stopped part way, run again | A file that holds the target text though the agent left another counts as restored |
 | The user puts the text back by hand after the refusal | The same rule, so the browser can finish |
 | The agent switched branches between the turns | The file's text differs from what it left: named |

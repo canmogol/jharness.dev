@@ -29,7 +29,8 @@ Status: Draft · Phase: After 0.0.4 · Created: 2026-12-24
 | Between turns | When several turns are undone, what each turn found in a file is compared with what the undone turn before it that changed the file left. Another text, a file gone or one that came back is a change by someone else |
 | When that is no conflict | The text found is the one the undo goes back to, so nothing is lost; or the file already holds that text though the agent left another, as after an undo that stopped part way or when the user put it back |
 | A file moved in a later turn | Its old name is named, as the user's text is in the turns being undone; nothing is written, so the moved file stays too |
-| A file over 10 MB in a later turn | Its text wasn't saved, so it can't be compared: it is named |
+| Changed within a turn, then changed or deleted in a later one | The later turn's copy holds the user's text and the undo would drop it: named |
+| A file over 10 MB in a later turn | Its text wasn't saved, so it can't be compared: it is named. When the first text was over 10 MB too, the undo writes nothing there and no copy is lost, so it runs and lists the file as not restorable, as before |
 | Permission bits | Unchanged: bits someone set between turns stay (spec 227), and are no conflict between turns |
 | The message | For a change between turns it adds that undoing one turn at a time (`/undo`) brings that text back |
 | Deleted in the same turn | When the agent deleted or replaced a file that the user had changed since the agent created it in that turn, the text is gone before any undo. The undo runs, and says that the change is in no copy |
@@ -54,6 +55,8 @@ Status: Draft · Phase: After 0.0.4 · Created: 2026-12-24
 | Gap | Why, and what to do |
 | --- | --- |
 | A formatter or build the agent ran between its edits counts as someone else | The checkpoint sees that the text changed, not who changed it. The file is named; `--force` or one `/undo` at a time goes on |
+| A file that existed before the turn, was changed by the agent and then by the user, and was deleted by the agent in the same turn | `/undo` still stops and names it, as before, though the text is gone already |
+| After an undo that stopped part way, a file it had put back and the agent then changed again can be named | Safe: nothing is written; `--force` goes on |
 | A file moved by the user or a process | Its new name is in no checkpoint, so it stays |
 
 ## Out of scope
