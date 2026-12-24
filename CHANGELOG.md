@@ -1,6 +1,18 @@
 # Changelog
 
-<!-- last-commit: a52a4c029103d70088343629bbf6dc7b2b0b7f7b -->
+<!-- last-commit: 1600618fca821ff24c091abad73611d00b5825bd -->
+
+## 2026-12-24 · 231 Undo names every change of yours
+
+- Fix: `/undo` and `/rewind` stop and name a file with text you added, where they could drop it without a word: when the agent moved the file afterwards, and when you changed it between two turns that `/rewind` goes back over. When a later turn saved your text, the message says that `/undo`, one turn at a time, may bring it back.
+- Fix: a move that can't remove the old file is taken back, and one never overwrites a file that appeared at the new name meanwhile.
+- **Changed:** a formatter or build that ran between the agent's edits counts as a change of yours, so `/rewind` can stop where it ran before. `--force` goes on, and so does one `/undo` at a time when it ran between two turns.
+- When you changed a file the agent had created, and it deleted the file in the same turn, `/undo` says that your change wasn't saved.
+
+## 2026-12-24 · 219 Website fixes
+
+- On jharness.dev, the quick start sets up a model first, so it no longer stops with `no model selected`. The page says that JHarness is open source and a preview, and which version it describes. Six claims now match the docs, and the install commands show in full.
+- The site has link previews, a `robots.txt`, a site map and its own page for addresses that don't exist.
 
 ## 2026-12-24 · v0.0.4
 
