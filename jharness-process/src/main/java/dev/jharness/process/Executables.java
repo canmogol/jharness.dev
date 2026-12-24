@@ -36,6 +36,9 @@ public final class Executables {
             if (!d.isAbsolute()) {
                 continue;
             }
+            if (unnamed(d) || unnamed(d.resolve(name))) {
+                continue;
+            }
             Path realDir = realOrSelf(d);
             if (ws != null && realDir.startsWith(ws)) {
                 continue;
@@ -85,6 +88,9 @@ public final class Executables {
      * nor its folder writable by others.
      */
     public static Optional<Executable> modelHelper(Path binary, Path workspace) {
+        if (unnamed(binary) || unnamed(binary.resolveSibling(MODEL_HELPER))) {
+            return Optional.empty();
+        }
         Path dir = realOrSelf(binary).getParent();
         if (dir == null) {
             return Optional.empty();
@@ -109,6 +115,16 @@ public final class Executables {
         try {
             return Files.getPosixFilePermissions(p).contains(java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE);
         } catch (IOException | UnsupportedOperationException e) {
+            return true;
+        }
+    }
+
+    /** Whether where the path leads has no name to compare with the workspace's. */
+    private static boolean unnamed(Path p) {
+        try {
+            realOrSelf(p);
+            return false;
+        } catch (java.io.UncheckedIOException e) {
             return true;
         }
     }

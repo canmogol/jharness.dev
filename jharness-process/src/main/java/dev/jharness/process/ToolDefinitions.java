@@ -430,6 +430,9 @@ public final class ToolDefinitions {
 
     /** {@code cur}'s existing part by its real name (a case-insensitive disk spells it one way), then the rest; null on error. */
     private static Path realName(Path cur) {
+        if (dev.jharness.events.RealPath.reserved(cur)) {
+            return null;
+        }
         Path existing = cur;
         while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
             existing = existing.getParent();

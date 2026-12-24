@@ -843,7 +843,12 @@ public final class GitOperations {
         if (hidden == null) {
             return path;
         }
-        Path p = RealPath.orAbsolute(top).resolve(path);
+        Path p;
+        try {
+            p = RealPath.orAbsolute(top).resolve(path);
+        } catch (java.io.UncheckedIOException e) {
+            p = top.resolve(path);
+        }
         boolean hides = hidden.test(p.startsWith(workspace.root()) ? workspace.relative(p) : p.toString());
         return hides ? "a file hidden from the agent" : path;
     }

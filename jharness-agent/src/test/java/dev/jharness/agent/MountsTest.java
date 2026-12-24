@@ -283,4 +283,29 @@ class MountsTest {
             assertTrue(s.mounts().list().isEmpty());
         }
     }
+
+    /** Spec 230: a path that starts with a name the system reserves at the top of the disk is no mount, in any of three ways. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.MAC)
+    void aPathThatStartsWithAReservedNameIsNoMount() throws Exception {
+        Files.createDirectories(home.resolve(".jharness"));
+        Files.createDirectories(home.resolve(".aws"));
+        List<Path> all = new ArrayList<>(List.of(Path.of("/.nofollow"), Path.of("/.vol")));
+        for (Path p : List.of(home, home.resolve(".jharness"), home.resolve(".aws"), other)) {
+            all.addAll(dev.jharness.events.OtherNames.of(p.toRealPath()));
+        }
+        for (Path p : all) {
+            String js = js("try { api.requestMount({path: '" + p + "', reason: 'to read'}) } catch (e) { 'refused' }");
+            try (Session s = open("{}", true, js, "done")) {
+                assertThrows(IllegalArgumentException.class, () -> s.mounts().check(p.toString()), p + "");
+                s.loop().turn("mount it", d -> {});
+                assertTrue(resultOf(1).contains("refused"), p + ": " + resultOf(1));
+                assertTrue(s.mounts().list().isEmpty(), p + "");
+            }
+            assertThrows(
+                    dev.jharness.config.ConfigException.class,
+                    () -> Settings.parse("{\"files\": {\"mounts\": [\"" + p + "\"]}}", "t"),
+                    p + "");
+        }
+    }
 }

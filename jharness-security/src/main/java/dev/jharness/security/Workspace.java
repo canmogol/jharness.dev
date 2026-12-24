@@ -24,6 +24,8 @@ public final class Workspace {
     public Workspace(Path root) {
         try {
             this.root = RealPath.of(root);
+        } catch (RealPath.Reserved e) {
+            throw new UncheckedIOException(e.getMessage(), e);
         } catch (IOException e) {
             throw new UncheckedIOException("workspace " + root + " does not exist", e);
         }
@@ -55,6 +57,9 @@ public final class Workspace {
         } catch (InvalidPathException e) {
             throw new PathException("invalid path " + path);
         }
+        if (RealPath.reserved(p)) {
+            throw new PathException(path + " starts with a name macOS keeps for itself; use the plain path");
+        }
         if (!p.startsWith(root)) {
             p = RealPath.shorter(p);
         }
@@ -71,6 +76,8 @@ public final class Workspace {
         Path real;
         try {
             real = RealPath.in(root, existing);
+        } catch (RealPath.Reserved e) {
+            throw new PathException(path + " leads through a link to " + e.getMessage());
         } catch (IOException e) {
             // A dangling symlink: refuse rather than guess where it points.
             throw new PathException(path + " goes through a broken symlink");

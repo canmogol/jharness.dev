@@ -503,4 +503,19 @@ class WorkspaceEditsTest {
                 .getMessage();
         assertTrue(why.contains("b.txt") && why.contains("ask again"), why);
     }
+
+    /** Spec 230: a server's edit names no file by a path that starts with a name the system reserves. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.MAC)
+    void aFileByAReservedNameIsRefused(@org.junit.jupiter.api.io.TempDir java.nio.file.Path t) throws Exception {
+        java.nio.file.Path f = java.nio.file.Files.writeString(t.toRealPath().resolve("a.txt"), "x");
+        for (java.nio.file.Path alias : dev.jharness.events.OtherNames.of(f)) {
+            assertThrows(
+                    WorkspaceEdits.Refused.class,
+                    () -> WorkspaceEdits.path(
+                            com.fasterxml.jackson.databind.node.TextNode.valueOf("file://" + alias),
+                            java.nio.file.Path.of("/")),
+                    alias + "");
+        }
+    }
 }

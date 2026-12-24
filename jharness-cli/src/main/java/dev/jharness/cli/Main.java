@@ -330,6 +330,11 @@ public final class Main implements Callable<Integer> {
         active = this;
         Path ws = dev.jharness.events.RealPath.shorter(
                 (cwd != null ? cwd : Path.of("")).toAbsolutePath().normalize());
+        String unnamed = unnamedFolder(h, ws);
+        if (unnamed != null) {
+            err.println("jharness: " + TerminalSafe.escape(unnamed));
+            return 2;
+        }
         if (!java.nio.file.Files.isDirectory(ws)) {
             err.println("jharness: " + ws + " is not a folder");
             return 2;
@@ -395,6 +400,22 @@ public final class Main implements Callable<Integer> {
             }
             current = null;
         }
+    }
+
+    /** Why a home (the user's own too) or a workspace can't be used by the path given, or null when all can. */
+    static String unnamedFolder(Path home, Path workspace) {
+        for (Path p : java.util.Arrays.asList(home, workspace, Path.of(System.getProperty("user.home")))) {
+            try {
+                if (p != null) {
+                    dev.jharness.events.RealPath.ofExisting(p.toAbsolutePath());
+                }
+            } catch (dev.jharness.events.RealPath.Reserved e) {
+                return e.getMessage();
+            } catch (IOException e) {
+                // Said where it is opened.
+            }
+        }
+        return null;
     }
 
     private int crashed(Throwable e, Path report) {

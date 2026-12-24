@@ -51,6 +51,12 @@ public final class FilePolicy {
         if (user != null && !user.isBlank()) {
             h.add(Path.of(user).toAbsolutePath().normalize());
         }
+        for (Path x : h) {
+            if (RealPath.reserved(x)) {
+                throw new IllegalArgumentException(
+                        "the home folder " + x + " starts with a name macOS keeps for itself; use the plain path");
+            }
+        }
         this.homes = List.copyOf(h);
         this.credentials = credentials(workspace, homes);
         List<Workspace> m = new ArrayList<>();
@@ -76,7 +82,7 @@ public final class FilePolicy {
         }
         LinkedHashSet<Path> keep = new LinkedHashSet<>();
         for (Path k : homes) {
-            forms(k).forEach(f -> keep.addAll(RealPath.names(f)));
+            spelled(k).forEach(f -> keep.addAll(RealPath.names(f)));
         }
         keep.addAll(RealPath.names(workspace.root()));
         for (Path e : HiddenHome.HOST_ENV) {
@@ -89,7 +95,11 @@ public final class FilePolicy {
         }
         LinkedHashSet<Path> all = new LinkedHashSet<>();
         for (Path p : places) {
-            forms(p).forEach(f -> all.addAll(RealPath.names(f)));
+            if (RealPath.reserved(p)) {
+                all.add(p); // known by what it leads to (places)
+                continue;
+            }
+            spelled(p).forEach(f -> all.addAll(RealPath.names(f)));
         }
         List<Credential> out = new ArrayList<>();
         for (Path p : all) {
@@ -215,7 +225,7 @@ public final class FilePolicy {
     public List<Path> jharnessFolders() {
         LinkedHashSet<Path> out = new LinkedHashSet<>();
         for (Path h : homes) {
-            forms(h.resolve(".jharness")).forEach(f -> out.addAll(RealPath.names(f)));
+            spelled(h.resolve(".jharness")).forEach(f -> out.addAll(RealPath.names(f)));
         }
         return List.copyOf(out);
     }
@@ -225,7 +235,10 @@ public final class FilePolicy {
      * compared as written and with its links resolved, in any spelling ({@link Spelling}); empty if none.
      */
     public Optional<Path> jharnessFolder(Path p, boolean holding) {
-        List<Path> forms = forms(p);
+        return jharnessFolder(forms(p), holding);
+    }
+
+    private Optional<Path> jharnessFolder(List<Path> forms, boolean holding) {
         for (Path j : jharnessFolders()) {
             for (Path x : forms) {
                 if (under(x, j) || holding && under(j, x)) {
@@ -265,11 +278,89 @@ public final class FilePolicy {
         return Optional.empty();
     }
 
-    /** {@code p} absolute and normalized, and with its links resolved when that differs. */
-    private static List<Path> forms(Path p) {
+    /**
+     * {@code p} absolute and normalized, and with its links resolved when that differs.
+     *
+     * @throws Workspace.PathException when that is a path with no form to compare ({@link RealPath#reserved})
+     */
+    private static List<Path> spelled(Path p) {
         Path a = p.toAbsolutePath().normalize();
-        String r = realForm(a.toString());
-        return r == null ? List.of(a) : List.of(a, Path.of(r));
+        try {
+            Path r = RealPath.ofExisting(a);
+            return r.equals(a) ? List.of(a) : List.of(a, r);
+        } catch (RealPath.Reserved e) {
+            throw new Workspace.PathException(e.getMessage());
+        } catch (java.io.IOException | RuntimeException e) {
+            return List.of(a);
+        }
+    }
+
+    /** {@link #spelled}, and the path by the home or hidden place that the disk says it is in, when that is another. */
+    private List<Path> forms(Path p) {
+        List<Path> s = spelled(p);
+        return with(s, asked().places().by(s.getLast()));
+    }
+
+    private static List<Path> with(List<Path> forms, Path known) {
+        if (known == null || forms.contains(known)) {
+            return forms;
+        }
+        List<Path> all = new ArrayList<>(forms);
+        all.add(known);
+        return all;
+    }
+
+    /**
+     * The homes, the folders above them and the hidden places that are folders, as they are on the disk now. Not files: a
+     * hard link gives one a second name that is an ordinary file, as it was.
+     */
+    private RealPath.Places places() {
+        LinkedHashSet<Path> known = new LinkedHashSet<>();
+        for (Path h : homes) {
+            for (Path at = spelled(h).getLast(); at != null && at.getNameCount() > 0; at = at.getParent()) {
+                known.add(at);
+            }
+        }
+        List<Path> hidden = new ArrayList<>(jharnessFolders());
+        credentials.forEach(c -> hidden.add(c.shown()));
+        for (Path p : hidden) {
+            if (java.nio.file.Files.isDirectory(p) || RealPath.reserved(p)) {
+                known.add(p);
+            }
+        }
+        return new RealPath.Places(known);
+    }
+
+    /**
+     * What the disk says, asked again after a second: the {@link #places}, and for {@link #hidden}, which is asked for every
+     * result of a search, each folder of the results. A result lies in the folder a listing went through, so its folder says
+     * where it is.
+     */
+    private record Asked(long until, RealPath.Places places, java.util.Map<Path, Optional<Path>> folders) {}
+
+    private volatile Asked asked;
+
+    private Asked asked() {
+        Asked a = asked;
+        if (a == null || System.nanoTime() - a.until() > 0) {
+            a = new Asked(System.nanoTime() + 1_000_000_000L, places(), new java.util.concurrent.ConcurrentHashMap<>());
+            asked = a;
+        }
+        return a;
+    }
+
+    private List<Path> formsOfResult(Path p) {
+        List<Path> s = spelled(p);
+        Path real = s.getLast();
+        Path folder = real.getParent();
+        Path name = real.getFileName();
+        if (folder == null || name == null) {
+            return s;
+        }
+        Asked now = asked();
+        Optional<Path> known = now.folders()
+                .computeIfAbsent(folder, x -> Optional.ofNullable(now.places().by(x)));
+        return with(s, known.map(k -> k.resolve(name)).orElse(null));
     }
 
     /**
@@ -277,23 +368,24 @@ public final class FilePolicy {
      * the same for the home's credential files and folders.
      */
     private void guard(Path real, String asGiven, boolean holding) {
-        Optional<Path> j = jharnessFolder(real, false);
+        List<Path> forms = forms(real);
+        Optional<Path> j = jharnessFolder(forms, false);
         if (j.isPresent()) {
             throw new Workspace.PathException(asGiven + " is in JHarness's own folder " + j.get()
                     + " (settings, keys, logs, sessions), which the agent can't read, list or change");
         }
-        j = holding ? jharnessFolder(real, true) : Optional.empty();
+        j = holding ? jharnessFolder(forms, true) : Optional.empty();
         if (j.isPresent()) {
             throw new Workspace.PathException(asGiven + " holds JHarness's own folder " + j.get()
                     + ", which the agent can't change; name the files or folders beside it instead");
         }
         // Spec 216 (D-250): the home's credential files and folders, like the deny list.
-        Optional<Path> c = credential(real, false);
+        Optional<Path> c = credential(forms, false);
         if (c.isPresent()) {
             throw new Workspace.PathException(asGiven + " is in " + c.get()
                     + ", a credential file or folder JHarness hides from the agent and every process");
         }
-        c = holding ? credential(real, true) : Optional.empty();
+        c = holding ? credential(forms, true) : Optional.empty();
         if (c.isPresent()) {
             throw new Workspace.PathException(asGiven + " holds " + c.get()
                     + ", a credential file or folder JHarness hides; name the files or folders beside it instead");
@@ -433,7 +525,9 @@ public final class FilePolicy {
                 p = Path.of(resultPath);
             }
             Path a = p.isAbsolute() ? p : workspace.root().resolve(p);
-            if (jharnessFolder(a, false).isPresent() || credential(a, false).isPresent()) {
+            List<Path> forms = formsOfResult(a);
+            if (jharnessFolder(forms, false).isPresent()
+                    || credential(forms, false).isPresent()) {
                 return true;
             }
         } catch (RuntimeException e) {

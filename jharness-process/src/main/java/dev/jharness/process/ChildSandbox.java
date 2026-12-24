@@ -51,6 +51,9 @@ public final class ChildSandbox {
         if (e.getNameCount() == 0 || underReplaced(e)) {
             return false;
         }
+        if (unnamed(e) || unnamed(home) || unnamed(workspace)) {
+            return true; // and detect() then runs nothing
+        }
         Path real = realOrAbsolute(e);
         if (real.getNameCount() == 0 || underReplaced(real)) {
             return false;
@@ -476,13 +479,26 @@ public final class ChildSandbox {
     }
 
     static ChildSandbox detect(Policy policy, String osName) {
-        Policy real = real(policy);
         String os = osName.toLowerCase(Locale.ROOT);
         Mechanism m;
+        Policy real;
+        try {
+            real = real(policy);
+        } catch (OperationException e) {
+            return unavailable(policy, os.contains("mac") ? Mechanism.SEATBELT : Mechanism.BUBBLEWRAP, e.getMessage());
+        }
         if (os.contains("mac")) {
             m = Mechanism.SEATBELT;
             if (!Files.isExecutable(SANDBOX_EXEC)) {
                 return unavailable(real, m, SANDBOX_EXEC + " is missing");
+            }
+            Path unseen = notMatched(real);
+            if (unseen != null) {
+                return unavailable(
+                        real,
+                        m,
+                        m.wire() + " doesn't keep a process out of " + unseen
+                                + " by that path; use another path to it");
             }
             try {
                 projectFolderWhereNamesDiffer(real.workspace());
@@ -577,8 +593,67 @@ public final class ChildSandbox {
                     p.deny(),
                     p.state(),
                     p.readable());
+        } catch (RealPath.Reserved e) {
+            throw new OperationException(e.getMessage());
         } catch (IOException e) {
             throw new UncheckedIOException("sandbox folders must exist: " + e.getMessage(), e);
+        }
+    }
+
+    private static final Path TOP = Path.of("/");
+
+    /** What a program on macOS needs to start, so what a rule can't keep it out of for a check. */
+    private static final List<Path> TO_START = List.of(
+            Path.of("/bin/test"),
+            Path.of("/usr/lib"),
+            Path.of("/System/Library"),
+            Path.of("/System/Volumes/Preboot"),
+            Path.of("/private/var/db"));
+
+    /**
+     * Spec 230: the first of the policy's folders that a Seatbelt rule doesn't match by the path the profile gives it; null
+     * when it matches all of them. Seatbelt compares names, and one it doesn't know for a folder would keep nobody out, so
+     * it is asked before anything runs.
+     */
+    private static Path notMatched(Policy p) {
+        java.util.LinkedHashSet<Path> all = new java.util.LinkedHashSet<>(p.hidden());
+        all.add(p.workspace());
+        all.add(p.tmp());
+        if (p.state() != null) {
+            all.add(realOrAbsolute(p.state().getParent()));
+        }
+        List<Path> asked = all.stream()
+                .filter(x -> Files.exists(x) && TO_START.stream().noneMatch(n -> n.startsWith(x)))
+                .toList();
+        // All at once first, as they nearly always match.
+        return asked.isEmpty() || !sees(asked)
+                ? null
+                : asked.stream().filter(x -> sees(List.of(x))).findFirst().orElse(null);
+    }
+
+    /** Whether a process that a rule keeps out of these paths finds one of them. */
+    private static boolean sees(List<Path> paths) {
+        StringBuilder rule = new StringBuilder("(version 1)(allow default)(deny file-read*");
+        List<String> argv = new ArrayList<>(
+                List.of(SANDBOX_EXEC.toString(), "-p", "", TO_START.getFirst().toString()));
+        for (Path x : paths) {
+            rule.append(" (subpath ").append(quote(x)).append(')');
+            if (argv.size() > 4) {
+                argv.add("-o");
+            }
+            argv.add("-e");
+            argv.add(x.toString());
+        }
+        argv.set(2, rule.append(')').toString());
+        return ProcessRunner.probe(argv, TOP, Duration.ofSeconds(15)).exitCode() != 1;
+    }
+
+    private static boolean unnamed(Path p) {
+        try {
+            realOrAbsolute(p);
+            return false;
+        } catch (OperationException e) {
+            return true;
         }
     }
 
@@ -607,9 +682,17 @@ public final class ChildSandbox {
         return java.util.Optional.of(t);
     }
 
-    /** Seatbelt matches a path by the form {@link RealPath} gives it. */
+    /** Seatbelt matches a path by the form {@link RealPath} gives it; a path that has none refuses the run. */
     static Path realOrAbsolute(Path p) {
-        return RealPath.orAbsolute(p);
+        try {
+            return RealPath.orAbsolute(p);
+        } catch (UncheckedIOException e) {
+            if (e.getCause() instanceof RealPath.Reserved r && underReplaced(r.path())) {
+                return r.path(); // the child's own there, not JHarness's
+            }
+            throw new OperationException("the OS sandbox can't hide or open " + p + ": "
+                    + e.getCause().getMessage());
+        }
     }
 
     private static String clip(String s) {
@@ -1626,6 +1709,9 @@ public final class ChildSandbox {
     }
 
     static String quote(Path p) {
+        if (RealPath.reserved(p) && !underReplaced(p)) {
+            throw new OperationException("the OS sandbox can't name " + p + "; use its plain path");
+        }
         return "\"" + p.toString().replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 

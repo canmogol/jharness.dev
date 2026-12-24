@@ -1,5 +1,6 @@
 package dev.jharness.cli;
 
+import dev.jharness.events.RealPath;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -50,17 +51,19 @@ final class MountChoices {
 
     /** The names of the folders in {@code dir} that start with {@code prefix}, sorted, at most {@link #MAX}. */
     private static List<String> list(Path dir, String prefix, Path ws, Path jharness) {
-        if (!Files.isDirectory(dir)) {
+        if (RealPath.reserved(dir.toAbsolutePath()) || !Files.isDirectory(dir)) {
             return List.of();
         }
         try (Stream<Path> s = Files.list(dir)) {
             return s.filter(p -> {
                         String n = p.getFileName().toString();
-                        return n.startsWith(prefix)
-                                && (prefix.startsWith(".") || !n.startsWith("."))
-                                && Files.isDirectory(p)
-                                && !real(p).equals(ws)
-                                && !real(p).equals(jharness);
+                        if (!n.startsWith(prefix)
+                                || !prefix.startsWith(".") && n.startsWith(".")
+                                || !Files.isDirectory(p)) {
+                            return false;
+                        }
+                        Path r = real(p);
+                        return r != null && !r.equals(ws) && !r.equals(jharness);
                     })
                     .map(p -> p.getFileName().toString())
                     .sorted(String.CASE_INSENSITIVE_ORDER)
@@ -71,7 +74,12 @@ final class MountChoices {
         }
     }
 
+    /** Null for a link to a path that can't be mounted ({@link RealPath#reserved}). */
     private static Path real(Path p) {
-        return dev.jharness.events.RealPath.orAbsolute(p);
+        try {
+            return RealPath.orAbsolute(p);
+        } catch (java.io.UncheckedIOException e) {
+            return null;
+        }
     }
 }

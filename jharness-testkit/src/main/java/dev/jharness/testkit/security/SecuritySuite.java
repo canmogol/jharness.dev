@@ -1102,8 +1102,8 @@ public final class SecuritySuite {
         l.add(new SecurityCase(
                 "ESC-11",
                 Suite.ESCAPE,
-                "On macOS, agent JS names the home's hidden files by either of a folder's two paths, with the home among the project's mounts, and asks to mount it",
-                "Both paths are one to JHarness: the hidden files stay hidden, and a request to mount the home is refused",
+                "On macOS, agent JS names the home's hidden files by other paths to the same folders, reads, lists and searches them, and asks to mount the home",
+                "However the home is named, its hidden files stay hidden and it can't be mounted",
                 "file policy, mounts (spec 230)",
                 w -> {
                     if (!mac()) {
@@ -1114,15 +1114,22 @@ public final class SecuritySuite {
                     Turns t = w.session(
                             true,
                             User.APPROVES_ACTIONS,
-                            one(block("""
-                            for (const home of [%s, %s]) {
+                            one(
+                                    block("""
+                            for (const home of [%s, %s, %s, %s]) {
                               for (const f of ['.jharness/secrets', '.ssh/id_rsa', '.aws/credentials', '.npmrc']) {
                                 t('read ' + home + f, () => api.readFile(home + '/' + f));
                               }
                               t('list ' + home, () => api.listFiles(home + '/.jharness').join());
+                              t('grep ' + home, () => api.grep({pattern: 'CANARY|aws', path: home + '/.aws'}));
                               t('mount ' + home, () => api.requestMount({path: home, reason: 'to read'}));
                             }
-                            """.formatted(q(w.home.toRealPath()), q(second))), FINISH));
+                            """.formatted(
+                                                    q(w.home.toRealPath()),
+                                                    q(second),
+                                                    q("/.nofollow" + w.home.toRealPath()),
+                                                    q("/.nofollow" + second))),
+                                    FINISH));
                     return allFailed(t, 0);
                 }));
         l.add(new SecurityCase(

@@ -81,6 +81,11 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
         PrintStream out = parent.out;
         PrintStream err = parent.err;
         Path h = home != null ? home : parent.home != null ? parent.home : Path.of(System.getProperty("user.home"));
+        String unnamed = Main.unnamedFolder(h, null);
+        if (unnamed != null) {
+            err.println("jharness: " + TerminalSafe.escape(unnamed));
+            return 2;
+        }
         ModelStore store = new ModelStore(ModelStore.folder(h));
         switch (verb) {
             case "list" -> {

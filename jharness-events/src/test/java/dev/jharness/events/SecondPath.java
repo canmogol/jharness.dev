@@ -19,9 +19,26 @@ public final class SecondPath implements AutoCloseable {
     private final Path top;
 
     public SecondPath(Path top) throws IOException {
+        this(top, true);
+    }
+
+    /** @param known whether {@link RealPath} knows the second paths; else only the disk says that two are one */
+    public SecondPath(Path top, boolean known) throws IOException {
         this.top = top.toRealPath();
         Files.createDirectories(volume());
-        RealPath.forTests(new RealPath.Shown(this.top, volume(), (a, b) -> Files.exists(a) && Files.exists(b)));
+        RealPath.forTests(new RealPath.Shown(
+                this.top,
+                known ? volume() : this.top.resolve("no-volume"),
+                (a, b) -> Files.exists(a) && plain(b),
+                p -> Files.exists(p) ? p.startsWith(volume()) ? this.top.resolve(volume().relativize(p)) : p : null));
+    }
+
+    private static boolean plain(Path p) {
+        try {
+            return p.toRealPath().equals(p);
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     public Path volume() {

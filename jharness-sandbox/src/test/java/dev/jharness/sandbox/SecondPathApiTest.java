@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import dev.jharness.config.Timeouts;
 import dev.jharness.events.Origin;
+import dev.jharness.events.OtherNames;
 import dev.jharness.events.SecondPath;
 import dev.jharness.process.ChildSandbox;
 import dev.jharness.process.Executables;
@@ -13,6 +14,7 @@ import dev.jharness.process.ProcessRunner;
 import dev.jharness.process.Search;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.PermissionGate;
+import dev.jharness.security.Workspace;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -155,5 +157,41 @@ class SecondPathApiTest {
         }
         assertEquals("MARKER-SECRET\n", Files.readString(home.resolve(".aws/credentials")));
         assertTrue(Files.exists(fx.root.resolve("src/App.java")));
+    }
+
+    /** With the top of the disk as the workspace, no call takes a path that starts with a name the system reserves. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void noCallTakesAPathThatStartsWithAReservedName() throws Exception {
+        Fixture fx = new Fixture(tmp);
+        Path top = Files.createDirectories(tmp.resolve("users")).toRealPath();
+        plant(top);
+        Path home = top.resolve("me");
+        Workspace whole = new Workspace(Path.of("/"));
+        FilePolicy policy = new FilePolicy(whole, List.of(), List.of(), home);
+        ApiServices api = new ApiServices(
+                policy,
+                PermissionGate.allowAll(),
+                fx.bus,
+                () -> Origin.main(1),
+                new JavaSearch(whole, policy.denyList()),
+                null);
+        iso = Fixture.isolate(Fixture.profile(Map.of()), fx.bus);
+        for (Path alias : OtherNames.of(home)) {
+            for (String f : List.of("/.aws", "/Library/Keychains", "/.jharness", "", "/notes.txt")) {
+                String p = "'" + alias + f + "'";
+                for (String js : List.of(
+                        "api.grep({pattern: 'MARKER', path: " + p + "})",
+                        "api.listFiles({path: " + p + "})",
+                        "api.readFile(" + p + ")",
+                        "api.stat(" + p + ")",
+                        "api.writeFile(" + p + ", 'x')",
+                        "api.deleteFolder(" + p + ")")) {
+                    RunResult r = iso.run(js, api);
+                    assertEquals("error", r.status(), js + " -> " + r.value());
+                    assertFalse(String.valueOf(r.error()).contains("MARKER"), js + " -> " + r.error());
+                }
+            }
+        }
     }
 }

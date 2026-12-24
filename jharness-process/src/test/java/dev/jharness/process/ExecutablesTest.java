@@ -133,4 +133,21 @@ class ExecutablesTest {
         // PATH lookups never name it: it isn't a built-in tool.
         assertFalse(Executables.BUILT_IN.contains(Executables.MODEL_HELPER));
     }
+
+    /** Spec 230: a PATH entry that starts with a name the system reserves finds nothing, in the workspace or out of it. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.MAC)
+    void aPathEntryThatStartsWithAReservedNameFindsNothing() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        Path planted = Files.createDirectories(ws.resolve("bin")).resolve("git");
+        Files.writeString(planted, "#!/bin/sh\n");
+        Files.setPosixFilePermissions(planted, PosixFilePermissions.fromString("rwx------"));
+        for (Path alias : dev.jharness.events.OtherNames.of(planted.getParent())) {
+            assertTrue(Executables.resolve("git", alias.toString(), ws).isEmpty(), alias + "");
+            assertTrue(
+                    Executables.resolve("git", alias.toString(), tmp.resolve("none"))
+                            .isEmpty(),
+                    alias + "");
+        }
+    }
 }

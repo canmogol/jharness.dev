@@ -80,6 +80,11 @@ final class UsageCommand implements Callable<Integer> {
         Path h = home != null ? home : parent.home != null ? parent.home : Path.of(System.getProperty("user.home"));
         Path c = cwd != null ? cwd : parent.cwd;
         Path ws = (c != null ? c : Path.of("")).toAbsolutePath().normalize();
+        String unnamed = Main.unnamedFolder(h, ws);
+        if (unnamed != null) {
+            err.println("jharness: " + TerminalSafe.escape(unnamed));
+            return 2;
+        }
         ZoneId z = zone != null ? zone : ZoneId.systemDefault();
         if (days < 1 || days > MAX_DAYS) {
             err.println("jharness usage: --days must be 1 to " + MAX_DAYS);
