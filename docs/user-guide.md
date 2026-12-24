@@ -869,7 +869,7 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
 ```
 jharness -p "explain src/"                                     # print the reply
 jharness -p "fix the test" --output json --mode accept-edits   # for scripts and CI
-jharness -p "/review src"                                      # slash commands work too
+jharness -p "/c-review src"                                    # your own commands work too
 jharness -p "fix the build" --max-cost 2                       # stop once it has cost $2
 ```
 

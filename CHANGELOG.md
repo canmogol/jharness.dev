@@ -15,17 +15,25 @@ Changes since v0.0.3 that can surprise someone who upgrades. The entries below, 
 - **Links in a project's `.jharness`.** Nothing loads through a link, except a few settings that make JHarness stricter, such as `files.deny` and network `deny` lines; your own limits (`sandbox`, `agent`) in a linked file no longer count (229). On Linux, no process runs when `.jharness` itself is a link. Replace the link with the real file or folder.
 - **`~/.jharness`.** The agent can't read, list, stage or change anything there, also when the workspace is your home folder or a folder above it (212). On Linux, if `~/.jharness` is a link and the workspace holds that link, no process runs.
 - **Credential files in the home.** Processes can't read many more of them, such as `~/.npmrc`, `~/.git-credentials`, `~/.docker/config.json` and `~/.config/gh` (177), or the App Store Connect key folders `~/.appstoreconnect`, `~/.private_keys` and `~/private_keys` (228). With the home as the workspace the agent can't either (216). Maven no longer reads `~/.m2/settings.xml`, so your mirrors, profiles and server passwords there don't apply unless you give the file back with `reads` (186).
+- **macOS: one project, one path.** A project opened with `--cwd /System/Volumes/Data/...` is now the one at the short path: trust is asked again, and its older sessions and saved approvals aren't found (230).
 - **macOS keychain.** Processes can't read it, so a tool that keeps its token there fails (184).
 - **Linux: what a process sees.** Only the system folders, its toolchain, the workspace and a few named folders (197). Add others with `processes.readable`. Docker, the session bus and SSH agents outside the sandbox can't be reached (194), and `/tmp` is the process's own (101).
 - **Linux: bubblewrap 0.8 and glibc 2.34.** With an older one, such as Ubuntu 22.04's bubblewrap 0.6, a tool with `reads` doesn't run (201).
 - **Compaction.** Claude Opus 5.5 and Sonnet 5.5 get their 1,000,000-token window instead of 200,000, so compaction starts much later and late requests cost more (109). `contextWindow` or a profile's `compactAt` keeps it lower. A profile whose `price` lists tiers compacts below the first one (204).
 - **Prompt cache.** Requests don't change unless you set `promptCacheTtl`. The cost shown for cached tokens is lower on Opus and Sonnet 5.5 and 5.6, and on Fable and Mythos 5.1 and later, because the default read price was too high (205, D-256).
 - **File writes.** The agent's writes replace the file with a new one. A hard link's other names keep the old text, and extended attributes and ACLs are lost (212).
-- **Git, folders.** `api.git` `add` and `restore` of a folder leave hidden files alone and say how many. A `restore` of more than 1,000 files is refused, `switch` and `pull` refuse to overwrite an ignored file, and `pull` needs `ref` when the branch has no upstream or several (227).
+- **Git, folders.** `api.git` `add` and `restore` of a folder leave hidden files alone and say how many. A `restore` of more than 1,000 files is refused, `switch` and `pull` refuse to overwrite an ignored file, and `pull` needs `ref` when the branch has no upstream or several (227). Both are refused when a name in another spelling would replace a `.jharness` or uncommitted changes (230).
 - **Git tokens.** A token in `git.credentials` with a space, a control character or a non-ASCII character stops start-up (200). A remote URL with a user name or password in it is refused (134).
 - **Instruction files and history.** The repository's `AGENTS.md` is read by default (144), and so are instruction files in subfolders (165). Prompt history is per project, and the old shared history isn't read (129).
 - **Language servers.** In a trusted project, the first edit of a file starts its language server when one is on `PATH`, for Java, TypeScript, Go and Python (166). `/lsp` turns it off.
 - **Extensions.** Agents, skills, functions, hooks, commands, plugins and tool definitions that others can write, or that another user owns, are refused (177, 179).
+
+## 2026-12-24 · 230 One folder at two paths, one name in two spellings
+
+- Security fix, macOS: `~/.jharness`, the login files in your home and a project's hidden files stay hidden however a path to them is written, for the agent and for builds. Mounts, `--cwd` and `--home` follow the same rule.
+- **Changed:** on macOS, `/System/Volumes/Data/Users/me/src` and `/Users/me/src` are one project. One you opened by the long path is asked about trust once more, and its older sessions and saved approvals stay under the long path.
+- **Changed:** on macOS, a path that starts with one of the names the system keeps for itself at the top of the disk is refused everywhere. No process runs when a hidden link's resolved path starts with one, or when the sandbox's rules don't cover the project or your home; the message says why.
+- Fix: on a disk that takes `DOCS` and `docs` for one name, as macOS does, `api.git` `switch` and `pull` are refused when a name on the other branch would replace a `.jharness` or uncommitted changes of yours.
 
 ## 2026-12-23 · 229 Project settings only from a real folder
 
