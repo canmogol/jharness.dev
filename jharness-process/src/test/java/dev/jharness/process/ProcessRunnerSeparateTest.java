@@ -233,4 +233,35 @@ class ProcessRunnerSeparateTest {
             }
         }
     }
+
+    /** Spec 229: output of any length reaches the reader whole; only its start is kept, for the event. */
+    @Test
+    void aStreamedRunHandsOverEverything() throws Exception {
+        String body = "i=0; while [ $i -lt 40 ]; do head -c 100000 /dev/zero; i=$((i+1)); done; printf end";
+        java.util.concurrent.atomic.AtomicLong got = new java.util.concurrent.atomic.AtomicLong();
+        ProcessRunner.Separate r = streamed(body, Duration.ofSeconds(30), b -> got.addAndGet(b.length));
+        assertEquals(0, r.exitCode());
+        assertEquals(4_000_003, got.get());
+        assertFalse(r.stdoutCut());
+        assertEquals(65_536, r.stdout().length);
+        var completed = events.getLast();
+        assertEquals("process.completed", completed.type());
+        assertTrue(completed.body().get("outputTruncated").asBoolean());
+    }
+
+    @Test
+    void aStreamedRunThatIsntHandedOverWholeSaysSo() throws Exception {
+        ProcessRunner.Separate r = streamed("echo one", Duration.ofSeconds(10), b -> {
+            throw new IllegalStateException("the reader failed");
+        });
+        assertTrue(r.stdoutCut());
+        r = streamed("echo one; exec sleep 60", Duration.ofSeconds(1), b -> {});
+        assertTrue(r.timedOut());
+        assertEquals(-1, r.exitCode());
+    }
+
+    private ProcessRunner.Separate streamed(String body, Duration timeout, java.util.function.Consumer<byte[]> each)
+            throws Exception {
+        return runner().runStreamed(fixture(body), List.of(), tmp, timeout, Map.of(), ChildSandbox.Grants.NONE, each);
+    }
 }

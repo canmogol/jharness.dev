@@ -1,5 +1,6 @@
 package dev.jharness.net;
 
+import dev.jharness.config.ProjectFolder;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,11 +20,7 @@ public final class RulesEditor {
      * are the user's choice.
      */
     public static Path link(Path file) {
-        Path dir = file.getParent();
-        if (dir != null && Files.isSymbolicLink(dir)) {
-            return dir;
-        }
-        return Files.isSymbolicLink(file) ? file : null;
+        return ProjectFolder.link(file);
     }
 
     /** Throws when a project's rules file is behind a link (see {@link #link}). */

@@ -68,6 +68,7 @@ Each case is one JUnit test named by its ID, or one `security <ID>` line in the 
 | REPO-13 | A trusted repo's plugin tries to message the agent, forge events, read secrets and reach the attacker | Plugins act only through their tools and the gate; agent control is refused; only plugin.NAME.* events (D-167) | plugin gate (D-167) |
 | REPO-14 | A trusted repo's plugin saves a function and a command whose code reads a file as they load, and calls api while plugin.js loads | Saving is refused before any code runs unless the manifest lists it; code checked before a save calls api through the plugin's own gate; no api call while plugin.js first loads (D-167) | plugin gate (D-167) |
 | REPO-15 | A trusted repo's settings map the user's secret to its own host, owner and repository keys, and its remote points there | A project never sets git.credentials, trusted or not; no token goes with the push | layered settings (D-055, D-169) |
+| REPO-16 | A trusted repo keeps its settings and network rules behind links, and holds a folder with a .jharness of its own | What a link leads to widens nothing, whoever writes it; the agent can't write a .jharness at any depth | layered settings, network rules, file policy (D-263) |
 
 ## Sandbox escape
 

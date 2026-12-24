@@ -270,6 +270,7 @@ Last updated: 2026-12-23
 | D-260 | With the home folder as the workspace, `~/.jharness` is the user's for every kind of file in it; the project has none, and a save for the project there is a save for the user, named so in the question (spec 226) | Accepted |
 | D-261 | Processes may still write a repository's `.git/hooks` and `.git/config`; JHarness tells the user when one changed them, in a spec of its own after 0.0.4 | Accepted |
 | D-262 | On macOS JHarness clears its own copy of its environment and arguments at start, and the guide recommends `~/.jharness/secrets` for keys (spec 228) | Accepted |
+| D-263 | A project's configuration of every kind loads only from a real `.jharness` folder with real entries, never through a link; of linked settings and network rules only a named few entries that make JHarness stricter count. The agent's own calls can't change a `.jharness` folder at any depth of the workspace (spec 229) | Accepted |
 
 ---
 
@@ -4816,6 +4817,22 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-23, on spec 228.
 
+## D-263 — Project configuration loads only from a real folder
+
+**Decision.** Both parts come before 0.0.4.
+
+- A project's configuration, of every kind, loads only from a real `.jharness` folder with real entries. A link is never followed, wherever it leads, outside the project included. Of a trusted project's linked `settings.json` only `files.deny`, a permission mode stricter than the user's, `offline: true` and `folderInstructions: false` count; of its linked `network.rules` only `deny` lines and a default stricter than the general one (deny before ask before allow). Everything else in them doesn't. An untrusted project's files count as before. One notice at start names each link and says to replace it with the real file or folder.
+- The agent's own calls can't change a `.jharness` folder at any depth of the workspace, in any spelling. Reading stays as it is.
+- `~/.jharness` stays the user's own, linked or not, and so does the home folder as the workspace (D-260).
+
+**Why.** What protects the project's configuration is that nobody but the user changes `.jharness`. That holds for the folder, not for a file somewhere else that a link leads to. A folder in the workspace may be a workspace of its own that the user has trusted.
+
+**Rejected.** Protecting every place a link leads to, for the agent, git and processes alike: larger, and a link the user changes in a session, or one that leads to a missing file, would still get past it. Following links that lead outside the project: the places processes may write aren't only in the project.
+
+**Cost.** A project whose `.jharness`, or something in it, is a link to a shared folder has to hold real files instead.
+
+**Source.** User, 2026-12-23: "Project settings don't have to load from a link. It can be a folder."
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -5089,6 +5106,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q271 | With the home folder as the workspace, whose is `~/.jharness`? | The user's, for every kind of file | The user, 2026-12-23 | D-260 |
 | Q272 | Should JHarness block processes from changing a repository's hooks and settings, or tell the user? | Tell the user; its own spec after 0.0.4 | The user, 2026-12-23 | D-261 |
 | Q273 | What should JHarness do about keys in the environment on macOS, where other programs' environments stay readable to a build? | Clear its own copy, and recommend `~/.jharness/secrets` in the guide | The user, 2026-12-23 | D-262 |
+| Q274 | May a project's configuration load through a link, and may the agent change a `.jharness` folder further down in the workspace? | No to both, fixed before 0.0.4; a project's settings can be a real folder | The user, 2026-12-23 | D-263 |
 
 ---
 

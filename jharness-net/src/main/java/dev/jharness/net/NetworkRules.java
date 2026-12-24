@@ -9,7 +9,8 @@ import java.util.Optional;
  * Decides one connection (D-012, D-025, AC-02): built-in denies unless an {@code allow} names the
  * address explicitly; the project file first (every line when trusted, only {@code deny} lines when
  * not); then the general file with the automatic allows; within a file {@code deny} beats
- * {@code allow}; no match falls to the default (the project's when trusted), else {@code ask}. In
+ * {@code allow}; no match falls to the default (the project's when trusted; of a trusted project's
+ * file behind a link only when it is the stricter one, D-263), else {@code ask}. In
  * offline mode (D-033, D-055) no match is denied and the files' {@code default} lines don't apply.
  */
 public final class NetworkRules {
@@ -38,12 +39,25 @@ public final class NetworkRules {
     private final boolean trusted;
     private final List<Rule> automatic;
     private final boolean offline;
+    private final boolean stricterDefault;
 
     public NetworkRules(RulesFile general, RulesFile project, boolean trusted, List<Rule> automatic) {
         this(general, project, trusted, automatic, false);
     }
 
     public NetworkRules(RulesFile general, RulesFile project, boolean trusted, List<Rule> automatic, boolean offline) {
+        this(general, project, trusted, automatic, offline, false);
+    }
+
+    /** @param stricterDefault whether the default of a project whose allow lines don't count applies when it is the stricter one */
+    public NetworkRules(
+            RulesFile general,
+            RulesFile project,
+            boolean trusted,
+            List<Rule> automatic,
+            boolean offline,
+            boolean stricterDefault) {
+        this.stricterDefault = stricterDefault;
         this.offline = offline;
         this.general = general;
         this.project = project;
@@ -148,7 +162,9 @@ public final class NetworkRules {
         if (offline) {
             return new Decision(Rule.Action.DENY, "offline mode: no allow rule matches " + host);
         }
-        if (trusted && project.defaultAction().isPresent()) {
+        Rule.Action generalDefault = general.defaultAction().orElse(Rule.Action.ASK);
+        if (project.defaultAction().isPresent()
+                && (trusted || stricterDefault && project.defaultAction().get().stricterThan(generalDefault))) {
             return new Decision(
                     project.defaultAction().get(),
                     "default " + project.defaultAction().get().word() + " (" + project.path() + ")");

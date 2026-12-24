@@ -25,6 +25,11 @@ public record Rule(Action action, Target target, int port, String source) {
             };
         }
 
+        /** Whether this answer lets less through: deny before ask before allow. */
+        boolean stricterThan(Action other) {
+            return this != other && (this == DENY || other == ALLOW);
+        }
+
         public String word() {
             return name().toLowerCase(Locale.ROOT);
         }

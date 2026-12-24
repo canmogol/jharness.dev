@@ -80,6 +80,11 @@ public final class SkillLibrary {
         this.origin = origin;
     }
 
+    /** Whether the project's folder is behind a link now, so nothing in it loads. */
+    private boolean linked() {
+        return dev.jharness.config.ProjectFolder.link(projectDir) != null;
+    }
+
     static Path userFolder(Path home) {
         return home.resolve(".jharness").resolve("skills");
     }
@@ -91,7 +96,7 @@ public final class SkillLibrary {
     /** The project's skill folders, by name, for the trust question; read before the project is trusted, so nothing runs. */
     public static List<String> projectSkills(Path home, Path workspace) {
         Path root = projectFolder(workspace);
-        if (dev.jharness.config.ProjectFolder.isUsers(home, workspace, "skills")
+        if (!dev.jharness.config.ProjectFolder.loads(home, workspace, "skills")
                 || !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
             return List.of();
         }
@@ -327,15 +332,17 @@ public final class SkillLibrary {
     }
 
     private void refresh() {
-        String now = stamp(userDir) + "|" + (projectDir == null ? "" : stamp(projectDir));
+        String now = stamp(userDir) + "|" + (projectDir == null ? "" : linked() ? "link" : stamp(projectDir));
         if (now.equals(stamp)) {
             return;
         }
         Map<String, Skill> found = new TreeMap<>();
         Map<String, String> errs = new TreeMap<>();
-        read(userDir, "user", found, errs, false);
-        if (projectDir != null) {
-            read(projectDir, "project", found, errs, true);
+        read(userDir, "user", found, errs);
+        if (projectDir != null && linked()) {
+            errs.put(".jharness/skills/", "is behind a link; a project's skills load only from its own folder");
+        } else if (projectDir != null) {
+            read(projectDir, "project", found, errs);
         }
         if (found.size() > MAX_SKILLS) {
             List<String> names = new ArrayList<>(found.keySet());
@@ -381,13 +388,8 @@ public final class SkillLibrary {
         return b.toString();
     }
 
-    private static void read(
-            Path root, String scope, Map<String, Skill> found, Map<String, String> errs, boolean project) {
+    private static void read(Path root, String scope, Map<String, Skill> found, Map<String, String> errs) {
         String prefix = scope.equals("user") ? "~/.jharness/skills/" : ".jharness/skills/";
-        if (project && Files.isSymbolicLink(root)) {
-            errs.put(prefix, "is a link; a project's skills load only from its own folder");
-            return;
-        }
         if (!Files.isDirectory(root)) {
             return;
         }
