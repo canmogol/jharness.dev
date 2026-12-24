@@ -835,6 +835,52 @@ class GitFileSafetyTest {
         assertFalse(r.restored().contains("b.md"), r.message());
     }
 
+    /** A file someone else puts at the new name while the move runs is never overwritten or removed. */
+    @Test
+    void aMoveLeavesAFileThatAppearedAtTheNewName() throws Exception {
+        write("keep/a.md", "old\n");
+        fx.bus.subscribe(ev -> {
+            if (ev.type().equals("checkpoint.saved")
+                    && ev.body().path("path").asText().equals("b.md")) {
+                try {
+                    write("b.md", "mine\n");
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        });
+        for (String mode : List.of("rwxr-xr-x", "r-xr-xr-x")) {
+            Files.deleteIfExists(root.resolve("b.md"));
+            chmod("keep", mode);
+            try {
+                RunResult r = run(PermissionGate.allowAll(), "api.moveFile('keep/a.md', 'b.md')");
+                assertNotEquals("ok", r.status());
+                assertTrue(
+                        r.error().toString().contains("nothing was moved"),
+                        r.error().toString());
+            } finally {
+                chmod("keep", "rwxr-xr-x");
+            }
+            assertEquals("mine\n", read("b.md"));
+            assertEquals("old\n", read("keep/a.md"));
+        }
+        assertEquals(List.of(), cp.turns(), "nothing to undo");
+    }
+
+    /** A move that was taken back leaves no record of a file the agent never changed, and says why it failed. */
+    @Test
+    void aMoveTakenBackLeavesNoRecordOfTheOldFile() throws Exception {
+        write("keep/a.md", "mine\n");
+        chmod("keep", "r-xr-xr-x");
+        try {
+            RunResult r = run(PermissionGate.allowAll(), "api.moveFile('keep/a.md', 'b.md')");
+            assertTrue(r.error().toString().contains("AccessDenied"), r.error().toString());
+        } finally {
+            chmod("keep", "rwxr-xr-x");
+        }
+        assertEquals(List.of(), cp.turns());
+    }
+
     /** When the new file can't be taken back either, both hold the user's text and undo names the one it would delete. */
     @Test
     void aMoveThatCantBeTakenBackLeavesTheTextInBothFiles() throws Exception {

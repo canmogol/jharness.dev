@@ -474,6 +474,11 @@ public final class Checkpoints {
         }
     }
 
+    /** Whether the turn has a record of the file. */
+    synchronized boolean changed(int turn, Path file) {
+        return turns.getOrDefault(turn, Map.of()).containsKey(file);
+    }
+
     /**
      * Drops what {@link #beforeChange} just saved for a change that then didn't happen, so
      * {@code /undo} never "restores" a file the agent didn't touch (such as deleting one someone else created meanwhile).

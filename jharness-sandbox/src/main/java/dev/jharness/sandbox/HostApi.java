@@ -397,8 +397,21 @@ public final class HostApi {
     private void move(Path src, String relFrom, Path dst, String relTo, String diff, PlainFiles.Kept text)
             throws IOException {
         Checkpoints cp = s.checkpoints();
+        // Whether the turn had changed the old file before this move, so its record isn't this move's to drop.
+        boolean known = cp != null && cp.changed(turn(), src);
         boolean first = cp != null && cp.beforeChange(turn(), dst, relTo);
-        save(dst, relTo, text.data(), text.perms());
+        try {
+            create(dst, text);
+        } catch (IOException | RuntimeException x) {
+            if (first) {
+                cp.forget(turn(), dst);
+            }
+            if (x instanceof PlainFiles.NotPlain) {
+                throw new IllegalArgumentException(
+                        relTo + " changed after it was checked (" + x.getMessage() + "); nothing was moved");
+            }
+            throw x;
+        }
         try {
             if (cp != null) {
                 cp.afterChange(turn(), dst);
@@ -411,8 +424,11 @@ public final class HostApi {
                 } else if (cp != null) {
                     cp.afterChange(turn(), dst);
                 }
+                if (cp != null && !known) {
+                    cp.forgetUnchanged(turn(), src);
+                }
                 throw new IOException(
-                        relFrom + " wasn't moved: the old file couldn't be removed (" + x.getMessage() + ")", x);
+                        relFrom + " wasn't moved: the old file couldn't be removed (" + message(x) + ")", x);
             }
             changed(relTo, diff);
             if (!PlainFiles.exists(src)) {
@@ -423,11 +439,20 @@ public final class HostApi {
                 cp.copied(turn(), java.util.Map.of(src, dst));
             }
             throw new IOException(
-                    "the move stopped half way (" + x.getMessage() + "): both " + relFrom + " and " + relTo
+                    "the move stopped half way (" + message(x) + "): both " + relFrom + " and " + relTo
                             + " are there now",
                     x);
         }
         changed(relTo, diff);
+    }
+
+    /** Writes a moved file under its new name, never over a file that someone else put there since it was checked. */
+    private void create(Path dst, PlainFiles.Kept text) throws IOException {
+        if (dev.jharness.lsp.NonBlockingFolder.supported()) {
+            PlainFiles.write(s.workspace().root(), dst, text.data(), true, text.perms());
+        } else {
+            PlainFiles.save(s.workspace().root(), dst, text.data(), text.perms());
+        }
     }
 
     /** Removes the new file of a failed move, but only while both files hold just the text that was moved. */
