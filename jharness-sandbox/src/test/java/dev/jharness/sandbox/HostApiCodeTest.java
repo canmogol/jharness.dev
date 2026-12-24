@@ -804,4 +804,120 @@ class HostApiCodeTest {
             return false;
         }
     }
+
+    private static final String GADGET =
+            "{\"op\": \"rename\", \"path\": \"%s\", \"symbol\": \"Widget\", \"newName\": \"Gadget\"}";
+
+    /** Spec 231: what the user added to a file before a rename moved it is named under the new name, and stays. */
+    @Test
+    void aRenamedFileTheUserChangedBeforeIsNamedByUndo() throws Exception {
+        HostApi api = api("--rename-files");
+        value(api.writeFile("Widget.fake", "def Widget\n"));
+        Path w = write("Widget.fake", "def Widget\nmine\n");
+        value(api.code(GADGET.formatted("Widget.fake")));
+        Path g = fx.ws.root().resolve("Gadget.fake");
+        Checkpoints.Restore undo = checkpoints.restore(0, false);
+        assertFalse(undo.done(), undo.message());
+        assertEquals(List.of("Gadget.fake"), undo.conflicts(), undo.message());
+        assertEquals("def Gadget\nmine\n", Files.readString(g));
+        assertFalse(Files.exists(w));
+    }
+
+    /**
+     * Spec 231: a rename that fails after its file moved. Put back, only the old name holds the user's text and is named;
+     * when it can't be put back, the new name holds it and is named.
+     */
+    @Test
+    void aFailedRenameNamesTheFileThatHoldsTheUsersText() throws Exception {
+        for (boolean stuck : List.of(false, true)) {
+            HostApi api = api("--rename-files");
+            value(api.writeFile("src/Widget.fake", "def Widget\n"));
+            Path w = write("src/Widget.fake", "def Widget\nmine\n");
+            Path g = w.resolveSibling("Gadget.fake");
+            write("sub/keep.txt", "k\n");
+            Path outside = Files.createDirectories(tmp.resolve("outside"));
+            extraCreate("sub/x.fake");
+            var usual = Files.getPosixFilePermissions(w.getParent());
+            fx.bus.subscribe(ev -> {
+                if (ev.type().equals("checkpoint.saved")
+                        && ev.body().path("path").asText().equals("sub/x.fake")) {
+                    try {
+                        swapForLink("sub", outside);
+                        if (stuck) {
+                            Files.setPosixFilePermissions(
+                                    w.getParent(),
+                                    java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+                        }
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            });
+            String err;
+            try {
+                err = error(api.code(GADGET.formatted("src/Widget.fake")));
+            } finally {
+                Files.setPosixFilePermissions(w.getParent(), usual);
+            }
+            assertTrue(err.contains(stuck ? "couldn't be put back" : "were put back"), err);
+            Checkpoints.Restore undo = checkpoints.restore(0, false);
+            assertFalse(undo.done(), undo.message());
+            assertEquals(List.of(stuck ? "src/Gadget.fake" : "src/Widget.fake"), undo.conflicts(), undo.message());
+            assertTrue(Files.readString(stuck ? g : w).contains("mine"));
+            assertFalse(Files.exists(stuck ? w : g));
+
+            // The second round starts from an empty workspace.
+            lsp.close();
+            lsp = null;
+            try (var walk = Files.walk(tmp)) {
+                for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    if (!p.equals(tmp)) {
+                        Files.delete(p);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Spec 231: a rename put back under the old name while the new file can't be removed: both hold the user's text. */
+    @Test
+    void aRenameHalfPutBackLeavesTheTextInBothFiles() throws Exception {
+        HostApi api = api();
+        value(api.writeFile("w.fake", "def Widget\n"));
+        Path w = write("w.fake", "def Widget\nmine\n");
+        write("out/keep.txt", "k\n");
+        write("sub/keep.txt", "k\n");
+        Path out = fx.ws.root().resolve("out");
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(
+                extra,
+                "[{\"kind\": \"rename\", \"oldUri\": \"{root}w.fake\", \"newUri\": \"{root}out/w.fake\"},"
+                        + " {\"kind\": \"create\", \"uri\": \"{root}sub/x.fake\"}]");
+        var usual = Files.getPosixFilePermissions(out);
+        fx.bus.subscribe(ev -> {
+            if (ev.type().equals("checkpoint.saved")
+                    && ev.body().path("path").asText().equals("sub/x.fake")) {
+                try {
+                    swapForLink("sub", outside);
+                    Files.setPosixFilePermissions(
+                            out, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        });
+        String err;
+        try {
+            err = error(api.code(GADGET.formatted("w.fake")));
+        } finally {
+            Files.setPosixFilePermissions(out, usual);
+        }
+        assertTrue(err.contains("these couldn't be put back: out/w.fake"), err);
+        assertEquals("def Widget\nmine\n", Files.readString(w));
+        Files.delete(w);
+        Checkpoints.Restore undo = checkpoints.restore(0, false);
+        assertFalse(undo.done(), undo.message());
+        assertEquals(List.of("out/w.fake"), undo.conflicts(), undo.message());
+        assertEquals("def Gadget\nmine\n", Files.readString(out.resolve("w.fake")));
+    }
 }
