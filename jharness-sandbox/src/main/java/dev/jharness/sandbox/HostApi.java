@@ -1009,9 +1009,15 @@ public final class HostApi {
         });
     }
 
-    /** What a message about a folder's content calls the workspace path {@code r}: a file the policy hides isn't named. */
+    /**
+     * What a message about a folder's content calls the workspace path {@code r}: a file the policy hides isn't named, but
+     * for git's and JHarness's own folders, whose names say nothing.
+     */
     private String shown(String r) {
-        return s.files().hidden(r) ? "something hidden from the agent" : r;
+        String name = r.substring(r.lastIndexOf('/') + 1);
+        return s.files().hidden(r) && !name.equals(".git") && !name.equals(".jharness")
+                ? "something hidden from the agent"
+                : r;
     }
 
     /** Saves a checkpoint, then deletes the file (spec 056). */
