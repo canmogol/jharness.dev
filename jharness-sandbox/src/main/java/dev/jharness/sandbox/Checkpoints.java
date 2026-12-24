@@ -538,6 +538,23 @@ public final class Checkpoints {
         }
     }
 
+    /**
+     * As {@link #moved}, for moves that stopped half way, with the old file still there and the new one too: someone
+     * else's text is in both, so undo names either one it would delete.
+     */
+    public synchronized void copied(int turn, Map<Path, Path> copies) {
+        Map<Path, Entry> t = turns.getOrDefault(turn, Map.of());
+        copies.forEach((from, to) -> {
+            Entry e = t.get(from);
+            if (e != null && e.mixedText()) {
+                t.computeIfPresent(to, (k, had) -> had.withMixed(true, true));
+            }
+        });
+        if (!copies.isEmpty()) {
+            steps(turn).add(Step.copies(copies));
+        }
+    }
+
     /** Records what the agent left, for the conflict check at undo time. */
     public synchronized void afterChange(int turn, Path file) {
         Map<Path, Entry> t = turns.get(turn);

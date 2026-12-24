@@ -952,4 +952,27 @@ class CheckpointsTest {
         assertTrue(r.message().contains("a.txt changed before the agent deleted"), r.message());
         assertNull(text("a.txt"));
     }
+
+    /** Spec 231: a text a later turn saved is named though the user then put the first text back, once a turn changed that. */
+    @Test
+    void aSavedTextIsNamedThoughTheFirstOneCameBackInBetween() throws Exception {
+        userWrites("a.txt", "v0");
+        agentWrites(1, "a.txt", "v1");
+        userWrites("a.txt", "mine");
+        agentWrites(2, "a.txt", "v2");
+        userWrites("a.txt", "v0");
+        agentWrites(3, "a.txt", "v3");
+        refused(0, "a.txt");
+    }
+
+    /** Spec 231, what remains: a file from before the turn, changed by both and deleted by the agent, is still named. */
+    @Test
+    void anOlderFileBothChangedAndTheAgentDeletedIsNamed() throws Exception {
+        userWrites("a.txt", "v0");
+        agentWrites(1, "a.txt", "v1");
+        userWrites("a.txt", "mine");
+        agentDeletes(1, "a.txt");
+        refused(0, "a.txt");
+        assertNull(text("a.txt"));
+    }
 }

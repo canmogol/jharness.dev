@@ -34,21 +34,29 @@ final class OthersText {
         boolean moved;
         /** For a step that only ends a move, or several made at once: the steps that took the files away and the new names. */
         final Map<Step, Path> arrived;
+        /** For a step that only says so: files whose text is under a second name too, the old name to the new. */
+        final Map<Path, Path> copies;
 
         Step(Path path, String found, boolean first, boolean bits) {
-            this(path, found, first, bits, Map.of());
+            this(path, found, first, bits, Map.of(), Map.of());
         }
 
-        private Step(Path path, String found, boolean first, boolean bits, Map<Step, Path> arrived) {
+        private Step(
+                Path path, String found, boolean first, boolean bits, Map<Step, Path> arrived, Map<Path, Path> copies) {
             this.path = path;
             this.found = found;
             this.first = first;
             this.bits = bits;
             this.arrived = arrived;
+            this.copies = copies;
         }
 
         static Step arrival(Map<Step, Path> arrived) {
-            return new Step(null, null, false, false, arrived);
+            return new Step(null, null, false, false, arrived, Map.of());
+        }
+
+        static Step copies(Map<Path, Path> copies) {
+            return new Step(null, null, false, false, Map.of(), copies);
         }
     }
 
@@ -69,6 +77,13 @@ final class OthersText {
             this.text = text;
             this.at = at;
             this.last = at;
+        }
+
+        Piece copyAt(Path file) {
+            Piece p = new Piece(text, file);
+            p.saved = saved;
+            p.copy = copy;
+            return p;
         }
     }
 
@@ -96,6 +111,7 @@ final class OthersText {
             p.at = to;
             p.last = to;
         }));
+        s.copies.forEach((from, to) -> at(from).forEach(p -> pieces.add(p.copyAt(to))));
         if (s.path == null) {
             return;
         }

@@ -878,4 +878,46 @@ class HostApiCodeTest {
             }
         }
     }
+
+    /** Spec 231: a rename put back under the old name while the new file can't be removed: both hold the user's text. */
+    @Test
+    void aRenameHalfPutBackLeavesTheTextInBothFiles() throws Exception {
+        HostApi api = api();
+        value(api.writeFile("w.fake", "def Widget\n"));
+        Path w = write("w.fake", "def Widget\nmine\n");
+        write("out/keep.txt", "k\n");
+        write("sub/keep.txt", "k\n");
+        Path out = fx.ws.root().resolve("out");
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(
+                extra,
+                "[{\"kind\": \"rename\", \"oldUri\": \"{root}w.fake\", \"newUri\": \"{root}out/w.fake\"},"
+                        + " {\"kind\": \"create\", \"uri\": \"{root}sub/x.fake\"}]");
+        var usual = Files.getPosixFilePermissions(out);
+        fx.bus.subscribe(ev -> {
+            if (ev.type().equals("checkpoint.saved")
+                    && ev.body().path("path").asText().equals("sub/x.fake")) {
+                try {
+                    swapForLink("sub", outside);
+                    Files.setPosixFilePermissions(
+                            out, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        });
+        String err;
+        try {
+            err = error(api.code(GADGET.formatted("w.fake")));
+        } finally {
+            Files.setPosixFilePermissions(out, usual);
+        }
+        assertTrue(err.contains("these couldn't be put back: out/w.fake"), err);
+        assertEquals("def Widget\nmine\n", Files.readString(w));
+        Files.delete(w);
+        Checkpoints.Restore undo = checkpoints.restore(0, false);
+        assertFalse(undo.done(), undo.message());
+        assertEquals(List.of("out/w.fake"), undo.conflicts(), undo.message());
+        assertEquals("def Gadget\nmine\n", Files.readString(out.resolve("w.fake")));
+    }
 }

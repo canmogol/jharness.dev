@@ -111,7 +111,26 @@ class UndoModelTest {
                 cp.afterChange(turn, file(there));
             } else if (free != null) {
                 String text = Files.readString(file(there));
-                if (random.nextBoolean()) {
+                int how = random.nextInt(5);
+                if (how == 0) {
+                    // api.moveFile when the old file can't be removed, and maybe the new one neither.
+                    boolean back = random.nextBoolean();
+                    log.add("agent fails to move " + there + " to " + free + (back ? "" : ", both stay"));
+                    boolean first = cp.beforeChange(turn, file(free), free);
+                    Files.writeString(file(free), text);
+                    cp.afterChange(turn, file(free));
+                    cp.beforeChange(turn, file(there), there);
+                    if (!back) {
+                        cp.copied(turn, Map.of(file(there), file(free)));
+                    } else {
+                        Files.delete(file(free));
+                        if (first) {
+                            cp.forget(turn, file(free));
+                        } else {
+                            cp.afterChange(turn, file(free));
+                        }
+                    }
+                } else if (how < 3) {
                     // The order of api.moveFile.
                     log.add("agent moves " + there + " to " + free);
                     write(free, text);

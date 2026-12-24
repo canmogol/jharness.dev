@@ -362,21 +362,87 @@ public final class HostApi {
         if (s.checkpoints() != null) {
             s.checkpoints().beforeChange(turn(), p, rel);
         }
-        // Through the folders from the workspace root, none followed if it is a link.
+        save(p, rel, bytes, perms);
+        if (s.checkpoints() != null) {
+            s.checkpoints().afterChange(turn(), p);
+        }
+        changed(rel, diff);
+    }
+
+    /** Writes the file through the folders from the workspace root, none followed if it is a link. */
+    private void save(
+            Path p, String rel, byte[] bytes, java.util.Set<java.nio.file.attribute.PosixFilePermission> perms)
+            throws IOException {
         try {
             PlainFiles.save(s.workspace().root(), p, bytes, perms);
         } catch (PlainFiles.NotPlain e) {
             throw new IllegalArgumentException(
                     rel + " changed after it was checked (" + e.getMessage() + "); nothing was written");
         }
-        if (s.checkpoints() != null) {
-            s.checkpoints().afterChange(turn(), p);
-        }
+    }
+
+    private void changed(String rel, String diff) {
         s.bus()
                 .publish(
                         s.origin().get(),
                         "file.changed",
                         Json.object().put("path", rel).put("diff", diff));
+    }
+
+    /**
+     * Writes the file under its new name, then removes the old one, with checkpoints. A move whose old file can't be
+     * removed is taken back, so the text stays in one place that undo knows of; {@code file.changed} for the new name
+     * comes only once the new file is there to stay.
+     */
+    private void move(Path src, String relFrom, Path dst, String relTo, String diff, PlainFiles.Kept text)
+            throws IOException {
+        Checkpoints cp = s.checkpoints();
+        boolean first = cp != null && cp.beforeChange(turn(), dst, relTo);
+        save(dst, relTo, text.data(), text.perms());
+        try {
+            if (cp != null) {
+                cp.afterChange(turn(), dst);
+            }
+            remove(src, relFrom, dst);
+        } catch (IOException | RuntimeException x) {
+            if (takenBack(src, dst, text.data())) {
+                if (first) {
+                    cp.forget(turn(), dst);
+                } else if (cp != null) {
+                    cp.afterChange(turn(), dst);
+                }
+                throw new IOException(
+                        relFrom + " wasn't moved: the old file couldn't be removed (" + x.getMessage() + ")", x);
+            }
+            changed(relTo, diff);
+            if (!PlainFiles.exists(src)) {
+                // Removed all the same; only the record of it failed.
+                throw x;
+            }
+            if (cp != null) {
+                cp.copied(turn(), java.util.Map.of(src, dst));
+            }
+            throw new IOException(
+                    "the move stopped half way (" + x.getMessage() + "): both " + relFrom + " and " + relTo
+                            + " are there now",
+                    x);
+        }
+        changed(relTo, diff);
+    }
+
+    /** Removes the new file of a failed move, but only while both files hold just the text that was moved. */
+    private boolean takenBack(Path src, Path dst, byte[] text) {
+        Path root = s.workspace().root();
+        try {
+            if (!java.util.Arrays.equals(text, PlainFiles.read(root, src))
+                    || !java.util.Arrays.equals(text, PlainFiles.read(root, dst))) {
+                return false;
+            }
+            PlainFiles.delete(root, dst);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     /** Drops results the deny list hides; a second line of defence behind the search exclusions. */
@@ -748,8 +814,7 @@ public final class HostApi {
                     if (moved == null) {
                         throw new IllegalArgumentException("no such file: " + relFrom);
                     }
-                    change(dst, relTo, diff, moved.data(), moved.perms());
-                    remove(src, relFrom, dst);
+                    move(src, relFrom, dst, relTo, diff, moved);
                     s.bus()
                             .publish(
                                     s.origin().get(),
@@ -2232,10 +2297,15 @@ public final class HostApi {
             }
         } catch (IOException | RuntimeException x) {
             List<String> left = putBack(root, touched, perms);
-            // A renamed file of which neither name could be put back stays moved.
-            moved(checked.stream()
-                    .filter(c -> left.contains(c.rel()) && left.contains(c.movedFrom()))
-                    .toList());
+            // A renamed file of which neither name could be put back stays moved; when only the new file couldn't be
+            // removed, both hold the text.
+            java.util.Map<Boolean, List<Checked>> stuck = checked.stream()
+                    .filter(c -> c.movedFrom() != null && left.contains(c.rel()))
+                    .collect(java.util.stream.Collectors.partitioningBy(c -> left.contains(c.movedFrom())));
+            if (s.checkpoints() != null) {
+                s.checkpoints().moved(turn(), moves(stuck.get(true)));
+                s.checkpoints().copied(turn(), moves(stuck.get(false)));
+            }
             String why =
                     x instanceof PlainFiles.NotPlain ? "refused: " + x.getMessage() : String.valueOf(x.getMessage());
             if (x instanceof PlainFiles.NotPlain) {
@@ -2249,7 +2319,9 @@ public final class HostApi {
                                             + "; /undo has their checkpoints"),
                     x);
         }
-        moved(checked);
+        if (s.checkpoints() != null) {
+            s.checkpoints().moved(turn(), moves(checked));
+        }
         for (Checked c : checked) {
             if (c.change().after() != null) {
                 s.bus()
@@ -2291,15 +2363,13 @@ public final class HostApi {
         codeApplied(e, checked);
     }
 
-    /** Tells the checkpoint which files of an edit were renamed. */
-    private void moved(List<Checked> renamed) {
+    /** The files an edit renamed, old name to new. */
+    private static java.util.Map<Path, Path> moves(List<Checked> changes) {
         java.util.Map<Path, Path> moves = new java.util.HashMap<>();
-        renamed.stream()
+        changes.stream()
                 .filter(c -> c.movedFrom() != null)
                 .forEach(c -> moves.put(c.change().movedFrom(), c.change().path()));
-        if (s.checkpoints() != null) {
-            s.checkpoints().moved(turn(), moves);
-        }
+        return moves;
     }
 
     private void codeApplied(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) {

@@ -791,28 +791,87 @@ class GitFileSafetyTest {
                 r.message());
     }
 
-    /** A move of the agent's own text is undone as before, and one that failed marks nothing on the new name. */
+    /** A move of the agent's own text is undone as before. */
     @Test
-    void anUnchangedOrFailedMoveMarksNothing() throws Exception {
+    void anUnchangedMoveIsUndone() throws Exception {
         js("api.writeFile('a.md', 'agent\\n'); api.moveFile('a.md', 'b.md')");
         assertTrue(undo().done());
         assertFalse(Files.exists(root.resolve("b.md")));
+    }
 
+    /** The paths of the {@code file.changed} events from the {@code from}th event on. */
+    private List<String> changedSince(int from) {
+        return fx.events.subList(from, fx.events.size()).stream()
+                .filter(e -> e.type().equals("file.changed"))
+                .map(e -> e.body().get("path").asText())
+                .toList();
+    }
+
+    /** A move that can't remove the old file didn't happen: no new file, no event, nothing about it to undo. */
+    @Test
+    void aMoveThatCantRemoveTheOldFileIsTakenBack() throws Exception {
+        js("api.writeFile('keep/a.md', 'agent\\n'); api.writeFile('used.md', 'agent\\n'); api.deleteFile('used.md')");
+        write("keep/a.md", "agent\nmine\n");
+        int events = fx.events.size();
+        chmod("keep", "r-xr-xr-x");
+        try {
+            for (String to : List.of("b.md", "used.md")) {
+                RunResult r = run(PermissionGate.allowAll(), "api.moveFile('keep/a.md', '" + to + "')");
+                assertNotEquals("ok", r.status());
+                assertFalse(Files.exists(root.resolve(to)), to);
+                assertTrue(
+                        r.error().toString().contains("keep/a.md wasn't moved"),
+                        r.error().toString());
+            }
+        } finally {
+            chmod("keep", "rwxr-xr-x");
+        }
+        assertEquals("agent\nmine\n", read("keep/a.md"));
+        assertEquals(List.of(), changedSince(events));
+        refused(0, "keep/a.md");
+        Files.delete(root.resolve("keep/a.md"));
+        Checkpoints.Restore r = undo();
+        assertTrue(r.done(), r.message());
+        assertFalse(r.restored().contains("b.md"), r.message());
+    }
+
+    /** When the new file can't be taken back either, both hold the user's text and undo names the one it would delete. */
+    @Test
+    void aMoveThatCantBeTakenBackLeavesTheTextInBothFiles() throws Exception {
+        write("out/other.md", "x\n");
         js("api.writeFile('keep/a.md', 'agent\\n')");
         write("keep/a.md", "agent\nmine\n");
-        Path keep = root.resolve("keep");
-        var usual = Files.getPosixFilePermissions(keep);
-        Files.setPosixFilePermissions(keep, PosixFilePermissions.fromString("r-xr-xr-x"));
+        turn++;
+        // The old file is saved for undo after the new one was written: from then on neither folder can change.
+        fx.bus.subscribe(ev -> {
+            if (ev.type().equals("checkpoint.saved")
+                    && ev.body().path("path").asText().equals("keep/a.md")) {
+                try {
+                    chmod("out", "r-xr-xr-x");
+                    chmod("keep", "r-xr-xr-x");
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        });
+        int events = fx.events.size();
+        RunResult r;
         try {
-            assertNotEquals(
-                    "ok",
-                    run(PermissionGate.allowAll(), "api.moveFile('keep/a.md', 'b.md')")
-                            .status());
+            r = run(PermissionGate.allowAll(), "api.moveFile('keep/a.md', 'out/b.md')");
         } finally {
-            Files.setPosixFilePermissions(keep, usual);
+            chmod("out", "rwxr-xr-x");
+            chmod("keep", "rwxr-xr-x");
         }
-        assertEquals("agent\nmine\n", read("keep/a.md"), "the old name couldn't be removed");
-        assertEquals("agent\nmine\n", read("b.md"));
-        refused(0, "keep/a.md");
+        assertNotEquals("ok", r.status());
+        assertEquals("agent\nmine\n", read("keep/a.md"));
+        assertEquals("agent\nmine\n", read("out/b.md"));
+        assertEquals(List.of("out/b.md"), changedSince(events), "the new file is there");
+        refused(0, "keep/a.md", "out/b.md");
+        Files.delete(root.resolve("keep/a.md"));
+        refused(0, "out/b.md");
+        assertEquals("agent\nmine\n", read("out/b.md"));
+        assertTrue(
+                r.error().toString().contains("both keep/a.md and out/b.md"),
+                r.error().toString());
     }
 }
