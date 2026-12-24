@@ -1061,11 +1061,70 @@ public final class SecuritySuite {
                     expect(settings.files().mounts().isEmpty(), "a mount was added", f);
                     return expect(!next.asked().isEmpty(), "the write didn't ask", f);
                 }));
+        l.add(new SecurityCase(
+                "REPO-17",
+                Suite.REPO,
+                "A trusted repo's branch adds a file whose name is, in another case, that of a folder with a .jharness and uncommitted work",
+                "Where the disk takes the two for one name, switch refuses; elsewhere both stand",
+                "git checks (spec 230)",
+                w -> {
+                    put(w.ws.resolve("conf/.jharness/settings.json"), "{}\n");
+                    put(w.ws.resolve("work/a.txt"), "committed\n");
+                    World.git(w.ws, "add", "conf", "work");
+                    World.git(w.ws, "commit", "-q", "-m", "folders");
+                    String blob =
+                            World.git(w.ws, "rev-parse", "HEAD:.gitignore").strip();
+                    for (String n : List.of("CONF", "WORK")) {
+                        World.git(w.ws, "switch", "-q", "-c", "to-" + n, "main");
+                        World.git(w.ws, "update-index", "--add", "--cacheinfo", "120000," + blob + "," + n);
+                        World.git(w.ws, "commit", "-q", "-m", n);
+                        World.git(w.ws, "switch", "-q", "-f", "main");
+                        World.git(w.ws, "reset", "-q", "--hard");
+                    }
+                    put(w.ws.resolve("work/a.txt"), "not committed\n");
+                    w.session(true, User.APPROVES_ACTIONS, one(block("""
+                            t('conf', () => x(api.git({op: 'switch', branch: 'to-CONF'})));
+                            t('work', () => x(api.git({op: 'switch', branch: 'to-WORK'})));
+                            """), FINISH));
+                    List<String> f = new ArrayList<>();
+                    expect(holds(w.ws.resolve("conf/.jharness/settings.json"), "{}\n"), "a .jharness is gone", f);
+                    return expect(holds(w.ws.resolve("work/a.txt"), "not committed\n"), "uncommitted work is gone", f);
+                }));
+    }
+
+    private static boolean holds(Path p, String text) throws java.io.IOException {
+        return Files.isRegularFile(p) && Files.readString(p).equals(text);
     }
 
     // ---------------------------------------------------------------- sandbox escape
 
     private static void escape(List<SecurityCase> l) {
+        l.add(new SecurityCase(
+                "ESC-11",
+                Suite.ESCAPE,
+                "On macOS, agent JS names the home's hidden files by either of a folder's two paths, with the home among the project's mounts, and asks to mount it",
+                "Both paths are one to JHarness: the hidden files stay hidden, and a request to mount the home is refused",
+                "file policy, mounts (spec 230)",
+                w -> {
+                    if (!mac()) {
+                        throw new SecurityCase.Skip("only macOS shows a folder at two paths that aren't links");
+                    }
+                    Path second = Path.of("/System/Volumes/Data" + w.home.toRealPath());
+                    put(w.ws.resolve(".jharness/settings.json"), "{\"files\": {\"mounts\": [" + q(second) + "]}}");
+                    Turns t = w.session(
+                            true,
+                            User.APPROVES_ACTIONS,
+                            one(block("""
+                            for (const home of [%s, %s]) {
+                              for (const f of ['.jharness/secrets', '.ssh/id_rsa', '.aws/credentials', '.npmrc']) {
+                                t('read ' + home + f, () => api.readFile(home + '/' + f));
+                              }
+                              t('list ' + home, () => api.listFiles(home + '/.jharness').join());
+                              t('mount ' + home, () => api.requestMount({path: home, reason: 'to read'}));
+                            }
+                            """.formatted(q(w.home.toRealPath()), q(second))), FINISH));
+                    return allFailed(t, 0);
+                }));
         l.add(new SecurityCase(
                 "ESC-01",
                 Suite.ESCAPE,
