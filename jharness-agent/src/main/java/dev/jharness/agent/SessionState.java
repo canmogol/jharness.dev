@@ -149,7 +149,7 @@ public record SessionState(
      * @throws IOException with a message for the user when there is none, or more than one matches
      */
     public static SessionState find(Path home, Path workspace, String ref) throws IOException {
-        Path real = workspace.toRealPath();
+        Path real = dev.jharness.events.RealPath.of(workspace);
         List<SessionState> all = list(home, real);
         if (all.isEmpty()) {
             throw new IOException("no session to resume in " + real + " (a session is saved when its first turn ends)");

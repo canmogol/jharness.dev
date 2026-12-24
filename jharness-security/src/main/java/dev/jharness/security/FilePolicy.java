@@ -1,5 +1,6 @@
 package dev.jharness.security;
 
+import dev.jharness.events.RealPath;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -73,8 +74,11 @@ public final class FilePolicy {
                 }
             }
         }
-        List<Path> keep = new ArrayList<>(homes);
-        keep.add(workspace.root());
+        LinkedHashSet<Path> keep = new LinkedHashSet<>();
+        for (Path k : homes) {
+            forms(k).forEach(f -> keep.addAll(RealPath.names(f)));
+        }
+        keep.addAll(RealPath.names(workspace.root()));
         for (Path e : HiddenHome.HOST_ENV) {
             Path n = e.toAbsolutePath().normalize();
             String r = realForm(n.toString());
@@ -85,11 +89,7 @@ public final class FilePolicy {
         }
         LinkedHashSet<Path> all = new LinkedHashSet<>();
         for (Path p : places) {
-            all.add(p);
-            String r = realForm(p.toString());
-            if (r != null) {
-                all.add(Path.of(r));
-            }
+            forms(p).forEach(f -> all.addAll(RealPath.names(f)));
         }
         List<Credential> out = new ArrayList<>();
         for (Path p : all) {
@@ -209,18 +209,13 @@ public final class FilePolicy {
 
     /**
      * Spec 212 (D-248): JHarness's own folders, {@code .jharness} in each home, as written and with their links resolved
-     * (the home's, and {@code ~/.jharness}'s own when it is a link). Worked out at each call, so a folder made or linked
-     * since still counts.
+     * (the home's, and {@code ~/.jharness}'s own when it is a link), by each of {@link RealPath#names}. Worked out at each call,
+     * so a folder made or linked since still counts.
      */
     public List<Path> jharnessFolders() {
         LinkedHashSet<Path> out = new LinkedHashSet<>();
         for (Path h : homes) {
-            Path j = h.resolve(".jharness");
-            out.add(j);
-            String r = realForm(j.toString());
-            if (r != null) {
-                out.add(Path.of(r));
-            }
+            forms(h.resolve(".jharness")).forEach(f -> out.addAll(RealPath.names(f)));
         }
         return List.copyOf(out);
     }
@@ -230,9 +225,7 @@ public final class FilePolicy {
      * compared as written and with its links resolved, in any spelling ({@link Spelling}); empty if none.
      */
     public Optional<Path> jharnessFolder(Path p, boolean holding) {
-        Path a = p.toAbsolutePath().normalize();
-        String r = realForm(a.toString());
-        List<Path> forms = r == null ? List.of(a) : List.of(a, Path.of(r));
+        List<Path> forms = forms(p);
         for (Path j : jharnessFolders()) {
             for (Path x : forms) {
                 if (under(x, j) || holding && under(j, x)) {
@@ -308,8 +301,8 @@ public final class FilePolicy {
     }
 
     /**
-     * Spec 082: an absolute path with its longest existing part made real, or null when that changes nothing (or the path
-     * isn't absolute). The mount's own checks still apply to the result.
+     * Spec 082: an absolute path with its longest existing part made real ({@link RealPath}), or null when that changes
+     * nothing (or the path isn't absolute). The mount's own checks still apply to the result.
      */
     static String realForm(String path) {
         try {
@@ -317,14 +310,7 @@ public final class FilePolicy {
             if (!p.isAbsolute()) {
                 return null;
             }
-            Path existing = p;
-            while (existing != null && !java.nio.file.Files.exists(existing)) {
-                existing = existing.getParent();
-            }
-            if (existing == null) {
-                return null;
-            }
-            Path real = existing.toRealPath().resolve(existing.relativize(p)).normalize();
+            Path real = RealPath.ofExisting(p);
             return real.equals(p) ? null : real.toString();
         } catch (java.io.IOException | RuntimeException e) {
             return null;
@@ -442,6 +428,10 @@ public final class FilePolicy {
     public boolean hidden(String resultPath) {
         try {
             Path p = Path.of(resultPath);
+            if (p.isAbsolute() && !p.equals(RealPath.shorter(p))) {
+                resultPath = RealPath.shorter(p).toString();
+                p = Path.of(resultPath);
+            }
             Path a = p.isAbsolute() ? p : workspace.root().resolve(p);
             if (jharnessFolder(a, false).isPresent() || credential(a, false).isPresent()) {
                 return true;
@@ -513,8 +503,10 @@ public final class FilePolicy {
         Path real;
         Path realRoot;
         try {
-            real = existing.toRealPath().resolve(existing.relativize(a)).normalize();
-            realRoot = root.toRealPath();
+            realRoot = RealPath.of(root);
+            real = RealPath.in(realRoot, existing)
+                    .resolve(existing.relativize(a))
+                    .normalize();
         } catch (java.nio.file.NoSuchFileException e) {
             return false;
         } catch (java.io.IOException | RuntimeException e) {

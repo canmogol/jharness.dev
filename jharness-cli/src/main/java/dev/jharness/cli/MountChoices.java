@@ -72,10 +72,6 @@ final class MountChoices {
     }
 
     private static Path real(Path p) {
-        try {
-            return p.toRealPath();
-        } catch (IOException e) {
-            return p.toAbsolutePath().normalize();
-        }
+        return dev.jharness.events.RealPath.orAbsolute(p);
     }
 }

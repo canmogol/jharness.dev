@@ -137,6 +137,47 @@ class MountsTest {
         }
     }
 
+    /** Spec 230: of a folder macOS shows at two paths, both are the same to a mount, and to the settings that hold it. */
+    @Test
+    void aFolderShownAtTwoPathsIsOneMount() throws Exception {
+        Files.createDirectories(home.resolve(".jharness"));
+        Files.createDirectories(home.resolve(".ssh"));
+        Files.createDirectories(ws.resolve("sub"));
+        Path top = tmp.toRealPath();
+        try (var second = new dev.jharness.events.SecondPath(top)) {
+            second.show();
+            java.util.function.Function<Path, Path> at = p -> second.of(top.resolve(tmp.relativize(p)));
+            try (Session s = open("{}", true, "done")) {
+                MountStore m = s.mounts();
+                for (Object[] c : new Object[][] {
+                    {at.apply(home), "holds your home folder"},
+                    {second.volume(), "holds your home folder"},
+                    {at.apply(home.resolve(".jharness")), "JHarness's own folder"},
+                    {at.apply(home.resolve(".ssh")), "credential file or folder"},
+                    {at.apply(ws), "in the workspace"},
+                    {at.apply(ws.resolve("sub")), "in the workspace"}
+                }) {
+                    var e = assertThrows(IllegalArgumentException.class, () -> m.check(c[0].toString()), c[0] + "");
+                    assertTrue(e.getMessage().contains((String) c[1]), c[0] + ": " + e.getMessage());
+                }
+                Path real = other.toRealPath();
+                assertEquals(real, m.check(at.apply(other).toString()));
+                m.add(real, MountStore.Scope.PROJECT, "user");
+                assertTrue(m.remove(at.apply(other).toString(), "user").contains("removed from .jharness"));
+                assertTrue(m.list().isEmpty());
+                // A settings file that names it by the other path.
+                Files.writeString(
+                        ws.resolve(".jharness/settings.json"),
+                        "{\"files\": {\"mounts\": [\"" + at.apply(other) + "\"]}}");
+                m.add(real, MountStore.Scope.SESSION, "user");
+                assertEquals(List.of(new MountStore.Mount(real, MountStore.Scope.PROJECT)), m.list());
+                assertTrue(m.remove(real.toString(), "user").contains("removed from .jharness"));
+            }
+            Settings from = Settings.parse("{\"files\": {\"mounts\": [\"" + at.apply(other) + "\"]}}", "t");
+            assertEquals(List.of(other.toRealPath()), from.files().mounts());
+        }
+    }
+
     /**
      * Spec 212 (D-248) AC-04: a folder in or holding JHarness's own folder is never mounted, where its link leads and in
      * another case too.

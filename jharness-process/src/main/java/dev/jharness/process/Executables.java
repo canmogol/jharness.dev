@@ -114,13 +114,6 @@ public final class Executables {
     }
 
     private static Path realOrSelf(Path p) {
-        if (p == null) {
-            return null;
-        }
-        try {
-            return p.toRealPath();
-        } catch (IOException e) {
-            return p.toAbsolutePath().normalize();
-        }
+        return p == null ? null : dev.jharness.events.RealPath.orAbsolute(p);
     }
 }

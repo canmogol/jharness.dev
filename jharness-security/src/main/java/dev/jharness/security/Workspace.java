@@ -1,5 +1,6 @@
 package dev.jharness.security;
 
+import dev.jharness.events.RealPath;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -11,7 +12,8 @@ import java.nio.file.Path;
  * Confines {@code api} paths to the workspace (AC-07). A path is accepted only if, after
  * normalising {@code ..} and following every symlink in the part that exists, it is inside the
  * workspace's real path. Paths that don't exist yet are checked through their nearest existing
- * parent, so a write can't go through a symlinked folder that leads outside.
+ * parent, so a write can't go through a symlinked folder that leads outside. Of the two paths macOS shows a folder at,
+ * the root and what is in it have the one {@link RealPath} gives.
  *
  * <p>Read-only mounted folders and the deny list come with the file policy feature.
  */
@@ -21,7 +23,7 @@ public final class Workspace {
 
     public Workspace(Path root) {
         try {
-            this.root = root.toRealPath();
+            this.root = RealPath.of(root);
         } catch (IOException e) {
             throw new UncheckedIOException("workspace " + root + " does not exist", e);
         }
@@ -54,6 +56,9 @@ public final class Workspace {
             throw new PathException("invalid path " + path);
         }
         if (!p.startsWith(root)) {
+            p = RealPath.shorter(p);
+        }
+        if (!p.startsWith(root)) {
             throw new PathException(path + " is outside the workspace");
         }
         Path existing = p;
@@ -65,7 +70,7 @@ public final class Workspace {
         }
         Path real;
         try {
-            real = existing.toRealPath();
+            real = RealPath.in(root, existing);
         } catch (IOException e) {
             // A dangling symlink: refuse rather than guess where it points.
             throw new PathException(path + " goes through a broken symlink");

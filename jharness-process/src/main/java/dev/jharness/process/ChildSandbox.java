@@ -1,5 +1,6 @@
 package dev.jharness.process;
 
+import dev.jharness.events.RealPath;
 import dev.jharness.security.DenyList;
 import dev.jharness.security.HiddenHome;
 import java.io.IOException;
@@ -570,8 +571,8 @@ public final class ChildSandbox {
     private static Policy real(Policy p) {
         try {
             return new Policy(
-                    p.workspace().toRealPath(),
-                    p.tmp().toRealPath(),
+                    RealPath.of(p.workspace()),
+                    RealPath.of(p.tmp()),
                     p.hidden().stream().map(ChildSandbox::realOrAbsolute).toList(),
                     p.deny(),
                     p.state(),
@@ -606,12 +607,9 @@ public final class ChildSandbox {
         return java.util.Optional.of(t);
     }
 
+    /** Seatbelt matches a path by the form {@link RealPath} gives it. */
     static Path realOrAbsolute(Path p) {
-        try {
-            return p.toRealPath();
-        } catch (IOException e) {
-            return p.toAbsolutePath().normalize();
-        }
+        return RealPath.orAbsolute(p);
     }
 
     private static String clip(String s) {

@@ -438,7 +438,9 @@ public final class ToolDefinitions {
             return cur;
         }
         try {
-            return existing.toRealPath().resolve(existing.relativize(cur)).normalize();
+            return dev.jharness.events.RealPath.of(existing)
+                    .resolve(existing.relativize(cur))
+                    .normalize();
         } catch (IOException e) {
             return null;
         }

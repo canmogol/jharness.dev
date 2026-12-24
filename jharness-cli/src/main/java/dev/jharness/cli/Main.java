@@ -325,10 +325,11 @@ public final class Main implements Callable<Integer> {
 
     @Override
     public Integer call() {
-        Path h = home != null ? home : Path.of(System.getProperty("user.home"));
+        Path h = dev.jharness.events.RealPath.shorter(home != null ? home : Path.of(System.getProperty("user.home")));
         homeDir = h;
         active = this;
-        Path ws = (cwd != null ? cwd : Path.of("")).toAbsolutePath().normalize();
+        Path ws = dev.jharness.events.RealPath.shorter(
+                (cwd != null ? cwd : Path.of("")).toAbsolutePath().normalize());
         if (!java.nio.file.Files.isDirectory(ws)) {
             err.println("jharness: " + ws + " is not a folder");
             return 2;

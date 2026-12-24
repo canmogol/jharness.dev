@@ -1,6 +1,7 @@
 package dev.jharness.config;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.jharness.events.RealPath;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -72,7 +73,7 @@ public record FileSettings(List<Path> mounts, List<String> deny, int checkpointD
                             throw new ConfigException(where + ": " + v + " is not a folder");
                         }
                         try {
-                            mounts.add(p.toRealPath());
+                            mounts.add(RealPath.of(p));
                         } catch (IOException ex) {
                             throw new ConfigException(where + ": cannot read " + v + ": " + ex.getMessage());
                         }

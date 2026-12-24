@@ -118,7 +118,9 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
 
     /** Refuses {@code p} when it, or where its links lead, is the home, a folder above it or in {@code ~/.jharness}. */
     private static void refusePrivate(String where, String entry, Path p, Path home) throws ConfigException {
-        List<Path> homes = List.of(home.toAbsolutePath().normalize(), real(home));
+        List<Path> homes = java.util.stream.Stream.of(home.toAbsolutePath().normalize(), real(home))
+                .flatMap(h -> dev.jharness.events.RealPath.names(h).stream())
+                .toList();
         for (Path x : List.of(p.toAbsolutePath().normalize(), real(p))) {
             for (Path h : homes) {
                 if (h.startsWith(x)) {
@@ -138,7 +140,7 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
         Path a = p.toAbsolutePath().normalize();
         for (Path at = a; at != null; at = at.getParent()) {
             try {
-                return at.toRealPath().resolve(at.relativize(a));
+                return dev.jharness.events.RealPath.of(at).resolve(at.relativize(a));
             } catch (java.io.IOException e) {
                 // not there: try the folder above
             }
