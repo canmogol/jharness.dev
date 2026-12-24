@@ -25,6 +25,8 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -369,17 +371,14 @@ class LeakSuiteTest {
         Set<String> found = new TreeSet<>();
         int classes = 0;
         for (String entry : System.getProperty("java.class.path").split(java.io.File.pathSeparator)) {
-            Path dir = Path.of(entry);
-            // The product's modules, not this one.
-            if (!Files.isDirectory(dir)
-                    || !dir.endsWith("target/classes")
-                    || dir.toString().contains("jharness-testkit")) {
-                continue;
-            }
-            try (Stream<Path> all = Files.walk(dir.resolve("dev/jharness"))) {
-                for (Path c : all.filter(f -> f.toString().endsWith(".class")).toList()) {
-                    classes++;
-                    callers(Files.readAllBytes(c), found);
+            Path at = Path.of(entry);
+            Path name = at.getFileName();
+            if (Files.isDirectory(at) && at.endsWith("target/classes")) {
+                classes += callers(at, found);
+            } else if (name != null && name.toString().matches("jharness-.*(?<!-tests)\\.jar")) {
+                // A build that packages its modules (mvn verify, install) gives their jars.
+                try (FileSystem jar = FileSystems.newFileSystem(at)) {
+                    classes += callers(jar.getPath("/"), found);
                 }
             }
         }
@@ -388,6 +387,21 @@ class LeakSuiteTest {
     }
 
     private static final String RUNNER = "dev/jharness/process/ProcessRunner";
+
+    /** Adds the callers among the product's classes below {@code root}; how many classes there were. */
+    private static int callers(Path root, Set<String> found) throws IOException {
+        int n = 0;
+        try (Stream<Path> all = Files.walk(root.resolve("dev/jharness"))) {
+            for (Path c : all.filter(f -> f.toString().endsWith(".class")).toList()) {
+                // This module only plays the product's part.
+                if (!root.relativize(c).startsWith("dev/jharness/testkit")) {
+                    n++;
+                    callers(Files.readAllBytes(c), found);
+                }
+            }
+        }
+        return n;
+    }
 
     private static void callers(byte[] bytes, Set<String> found) {
         var model = ClassFile.of().parse(bytes);
