@@ -19,15 +19,26 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 Tests of the touched modules and those above them, SpotBugs, lint on Linux (AC-01 to AC-07)
 - [ ] T009 CI green
 
+## Group 4 — Review findings
+Each with its test first, run red.
+- [x] T010 Text is followed through moves of later turns; the file that holds it is named (AC-01, AC-03)
+- [x] T011 A later turn's missing copy stops no undo (AC-03, AC-06)
+- [x] T012 The hint only where it can hold, worded as "may" (AC-05)
+- [x] T013 Changed permission bits don't go along with a move (AC-02, AC-04)
+- [x] T014 The note says "wasn't saved"; a copy by write and delete is under "What remains" (AC-07)
+- [x] T015 A change lost in one turn holds no later turn back (AC-07)
+- [x] T016 The user guide says when a saved copy goes unnamed (AC-08)
+- [x] T017 `UndoModelTest`: random sequences; an undo that runs loses no text of the user's (AC-01 to AC-04)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T004 |
-| AC-02 | T001, T004 |
-| AC-03 | T002, T005 |
-| AC-04 | T002, T005 |
-| AC-05 | T002, T005 |
-| AC-06 | T002, T005 |
-| AC-07 | T003, T006 |
-| AC-08 | T007 |
+| AC-01 | T001, T004, T010, T017 |
+| AC-02 | T001, T004, T013, T017 |
+| AC-03 | T002, T005, T010, T011, T017 |
+| AC-04 | T002, T005, T013, T017 |
+| AC-05 | T002, T005, T012 |
+| AC-06 | T002, T005, T011 |
+| AC-07 | T003, T006, T014, T015 |
+| AC-08 | T007, T016 |

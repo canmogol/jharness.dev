@@ -27,16 +27,19 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-24
 
 | Piece | Where |
 | --- | --- |
-| The mark goes with a move | `Checkpoints` (a new method, called after the move happened), `HostApi` (`moveFile`, `writePlan`) |
+| Every change the agent made, in order, and its moves | `Checkpoints` (`steps`; `moved`, called after the move happened), `HostApi` (`moveFile`, `writePlan`) |
+| Where someone else's text is now | `OthersText`: goes through the undone turns' changes in order; hashes only, no file is read |
 | Between turns, the note, the hint | `Checkpoints` (`restoreChecked`, `Restore`) |
-| Tests | `CheckpointsTest`, `HostApiCodeTest`, `UndoTest` |
+| Tests | `CheckpointsTest`, `GitFileSafetyTest`, `HostApiCodeTest`, `UndoTest`; `UndoModelTest`, random sequences from fixed seeds |
 
 ## What can go wrong
 
 | Case | Answer |
 | --- | --- |
-| Moves a → b → c, or a → b → a, in one turn | The mark goes along with the text, so only the file that holds it is named; a mark the target has of its own stays |
-| A move or rename that fails half way and is put back | The mark goes along only for a move that stayed; a rename of which neither name could be put back counts as one |
+| Moves a → b → c, or a → b → a, in one turn | The text is followed, so only the file that holds it is named; text the target had of its own stays its own |
+| A file moved in a later turn, its old name put back by hand | The new name still holds the text and is named |
+| Two files that swap names in one rename | All texts leave before any arrives |
+| A move or rename that fails half way and is put back | The text goes along only for a move that stayed; a rename of which neither name could be put back counts as one |
 | An undo that stopped part way, run again | A file that holds the target text though the agent left another counts as restored |
 | The user puts the text back by hand after the refusal | The same rule, so the browser can finish |
 | The agent switched branches between the turns | The file's text differs from what it left: named |
