@@ -586,8 +586,8 @@ type MatchesJson = string;
 
 ```ts
 /** {"exitCode": number, "output": string, "truncated": boolean, "timedOut": boolean, "durationMs": number, "hint"?: string}
- *   — output is the last 30,000 characters; on timeout the process tree is killed and output is what it printed so far;
- *   hint says how the user fixes a missing or refused git token */
+ *   — output is the last 30,000 characters; on timeout the process tree is killed and output is what it printed so far
+ *   (git's last line says what it left); hint says how the user fixes a missing or refused git token */
 type GitResultJson = string;
 ```
 
