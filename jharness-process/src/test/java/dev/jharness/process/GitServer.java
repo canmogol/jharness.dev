@@ -55,6 +55,9 @@ final class GitServer implements AutoCloseable {
     /** When set, every request fails with this text, which git prints as {@code remote:} lines. */
     volatile String failure;
 
+    /** Runs before a request is answered. */
+    volatile Runnable beforeAnswer = () -> {};
+
     GitServer(Path tmp, Path workspace, EventBus bus) throws Exception {
         git = Executables.resolve("git", workspace).orElseThrow().path();
         root = Files.createDirectories(tmp.resolve("srv"));
@@ -225,6 +228,7 @@ final class GitServer implements AutoCloseable {
             String query = x.getRequestURI().getRawQuery();
             String path = x.getRequestURI().getPath();
             requests.add(path + " " + (auth == null ? "-" : auth));
+            beforeAnswer.run();
             if (failure != null) {
                 byte[] b = failure.getBytes(StandardCharsets.UTF_8);
                 x.getResponseHeaders().add("Content-Type", "text/plain; charset=utf-8");

@@ -23,7 +23,7 @@ import java.util.function.Supplier;
  * The only place JHarness starts a process (constitution Article IV, D-008). It takes an argv list,
  * never a command string; the executable comes from {@link Executables}; the environment is cleared
  * except for named variables; the executable must still be the file it resolved to; argument sizes are capped;
- * stdin is empty; the whole process tree is killed on timeout (D-028); and
+ * stdin is empty; the whole process tree is killed on timeout (D-028), once git had a moment to clean up; and
  * every process runs inside the OS sandbox, or not at all (D-048).
  */
 public final class ProcessRunner {
@@ -314,14 +314,15 @@ public final class ProcessRunner {
         Capture capture = new Capture(outputChars, hidden);
         Thread reader = Thread.ofVirtual().name("jharness-process-output").start(() -> capture.drain(p));
         boolean timedOut = false;
+        boolean gone = true;
         try {
             if (!waiting.ended(p, args, timeout)) {
                 timedOut = true;
-                kill(p);
+                gone = stop(p, grants, ending);
             }
             reader.join(Duration.ofSeconds(5));
         } catch (InterruptedException ie) {
-            kill(p);
+            stop(p, grants, ending);
             // Spec 103, AC-10: a process stopped by Esc is logged as stopped, with what it printed, like every other
             // end.
             long ms = (System.nanoTime() - t0) / 1_000_000;
@@ -351,6 +352,9 @@ public final class ProcessRunner {
                 .put("output", r.full())
                 .put("outputTruncated", r.fullTruncated());
         bus.publish(origin.get(), "process.completed", done);
+        if (!gone) {
+            throw new StillRunning(exe.name());
+        }
         if (code != 0 && !timedOut) {
             r = r.withUnlisted(unlisted(exe, argv, cwd, grants, childEnv, r.full()));
         }
@@ -551,15 +555,16 @@ public final class ProcessRunner {
             }
         });
         boolean timedOut = false;
+        boolean gone = true;
         try {
             if (!waiting.ended(p, args, timeout)) {
                 timedOut = true;
-                kill(p);
+                gone = stop(p, grants, ending);
             }
             outReader.join(Duration.ofSeconds(5));
             errReader.join(Duration.ofSeconds(5));
         } catch (InterruptedException ie) {
-            kill(p);
+            stop(p, grants, ending);
             bus.publish(
                     origin.get(),
                     "process.completed",
@@ -601,6 +606,9 @@ public final class ProcessRunner {
                                 "output",
                                 shown.length() > FULL_OUTPUT_CHARS ? shown.substring(0, FULL_OUTPUT_CHARS) : shown)
                         .put("outputTruncated", cut || shown.length() > FULL_OUTPUT_CHARS));
+        if (!gone) {
+            throw new StillRunning(exe.name());
+        }
         return new Separate(code, bytes, each == null ? cut : !all, errText, timedOut, ms);
     }
 
@@ -1291,6 +1299,9 @@ public final class ProcessRunner {
     /** How long a git that was asked to end may take before it is killed. */
     static final Duration ASKED = Duration.ofSeconds(2);
 
+    /** How long a killed git may take to be gone. */
+    private static final Duration GONE = Duration.ofSeconds(5);
+
     /** How long a kill waits for bubblewrap to start its sandbox child before it kills what there is. */
     static final Duration WRAPPER_START = Duration.ofSeconds(2);
 
@@ -1299,6 +1310,112 @@ public final class ProcessRunner {
 
     private boolean wrapsInBubblewrap() {
         return sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP;
+    }
+
+    /** A git that was killed and hasn't gone (it waits for a disk that doesn't answer, say): what it leaves can't be told. */
+    static final class StillRunning extends OperationException {
+        private static final long serialVersionUID = 1L;
+
+        StillRunning(String name) {
+            super(name
+                    + " ran out of time and hasn't ended even though it was killed, so what it leaves isn't known yet");
+        }
+    }
+
+    /** Stops a run whose time is out, or that the user stopped; whether all of it is known to be gone. */
+    private boolean stop(Process p, ChildSandbox.Grants grants, Ending ending) {
+        if (ending == Ending.ASK_FIRST) {
+            return askThenKill(p, wrapsInBubblewrap(), sandbox.wrappers(grants), ASKED, GONE);
+        }
+        kill(p);
+        return true;
+    }
+
+    /**
+     * Asks the program in {@code p} to end, kills what is left after {@code asking} at most, and waits until all of it is gone,
+     * so that the caller may read what it left. An interrupt doesn't cut this short and is kept.
+     *
+     * <p>Only the program itself is asked. Bubblewrap, or the first process inside it, would end at once and take the
+     * program with it before that has cleaned up; so would the bridge. A program that is only about to start is waited for,
+     * as one that starts between a look at the processes and a kill would leave its files behind after all.
+     *
+     * @param wrappers how many processes are between {@code p} and the program ({@link ChildSandbox#wrappers})
+     * @param going how long the killed ones may take to be gone
+     * @return whether they are
+     */
+    static boolean askThenKill(Process p, boolean wrapper, int wrappers, Duration asking, Duration going) {
+        long end = System.nanoTime() + asking.toNanos();
+        java.util.Set<ProcessHandle> all = new java.util.LinkedHashSet<>();
+        boolean asked = false;
+        boolean interrupted = false;
+        while (p.isAlive() && System.nanoTime() < end) {
+            p.descendants().forEach(all::add);
+            if (!asked) {
+                List<ProcessHandle> program = below(p, wrappers);
+                program.forEach(ProcessHandle::destroy);
+                asked = !program.isEmpty();
+            }
+            interrupted |= !pause(asked ? 5 : 1);
+        }
+        if (p.isAlive()) {
+            p.descendants().forEach(all::add);
+            interrupted |= Thread.interrupted();
+            killTree(p, wrapper, ProcessRunner::nothing);
+        }
+        // Where no process namespace ends them, those the program started outlive it.
+        all.forEach(ProcessHandle::destroyForcibly);
+        interrupted |= Thread.interrupted();
+        end = System.nanoTime() + going.toNanos();
+        boolean gone = false;
+        while (!gone && System.nanoTime() < end) {
+            gone = !p.isAlive() && all.stream().noneMatch(ProcessRunner::runs);
+            if (!gone) {
+                interrupted |= !pause(5);
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        return gone;
+    }
+
+    /** The processes that many steps below {@code p}. */
+    private static List<ProcessHandle> below(Process p, int steps) {
+        if (steps == 0) {
+            return List.of(p.toHandle());
+        }
+        List<ProcessHandle> level = p.children().toList();
+        for (int i = 1; i < steps; i++) {
+            level = level.stream().flatMap(ProcessHandle::children).toList();
+        }
+        return level;
+    }
+
+    /** Whether the process may still do something. One that ended stays listed until its parent has asked for its end. */
+    private static boolean runs(ProcessHandle h) {
+        if (!h.isAlive()) {
+            return false;
+        }
+        try {
+            // "PID (NAME) STATE ..."; the name may hold anything.
+            String stat =
+                    Files.readString(Path.of("/proc", Long.toString(h.pid()), "stat"), StandardCharsets.ISO_8859_1);
+            int name = stat.lastIndexOf(") ");
+            return name < 0 || "ZX".indexOf(stat.charAt(name + 2)) < 0;
+        } catch (IOException e) {
+            // No /proc here (macOS), or it is gone by now.
+            return h.isAlive();
+        }
+    }
+
+    /** Whether the pause wasn't interrupted. */
+    private static boolean pause(long ms) {
+        try {
+            Thread.sleep(ms);
+            return true;
+        } catch (InterruptedException e) {
+            return false;
+        }
     }
 
     /** Kills {@code p}, started through this runner's sandbox, and everything it started. */

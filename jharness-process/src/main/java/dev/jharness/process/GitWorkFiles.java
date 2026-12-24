@@ -100,7 +100,7 @@ final class GitWorkFiles {
                 dry = rest;
                 exit = 0;
                 unreadable = true;
-            } else if (rest.exitCode() <= 1) {
+            } else if (rest.exitCode() <= 1 && !rest.timedOut()) {
                 // It names every file git can't read, not only the first.
                 said = rest.stderr();
             }
@@ -222,6 +222,9 @@ final class GitWorkFiles {
     private String prefix() {
         ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--show-prefix"));
         String p = new String(r.stdout(), StandardCharsets.ISO_8859_1);
+        if (r.timedOut()) {
+            throw new Unlisted("git rev-parse ran out of time, so nothing was changed");
+        }
         if (r.exitCode() != 0 || r.timedOut() || !p.endsWith("\n")) {
             throw unreadable("git rev-parse");
         }
@@ -457,7 +460,7 @@ final class GitWorkFiles {
         if (r.exitCode() != 0 || r.timedOut()) {
             throw new Unlisted(what
                     + (r.timedOut()
-                            ? " ran out of time"
+                            ? " ran out of time, so nothing was changed"
                             : " failed: " + withoutHidden(r.stderr()).strip()));
         }
         if (r.stdoutCut()) {
