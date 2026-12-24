@@ -70,6 +70,7 @@ A git call of the agent that runs out of time says what happened, leaves git usa
 | Gap | Why, and what to do |
 | --- | --- |
 | Files stay half changed when a checkout is stopped | git has no way back from there. The result says it; `restore` or the user puts the files right |
+| Esc during `switch` with `update` can leave the branch fast-forwarded without the switch | As before. A stopped call runs no more git. HEAD isn't on that branch, nothing is lost, and the same call again finishes it |
 | A machine that stops, or a git killed from outside | Its lock stays; the next failed write names it |
 
 ## Out of scope
