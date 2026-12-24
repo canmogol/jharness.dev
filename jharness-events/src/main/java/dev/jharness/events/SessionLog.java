@@ -66,12 +66,12 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
 
     /**
      * The folder for a workspace under {@code sessions/}, {@code projects/} and {@code checkpoints/} (D-070):
-     * its real path as a lower-case slug, then the first 7 hex characters of the path's SHA-256, such as
+     * its {@link RealPath} as a lower-case slug, then the first 7 hex characters of the path's SHA-256, such as
      * {@code users-xyz-projects-jharness.dev-2787870}.
      */
     public static String projectFolder(Path workspace) {
         try {
-            return folderFor(workspace.toRealPath().toString());
+            return folderFor(RealPath.of(workspace).toString());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

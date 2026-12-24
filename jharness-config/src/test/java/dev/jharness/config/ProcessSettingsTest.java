@@ -104,4 +104,25 @@ class ProcessSettingsTest {
         var ok = dev.jharness.events.Json.parse("[\"~/tools\", \"" + tmp + "/elsewhere\"]");
         assertEquals(List.of("~/tools", tmp + "/elsewhere"), ProcessSettings.readable("t", ok, home));
     }
+
+    /** Spec 230: a path that starts with a name the system reserves could lead to the home. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.MAC)
+    void aReadableFolderByAReservedNameIsRefused(@org.junit.jupiter.api.io.TempDir java.nio.file.Path t)
+            throws Exception {
+        java.nio.file.Path home = java.nio.file.Files.createDirectories(
+                        t.toRealPath().resolve("home/.jharness"))
+                .getParent();
+        for (java.nio.file.Path p : java.util.List.of(home, home.resolve(".jharness"), t.toRealPath())) {
+            for (java.nio.file.Path alias : dev.jharness.events.OtherNames.of(p)) {
+                assertThrows(
+                        ConfigException.class,
+                        () -> ProcessSettings.readable(
+                                "t",
+                                dev.jharness.events.Json.object().putArray("a").add(alias.toString()),
+                                home),
+                        alias + "");
+            }
+        }
+    }
 }

@@ -69,6 +69,11 @@ final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
         Path h = home != null ? home : parent.home != null ? parent.home : Path.of(System.getProperty("user.home"));
         Path c = cwd != null ? cwd : parent.cwd;
         Path ws = (c != null ? c : Path.of("")).toAbsolutePath().normalize();
+        String unnamed = Main.unnamedFolder(h, ws);
+        if (unnamed != null) {
+            err.println("jharness: " + TerminalSafe.escape(unnamed));
+            return 2;
+        }
         List<Path> seeded = ToolDefinitions.seed(h);
         if (!seeded.isEmpty()) {
             out.println("Wrote the shipped tools to "

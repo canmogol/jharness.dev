@@ -93,6 +93,11 @@ final class LogCommand implements Callable<Integer> {
         Path h = home != null ? home : parent.home != null ? parent.home : Path.of(System.getProperty("user.home"));
         Path c = cwd != null ? cwd : parent.cwd;
         Path ws = (c != null ? c : Path.of("")).toAbsolutePath().normalize();
+        String unnamed = Main.unnamedFolder(h, ws);
+        if (unnamed != null) {
+            err.println("jharness: " + TerminalSafe.escape(unnamed));
+            return 2;
+        }
         ZoneId z = zone != null ? zone : ZoneId.systemDefault();
         if (limit < 1) {
             err.println("jharness log: --limit must be at least 1");

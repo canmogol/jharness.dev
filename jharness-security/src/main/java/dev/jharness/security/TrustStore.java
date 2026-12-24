@@ -3,6 +3,7 @@ package dev.jharness.security;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.Json;
+import dev.jharness.events.RealPath;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -15,7 +16,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Optional;
 
-/** Trust answers per folder (D-011, D-043), in {@code ~/.jharness/trusted.json}, keyed by real path. */
+/** Trust answers per folder (D-011, D-043), in {@code ~/.jharness/trusted.json}, keyed by {@link RealPath}. */
 public final class TrustStore {
 
     private final Path file;
@@ -47,7 +48,7 @@ public final class TrustStore {
 
     private static String key(Path workspace) {
         try {
-            return workspace.toRealPath().toString();
+            return RealPath.of(workspace).toString();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

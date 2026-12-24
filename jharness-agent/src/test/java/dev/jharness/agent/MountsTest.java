@@ -137,6 +137,47 @@ class MountsTest {
         }
     }
 
+    /** Spec 230: of a folder macOS shows at two paths, both are the same to a mount, and to the settings that hold it. */
+    @Test
+    void aFolderShownAtTwoPathsIsOneMount() throws Exception {
+        Files.createDirectories(home.resolve(".jharness"));
+        Files.createDirectories(home.resolve(".ssh"));
+        Files.createDirectories(ws.resolve("sub"));
+        Path top = tmp.toRealPath();
+        try (var second = new dev.jharness.events.SecondPath(top)) {
+            second.show();
+            java.util.function.Function<Path, Path> at = p -> second.of(top.resolve(tmp.relativize(p)));
+            try (Session s = open("{}", true, "done")) {
+                MountStore m = s.mounts();
+                for (Object[] c : new Object[][] {
+                    {at.apply(home), "holds your home folder"},
+                    {second.volume(), "holds your home folder"},
+                    {at.apply(home.resolve(".jharness")), "JHarness's own folder"},
+                    {at.apply(home.resolve(".ssh")), "credential file or folder"},
+                    {at.apply(ws), "in the workspace"},
+                    {at.apply(ws.resolve("sub")), "in the workspace"}
+                }) {
+                    var e = assertThrows(IllegalArgumentException.class, () -> m.check(c[0].toString()), c[0] + "");
+                    assertTrue(e.getMessage().contains((String) c[1]), c[0] + ": " + e.getMessage());
+                }
+                Path real = other.toRealPath();
+                assertEquals(real, m.check(at.apply(other).toString()));
+                m.add(real, MountStore.Scope.PROJECT, "user");
+                assertTrue(m.remove(at.apply(other).toString(), "user").contains("removed from .jharness"));
+                assertTrue(m.list().isEmpty());
+                // A settings file that names it by the other path.
+                Files.writeString(
+                        ws.resolve(".jharness/settings.json"),
+                        "{\"files\": {\"mounts\": [\"" + at.apply(other) + "\"]}}");
+                m.add(real, MountStore.Scope.SESSION, "user");
+                assertEquals(List.of(new MountStore.Mount(real, MountStore.Scope.PROJECT)), m.list());
+                assertTrue(m.remove(real.toString(), "user").contains("removed from .jharness"));
+            }
+            Settings from = Settings.parse("{\"files\": {\"mounts\": [\"" + at.apply(other) + "\"]}}", "t");
+            assertEquals(List.of(other.toRealPath()), from.files().mounts());
+        }
+    }
+
     /**
      * Spec 212 (D-248) AC-04: a folder in or holding JHarness's own folder is never mounted, where its link leads and in
      * another case too.
@@ -240,6 +281,31 @@ class MountsTest {
             s.loop().turn("go", d -> {});
             assertTrue(resultOf(1).contains("denied by the user"), resultOf(1));
             assertTrue(s.mounts().list().isEmpty());
+        }
+    }
+
+    /** Spec 230: a path that starts with a name the system reserves at the top of the disk is no mount, in any of three ways. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.MAC)
+    void aPathThatStartsWithAReservedNameIsNoMount() throws Exception {
+        Files.createDirectories(home.resolve(".jharness"));
+        Files.createDirectories(home.resolve(".aws"));
+        List<Path> all = new ArrayList<>(List.of(Path.of("/.nofollow"), Path.of("/.vol")));
+        for (Path p : List.of(home, home.resolve(".jharness"), home.resolve(".aws"), other)) {
+            all.addAll(dev.jharness.events.OtherNames.of(p.toRealPath()));
+        }
+        for (Path p : all) {
+            String js = js("try { api.requestMount({path: '" + p + "', reason: 'to read'}) } catch (e) { 'refused' }");
+            try (Session s = open("{}", true, js, "done")) {
+                assertThrows(IllegalArgumentException.class, () -> s.mounts().check(p.toString()), p + "");
+                s.loop().turn("mount it", d -> {});
+                assertTrue(resultOf(1).contains("refused"), p + ": " + resultOf(1));
+                assertTrue(s.mounts().list().isEmpty(), p + "");
+            }
+            assertThrows(
+                    dev.jharness.config.ConfigException.class,
+                    () -> Settings.parse("{\"files\": {\"mounts\": [\"" + p + "\"]}}", "t"),
+                    p + "");
         }
     }
 }

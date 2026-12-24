@@ -79,6 +79,11 @@ final class ViewCommand implements Callable<Integer> {
         Path h = home != null ? home : parent.home != null ? parent.home : Path.of(System.getProperty("user.home"));
         Path c = cwd != null ? cwd : parent.cwd;
         Path ws = (c != null ? c : Path.of("")).toAbsolutePath().normalize();
+        String unnamed = Main.unnamedFolder(h, ws);
+        if (unnamed != null) {
+            err.println("jharness: " + TerminalSafe.escape(unnamed));
+            return 2;
+        }
         Path file;
         try {
             file = SessionLogs.resolve(h, ws, session == null ? "last" : session);

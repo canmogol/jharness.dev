@@ -799,4 +799,18 @@ class ToolDefinitionTest {
         Files.writeString(dir.resolve("pip.json"), "{\"disabled\": true}");
         assertTrue(ToolDefinitions.update(home, "pip").error().contains("turns the tool off"));
     }
+
+    /** Spec 230: where a path that starts with a name the system reserves leads isn't told, which counts as a conflict. */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.MAC)
+    void aPlaceBehindAReservedNameIsntTold(@org.junit.jupiter.api.io.TempDir java.nio.file.Path t) throws Exception {
+        java.nio.file.Path real = t.toRealPath();
+        int n = 0;
+        for (java.nio.file.Path alias : dev.jharness.events.OtherNames.of(real)) {
+            assertNull(ToolDefinitions.forms(alias), alias + "");
+            assertNull(ToolDefinitions.forms(alias.resolve("new")), alias + "");
+            java.nio.file.Path link = java.nio.file.Files.createSymbolicLink(real.resolve("l" + n++), alias);
+            assertNull(ToolDefinitions.forms(link.resolve("new")), link + "");
+        }
+    }
 }

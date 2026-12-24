@@ -7,6 +7,7 @@ import dev.jharness.config.Settings;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import dev.jharness.events.RealPath;
 import dev.jharness.security.FilePolicy;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -125,6 +126,10 @@ public final class MountStore {
         if (!raw.isAbsolute()) {
             throw new IllegalArgumentException(path + " must be an absolute path");
         }
+        if (RealPath.reserved(raw)) {
+            throw new IllegalArgumentException(
+                    path + " starts with a name macOS keeps for itself; give the folder's plain path");
+        }
         if (!Files.isDirectory(raw)) {
             throw new IllegalArgumentException(path + " is not a folder");
         }
@@ -132,16 +137,16 @@ public final class MountStore {
         Path realHome;
         Path realWs;
         try {
-            real = raw.toRealPath();
-            realHome = home.toRealPath();
-            realWs = workspace.toRealPath();
+            real = RealPath.of(raw);
+            realHome = RealPath.of(home);
+            realWs = RealPath.of(workspace);
         } catch (IOException e) {
             throw new IllegalArgumentException("can't read " + path + ": " + e.getMessage());
         }
         if (real.getParent() == null) {
             throw new IllegalArgumentException("the whole file system can't be mounted");
         }
-        if (realHome.startsWith(real)) {
+        if (RealPath.names(realHome).stream().anyMatch(h -> h.startsWith(real))) {
             throw new IllegalArgumentException(
                     real + " holds your home folder; mount a project folder inside it instead");
         }
@@ -154,8 +159,9 @@ public final class MountStore {
         // Spec 212 (D-248): nor one in or holding any JHarness folder (the user's too, ignoring case, through links).
         var own = files.jharnessFolder(real, true);
         if (own.isPresent()) {
-            throw new IllegalArgumentException(real + (FilePolicy.under(real, own.get()) ? " is in" : " holds")
-                    + " JHarness's own folder " + own.get() + ", which the agent can't read");
+            throw new IllegalArgumentException(
+                    real + (files.jharnessFolder(real, false).isPresent() ? " is in" : " holds")
+                            + " JHarness's own folder " + own.get() + ", which the agent can't read");
         }
         var credential = files.credential(real, false);
         if (credential.isPresent()) {
@@ -250,7 +256,7 @@ public final class MountStore {
         }
         Path raw = Path.of(p);
         try {
-            return raw.toRealPath();
+            return RealPath.of(raw);
         } catch (IOException e) {
             return raw.toAbsolutePath().normalize();
         }
@@ -276,7 +282,7 @@ public final class MountStore {
                     .path("mounts");
             for (JsonNode n : m) {
                 try {
-                    out.add(Path.of(n.asText()).toRealPath());
+                    out.add(RealPath.of(Path.of(n.asText())));
                 } catch (IOException | RuntimeException e) {
                     out.add(Path.of(n.asText()));
                 }
@@ -350,7 +356,7 @@ public final class MountStore {
 
     private static boolean same(String entry, Path real) {
         try {
-            return Path.of(entry).toRealPath().equals(real) || Path.of(entry).equals(real);
+            return RealPath.of(Path.of(entry)).equals(real) || Path.of(entry).equals(real);
         } catch (IOException | RuntimeException e) {
             return Path.of(entry).equals(real);
         }
