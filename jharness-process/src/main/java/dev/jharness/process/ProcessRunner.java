@@ -77,7 +77,7 @@ public final class ProcessRunner {
         AT_ONCE,
         /**
          * It is asked to end first (SIGTERM) and killed after {@link #ASKED} at most. For git only: it then removes its lock
-         * files and an unfinished clone, which would stop later git commands.
+         * files, which would stop later git commands, and a clone whose commits haven't all arrived.
          */
         ASK_FIRST
     }

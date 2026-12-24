@@ -21,6 +21,22 @@ final class GitClosing {
 
         /** Where git's lock on the index is, when one is there. */
         Optional<Path> lock();
+
+        /** What there is of a clone in this folder, which exists. */
+        Clone clone(Path folder);
+    }
+
+    /** How far a clone has got. */
+    enum Clone {
+        /** All its commits and files are there. */
+        COMPLETE,
+        /** Its commits are there, but git writes the index once every file is, and there is none. */
+        NO_FILES,
+        /** A repository whose HEAD has no commit: git didn't get that far, or the remote has none. */
+        NO_COMMIT,
+        /** No repository yet. */
+        UNFINISHED,
+        UNKNOWN
     }
 
     /**
@@ -60,6 +76,7 @@ final class GitClosing {
     private boolean writes;
     private String branch;
     private boolean fromElsewhere;
+    private boolean makes;
     private String commit;
     private Head before;
     private String done;
@@ -87,6 +104,12 @@ final class GitClosing {
         writes = true;
         branch = name;
         fromElsewhere = elsewhere;
+    }
+
+    /** A step that makes this branch at the current commit and moves HEAD to it; it changes no file. */
+    void makesBranch(String name) {
+        switchesTo(name, false);
+        makes = true;
     }
 
     /** A step that moves HEAD, and its branch, to this commit, once all files are changed. */
@@ -157,8 +180,8 @@ final class GitClosing {
             if (!what.isEmpty()) {
                 b.append(' ').append(what);
             }
-        } else if (writes && killed(r) || r.exitCode() != 0 && fromElsewhere && head().on(branch)) {
-            // Ended from outside, perhaps when its work was done.
+        } else if (writes && killed(r) || inDoubt(r) || r.exitCode() != 0 && fromElsewhere && head().on(branch)) {
+            // It failed on its way, or was ended from outside, perhaps when its work was done.
             b.append(state());
         }
         if (!note.isEmpty()) {
@@ -179,9 +202,33 @@ final class GitClosing {
         return b.toString();
     }
 
-    /** Whether a signal ended git, which then had no say: exit code 128 + N. git itself uses 129, for wrong arguments. */
+    /**
+     * Whether a signal ended git, which then had no say: exit code 128 + N, N up to 64. git itself uses 129, for wrong
+     * arguments, and 255, for an ordinary error.
+     */
     static boolean killed(ProcessResult r) {
-        return r.exitCode() > 129;
+        return r.exitCode() > 129 && r.exitCode() <= 128 + 64;
+    }
+
+    /** What git says when it ends before it changes any file. Its messages are in English here (LC_ALL). */
+    private static final java.util.regex.Pattern NOT_BEGUN = java.util.regex.Pattern.compile(
+            "^(?:Aborting|fatal: (?:Not possible to fast-forward, aborting\\.|invalid reference: .*"
+                    + "|'.*' is already (?:used by worktree|checked out) at .*)"
+                    + "|(?:error|fatal): Unable to create '.*/index\\.lock': File exists\\.)$",
+            java.util.regex.Pattern.MULTILINE);
+
+    /**
+     * Whether a switch or merge failed in a way that may have changed files. A switch ends with 1 only when it refuses,
+     * before it changes any; a merge does so for a file it couldn't replace too, and only what it says tells the two apart.
+     */
+    boolean inDoubt(ProcessResult r) {
+        if (r.timedOut() || r.exitCode() == 0 || branch == null && commit == null || makes) {
+            return false;
+        }
+        if (branch != null && r.exitCode() == 1) {
+            return false;
+        }
+        return fromElsewhere || !NOT_BEGUN.matcher(r.full()).find();
     }
 
     private String state() {
@@ -206,11 +253,26 @@ final class GitClosing {
                                 + " for certain, and more may be: " + LOOK;
             case "push" -> "The remote may have taken the push: fetch before you push again.";
             case "clone" ->
-                Files.exists(folder, LinkOption.NOFOLLOW_LINKS)
-                        ? folderShown
-                                + " is there and may be unfinished: ask the user to delete it before you clone again."
-                        : folderShown + " isn't there: nothing was cloned.";
+                folderShown
+                        + (Files.exists(folder, LinkOption.NOFOLLOW_LINKS)
+                                ? cloned()
+                                : " isn't there: nothing was cloned.");
             default -> "";
+        };
+    }
+
+    private String cloned() {
+        return switch (repository.clone(folder)) {
+            case COMPLETE -> " is there and complete, so the clone was made.";
+            // api.git works on the workspace's own repository only.
+            case NO_FILES ->
+                " is there with its commits, but not all its files are checked out: ask the user to run"
+                        + " git reset --hard in it.";
+            case NO_COMMIT ->
+                " is there without a commit, so it is unfinished, or the remote is empty: ask the user to look, and to"
+                        + " delete it before you clone again.";
+            case UNFINISHED -> " is there and unfinished: ask the user to delete it before you clone again.";
+            case UNKNOWN -> " is there; it may be complete or unfinished: ask the user to look before you clone again.";
         };
     }
 

@@ -1286,7 +1286,7 @@ public final class GitOperations {
             if (m.exitCode() == 0) {
                 return prefixed(m, moved);
             }
-            if (m.timedOut() || GitClosing.killed(m)) {
+            if (m.timedOut() || closing.inDoubt(m)) {
                 closing.add(standing(ff, env));
             }
             return m;
@@ -1317,17 +1317,18 @@ public final class GitOperations {
             // What HEAD says now may change yet, so the branch stays.
             throw new OperationException(e.getMessage() + ". " + branch + " was moved to " + GitClosing.brief(ff.to())
                     + " for the switch; it was at " + GitClosing.brief(ff.from()) + ".");
-        } catch (OperationException e) {
+        } catch (OperationException | java.io.UncheckedIOException | IllegalArgumentException e) {
+            // git didn't start: a lookup without an answer, no process to be had, too many arguments. An interrupt is
+            // an IllegalStateException and passes, as no more git may run then.
             throw new OperationException(e.getMessage() + ". " + goesBack(ff, env, closing));
         }
         if (s.exitCode() == 0) {
             return prefixed(s, moved);
         }
         String stands = goesBack(ff, env, closing);
-        boolean refused = !s.timedOut()
-                && !GitClosing.killed(s)
-                && closing.head().known()
-                && !closing.head().on(branch);
+        // Any other failure may come once files are changed, such as with HEAD locked.
+        boolean refused =
+                s.exitCode() == 1 && closing.head().known() && !closing.head().on(branch);
         closing.add(refused ? stands.substring(0, stands.length() - 1) + "; nothing was switched." : stands);
         return s;
     }
@@ -1350,6 +1351,8 @@ public final class GitOperations {
                         ff.to());
             } catch (ProcessRunner.StillRunning e) {
                 return "Whether " + ff.branch() + " went back to " + GitClosing.brief(ff.from()) + " isn't known.";
+            } catch (java.io.UncheckedIOException e) {
+                // Where the branch is now says it.
             }
         }
         return standing(ff, env);
@@ -1361,7 +1364,7 @@ public final class GitOperations {
         String now;
         try {
             now = commitOf("refs/heads/" + ff.branch(), env);
-        } catch (OperationException e) {
+        } catch (OperationException | java.io.UncheckedIOException e) {
             return "Where " + ff.branch() + " is couldn't be read; it was at " + from + ".";
         }
         if (ff.from().equals(now)) {
@@ -1376,7 +1379,7 @@ public final class GitOperations {
     private GitClosing.Head headNow(Map<String, String> env) {
         try {
             return new GitClosing.Head(true, headRef(env), commitOf("HEAD", env));
-        } catch (OperationException e) {
+        } catch (OperationException | java.io.UncheckedIOException e) {
             return GitClosing.Head.UNKNOWN;
         }
     }
@@ -1402,11 +1405,52 @@ public final class GitOperations {
                     return java.nio.file.Files.exists(workspace.root().resolve(lock), NOFOLLOW_LINKS)
                             ? java.util.Optional.of(lock)
                             : java.util.Optional.empty();
-                } catch (OperationException | java.nio.file.InvalidPathException e) {
+                } catch (OperationException | java.io.UncheckedIOException | java.nio.file.InvalidPathException e) {
                     return java.util.Optional.empty();
                 }
             }
+
+            @Override
+            public GitClosing.Clone clone(Path folder) {
+                try {
+                    return cloneIn(folder);
+                } catch (OperationException | java.io.UncheckedIOException e) {
+                    return GitClosing.Clone.UNKNOWN;
+                }
+            }
         });
+    }
+
+    /**
+     * How far a clone has got. Only commits and the index are compared, never files, so none of the clone's filters is asked
+     * for, and the prefix turns its other programs off as everywhere.
+     */
+    private GitClosing.Clone cloneIn(Path folder) {
+        if (!java.nio.file.Files.isDirectory(folder, NOFOLLOW_LINKS)
+                || !java.nio.file.Files.isDirectory(folder.resolve(".git"), NOFOLLOW_LINKS)) {
+            return GitClosing.Clone.UNFINISHED;
+        }
+        ProcessResult head = inClone(folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}");
+        if (saidNo(head)) {
+            return GitClosing.Clone.NO_COMMIT;
+        }
+        if (head.timedOut() || head.exitCode() != 0) {
+            return GitClosing.Clone.UNKNOWN;
+        }
+        ProcessResult index = inClone(
+                folder, "diff-index", "--cached", "--quiet", "--no-ext-diff", "--ignore-submodules=all", "HEAD", "--");
+        if (saidNo(index)) {
+            return GitClosing.Clone.NO_FILES;
+        }
+        return !index.timedOut() && index.exitCode() == 0 ? GitClosing.Clone.COMPLETE : GitClosing.Clone.UNKNOWN;
+    }
+
+    /** A query in a clone. Its folder is named, so that git never takes the workspace's repository around it instead. */
+    private ProcessResult inClone(Path folder, String... args) {
+        List<String> argv = new ArrayList<>(HARDENING);
+        argv.addAll(List.of("--git-dir=.git", "--work-tree=."));
+        argv.addAll(List.of(args));
+        return runner.run(git, argv, folder, checkTime(), ENV, LOCAL, List.of(), ProcessRunner.Ending.ASK_FIRST);
     }
 
     private static ProcessResult prefixed(ProcessResult r, String line) {
@@ -2544,7 +2588,7 @@ public final class GitOperations {
             return plainSwitch(args.get(args.size() - 1), t, env, hidden, closing);
         }
         if (op(req).equals("switch")) {
-            closing.switchesTo(args.getLast(), false);
+            closing.makesBranch(args.getLast());
             return changeFiles(args, t, env);
         }
         if (hidden != null && FILTERED.contains(op(req))) {

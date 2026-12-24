@@ -399,9 +399,9 @@ class GitOutOfTimeTest {
         }
     }
 
-    /** When git can't be started for the switch, the branch that was moved for it goes back. */
+    /** When the lookup right before the switch runs out of time, the branch that was moved for the switch goes back. */
     @Test
-    void anUpdateWhoseSwitchNeverStartsMovesTheBranchBack() throws Exception {
+    void anUpdateWhoseLastLookupRunsOutOfTimeMovesTheBranchBack() throws Exception {
         String old = sh("rev-parse", "up");
         runner.waiting((p, args, timeout) -> !(args.contains("^filter\\.") && !upHolds(old))
                 && p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS));
@@ -547,5 +547,121 @@ class GitOutOfTimeTest {
                 Duration.ofSeconds(60));
         ProcessResult r = run(g, "{\"op\":\"add\",\"paths\":[\"a.txt\"]}");
         assertTrue(r.output().contains(lock + " is there"), r.output());
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // failures that aren't refusals
+
+    private static final String HALF = "HEAD is on work, and files may be half changed";
+
+    /** Only git's own refusal says that nothing changed: with HEAD locked it fails when all files are changed. */
+    @Test
+    void anUpdateThatFailsAfterTheCheckoutDoesntSayNothingWasSwitched() throws Exception {
+        String old = sh("rev-parse", "up");
+        Path lock = Files.createFile(ws.resolve(".git/HEAD.lock"));
+        ProcessResult r = run(git(Executables.resolve("git", ws).orElseThrow()), UPDATE);
+        assertEquals(128, r.exitCode(), r.output());
+        assertEquals("new\n", Files.readString(ws.resolve("a.txt")), "the files are changed");
+        assertFalse(r.output().contains("nothing was switched"), r.output());
+        assertTrue(r.output().contains(HALF), r.output());
+        assertTrue(r.output().contains("up was left at " + old.substring(0, 12)), r.output());
+        Files.delete(lock);
+        assertEquals(old, sh("rev-parse", "up"));
+    }
+
+    @Test
+    void aPlainSwitchThatFailsAfterTheCheckoutSaysSo() throws Exception {
+        sh("branch", "-q", "-f", "up", "origin/up");
+        Files.createFile(ws.resolve(".git/HEAD.lock"));
+        ProcessResult r = run(git(Executables.resolve("git", ws).orElseThrow()), PLAIN);
+        assertEquals(128, r.exitCode(), r.output());
+        assertEquals("new\n", Files.readString(ws.resolve("a.txt")));
+        assertTrue(r.output().contains(HALF), r.output());
+    }
+
+    @Test
+    void aFastForwardThatFailsAfterTheFilesChangedSaysSo() throws Exception {
+        sh("switch", "-q", "up");
+        String old = sh("rev-parse", "up").substring(0, 12);
+        Files.createFile(ws.resolve(".git/HEAD.lock"));
+        ProcessResult r = run(git(Executables.resolve("git", ws).orElseThrow()), UPDATE);
+        assertEquals(128, r.exitCode(), r.output());
+        assertEquals("new\n", Files.readString(ws.resolve("a.txt")));
+        assertTrue(r.output().contains("HEAD is on up, and files may be half changed"), r.output());
+        assertTrue(r.output().contains("up was left at " + old), r.output());
+    }
+
+    /** A merge ends with 1 for a refusal and for a file it couldn't replace alike. */
+    @Test
+    void aFastForwardThatFailsHalfwayIsToldFromARefusal() throws Exception {
+        sh("switch", "-q", "up");
+        ProcessResult r = run(standIn("merge --ff-only", "echo half > a.txt; exit 1"), UPDATE);
+        assertTrue(r.output().contains("files may be half changed"), r.output());
+        r = run(git(Executables.resolve("git", ws).orElseThrow()), UPDATE);
+        assertEquals(1, r.exitCode(), r.output());
+        assertTrue(r.output().contains("Aborting"), r.output());
+        assertFalse(r.output().contains("half changed"), r.output());
+    }
+
+    /** git says these before it touches a file. */
+    @Test
+    void aSwitchThatNeverBeganRaisesNoDoubt() throws Exception {
+        sh("worktree", "add", "-q", tmp.resolve("linked").toString(), "up");
+        GitOperations g = git(Executables.resolve("git", ws).orElseThrow());
+        for (String b : List.of("nope", "up")) {
+            ProcessResult r = run(g, PLAIN.replace("up", b));
+            assertEquals(128, r.exitCode(), r.output());
+            assertFalse(r.output().contains("half changed") || r.output().contains("HEAD is"), r.output());
+        }
+    }
+
+    /** git ends with 255 for an ordinary error too; the shell and bubblewrap give 128 and the signal's number. */
+    @Test
+    void onlyASignalsExitCodeIsOne() {
+        for (int code : new int[] {0, 1, 128, 129, 193, 255}) {
+            assertFalse(GitClosing.killed(new ProcessResult(code, "", false, "", false, false, 1)), "exit " + code);
+        }
+        for (int code : new int[] {130, 137, 143, 192}) {
+            assertTrue(GitClosing.killed(new ProcessResult(code, "", false, "", false, false, 1)), "exit " + code);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // a switch that can't be started
+
+    /** So many settings make more arguments than a process may get. */
+    @Test
+    void anUpdateWithTooManyArgumentsMovesTheBranchBack() throws Exception {
+        String old = sh("rev-parse", "up");
+        StringBuilder many = new StringBuilder(Files.readString(ws.resolve(".git/config")));
+        for (int i = 0; i < 520; i++) {
+            many.append("[filter \"f").append(i).append("\"]\n\tclean = cat\n");
+        }
+        Files.writeString(ws.resolve(".git/config"), many);
+        String said = assertThrows(
+                        RuntimeException.class,
+                        () -> run(git(Executables.resolve("git", ws).orElseThrow()), UPDATE))
+                .getMessage();
+        assertTrue(said.contains("too many arguments"), said);
+        assertEquals(old, sh("rev-parse", "up"), said);
+        assertTrue(said.contains("up was left at " + old.substring(0, 12)), said);
+    }
+
+    @Test
+    void anUpdateWhoseGitCantBeStartedMovesTheBranchBack() throws Exception {
+        String old = sh("rev-parse", "up");
+        java.util.concurrent.atomic.AtomicBoolean failed = new java.util.concurrent.atomic.AtomicBoolean();
+        runner.beforeStart(() -> {
+            if (!upHolds(old) && failed.compareAndSet(false, true)) {
+                throw new java.io.UncheckedIOException("cannot start git", new java.io.IOException("no memory"));
+            }
+        });
+        String said = assertThrows(
+                        RuntimeException.class,
+                        () -> run(git(Executables.resolve("git", ws).orElseThrow()), UPDATE))
+                .getMessage();
+        assertTrue(failed.get() && said.contains("cannot start git"), said);
+        assertEquals(old, sh("rev-parse", "up"), said);
+        assertTrue(said.contains("up was left at " + old.substring(0, 12)), said);
     }
 }

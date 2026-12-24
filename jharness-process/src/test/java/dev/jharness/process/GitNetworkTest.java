@@ -686,7 +686,58 @@ class GitNetworkTest {
                 "clone --no-recurse-submodules",
                 "mkdir c; REACHED",
                 "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"c\"}");
-        assertTrue(r.output().contains("c is there and may be unfinished: ask the user to delete it"), r.output());
+        assertTrue(r.output().contains("c is there and unfinished: ask the user to delete it"), r.output());
         assertTrue(Files.isDirectory(a.resolve("c")));
+    }
+
+    /** Spec 232: git keeps a clone it is stopped in while it checks out the files, and a complete one is no rubbish. */
+    @Test
+    void aCloneThatStaysIsToldByItsState() throws Exception {
+        String git = srv.git.toString();
+        String url = "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"";
+        ok(ops(ws), url + "b\"}");
+        Path b = ws.resolve("b");
+        identity(b);
+        Files.writeString(b.resolve(".gitattributes"), "*.slow filter=slow\n");
+        Files.writeString(b.resolve("z.slow"), "text\n");
+        GitServer.sh(b, git, "add", ".");
+        GitServer.sh(b, git, "commit", "-q", "-m", "slow");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+        String clone = "clone --no-recurse-submodules";
+
+        ProcessResult r = outOfTime(
+                b, clone, "exec REAL -c \"filter.slow.smudge=REACHED; exec sleep 60\" \"$@\"", url + "part\"}");
+        assertTrue(Files.isDirectory(b.resolve("part/.git")), "git keeps it");
+        assertFalse(Files.exists(b.resolve("part/.git/index")));
+        assertTrue(
+                r.output().contains("part is there with its commits, but not all its files are checked out"),
+                r.output());
+        assertFalse(r.output().contains("delete"), r.output());
+        GitServer.sh(b.resolve("part"), git, "reset", "-q", "--hard");
+        assertEquals("text\n", Files.readString(b.resolve("part/z.slow")), "what the text says to run helps");
+
+        // The clone's own settings run nothing while it is looked at.
+        r = outOfTime(
+                b,
+                clone,
+                "REAL \"$@\"; REAL -C whole config core.fsmonitor 'touch ../ran'; REAL -C whole config diff.external 'touch"
+                        + " ../ran'; REACHED",
+                url + "whole\"}");
+        assertTrue(r.output().contains("whole is there and complete"), r.output());
+        assertFalse(r.output().contains("delete") || r.output().contains("unfinished"), r.output());
+        assertFalse(Files.exists(b.resolve("ran")));
+
+        r = outOfTime(b, clone, "REAL init -q none; REACHED", url + "none\"}");
+        assertTrue(r.output().contains("none is there without a commit"), r.output());
+
+        Path reached = b.resolve(".git/reached");
+        Files.delete(reached);
+        ProcessRunner slow = runner();
+        ProcessRunner.Waiting atMark = GitOutOfTimeTest.outOfTimeAt(reached, a -> a.contains("clone"));
+        slow.waiting((p, args, timeout) -> !args.contains("diff-index") && atMark.ended(p, args, timeout));
+        Executable stub =
+                GitSwitchChecksTest.stub(b, git, clone, "'" + git + "' \"$@\"; : > '" + reached + "'; exec sleep 60");
+        r = ops(b, slow, stub).run(req(url + "any\"}"), p -> false);
+        assertTrue(r.output().contains("any is there; it may be complete or unfinished"), r.output());
     }
 }
