@@ -353,6 +353,7 @@ Reads never ask. Changes ask according to the permission mode, set with `"permis
   - `/mount` lists them, and `/unmount PATH` removes one now and from the settings that hold it.
   - `/` itself, your home folder (or a folder that holds it), `~/.jharness`, a credential folder such as `~/.ssh` or `~/Library/Keychains`, and folders inside the workspace can't be mounted, by either of a folder's two paths on macOS.
   - macOS shows what is on its data volume at two paths, such as `/Users/me/src` and `/System/Volumes/Data/Users/me/src`. JHarness takes both, treats them as one folder and shows the short one, for the workspace (`--cwd`) too: trust, the session logs and saved approvals are the same by both.
+  - A path that starts with one of the names macOS keeps for itself at the top of the disk is refused everywhere, `--cwd` and `--home` included: give the plain path.
   - When the agent needs a folder outside, `api.requestMount({path, reason})` asks you first, every time, and adds it only after your yes.
 - **Headless.** With `-p`, anything left to ask is denied, with the reason that no one could answer; the result lists it.
 
