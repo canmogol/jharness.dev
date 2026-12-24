@@ -749,7 +749,7 @@ public final class HostApi {
                         throw new IllegalArgumentException("no such file: " + relFrom);
                     }
                     change(dst, relTo, diff, moved.data(), moved.perms());
-                    remove(src, relFrom);
+                    remove(src, relFrom, dst);
                     s.bus()
                             .publish(
                                     s.origin().get(),
@@ -918,6 +918,11 @@ public final class HostApi {
 
     /** Saves a checkpoint, then deletes the file (spec 056). */
     private void remove(Path p, String rel) throws IOException {
+        remove(p, rel, null);
+    }
+
+    /** As above, for a file already copied to {@code movedTo} (null when it is only deleted). */
+    private void remove(Path p, String rel, Path movedTo) throws IOException {
         // A file the policy hides is never named. A deny-listed one in a build folder isn't hidden (spec 217, D-251).
         boolean hidden = s.files().hidden(rel);
         if (s.checkpoints() != null) {
@@ -933,6 +938,9 @@ public final class HostApi {
                             : rel + " changed after it was checked (" + e.getMessage() + "); nothing was deleted");
         }
         if (s.checkpoints() != null) {
+            if (movedTo != null) {
+                s.checkpoints().moved(turn(), java.util.Map.of(p, movedTo));
+            }
             s.checkpoints().afterChange(turn(), p);
         }
     }
@@ -2224,6 +2232,10 @@ public final class HostApi {
             }
         } catch (IOException | RuntimeException x) {
             List<String> left = putBack(root, touched, perms);
+            // A renamed file of which neither name could be put back stays moved.
+            moved(checked.stream()
+                    .filter(c -> left.contains(c.rel()) && left.contains(c.movedFrom()))
+                    .toList());
             String why =
                     x instanceof PlainFiles.NotPlain ? "refused: " + x.getMessage() : String.valueOf(x.getMessage());
             if (x instanceof PlainFiles.NotPlain) {
@@ -2237,6 +2249,7 @@ public final class HostApi {
                                             + "; /undo has their checkpoints"),
                     x);
         }
+        moved(checked);
         for (Checked c : checked) {
             if (c.change().after() != null) {
                 s.bus()
@@ -2276,6 +2289,17 @@ public final class HostApi {
                         new dev.jharness.lsp.WorkspaceEdits.Plan(
                                 checked.stream().map(Checked::change).toList(), 0));
         codeApplied(e, checked);
+    }
+
+    /** Tells the checkpoint which files of an edit were renamed. */
+    private void moved(List<Checked> renamed) {
+        java.util.Map<Path, Path> moves = new java.util.HashMap<>();
+        renamed.stream()
+                .filter(c -> c.movedFrom() != null)
+                .forEach(c -> moves.put(c.change().movedFrom(), c.change().path()));
+        if (s.checkpoints() != null) {
+            s.checkpoints().moved(turn(), moves);
+        }
     }
 
     private void codeApplied(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) {

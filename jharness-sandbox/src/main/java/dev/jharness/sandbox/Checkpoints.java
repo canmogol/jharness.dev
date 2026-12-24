@@ -44,7 +44,7 @@ public final class Checkpoints {
      * @param perms spec 227: the file's permission bits when it was saved; null when it didn't exist or has none
      * @param afterPerms the bits the agent left; null when it left no file
      * @param mixed someone else changed the file between two of the agent's changes in this turn, so what the agent left
-     *     holds text that no copy has
+     *     holds text that no copy has; it goes with the text when the agent moves the file ({@link #moved})
      * @param hidden on the deny list: named as {@code display} only, its text never shown in a diff
      */
     record Entry(
@@ -57,7 +57,12 @@ public final class Checkpoints {
             boolean hidden,
             Set<PosixFilePermission> perms,
             Set<PosixFilePermission> afterPerms,
-            boolean mixed) {}
+            boolean mixed) {
+
+        Entry withMixed(boolean m) {
+            return new Entry(display, path, existed, blob, after, tooLarge, hidden, perms, afterPerms, m);
+        }
+    }
 
     /** Numbers the deny-listed files saved, so each masked name is its own. */
     private int masked;
@@ -174,7 +179,9 @@ public final class Checkpoints {
                 if (!blocked.isEmpty()) {
                     sb.append("; even --force can't restore ").append(shownBlocked());
                 }
-                return sb.append('.').toString();
+                sb.append('.');
+                notes.forEach(n -> sb.append(' ').append(n));
+                return sb.toString();
             }
             Set<String> stuck =
                     new java.util.HashSet<>(blocked.stream().map(Blocked::file).toList());
@@ -386,19 +393,7 @@ public final class Checkpoints {
         Entry had = t.get(file);
         if (had != null) {
             if (!had.mixed() && !asLeft(had, file)) {
-                t.put(
-                        file,
-                        new Entry(
-                                had.display(),
-                                had.path(),
-                                had.existed(),
-                                had.blob(),
-                                had.after(),
-                                had.tooLarge(),
-                                had.hidden(),
-                                had.perms(),
-                                had.afterPerms(),
-                                true));
+                t.put(file, had.withMixed(true));
             }
             return false;
         }
@@ -463,6 +458,24 @@ public final class Checkpoints {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Files the agent moved in this turn, old name to new, once the moves happened: the text someone else added goes with
+     * the file, so its mark does too, and undo then names the file that holds the text. The marks are read before any is
+     * set, as two files may have swapped names.
+     */
+    public synchronized void moved(int turn, Map<Path, Path> moves) {
+        Map<Path, Entry> t = turns.getOrDefault(turn, Map.of());
+        List<Path> to = new ArrayList<>();
+        moves.forEach((from, dst) -> {
+            Entry e = t.get(from);
+            if (e != null && e.mixed()) {
+                t.put(from, e.withMixed(false));
+                to.add(dst);
+            }
+        });
+        to.forEach(p -> t.computeIfPresent(p, (k, e) -> e.withMixed(true)));
     }
 
     /** Records what the agent left, for the conflict check at undo time. */
@@ -609,10 +622,11 @@ public final class Checkpoints {
      * fine when it holds what the agent left (the newest entry's "after", or that entry's "before" when its write never
      * happened, H3), so it is restored, or already holds the target text (restored by an earlier, partial run), so it
      * counts as restored without a write. Anything else changed since, or between two of the agent's edits in one turn, whose text no
-     * copy has: a conflict, named, and nothing is written unless
-     * forced. A FIFO or anything else that isn't a plain file is refused at once without
+     * copy has, or between two undone turns, whose text only a copy these turns drop has ({@link #others}): a conflict,
+     * named, and nothing is written unless forced. A FIFO or anything else that isn't a plain file is refused at once without
      * being read (spec 203) and counts as changed. A file that then isn't restored, for any reason, keeps the undone turns exactly as they were (D1, H2): running the same
-     * command again finishes it. Only a file over 10 MB, which was never saved, doesn't hold a turn back.
+     * command again finishes it. Only a file over 10 MB, which was never saved, doesn't hold a turn back,
+     * unless a later turn's copy of it holds someone else's text.
      */
     private Restore restoreChecked(int keepThrough, boolean force) {
         List<Integer> undone = turns().stream().filter(t -> t > keepThrough).toList();
@@ -638,24 +652,41 @@ public final class Checkpoints {
             List<Blocked> blocked = new ArrayList<>();
             java.util.Set<Path> already = new java.util.HashSet<>();
             Map<Path, Set<PosixFilePermission>> perms = new java.util.HashMap<>();
+            List<String> inCopies = new ArrayList<>();
+            List<String> gone = new ArrayList<>();
             for (Entry e : firstOf.values()) {
-                if (e.tooLarge()) {
+                String target = before(e);
+                Others others = others(newestFirst.get(e.path()), target);
+                // A file whose first text wasn't saved isn't written, but the undo drops the later copies of it.
+                if (e.tooLarge() && !others.saved()) {
                     continue;
                 }
-                String target = before(e);
-                Entry last = lastOf.get(e.path());
-                String left = last.after() != null ? last.after() : last.tooLarge() ? null : before(last);
+                String left = left(lastOf.get(e.path()));
                 String now = hashOf(e.path());
                 Set<PosixFilePermission> bits = perms(e.path());
                 Set<PosixFilePermission> wanted = wantedPerms(newestFirst.get(e.path()), bits);
                 perms.put(e.path(), wanted);
+                boolean conflict;
                 if (now.equals(target)) {
                     if (!e.existed() || wanted == null || wanted.equals(bits)) {
                         already.add(e.path());
                     }
-                } else if (!now.equals(left)
-                        || newestFirst.get(e.path()).stream().anyMatch(Entry::mixed)) {
+                    // The agent itself left the file so, and someone else's text may be in a later copy. When the
+                    // agent left another text, a partial undo or the user put this one back: it counts as restored.
+                    conflict = others.saved() && now.equals(left);
+                    if (!conflict && others.gone()) {
+                        gone.add(e.display());
+                    }
+                } else {
+                    conflict = !now.equals(left)
+                            || others.saved()
+                            || newestFirst.get(e.path()).stream().anyMatch(Entry::mixed);
+                }
+                if (conflict) {
                     conflicts.add(e.display());
+                    if (others.undoBrings() && now.equals(left)) {
+                        inCopies.add(e.display());
+                    }
                     Blocked b = blocker(e);
                     if (b != null) {
                         blocked.add(b);
@@ -663,8 +694,11 @@ public final class Checkpoints {
                 }
             }
             if (!conflicts.isEmpty() && !force) {
-                return new Restore(
-                        false, List.of(), conflicts, List.of(), gitOps, undone, List.of(), List.of(), blocked);
+                List<String> hint = inCopies.isEmpty()
+                        ? List.of()
+                        : List.of("Someone else's text in " + String.join(", ", inCopies)
+                                + " was saved by a later turn: /undo, one turn at a time, brings that text back.");
+                return new Restore(false, List.of(), conflicts, List.of(), gitOps, undone, hint, List.of(), blocked);
             }
             blocked.clear();
             List<String> restored = new ArrayList<>();
@@ -680,6 +714,9 @@ public final class Checkpoints {
                 }
                 if (already.contains(e.path())) {
                     restored.add(e.display());
+                    if (conflicts.contains(e.display())) {
+                        overwrote.add(e.display());
+                    }
                     continue;
                 }
                 // Written or removed only as a plain file, through folders opened without following a
@@ -714,6 +751,10 @@ public final class Checkpoints {
             }
             if (!overwrote.isEmpty()) {
                 notes.addFirst("Overwrote changes made since the agent's edit: " + String.join(", ", overwrote) + ".");
+            }
+            if (!gone.isEmpty()) {
+                notes.add(String.join(", ", gone) + " changed before the agent deleted or replaced "
+                        + (gone.size() == 1 ? "it" : "them") + " in the same turn; that change is in no copy.");
             }
             if (again.isEmpty()) {
                 undone.forEach(t -> {
@@ -797,9 +838,56 @@ public final class Checkpoints {
                 root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
     }
 
-    /** The hash of the file as it was before this entry's turn ({@code absent} when it didn't exist). */
+    /**
+     * The hash of the file as it was before this entry's turn; {@code absent} when it didn't exist, {@code too large} when
+     * it wasn't saved, which no file's state equals.
+     */
     private String before(Entry e) throws IOException {
-        return e.existed() ? sha(blob(e)) : "absent";
+        return e.tooLarge() ? "too large" : e.existed() ? sha(blob(e)) : "absent";
+    }
+
+    /** What the agent left in this entry's turn: what it found when its change failed and recorded nothing. */
+    private String left(Entry e) throws IOException {
+        return e.after() != null ? e.after() : before(e);
+    }
+
+    /**
+     * What someone else changed in a file while the undone turns ran.
+     *
+     * @param saved their text is in a copy that a later one of these turns saved, or was too large for one: undoing them
+     *     all would drop it
+     * @param gone the agent deleted or replaced their text in the turn they wrote it, so no copy has it
+     * @param undoBrings undoing one turn at a time gives their text back
+     */
+    private record Others(boolean saved, boolean gone, boolean undoBrings) {}
+
+    /** Compares what each turn found in the file with what the turn before it left. */
+    private Others others(List<Entry> newestFirst, String target) throws IOException {
+        boolean saved = false;
+        boolean gone = false;
+        boolean undoBrings = false;
+        // Whether every turn from here to the newest can be undone without --force.
+        boolean clean = true;
+        for (int i = 0; i < newestFirst.size(); i++) {
+            Entry e = newestFirst.get(i);
+            if (e.mixed() && e.after() != null) {
+                if (e.after().equals(target)) {
+                    gone = true;
+                } else if (i > 0) {
+                    saved = true;
+                    undoBrings |= clean && !e.after().equals("absent");
+                }
+            }
+            clean &= !e.mixed() && !e.tooLarge();
+            if (i + 1 < newestFirst.size()) {
+                String found = before(e);
+                if (!found.equals(target) && !found.equals(left(newestFirst.get(i + 1)))) {
+                    saved = true;
+                    undoBrings |= clean && !found.equals("absent");
+                }
+            }
+        }
+        return new Others(saved, gone, undoBrings);
     }
 
     /** Why a file wasn't restored, from the refusal, naming it and its folders as the user sees them. */

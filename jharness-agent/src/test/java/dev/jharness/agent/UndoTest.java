@@ -270,4 +270,65 @@ class UndoTest {
             assertFalse(asked.contains("kept as they were; the user may run"), asked);
         }
     }
+
+    private Session session(Path ws, String... replies) throws Exception {
+        return Session.open(
+                tmp.resolve("home"),
+                ws,
+                Settings.defaults(),
+                Session.Access.gate(PermissionGate.allowAll()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(replies), bus, turns));
+    }
+
+    /** Spec 231: /rewind over two turns names the text the user added between them; one /undo at a time brings it back. */
+    @Test
+    void rewindNamesAUsersChangeBetweenTwoTurnsAndOneUndoBringsItBack() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        try (Session s = session(
+                ws,
+                "```js\napi.writeFile('a.txt', 'v1')\n```",
+                "done",
+                "```js\napi.writeFile('a.txt', 'v2')\n```",
+                "done")) {
+            s.loop().turn("one", d -> {});
+            Files.writeString(ws.resolve("a.txt"), "v1 mine");
+            s.loop().turn("two", d -> {});
+            Checkpoints.Restore r = s.loop().rewind(0, false);
+            assertFalse(r.done(), r.message());
+            assertEquals(List.of("a.txt"), r.conflicts(), r.message());
+            assertTrue(r.message().contains("/undo, one turn at a time, brings that text back"), r.message());
+            assertEquals("v2", Files.readString(ws.resolve("a.txt")));
+            assertEquals(List.of(1, 2), s.loop().turns(), "the conversation is kept");
+
+            r = s.loop().undo(false);
+            assertTrue(r.done(), r.message());
+            assertEquals("v1 mine", Files.readString(ws.resolve("a.txt")));
+        }
+    }
+
+    /** Spec 231: the message that a change is in no copy reaches the user through the loop. */
+    @Test
+    void undoSaysThatAChangeToADeletedFileIsGone() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        try (Session s = session(
+                ws, "```js\napi.writeFile('a.txt', 'v1')\n```", "```js\napi.deleteFile('a.txt')\n```", "done")) {
+            // The user edits the file as soon as the agent has written it.
+            s.bus().subscribe(ev -> {
+                if (ev.type().equals("file.changed")
+                        && !ev.body().path("deleted").asBoolean()) {
+                    try {
+                        Files.writeString(ws.resolve("a.txt"), "v1 mine");
+                    } catch (java.io.IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                }
+            });
+            s.loop().turn("one", d -> {});
+            assertFalse(Files.exists(ws.resolve("a.txt")));
+            Checkpoints.Restore r = s.loop().undo(false);
+            assertTrue(r.done(), r.message());
+            assertTrue(r.message().contains("a.txt changed before the agent deleted"), r.message());
+        }
+    }
 }

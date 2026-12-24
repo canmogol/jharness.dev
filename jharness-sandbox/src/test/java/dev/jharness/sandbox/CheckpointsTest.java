@@ -636,4 +636,222 @@ class CheckpointsTest {
                         + "with --force in the terminal to restore them anyway.",
                 r.browserMessage());
     }
+
+    private void userWrites(String name, String content) throws Exception {
+        Files.writeString(ws.resolve(name), content);
+    }
+
+    private void agentDeletes(int turn, String name) throws Exception {
+        Path f = ws.resolve(name);
+        cp.beforeChange(turn, f, name);
+        Files.delete(f);
+        cp.afterChange(turn, f);
+    }
+
+    private String text(String name) throws Exception {
+        Path f = ws.resolve(name);
+        return Files.exists(f) ? Files.readString(f) : null;
+    }
+
+    /** Going back to {@code keep} names exactly {@code names}, says how to get the text back, and changes no file. */
+    private void refused(int keep, String... names) throws Exception {
+        List<String> before = new ArrayList<>();
+        for (String n : names) {
+            before.add(text(n));
+        }
+        List<Integer> turns = cp.turns();
+        Checkpoints.Restore r = cp.restore(keep, false);
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of(names), r.conflicts(), r.message());
+        for (int i = 0; i < names.length; i++) {
+            assertEquals(before.get(i), text(names[i]), names[i]);
+        }
+        assertEquals(turns, cp.turns());
+    }
+
+    private static final String ONE_AT_A_TIME = "/undo, one turn at a time, brings that text back";
+
+    /** Spec 231: text the user added between two undone turns is named, and one /undo at a time gives it back. */
+    @Test
+    void aChangeBetweenTwoUndoneTurnsIsNamed() throws Exception {
+        userWrites("a.txt", "v0");
+        userWrites("b.txt", "b0");
+        agentWrites(1, "a.txt", "v1");
+        agentWrites(1, "b.txt", "b1");
+        userWrites("a.txt", "v1 mine");
+        agentWrites(2, "a.txt", "v2");
+        agentWrites(2, "b.txt", "b2");
+        refused(0, "a.txt");
+        assertEquals("b2", text("b.txt"));
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.message().contains(ONE_AT_A_TIME), r.message());
+        assertTrue(r.browserMessage().contains(ONE_AT_A_TIME), r.browserMessage());
+
+        assertTrue(cp.restore(1, false).done());
+        assertEquals("v1 mine", text("a.txt"));
+        refused(0, "a.txt");
+        assertFalse(cp.restore(0, false).message().contains(ONE_AT_A_TIME), "it is in the file now");
+        r = cp.restore(0, true);
+        assertTrue(r.done() && r.message().contains("Overwrote changes made since the agent's edit: a.txt."));
+        assertEquals("v0", text("a.txt"));
+    }
+
+    /** Spec 231: the same when a later turn deleted the file or wrote the first text again, so it already is as the undo leaves it. */
+    @Test
+    void aChangeBetweenTurnsIsNamedThoughTheFileIsAsBefore() throws Exception {
+        userWrites("a.txt", "v0");
+        agentWrites(1, "a.txt", "v1");
+        agentWrites(1, "new.txt", "n1");
+        userWrites("a.txt", "v1 mine");
+        userWrites("new.txt", "n1 mine");
+        agentWrites(2, "a.txt", "v0");
+        agentDeletes(2, "new.txt");
+        refused(0, "a.txt", "new.txt");
+        Checkpoints.Restore r = cp.restore(0, true);
+        assertTrue(r.done(), r.message());
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: a.txt, new.txt."), r.message());
+        assertEquals("v0", text("a.txt"));
+        assertNull(text("new.txt"));
+    }
+
+    /** Spec 231: a file the user deleted, or created again after the agent deleted it, between two undone turns. */
+    @Test
+    void aDeletionOrANewFileBetweenTurnsIsNamed() throws Exception {
+        userWrites("gone.txt", "v0");
+        userWrites("back.txt", "v0");
+        agentWrites(1, "gone.txt", "v1");
+        agentDeletes(1, "back.txt");
+        Files.delete(ws.resolve("gone.txt"));
+        userWrites("back.txt", "mine");
+        agentWrites(2, "gone.txt", "v2");
+        agentWrites(2, "back.txt", "v2");
+        refused(0, "gone.txt", "back.txt");
+        String m = cp.restore(0, false).message();
+        assertTrue(m.contains("Someone else's text in back.txt was saved"), "gone.txt has no text to bring back: " + m);
+    }
+
+    /** Spec 231: the change may lie between any two of the turns, and an entry whose write failed left what it found. */
+    @Test
+    void everyPairOfTurnsIsCompared() throws Exception {
+        for (int changedAfter = 1; changedAfter <= 3; changedAfter++) {
+            String f = "f" + changedAfter + ".txt";
+            userWrites(f, "v0");
+            for (int t = 1; t <= 4; t++) {
+                agentWrites(t, f, "v" + t);
+                if (t == changedAfter) {
+                    userWrites(f, "mine");
+                }
+            }
+        }
+        userWrites("failed.txt", "v0");
+        agentWrites(1, "failed.txt", "v1");
+        cp.beforeChange(2, ws.resolve("failed.txt"), "failed.txt");
+        agentWrites(3, "failed.txt", "v3");
+        refused(0, "f1.txt", "f2.txt", "f3.txt");
+        userWrites("mine.txt", "v0");
+        cp.beforeChange(5, ws.resolve("mine.txt"), "mine.txt");
+        userWrites("mine.txt", "mine");
+        agentWrites(6, "mine.txt", "v6");
+        refused(4, "mine.txt");
+    }
+
+    /** Spec 231: nothing is lost when the text found is the one the undo goes back to, or only the bits changed. */
+    @Test
+    void aChangeThatLosesNoTextIsNoConflict() throws Exception {
+        userWrites("a.txt", "v0");
+        userWrites("bits.txt", "v0");
+        agentWrites(1, "a.txt", "v1");
+        agentWrites(1, "bits.txt", "v1");
+        agentWrites(1, "new.txt", "n1");
+        userWrites("a.txt", "v0");
+        Files.setPosixFilePermissions(ws.resolve("bits.txt"), PosixFilePermissions.fromString("rwx------"));
+        Files.delete(ws.resolve("new.txt"));
+        agentWrites(2, "a.txt", "v2");
+        agentWrites(2, "bits.txt", "v2");
+        agentWrites(2, "new.txt", "n2");
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals("v0", text("a.txt"));
+        assertEquals("v0", text("bits.txt"));
+        assertNull(text("new.txt"));
+    }
+
+    /** Spec 231: once the user put the first text back by hand after the refusal, the same command finishes. */
+    @Test
+    void theFirstTextPutBackByHandCountsAsRestored() throws Exception {
+        userWrites("a.txt", "v0");
+        agentWrites(1, "a.txt", "v1");
+        userWrites("a.txt", "mine");
+        agentWrites(2, "a.txt", "v2");
+        refused(0, "a.txt");
+        userWrites("a.txt", "v0");
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals("v0", text("a.txt"));
+    }
+
+    /**
+     * Spec 231: a change between two edits of one turn is in the copy a later undone turn saved, so it is named even when
+     * that later turn deleted the file.
+     */
+    @Test
+    void aChangeWithinATurnThatALaterTurnSavedIsNamed() throws Exception {
+        agentWrites(1, "a.txt", "v1\n");
+        userWrites("a.txt", "v1\nmine\n");
+        agentWrites(1, "a.txt", "v1b\nmine\n");
+        agentDeletes(2, "a.txt");
+        refused(0, "a.txt");
+        assertTrue(cp.restore(0, false).message().contains(ONE_AT_A_TIME));
+        assertTrue(cp.restore(1, false).done());
+        assertEquals("v1b\nmine\n", text("a.txt"));
+        refused(0, "a.txt");
+    }
+
+    /** Spec 231: a text over 10 MB found by a later turn wasn't saved, so it can't be compared and is named. */
+    @Test
+    void aLargeFileFoundByALaterTurnIsNamed() throws Exception {
+        userWrites("a.txt", "v0");
+        agentWrites(1, "a.txt", "v1");
+        Files.write(ws.resolve("a.txt"), new byte[(int) Checkpoints.MAX_BYTES + 1]);
+        agentWrites(2, "a.txt", "v2");
+        refused(0, "a.txt");
+        assertFalse(cp.restore(0, false).message().contains(ONE_AT_A_TIME), "no copy holds it");
+    }
+
+    /** Spec 231: a file whose first text was too large to save isn't written, but the user's text in a later copy is named. */
+    @Test
+    void theUsersTextInALaterCopyOfALargeFileIsNamed() throws Exception {
+        Files.write(ws.resolve("big.txt"), new byte[(int) Checkpoints.MAX_BYTES + 1]);
+        agentWrites(1, "big.txt", "v1");
+        userWrites("big.txt", "mine");
+        agentWrites(2, "big.txt", "v2");
+        refused(0, "big.txt");
+        Checkpoints.Restore r = cp.restore(0, true);
+        assertTrue(r.done(), r.message());
+        assertEquals(List.of("big.txt"), r.notRestorable(), r.message());
+    }
+
+    /** Spec 231: the user's text in a file the agent created and deleted in one turn is gone; the undo runs and says so. */
+    @Test
+    void aChangeToAFileCreatedAndDeletedInOneTurnIsSaidToBeGone() throws Exception {
+        agentWrites(1, "a.txt", "v1");
+        userWrites("a.txt", "v1 mine");
+        agentDeletes(1, "a.txt");
+        agentWrites(1, "plain.txt", "v1");
+        agentDeletes(1, "plain.txt");
+        Path secret = ws.resolve("hidden-name.key");
+        cp.beforeChange(1, secret, "vault/hidden-name.key", true);
+        Files.writeString(secret, "k");
+        cp.afterChange(1, secret);
+        Files.writeString(secret, "k mine");
+        agentDeletes(1, "hidden-name.key");
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertTrue(
+                r.message()
+                        .contains("a.txt, vault/(file on the deny list 1) changed before the agent deleted or replaced"
+                                + " them in the same turn; that change is in no copy."),
+                r.message());
+        assertFalse(r.message().contains("hidden-name"), r.message());
+    }
 }

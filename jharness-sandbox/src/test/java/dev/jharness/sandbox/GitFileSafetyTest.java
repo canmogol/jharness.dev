@@ -641,4 +641,127 @@ class GitFileSafetyTest {
                 add.startsWith("git add \"we\\nird\\u001b.txt\" p0.txt") && add.contains("and 21 more (31 files)"),
                 add);
     }
+
+    // ------------------------------------------------------------------ spec 231
+
+    private void js(String code) {
+        RunResult r = run(PermissionGate.allowAll(), code);
+        assertEquals("ok", r.status(), code + " -> " + r.error());
+    }
+
+    private void refused(int keep, String... names) {
+        Checkpoints.Restore r = cp.restore(keep, false);
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of(names), r.conflicts(), r.message());
+    }
+
+    /** A moved file holds what the user added before the move: /undo names it under its new name and leaves it. */
+    @Test
+    void undoNamesAMovedFileTheUserChangedBefore() throws Exception {
+        write("old.md", "old\n");
+        js("api.writeFile('new.md', 'agent\\n'); api.writeFile('old.md', 'agent\\n')");
+        write("new.md", "agent\nmine\n");
+        write("old.md", "agent\nmine too\n");
+        js("api.moveFile('new.md', 'docs/a.md'); api.moveFile('old.md', 'docs/b.md')");
+        refused(0, "docs/a.md", "docs/b.md");
+        assertEquals("agent\nmine\n", read("docs/a.md"));
+        assertEquals("agent\nmine too\n", read("docs/b.md"));
+        assertFalse(Files.exists(root.resolve("old.md")), "nothing is written");
+
+        Checkpoints.Restore r = cp.restore(0, true);
+        assertTrue(r.done(), r.message());
+        assertTrue(
+                r.message().contains("Overwrote changes made since the agent's edit: docs/a.md, docs/b.md."),
+                r.message());
+        assertEquals("old\n", read("old.md"));
+        assertFalse(Files.exists(root.resolve("docs/a.md")));
+    }
+
+    @Test
+    void undoNamesAFileMovedMoreThanOnce() throws Exception {
+        js(
+                "api.writeFile('a.md', 'agent\\n'); api.writeFile('back.md', 'agent\\n'); api.writeFile('mid.md', 'agent\\n')");
+        write("a.md", "agent\nmine\n");
+        write("back.md", "agent\nmine\n");
+        js("api.moveFile('a.md', 'b.md'); api.moveFile('b.md', 'c.md')");
+        js("api.moveFile('back.md', 'x.md'); api.moveFile('x.md', 'back.md')");
+        js("api.moveFile('mid.md', 'mid2.md')");
+        write("mid2.md", "agent\nmine\n");
+        js("api.moveFile('mid2.md', 'mid3.md')");
+        refused(0, "back.md", "c.md", "mid3.md");
+        for (String f : List.of("back.md", "c.md", "mid3.md")) {
+            assertEquals("agent\nmine\n", read(f));
+        }
+    }
+
+    /** The moved file stays named when a later turn changed, moved or deleted it and /rewind goes over both. */
+    @Test
+    void rewindNamesAMovedFileALaterTurnChanged() throws Exception {
+        js("['a', 'b', 'c'].forEach(n => api.writeFile(n + '.md', 'agent\\n'))");
+        for (String n : List.of("a", "b", "c")) {
+            write(n + ".md", "agent\nmine\n");
+        }
+        js("['a', 'b', 'c'].forEach(n => api.moveFile(n + '.md', n + '2.md'))");
+        turn++;
+        js("api.editFile('a2.md', 'agent', 'later'); api.deleteFile('b2.md'); api.moveFile('c2.md', 'c3.md')");
+        refused(0, "a2.md", "b2.md", "c2.md");
+        assertEquals("later\nmine\n", read("a2.md"));
+        assertEquals("agent\nmine\n", read("c3.md"));
+        assertTrue(undo().done());
+        assertEquals("agent\nmine\n", read("b2.md"));
+        assertEquals("agent\nmine\n", read("c2.md"));
+    }
+
+    /** A file the user changed between two turns, which the later one moved away, is named under its old name. */
+    @Test
+    void rewindNamesTheOldNameOfAFileMovedInALaterTurn() throws Exception {
+        js("api.writeFile('a.md', 'agent\\n')");
+        write("a.md", "agent\nmine\n");
+        turn++;
+        js("api.moveFile('a.md', 'b.md')");
+        refused(0, "a.md");
+        assertEquals("agent\nmine\n", read("b.md"));
+        assertTrue(undo().done());
+        assertEquals("agent\nmine\n", read("a.md"));
+    }
+
+    /** Moved, then deleted in the same turn: the user's text is gone, and /undo says so of the name it last had. */
+    @Test
+    void undoSaysThatAMovedAndDeletedFileHeldAChange() throws Exception {
+        js("api.writeFile('a.md', 'agent\\n')");
+        write("a.md", "agent\nmine\n");
+        js("api.moveFile('a.md', 'b.md'); api.deleteFile('b.md')");
+        Checkpoints.Restore r = undo();
+        assertTrue(r.done(), r.message());
+        assertTrue(
+                r.message()
+                        .contains("b.md changed before the agent deleted or replaced it in the same turn; that change"
+                                + " is in no copy."),
+                r.message());
+    }
+
+    /** A move of the agent's own text is undone as before, and one that failed marks nothing on the new name. */
+    @Test
+    void anUnchangedOrFailedMoveMarksNothing() throws Exception {
+        js("api.writeFile('a.md', 'agent\\n'); api.moveFile('a.md', 'b.md')");
+        assertTrue(undo().done());
+        assertFalse(Files.exists(root.resolve("b.md")));
+
+        js("api.writeFile('keep/a.md', 'agent\\n')");
+        write("keep/a.md", "agent\nmine\n");
+        Path keep = root.resolve("keep");
+        var usual = Files.getPosixFilePermissions(keep);
+        Files.setPosixFilePermissions(keep, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            assertNotEquals(
+                    "ok",
+                    run(PermissionGate.allowAll(), "api.moveFile('keep/a.md', 'b.md')")
+                            .status());
+        } finally {
+            Files.setPosixFilePermissions(keep, usual);
+        }
+        assertEquals("agent\nmine\n", read("keep/a.md"), "the old name couldn't be removed");
+        assertEquals("agent\nmine\n", read("b.md"));
+        refused(0, "keep/a.md");
+    }
 }
