@@ -25,10 +25,12 @@ Rules that hold for all of them:
 **On the deny list.** An agent, command, function or skill whose own file or folder the deny list names (`files.deny` and the
 built-in one) doesn't load: `/extensions` says so, and nothing the agent reads names it. Write its path inside the folder of its
 kind, such as `reviewer`, `reviewer/SKILL.md` or `deploy.md`, or, for a project's, its path in the workspace, such as
-`.jharness/skills/reviewer`; your own in `~/.jharness` have only the first. Only files it has count: `*.js` turns off a skill
-with a `helpers.js` and leaves one without. A list that names `.jharness` or the folder of a kind as a whole
-(`.jharness/skills/**`) turns nothing off. The agent can't save or delete a file the list names here either. Hooks and plugins
-on the list still run.
+`.jharness/skills/reviewer`; your own in `~/.jharness` have only the first. A leading `/` or `./` starts at the workspace's
+top, so `/reviewer` turns no definition off. Only files it has count: `*.js` turns off a skill with a `helpers.js` and leaves
+one without. A list that names `.jharness` or the folder of a kind as a whole, with nothing or only stars after it
+(`.jharness/skills/**`, `.jharness/skills/*.*`), turns nothing off. The agent can't save or delete a file the list names here
+either; when you have one of the same name as a project's on the list, a call without a `scope` is about yours. Tool
+definitions, hooks and plugins on the list still load.
 
 ## Custom agents
 

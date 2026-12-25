@@ -110,7 +110,7 @@ final class CommandStore {
             throw new IllegalArgumentException(
                     "\"name\" uses lower-case letters, digits and '-', starting with a letter, at most 40 (it becomes /c-NAME)");
         }
-        String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
+        String scope = q.path("scope").asText(defaultScope(name, q.path("kind").asText("md"), delete));
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
@@ -231,10 +231,19 @@ final class CommandStore {
         return Json.write(r);
     }
 
-    /** Spec 079: a delete without a scope finds the command: the project's first, then the user's. */
-    private String deleteScope(String name) {
+    /**
+     * The scope of a call that gives none: the project, but for a delete where only the user has one. A project's own on the
+     * deny list is left out, so that the user's of the same name can be saved and deleted.
+     */
+    private String defaultScope(String name, String saved, boolean delete) {
+        DeniedDefinitions project = DeniedDefinitions.of(deny, "commands", "project");
+        if (!delete && !project.names(name + "." + saved)) {
+            return "project";
+        }
         for (String kind : new String[] {"md", "js"}) {
-            if (trusted
+            if (delete
+                    && trusted
+                    && !project.names(name + "." + kind)
                     && Files.isRegularFile(
                             CommandRunner.projectFolder(workspace).resolve(name + "." + kind),
                             LinkOption.NOFOLLOW_LINKS)) {
@@ -247,7 +256,7 @@ final class CommandStore {
                 return "user";
             }
         }
-        return trusted ? "project" : "user";
+        return trusted || !delete ? "project" : "user";
     }
 
     /** The commands folder and its parent must not be links, so a write can't land elsewhere. */

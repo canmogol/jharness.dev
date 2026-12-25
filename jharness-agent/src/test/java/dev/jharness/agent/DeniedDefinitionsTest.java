@@ -117,6 +117,13 @@ class DeniedDefinitionsTest {
                 "**/.jharness/**",
                 ".jharness/*",
                 ".jharness/*/*",
+                ".jharness/skills/**/*",
+                ".jharness/skills/*/*",
+                "./.jharness/skills/*/*/",
+                ".jharness/agents/**/*",
+                "/.jharness/functions/*.*",
+                ".jharness/**/*.*",
+                ".jharness/{skills/*/*,commands/*.*,agents/**/*}",
                 ".jharness/skills\", \".jharness/commands/**\", \"functions\", \"**/agents/**",
                 ".jharness/{skills,commands,functions,agents}/*")) {
             session("[\"" + whole + "\"]", "1", (s, replay) -> assertEquals(KINDS, loading(s, "fine"), whole));
@@ -133,6 +140,8 @@ class DeniedDefinitionsTest {
                 "\".jharness/skills/zorro/**\", \".jharness/commands/zorro.md\", \".jharness/functions/zorro.js\", \".jharness/agents/zorro\"",
                 "\"**/skills/zorro/**\", \"commands/zorro.md/**\", \"**/functions/zorro.*\", \"**/agents/zorro/agent.json\"",
                 "\"/.jharness/*/zorro\", \".jharness/*/zorro.*\"",
+                "\".jharness/skills/[!f]*\", \".jharness/commands/[!f]*\", \".jharness/functions/[!f]*\", \".jharness/agents/[!f]*\"",
+                "\".jharness/{skills/*/*,skills/zorro}\", \".jharness/{commands,functions,agents}/z*\"",
                 // Named by itself, it counts next to a glob that names the whole folder.
                 "\".jharness/**\", \".jharness/skills/zorro\", \".jharness/{commands,functions}/zorr?.{md,js}\", \".jharness/agents/zorro/\"")) {
             session(
@@ -169,6 +178,64 @@ class DeniedDefinitionsTest {
                 "[\".jharness/skills/zorro\", \".jharness/commands/zorro.md\", \".jharness/functions/zorro.js\", \".jharness/agents/zorro\"]",
                 "1",
                 (s, replay) -> assertEquals(KINDS, loading(s, "zorro")));
+    }
+
+    /** Such a glob is about the workspace's own {@code release}, which file calls refuse; the definitions they still read. */
+    @Test
+    void aGlobFromTheWorkspacesTopLeavesADefinitionOfThatName() throws Exception {
+        folders();
+        define(home.resolve(".jharness"), "mine", "shown");
+        define(ws.resolve(".jharness"), "release", "shown");
+        for (String top : List.of("/NAME", "./NAME", "/NAME/**", "/NAME.*", "./{NAME,NAME.md,NAME.js}")) {
+            String globs = top.replace("NAME", "release") + "\", \"" + top.replace("NAME", "mine");
+            session("[\"" + globs + "\"]", "1", (s, replay) -> {
+                assertEquals(KINDS, loading(s, "release"), top);
+                assertEquals(KINDS, loading(s, "mine"), top);
+            });
+        }
+    }
+
+    /** A project's hidden one neither stands in the way of the user's own nor goes unsaid. */
+    @Test
+    void aHiddenProjectOneLeavesTheUsersOwnUsable() throws Exception {
+        folders();
+        define(home.resolve(".jharness"), "zorro", "the user's");
+        define(ws.resolve(".jharness"), "zorro", "TEXT-HIDDEN");
+        String code = """
+                const o = [];
+                const t = (f) => { try { f(); o.push('ok'); } catch (e) { o.push(e.message); } };
+                const name = 'zorro', description = 'saved';
+                t(() => api.saveSkill({name, description, body: 'b'}));
+                t(() => api.saveCommand({name, text: 'saved'})); t(() => api.deleteCommand(name));
+                t(() => api.saveFunction({name, description, code: 'function zorro() { return 2; }'})); t(() => api.deleteFunction(name));
+                t(() => api.saveAgent({name, description})); t(() => api.deleteAgent(name));
+                o.join('|')""";
+        session("[\"**/.jharness/*/zorro\", \".jharness/*/zorro.*\"]", code, (s, replay) -> {
+            String result = replay.requests().getLast().messages().getLast().content();
+            assertTrue(result.contains("ok|ok|ok|ok|ok|ok|ok"), result);
+            assertFalse(asked.toString().contains("TEXT-HIDDEN"), asked.toString());
+        });
+        assertTrue(Files.readString(home.resolve(".jharness/skills/zorro/SKILL.md"))
+                .contains("saved"));
+        for (String gone : List.of("commands/zorro.md", "functions/zorro.js", "agents/zorro/agent.json")) {
+            assertFalse(Files.exists(home.resolve(".jharness/" + gone)), gone);
+            assertTrue(Files.readString(ws.resolve(".jharness/" + gone)).contains("TEXT-HIDDEN"), gone);
+        }
+    }
+
+    @Test
+    void aHiddenProjectAgentIsReportedBesideTheUsersOwn() throws Exception {
+        folders();
+        define(home.resolve(".jharness"), "zorro", "the user's");
+        write(ws.resolve(".jharness/agents/zorro/agent.json"), "{\"description\": \"TEXT-HIDDEN\"}");
+        session("[\".jharness/agents/zorro\"]", "api.customAgents()", (s, replay) -> {
+            assertEquals(
+                    List.of("zorro (project): " + DeniedDefinitions.WHY),
+                    s.extensions("agents").errors());
+            assertTrue(s.extensionNames("agents").contains("zorro"));
+            assertEquals("the user's", s.customAgents().get("zorro"));
+            assertFalse(replay.requests().toString().contains("TEXT-HIDDEN"));
+        });
     }
 
     /** Only a file that is there makes a definition a hidden one. */

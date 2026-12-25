@@ -165,7 +165,7 @@ final class AgentStore {
             throw new IllegalArgumentException(
                     "\"name\" uses lower-case letters, digits and '-', at most 40 (it's the folder's name)");
         }
-        String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
+        String scope = q.path("scope").asText(defaultScope(name, delete));
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
@@ -358,17 +358,23 @@ final class AgentStore {
         }
     }
 
-    /** A delete without a scope finds the agent: the project's first, as it hides the user's. */
-    private String deleteScope(String name) {
-        if (trusted
-                && Files.isRegularFile(
-                        projectFolder(workspace).resolve(name).resolve("agent.json"), LinkOption.NOFOLLOW_LINKS)) {
+    /**
+     * The scope of a call that gives none: the project, but for a delete where only the user has one. A project's own on the
+     * deny list is left out, so that the user's of the same name can be saved and deleted.
+     */
+    private String defaultScope(String name, boolean delete) {
+        Path project = projectFolder(workspace).resolve(name);
+        boolean hidden = DeniedDefinitions.of(deny, "agents", "project")
+                .refuses(project, name, Set.of("agent.json"), AgentDefinition.FILES);
+        if (!hidden
+                && (!delete
+                        || trusted && Files.isRegularFile(project.resolve("agent.json"), LinkOption.NOFOLLOW_LINKS))) {
             return "project";
         }
         if (Files.isRegularFile(userFolder(home).resolve(name).resolve("agent.json"), LinkOption.NOFOLLOW_LINKS)) {
             return "user";
         }
-        return trusted ? "project" : "user";
+        return trusted || !delete ? "project" : "user";
     }
 
     private static String read(Path f) {

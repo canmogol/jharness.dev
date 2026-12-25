@@ -130,7 +130,7 @@ public record AgentDefinition(
         return find(home, workspace, trusted, new DenyList(List.of()));
     }
 
-    /** As above, with those {@code deny} names marked; such a project agent leaves the user's own in place. */
+    /** As above, with those {@code deny} names marked; such a project agent stands beside the user's own. */
     public static List<Found> find(Path home, Path workspace, boolean trusted, DenyList deny) {
         Map<String, Found> m = new java.util.TreeMap<>();
         for (Found f : folders(home.resolve(".jharness").resolve("agents"), "user", false, deny)) {
@@ -139,12 +139,18 @@ public record AgentDefinition(
         if (!dev.jharness.config.ProjectFolder.loads(home, workspace, "agents")) {
             return List.copyOf(m.values());
         }
+        List<Found> hidden = new ArrayList<>();
         for (Found f : folders(workspace.resolve(".jharness").resolve("agents"), "project", !trusted, deny)) {
             if (!m.containsKey(f.name()) || f.loads() && !linked(f.dir())) {
                 m.put(f.name(), f);
+            } else if (f.denied() && !f.ignored()) {
+                hidden.add(f);
             }
         }
-        return List.copyOf(m.values());
+        List<Found> all = new ArrayList<>(m.values());
+        all.addAll(hidden);
+        all.sort(Comparator.comparing(Found::name));
+        return List.copyOf(all);
     }
 
     private static boolean linked(Path dir) {

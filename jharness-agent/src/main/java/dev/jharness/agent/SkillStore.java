@@ -84,7 +84,7 @@ final class SkillStore {
             throw new IllegalArgumentException(
                     "\"name\" uses lower-case letters, digits and '-', at most 40 (it's the folder's name)");
         }
-        String scope = q.path("scope").asText("project");
+        String scope = q.path("scope").asText(defaultScope(name));
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
@@ -203,6 +203,21 @@ final class SkillStore {
         } finally {
             Files.deleteIfExists(tmp);
         }
+    }
+
+    /**
+     * The scope of a save that gives none: the project. When the project's skill of that name is on the deny list and the
+     * user has one too, it is the user's.
+     */
+    private String defaultScope(String name) {
+        boolean hidden = DeniedDefinitions.of(deny, "skills", "project")
+                .refuses(
+                        SkillLibrary.projectFolder(workspace).resolve(name),
+                        name,
+                        java.util.Set.of("SKILL.md"),
+                        SkillLibrary.FILES);
+        Path users = SkillLibrary.userFolder(home).resolve(name).resolve("SKILL.md");
+        return hidden && Files.isRegularFile(users, LinkOption.NOFOLLOW_LINKS) ? "user" : "project";
     }
 
     /** The skills folder, its parent and the skill's folder must not be links, so a write can't land elsewhere. */

@@ -136,7 +136,7 @@ final class FunctionStore {
             throw new IllegalArgumentException(
                     "\"name\" is a lower-case letter, then letters and digits, at most 40 (it becomes fn.NAME)");
         }
-        String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
+        String scope = q.path("scope").asText(defaultScope(name, delete));
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
@@ -245,17 +245,24 @@ final class FunctionStore {
         return Json.write(r);
     }
 
-    /** A delete without a scope finds the function: the project's first, as it hides the user's. */
-    private String deleteScope(String name) {
-        if (trusted
-                && Files.isRegularFile(
-                        FunctionLibrary.projectFolder(workspace).resolve(name + ".js"), LinkOption.NOFOLLOW_LINKS)) {
+    /**
+     * The scope of a call that gives none: the project, but for a delete where only the user has one. A project's own on the
+     * deny list is left out, so that the user's of the same name can be saved and deleted.
+     */
+    private String defaultScope(String name, boolean delete) {
+        boolean hidden = DeniedDefinitions.of(deny, "functions", "project").names(name + ".js");
+        if (!hidden
+                && (!delete
+                        || trusted
+                                && Files.isRegularFile(
+                                        FunctionLibrary.projectFolder(workspace).resolve(name + ".js"),
+                                        LinkOption.NOFOLLOW_LINKS))) {
             return "project";
         }
         if (Files.isRegularFile(FunctionLibrary.userFolder(home).resolve(name + ".js"), LinkOption.NOFOLLOW_LINKS)) {
             return "user";
         }
-        return trusted ? "project" : "user";
+        return trusted || !delete ? "project" : "user";
     }
 
     private static String read(Path f) {
