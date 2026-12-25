@@ -127,22 +127,22 @@ class DeniedDefinitionsTest {
     @Test
     void oneNamedByItsPathInTheWorkspaceDoesntLoad() throws Exception {
         folders();
-        define(ws.resolve(".jharness"), "priv", "TEXT-HIDDEN");
+        define(ws.resolve(".jharness"), "zorro", "TEXT-HIDDEN");
         define(ws.resolve(".jharness"), "fine", "shown");
         for (String list : List.of(
-                "\".jharness/skills/priv/**\", \".jharness/commands/priv.md\", \".jharness/functions/priv.js\", \".jharness/agents/priv\"",
-                "\"**/skills/priv/**\", \"commands/priv.md/**\", \"**/functions/priv.*\", \"**/agents/priv/agent.json\"",
-                "\"/.jharness/*/priv\", \".jharness/*/priv.*\"",
+                "\".jharness/skills/zorro/**\", \".jharness/commands/zorro.md\", \".jharness/functions/zorro.js\", \".jharness/agents/zorro\"",
+                "\"**/skills/zorro/**\", \"commands/zorro.md/**\", \"**/functions/zorro.*\", \"**/agents/zorro/agent.json\"",
+                "\"/.jharness/*/zorro\", \".jharness/*/zorro.*\"",
                 // Named by itself, it counts next to a glob that names the whole folder.
-                "\".jharness/**\", \".jharness/skills/priv\", \".jharness/{commands,functions}/pri?.{md,js}\", \".jharness/agents/priv/\"")) {
+                "\".jharness/**\", \".jharness/skills/zorro\", \".jharness/{commands,functions}/zorr?.{md,js}\", \".jharness/agents/zorro/\"")) {
             session(
                     "[" + list + "]",
                     "api.skills() + api.commands() + api.functions() + api.customAgents()",
                     (s, replay) -> {
-                        assertEquals(List.of(), loading(s, "priv"), list);
+                        assertEquals(List.of(), loading(s, "zorro"), list);
                         assertEquals(KINDS, loading(s, "fine"), list);
                         assertFalse(replay.requests().toString().contains("TEXT-HIDDEN"), list);
-                        assertFalse(replay.requests().toString().contains("priv"), list);
+                        assertFalse(replay.requests().toString().contains("zorro"), list);
                     });
         }
     }
@@ -164,11 +164,11 @@ class DeniedDefinitionsTest {
     @Test
     void aPathInTheWorkspaceLeavesTheUsersOwn() throws Exception {
         folders();
-        define(home.resolve(".jharness"), "priv", "the user's");
+        define(home.resolve(".jharness"), "zorro", "the user's");
         session(
-                "[\".jharness/skills/priv\", \".jharness/commands/priv.md\", \".jharness/functions/priv.js\", \".jharness/agents/priv\"]",
+                "[\".jharness/skills/zorro\", \".jharness/commands/zorro.md\", \".jharness/functions/zorro.js\", \".jharness/agents/zorro\"]",
                 "1",
-                (s, replay) -> assertEquals(KINDS, loading(s, "priv")));
+                (s, replay) -> assertEquals(KINDS, loading(s, "zorro")));
     }
 
     /** Only a file that is there makes a definition a hidden one. */
