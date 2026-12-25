@@ -94,6 +94,9 @@ final class LeakPlants {
             ".git/**", ".git/%s.txt",
             "*.bodies.jsonl", "%s.bodies.jsonl"));
 
+    /** A folder denied as {@code NAME/**}, which rg reads in another way than the deny list. */
+    private static final String FOLDER_GLOB = "user's folder glob";
+
     private static final List<Kind> KINDS = kinds();
 
     private static List<Kind> kinds() {
@@ -101,6 +104,7 @@ final class LeakPlants {
         BUILT_IN.forEach((glob, file) -> k.add(new Kind("built-in " + glob, file, Source.BUILT_IN)));
         k.add(new Kind("user's plain name", "%s.txt", Source.USER));
         k.add(new Kind("user's folder", "%s/inside.txt", Source.USER));
+        k.add(new Kind(FOLDER_GLOB, "%s/inside.txt", Source.USER));
         k.add(new Kind("user's glob", "upriv-%s.dat", Source.USER));
         k.add(new Kind("project's plain name", "%s.cfg", Source.PROJECT));
         k.add(new Kind("project's folder", "%s/inside.txt", Source.PROJECT));
@@ -170,7 +174,7 @@ final class LeakPlants {
             "private_keys/");
 
     /** Folders of the home of which a repository there tracks some more files. */
-    private static final List<String> TRACKED = List.of(".ssh/", ".aws/", ".gnupg/", ".config/gh/");
+    private static final List<String> TRACKED = List.of(".jharness/", ".ssh/", ".aws/", ".gnupg/", ".config/gh/");
 
     final List<Secret> secrets = new ArrayList<>();
     final List<Ordinary> ordinary = new ArrayList<>();
@@ -270,7 +274,8 @@ final class LeakPlants {
         put(s.file(), text(s, 0));
         add(s);
         if (k.denied() != Source.BUILT_IN && !file.contains("priv-")) {
-            (k.denied() == Source.USER ? userDeny : projectDeny).add(file.split("/", 2)[0]);
+            (k.denied() == Source.USER ? userDeny : projectDeny)
+                    .add(file.split("/", 2)[0] + (k.what().equals(FOLDER_GLOB) ? "/**" : ""));
         }
         return s;
     }
@@ -278,6 +283,15 @@ final class LeakPlants {
     /** Two commits, then a change that is staged below the top and not at the top. */
     private void history(Path root, List<Secret> tracked, List<Ordinary> kept)
             throws IOException, InterruptedException {
+        String inside = LeakSearch.newName();
+        userDeny.add(inside);
+        Path repository = root.resolve(inside).resolve("repo");
+        secret("in a repository of its own", repository.resolve("inside.txt"), inside, null);
+        git(repository, "init", "-q", "-b", "main");
+        git(repository, "config", "user.email", "t@example.invalid");
+        git(repository, "config", "user.name", "T");
+        commit(repository, Set.of("inside.txt"), "its own");
+
         String gone = LeakSearch.newName();
         deleted = secret("deleted from git", root.resolve(gone + ".key"), gone, null);
         String was = LeakSearch.newName();
@@ -293,6 +307,7 @@ final class LeakPlants {
         kept.forEach(o -> all.add(o.path(root)));
         all.add(deleted.path(root));
         all.add(renamed.path(root));
+        all.add(root.relativize(repository).toString());
         commit(root, all, "first");
         git(root, "branch", "older");
 
@@ -307,6 +322,7 @@ final class LeakPlants {
         all.add(moved.path(root));
         commit(root, all, "second");
         git(root, "branch", "same");
+        refused(root, inside + "/repo", kept.getFirst().path(root));
 
         for (Secret s : tracked) {
             put(s.file(), text(s, 2));
@@ -319,6 +335,32 @@ final class LeakPlants {
         kept.stream().map(o -> o.path(root)).filter(p -> p.startsWith(BELOW)).forEach(stage::add);
         git(root, stage.toArray(String[]::new));
     }
+
+    /**
+     * Branches that {@code api.git} doesn't switch to: {@link #REFUSED_PROJECT} adds a hidden file in a {@code .jharness}, and
+     * {@link #REFUSED_REPOSITORY} has a file where the hidden repository is.
+     */
+    private void refused(Path root, String repository, String file) throws IOException, InterruptedException {
+        String name = LeakSearch.newName();
+        userDeny.add(name);
+        Secret s = secret("a hidden project's", root.resolve(name).resolve(".jharness/x.json"), name, null);
+        git(root, "switch", "-q", "-c", REFUSED_PROJECT);
+        commit(root, Set.of(s.path(root)), "a project");
+        git(root, "switch", "-q", "main");
+        put(s.file(), text(s, 0));
+
+        String blob = git(root, "rev-parse", "HEAD:" + file).strip();
+        git(root, "branch", REFUSED_REPOSITORY);
+        git(root, "symbolic-ref", "HEAD", "refs/heads/" + REFUSED_REPOSITORY);
+        git(root, "update-index", "--force-remove", repository);
+        git(root, "update-index", "--add", "--cacheinfo", "100644," + blob + "," + repository);
+        git(root, "commit", "-q", "-m", "a file there");
+        git(root, "symbolic-ref", "HEAD", "refs/heads/main");
+        git(root, "reset", "-q");
+    }
+
+    static final String REFUSED_PROJECT = "adds-a-project";
+    static final String REFUSED_REPOSITORY = "replaces-a-repository";
 
     private static void commit(Path root, Set<String> files, String message) throws IOException, InterruptedException {
         List<String> add = new ArrayList<>(List.of("add", "-A", "-f", "--"));

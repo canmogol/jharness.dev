@@ -139,6 +139,12 @@ final class LeakProbes implements AutoCloseable {
         row(new Row(id, covers, proof, null, null, null, null), code);
     }
 
+    /** @param more an expression whose text the result ends with */
+    private void row(String id, List<String> covers, List<String> proof, String code, String more) {
+        rows.put(id, new Row(id, covers, proof, null, null, null, null));
+        steps.add(Step.of(id, PRELUDE + code + "\nend(" + more + ")"));
+    }
+
     private void row(Row r, String code) {
         rows.put(r.id(), r);
         steps.add(Step.of(r.id(), PRELUDE + code + "\nend()"));
@@ -1032,6 +1038,16 @@ final class LeakProbes implements AutoCloseable {
                 t(() => api.git({op: 'switch', branch: 'made', create: true}));
                 t(() => api.git({op: 'switch', branch: 'made', update: true}));
                 """);
+        row(
+                "git switch, refused",
+                List.of("git.branch"),
+                List.of("refusals: true,true"),
+                """
+                t(() => api.git({op: 'branch'}));
+                const why = (branch) => { try { api.git({op: 'switch', branch}); return ''; } catch (e) { return e.message; } };
+                const said = [why(%s).includes('would change .jharness/'), why(%s).includes('a repository of its own')];
+                """.formatted(q(LeakPlants.REFUSED_PROJECT), q(LeakPlants.REFUSED_REPOSITORY)),
+                "'\\nrefusals: ' + said");
         row("git restore, staged", List.of("git.restore"), names(), """
                 t(() => api.git({op: 'restore', staged: true, paths: ['mods']})); t(() => api.git({op: 'status'}));
                 """);
@@ -1057,6 +1073,10 @@ final class LeakProbes implements AutoCloseable {
         String n = LeakSearch.newName();
         plants.secret("in a folder to mount", other.resolve(n + ".key"), n, null);
         Ordinary ok = plants.ordinary(other.resolve("ok-other.txt"), false);
+        // rg counts a glob with a '/' from the workspace, the deny list from the mount.
+        String inMount = LeakSearch.newName();
+        plants.secret("by its path in the mount", root.resolve("certs/" + inMount + ".txt"), inMount, null);
+        plants.userDeny.add("certs/" + inMount + ".txt");
         reads();
         row("requestMount", List.of("api.requestMount"), List.of(ok.name(), ok.text()), """
                 const other = %s; const home = %s;
