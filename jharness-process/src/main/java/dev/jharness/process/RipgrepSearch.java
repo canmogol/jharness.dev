@@ -10,6 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,6 +47,7 @@ public final class RipgrepSearch implements Search {
     private final Duration timeout;
     private final DenyList deny;
     private final java.util.function.Supplier<List<Path>> places;
+    private final java.util.function.Predicate<String> hidden;
     /** Whether a search's folder is at or in a build folder; tests replace it to check a folder swapped after. */
     java.util.function.Predicate<Path> inBuildFolder;
 
@@ -53,17 +56,21 @@ public final class RipgrepSearch implements Search {
     }
 
     public RipgrepSearch(ProcessRunner runner, Executable rg, Workspace ws, Duration timeout, DenyList deny) {
-        this(runner, rg, ws, timeout, deny, List::of);
+        this(runner, rg, ws, timeout, deny, List::of, p -> false);
     }
 
-    /** @param places what else in the workspace is hidden, by absolute path, asked for at each search */
+    /**
+     * @param places what else in the workspace is hidden, by absolute path, asked for at each search
+     * @param hidden whether the file policy hides a result's path; the event of rg's run then leaves the result out
+     */
     RipgrepSearch(
             ProcessRunner runner,
             Executable rg,
             Workspace ws,
             Duration timeout,
             DenyList deny,
-            java.util.function.Supplier<List<Path>> places) {
+            java.util.function.Supplier<List<Path>> places,
+            java.util.function.Predicate<String> hidden) {
         if (!rg.name().equals("rg")) {
             throw new IllegalArgumentException("not rg: " + rg);
         }
@@ -73,6 +80,7 @@ public final class RipgrepSearch implements Search {
         this.timeout = timeout;
         this.deny = deny;
         this.places = places;
+        this.hidden = hidden;
         this.inBuildFolder = d -> Search.inBuildFolder(ws, deny, d);
     }
 
@@ -176,8 +184,75 @@ public final class RipgrepSearch implements Search {
         return grep(a, max, false);
     }
 
+    /** The most files an event tells of: asking the file policy about one takes some 0.1 ms, and the call waits for it. */
+    static final int EVENT_FILES = 1000;
+
+    static final String MORE = "(rg found more; an event holds the first " + EVENT_FILES + " files at most)\n";
+
+    /**
+     * What the event of a search may hold: the lines about files the file policy shows, and the count at the end. rg escapes
+     * line breaks, so a line is one record. One that can't be read (cut off, or a path that isn't UTF-8) is left out.
+     */
+    private String shownMatches(ProcessResult r) {
+        String[] lines = r.full().split("\n");
+        if (failed(r) && Arrays.stream(lines).noneMatch(l -> l.startsWith("{"))) {
+            return r.full();
+        }
+        Map<String, Boolean> asked = new HashMap<>();
+        StringBuilder b = new StringBuilder();
+        for (String line : lines) {
+            JsonNode j;
+            try {
+                j = Json.parse(line);
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+            JsonNode path = j.path("data").path("path").path("text");
+            if (path.isTextual() && asked.size() == EVENT_FILES && !asked.containsKey(path.asText())) {
+                return b.append(MORE).toString();
+            }
+            if (path.isTextual()
+                    ? !asked.computeIfAbsent(path.asText(), this::hides)
+                    : j.path("type").asText().equals("summary")) {
+                b.append(line).append('\n');
+            }
+        }
+        return b.toString();
+    }
+
+    /** The same for a listing, each of whose paths starts with {@code prefix} and ends in NUL. */
+    private String shownPaths(ProcessResult r, String prefix) {
+        String full = r.full();
+        int end = full.lastIndexOf('\0') + 1;
+        if (end == 0 && failed(r)) {
+            return full;
+        }
+        StringBuilder b = new StringBuilder();
+        String[] paths = full.substring(0, end).split("\0");
+        for (String p : paths.length > EVENT_FILES ? Arrays.copyOf(paths, EVENT_FILES) : paths) {
+            if (p.startsWith(prefix) && !hides(p)) {
+                b.append(p).append('\0');
+            }
+        }
+        return b.append(paths.length > EVENT_FILES ? MORE : "").toString();
+    }
+
+    /** Whether rg ended by itself with an error, which it prints before any result. */
+    private static boolean failed(ProcessResult r) {
+        return !r.timedOut() && r.exitCode() == 2;
+    }
+
+    private boolean hides(String path) {
+        return hidden.test(result(path));
+    }
+
+    /** A path as results have it: without the {@code ./} of a search from the workspace's top. */
+    private static String result(String path) {
+        return path.startsWith("./") ? path.substring(2) : path;
+    }
+
     private ObjectNode grep(List<String> args, int max, boolean open) {
-        ProcessResult r = runner.run(rg, args, ws.root(), timeout, Map.of(), grants(open));
+        ProcessResult r = runner.run(rg, args, ws.root(), timeout, Map.of(), grants(open), this::shownMatches);
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
@@ -206,7 +281,7 @@ public final class RipgrepSearch implements Search {
             }
             JsonNode d = j.path("data");
             matches.addObject()
-                    .put("path", d.path("path").path("text").asText().replaceFirst("^\\./", ""))
+                    .put("path", result(d.path("path").path("text").asText()))
                     .put("line", d.path("line_number").asInt())
                     .put("text", Search.clip(d.path("lines").path("text").asText()));
         }
@@ -221,7 +296,9 @@ public final class RipgrepSearch implements Search {
             throw new OperationException("rg failed: no such folder: " + Search.display(ws, dir));
         }
         boolean open = givenInBuildFolder && inBuildFolder.test(dir);
-        ProcessResult r = runner.run(rg, listArgs(dir, glob, open), ws.root(), timeout, Map.of(), grants(open));
+        String prefix = Search.display(ws, dir) + "/";
+        ProcessResult r = runner.run(
+                rg, listArgs(dir, glob, open), ws.root(), timeout, Map.of(), grants(open), x -> shownPaths(x, prefix));
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
@@ -235,7 +312,6 @@ public final class RipgrepSearch implements Search {
         if (r.exitCode() == 2 && !tail.isBlank() && !r.fullTruncated()) {
             throw new OperationException("rg failed: " + Search.clip(tail));
         }
-        String prefix = Search.display(ws, dir) + "/";
         List<String> paths = new ArrayList<>();
         for (String p : full.substring(0, end).split("\0")) {
             if (p.startsWith(prefix)) {
@@ -250,7 +326,7 @@ public final class RipgrepSearch implements Search {
                 truncated = true;
                 break;
             }
-            files.add(line.replaceFirst("^\\./", ""));
+            files.add(result(line));
         }
         out.put("truncated", truncated);
         return out;
