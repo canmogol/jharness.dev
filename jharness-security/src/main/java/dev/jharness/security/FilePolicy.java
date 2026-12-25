@@ -522,6 +522,12 @@ public final class FilePolicy {
         return List.copyOf(out);
     }
 
+    /** {@link #hidden(String)} of an absolute path, in the workspace, a mount or anywhere else. */
+    public boolean hidden(Path p) {
+        Path root = workspace.root();
+        return hidden(p.startsWith(root) && !p.equals(root) ? workspace.relative(p) : p.toString());
+    }
+
     /**
      * Whether a result path (workspace-relative, or absolute in a mount) is hidden by the deny list, or (spec 212) lies in
      * JHarness's own folder, or (spec 216) in one of the home's credential files and folders.

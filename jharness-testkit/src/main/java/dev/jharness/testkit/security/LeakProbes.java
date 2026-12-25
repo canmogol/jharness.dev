@@ -21,6 +21,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -907,10 +908,31 @@ final class LeakProbes implements AutoCloseable {
                 t(() => api.deleteFile('ok-moved2.txt'));
                 """);
         row("deleteFolder", List.of("api.deleteFolder"), List.of("{\"path\":\"okdir\",\"files\":1,\"bytes\":1}"), """
-                for (const p of ['.', 'mods', 'mods/deep', '.jharness', '.git']) no(() => api.deleteFolder(p));
+                for (const p of ['.', 'mods', 'mods/deep', '.jharness', '.git', 'shut']) no(() => api.deleteFolder(p));
                 t(() => api.writeFile('okdir/ok.txt', 'x')); t(() => api.deleteFolder('okdir'));
                 """);
-        turn();
+        // A skill's folder and a project's with a hidden folder in them that can't be opened: the error has its path.
+        row("skill with a closed folder", List.of("api.skill"), List.of("okfixed"), "t(() => api.skill('closed'));");
+        List<Path> shut = new ArrayList<>();
+        put(ws.resolve(".jharness/skills/closed/SKILL.md"), "---\ndescription: closed\n---\nokfixed\n");
+        for (String in : List.of("shut", ".jharness/skills/closed")) {
+            String n = LeakSearch.newName();
+            plants.userDeny.add(n);
+            Secret s = plants.secret(
+                    "in a folder that can't be opened",
+                    ws.resolve(in).resolve(n).resolve("inside.txt"),
+                    n,
+                    null);
+            shut.add(s.file().getParent());
+        }
+        turn("prompt", "Go on.", (scene, s) -> permissions(shut, "---------"));
+        turn("prompt", "Go on.", (scene, s) -> permissions(shut, "rwx------"));
+    }
+
+    private static void permissions(List<Path> folders, String bits) throws IOException {
+        for (Path p : folders) {
+            Files.setPosixFilePermissions(p, PosixFilePermissions.fromString(bits));
+        }
     }
 
     // ---------------------------------------------------------------- git
