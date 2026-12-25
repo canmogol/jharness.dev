@@ -30,7 +30,7 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-25
 | What runs without its opening line; what didn't run | `JsBlocks` |
 | Two reminders, `no_action` | `AgentLoop`, `TurnResult` |
 | Subagents | `SubagentRunner`, `api.d.ts` |
-| Terminal, headless, goals and automatic turns | `Tui`, `EventPrinter`, `LogFormat`, `HeadlessResult`, `Main` |
+| Terminal, headless and automatic turns | `Tui`, `EventPrinter`, `LogFormat`, `HeadlessResult`, `Main` |
 | Viewer | `app.js` |
 | Schema | `contracts/events/events.schema.json`, `EventTypes` |
 | Decision | D-265, which amends D-116 |
@@ -41,7 +41,9 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-25
 | --- | --- |
 | An explanation with an example that lost its opening line | It would need `api` calls and end with the fence; each call is still decided by permissions |
 | A reply cut at the token limit | It has no closing fence, so nothing new applies |
-| Prose with an apostrophe or a colon above the code | Only lines from the first code line on run |
+| Prose with an apostrophe or a colon above the code | Lines that read as words are left out; the code below them runs |
+| A statement above the first line that starts like code | A reminder: the rest alone would do half of it |
+| An answer that shows the user's own `api` client | Only the methods in `api.d.ts` count, and no block in another language |
 | A long reply built to make the patterns slow | Every pattern stays linear, as spec 160 asks; a test with a long line |
 | A model that never gets the form right | Two reminders, then the turn ends; no loop |
 | Checks and stop hooks after the last reply | They run for `done` only |

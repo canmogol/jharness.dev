@@ -11,7 +11,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 2 — Build
 - [x] T004 `JsBlocks` (AC-01, AC-02)
-- [x] T005 The loop, the stop reason, subagents, goals and automatic turns (AC-03, AC-04)
+- [x] T005 The loop, the stop reason, subagents and automatic turns (AC-03, AC-04)
 - [x] T006 Headless output (AC-05)
 - [x] T007 Events, schema, terminal, log and viewer (AC-06)
 
@@ -21,14 +21,22 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [ ] T010 macOS, terminal and browser checks (AC-06)
 - [ ] T011 CI green
 
+## Group 4 — Review findings
+- [x] T012 Only the methods of `api.d.ts` count, in blocks that could be JavaScript, run red (AC-02, AC-03)
+- [x] T013 Any call above a lone closing fence runs or gets a reminder; `fn.NAME(` counts, run red (AC-01, AC-04)
+- [x] T014 Only lines that read as words are left out above the code, run red (AC-02)
+- [x] T015 A hook draft that names an `api` call gets no reminder, run red (AC-03)
+- [x] T016 Spec and D-265 say what is built (AC-07)
+- [ ] T017 Full verify and static checks on Linux (AC-01 to AC-06)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T004 |
-| AC-02 | T001, T004 |
-| AC-03 | T002, T005 |
-| AC-04 | T002, T005 |
+| AC-01 | T001, T004, T013 |
+| AC-02 | T001, T004, T012, T014 |
+| AC-03 | T002, T005, T012, T015 |
+| AC-04 | T002, T005, T013 |
 | AC-05 | T003, T006 |
 | AC-06 | T007, T010 |
-| AC-07 | T008 |
+| AC-07 | T008, T016 |

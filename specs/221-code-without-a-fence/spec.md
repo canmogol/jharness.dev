@@ -26,13 +26,14 @@ A model sometimes writes its JavaScript without the opening ```` ```js ```` line
 
 | Piece | What it does |
 | --- | --- |
-| What runs without its opening line | The reply has exactly one fence line, a bare closing one, and it is the last line with text. The code starts at the first line that starts like code (spec 083's rule for `api` calls, or a declaration, a comment, a control statement); what is above it must be prose that holds no `api` call of that kind. The code calls the `api` at least once |
+| What runs without its opening line | The reply has exactly one fence line, a bare closing one, and it is the last line with text. The code starts at the first line that starts like code: a call of the `api` or of a saved function (`fn.NAME(`), a declaration, a comment or a control statement. Above it there may be only lines that read as words (two or more, with code only in backticks) or a lone `js`; anything else might be a statement the run would leave out. The code calls the `api` or a saved function |
 | When it doesn't parse | The run fails with its syntax error and the model corrects it, as for any block |
-| Everything else | Stays a reminder: an unlabelled or `ts` block might be an example (D-116) |
+| Everything else | Stays a reminder: an unlabelled or `ts` block might be an example (D-116). Above a lone closing fence any call outside a comment counts, unless it is in backticks in a line of words, so such code is never taken for the answer |
+| What counts as a call | Only the methods in `api.d.ts`, and only in blocks without a label or marked as a kind of JavaScript (`ts`, `jsx`, `mjs`…): an answer may show the user's own `api.get(…)`, or another language, and a hook draft names calls |
 | Permissions | Unchanged: every `api` call is decided as in a js block |
 | Reminders | Two a turn, no steps. They count again from the start after a block has run |
 | `no_action` | The turn's stop reason when the last reply still holds code that didn't run after the reminders. The result says so; `jharness -p` exits with 1. A plain answer, as to `jharness -p "explain this file"`, stays `done` with exit code 0, whether code ran in the turn or not (user, 2026-12-25) |
-| Where it shows | Terminal, browser viewer, `jharness log`, headless JSON, subagent results (`api.d.ts`), goals and `agent.autoTurns` stop on it as on other reasons that aren't `done` |
+| Where it shows | Terminal, browser viewer, `jharness log`, headless JSON, subagent results (`api.d.ts`). With `-p`, automatic turns (`agent.autoTurns`) stop on it; in the terminal they go on, as after `error` and `max_steps` |
 | Events | `loop.code` gets `fence: "missing"` for such a run; `loop.nudged` gets `attempt`; `turn.completed` and `subagent.completed` may have `no_action` |
 
 ## Acceptance criteria
@@ -40,8 +41,8 @@ A model sometimes writes its JavaScript without the opening ```` ```js ```` line
 | ID | Criterion |
 | --- | --- |
 | AC-01 | A reply of JavaScript that ends with a bare closing fence and has no opening one runs, with or without prose above it, and its result goes to the model |
-| AC-02 | Prose that ends with a stray fence, an unlabelled block, a `ts` block and code with no `api` call don't run |
-| AC-03 | Code that didn't run gets up to two reminders a turn; after a run they count from the start |
+| AC-02 | Prose that ends with a stray fence, an unlabelled block, a `ts` block, code with no call of the `api` or a saved function, and code below a line that may be a statement don't run |
+| AC-03 | Code that didn't run gets up to two reminders a turn; after a run they count from the start. An answer that shows the user's own `api`, another language or a hook gets none |
 | AC-04 | A turn whose last reply still holds code that didn't run ends with `no_action`, in a subagent too; an answer without code ends with `done` |
 | AC-05 | `jharness -p` exits with 1 on `no_action` and says why, in all three output formats |
 | AC-06 | The events have the new fields and pass their schema; the terminal and the viewer show both cases |
