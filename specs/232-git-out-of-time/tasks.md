@@ -27,18 +27,20 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T014 Only a signal's exit code counts as one (AC-08)
 - [x] T015 A clone that stays is told by its state (AC-08, AC-10)
 - [x] T016 The branch goes back whatever keeps the switch from starting (AC-01)
+- [x] T017 git's refusals in the middle of a merge, rebase or cherry-pick, and for a lock, raise no doubt, for an update too (AC-01, AC-03)
+- [x] T018 Only the first line of git's output tells a refusal, so no file name can pass for one (AC-08)
 
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T006, T013, T016 |
+| AC-01 | T001, T006, T013, T016, T017 |
 | AC-02 | T001, T006 |
-| AC-03 | T001, T006, T013 |
+| AC-03 | T001, T006, T013, T017 |
 | AC-04 | T002, T005 |
 | AC-05 | T002, T005 |
 | AC-06 | T008 |
 | AC-07 | T003, T007 |
-| AC-08 | T008, T013, T014, T015 |
+| AC-08 | T008, T013, T014, T015, T018 |
 | AC-09 | T004, T009 |
 | AC-10 | T010, T015 |
