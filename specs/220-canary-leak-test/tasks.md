@@ -19,18 +19,28 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Runs and docs
 - [x] T009 The native smoke runs it; time measured (AC-07)
 - [x] T010 `docs/testing/`, roadmap (AC-08)
-- [ ] T011 Full verify and static checks on Linux, the suite on macOS (AC-05, AC-07)
+- [x] T011 Full verify and static checks on Linux, the suite on macOS (AC-05, AC-07)
 - [ ] T012 CI green
+
+## Group 4 — Review findings
+- [x] T013 Names are excused for the call that was given them, never in an answer; folder mentions have a turn of their own (R1; AC-05)
+- [x] T014 Only an answer proves that a probe ran, and a call that names a hidden file must be refused (R2, R3; AC-03)
+- [x] T015 Names everybody knows are looked for too (R4; AC-04)
+- [x] T016 The plants are compared with the product's lists, both ways (R5; AC-01, AC-02)
+- [x] T017 The history gap allows committed texts only; changed files and the system's temporary folder are searched (R6; AC-04, AC-06)
+- [x] T018 A skip hides no leak; the native smoke fails on a skip for want of the sandbox (R9; AC-07)
+- [x] T019 The remote git operations go through `api.git`; what a row covers is compared with its events (R10, R12; AC-02)
+- [x] T020 What the review found in the product is fixed, each with its probe (R7, R8, R11; AC-05)
 
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001 |
-| AC-02 | T003, T004, T005, T006 |
-| AC-03 | T003, T004, T005 |
-| AC-04 | T002 |
-| AC-05 | T008, T011 |
-| AC-06 | T007 |
-| AC-07 | T009, T011 |
+| AC-01 | T001, T016 |
+| AC-02 | T003, T004, T005, T006, T016, T019 |
+| AC-03 | T003, T004, T005, T014 |
+| AC-04 | T002, T015, T017 |
+| AC-05 | T008, T011, T013, T020 |
+| AC-06 | T007, T017 |
+| AC-07 | T009, T011, T018 |
 | AC-08 | T010 |

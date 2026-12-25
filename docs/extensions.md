@@ -22,6 +22,11 @@ Rules that hold for all of them:
 - **Your files stay yours.** In `~/.jharness`, a file or its folder that others can write, or that someone other than you or root owns, doesn't load, whatever its kind (D-215; MCP servers live in `settings.json`); JHarness says why: `others can write it or its folder; run chmod o-w on them` or `NAME belongs to OWNER, not you; only files you or root own load: run chown on it`. Group write is allowed, so a team can share folders through a group.
 - **Names.** File and folder names are the extension's name: `review.md` is `/review`, `agents/reviewer/` is `--agent reviewer`.
 
+**On the deny list.** An agent, command, function or skill whose own file or folder the deny list names (`files.deny` and the
+built-in one) doesn't load: `/extensions` says so, and nothing the agent reads names it. Write its path inside its folder, such as
+`reviewer`, `reviewer/SKILL.md` or `deploy.md`; a list that names the project's `.jharness` itself doesn't turn its definitions
+off. The agent can't save or delete one of such a name either. Hooks and plugins on the list still run.
+
 ## Custom agents
 
 A custom agent is a folder with up to three files. In `~/.jharness/agents/`, an agent whose files or folders others can write, or that someone other than you or root owns, isn't used: starting it says why (`chmod o-w` or `chown` fixes it). Start one with `jharness --agent NAME`, or in the background on a task with `/a-NAME TASK` (its reply goes to you, not the main agent); `/extensions agents` lists them, and the main agent can run one as a subagent with `api.spawnAgent({task, agent: "NAME"})`.
@@ -140,7 +145,7 @@ A skill is a folder of instructions for one kind of task, with optional helpers 
 
 - **Your skills are yours.** In `~/.jharness/skills/`, a skill whose `SKILL.md`, `helpers.js` or folder others can write, or that someone other than you or root owns, doesn't load; `/extensions skills` says why, and after `chmod o-w` it loads again.
 - **The listing.** The system prompt lists at most 20 skills, by name, each description cut at 120 characters; past that it says how many more there are, and `api.skills()` lists them all. At most 100 skills load; `/extensions skills` lists folders that don't, with the reason.
-- **Reading.** `api.skill("NAME")` returns `{name, scope, description, path, body, files, helpers}`; `files` are the paths inside the folder. A file is read only from inside the skill's folder: no `..`, no hidden names, no links, nothing on the deny list (`files.deny` and the built-in one; such a file isn't in `files` either), and up to 1 MB of UTF-8 text, as `api.readFile`; the result is cut at `timeouts.outputChars` like any other. Each load is a `skill.loaded` event, and each call goes through the gate and hooks as a read.
+- **Reading.** `api.skill("NAME")` returns `{name, scope, description, path, body, files, helpers}`; `files` are the paths inside the folder. A file is read only from inside the skill's folder: no `..`, no hidden names, no links, nothing on the deny list, by its path in the skill's folder or in the workspace (such a file isn't in `files` either), and up to 1 MB of UTF-8 text, as `api.readFile`; the result is cut at `timeouts.outputChars` like any other. Each load is a `skill.loaded` event, and each call goes through the gate and hooks as a read.
 - **Only instructions.** A skill approves nothing. Its text tells the model what to do, and every call that follows is decided as usual; its helpers run in the block's own sandbox. A project skill hides a user one of the same name.
 - **The agent writes them.** `api.saveSkill({name, description, body, helpers, scope})` writes `SKILL.md` and `helpers.js` in the project (only a trusted one) or, with `scope: "user"`, in `~/.jharness/skills/`. A field it leaves out is removed; other files in the folder stay. You always see the whole skill and answer yes or no; no mode or saved rule skips the question. `skill.changed` records each save.
 
