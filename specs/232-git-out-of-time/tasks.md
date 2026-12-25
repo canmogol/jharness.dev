@@ -20,7 +20,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T010 User guide, `docs/api.md`, roadmap (AC-10)
 - [x] T011 Full verify and the static checks on Linux; the kill tests on macOS (AC-01 to AC-09)
-- [ ] T012 CI green
+- [x] T012 CI green
 
 ## Group 4 — Review findings
 - [x] T013 "Nothing was switched" only for git's own refusal; a switch or merge that fails on its way says that files may be half changed (AC-01, AC-03, AC-08)

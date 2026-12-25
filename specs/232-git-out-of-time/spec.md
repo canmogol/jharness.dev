@@ -1,6 +1,6 @@
 # Spec 232 — Git calls that run out of time
 
-Status: In progress · Phase: After 0.0.4 · Created: 2026-12-24
+Status: Done · Phase: After 0.0.4 · Created: 2026-12-24
 
 ## Summary
 

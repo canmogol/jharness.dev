@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: 47aa32e75aa05d34ede859f8c8e24f61b05755f1 -->
+<!-- last-commit: d6f5b293c80fcd9261efd252c26df3c6bef5a76b -->
+
+## 2026-12-25 · 232 Git calls that run out of time
+
+- When a git call of the agent runs out of time, its result says so and what is known: whether the branch was switched, whether the commit was made, how many files were done, or that a push may have arrived. Before, it could say `nothing was switched` with files changed, or `no remote named "origin"`.
+- Fix: a `switch` with `update` that runs out of time never moves a branch that is checked out.
+- On a time limit or Esc, git gets up to 2 seconds to remove its lock files before it is killed, so later git calls work. Other tools are killed at once, as before. When a lock is there after a failed write, the result names it; JHarness never deletes one.
+- **Changed:** git steps that change files (`switch`, the merge of `pull`, `restore`) get at least `timeouts.process` (2 minutes by default), even when the agent asks for less. Esc still stops them.
+- Fix: `clone` is refused into a `.jharness` folder reached through a link, as a file write is.
 
 ## 2026-12-25 · 221 Code without its opening line
 
