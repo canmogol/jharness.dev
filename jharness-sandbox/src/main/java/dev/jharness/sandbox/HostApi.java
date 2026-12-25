@@ -1312,7 +1312,7 @@ public final class HostApi {
                 throw new IllegalArgumentException(
                         "pull requests need network access, which this session doesn't have");
             }
-            p = s.git().pullRequest(a);
+            p = s.git().pullRequest(a, s.files()::hidden);
         } catch (RuntimeException e) {
             return reject("git", e);
         }
@@ -1377,7 +1377,7 @@ public final class HostApi {
                 throw new IllegalArgumentException(
                         "reading pull requests needs network access, which this session doesn't have");
             }
-            p = s.git().pullTarget(a);
+            p = s.git().pullTarget(a, s.files()::hidden);
         } catch (RuntimeException e) {
             return reject("git", e);
         }

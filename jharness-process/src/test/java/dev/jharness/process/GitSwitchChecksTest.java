@@ -726,4 +726,164 @@ class GitSwitchChecksTest {
                 "restore");
         assertTrue(said.contains(UNCHECKED) && said.contains("fatal: broken"), said);
     }
+
+    private static final String RESTORE = "{\"op\":\"restore\",\"paths\":[\".\"]}";
+
+    /** What a call answers, a refusal too, once nothing hidden is in it. */
+    private static String answerWithoutNames(GitOperations g, String json, String what) {
+        String said;
+        try {
+            said = g.run(Json.parseObject(json), GitSwitchChecksTest::hides).full();
+        } catch (OperationException e) {
+            said = e.getMessage();
+        }
+        assertFalse(said.contains("vault") || said.contains("secret"), what + ": " + said);
+        return said;
+    }
+
+    /** Whatever JHarness asks git before a call, a failure's words go through the file policy. */
+    @Test
+    void aFailedLookupsMessageNamesNoHiddenFile() throws Exception {
+        changedElsewhere();
+        nested("dir/nested");
+        sh("add", "dir/nested");
+        sh("commit", "-q", "-m", "nested");
+        sh("branch", "-f", "plain");
+        sh("switch", "-q", "plain");
+        commitFile("Plain.java", "class Plain {}\n");
+        other("dir/nested", FILE, "dir/nested");
+        sh("switch", "-q", "main");
+        sh("branch", "behind");
+        sh("update-ref", "refs/remotes/origin/behind", "plain");
+        sh("config", "branch.behind.remote", "origin");
+        sh("config", "branch.behind.merge", "refs/heads/behind");
+        String behind = "{\"op\":\"switch\",\"branch\":\"behind\",\"update\":true}";
+        record Case(String json, String command) {}
+        for (Case c : List.of(
+                new Case(PLAIN, "rev-parse --verify"),
+                new Case(SWITCH, "rev-parse --show-toplevel"),
+                new Case(RESTORE, "rev-parse --git-dir"),
+                new Case(PLAIN, "config --show-scope"),
+                new Case(GUESS, "remote"),
+                new Case(behind, "for-each-ref"),
+                new Case(behind, "rev-list --count"),
+                new Case(behind, "symbolic-ref --quiet HEAD"),
+                new Case(behind, "worktree list --porcelain"),
+                new Case(behind, "update-ref"),
+                new Case(behind, "config --show-scope"),
+                new Case("{\"op\":\"log\"}", "log"),
+                new Case("{\"op\":\"branch\"}", "for-each-ref"),
+                new Case("{\"op\":\"status\"}", "rev-parse --show-toplevel"),
+                new Case("{\"op\":\"prList\"}", "remote get-url"))) {
+            for (String file :
+                    List.of(".git/../vault/gitconfig", ws + "/vault/gitconfig", ".git/modules/vault/repo/config")) {
+                GitOperations g = git(
+                        stub(
+                                ws,
+                                exe,
+                                c.command(),
+                                "echo 'fatal: bad config line 1 in file " + file
+                                        + "' >&2; echo 'fatal: broken' >&2; exit 128"),
+                        Duration.ofSeconds(60));
+                String what = c + " " + file;
+                String said = c.json().contains("prList")
+                        ? assertThrows(
+                                        OperationException.class,
+                                        () -> g.pullTarget(Json.parseObject(c.json()), GitSwitchChecksTest::hides))
+                                .getMessage()
+                        : answerWithoutNames(g, c.json(), what);
+                assertFalse(said.contains("vault"), what + ": " + said);
+                assertTrue(
+                        said.contains("fatal: broken") && said.contains(GitWorkFiles.HIDDEN_LINE), what + ": " + said);
+            }
+        }
+    }
+
+    /** The settings of a repository may lie in a file of the user's that is hidden. */
+    @Test
+    void brokenSettingsNameNoHiddenFile() throws Exception {
+        sh("branch", "plain");
+        Path config = ws.resolve(".git/config");
+        String own = Files.readString(config);
+        Files.createDirectories(ws.resolve("vault"));
+        Files.writeString(ws.resolve("vault/gitconfig"), "[bad\n");
+        for (String path : List.of("../vault/gitconfig", ws + "/vault/gitconfig")) {
+            Files.writeString(config, own + "[include]\n\tpath = " + path + "\n");
+            for (String json : List.of(
+                    PLAIN,
+                    RESTORE,
+                    UPDATE,
+                    "{\"op\":\"status\"}",
+                    "{\"op\":\"log\"}",
+                    "{\"op\":\"branch\"}",
+                    "{\"op\":\"diff\"}",
+                    "{\"op\":\"commit\",\"message\":\"m\"}",
+                    "{\"op\":\"add\",\"paths\":[\"A.java\"]}")) {
+                String said = answerWithoutNames(git(), json, json);
+                assertTrue(said.contains("hidden from the agent") || said.contains("exit code"), json + ": " + said);
+            }
+        }
+        // The repository's own file is no secret.
+        Files.writeString(config, own + "[bad\n");
+        for (String json : List.of(PLAIN, RESTORE)) {
+            String said = answerWithoutNames(git(), json, json);
+            assertTrue(said.contains(".git/config"), said);
+        }
+    }
+
+    /** git looks into a repository inside this one, and names its folder when that is broken, wherever it is kept. */
+    @Test
+    void aBrokenHiddenRepositoryIsntNamed() throws Exception {
+        sh("branch", "plain");
+        Path s = nested("vault/repo");
+        sh("add", "vault/repo");
+        sh("commit", "-q", "-m", "nested");
+        sh("branch", "-f", "plain");
+        sh("switch", "-q", "plain");
+        commitFile("Plain.java", "class Plain {}\n");
+        sh("switch", "-q", "main");
+        Path config = s.resolve(".git/config");
+        String own = Files.readString(config);
+        Files.writeString(config, own + "[bad\n");
+        for (String json : List.of(PLAIN, RESTORE, "{\"op\":\"switch\",\"branch\":\"main\"}")) {
+            answerWithoutNames(git(), json, "in it: " + json);
+        }
+        Files.writeString(config, own + "[core]\n\tworktree = ../../../../vault/repo\n[bad\n");
+        Path kept = ws.resolve(".git/modules/vault/repo");
+        Files.createDirectories(kept.getParent());
+        Files.move(s.resolve(".git"), kept);
+        Files.writeString(s.resolve(".git"), "gitdir: ../../.git/modules/vault/repo\n");
+        for (String json : List.of(PLAIN, RESTORE, "{\"op\":\"switch\",\"branch\":\"main\"}")) {
+            answerWithoutNames(git(), json, "in .git/modules: " + json);
+        }
+    }
+
+    /** Only the end of what git said is repeated, in whole lines, also when what stands for a line is longer than it. */
+    @Test
+    void aFailuresMessageStaysShort() throws Exception {
+        changedElsewhere();
+        for (String line : List.of("warning: a line about nothing much", "a.secret")) {
+            String said = refusalWithoutNames(
+                    git(
+                            stub(
+                                    ws,
+                                    exe,
+                                    "diff --name-only -z --relative",
+                                    "yes '" + line + "' | head -n 20000 >&2; echo 'fatal: broken' >&2; exit 1"),
+                            Duration.ofSeconds(60)),
+                    SWITCH,
+                    line);
+            String words = said.substring(said.indexOf("go on: ") + "go on: ".length());
+            assertTrue(words.length() <= GitWorkFiles.MESSAGE_CHARS && words.length() > 20_000, "" + words.length());
+            assertTrue(words.endsWith("fatal: broken"), words.substring(words.length() - 100));
+            for (String l : words.lines().toList()) {
+                assertTrue(
+                        l.equals(line)
+                                || l.equals(GitWorkFiles.HIDDEN_LINE)
+                                || l.equals("fatal: broken")
+                                || l.endsWith(NameChecks.NOT_SHOWN + ")"),
+                        l);
+            }
+        }
+    }
 }
