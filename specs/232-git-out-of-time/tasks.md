@@ -30,6 +30,11 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T017 git's refusals in the middle of a merge, rebase or cherry-pick, and for a lock, raise no doubt, for an update too (AC-01, AC-03)
 - [x] T018 Only the first line of git's output tells a refusal, so no file name can pass for one (AC-08)
 
+## Group 5 — At least the default time to change files (D-264)
+- [x] T019 Tests first: a short `timeoutMs` for each step that changes files, for those that don't, and for the lookups and the fetch; the limit and Esc (AC-11)
+- [x] T020 The time of a step that changes files, one for all files of a `restore`, and the line that names it (AC-11)
+- [x] T021 `docs/api.md`, user guide, D-264 (AC-10, AC-11)
+
 ## Traceability
 
 | AC | Tasks |
@@ -43,4 +48,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-07 | T003, T007 |
 | AC-08 | T008, T013, T014, T015, T018 |
 | AC-09 | T004, T009 |
-| AC-10 | T010, T015 |
+| AC-10 | T010, T015, T021 |
+| AC-11 | T019, T020, T021 |

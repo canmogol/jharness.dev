@@ -33,6 +33,7 @@ A git call of the agent that runs out of time says what happened, leaves git usa
 | A lock that stayed | When `.git/index.lock` is there after a git write failed, the result names it and says that the user may delete it once no git runs. JHarness never deletes it: it may belong to a git of the user's |
 | Questions before the work | A lookup (the remote's URL, the repository's settings, HEAD) that runs out of time is never read as an answer: the call fails with "ran out of time" and changes nothing |
 | A linked project folder | `clone` gets the same check as a file write, for the path as the agent wrote it (F-L31) |
+| A step that changes files on disk | `switch`, the merge of `pull` and of `update`, and `restore` get at least the default time (`timeouts.process`, never above `timeouts.processMax`), even when the call's `timeoutMs` is shorter (D-264). A longer one counts. All files of a `restore` share that time. Lookups, the fetch, `add`, `commit` and unstaging keep the call's own time |
 | Events | No new action; `process.completed` keeps `timedOut` |
 
 | Call | What the result says when time ran out |
@@ -58,12 +59,7 @@ A git call of the agent that runs out of time says what happened, leaves git usa
 | AC-08 | Each call in the table above says what it lists |
 | AC-09 | `clone` is refused wherever a file write to the same path is |
 | AC-10 | The user guide and `docs/api.md` say what a call that ran out of time leaves |
-
-## Open question
-
-| Question | Proposal |
-| --- | --- |
-| May a short `timeoutMs` of the agent stop git while it changes files? | No: the step that changes files (`switch`, `pull`'s merge, `restore`) gets at least the default time (`timeouts.process`, 2 minutes). Waits for the user's answer; the rest doesn't depend on it |
+| AC-11 | A `timeoutMs` below the default stops the lookups and the fetch, but not the step that changes files; that one stops at the default, or with Esc, and the closing line names the time that applied |
 
 ## What remains
 

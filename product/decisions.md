@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 ---
 
@@ -272,6 +272,7 @@ Last updated: 2026-12-23
 | D-261 | Processes may still write a repository's `.git/hooks` and `.git/config`; JHarness tells the user when one changed them, in a spec of its own after 0.0.4 | Accepted |
 | D-262 | On macOS JHarness clears its own copy of its environment and arguments at start, and the guide recommends `~/.jharness/secrets` for keys (spec 228) | Accepted |
 | D-263 | A project's configuration of every kind loads only from a real `.jharness` folder with real entries, never through a link; of linked settings and network rules only a named few entries that make JHarness stricter count. The agent's own calls can't change a `.jharness` folder at any depth of the workspace (spec 229) | Accepted |
+| D-264 | Git's file-changing steps (`switch`, the merge of `pull`, `restore`) get at least the default time (`timeouts.process`), even when the agent asks for less (spec 232) | Accepted |
 
 ---
 
@@ -4858,6 +4859,25 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-23: "Project settings don't have to load from a link. It can be a folder."
 
+## D-264 — Git's file-changing steps get at least the default time
+
+**Decision.** Follows D-028. A step of `api.git` that changes files on disk gets at least the default time, `timeouts.process`, and never more than `timeouts.processMax`, even when the call's `timeoutMs` is shorter.
+
+| Step | Time |
+| --- | --- |
+| `switch`, the merge of `pull` and of `switch` with `update`, `restore` (all its files together) | `timeoutMs`, at least the default |
+| Lookups before it, `fetch`, `add`, `commit`, unstaging, reads, `push`, `clone` | `timeoutMs`, as before |
+
+A longer `timeoutMs` counts as before, and Esc still stops every step.
+
+**Why.** git can't take a checkout back that is stopped halfway: files stay half changed. The agent chooses `timeoutMs` without knowing how large a checkout is.
+
+**Rejected.** Only saying afterwards that files may be half changed: true, but the user is left to repair them. No limit for these steps: a git that hangs would hold the call for good.
+
+**Cost.** A call can take longer than its `timeoutMs`; `docs/api.md` and the user guide say so.
+
+**Source.** User, 2026-12-25, on spec 232's open question.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -5133,6 +5153,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q272 | Should JHarness block processes from changing a repository's hooks and settings, or tell the user? | Tell the user; its own spec after 0.0.4 | The user, 2026-12-23 | D-261 |
 | Q273 | What should JHarness do about keys in the environment on macOS, where other programs' environments stay readable to a build? | Clear its own copy, and recommend `~/.jharness/secrets` in the guide | The user, 2026-12-23 | D-262 |
 | Q274 | May a project's configuration load through a link, and may the agent change a `.jharness` folder further down in the workspace? | No to both, fixed before 0.0.4; a project's settings can be a real folder | The user, 2026-12-23 | D-263 |
+| Q275 | May a short `timeoutMs` of the agent stop git while it changes files? | No: that step gets at least the default time | The user, 2026-12-25, spec 232's open question | D-264 |
 
 ---
 
