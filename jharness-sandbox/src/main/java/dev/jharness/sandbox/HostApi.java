@@ -255,11 +255,22 @@ public final class HostApi {
         }
     }
 
+    /** What the agent reads of a failure; an I/O error has its file's whole path, which is left out for a hidden one. */
     private String message(Exception e) {
-        String hides = hiddenFileIn(e);
-        if (hides != null) {
-            return hides;
+        String m = plainMessage(e);
+        for (Throwable t = e; m != null && t != null; t = t.getCause()) {
+            if (t instanceof java.nio.file.FileSystemException f) {
+                for (String path : new String[] {f.getFile(), f.getOtherFile()}) {
+                    if (hiddenPath(path)) {
+                        m = m.replace(path, "a file hidden from the agent");
+                    }
+                }
+            }
         }
+        return m;
+    }
+
+    private static String plainMessage(Exception e) {
         if (e instanceof Workspace.PathException
                 || e instanceof OperationException
                 || e instanceof EventException
@@ -276,22 +287,8 @@ public final class HostApi {
         return e.getClass().getSimpleName() + ": " + e.getMessage();
     }
 
-    /**
-     * What to say instead of an I/O error about a file the policy hides, since its text has the file's whole path; null for any
-     * other exception.
-     */
-    private String hiddenFileIn(Throwable e) {
-        for (Throwable t = e; t != null; t = t.getCause()) {
-            if (t instanceof java.nio.file.FileSystemException f
-                    && (hiddenPath(f.getFile()) || hiddenPath(f.getOtherFile()))) {
-                return f.getClass().getSimpleName() + ": a file hidden from the agent";
-            }
-        }
-        return null;
-    }
-
     private boolean hiddenPath(String path) {
-        if (path == null) {
+        if (path == null || path.isEmpty()) {
             return false;
         }
         try {
