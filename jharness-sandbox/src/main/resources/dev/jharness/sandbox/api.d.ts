@@ -231,8 +231,8 @@ interface SpawnRequest {
 }
 
 /** {"agent": string, "status": Status, "reply": string, "stopReason": Status, "steps": number, "error"?: string}
- *   — Status is "done" | "max_steps" | "error" | "interrupted" | "stopped"; reply is the subagent's final
- *   message, cut to the last 30,000 characters. A background spawn returns
+ *   — Status is "done" | "no_action" (its last code never ran) | "max_steps" | "error" | "interrupted" |
+ *   "stopped"; reply is the subagent's final message, cut to the last 30,000 characters. A background spawn returns
  *   {"agent": string, "status": "running"}. */
 type SpawnResultJson = string;
 

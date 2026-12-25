@@ -65,6 +65,29 @@ class SubagentTest {
         return "```js\n" + code + "\n```";
     }
 
+    /** Spec 221, AC-04: the main agent sees that a subagent's code never ran. */
+    @Test
+    void aSubagentWhoseCodeNeverRanSaysSo() throws Exception {
+        String miss = "```\napi.readFile('a.txt')\n```";
+        turn(
+                null,
+                js(
+                        "const r = JSON.parse(api.spawnAgent({task: 'Read a.txt.'})); [r.status, r.stopReason, r.steps, r.error].join('|')"),
+                miss,
+                miss,
+                miss,
+                "The subagent did nothing.");
+        assertEquals("done", result.stopReason());
+        assertTrue(
+                resultOf(4)
+                        .contains(
+                                "no_action|no_action|0|the last reply's code didn't run: a code block with no js label"),
+                resultOf(4));
+        assertEquals(
+                "no_action",
+                of("subagent.completed").getFirst().get("stopReason").asText());
+    }
+
     @Test
     void aSubagentRunsTheTaskAndReturnsItsReply() throws Exception {
         turn(
