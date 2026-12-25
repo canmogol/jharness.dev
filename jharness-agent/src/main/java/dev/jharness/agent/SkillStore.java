@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import dev.jharness.security.DenyList;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -46,13 +47,15 @@ final class SkillStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
+    private final DenyList deny;
     private final EventBus bus;
     private final Supplier<Origin> origin;
 
-    SkillStore(Path home, Path workspace, boolean trusted, EventBus bus, Supplier<Origin> origin) {
+    SkillStore(Path home, Path workspace, boolean trusted, DenyList deny, EventBus bus, Supplier<Origin> origin) {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
+        this.deny = deny;
         this.bus = bus;
         this.origin = origin;
     }
@@ -94,6 +97,7 @@ final class SkillStore {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its skills don't load; use scope \"user\"");
         }
+        DeniedDefinitions.refuse(DeniedDefinitions.folder(deny, name, SkillLibrary.FILES), "skill", name);
         for (String k : new String[] {"description", "body", "helpers"}) {
             if (q.hasNonNull(k) && !q.get(k).isTextual()) {
                 throw new IllegalArgumentException("\"" + k + "\" must be a string");

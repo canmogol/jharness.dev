@@ -309,7 +309,7 @@ class FunctionsTest {
         for (int i = 0; i < FunctionLibrary.MAX_FUNCTIONS + 2; i++) {
             write(user.resolve("f" + i + ".js"), "// Number " + i + ".\nfunction f" + i + "() { return " + i + "; }\n");
         }
-        var lib = new FunctionLibrary(home, ws, true);
+        var lib = new FunctionLibrary(home, ws, true, new dev.jharness.security.DenyList(List.of()));
         assertEquals(FunctionLibrary.MAX_FUNCTIONS, lib.functions().size());
         assertTrue(
                 lib.errors().values().stream().anyMatch(e -> e.contains("more than 50 functions")),
@@ -376,7 +376,7 @@ class FunctionsTest {
                 java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-"));
         Path f = dir.resolve("planted.js");
         Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-"));
-        var lib = new FunctionLibrary(home, ws, true);
+        var lib = new FunctionLibrary(home, ws, true, new dev.jharness.security.DenyList(List.of()));
         assertFalse(lib.functions().containsKey("planted"), lib.functions().toString());
         assertTrue(
                 lib.errors()
@@ -405,7 +405,7 @@ class FunctionsTest {
         Files.setPosixFilePermissions(
                 dir.resolve("shared.js"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-r--"));
         Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxr-x"));
-        var lib = new FunctionLibrary(home, ws, true);
+        var lib = new FunctionLibrary(home, ws, true, new dev.jharness.security.DenyList(List.of()));
         assertTrue(lib.functions().containsKey("shared"), lib.errors().toString());
     }
 }

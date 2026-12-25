@@ -621,7 +621,12 @@ final class SubagentRunner implements Subagents {
         JsonNode an = req.get("agent");
         if (an != null && !an.isNull()) {
             try {
-                def = AgentDefinition.resolve(home, workspace, trusted, an.asText());
+                def = AgentDefinition.resolve(
+                        home,
+                        workspace,
+                        trusted,
+                        an.asText(),
+                        new dev.jharness.security.DenyList(settings.files().deny()));
             } catch (ConfigException e) {
                 throw new IllegalArgumentException(e.getMessage());
             }

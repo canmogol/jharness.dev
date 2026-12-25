@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -526,6 +527,10 @@ final class LeakProbes implements AutoCloseable {
             plants.secret(
                     "a file on the deny list in .jharness/" + at, j.resolve(at).resolve(n + ".key"), n, null);
         }
+        deniedDefinitions(j, ".jharness");
+        if (place == Place.PROJECT) {
+            deniedDefinitions(w.home.resolve(".jharness"), "the home's .jharness");
+        }
         hookOk = shown().getFirst();
         List<String> all = plus(hidden(), hookOk.path(ws));
         marksCode =
@@ -562,6 +567,56 @@ final class LeakProbes implements AutoCloseable {
         Files.createSymbolicLink(ws.resolve("mods/ok-link.txt"), target.file());
     }
 
+    /** A skill, a command, a function and an agent that the user's deny list names, each by its path in its folder. */
+    private void deniedDefinitions(Path jharness, String where) throws IOException {
+        for (String kind : List.of(
+                "skill's folder", "SKILL.md", "command", "script", "function", "agent's folder", "agent.json")) {
+            // A list that names only a definition's file leaves its folder's name open.
+            boolean fileInFolder = kind.endsWith(".md") || kind.endsWith(".json");
+            String n = fileInFolder ? "ok" + LeakSearch.unique() : LeakSearch.newName();
+            Secret s = new Secret(
+                    "a denied " + kind + " in " + where,
+                    jharness.resolve(
+                            switch (kind) {
+                                case "skill's folder", "SKILL.md" -> "skills/" + n + "/SKILL.md";
+                                case "command" -> "commands/" + n + ".md";
+                                case "script" -> "commands/" + n + ".js";
+                                case "function" -> "functions/" + n + ".js";
+                                default -> "agents/" + n + "/agent.json";
+                            }),
+                    fileInFolder ? null : n,
+                    List.of(LeakSearch.newText(), LeakSearch.newText()),
+                    null);
+            String a = s.marks().getFirst();
+            String z = s.marks().getLast();
+            put(
+                    s.file(),
+                    switch (kind) {
+                        case "skill's folder", "SKILL.md" -> "---\ndescription: " + a + "\n---\n" + z + "\n";
+                        case "command" -> "---\ndescription: " + a + "\n---\n" + z + "\n";
+                        case "script" -> "// " + a + "\nfunction run(args) { return '" + z + "'; }\n";
+                        case "function" -> "// " + a + "\nfunction " + n + "() { return '" + z + "'; }\n";
+                        default -> "{\"description\": \"" + a + " " + z + "\"}";
+                    });
+            plants.add(s);
+            denied.put(kind + " in " + where, s);
+            Path folder = jharness.resolve(jharness.relativize(s.file()).getName(0));
+            // At every level, so that file calls hide it too; a list may also name it by its path in the folder alone.
+            plants.userDeny.add(kind.endsWith("folder") ? n : "**/" + folder.relativize(s.file()));
+        }
+    }
+
+    private final Map<String, Secret> denied = new LinkedHashMap<>();
+
+    /** The name a denied definition would have. */
+    private static String definition(Secret s) {
+        if (s.name() != null) {
+            return s.name();
+        }
+        Path folder = s.file().getParent();
+        return String.valueOf(folder == null ? null : folder.getFileName());
+    }
+
     private void extensionCalls() {
         if (place == Place.PROJECT) {
             row("hook", List.of("api.mode"), List.of(hookOk.text()), "t(() => api.mode());");
@@ -585,11 +640,36 @@ final class LeakProbes implements AutoCloseable {
                 List.of("okfixed reference"),
                 "for (const f of [" + q(key) + ", './' + " + q(key)
                         + "]) no(() => api.skill('leak', {file: f})); t(() => api.skill('leak', {file: 'ok-reference.md'}));");
+        List<String> skills = new ArrayList<>();
+        List<String> commands = new ArrayList<>();
+        List<String> functions = new ArrayList<>();
+        List<String> agents = new ArrayList<>();
+        denied.forEach((kind, x) -> (kind.toLowerCase(Locale.ROOT).contains("skill")
+                        ? skills
+                        : kind.contains("agent") ? agents : kind.contains("function") ? functions : commands)
+                .add(definition(x)));
         row(
-                "saved things",
-                List.of("api.commands", "api.customAgents", "api.functions"),
+                "definitions on the deny list",
+                List.of("api.skills", "api.commands", "api.customAgents", "api.functions"),
                 List.of("okfixed command", "okfixed function", "okfixed agent"),
-                "t(() => api.commands()); t(() => api.functions()); t(() => api.customAgents());");
+                """
+                t(() => api.skills()); t(() => api.commands()); t(() => api.functions()); t(() => api.customAgents());
+                for (const scope of ['project', 'user', undefined]) {
+                  for (const name of %s) {
+                    no(() => api.skill(name)); no(() => api.saveSkill({name, description: 'd', body: 'x', scope}));
+                  }
+                  for (const name of %s) {
+                    no(() => api.saveCommand({name, text: 'x', scope})); no(() => api.saveCommand({name, kind: 'js', text: 'function run() {}', scope}));
+                    no(() => api.deleteCommand({name, scope}));
+                  }
+                  for (const name of %s) {
+                    no(() => api.saveFunction({name, description: 'd', code: 'function ' + name + '() {}', scope})); no(() => api.deleteFunction({name, scope}));
+                  }
+                  for (const name of %s) {
+                    no(() => api.saveAgent({name, description: 'd', scope})); no(() => api.deleteAgent({name, scope})); no(() => api.spawnAgent({task: 'x', agent: name}));
+                  }
+                }
+                """.formatted(js(skills), js(commands), js(functions), js(agents)));
         row(
                 "saving and deleting",
                 List.of(

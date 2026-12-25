@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import dev.jharness.security.DenyList;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -65,6 +66,7 @@ final class FunctionStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
+    private final DenyList deny;
     private final FunctionLibrary library;
     private final Checker checker;
     private final EventBus bus;
@@ -74,6 +76,7 @@ final class FunctionStore {
             Path home,
             Path workspace,
             boolean trusted,
+            DenyList deny,
             FunctionLibrary library,
             Checker checker,
             EventBus bus,
@@ -81,6 +84,7 @@ final class FunctionStore {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
+        this.deny = deny;
         this.library = library;
         this.checker = checker;
         this.bus = bus;
@@ -145,6 +149,7 @@ final class FunctionStore {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its functions don't load; use scope \"user\"");
         }
+        DeniedDefinitions.refuse(DeniedDefinitions.file(deny, name + ".js"), "function", name);
         Path dir = scope.equals("user") ? FunctionLibrary.userFolder(home) : FunctionLibrary.projectFolder(workspace);
         checkFolder(dir);
         Path f = dir.resolve(name + ".js");

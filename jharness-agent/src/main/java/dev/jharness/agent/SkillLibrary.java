@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -62,6 +63,9 @@ public final class SkillLibrary {
         }
     }
 
+    /** The files a skill's definition is made of. */
+    static final String[] FILES = {"SKILL.md", "helpers.js"};
+
     private final Path userDir;
     private final Path projectDir;
     /** The session's deny list: a skill's files are no way around it. */
@@ -71,6 +75,9 @@ public final class SkillLibrary {
     private final Supplier<Origin> origin;
     private Map<String, Skill> skills = Map.of();
     private Map<String, String> errors = Map.of();
+    /** The folders the deny list names, apart from {@link #errors}, which the agent reads too. */
+    private Map<String, String> denied = Map.of();
+
     private String stamp;
     /** The helpers of the skills each agent loaded, by agent, then skill: defined before each of its later blocks. */
     private final Map<String, Map<String, String>> loaded = new ConcurrentHashMap<>();
@@ -126,10 +133,18 @@ public final class SkillLibrary {
         return skills;
     }
 
-    /** Folders that didn't load, by shown path, with the reason. */
+    /** Folders that didn't load, by shown path, with the reason; not those the deny list names. */
     public synchronized Map<String, String> errors() {
         refresh();
         return errors;
+    }
+
+    /** As {@link #errors}, for the user: those the deny list names too. */
+    public synchronized Map<String, String> allErrors() {
+        refresh();
+        Map<String, String> all = new TreeMap<>(errors);
+        all.putAll(denied);
+        return all;
     }
 
     /**
@@ -193,7 +208,7 @@ public final class SkillLibrary {
                     .put("path", s.shown())
                     .put("body", s.body());
             var fs = o.putArray("files");
-            files(s.dir()).stream().filter(f -> !denied(s, f)).forEach(fs::add);
+            files(s.dir(), f -> denied(s, f)).forEach(fs::add);
             o.put("helpers", s.helpers() != null);
             if (s.helpers() != null) {
                 loaded.computeIfAbsent(agent, a -> Collections.synchronizedMap(new LinkedHashMap<>()))
@@ -261,14 +276,15 @@ public final class SkillLibrary {
     }
 
     /** The skill's files, relative to its folder: no links, no hidden names, at most {@value #MAX_FILES}. */
-    static List<String> files(Path dir) throws IOException {
+    static List<String> files(Path dir, Predicate<String> denied) throws IOException {
         List<String> out = new ArrayList<>();
-        walk(dir, "", 0, out);
+        walk(dir, "", 0, denied, out);
         Collections.sort(out);
         return out;
     }
 
-    private static void walk(Path dir, String prefix, int depth, List<String> out) throws IOException {
+    private static void walk(Path dir, String prefix, int depth, Predicate<String> denied, List<String> out)
+            throws IOException {
         List<Path> entries = new ArrayList<>();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir)) {
             ds.forEach(entries::add);
@@ -276,13 +292,14 @@ public final class SkillLibrary {
         entries.sort(null);
         for (Path p : entries) {
             String n = p.getFileName().toString();
-            if (n.startsWith(".") || out.size() >= MAX_FILES) {
+            // Asked before a folder is opened, so that one that can't be isn't named either.
+            if (n.startsWith(".") || out.size() >= MAX_FILES || denied.test(prefix + n)) {
                 continue;
             }
             if (Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
                 out.add(prefix + n);
             } else if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS) && depth + 1 < MAX_DEPTH) {
-                walk(p, prefix + n + "/", depth + 1, out);
+                walk(p, prefix + n + "/", depth + 1, denied, out);
             }
         }
     }
@@ -353,11 +370,12 @@ public final class SkillLibrary {
         }
         Map<String, Skill> found = new TreeMap<>();
         Map<String, String> errs = new TreeMap<>();
-        read(userDir, "user", found, errs);
+        Map<String, String> no = new TreeMap<>();
+        read(userDir, "user", found, errs, no);
         if (projectDir != null && linked()) {
             errs.put(".jharness/skills/", "is behind a link; a project's skills load only from its own folder");
         } else if (projectDir != null) {
-            read(projectDir, "project", found, errs);
+            read(projectDir, "project", found, errs, no);
         }
         if (found.size() > MAX_SKILLS) {
             List<String> names = new ArrayList<>(found.keySet());
@@ -367,6 +385,7 @@ public final class SkillLibrary {
         }
         skills = Collections.unmodifiableMap(found);
         errors = Collections.unmodifiableMap(errs);
+        denied = Collections.unmodifiableMap(no);
         stamp = now;
     }
 
@@ -403,7 +422,8 @@ public final class SkillLibrary {
         return b.toString();
     }
 
-    private static void read(Path root, String scope, Map<String, Skill> found, Map<String, String> errs) {
+    private void read(
+            Path root, String scope, Map<String, Skill> found, Map<String, String> errs, Map<String, String> no) {
         String prefix = scope.equals("user") ? "~/.jharness/skills/" : ".jharness/skills/";
         if (!Files.isDirectory(root)) {
             return;
@@ -415,6 +435,10 @@ public final class SkillLibrary {
                     continue;
                 }
                 String shown = prefix + name + "/";
+                if (DeniedDefinitions.folder(deny, name, FILES)) {
+                    no.put(shown, DeniedDefinitions.WHY);
+                    continue;
+                }
                 try {
                     found.put(name, parse(name, scope, d));
                 } catch (IOException e) {

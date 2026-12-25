@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
+import dev.jharness.security.DenyList;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -39,6 +40,7 @@ final class CommandStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
+    private final DenyList deny;
     private final Supplier<CommandRunner> runner;
     private final Runnable reload;
     private final EventBus bus;
@@ -48,6 +50,7 @@ final class CommandStore {
             Path home,
             Path workspace,
             boolean trusted,
+            DenyList deny,
             Supplier<CommandRunner> runner,
             Runnable reload,
             EventBus bus,
@@ -55,6 +58,7 @@ final class CommandStore {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
+        this.deny = deny;
         this.runner = runner;
         this.reload = reload;
         this.bus = bus;
@@ -119,6 +123,11 @@ final class CommandStore {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its commands don't load; use scope \"user\"");
         }
+        // Either kind: a message about the other file would tell that there is one.
+        DeniedDefinitions.refuse(
+                DeniedDefinitions.file(deny, name + ".md") || DeniedDefinitions.file(deny, name + ".js"),
+                "command",
+                name);
         Path dir = scope.equals("user") ? CommandRunner.userFolder(home) : CommandRunner.projectFolder(workspace);
         checkFolder(dir);
         if (delete) {

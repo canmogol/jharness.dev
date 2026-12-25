@@ -529,7 +529,8 @@ public final class Session implements AutoCloseable {
         FilePolicy files =
                 new FilePolicy(ws, settings.files().mounts(), settings.files().deny(), home);
         builds.useDenyList(files.denyList());
-        Search search = Search.create(ws, runner, settings.timeouts(), files.denyList(), files::mounts, files::hiddenPlaces);
+        Search search =
+                Search.create(ws, runner, settings.timeouts(), files.denyList(), files::mounts, files::hiddenPlaces);
         // Spec 069: a custom agent's mode only makes the session stricter.
         PermissionMode mode = PermissionMode.of(settings.permissions().mode());
         if (agent != null && agent.mode() != null) {
@@ -655,7 +656,14 @@ public final class Session implements AutoCloseable {
         HookRunner hooks = HookRunner.load(home, ws.root(), access.trusted(), settings, bus, turns, base);
         // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
         dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(
-                settings.languageServers(), runner, ws.root(), home, access.trusted(), bus, turns, files::readsPlain);
+                settings.languageServers(),
+                runner,
+                ws.root(),
+                home,
+                access.trusted(),
+                bus,
+                turns,
+                files::readsPlain);
         // Spec 180 (D-229): and api.code edits through them, for the main agent and its subagents.
         ApiServices services = new ApiServices(
                 files,
@@ -675,7 +683,7 @@ public final class Session implements AutoCloseable {
         AgentIsolate isolate = new IsolateManager(settings.sandbox(), bus, turns).create("main", "main");
         opening.keep(isolate);
         // Spec 079: the saved functions, in every block of every agent as fn.
-        FunctionLibrary functions = new FunctionLibrary(home, ws.root(), access.trusted());
+        FunctionLibrary functions = new FunctionLibrary(home, ws.root(), access.trusted(), files.denyList());
         isolate.useFunctions(functions::sources);
         subagents.useFunctions(functions);
         // Spec 122: skills; the prompt lists their names, api.skill loads one and its helpers.
@@ -904,14 +912,15 @@ public final class Session implements AutoCloseable {
         proxy.askAs((caller, op) -> pr != null && pr.owns(caller)
                 ? pr.networkQuestion(caller, op, real)
                 : caller.startsWith("sub-") ? subagents.networkQuestion(caller, op, real) : real.ask(op));
-        plans.useCommands(
-                new CommandStore(home, ws.root(), access.trusted(), s::commands, s::reloadCommands, bus, turns));
+        plans.useCommands(new CommandStore(
+                home, ws.root(), access.trusted(), files.denyList(), s::commands, s::reloadCommands, bus, turns));
         // Spec 080: an agent's tools: the session's custom agent for main, a subagent's own for a subagent.
         AgentDefinition mainAgent = agent;
         plans.useAgents(new AgentStore(
                 home,
                 ws.root(),
                 access.trusted(),
+                files.denyList(),
                 m -> {
                     try {
                         settings.models().resolve(m);
@@ -928,9 +937,16 @@ public final class Session implements AutoCloseable {
         plans.useMounts(mountStore);
         s.mounts = mountStore;
         plans.useFunctions(new FunctionStore(
-                home, ws.root(), access.trusted(), functions, checker(settings, bus, turns, services), bus, turns));
+                home,
+                ws.root(),
+                access.trusted(),
+                files.denyList(),
+                functions,
+                checker(settings, bus, turns, services),
+                bus,
+                turns));
         s.functions = functions;
-        plans.useSkills(skills, new SkillStore(home, ws.root(), access.trusted(), bus, turns));
+        plans.useSkills(skills, new SkillStore(home, ws.root(), access.trusted(), files.denyList(), bus, turns));
         s.skills = skills;
         s.proxy = proxy;
         s.temp = temp;
@@ -1370,7 +1386,7 @@ public final class Session implements AutoCloseable {
                         : "");
         if (commands == null || !now.equals(commandsStamp)) {
             commands = CommandRunner.load(
-                    home, workspace.root(), trusted, settings, bus, turns, services, runningCommands);
+                    home, workspace.root(), trusted, files.denyList(), settings, bus, turns, services, runningCommands);
             commandsStamp = now;
         }
         return commands;
@@ -1551,9 +1567,14 @@ public final class Session implements AutoCloseable {
                         "the built-in agent",
                         profile == null ? "the session's" : profile,
                         current == null ? "built in, running now" : "built in"));
-                for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted)) {
+                for (AgentDefinition.Found f :
+                        AgentDefinition.find(home, workspace.root(), trusted, files.denyList())) {
                     if (f.ignored()) {
                         errors.add(f.name() + " (project): ignored, the project isn't trusted");
+                        continue;
+                    }
+                    if (f.denied()) {
+                        errors.add(f.name() + " (" + f.source() + "): " + DeniedDefinitions.WHY);
                         continue;
                     }
                     try {
@@ -1576,7 +1597,7 @@ public final class Session implements AutoCloseable {
                                 "/c-" + c.name(),
                                 c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
                                 c.source())));
-                r.errors().forEach((f, e) -> errors.add(f + ": " + e));
+                r.allErrors().forEach((f, e) -> errors.add(f + ": " + e));
             }
             case "functions" -> {
                 if (functions != null) {
@@ -1584,7 +1605,7 @@ public final class Session implements AutoCloseable {
                             .functions()
                             .values()
                             .forEach(f -> rows.add(List.of(f.call(), f.description(), f.shown())));
-                    functions.errors().forEach((f, e) -> errors.add(f + ": " + e));
+                    functions.allErrors().forEach((f, e) -> errors.add(f + ": " + e));
                 }
             }
             case "skills" -> {
@@ -1592,7 +1613,7 @@ public final class Session implements AutoCloseable {
                     skills.skills()
                             .values()
                             .forEach(k -> rows.add(List.of("/s-" + k.name(), k.description(), k.shown())));
-                    skills.errors().forEach((f, e) -> errors.add(f + ": " + e));
+                    skills.allErrors().forEach((f, e) -> errors.add(f + ": " + e));
                 }
             }
             case "plugins" -> {
@@ -1657,8 +1678,8 @@ public final class Session implements AutoCloseable {
         List<String> out = new java.util.ArrayList<>();
         switch (kind) {
             case "agents" ->
-                AgentDefinition.find(home, workspace.root(), trusted).stream()
-                        .filter(f -> !f.ignored())
+                AgentDefinition.find(home, workspace.root(), trusted, files.denyList()).stream()
+                        .filter(AgentDefinition.Found::loads)
                         .forEach(f -> out.add(f.name()));
             case "commands" -> out.addAll(commands().commands().keySet());
             case "functions" -> {
@@ -1722,8 +1743,9 @@ public final class Session implements AutoCloseable {
                         List.of());
             }
             case "agents" -> {
-                for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted)) {
-                    if (!f.name().equals(name) || f.ignored()) {
+                for (AgentDefinition.Found f :
+                        AgentDefinition.find(home, workspace.root(), trusted, files.denyList())) {
+                    if (!f.name().equals(name) || !f.loads()) {
                         continue;
                     }
                     List<ExtensionFile> files = new java.util.ArrayList<>();
@@ -2215,14 +2237,14 @@ public final class Session implements AutoCloseable {
     /** Spec 072: the custom agents the user can start, by name, each with its description. */
     public java.util.SequencedMap<String, String> customAgents() {
         var out = new java.util.LinkedHashMap<String, String>();
-        for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted)) {
-            if (f.ignored() || out.containsKey(f.name())) {
+        for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted, files.denyList())) {
+            if (!f.loads() || out.containsKey(f.name())) {
                 continue;
             }
             try {
                 out.put(
                         f.name(),
-                        AgentDefinition.resolve(home, workspace.root(), trusted, f.name())
+                        AgentDefinition.resolve(home, workspace.root(), trusted, f.name(), files.denyList())
                                 .description());
             } catch (dev.jharness.config.ConfigException e) {
                 // An invalid agent can't start; /extensions agents says why.

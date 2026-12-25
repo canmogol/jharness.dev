@@ -6,6 +6,7 @@ import dev.jharness.config.ConfigException;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import dev.jharness.security.DenyList;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,7 +30,7 @@ import java.util.function.Supplier;
  */
 final class AgentStore {
 
-    static final List<String> FILES = List.of("agent.json", "prompt.md", "helpers.js");
+    static final List<String> FILES = List.of(AgentDefinition.FILES);
     static final Set<String> FIELDS =
             Set.of("name", "description", "prompt", "helpers", "model", "tools", "maxSteps", "mode", "scope");
 
@@ -56,6 +57,7 @@ final class AgentStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
+    private final DenyList deny;
     private final Predicate<String> knownModel;
     /** The {@code api} methods an agent may call, by agent name; null for all. */
     private final Function<String, Set<String>> toolsOf;
@@ -67,6 +69,7 @@ final class AgentStore {
             Path home,
             Path workspace,
             boolean trusted,
+            DenyList deny,
             Predicate<String> knownModel,
             Function<String, Set<String>> toolsOf,
             EventBus bus,
@@ -74,6 +77,7 @@ final class AgentStore {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
+        this.deny = deny;
         this.knownModel = knownModel;
         this.toolsOf = toolsOf;
         this.bus = bus;
@@ -93,7 +97,10 @@ final class AgentStore {
         var o = Json.object();
         var a = o.putArray("agents");
         var e = o.putArray("errors");
-        for (AgentDefinition.Found f : AgentDefinition.find(home, workspace, trusted)) {
+        for (AgentDefinition.Found f : AgentDefinition.find(home, workspace, trusted, deny)) {
+            if (f.denied()) {
+                continue; // the user's list says why
+            }
             String path = (f.source().equals("user") ? "~/.jharness/agents/" : ".jharness/agents/") + f.name() + "/";
             if (f.ignored()) {
                 e.addObject().put("path", path).put("error", "ignored: the project isn't trusted");
@@ -171,6 +178,7 @@ final class AgentStore {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its agents don't load; use scope \"user\"");
         }
+        DeniedDefinitions.refuse(DeniedDefinitions.folder(deny, name, AgentDefinition.FILES), "agent", name);
         Path root = scope.equals("user") ? userFolder(home) : projectFolder(workspace);
         Path dir = root.resolve(name);
         checkFolders(root, dir);
