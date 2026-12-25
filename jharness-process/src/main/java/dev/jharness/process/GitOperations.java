@@ -1326,9 +1326,11 @@ public final class GitOperations {
             return prefixed(s, moved);
         }
         String stands = goesBack(ff, env, closing);
-        // Any other failure may come once files are changed, such as with HEAD locked.
-        boolean refused =
-                s.exitCode() == 1 && closing.head().known() && !closing.head().on(branch);
+        // Another failure may come once files are changed, such as with HEAD locked.
+        boolean refused = !s.timedOut()
+                && !closing.inDoubt(s)
+                && closing.head().known()
+                && !closing.head().on(branch);
         closing.add(refused ? stands.substring(0, stands.length() - 1) + "; nothing was switched." : stands);
         return s;
     }
@@ -2527,14 +2529,15 @@ public final class GitOperations {
     public ProcessResult run(ObjectNode req, Predicate<String> hidden, Undo undo) {
         long t0 = System.nanoTime();
         GitClosing closing = closing(req);
-        ProcessResult r = run0(req, hidden, undo, closing);
+        ProcessResult own = run0(req, hidden, undo, closing);
+        ProcessResult r = own;
         if (hidden != null && NAMING.contains(op(req))) {
             // Spec 216: what commit, switch and pull print about the files they changed.
             Duration t = left(CallTimeout.of(req, timeout, max), t0);
             r = filterFor(op(req), hidden, t, env(), List.of()).withoutHiddenNames(r);
         }
         // Last, as a call without time left has none to check these lines, which name no file.
-        return suffixed(r, closing.lines(r));
+        return suffixed(r, closing.lines(own));
     }
 
     /** What is left of a call's time for checking its output: a second at least, so that a call that used it all can say why. */

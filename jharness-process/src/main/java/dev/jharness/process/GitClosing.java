@@ -171,7 +171,11 @@ final class GitClosing {
                 && !head().at(before.commit());
     }
 
-    /** The lines for this result, each with its line break; empty when there is nothing to say. */
+    /**
+     * The lines for this result, each with its line break; empty when there is nothing to say.
+     *
+     * @param r git's own result, with nothing replaced
+     */
     String lines(ProcessResult r) {
         StringBuilder b = new StringBuilder();
         if (r.timedOut()) {
@@ -210,25 +214,49 @@ final class GitClosing {
         return r.exitCode() > 129 && r.exitCode() <= 128 + 64;
     }
 
-    /** What git says when it ends before it changes any file. Its messages are in English here (LC_ALL). */
-    private static final java.util.regex.Pattern NOT_BEGUN = java.util.regex.Pattern.compile(
-            "^(?:Aborting|fatal: (?:Not possible to fast-forward, aborting\\.|invalid reference: .*"
-                    + "|'.*' is already (?:used by worktree|checked out) at .*)"
-                    + "|(?:error|fatal): Unable to create '.*/index\\.lock': File exists\\.)$",
-            java.util.regex.Pattern.MULTILINE);
+    /**
+     * How git's output begins when it refuses a switch or merge before it changes any file. Its messages are in English here
+     * (LC_ALL). Only its first line counts, after the hints and the line on what a merge is about to do: git prints file names
+     * as they are, so what follows may be part of one. A first line of another kind, a warning too, may hold one itself.
+     */
+    private static final java.util.regex.Pattern REFUSED = java.util.regex.Pattern.compile("(?:hint:[^\n]*\n"
+            + "|Updating [0-9a-f]+\\.\\.[0-9a-f]+\n)*(?:"
+            // Files that would be lost, or are in conflict.
+            + "error: Your local changes to the following files would be overwritten by "
+            + "|error: The following untracked working tree files would be (?:overwritten|removed) by "
+            + "|error: Updating the following directories would lose untracked files in them:"
+            + "|error: Refusing to remove the current working directory:"
+            + "|error: you need to resolve your current index first\n"
+            + "|error: Merging is not possible because you have unmerged files"
+            // A merge, rebase or another command that isn't finished.
+            + "|fatal: cannot switch branch (?:while|in the middle of) "
+            + "|fatal: You have not concluded your "
+            // No such branch, or one that can't be had.
+            + "|fatal: Not possible to fast-forward, aborting"
+            + "|fatal: refusing to merge unrelated histories"
+            + "|fatal: invalid reference: "
+            + "|fatal: a branch is expected, got "
+            + "|fatal: '[^'\n]*' is already (?:used by worktree|checked out) at "
+            // git locks the index first of all.
+            + "|(?:error|fatal): Unable to create '[^'\n]*/index\\.lock': )");
 
     /**
      * Whether a switch or merge failed in a way that may have changed files. A switch ends with 1 only when it refuses,
      * before it changes any; a merge does so for a file it couldn't replace too, and only what it says tells the two apart.
+     *
+     * @param r git's own result, with nothing replaced or added
      */
     boolean inDoubt(ProcessResult r) {
-        if (r.timedOut() || r.exitCode() == 0 || branch == null && commit == null || makes) {
+        if (r.timedOut() || r.exitCode() == 0 || branch == null && commit == null) {
             return false;
         }
-        if (branch != null && r.exitCode() == 1) {
+        if (killed(r)) {
+            return true;
+        }
+        if (makes || branch != null && r.exitCode() == 1) {
             return false;
         }
-        return fromElsewhere || !NOT_BEGUN.matcher(r.full()).find();
+        return !REFUSED.matcher(r.full()).lookingAt();
     }
 
     private String state() {

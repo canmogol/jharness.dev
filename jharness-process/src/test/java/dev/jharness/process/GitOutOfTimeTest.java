@@ -664,4 +664,170 @@ class GitOutOfTimeTest {
         assertEquals(old, sh("rev-parse", "up"), said);
         assertTrue(said.contains("up was left at " + old.substring(0, 12)), said);
     }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // refusals
+
+    /** Test setup that ends in a conflict, so with an exit code of its own. */
+    private void conflicting(String... args) throws Exception {
+        List<String> cmd = new ArrayList<>(List.of(exe));
+        cmd.addAll(List.of(args));
+        Process p = new ProcessBuilder(cmd)
+                .directory(ws.toFile())
+                .redirectErrorStream(true)
+                .start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertNotEquals(0, p.waitFor(), out);
+        assertTrue(
+                sh("status", "--porcelain").contains("AA a.txt")
+                        || sh("status", "--porcelain").contains("UU a.txt"),
+                out);
+    }
+
+    private void refusedAsItWas(GitOperations g, String json, boolean nothingSwitched, String what) throws Exception {
+        String status = sh("status", "--porcelain");
+        String head = Files.readString(ws.resolve(".git/HEAD"));
+        String branches = sh("for-each-ref", "refs/heads");
+        String text = Files.readString(ws.resolve("a.txt"));
+        ProcessResult r = run(g, json);
+        assertNotEquals(0, r.exitCode(), what);
+        assertEquals(status, sh("status", "--porcelain"), what);
+        assertEquals(head, Files.readString(ws.resolve(".git/HEAD")), what);
+        assertEquals(branches, sh("for-each-ref", "refs/heads"), what);
+        assertEquals(text, Files.readString(ws.resolve("a.txt")), what);
+        assertFalse(r.output().contains("half changed"), what + ": " + r.output());
+        assertEquals(nothingSwitched, r.output().contains("; nothing was switched."), what + ": " + r.output());
+    }
+
+    /**
+     * In the middle of the user's merge git refuses before it touches a file. To say that files may be half changed would
+     * send the agent to repair what the user is at.
+     */
+    @Test
+    void aRefusalInTheMiddleOfAnotherCommandRaisesNoDoubt() throws Exception {
+        sh("switch", "-q", "-c", "side");
+        commitFile("a.txt", "side\n");
+        sh("switch", "-q", "work");
+        commitFile("a.txt", "work\n");
+        // What the current branch would be moved to.
+        String ahead = sh("commit-tree", "origin/up^{tree}", "-p", "HEAD", "-m", "ahead");
+        sh("update-ref", "refs/remotes/origin/work", ahead);
+        sh("config", "branch.work.remote", "origin");
+        sh("config", "branch.work.merge", "refs/heads/work");
+        GitOperations g = git(Executables.resolve("git", ws).orElseThrow());
+        for (List<String> begun :
+                List.of(List.of("merge", "side"), List.of("cherry-pick", "side"), List.of("rebase", "side"))) {
+            conflicting(begun.toArray(String[]::new));
+            for (boolean resolved : new boolean[] {false, true}) {
+                if (resolved) {
+                    Files.writeString(ws.resolve("a.txt"), "both\n");
+                    sh("add", "a.txt");
+                }
+                String what = begun + (resolved ? " resolved" : "");
+                refusedAsItWas(g, PLAIN, false, what + " plain");
+                refusedAsItWas(g, UPDATE, true, what + " update");
+                // In a rebase HEAD is on no branch, so this is a switch then.
+                refusedAsItWas(g, UPDATE.replace("up\"", "work\""), begun.contains("rebase"), what + " current");
+            }
+            sh(begun.getFirst(), "--abort");
+        }
+    }
+
+    /** A conflict without a command in the middle, such as a stash leaves. */
+    @Test
+    void aRefusalForUnmergedFilesRaisesNoDoubt() throws Exception {
+        String old = sh("rev-parse", "HEAD:a.txt");
+        sh("update-index", "--force-remove", "a.txt");
+        Path entries = tmp.resolve("entries");
+        Files.writeString(
+                entries, "100644 " + old + " 1\ta.txt\n100644 " + old + " 2\ta.txt\n100644 " + old + " 3\ta.txt\n");
+        Process p = new ProcessBuilder(exe, "update-index", "--index-info")
+                .directory(ws.toFile())
+                .redirectInput(entries.toFile())
+                .start();
+        assertEquals(0, p.waitFor());
+        sh("update-ref", "refs/remotes/origin/work", "origin/up");
+        sh("config", "branch.work.remote", "origin");
+        sh("config", "branch.work.merge", "refs/heads/work");
+        GitOperations g = git(Executables.resolve("git", ws).orElseThrow());
+        refusedAsItWas(g, PLAIN, false, "plain");
+        refusedAsItWas(g, UPDATE, true, "update");
+        refusedAsItWas(g, UPDATE.replace("up\"", "work\""), false, "current");
+    }
+
+    /** git takes this lock before it changes a file, so with it there nothing was switched. */
+    @Test
+    void anUpdateRefusedForALockSaysNothingWasSwitched() throws Exception {
+        Files.createFile(ws.resolve(".git/index.lock"));
+        GitOperations g = git(Executables.resolve("git", ws).orElseThrow());
+        refusedAsItWas(g, UPDATE, true, "update");
+        assertTrue(run(g, UPDATE).output().contains(LOCKED));
+    }
+
+    /** git prints names as they are, so only its first line can be told to be its own. */
+    @Test
+    void aFileNameCantPassForARefusal() throws Exception {
+        sh("switch", "-q", "up");
+        Path dir = Files.createDirectories(ws.resolve("d"));
+        Path named = dir.resolve("x\nAborting\nfatal: invalid reference: y");
+        Files.writeString(named, "old\n");
+        sh("add", "d");
+        sh("commit", "-q", "-m", "named");
+        String at = sh("rev-parse", "HEAD");
+        Files.writeString(named, "new\n");
+        Files.writeString(ws.resolve("a.txt"), "new\n");
+        sh("commit", "-q", "-am", "next");
+        sh("update-ref", "refs/remotes/origin/up", "HEAD");
+        sh("reset", "-q", "--hard", at);
+        var modes = Files.getPosixFilePermissions(dir);
+        Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isWritable(dir), "root may write everywhere");
+            ProcessResult r = run(git(Executables.resolve("git", ws).orElseThrow()), UPDATE);
+            assertEquals(1, r.exitCode(), r.output());
+            assertTrue(r.output().contains("\nAborting\n"), r.output());
+            assertEquals("new\n", Files.readString(ws.resolve("a.txt")), "another file is changed");
+            assertTrue(r.output().contains("HEAD is on up, and files may be half changed"), r.output());
+        } finally {
+            Files.setPosixFilePermissions(dir, modes);
+        }
+    }
+
+    /** What counts is git's first line, after what a merge says it is about to do. */
+    @Test
+    void onlyTheFirstLineTellsARefusal() {
+        GitClosing c = new GitClosing("pull", Duration.ofSeconds(1), null);
+        c.movesTo("0".repeat(40));
+        String merging = "Updating 1a2b3c4..5d6e7f8\n";
+        String local =
+                "error: Your local changes to the following files would be overwritten by merge:\n\ta\nAborting\n";
+        for (String refusal : List.of(
+                local,
+                merging + local,
+                local + merging,
+                "error: The following untracked working tree files would be removed by merge:\n\ta\nAborting\n",
+                "error: Updating the following directories would lose untracked files in them:\n\ta\n",
+                "error: Merging is not possible because you have unmerged files.\n",
+                "hint: Diverging branches can't be fast-forwarded, you need to either:\nhint:\n"
+                        + "fatal: Not possible to fast-forward, aborting.\n",
+                "fatal: You have not concluded your cherry-pick (CHERRY_PICK_HEAD exists).\n",
+                "error: Unable to create '/w/.git/index.lock': File exists.\n")) {
+            assertFalse(c.inDoubt(failed(refusal)), refusal);
+        }
+        for (String other : List.of(
+                "",
+                merging,
+                "error: unable to unlink old 'x\n" + local,
+                "warning: in the working copy of 'x\n" + local,
+                merging + "error: unable to unlink old 'x\nAborting\n",
+                "a.txt: needs merge\n" + local,
+                "fatal: update_ref failed for ref 'HEAD': cannot lock ref 'HEAD': Unable to create"
+                        + " '/w/.git/HEAD.lock': File exists.\n")) {
+            assertTrue(c.inDoubt(failed(other)), other);
+        }
+    }
+
+    private static ProcessResult failed(String said) {
+        return new ProcessResult(128, said, false, said, false, false, 1);
+    }
 }
