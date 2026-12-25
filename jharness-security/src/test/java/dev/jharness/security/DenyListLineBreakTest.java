@@ -139,9 +139,9 @@ class DenyListLineBreakTest {
         for (String g : globs) {
             java.nio.file.PathMatcher jdk =
                     java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + g);
-            java.util.regex.Pattern ours = DenyList.glob(g);
+            Glob ours = Glob.of(g, false);
             for (String p : paths) {
-                assertEquals(jdk.matches(Path.of(p)), ours.matcher(p).matches(), g + " on " + p);
+                assertEquals(jdk.matches(Path.of(p)), ours.matches(p), g + " on " + p);
             }
         }
     }
