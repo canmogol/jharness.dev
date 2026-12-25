@@ -1,6 +1,6 @@
 # Spec 233 — Hidden names in messages
 
-Status: In progress · Phase: After 0.0.4 · Created: 2026-12-25
+Status: Done · Phase: After 0.0.4 · Created: 2026-12-25
 
 ## Summary
 

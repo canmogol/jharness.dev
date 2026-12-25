@@ -1,6 +1,12 @@
 # Changelog
 
-<!-- last-commit: d6f5b293c80fcd9261efd252c26df3c6bef5a76b -->
+<!-- last-commit: 752c70af1a2e22913740ae9ca0fe951491bd1aae -->
+
+## 2026-12-25 · 233 Hidden names in messages
+
+- Fix: refusals of git operations no longer name a hidden file, but for rare cases, also where they repeat git's own words. Files the agent may see are named as before.
+- Fix: the event of a search holds only what the file policy shows. **Changed:** it lists the first 1,000 files at most and says when there were more. The agent's own results don't change.
+- Fix: a `files.deny` glob with many choices in braces or several stars is checked quickly; it could take minutes, also before you trusted a project. On macOS, `ß` and `ẞ` now count as one letter.
 
 ## 2026-12-25 · 232 Git calls that run out of time
 
