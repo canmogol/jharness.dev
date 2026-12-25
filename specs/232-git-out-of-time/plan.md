@@ -1,6 +1,6 @@
 # Plan 232 — Git calls that run out of time
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-24
+Spec: `spec.md` · Status: Done · Created: 2026-12-24
 
 ## Approach
 
@@ -51,9 +51,9 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-24
 
 ## Checks
 
-- [ ] Tests of the touched modules and those above them on Linux; the kill tests on macOS
-- [ ] The `spotbugs` and `lint` jobs' commands
-- [ ] CI green, Linux and macOS
+- [x] Tests of the touched modules and those above them on Linux; the kill tests on macOS
+- [x] The `spotbugs` and `lint` jobs' commands
+- [x] CI green, Linux and macOS
 
 ## Risks
 
