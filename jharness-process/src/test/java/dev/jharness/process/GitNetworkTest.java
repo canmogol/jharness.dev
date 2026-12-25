@@ -740,4 +740,40 @@ class GitNetworkTest {
         r = ops(b, slow, stub).run(req(url + "any\"}"), p -> false);
         assertTrue(r.output().contains("any is there; it may be complete or unfinished"), r.output());
     }
+
+    /** Spec 232: a pull's fetch has the call's time, and the merge that changes files at least the default. */
+    @Test
+    void aShortTimeIsForThePullsFetchOnly() throws Exception {
+        for (String dir : List.of("a", "b")) {
+            ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"" + dir + "\"}");
+            identity(ws.resolve(dir));
+        }
+        Path a = ws.resolve("a");
+        Path b = ws.resolve("b");
+        Files.writeString(b.resolve("README.md"), "new\n");
+        GitServer.sh(b, srv.git.toString(), "commit", "-q", "-am", "new");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+        String pull = "{\"op\":\"pull\",\"ref\":\"main\",\"timeoutMs\":7}";
+        List<String> given = new CopyOnWriteArrayList<>();
+        ProcessRunner r = runner();
+        r.waiting((p, args, timeout) -> {
+            for (String step : List.of("fetch", "merge")) {
+                if (args.contains(step)) {
+                    given.add(step + " " + timeout.toMillis());
+                }
+            }
+            return p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
+        });
+        ProcessResult done = ops(a, r, new Executable("git", srv.git)).run(req(pull), p -> false);
+        assertEquals(0, done.exitCode(), done.output());
+        assertEquals(List.of("fetch 7", "merge 60000"), given);
+        assertEquals("new\n", Files.readString(a.resolve("README.md")));
+
+        r.waiting(
+                (p, args, timeout) -> !args.contains("fetch") && p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS));
+        done = ops(a, r, new Executable("git", srv.git)).run(req(pull), p -> false);
+        assertTrue(done.timedOut());
+        assertTrue(
+                done.output().contains("Time ran out (7 ms), so git was stopped. Nothing was merged."), done.output());
+    }
 }

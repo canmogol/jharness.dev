@@ -70,7 +70,7 @@ final class GitClosing {
     private static final String LOOK = "look at api.git({op: \"status\"}) before you go on.";
 
     private final String op;
-    private final Duration time;
+    private Duration time;
     private final Repository repository;
 
     private boolean writes;
@@ -133,6 +133,16 @@ final class GitClosing {
     /** A command that takes git's lock on the index, though it changes nothing yet, such as an add's dry run. */
     void locksIndex() {
         writes = true;
+    }
+
+    /** The time of the step that comes now, when it isn't the call's own. */
+    void gets(Duration limit) {
+        time = limit;
+    }
+
+    /** The longest time a step of this call got so far. */
+    Duration time() {
+        return time;
     }
 
     /** So many more files are done for certain. */

@@ -180,12 +180,13 @@ class GitOutOfTimeTest {
     void aSwitchTheUserStopsLeavesNoLock() throws Exception {
         sh("branch", "-q", "-f", "up", "origin/up");
         GitOperations g = standIn(SWITCH, STUCK);
-        runner.waiting((p, args, timeout) -> p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS));
+        // A short time doesn't end the checkout, but Esc does.
+        runner.waiting((p, args, timeout) -> p.waitFor(60, TimeUnit.SECONDS));
         java.util.concurrent.atomic.AtomicReference<Throwable> thrown =
                 new java.util.concurrent.atomic.AtomicReference<>();
         Thread t = Thread.ofPlatform().start(() -> {
             try {
-                run(g, PLAIN);
+                run(g, brief(PLAIN));
             } catch (Throwable e) {
                 thrown.set(e);
             }
@@ -829,5 +830,164 @@ class GitOutOfTimeTest {
 
     private static ProcessResult failed(String said) {
         return new ProcessResult(128, said, false, said, false, false, 1);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // the time a step that changes files gets
+
+    private static String brief(String json) {
+        return within(json, 1);
+    }
+
+    private static String within(String json, int ms) {
+        return json.replaceFirst("}$", ",\"timeoutMs\":" + ms + "}");
+    }
+
+    /** Shorter than the default of 60 s, and enough for the lists of files, which share one time that really passes. */
+    private static final int HALF_A_MINUTE = 30_000;
+
+    /** What each command was given, in order; every one may end, however short its time. */
+    private List<java.util.Map.Entry<String, Duration>> times() {
+        List<java.util.Map.Entry<String, Duration>> given = new java.util.concurrent.CopyOnWriteArrayList<>();
+        runner.waiting((p, args, timeout) -> {
+            given.add(java.util.Map.entry(" " + String.join(" ", args) + " ", timeout));
+            return p.waitFor(60, TimeUnit.SECONDS);
+        });
+        return given;
+    }
+
+    private static List<Duration> of(List<java.util.Map.Entry<String, Duration>> given, String command) {
+        List<Duration> found = given.stream()
+                .filter(e -> e.getKey().contains(" " + command + " "))
+                .map(java.util.Map.Entry::getValue)
+                .toList();
+        assertFalse(found.isEmpty(), command + " never ran");
+        return found;
+    }
+
+    private static final String SETTINGS = "^filter\\.";
+
+    /** A checkout that is cut short leaves files half changed, so a short timeoutMs is for what comes before it. */
+    @Test
+    void aShortTimeIsntForTheStepThatChangesFiles() throws Exception {
+        GitOperations g = git(Executables.resolve("git", ws).orElseThrow());
+        Duration least = Duration.ofSeconds(60);
+        Duration asked = Duration.ofMillis(1);
+        var given = times();
+        assertEquals(0, run(g, brief(UPDATE)).exitCode());
+        assertEquals(List.of(least), of(given, SWITCH));
+        assertEquals(
+                List.of(asked),
+                of(given, SETTINGS)
+                        .subList(
+                                of(given, SETTINGS).size() - 1,
+                                of(given, SETTINGS).size()));
+
+        given.clear();
+        assertEquals(0, run(g, brief(PLAIN.replace("up", "work"))).exitCode());
+        assertEquals(List.of(least), of(given, SWITCH));
+
+        sh("switch", "-q", "up");
+        sh("reset", "-q", "--hard", "HEAD~");
+        given.clear();
+        assertEquals(0, run(g, brief(UPDATE)).exitCode());
+        assertEquals(List.of(least), of(given, "merge --ff-only"));
+
+        Files.writeString(ws.resolve("a.txt"), "mine\n");
+        given.clear();
+        assertEquals(
+                0,
+                run(g, within("{\"op\":\"restore\",\"paths\":[\"a.txt\"]}", HALF_A_MINUTE))
+                        .exitCode());
+        assertEquals(List.of(least), of(given, "restore --"));
+    }
+
+    @Test
+    void whatChangesNoFileKeepsTheCallsTime() throws Exception {
+        GitOperations g = git(Executables.resolve("git", ws).orElseThrow());
+        List<Duration> asked = List.of(Duration.ofMillis(HALF_A_MINUTE));
+        Files.writeString(ws.resolve("a.txt"), "mine\n");
+        var given = times();
+        String paths = ",\"paths\":[\"a.txt\"]}";
+        assertEquals(0, run(g, within("{\"op\":\"add\"" + paths, HALF_A_MINUTE)).exitCode());
+        assertEquals(asked, of(given, "update-index --add"));
+        assertEquals(
+                0,
+                run(g, within("{\"op\":\"restore\",\"staged\":true" + paths, HALF_A_MINUTE))
+                        .exitCode());
+        assertEquals(asked, of(given, "reset -q"));
+        sh("add", "a.txt");
+        assertEquals(0, run(g, within(COMMIT, HALF_A_MINUTE)).exitCode());
+        assertEquals(asked, of(given, "commit --no-verify"));
+    }
+
+    @Test
+    void aLongerTimeCountsAndTheMaximumHolds() throws Exception {
+        GitOperations g = git(Executables.resolve("git", ws).orElseThrow());
+        var given = times();
+        assertEquals(0, run(g, PLAIN.replace("}", ",\"timeoutMs\":90000}")).exitCode());
+        assertEquals(List.of(Duration.ofSeconds(90)), of(given, SWITCH));
+        given.clear();
+        GitOperations low = new GitOperations(
+                runner,
+                Executables.resolve("git", ws).orElseThrow(),
+                new Workspace(ws),
+                Duration.ofSeconds(60),
+                Duration.ofSeconds(30));
+        assertEquals(0, run(low, brief(PLAIN.replace("up", "work"))).exitCode());
+        assertEquals(List.of(Duration.ofSeconds(30)), of(given, SWITCH));
+    }
+
+    /** However many commands the files need, they share one time; the first lookup alone may still end the call. */
+    @Test
+    void allFilesOfARestoreShareTheTime() throws Exception {
+        for (int i = 0; i < 2003; i++) {
+            Files.writeString(ws.resolve("f" + i), "1\n");
+        }
+        sh("add", ".");
+        sh("commit", "-q", "-m", "files");
+        for (int i = 0; i < 2003; i++) {
+            Files.writeString(ws.resolve("f" + i), "2\n");
+        }
+        var given = times();
+        assertEquals(
+                0,
+                run(
+                                git(Executables.resolve("git", ws).orElseThrow()),
+                                within("{\"op\":\"restore\",\"paths\":[\".\"]}", HALF_A_MINUTE))
+                        .exitCode());
+        List<Duration> steps = of(given, "restore --");
+        assertEquals(2, steps.size());
+        Duration least = Duration.ofSeconds(60);
+        assertEquals(least, steps.get(0));
+        assertTrue(steps.get(1).compareTo(least) < 0, "what the first has left: " + steps);
+        List<Duration> lookups = of(given, SETTINGS);
+        assertEquals(Duration.ofMillis(HALF_A_MINUTE), lookups.get(lookups.size() - 2), "nothing is changed yet");
+        assertNotEquals(Duration.ofMillis(HALF_A_MINUTE), lookups.getLast(), "files are changed");
+    }
+
+    /** It has a limit all the same, and the line names the one that applied. */
+    @Test
+    void theStepStopsAtTheDefaultTime() throws Exception {
+        sh("branch", "-q", "-f", "up", "origin/up");
+        GitOperations g = standIn(SWITCH, STUCK);
+        ProcessRunner.Waiting atMark = outOfTimeAt(reached, a -> a.contains("--no-guess"));
+        runner.waiting((p, args, timeout) -> atMark.ended(p, args, Duration.ofSeconds(60)));
+        ProcessResult r = run(g, brief(PLAIN));
+        assertTrue(r.timedOut());
+        assertTrue(r.output().contains("Time ran out (60000 ms), so git was stopped. HEAD is on work"), r.output());
+    }
+
+    /** Before it, a short time ends the call, and nothing is changed. */
+    @Test
+    void aShortTimeStillEndsWhatComesBefore() throws Exception {
+        sh("branch", "-q", "-f", "up", "origin/up");
+        String branches = sh("for-each-ref", "refs/heads");
+        runner.waiting(
+                (p, args, timeout) -> timeout.toMillis() > 1 && p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS));
+        ranOutOfTime("switch", () -> run(git(Executables.resolve("git", ws).orElseThrow()), brief(PLAIN)));
+        assertEquals("old\n", Files.readString(ws.resolve("a.txt")));
+        assertEquals(branches, sh("for-each-ref", "refs/heads"));
+        assertEquals("", sh("status", "--porcelain"));
     }
 }

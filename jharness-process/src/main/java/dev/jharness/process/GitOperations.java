@@ -1229,7 +1229,8 @@ public final class GitOperations {
                         ? List.of("switch", KEEP_IGNORED, "--no-guess", branch)
                         : List.of("switch", KEEP_IGNORED, "-c", branch, "--track", from),
                 t,
-                env);
+                env,
+                closing);
     }
 
     private String updateHint(String branch, Map<String, String> env) {
@@ -1282,7 +1283,8 @@ public final class GitOperations {
                             "--no-edit",
                             ff.to()),
                     t,
-                    env);
+                    env,
+                    closing);
             if (m.exitCode() == 0) {
                 return prefixed(m, moved);
             }
@@ -1312,7 +1314,7 @@ public final class GitOperations {
         closing.switchesTo(branch, true);
         ProcessResult s;
         try {
-            s = changeFiles(List.of("switch", KEEP_IGNORED, "--no-guess", branch), t, env);
+            s = changeFiles(List.of("switch", KEEP_IGNORED, "--no-guess", branch), t, env, closing);
         } catch (ProcessRunner.StillRunning e) {
             // What HEAD says now may change yet, so the branch stays.
             throw new OperationException(e.getMessage() + ". " + branch + " was moved to " + GitClosing.brief(ff.to())
@@ -1483,17 +1485,27 @@ public final class GitOperations {
     }
 
     /**
-     * A step that changes files in the working tree: a switch, a merge or a restore. Stopped halfway it leaves them half
-     * changed, so what time such a step gets is decided here for all of them.
+     * The time a step gets that changes files in the working tree: a switch, a merge or a restore. Cut short it leaves them
+     * half changed, so a call that asks for less than the default gets the default here (D-264).
      */
-    private ProcessResult changeFiles(List<String> args, Duration t, Map<String, String> env) {
-        return runLocal(args, t, env);
+    private Duration stepTime(Duration t) {
+        return t.compareTo(checkTime()) < 0 ? checkTime() : t;
+    }
+
+    /** Runs such a step. The lookup before it has the call's own time: nothing is changed yet. */
+    private ProcessResult changeFiles(List<String> args, Duration t, Map<String, String> env, GitClosing closing) {
+        closing.gets(stepTime(t));
+        return runLocal(args, t, stepTime(t), env);
     }
 
     /** A local git write with the repository's filter drivers turned off. */
     private ProcessResult runLocal(List<String> args, Duration t, Map<String, String> env) {
+        return runLocal(args, t, t, env);
+    }
+
+    private ProcessResult runLocal(List<String> args, Duration lookup, Duration t, Map<String, String> env) {
         List<String> argv = new ArrayList<>(HARDENING);
-        argv.addAll(filterOverrides(repoFilters(local(FILTER_QUERY, t, env))));
+        argv.addAll(filterOverrides(repoFilters(local(FILTER_QUERY, lookup, env))));
         argv.addAll(args);
         return local(argv, t, env);
     }
@@ -1540,13 +1552,14 @@ public final class GitOperations {
         if (branch != null) {
             // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't.
             // And -c refuses when the branch got a commit meanwhile.
-            return changeFiles(List.of("switch", KEEP_IGNORED, "--no-track", "-c", branch, to), t, env);
+            return changeFiles(List.of("switch", KEEP_IGNORED, "--no-track", "-c", branch, to), t, env, closing);
         }
         // The commit that was checked, not FETCH_HEAD, which can name several.
         return changeFiles(
                 List.of("merge", "--ff-only", KEEP_IGNORED, "--no-stat", "--no-verify-signatures", "--no-edit", to),
                 t,
-                env);
+                env,
+                closing);
     }
 
     /**
@@ -2170,15 +2183,31 @@ public final class GitOperations {
             GitClosing closing) {
         ProcessResult all = first;
         int before = 0;
-        for (Step step : steps) {
-            for (List<String> group : GitWorkFiles.groups(step.files())) {
+        boolean onDisk = done.equals("restored");
+        Duration step = onDisk ? stepTime(t) : t;
+        // All commands that change files on disk share one time, however many the files need.
+        long deadline = 0;
+        for (Step command : steps) {
+            for (List<String> group : GitWorkFiles.groups(command.files())) {
                 List<String> args = new ArrayList<>(NAMES_AS_LISTED);
-                args.addAll(step.command());
+                args.addAll(command.command());
                 args.addAll(group);
                 closing.changesFiles(done);
                 ProcessResult r;
                 try {
-                    r = done.equals("restored") ? changeFiles(args, t, env) : runLocal(args, t, env);
+                    if (!onDisk) {
+                        r = runLocal(args, t, env);
+                    } else if (before == 0) {
+                        deadline = System.nanoTime() + step.toNanos();
+                        r = changeFiles(args, t, env, closing);
+                    } else {
+                        // Files are changed already, so the lookup has this time too.
+                        long left = deadline - System.nanoTime();
+                        if (left <= 0) {
+                            throw new OutOfTime(step.toMillis(), "changing files");
+                        }
+                        r = runLocal(args, Duration.ofNanos(left), env);
+                    }
                 } catch (OutOfTime e) {
                     if (before == 0) {
                         throw e;
@@ -2533,7 +2562,7 @@ public final class GitOperations {
         ProcessResult r = own;
         if (hidden != null && NAMING.contains(op(req))) {
             // Spec 216: what commit, switch and pull print about the files they changed.
-            Duration t = left(CallTimeout.of(req, timeout, max), t0);
+            Duration t = left(closing.time(), t0);
             r = filterFor(op(req), hidden, t, env(), List.of()).withoutHiddenNames(r);
         }
         // Last, as a call without time left has none to check these lines, which name no file.
@@ -2592,7 +2621,7 @@ public final class GitOperations {
         }
         if (op(req).equals("switch")) {
             closing.makesBranch(args.getLast());
-            return changeFiles(args, t, env);
+            return changeFiles(args, t, env, closing);
         }
         if (hidden != null && FILTERED.contains(op(req))) {
             return filtered(req, args, hidden, t, env);

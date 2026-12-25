@@ -100,7 +100,7 @@ interface GrepQuery {
   max?: number;
 }
 
-/** Every git and tool request also takes timeoutMs: default 120000 (2 min), at most 600000 (10 min). */
+/** Git and tool requests also take timeoutMs: default 120000 (2 min; the least git gets to change files), at most 600000. */
 interface Timed {
   timeoutMs?: number;
 }
