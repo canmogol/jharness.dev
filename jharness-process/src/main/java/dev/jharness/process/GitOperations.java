@@ -808,17 +808,19 @@ public final class GitOperations {
      * it may; a check that gets no answer throws.
      */
     private String refusal(String rev, String doing, String verb, Map<String, String> env, Predicate<String> hidden) {
-        String changed = configChange(rev, env);
+        String changed = configChange(rev, env, hidden);
         if (changed != null) {
             return configMessage(doing, changed, verb);
         }
-        String nested = replacedRepository(rev, env);
+        String nested = replacedRepository(rev, env, hidden);
         if (nested != null) {
-            return doing + " would put files in the place of " + nested
-                    + "/, a repository of its own, or of what it holds, which git may delete"
+            boolean hides = hidesFromTop(nested, topFolder(env), hidden);
+            return doing + " would put files in the place of "
+                    + (hides ? "a folder " + GitWorkFiles.HIDDEN : nested + "/")
+                    + ", a repository of its own, or of what it holds, which git may delete"
                     + " and /undo can't bring back; ask the user to " + verb;
         }
-        OtherSpellings.Lost lost = lostToAnotherSpelling(rev, env);
+        OtherSpellings.Lost lost = lostToAnotherSpelling(rev, env, hidden);
         if (lost == null) {
             return null;
         }
@@ -834,8 +836,14 @@ public final class GitOperations {
 
     /** A path from the repository's top as a message may name it. */
     private String shownFromTop(String path, Path top, Predicate<String> hidden) {
+        return hidesFromTop(path, top, hidden) ? HIDDEN_FILE : path;
+    }
+
+    private static final String HIDDEN_FILE = "a file " + GitWorkFiles.HIDDEN;
+
+    private boolean hidesFromTop(String path, Path top, Predicate<String> hidden) {
         if (hidden == null) {
-            return path;
+            return false;
         }
         Path p;
         try {
@@ -843,8 +851,7 @@ public final class GitOperations {
         } catch (java.io.UncheckedIOException e) {
             p = top.resolve(path);
         }
-        boolean hides = hidden.test(p.startsWith(workspace.root()) ? workspace.relative(p) : p.toString());
-        return hides ? "a file hidden from the agent" : path;
+        return hidden.test(p.startsWith(workspace.root()) ? workspace.relative(p) : p.toString());
     }
 
     /**
@@ -852,13 +859,13 @@ public final class GitOperations {
      * {@code .jharness} or uncommitted changes. git compares what it replaces with the index by its own rules, and goes on
      * where a folder's files are only known there under the other name. Null when nothing is lost.
      */
-    private OtherSpellings.Lost lostToAnotherSpelling(String rev, Map<String, String> env) {
+    private OtherSpellings.Lost lostToAnotherSpelling(String rev, Map<String, String> env, Predicate<String> hidden) {
         OtherSpellings names = new OtherSpellings();
-        eachName(env, names::added, addedBy(rev));
+        eachName(env, hidden, names::added, addedBy(rev));
         if (names.isEmpty()) {
             return null;
         }
-        eachName(env, names::entry, "ls-files", "-v", "-z", "--full-name", "--", ":/");
+        eachName(env, hidden, names::entry, "ls-files", "-v", "-z", "--full-name", "--", ":/");
         if (!names.meets()) {
             return null;
         }
@@ -873,7 +880,7 @@ public final class GitOperations {
                 "--ignore-submodules=all",
                 headOrEmpty(env),
                 "--"));
-        eachName(env, names::changed, changed.toArray(String[]::new));
+        eachName(env, hidden, names::changed, changed.toArray(String[]::new));
         if (names.tooMany()) {
             throw new OperationException("too many files (over " + OtherSpellings.MAX
                     + ") would meet another spelling of their name to check that none is lost; ask the user to do it");
@@ -881,7 +888,7 @@ public final class GitOperations {
         if (names.nothingAtRisk()) {
             return null;
         }
-        eachName(env, names::replacing, addedBy(rev));
+        eachName(env, hidden, names::replacing, addedBy(rev));
         return names.lost(topFolder(env), samePlace);
     }
 
@@ -927,6 +934,18 @@ public final class GitOperations {
                 "JHarness couldn't check that .jharness/ stays as it is, so it didn't go on: " + why);
     }
 
+    /**
+     * git's words about a check that went through files, as a message may repeat them: without the names it had listed, each
+     * of which ends in NUL, and without a line that names a hidden file.
+     */
+    private String said(String text, Map<String, String> env, Predicate<String> hidden) {
+        String words = text.substring(text.lastIndexOf('\0') + 1);
+        return hidden == null
+                ? words
+                : new GitWorkFiles(gitFor("check", checkTime(), env, List.of()), hidden, workspace.root())
+                        .withoutHidden(words);
+    }
+
     /** Whether git answered a {@code --quiet} question with no: exit code 1 without a word. */
     private static boolean saidNo(ProcessResult r) {
         return !r.timedOut() && r.exitCode() == 1 && r.output().isBlank();
@@ -946,20 +965,36 @@ public final class GitOperations {
 
     /**
      * The first path of a {@code -z} list that lies in a {@code .jharness/}, at any depth and in any spelling, or null when
-     * none does. A line break ends a name too, as git's warnings come in the same output.
+     * none does; {@link #HIDDEN_FILE} for a hidden one. A line break ends a name too, as git's warnings come in the same
+     * output.
      */
-    private static String projectFile(String names) {
-        for (String n : names.split("[\0\n]")) {
-            if (Spelling.inAnyProjectFolder(n)) {
-                return n;
+    private static String projectFile(String names, Predicate<String> hidden) {
+        for (String entry : names.split("\0")) {
+            for (String n : entry.split("\n")) {
+                if (Spelling.inAnyProjectFolder(n)) {
+                    return hidden != null && hidesNameIn(entry, hidden) ? HIDDEN_FILE : n;
+                }
             }
         }
         return null;
     }
 
+    /** Whether the name that ends this entry is hidden; it may start behind any line break, where a warning ends. */
+    private static boolean hidesNameIn(String entry, Predicate<String> hidden) {
+        int at = 0;
+        do {
+            if (hidden.test(entry.substring(at))) {
+                return true;
+            }
+            at = entry.indexOf('\n', at) + 1;
+        } while (at > 0);
+        return false;
+    }
+
     /** The first file under a {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
-    private String configChange(String rev, Map<String, String> env) {
-        return firstProjectFile(projectDiff(List.of("--ignore-submodules=none", headOrEmpty(env), rev), env));
+    private String configChange(String rev, Map<String, String> env, Predicate<String> hidden) {
+        return firstProjectFile(
+                projectDiff(List.of("--ignore-submodules=none", headOrEmpty(env), rev), env, hidden), hidden);
     }
 
     /**
@@ -976,24 +1011,28 @@ public final class GitOperations {
     }
 
     /** The changed names among {@link #PROJECT_CANDIDATES}, relative to the workspace, a rename as both its names. */
-    private ProcessResult projectDiff(List<String> between, Map<String, String> env) {
+    private ProcessResult projectDiff(List<String> between, Map<String, String> env, Predicate<String> hidden) {
         List<String> all = new ArrayList<>(
                 List.of("diff", "--name-only", "-z", "--relative", "--no-renames", "--no-ext-diff", "--no-textconv"));
         all.addAll(between);
         all.add("--");
         all.addAll(PROJECT_CANDIDATES);
         // Patterns, so without --literal-pathspecs; they are fixed, and nothing of the request is among the paths.
-        return answered(local(concat(HARDENING_MAGIC, all), checkTime(), env));
+        ProcessResult r = local(concat(HARDENING_MAGIC, all), checkTime(), env);
+        if (r.timedOut() || r.exitCode() != 0) {
+            throw unchecked(r.timedOut(), r.exitCode(), r.timedOut() ? "" : said(r.full(), env, hidden));
+        }
+        return r;
     }
 
     /**
      * A repository nested in this one whose place, or a place in it, {@code rev} has a file or link for; null when there is
      * none. Without a recorded one that has files, what {@code rev} adds isn't asked for.
      */
-    private String replacedRepository(String rev, Map<String, String> env) {
+    private String replacedRepository(String rev, Map<String, String> env, Predicate<String> hidden) {
         NestedRepositories nested = new NestedRepositories();
         // ":/" is the whole repository, as a switch changes all of it when the workspace is a folder of it.
-        eachName(env, nested::entry, "ls-files", "-s", "-z", "--full-name", "--", ":/");
+        eachName(env, hidden, nested::entry, "ls-files", "-s", "-z", "--full-name", "--", ":/");
         if (nested.tooMany()) {
             throw new OperationException("the repository records too many others (over " + NestedRepositories.MAX
                     + ") to check that none is replaced; ask the user to do it");
@@ -1005,7 +1044,7 @@ public final class GitOperations {
         if (nested.isEmpty()) {
             return null;
         }
-        eachName(env, nested::added, addedBy(rev));
+        eachName(env, hidden, nested::added, addedBy(rev));
         return nested.replaced();
     }
 
@@ -1027,7 +1066,11 @@ public final class GitOperations {
     }
 
     /** Gives {@code each} every name of a git listing for a check, of any length; one not read to its end refuses the call. */
-    private void eachName(Map<String, String> env, java.util.function.Consumer<byte[]> each, String... args) {
+    private void eachName(
+            Map<String, String> env,
+            Predicate<String> hidden,
+            java.util.function.Consumer<byte[]> each,
+            String... args) {
         NestedRepositories.Tokens names = new NestedRepositories.Tokens(each);
         ProcessRunner.Separate r = runner.runStreamed(
                 git,
@@ -1039,7 +1082,7 @@ public final class GitOperations {
                 names,
                 ProcessRunner.Ending.ASK_FIRST);
         if (r.timedOut() || r.exitCode() != 0) {
-            throw unchecked(r.timedOut(), r.exitCode(), r.stderr());
+            throw unchecked(r.timedOut(), r.exitCode(), r.timedOut() ? "" : said(r.stderr(), env, hidden));
         }
         if (r.stdoutCut() || !names.whole()) {
             throw unchecked(false, 0, "git's list of names ended too early");
@@ -1052,8 +1095,8 @@ public final class GitOperations {
     }
 
     /** {@link #projectFile} of a git answer; one too long to have been kept whole is refused rather than half checked. */
-    private static String firstProjectFile(ProcessResult r) {
-        String f = projectFile(r.full());
+    private static String firstProjectFile(ProcessResult r, Predicate<String> hidden) {
+        String f = projectFile(r.full(), hidden);
         if (f == null && r.fullTruncated()) {
             throw tooManyToCheck();
         }
@@ -1514,7 +1557,7 @@ public final class GitOperations {
      * Spec 114: restoring a folder that holds {@code .jharness/} (the workspace, say) would undo the user's changes to
      * project configuration; then the agent names the files to restore, or the user restores.
      */
-    private void refuseConfigRestore(List<String> paths, Map<String, String> env) {
+    private void refuseConfigRestore(List<String> paths, Map<String, String> env, Predicate<String> hidden) {
         boolean covers = paths.stream().anyMatch(p -> p.isEmpty() || p.equals(".") || Spelling.inAnyProjectFolder(p));
         if (!covers) {
             return;
@@ -1524,7 +1567,7 @@ public final class GitOperations {
             return; // nothing to restore from: the restore gives git's own message
         }
         answered(repo);
-        String changed = firstProjectFile(projectDiff(List.of(), env));
+        String changed = firstProjectFile(projectDiff(List.of(), env, hidden), hidden);
         if (changed != null) {
             throw new OperationException(
                     "restoring " + String.join(" ", paths) + " would change .jharness/ (" + changed
@@ -2058,6 +2101,7 @@ public final class GitOperations {
                 undo == null ? Integer.MAX_VALUE : undo.maxFiles(),
                 undo == null ? Long.MAX_VALUE : undo.maxBytes(),
                 f -> undo != null && undo.changedSince(f));
+        // Hidden files aren't among them.
         for (String f : s.files()) {
             if (Spelling.inAnyProjectFolder(f)) {
                 throw new OperationException(configMessage("restoring " + String.join(" ", paths), f, "restore it"));
@@ -2599,7 +2643,7 @@ public final class GitOperations {
         Duration t = CallTimeout.of(req, timeout, max);
         Map<String, String> env = env();
         if (op(req).equals("restore") && !bool(req, "staged")) {
-            refuseConfigRestore(pathsOf(args), env);
+            refuseConfigRestore(pathsOf(args), env, hidden);
         }
         if (op(req).equals("add")) {
             return stage(pathsOf(args), hidden, t, env, closing);

@@ -479,7 +479,7 @@ final class GitWorkFiles {
     }
 
     /** git's messages with each line that names a hidden file, or can't be checked, replaced. */
-    private String withoutHidden(String text) {
+    String withoutHidden(String text) {
         if (text.isBlank()) {
             return text;
         }

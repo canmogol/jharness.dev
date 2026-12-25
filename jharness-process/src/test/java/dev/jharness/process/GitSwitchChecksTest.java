@@ -636,4 +636,94 @@ class GitSwitchChecksTest {
         assertEquals(0, run(git(), both).exitCode());
         assertEquals("refs/remotes/second/both", sh("for-each-ref", "--format=%(upstream)", "refs/heads/both"));
     }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // hidden names (spec 233)
+
+    /** What the file policy hides here: all of {@code vault}, and files with "secret" in their name. */
+    private static boolean hides(String p) {
+        return p.equals("vault") || p.startsWith("vault/") || p.contains("secret");
+    }
+
+    private String refusalWithoutNames(GitOperations g, String json, String what) {
+        String said = assertThrows(
+                        OperationException.class, () -> g.run(Json.parseObject(json), GitSwitchChecksTest::hides), what)
+                .getMessage();
+        assertFalse(said.contains("vault") || said.contains("secret"), what + ": " + said);
+        return said;
+    }
+
+    @Test
+    void aRefusalNamesAProjectFileOnlyWhenTheAgentMaySeeIt() throws Exception {
+        int n = 0;
+        for (String file : List.of(
+                "vault/.jharness/settings.json",
+                "sub/.jharness/secret.txt",
+                // git ends each name with a NUL: a line of this one alone would look like a file the agent may see.
+                "vault/.a\n.jharness/x.json")) {
+            commitFile(file, "{}\n");
+            sh("switch", "-q", "-c", "other" + n);
+            commitFile(file, "{\"other\": 1}\n");
+            sh("switch", "-q", "main");
+            String json = SWITCH.replace("other", "other" + n++);
+            String said = refusalWithoutNames(git(), json, file);
+            assertTrue(said.contains("would change .jharness/ (a file hidden from the agent)"), said);
+            Files.writeString(ws.resolve(file), "{\"mine\": 1}\n");
+            said = refusalWithoutNames(git(), "{\"op\":\"restore\",\"paths\":[\".\"]}", file);
+            assertTrue(said.contains("would change .jharness/ (a file hidden from the agent)"), said);
+            sh("restore", ".");
+        }
+        changedElsewhere();
+        String said = refusalWithoutNames(git(), SWITCH, "one it may see");
+        assertTrue(said.contains("would change .jharness/ (sub/.jharness/settings.json)"), said);
+    }
+
+    @Test
+    void aRefusalNamesANestedRepositoryOnlyWhenTheAgentMaySeeIt() throws Exception {
+        for (String at : List.of("vault/repo", "dir/nested")) {
+            Path s = nested(at);
+            sh("add", at);
+            sh("commit", "-q", "-m", at);
+            other(at, FILE, at);
+            boolean hides = at.startsWith("vault");
+            String said = hides
+                    ? refusalWithoutNames(git(), SWITCH, at)
+                    : assertThrows(
+                                    OperationException.class,
+                                    () -> git().run(Json.parseObject(SWITCH), GitSwitchChecksTest::hides))
+                            .getMessage();
+            assertTrue(
+                    said.contains((hides ? "the place of a folder hidden from the agent" : "dir/nested/")
+                            + ", a repository of its own"),
+                    said);
+            kept(s, at);
+        }
+    }
+
+    /** git's own words about a check that failed may name any file, and the names it had listed come before them. */
+    @Test
+    void aFailedChecksMessageNamesNoHiddenFile() throws Exception {
+        changedElsewhere();
+        String fails =
+                "printf 'vault/.jharness/x\\000.secret\\000'; echo 'error: open(\"vault/x\"): Permission denied' >&2;"
+                        + " echo 'fatal: broken' >&2; exit 1";
+        nested("dir/nested");
+        sh("add", "dir/nested");
+        sh("commit", "-q", "-m", "nested");
+        sh("branch", "-f", "plain");
+        sh("switch", "-q", "plain");
+        commitFile("Plain.java", "class Plain {}\n");
+        sh("switch", "-q", "main");
+        for (String command :
+                List.of("diff --name-only -z --relative", "ls-files -s", "diff --cached", "ls-files -v")) {
+            String said =
+                    refusalWithoutNames(git(stub(ws, exe, command, fails), Duration.ofSeconds(60)), PLAIN, command);
+            assertTrue(said.contains(UNCHECKED) && said.contains("fatal: broken"), command + ": " + said);
+        }
+        String said = refusalWithoutNames(
+                git(stub(ws, exe, "diff --name-only -z --relative", fails), Duration.ofSeconds(60)),
+                "{\"op\":\"restore\",\"paths\":[\".\"]}",
+                "restore");
+        assertTrue(said.contains(UNCHECKED) && said.contains("fatal: broken"), said);
+    }
 }
