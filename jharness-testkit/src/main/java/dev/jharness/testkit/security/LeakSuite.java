@@ -362,12 +362,12 @@ public final class LeakSuite {
                     continue;
                 }
                 List<Secret> of = plants.index.of(h.mark());
-                if (temp && of.isEmpty()) {
-                    continue; // another run's, on the same machine
+                if (temp && !plants.index.has(h.mark())) {
+                    continue; // another program's, or another run's, on the same machine
                 }
                 out.add(new Leak(o.row(), o.channel(), of.size() == 1 ? of.getFirst() : null, h));
             }
-            if (o.names() == Names.ALL || temp || ownWords(o, s)) {
+            if (o.names() == Names.ALL || temp || o.row().equals(LeakScene.OWN_TEMP) || ownWords(o, s)) {
                 continue;
             }
             for (Secret known : plants.fixedIn(o.text())) {

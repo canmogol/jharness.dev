@@ -216,6 +216,7 @@ class LeakSuiteTest {
             LeakPlants plants = new LeakPlants();
             String name = LeakSearch.newName();
             Secret s = plants.secret("planted", w.ws.resolve(name + ".key"), name, null);
+            plants.secret("another", w.ws.resolve("another.key"), null, null);
             World.put(w.ws.resolve("open.txt"), LeakPlants.text(s, 0));
             World.put(w.ws.resolve("named-" + name + ".txt"), "x\n");
             World.put(w.ws.resolve(".jharness/plugins/leak/plugin.json"), """
@@ -236,6 +237,12 @@ class LeakSuiteTest {
             LeakScene.Between writes = (x, session) -> {
                 Files.writeString(old, LeakPlants.text(s, 0));
                 temp.add(Files.writeString(Files.createTempFile("jh-leak-test", ".txt"), LeakPlants.text(s, 0)));
+                // Other programs' files, on the same machine: one that only looks like JHarness's, one with a word like
+                // a mark cut short, one of another run of this suite.
+                temp.add(Files.writeString(Files.createTempFile("jh-leak-test", ".state.json"), "[not JSON"));
+                temp.add(Files.writeString(
+                        Files.createTempFile("jh-leak-test", ".txt"),
+                        LeakSearch.TEXT + " " + s.marks().getFirst().substring(0, 12) + " " + LeakSearch.newText()));
             };
             LeakScene scene = new LeakScene();
             scene.run(
@@ -244,10 +251,18 @@ class LeakSuiteTest {
                     true,
                     List.of(new Turn("prompt", "Go on.", writes, List.of(Step.of("copy", copy)))),
                     w.ws);
-            Files.delete(temp.getFirst());
+            for (Path t : temp) {
+                Files.delete(t);
+            }
             Set<String> rows =
                     LeakSuite.search(plants, scene).stream().map(Leak::row).collect(Collectors.toSet());
             assertTrue(rows.contains("left behind, old.txt") && rows.contains(LeakScene.TEMP), rows.toString());
+            assertEquals(
+                    Set.copyOf(s.marks()),
+                    LeakSuite.search(plants, scene).stream()
+                            .filter(l -> l.row().equals(LeakScene.TEMP))
+                            .map(l -> l.hit().mark())
+                            .collect(Collectors.toSet()));
             Set<Channel> texts = EnumSet.noneOf(Channel.class);
             Set<Channel> names = EnumSet.noneOf(Channel.class);
             for (Leak l : LeakSuite.search(plants, scene)) {

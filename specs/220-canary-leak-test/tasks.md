@@ -31,16 +31,19 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T018 A skip hides no leak; the native smoke fails on a skip for want of the sandbox (R9; AC-07)
 - [x] T019 The remote git operations go through `api.git`; what a row covers is compared with its events (R10, R12; AC-02)
 - [x] T020 What the review found in the product is fixed, each with its probe (R7, R8, R11; AC-05)
+- [x] T021 A definition counts as hidden only for files it has, and by its path in the workspace too (second review S1, S2; AC-05)
+- [x] T022 Other programs' temporary files can't fail the suite; `@` completion is tried in a mount too (S3, S4; AC-02, AC-04)
+- [x] T023 The records say what is fixed, and where open leaks are kept (S5; AC-08)
 
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T001, T016 |
-| AC-02 | T003, T004, T005, T006, T016, T019 |
+| AC-02 | T003, T004, T005, T006, T016, T019, T022 |
 | AC-03 | T003, T004, T005, T014 |
-| AC-04 | T002, T015, T017 |
-| AC-05 | T008, T011, T013, T020 |
+| AC-04 | T002, T015, T017, T022 |
+| AC-05 | T008, T011, T013, T020, T021 |
 | AC-06 | T007, T017 |
 | AC-07 | T009, T011, T018 |
-| AC-08 | T010 |
+| AC-08 | T010, T023 |

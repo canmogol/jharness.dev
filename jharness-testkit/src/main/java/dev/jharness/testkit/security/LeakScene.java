@@ -231,7 +231,7 @@ final class LeakScene {
             leftBehind(before, roots);
             // Node.js and npm keep their own programs' texts there, which name files such as .npmrc.
             for (Path p : files(s.childTmp().getParent())) {
-                leftBehind(TEMP, p);
+                leftBehind(OWN_TEMP, p);
             }
             newInTemp(temp).forEach(f -> leftBehind(TEMP, f));
             stream(viewer);
@@ -466,7 +466,7 @@ final class LeakScene {
         } catch (IOException e) {
             return; // Gone again: a temporary file of another program.
         }
-        if (p.toString().endsWith(".state.json")) {
+        if (!row.equals(TEMP) && p.toString().endsWith(".state.json")) {
             // The saved conversation, whose messages were searched where they were sent.
             var saved = (com.fasterxml.jackson.databind.node.ObjectNode) Json.parse(text);
             var other = Json.array();
@@ -484,8 +484,14 @@ final class LeakScene {
 
     private static final long MAX_TEMP_FILE = 10L << 20;
 
-    /** The row of files in the system's temporary folder, where other programs leave files too. */
+    /**
+     * The row of files in the system's temporary folder, where other programs leave files too: nothing in them is what it
+     * looks like. The suite can't have a folder of its own there, as Java reads {@code java.io.tmpdir} once, at its start.
+     */
     static final String TEMP = "temporary files";
+
+    /** The row of files in the session's own temporary folder. */
+    static final String OWN_TEMP = "the session's temporary files";
 
     private static Set<Path> topOfTemp() throws IOException {
         try (Stream<Path> top = Files.list(Path.of(System.getProperty("java.io.tmpdir")))) {

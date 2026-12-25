@@ -154,6 +154,11 @@ final class LeakSearch {
             }
         }
 
+        /** Whether this is one of the marks, whole. */
+        boolean has(String mark) {
+            return byMark.containsKey(mark);
+        }
+
         List<LeakPlants.Secret> of(String mark) {
             LeakPlants.Secret s = byMark.get(mark);
             if (s != null) {

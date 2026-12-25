@@ -239,10 +239,7 @@ public final class DenyList {
         return ripgrepGlobs(false);
     }
 
-    /**
-     * As above for a mounted folder: an {@code x/**} at every level there too. No folder of a mount is a build folder, whose
-     * files such a glob leaves alone in the workspace (D-255).
-     */
+    /** The globs for rg's {@code -g} in a mounted folder, where an {@code x/**} counts at every level. */
     public List<String> ripgrepGlobsInMount() {
         return ripgrepGlobs(true);
     }
