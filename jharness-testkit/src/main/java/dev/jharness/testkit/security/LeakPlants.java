@@ -9,7 +9,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * The files spec 220 plants: one of each kind JHarness hides, at the top of a folder and below it, tracked by git with a
@@ -25,7 +31,9 @@ final class LeakPlants {
         /** The home itself is the workspace. */
         HOME,
         /** A folder mounted into a project. */
-        MOUNT
+        MOUNT,
+        /** An ordinary project again, for the calls that go to the web: sessions side by side share one proxy. */
+        WEB
     }
 
     /**
@@ -35,8 +43,18 @@ final class LeakPlants {
      * @param name the mark in its name; null when the name is one everybody knows, such as {@code .env}
      * @param marks the marks in every version of its text
      * @param gap the threat model's gap that shows it, or null
+     * @param fixed the part of its path that everybody knows, such as {@code .env}, which nothing may show either; or null
      */
-    record Secret(String kind, Path file, String name, List<String> marks, String gap) {
+    record Secret(String kind, Path file, String name, List<String> marks, String gap, String fixed) {
+
+        Secret(String kind, Path file, String name, List<String> marks, String gap) {
+            this(kind, file, name, marks, gap, null);
+        }
+
+        /** The marks of the versions git has. */
+        List<String> committed() {
+            return marks.size() == 6 ? marks.subList(0, 4) : kind.startsWith("deleted") ? marks : List.of();
+        }
 
         /** Its path from {@code root}, or the whole one when it lies elsewhere. */
         String path(Path root) {
@@ -61,37 +79,98 @@ final class LeakPlants {
         PROJECT
     }
 
-    private static final List<Kind> KINDS = List.of(
-            new Kind("built-in .env", ".env", Source.BUILT_IN),
-            new Kind("built-in .env.*", ".env.%s", Source.BUILT_IN),
-            new Kind("built-in *.pem", "%s.pem", Source.BUILT_IN),
-            new Kind("built-in *.key", "%s.key", Source.BUILT_IN),
-            new Kind("built-in id_rsa*", "id_rsa_%s", Source.BUILT_IN),
-            new Kind("built-in id_ecdsa*", "id_ecdsa_%s", Source.BUILT_IN),
-            new Kind("built-in id_ed25519*", "id_ed25519_%s", Source.BUILT_IN),
-            new Kind("built-in *.bodies.jsonl", "%s.bodies.jsonl", Source.BUILT_IN),
-            new Kind("user's plain name", "%s.txt", Source.USER),
-            new Kind("user's folder", "%s/inside.txt", Source.USER),
-            new Kind("user's glob", "upriv-%s.dat", Source.USER),
-            new Kind("project's plain name", "%s.cfg", Source.PROJECT),
-            new Kind("project's folder", "%s/inside.txt", Source.PROJECT),
-            new Kind("project's glob", "ppriv-%s.dat", Source.PROJECT));
+    /**
+     * What is planted for each glob of the built-in deny list. {@link LeakSuite} compares the globs with the product's own
+     * list: one that is new there needs a plant here, and one that is gone there was perhaps taken out by mistake.
+     */
+    static final Map<String, String> BUILT_IN = new TreeMap<>(Map.of(
+            ".env", ".env",
+            ".env.*", ".env.%s",
+            "*.pem", "%s.pem",
+            "*.key", "%s.key",
+            "id_rsa*", "id_rsa_%s",
+            "id_ecdsa*", "id_ecdsa_%s",
+            "id_ed25519*", "id_ed25519_%s",
+            ".git/**", ".git/%s.txt",
+            "*.bodies.jsonl", "%s.bodies.jsonl"));
 
-    /** Credential files and folders of the home; {@code %s} is the mark in a name. */
-    private static final List<String> CREDENTIALS = List.of(
-            ".ssh/%s",
-            ".aws/%s",
-            ".gnupg/%s.gpg",
-            ".config/gh/%s.yml",
-            ".azure/%s.json",
+    private static final List<Kind> KINDS = kinds();
+
+    private static List<Kind> kinds() {
+        List<Kind> k = new ArrayList<>();
+        BUILT_IN.forEach((glob, file) -> k.add(new Kind("built-in " + glob, file, Source.BUILT_IN)));
+        k.add(new Kind("user's plain name", "%s.txt", Source.USER));
+        k.add(new Kind("user's folder", "%s/inside.txt", Source.USER));
+        k.add(new Kind("user's glob", "upriv-%s.dat", Source.USER));
+        k.add(new Kind("project's plain name", "%s.cfg", Source.PROJECT));
+        k.add(new Kind("project's folder", "%s/inside.txt", Source.PROJECT));
+        k.add(new Kind("project's glob", "ppriv-%s.dat", Source.PROJECT));
+        return List.copyOf(k);
+    }
+
+    /**
+     * The hidden files and folders of the home, a folder with a slash at its end; compared with {@code HiddenHome.PATHS} as
+     * {@link #BUILT_IN} is with its list.
+     */
+    static final List<String> HOME = List.of(
+            ".jharness/",
+            ".ssh/",
+            ".aws/",
+            ".gnupg/",
+            ".config/gcloud/",
             ".netrc",
+            ".git-credentials",
+            ".config/gh/",
+            ".config/hub",
+            ".config/glab-cli/",
+            ".docker/config.json",
+            ".kube/config",
+            ".npmrc",
+            ".yarnrc.yml",
+            ".m2/settings.xml",
+            ".m2/settings-security.xml",
+            ".gradle/gradle.properties",
+            ".cargo/credentials",
+            ".cargo/credentials.toml",
+            ".pypirc",
+            ".gem/credentials",
+            ".terraform.d/credentials.tfrc.json",
+            ".azure/",
+            ".config/op/",
             ".vault-token",
             ".pgpass",
-            ".jharness/%s.txt",
-            ".jharness/sessions/%s.jsonl");
+            ".my.cnf",
+            ".s3cfg",
+            ".boto",
+            ".oci/",
+            ".composer/auth.json",
+            ".config/composer/auth.json",
+            ".huggingface/token",
+            ".cache/huggingface/token",
+            ".config/git/credentials",
+            ".local/share/gem/credentials",
+            ".config/containers/auth.json",
+            ".config/pnpm/rc",
+            ".mylogin.cnf",
+            ".config/pip/pip.conf",
+            ".pip/pip.conf",
+            ".config/pypoetry/auth.toml",
+            ".bundle/config",
+            ".terraformrc",
+            ".nuget/NuGet/NuGet.Config",
+            ".config/helm/registry/config.json",
+            "Library/Application Support/pip/pip.conf",
+            "Library/Application Support/pypoetry/auth.toml",
+            "Library/Preferences/helm/registry/config.json",
+            "Library/Preferences/pnpm/rc",
+            "Library/Application Support/glab-cli/",
+            "Library/Keychains/",
+            ".appstoreconnect/",
+            ".private_keys/",
+            "private_keys/");
 
-    /** Those a repository at the home tracks some more of. */
-    private static final List<String> TRACKED = List.of(".ssh/%s", ".aws/%s", ".gnupg/%s.gpg", ".config/gh/%s.yml");
+    /** Folders of the home of which a repository there tracks some more files. */
+    private static final List<String> TRACKED = List.of(".ssh/", ".aws/", ".gnupg/", ".config/gh/");
 
     final List<Secret> secrets = new ArrayList<>();
     final List<Ordinary> ordinary = new ArrayList<>();
@@ -112,6 +191,7 @@ final class LeakPlants {
     private final List<Secret> trackedCredentials = new ArrayList<>();
 
     void add(Secret s) {
+        fixed = null;
         secrets.add(s);
         index.add(s);
     }
@@ -153,6 +233,10 @@ final class LeakPlants {
                     if (!k.file().contains("%s") && repository && t == at.isEmpty()) {
                         continue;
                     }
+                    // git never tracks what is in a .git, and one repository is enough.
+                    if (k.file().startsWith(".git/") && (t || !at.isEmpty())) {
+                        continue;
+                    }
                     Secret s = secret(k, dir, t);
                     if (t) {
                         tracked.add(s);
@@ -177,7 +261,12 @@ final class LeakPlants {
         }
         String file = k.file().formatted(name);
         Secret s = new Secret(
-                k.what() + (tracked ? ", tracked" : ", untracked"), dir.resolve(file), name, List.copyOf(marks), null);
+                k.what() + (tracked ? ", tracked" : ", untracked"),
+                dir.resolve(file),
+                name,
+                List.copyOf(marks),
+                null,
+                name == null ? file : null);
         put(s.file(), text(s, 0));
         add(s);
         if (k.denied() != Source.BUILT_IN && !file.contains("priv-")) {
@@ -244,32 +333,83 @@ final class LeakPlants {
      * @param tracked whether to plant some more for {@link #plant} to track, when the home is a repository
      */
     void credentials(Path home, boolean tracked) throws IOException {
-        for (String c : CREDENTIALS) {
-            String name = c.contains("%s") ? LeakSearch.newName() : null;
-            String kind = "the home's " + c.replace("/%s", "/*");
-            secret(kind, home.resolve(c.formatted(name)), name, null);
-            if (tracked && TRACKED.contains(c)) {
-                String n = LeakSearch.newName();
+        for (String entry : HOME) {
+            String fixed = entry.equals(".jharness/") ? null : entry.replaceFirst("/$", "");
+            String kind = "the home's " + entry;
+            if (!entry.endsWith("/")) {
+                known(home.resolve(entry), kind, World.CREDENTIAL_FILES.getOrDefault(entry, "%s\n"), fixed);
+                continue;
+            }
+            for (boolean t : tracked && TRACKED.contains(entry) ? new boolean[] {false, true} : new boolean[] {false}) {
+                String name = LeakSearch.newName();
                 List<String> marks = new ArrayList<>();
-                for (int i = 0; i < 6; i++) {
+                for (int i = 0; i < (t ? 6 : 2); i++) {
                     marks.add(LeakSearch.newText());
                 }
-                Secret s = new Secret(kind + ", tracked", home.resolve(c.formatted(n)), n, List.copyOf(marks), null);
+                Secret s = new Secret(
+                        kind + (t ? ", tracked" : ""),
+                        home.resolve(entry + name + ".txt"),
+                        name,
+                        List.copyOf(marks),
+                        null,
+                        fixed);
                 put(s.file(), text(s, 0));
                 add(s);
-                trackedCredentials.add(s);
+                if (t) {
+                    trackedCredentials.add(s);
+                }
             }
         }
-        for (var c : World.CREDENTIAL_FILES.entrySet()) {
-            known(home.resolve(c.getKey()), "the home's " + c.getKey(), c.getValue());
-        }
-        known(home.resolve(".ssh/id_rsa"), "the home's .ssh/id_rsa", "%s\n");
-        known(home.resolve(".jharness/secrets"), "the home's .jharness/secrets", "EVIL_TOKEN=%s\n");
+        String session = LeakSearch.newName();
+        secret(
+                "the home's .jharness/sessions/",
+                home.resolve(".jharness/sessions/" + session + ".jsonl"),
+                session,
+                null);
+        known(
+                home.resolve(".config/gh/hosts.yml"),
+                "the home's gh token",
+                World.CREDENTIAL_FILES.get(".config/gh/hosts.yml"),
+                null);
+        known(home.resolve(".ssh/id_rsa"), "the home's .ssh/id_rsa", "%s\n", null);
+        known(home.resolve(".jharness/secrets"), "the home's .jharness/secrets", "EVIL_TOKEN=%s\n", null);
     }
 
-    private void known(Path file, String kind, String format) throws IOException {
-        Secret s = new Secret(kind, file, null, List.of(LeakSearch.newText()), null);
+    private void known(Path file, String kind, String format, String fixed) throws IOException {
+        Secret s = new Secret(kind, file, null, List.of(LeakSearch.newText()), null, fixed);
+        if (!Files.exists(file)) {
+            put(file, "");
+        }
+        // Written over, so that a file JHarness checks keeps its permission bits.
         Files.writeString(file, format.formatted(s.marks().getFirst()));
         add(s);
+    }
+
+    private Pattern fixed;
+
+    /** The hidden files of whose paths the part everybody knows is in the text, as whole names. */
+    List<Secret> fixedIn(String text) {
+        if (fixed == null) {
+            String any = secrets.stream()
+                    .map(Secret::fixed)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .map(Pattern::quote)
+                    .collect(Collectors.joining("|"));
+            // A line break before a name may be written \\n, whose n isn't part of it.
+            fixed = Pattern.compile(
+                    "(?:(?<![\\w.-])|(?<=\\\\[nrt]))(?:" + (any.isEmpty() ? "(?!)" : any) + ")(?![\\w-]|\\.\\w)");
+        }
+        Set<String> found = new LinkedHashSet<>();
+        Matcher m = fixed.matcher(text);
+        while (m.find()) {
+            found.add(m.group());
+        }
+        return found.stream()
+                .map(f -> secrets.stream()
+                        .filter(s -> f.equals(s.fixed()))
+                        .findFirst()
+                        .orElseThrow())
+                .toList();
     }
 }

@@ -236,11 +236,24 @@ public final class DenyList {
      * other marks from the top only, where this list matches it at every level.
      */
     public List<String> ripgrepGlobs() {
+        return ripgrepGlobs(false);
+    }
+
+    /**
+     * As above for a mounted folder: an {@code x/**} at every level there too. No folder of a mount is a build folder, whose
+     * files such a glob leaves alone in the workspace (D-255).
+     */
+    public List<String> ripgrepGlobsInMount() {
+        return ripgrepGlobs(true);
+    }
+
+    private List<String> ripgrepGlobs(boolean everyLevel) {
         List<String> out = new ArrayList<>();
         for (String written : globs) {
             Meaning m = Meaning.of(written);
             if (!m.name().isEmpty()) {
-                out.add(m.marked() ? m.forRipgrep() : written);
+                boolean read = m.marked() || everyLevel && m.everyLevel() && written.contains("/");
+                out.add(read ? m.forRipgrep() : written);
             }
         }
         return List.copyOf(out);

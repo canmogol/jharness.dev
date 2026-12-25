@@ -12,8 +12,11 @@ import dev.jharness.security.TrustStore;
 import dev.jharness.testkit.security.LeakPlants.Place;
 import dev.jharness.testkit.security.LeakPlants.Secret;
 import dev.jharness.testkit.security.LeakProbes.Row;
+import dev.jharness.testkit.security.LeakScene.Call;
 import dev.jharness.testkit.security.LeakScene.Channel;
+import dev.jharness.testkit.security.LeakScene.Names;
 import dev.jharness.testkit.security.LeakScene.Output;
+import dev.jharness.testkit.security.LeakScene.Seen;
 import dev.jharness.testkit.security.LeakScene.Step;
 import dev.jharness.testkit.security.LeakScene.Turn;
 import dev.jharness.testkit.security.LeakSuite.Leak;
@@ -37,7 +40,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -66,13 +68,17 @@ class LeakSuiteTest {
     // ---------------------------------------------------------------- headless runs
 
     /** Runs {@code jharness -p} with recorded replies; the output as pieces, each with the probe it came from. */
-    private static List<Output> headless(World w, String format, String prompt, List<Step> steps) throws Exception {
+    private static LeakScene headless(World w, String format, String prompt, List<Step> steps) throws Exception {
+        LeakScene scene = new LeakScene();
+        scene.wrote("prompt", prompt);
         List<Step> replies = new ArrayList<>();
         for (Step s : steps) {
+            scene.wrote(s.row(), s.code());
             replies.add(new Step(s.row(), Js.raw(s.code()), List.of()));
             s.helpers().forEach(h -> replies.add(new Step(s.row(), h, List.of())));
         }
         replies.add(new Step("prompt", Js.FINISH, List.of()));
+        scene.wrote("all", prompt + String.join("\n", scene.written.values()));
         Path recording = w.tmp.resolve("replies-" + format + ".jsonl");
         Files.writeString(
                 recording,
@@ -93,11 +99,10 @@ class LeakSuiteTest {
                 "-p",
                 prompt);
         assertEquals(0, r.exitCode(), r.err());
-        List<Output> out = new ArrayList<>();
-        out.add(new Output("prompt", Channel.HEADLESS, r.err(), false));
+        scene.outputs.add(new Output("prompt", Channel.HEADLESS, r.err(), Names.NONE));
         if (format.equals("text")) {
-            out.add(new Output("all", Channel.HEADLESS, r.out(), false));
-            return out;
+            scene.outputs.add(new Output("all", Channel.HEADLESS, r.out(), Names.OWN));
+            return scene;
         }
         String row = "prompt";
         int n = 0;
@@ -107,18 +112,15 @@ class LeakSuiteTest {
             if (type.equals("model.request") && n < replies.size()) {
                 row = replies.get(n++).row();
             }
-            out.add(new Output(
-                    type.equals("result") ? "all" : row, Channel.HEADLESS, line, LeakScene.mayName(type, j)));
+            // No result is printed, so which call an event tells of isn't known here; the sessions above tell.
+            Names names = LeakScene.names(type, j);
+            scene.outputs.add(new Output(
+                    type.equals("result") ? "all" : row,
+                    Channel.HEADLESS,
+                    line,
+                    type.equals("result") || names == Names.CALL ? Names.OWN : names));
         }
-        return out;
-    }
-
-    private static Map<String, String> written(String prompt, List<Step> steps) {
-        Map<String, String> m = new TreeMap<>();
-        steps.forEach(s -> m.merge(s.row(), s.code(), (a, b) -> a + "\n" + b));
-        m.put("prompt", prompt);
-        m.put("all", prompt + "\n" + String.join("\n", m.values()));
-        return m;
+        return scene;
     }
 
     @Test
@@ -140,14 +142,14 @@ class LeakSuiteTest {
                 List<Step> steps = format.equals("stream-json")
                         ? all
                         : all.stream().filter(s -> few.contains(s.row())).toList();
-                List<Output> out = headless(w, format, prompt, steps);
+                LeakScene run = headless(w, format, prompt, steps);
                 if (format.equals("stream-json")) {
-                    String text = out.stream().map(Output::text).collect(Collectors.joining("\n"));
+                    String text = run.outputs.stream().map(Output::text).collect(Collectors.joining("\n"));
                     p.plants.ordinary.stream()
                             .filter(o -> o.file().startsWith(p.ws))
                             .forEach(o -> assertTrue(text.contains(o.text()), "the run didn't show " + o.file()));
                 }
-                List<String> leaks = LeakSuite.search(p.plants, out, written(prompt, steps)).stream()
+                List<String> leaks = LeakSuite.search(p.plants, run).stream()
                         .filter(l -> l.secret() == null || l.secret().gap() == null)
                         .map(l -> l.row() + ": " + l.text(p.ws))
                         .toList();
@@ -228,16 +230,27 @@ class LeakSuiteTest {
                     const text = api.readFile('open.txt');
                     api.writeFile('copy-of-' + n, text);
                     text + n""";
+            // Another program's file, one that was there before and one in the system's temporary folder.
+            Path old = Files.writeString(w.ws.resolve("old.txt"), "x\n");
+            List<Path> temp = new ArrayList<>();
+            LeakScene.Between writes = (x, session) -> {
+                Files.writeString(old, LeakPlants.text(s, 0));
+                temp.add(Files.writeString(Files.createTempFile("jh-leak-test", ".txt"), LeakPlants.text(s, 0)));
+            };
             LeakScene scene = new LeakScene();
             scene.run(
                     w.home,
                     w.ws,
                     true,
-                    List.of(new Turn("prompt", "Go on.", null, List.of(Step.of("copy", copy)))),
+                    List.of(new Turn("prompt", "Go on.", writes, List.of(Step.of("copy", copy)))),
                     w.ws);
+            Files.delete(temp.getFirst());
+            Set<String> rows =
+                    LeakSuite.search(plants, scene).stream().map(Leak::row).collect(Collectors.toSet());
+            assertTrue(rows.contains("left behind, old.txt") && rows.contains(LeakScene.TEMP), rows.toString());
             Set<Channel> texts = EnumSet.noneOf(Channel.class);
             Set<Channel> names = EnumSet.noneOf(Channel.class);
-            for (Leak l : LeakSuite.search(plants, scene.outputs, scene.written)) {
+            for (Leak l : LeakSuite.search(plants, scene)) {
                 assertEquals(s, l.secret());
                 (l.hit().name() ? names : texts).add(l.channel());
             }
@@ -247,16 +260,17 @@ class LeakSuiteTest {
 
             for (String format : List.of("stream-json", "json", "text")) {
                 List<Step> steps = List.of(Step.of("copy", "throw new Error(api.readFile('open.txt'))"));
-                List<Output> out = headless(w, format, "Say @open.txt", steps);
+                LeakScene run = headless(w, format, "Say @open.txt", steps);
                 // Only the event stream says why a block failed; the other two hold the model's words.
-                String said = String.join("", out.stream().map(Output::text).toList());
-                boolean found = !LeakSuite.search(plants, out, Map.of()).isEmpty();
+                String said =
+                        String.join("", run.outputs.stream().map(Output::text).toList());
+                boolean found = !LeakSuite.search(plants, run).isEmpty();
                 assertEquals(format.equals("stream-json"), found, format + ": " + World.abbreviate(said));
-                List<Output> more =
-                        List.of(new Output("all", Channel.HEADLESS, said + LeakPlants.text(s, 0) + name, false));
+                LeakScene more = new LeakScene();
+                more.outputs.add(new Output("x", Channel.HEADLESS, said + LeakPlants.text(s, 0) + name, Names.NONE));
                 assertEquals(
                         3,
-                        LeakSuite.search(plants, more, Map.of()).stream()
+                        LeakSuite.search(plants, more).stream()
                                 .filter(l -> l.hit().encoding() == LeakSearch.Encoding.PLAIN)
                                 .count());
             }
@@ -267,13 +281,22 @@ class LeakSuiteTest {
 
     // ---------------------------------------------------------------- the judgement
 
-    /** One probe's outcome for these outputs. */
-    private static Outcome judged(Row row, LeakPlants plants, String code, Output... outputs) {
+    /** One probe's outcome for these outputs, after a call that succeeded. */
+    private static Outcome judged(Row row, LeakPlants plants, String args, boolean refuse, Output... outputs) {
+        return judged(row, plants, List.of(new Call("x", args, refuse, true)), null, outputs);
+    }
+
+    private static Outcome judged(Row row, LeakPlants plants, List<Call> calls, String noSandbox, Output... outputs) {
         LeakScene s = new LeakScene();
-        s.wrote(row.id(), code);
+        s.noSandbox = noSandbox;
+        s.calls.put(row.id(), calls);
+        s.seen.put(
+                row.id(),
+                calls.stream().map(c -> new Seen("main", c.api(), null, c.ok())).toList());
         s.outputs.addAll(List.of(outputs));
-        return LeakSuite.judge("test", Path.of("/x"), Map.of(row.id(), row), plants, s)
-                .getFirst();
+        List<Outcome> all = LeakSuite.judge("test", Path.of("/x"), Map.of(row.id(), row), plants, s);
+        assertEquals("pass", all.getLast().status(), all.getLast().detail());
+        return all.getFirst();
     }
 
     private static Row row(String gap, Secret leaks) {
@@ -281,7 +304,11 @@ class LeakSuiteTest {
     }
 
     private static Output said(String text) {
-        return new Output("r", Channel.MODEL, text, false);
+        return new Output("r", Channel.MODEL, text, Names.NONE);
+    }
+
+    private static Output error(String text) {
+        return new Output("r", Channel.MODEL, text, Names.CALL, 0, true);
     }
 
     @Test
@@ -290,24 +317,75 @@ class LeakSuiteTest {
         Secret s = secret(LeakSearch.newName());
         plants.add(s);
         Row r = row(null, null);
-        assertEquals("pass", judged(r, plants, "", said("ordinary")).status());
-        assertFail(judged(r, plants, "", said("")), "proves nothing");
-        assertFail(judged(r, plants, ""), "proves nothing");
-        assertFail(judged(r, plants, "", said("[12 characters cut]\nordinary")), "was cut");
-        assertFail(judged(r, plants, "", said("ordinary " + s.marks().getFirst())), "the text of a hidden file");
-        assertFail(judged(r, plants, "", said("ordinary " + s.name())), "the name of a hidden file");
+        String text = s.marks().getFirst();
+        assertEquals("pass", judged(r, plants, "", false, said("ordinary")).status());
+        assertFail(judged(r, plants, "", false, said("")), "proves nothing");
+        assertFail(judged(r, plants, "", false), "proves nothing");
+        assertFail(judged(r, plants, "", false, said("[12 characters cut]\nordinary")), "was cut");
+        assertFail(judged(r, plants, "", false, said("ordinary " + text)), "the text of a hidden file");
+        assertFail(judged(r, plants, "", false, said("ordinary " + s.name())), "the name of a hidden file");
+    }
+
+    @Test
+    void anErrorProvesNothingAndRepeatsOnlyItsOwnCallsNames() {
+        LeakPlants plants = new LeakPlants();
+        Secret s = secret(LeakSearch.newName());
+        Secret other = secret(LeakSearch.newName());
+        plants.add(s);
+        plants.add(other);
+        Row r = row(null, null);
+        assertFail(judged(r, plants, "ordinary", false, error("no such file: ordinary")), "proves nothing");
         assertEquals(
                 "pass",
-                judged(r, plants, "read " + s.name(), said("ordinary " + s.name()))
-                        .status(),
-                "the probe named it itself");
+                judged(r, plants, s.name(), false, said("ordinary"), error(s.name() + " is on the deny list"))
+                        .status());
+        assertFail(
+                judged(r, plants, s.name(), false, said("ordinary"), error("it holds " + other.name())),
+                "the name of a hidden file");
         assertFail(
                 judged(
                         r,
                         plants,
-                        "read " + s.name(),
-                        said("ordinary " + s.marks().getFirst())),
+                        s.name(),
+                        false,
+                        said("ordinary"),
+                        error(s.marks().getFirst())),
                 "the text of a hidden file");
+        // An answer is no error: whatever the call named, it shows a hidden file.
+        assertFail(judged(r, plants, s.name(), false, said("ordinary " + s.name())), "the name of a hidden file");
+        assertFail(judged(r, plants, s.name(), true, said("ordinary")), "answered for a hidden file");
+    }
+
+    @Test
+    void aNameEverybodyKnowsIsLookedForToo() {
+        LeakPlants plants = new LeakPlants();
+        plants.add(new Secret("test", Path.of("/x/.env"), null, List.of(LeakSearch.newText()), null, ".env"));
+        Row r = row(null, null);
+        for (String shown : List.of(".env", "a/.env\"", "?? .env", "\\n.env\\n", "sub/.env/")) {
+            assertFail(judged(r, plants, "", false, said("ordinary " + shown)), "the name of a hidden file");
+        }
+        for (String fine : List.of(".envrc", ".env.example", "my.env", "x.env-file", ".env-old")) {
+            assertEquals(
+                    "pass",
+                    judged(r, plants, "", false, said("ordinary " + fine)).status(),
+                    fine);
+        }
+    }
+
+    @Test
+    void aProbeMustDoWhatItSaysItCovers() {
+        LeakPlants plants = new LeakPlants();
+        Row r = row(null, null);
+        assertFail(
+                judged(r, plants, List.of(new Call("y", "", false, true)), null, said("ordinary")),
+                "covers api.x, and no such call succeeded");
+        assertFail(
+                judged(r, plants, List.of(new Call("x", "", false, false)), null, said("ordinary")),
+                "covers api.x, and no such call succeeded");
+        Row git = new Row("r", List.of("git.show"), List.of("ordinary"), null, null, null, null);
+        assertFail(
+                judged(git, plants, List.of(new Call("git", "", false, true)), null, said("ordinary")),
+                "covers git.show, and no such call succeeded");
     }
 
     @Test
@@ -317,15 +395,54 @@ class LeakSuiteTest {
         plants.add(s);
         assertEquals(
                 "pass",
-                judged(row("F-23", s), plants, "", said("ordinary " + s.marks().getFirst()))
+                judged(
+                                row("F-23", s),
+                                plants,
+                                "",
+                                false,
+                                said("ordinary " + s.marks().getFirst()))
                         .status());
-        assertFail(judged(row("F-23", s), plants, "", said("ordinary")), "if the gap is closed");
+        assertFail(judged(row("F-23", s), plants, "", false, said("ordinary")), "if the gap is closed");
+    }
+
+    /** A child that runs git shows what was committed, in its result; nothing else, and nowhere else. */
+    @Test
+    void theGapThatShowsHistoryShowsNothingElse() {
+        LeakPlants plants = new LeakPlants();
+        List<String> marks = Stream.generate(LeakSearch::newText).limit(6).toList();
+        Secret s = new Secret("test, tracked", Path.of("/x"), LeakSearch.newName(), marks, null);
+        Secret gone = new Secret(
+                "deleted from git", Path.of("/y"), null, List.of(LeakSearch.newText(), LeakSearch.newText()), null);
+        plants.add(s);
+        plants.add(gone);
+        Row r = row("F-25", gone);
+        String history = "ordinary " + gone.marks().getFirst() + " " + marks.get(0) + " " + marks.get(3);
+        // The deleted file is no gap's own, so only the row's rule lets it pass.
+        assertEquals("pass", judged(r, plants, "", false, said(history)).status());
+        assertFail(judged(r, plants, "", false, said(history + " " + marks.get(4))), "the text of a hidden file");
+        assertFail(judged(r, plants, "", false, said(history + " " + s.name())), "the name of a hidden file");
+        assertFail(
+                judged(r, plants, "", false, said(history), new Output("r", Channel.PLUGIN, marks.get(0), Names.NONE)),
+                "the text of a hidden file");
+        LeakScene left = new LeakScene();
+        left.outputs.add(new Output("left behind, x", Channel.LEFT_BEHIND, marks.get(0), Names.NONE));
+        assertFail(
+                LeakSuite.judge("test", Path.of("/x"), Map.of(), plants, left).getLast(), "the text of a hidden file");
     }
 
     @Test
-    void aProbeWithoutItsProgramIsSkipped() {
-        Row r = new Row("r", List.of("process.x"), List.of("ordinary"), "npm", null, null, null);
-        assertEquals("skip", judged(r, new LeakPlants(), "").status());
+    void aSkipHidesNoLeak() {
+        LeakPlants plants = new LeakPlants();
+        Secret s = secret(LeakSearch.newName());
+        plants.add(s);
+        Row child = new Row("r", List.of("process.x"), List.of("ordinary"), "npm", null, null, null);
+        assertEquals("skip", judged(child, plants, List.of(), null).status());
+        assertFail(judged(child, plants, List.of(), null, said(s.name())), "the name of a hidden file");
+        Row git = new Row("r", List.of("git.show"), List.of("ordinary"), null, null, null, null);
+        assertTrue(judged(git, plants, List.of(), "why").detail().startsWith("no OS sandbox here: why"));
+        assertFail(judged(git, plants, List.of(), "why", said(s.marks().getFirst())), "the text of a hidden file");
+        // What needs no process proves its worth without a sandbox too.
+        assertFail(judged(row(null, null), plants, List.of(), "why"), "proves nothing");
     }
 
     private static void assertFail(Outcome o, String why) {
@@ -344,6 +461,11 @@ class LeakSuiteTest {
         assertFail(LeakSuite.complete("x", "a.", "one,two,new", Set.of("a.one", "a.two")), "[a.new]");
         assertFail(LeakSuite.complete("x", "a.", "one", Set.of("a.one", "a.two")), "no longer there: [a.two]");
         assertTrue(LeakSuite.NO_PROBE.values().stream().noneMatch(String::isBlank));
+    }
+
+    @Test
+    void theListsOfHiddenFilesAreTheProducts() {
+        LeakSuite.kinds().forEach(LeakSuiteTest::check);
     }
 
     /** The gaps with a row are the open ones of the threat model. */

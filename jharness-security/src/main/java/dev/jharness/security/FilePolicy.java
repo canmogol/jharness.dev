@@ -513,6 +513,15 @@ public final class FilePolicy {
         return DenyList.buildFolder(workspace.root(), prefix);
     }
 
+    /** The places in the workspace that are hidden whatever the deny list says: JHarness's folders and the home's credentials. */
+    public List<Path> hiddenPlaces() {
+        List<Path> out = new ArrayList<>(jharnessFolders());
+        credentials.forEach(c -> out.add(c.shown()));
+        Path root = workspace.root();
+        out.removeIf(p -> !p.startsWith(root) || p.equals(root));
+        return List.copyOf(out);
+    }
+
     /**
      * Whether a result path (workspace-relative, or absolute in a mount) is hidden by the deny list, or (spec 212) lies in
      * JHarness's own folder, or (spec 216) in one of the home's credential files and folders.

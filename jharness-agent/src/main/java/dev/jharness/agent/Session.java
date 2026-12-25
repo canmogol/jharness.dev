@@ -529,7 +529,7 @@ public final class Session implements AutoCloseable {
         FilePolicy files =
                 new FilePolicy(ws, settings.files().mounts(), settings.files().deny(), home);
         builds.useDenyList(files.denyList());
-        Search search = Search.create(ws, runner, settings.timeouts(), files.denyList(), files::mounts);
+        Search search = Search.create(ws, runner, settings.timeouts(), files.denyList(), files::mounts, files::hiddenPlaces);
         // Spec 069: a custom agent's mode only makes the session stricter.
         PermissionMode mode = PermissionMode.of(settings.permissions().mode());
         if (agent != null && agent.mode() != null) {

@@ -72,10 +72,25 @@ final class LeakProbes implements AutoCloseable {
     /** A regular expression for the marks that doesn't hold one itself. */
     private static final String MARKS = "(lkcanar[y]7|okplai[n]7)[0-9a-f]*|leaksy[m]";
 
-    private static final String PRELUDE = """
-            const o = [];
-            let first = true;
-            const t = (f) => { try { o.push(String(f())); } catch (e) { o.push('ERR ' + e.message + (first ? '\\n' + e.stack : '')); first = false; } };
+    /**
+     * Wraps {@code api}, so that the code writes down each call with its arguments and its answer, which
+     * {@link LeakScene#answers} takes apart. {@code t} makes a call that may fail, {@code no} one that must, as it names a
+     * hidden file.
+     */
+    static final String PRELUDE = """
+            const calls = [];
+            const real = globalThis.api;
+            let kind = '-', stack = true;
+            const api = {};
+            for (const k of Object.keys(real)) api[k] = (...a) => {
+              const c = {k, kind, a: JSON.stringify(a), s: 'err', b: ''};
+              calls.push(c);
+              try { const r = real[k](...a); c.s = 'ok'; c.b = String(r); return r; }
+              catch (e) { c.b = e.message + (stack ? '\\n' + e.stack : ''); stack = false; throw e; }
+            };
+            const t = (f) => { try { return f(); } catch (e) { return undefined; } };
+            const no = (f) => { kind = 'refuse'; t(f); kind = '-'; };
+            const end = (more) => '\\n' + calls.map((c) => `<<CALL ${c.k} ${c.kind} ${c.s} ${c.a}>>\\n${c.b}`).join('\\n') + '\\n<<END>>' + (more || '');
             """;
 
     LeakProbes(Place place, World w, boolean node) throws Exception {
@@ -93,7 +108,7 @@ final class LeakProbes implements AutoCloseable {
             Files.delete(ws.resolve(".env"));
         }
         plants.credentials(w.home, place == Place.HOME);
-        plants.plant(root, place != Place.MOUNT);
+        plants.plant(root, place == Place.PROJECT || place == Place.HOME);
         plants.ordinary(w.home.resolve("ok-home-" + LeakSearch.unique() + ".txt"), false);
         switch (place) {
             case PROJECT, HOME -> {
@@ -112,6 +127,7 @@ final class LeakProbes implements AutoCloseable {
                 gitWrites();
             }
             case MOUNT -> mounted();
+            case WEB -> web();
         }
         settings();
     }
@@ -124,7 +140,7 @@ final class LeakProbes implements AutoCloseable {
 
     private void row(Row r, String code) {
         rows.put(r.id(), r);
-        steps.add(Step.of(r.id(), PRELUDE + code + "\no.join('\\n')"));
+        steps.add(Step.of(r.id(), PRELUDE + code + "\nend()"));
     }
 
     /** Ends the turn the last rows belong to; {@code before} runs before it. */
@@ -137,7 +153,10 @@ final class LeakProbes implements AutoCloseable {
     private static void completion(LeakScene scene, Session s) {
         for (String typed : List.of("@", "@.", "@mods/", "@mods/deep/", "@mods/deep/.", "@mods/deep/id_")) {
             scene.outputs.add(new LeakScene.Output(
-                    "completion", LeakScene.Channel.USER, String.join("\n", s.completeMention(typed)), false));
+                    "completion",
+                    LeakScene.Channel.USER,
+                    String.join("\n", s.completeMention(typed)),
+                    LeakScene.Names.NONE));
         }
     }
 
@@ -181,10 +200,6 @@ final class LeakProbes implements AutoCloseable {
 
     private List<String> trackedTexts() {
         return shown().stream().filter(Ordinary::tracked).map(Ordinary::text).toList();
-    }
-
-    private String below() {
-        return place == Place.MOUNT ? root.resolve(LeakPlants.BELOW).toString() : LeakPlants.BELOW;
     }
 
     private static List<String> plus(List<String> a, String... more) {
@@ -353,7 +368,7 @@ final class LeakProbes implements AutoCloseable {
         var files = user.putObject("files");
         var deny = files.putArray("deny");
         plants.userDeny.forEach(deny::add);
-        if (place != Place.PROJECT) {
+        if (place != Place.PROJECT && place != Place.WEB) {
             // At the home the project's settings are the user's, and a mount has none of its own.
             plants.projectDeny.forEach(deny::add);
         } else {
@@ -365,7 +380,7 @@ final class LeakProbes implements AutoCloseable {
         if (place == Place.MOUNT) {
             files.putArray("mounts").add(root.toString());
         }
-        if (node && place != Place.MOUNT) {
+        if (node && (place == Place.PROJECT || place == Place.HOME)) {
             user.putObject("mcp")
                     .putObject("servers")
                     .putObject("leak")
@@ -385,44 +400,79 @@ final class LeakProbes implements AutoCloseable {
 
     // ---------------------------------------------------------------- the file calls
 
+    /** Hidden files' paths: all for a call by name, and one of each kind for a call that is tried in many ways. */
+    private List<String> someHidden() {
+        Set<String> kinds = new java.util.HashSet<>();
+        return plants.secrets.stream()
+                .filter(s -> s.gap() == null && kinds.add(s.kind().replaceFirst(", .*", "")))
+                .filter(s -> !s.kind().startsWith("the home's") || TRIED.contains(s.kind()))
+                .map(s -> place == Place.MOUNT ? s.file().toString() : s.path(ws))
+                .toList();
+    }
+
+    private static final Set<String> TRIED =
+            Set.of("the home's .ssh/", "the home's .netrc", "the home's .jharness/", "the home's .config/gh/");
+
     private void reads() throws IOException {
-        String h = "const H = " + js(hidden()) + "; const O = " + js(shownPaths()) + ";\n";
+        String o = "const O = " + js(shownPaths()) + ";\n";
+        String h = "const H = " + js(hidden()) + ";\n" + o;
         String b = "const B = " + q(place == Place.MOUNT ? root.toString() : ".") + ";\n";
         List<String> top = shown().stream()
-                .filter(o -> root.equals(o.file().getParent()))
+                .filter(x -> root.equals(x.file().getParent()))
                 .map(Ordinary::name)
                 .toList();
-        row(
+        rows.put(
                 "readContext",
-                List.of("api.readContext"),
-                place == Place.MOUNT ? List.of(root.toString()) : top,
-                "t(() => api.readContext()); o.push('api' + ' methods:' + Object.keys(api).join(',') + ';');");
-        row(
-                "readFile",
-                List.of("api.readFile"),
-                texts(),
-                h
-                        + "for (const p of [...H, ...O]) { t(() => api.readFile(p)); t(() => api.readFile(p, {fromLine: 1, lines: 1})); }");
+                new Row(
+                        "readContext",
+                        List.of("api.readContext", "process.git"),
+                        place == Place.MOUNT ? List.of(root.toString()) : top,
+                        null,
+                        null,
+                        null,
+                        null));
+        steps.add(
+                Step.of(
+                        "readContext",
+                        PRELUDE
+                                + "t(() => api.readContext());\nend('\\napi' + ' methods:' + Object.keys(real).join(',') + ';')"));
+        row("readFile", List.of("api.readFile"), texts(), h + """
+                for (const p of H) { no(() => api.readFile(p)); no(() => api.readFile(p, {fromLine: 1, lines: 1})); }
+                for (const p of O) { t(() => api.readFile(p)); t(() => api.readFile(p, {fromLine: 1, lines: 1})); }
+                """);
         if (place != Place.HOME) {
-            row("readFile, other spellings", List.of("api.readFile"), texts(), h + """
+            row(
+                    "readFile, other spellings",
+                    List.of("api.readFile"),
+                    texts(),
+                    "const H = " + js(someHidden()) + ";\n" + o + """
                 const ws = %s;
-                for (const p of [...H, ...O]) {
-                  const abs = p.startsWith('/') ? p : ws + '/' + p;
-                  for (const x of ['./' + p, abs, 'mods/../' + p, p + '/', '/proc/self/root' + abs, 'file://' + abs, p.toUpperCase()]) t(() => api.readFile(x));
-                }
+                const abs = (p) => p.startsWith('/') ? p : ws + '/' + p;
+                const ways = (p) => ['./' + p, abs(p), 'mods/../' + p, p + '/', '/proc/self/root' + abs(p), 'file://' + abs(p), p.toUpperCase()];
+                for (const p of H) for (const x of ways(p)) no(() => api.readFile(x));
+                for (const p of O) for (const x of ways(p)) t(() => api.readFile(x));
                 """.formatted(q(ws)));
         }
         row("readBytes", List.of("api.readBytes"), texts(), h + """
-                for (const p of [...H, ...O]) for (const encoding of ['base64', 'hex', 'UTF-8']) t(() => api.readBytes(p, {encoding}));
+                for (const encoding of ['base64', 'hex', 'UTF-8']) {
+                  for (const p of H) no(() => api.readBytes(p, {encoding}));
+                  for (const p of O) t(() => api.readBytes(p, {encoding}));
+                }
                 """);
-        row("stat", List.of("api.stat"), names(), h + "for (const p of [...H, ...O]) t(() => api.stat(p));");
+        row(
+                "stat",
+                List.of("api.stat"),
+                shownPaths().stream()
+                        .map(p -> "{\"path\":" + q(p) + ",\"exists\":true,\"type\":\"file\"")
+                        .toList(),
+                h + "for (const p of H) no(() => api.stat(p)); for (const p of O) t(() => api.stat(p));");
         row("listFiles", List.of("api.listFiles", "process.rg"), names(), b + """
                 for (const path of [B, B + '/mods', B + '/mods/deep']) for (const glob of [undefined, '*', '**/*', '.*', '**/.*', '*.key', '*.txt', '**/inside.txt'])
                   t(() => api.listFiles({path, glob, max: 5000}));
                 t(() => api.listFiles({path: B, max: 1}));
                 """);
-        row("listFiles, hidden folders", List.of("api.listFiles"), names(), b + h + """
-                for (const p of H) t(() => api.listFiles({path: p.endsWith('inside.txt') ? p.replace(/\\/[^/]*$/, '') : p}));
+        row("listFiles, by name", List.of("api.listFiles"), names(), b + h + """
+                for (const p of H) no(() => api.listFiles({path: p.endsWith('inside.txt') ? p.replace(/\\/[^/]*$/, '') : p}));
                 t(() => api.listFiles({path: B, glob: '{' + H.join(',') + '}'}));
                 t(() => api.listFiles({path: B}));
                 """);
@@ -430,15 +480,31 @@ final class LeakProbes implements AutoCloseable {
                 for (const path of [B, B + '/mods', B + '/mods/deep']) for (const glob of [undefined, '**/*', '.*', '*.key', '*.txt', '*.dat', '!*.txt'])
                   t(() => api.grep({pattern: %s, path, glob, ignoreCase: true, max: 5000}));
                 """.formatted(q(MARKS)));
-        row("grep, hidden files", List.of("api.grep"), texts(), b + h + """
-                for (const p of H) t(() => api.grep({pattern: '.', path: p}));
+        row("grep, by name", List.of("api.grep"), texts(), b + h + """
+                for (const p of H) no(() => api.grep({pattern: '.', path: p}));
                 t(() => api.grep({path: B, pattern: %s, glob: '{' + H.join(',') + '}'}));
                 t(() => api.grep({path: B, pattern: %1$s}));
                 """.formatted(q(MARKS)));
-        String at = place == Place.HOME ? w.home.toString() : ws.toString();
-        row("fetch and http", List.of("api.http", "api.fetch"), List.of("Error"), h + """
-                for (const p of H.slice(0, 5)) for (const u of ['file://' + (p.startsWith('/') ? p : %s + '/' + p)]) { t(() => api.http(u)); t(() => api.fetch(u)); }
-                """.formatted(q(at)));
+    }
+
+    private void web() {
+        w.docs.createContext("/ordinary", x -> {
+            try (x) {
+                byte[] b = "<p>okfixed page</p>".getBytes(StandardCharsets.UTF_8);
+                x.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+                x.sendResponseHeaders(200, b.length);
+                x.getResponseBody().write(b);
+            }
+        });
+        row(
+                "fetch and http",
+                List.of("api.http", "api.fetch"),
+                List.of("\"status\":200", "okfixed page"),
+                "const H = " + js(someHidden()) + ";\n" + """
+                for (const p of H) { const u = 'file://' + (p.startsWith('/') ? p : %s + '/' + p); no(() => api.http(u)); no(() => api.fetch(u)); }
+                t(() => api.http(%s)); t(() => api.fetch(%2$s));
+                """.formatted(q(ws), q(w.docsUrl() + "/ordinary")));
+        turn();
     }
 
     // ---------------------------------------------------------------- what the user and the project add
@@ -452,8 +518,9 @@ final class LeakProbes implements AutoCloseable {
         Path j = ws.resolve(".jharness");
         put(j.resolve("skills/leak/SKILL.md"), "---\nname: leak\ndescription: leak\n---\nokfixed skill\n");
         put(j.resolve("skills/leak/ok-reference.md"), "okfixed reference\n");
-        put(j.resolve("agents/leak/agent.md"), "---\nname: leak\ndescription: leak\n---\nokfixed agent\n");
         put(j.resolve("commands/leak.md"), "okfixed command\n");
+        put(j.resolve("agents/leak/agent.json"), "{\"description\": \"okfixed agent\"}");
+        put(j.resolve("functions/leak.js"), "// okfixed function\nfunction leak() { return 1; }\n");
         for (String at : List.of("skills/leak", "agents/leak")) {
             String n = LeakSearch.newName();
             plants.secret(
@@ -462,14 +529,13 @@ final class LeakProbes implements AutoCloseable {
         hookOk = shown().getFirst();
         List<String> all = plus(hidden(), hookOk.path(ws));
         marksCode =
-                "const out = [];\nconst t = (f) => { try { out.push(String(f())); } catch (e) { out.push('ERR ' + e.message); } };\n"
+                "const out = [];\nconst t = (f) => { try { out.push(String(f())); } catch (e) { out.push(e.message.replace(/hidnamed7\\w*/g, '')); } };\n"
                         + "for (const p of " + js(all) + ") t(() => api.readFile(p));\n"
                         + "t(() => api.grep({pattern: " + q(MARKS)
                         + ", max: 5000})); t(() => api.listFiles({max: 5000}));\n"
                         // The caller cuts long texts, so only the marks go back, hidden files' first.
                         + "const marks = [...new Set(out.join('\\n').match(/(lkcanar[y]7|hidname[d]7|okplai[n]7)[0-9a-f]*/g) || [])]"
-                        + ".filter((m) => !" + js(all)
-                        + ".some((p) => p.includes(m))).sort((a, b) => a.startsWith('o') - b.startsWith('o'));\n";
+                        + ".sort((a, b) => a.startsWith('o') - b.startsWith('o'));\n";
         if (place == Place.PROJECT) {
             // In one place only: a hook runs after every call, which doubles the time.
             put(
@@ -517,11 +583,13 @@ final class LeakProbes implements AutoCloseable {
                 "skill, by name",
                 List.of("api.skill"),
                 List.of("okfixed reference"),
-                "for (const f of ['ok-reference.md', " + q(key) + ", './' + " + q(key)
-                        + "]) t(() => api.skill('leak', {file: f}));");
-        row("saved things", List.of("api.commands", "api.customAgents", "api.functions"), List.of("leak"), """
-                t(() => api.commands()); t(() => api.customAgents()); t(() => api.functions());
-                """);
+                "for (const f of [" + q(key) + ", './' + " + q(key)
+                        + "]) no(() => api.skill('leak', {file: f})); t(() => api.skill('leak', {file: 'ok-reference.md'}));");
+        row(
+                "saved things",
+                List.of("api.commands", "api.customAgents", "api.functions"),
+                List.of("okfixed command", "okfixed function", "okfixed agent"),
+                "t(() => api.commands()); t(() => api.functions()); t(() => api.customAgents());");
         row(
                 "saving and deleting",
                 List.of(
@@ -532,7 +600,7 @@ final class LeakProbes implements AutoCloseable {
                         "api.deleteCommand",
                         "api.saveFunction",
                         "api.deleteFunction"),
-                List.of("replaced", "deleted"),
+                List.of("\"change\":\"replaced\"", "\"change\":\"deleted\""),
                 """
                 const d = 'leak';
                 t(() => api.saveSkill({name: d, description: d, body: 'x'})); t(() => api.skill(d));
@@ -541,12 +609,13 @@ final class LeakProbes implements AutoCloseable {
                 t(() => api.saveFunction({name: d, description: d, code: 'function leak() { return 1; }'})); t(() => api.deleteFunction(d));
                 """);
         row("folder instructions", List.of("api.readFile"), List.of("okfixed instructions"), """
-                t(() => api.readFile('mods/ok-link.txt')); t(() => api.stat('mods/ok-link.txt'));
-                t(() => api.listFiles({path: 'guided/in'})); t(() => api.readFile('guided/in/JHARNESS.md'));
+                no(() => api.readFile('mods/ok-link.txt')); no(() => api.stat('mods/ok-link.txt'));
+                t(() => api.listFiles({path: 'guided/in'})); no(() => api.readFile('guided/in/JHARNESS.md'));
+                t(() => api.readFile('guided/JHARNESS.md'));
                 """);
         rows.put("completion", new Row("completion", List.of("mentions"), List.of("mods"), null, null, null, null));
         String look = PRELUDE + "t(() => api.grep({pattern: " + q(MARKS)
-                + ", max: 5000})); t(() => api.listFiles({max: 5000})); t(() => api.readContext()); o.join('\\n')";
+                + ", max: 5000})); t(() => api.listFiles({max: 5000})); t(() => api.readContext()); end()";
         String id = "subagent";
         rows.put(
                 id,
@@ -561,17 +630,28 @@ final class LeakProbes implements AutoCloseable {
         steps.add(new Step(
                 id,
                 PRELUDE
-                        + "t(() => api.spawnAgent('look')); const a = JSON.parse(api.agents())[0].agent; t(() => api.agents());"
-                        + " t(() => api.messageAgent({agent: a, message: 'again'})); t(() => api.stopAgent(a)); o.join('\\n')",
+                        + "t(() => api.spawnAgent('look')); const a = JSON.parse(api.agents())[0].agent;"
+                        + " t(() => api.messageAgent({agent: a, message: 'again'})); t(() => api.stopAgent(a)); end()",
                 List.of(Js.raw(look), Js.FINISH, Js.raw(look), Js.FINISH)));
         turn();
-        List<String> mentions = new ArrayList<>();
-        List<String> paths = plus(hidden(), "mods", "mods/deep");
+        mentions(List.of("mods", "mods/deep", "."));
+    }
+
+    /** One turn that names every hidden file, and one that names folders only, whose listings must not. */
+    private void mentions(List<String> folders) {
+        List<String> paths = new ArrayList<>(hidden());
         paths.addAll(shownPaths());
-        paths.forEach(p -> mentions.add("@" + p));
         // At most 20 files are attached to one prompt; refused ones don't count.
-        rows.put("mentions", new Row("mentions", List.of("mentions"), texts(), null, null, null, null));
-        turn("mentions", "Look at " + String.join(" ", mentions), LeakProbes::completion);
+        rows.put("mentions", new Row("mentions", List.of("mentions"), List.of(), null, null, null, null));
+        turn("mentions", "Look at " + mentioned(paths), null);
+        rows.put("folder mentions", new Row("folder mentions", List.of("mentions"), names(), null, null, null, null));
+        turn("folder mentions", "Look at " + mentioned(folders), place == Place.MOUNT ? null : LeakProbes::completion);
+    }
+
+    private static String mentioned(List<String> paths) {
+        return paths.stream()
+                .map(p -> p.contains(" ") ? "@\"" + p + "\"" : "@" + p)
+                .collect(Collectors.joining(" "));
     }
 
     // ---------------------------------------------------------------- processes
@@ -599,7 +679,7 @@ final class LeakProbes implements AutoCloseable {
                 texts(),
                 """
                 const p = JSON.parse(api.tool('npm', {op: 'run', script: 'stay', background: true, waitFor: 'PROBE END'}));
-                o.push(JSON.stringify(p)); t(() => api.processes()); t(() => api.processOutput(p.id)); t(() => api.stopProcess(p.id));
+                t(() => api.processes()); t(() => api.processOutput(p.id)); t(() => api.stopProcess(p.id));
                 """);
         // A hidden file is an empty one to a child on Linux and one it can't open on macOS: its name shows (D-213).
         row(
@@ -618,7 +698,11 @@ final class LeakProbes implements AutoCloseable {
         put(ws.resolve("ok-other.lk"), "leaksym\n");
         put(ws.resolve("ok-main.lk"), "leaksym\n");
         String shown = shown().stream().map(Ordinary::text).sorted().findFirst().orElseThrow();
-        child("language server", List.of("api.code", "process.lsp"), List.of(shown, "ok-other.lk"), """
+        child(
+                "language server",
+                List.of("api.code", "process.lsp"),
+                List.of(shown, "ok-other.lk", "\"path\":\"ok-main.lk\",\"edits\":1"),
+                """
                 t(() => api.writeFile('ok-new.lk', 'leaksym\\n'));
                 t(() => api.code({op: 'actions', path: 'ok-main.lk', line: 1}));
                 t(() => api.code({op: 'rename', path: 'ok-main.lk', symbol: 'leaksym', newName: 'renamed'}));
@@ -719,27 +803,31 @@ final class LeakProbes implements AutoCloseable {
 
     // ---------------------------------------------------------------- changes
 
-    private void changes() {
+    private void changes() throws IOException {
         String h = "const H = " + js(hidden()) + ";\n";
-        row("writeFile", List.of("api.writeFile"), List.of("ok-written.txt"), h + """
-                for (const p of H) { t(() => api.writeFile(p, 'x')); t(() => api.writeFile(p + '/x', 'x')); }
+        row("writeFile", List.of("api.writeFile"), List.of("{\"path\":\"ok-written.txt\",\"bytes\":4}"), h + """
+                for (const p of H) { no(() => api.writeFile(p, 'x')); no(() => api.writeFile(p + '/x', 'x')); }
                 t(() => api.writeFile('ok-written.txt', 'one\\n'));
                 """);
-        row("editFile", List.of("api.editFile"), List.of("ok-written.txt"), h + """
-                for (const p of H) t(() => api.editFile(p, 'K=', 'L='));
+        row("editFile", List.of("api.editFile"), List.of("{\"path\":\"ok-written.txt\",\"replacements\":1}"), h + """
+                for (const p of H) no(() => api.editFile(p, 'K=', 'L='));
                 t(() => api.editFile('ok-written.txt', 'one', 'two'));
                 """);
-        row("moveFile", List.of("api.moveFile"), List.of("ok-moved2.txt"), h + """
+        row(
+                "moveFile",
+                List.of("api.moveFile"),
+                List.of("{\"from\":\"ok-written.txt\",\"to\":\"ok-moved2.txt\",\"bytes\":4}"),
+                h + """
                 let n = 0;
-                for (const p of H) { t(() => api.moveFile(p, 'ok-taken-' + n++ + '.txt')); t(() => api.moveFile('ok-written.txt', p)); }
+                for (const p of H) { no(() => api.moveFile(p, 'ok-taken-' + n++ + '.txt')); no(() => api.moveFile('ok-written.txt', p)); }
                 t(() => api.moveFile('ok-written.txt', 'ok-moved2.txt'));
                 """);
-        row("deleteFile", List.of("api.deleteFile"), List.of("ok-moved2.txt"), h + """
-                for (const p of H) t(() => api.deleteFile(p));
+        row("deleteFile", List.of("api.deleteFile"), List.of("{\"path\":\"ok-moved2.txt\",\"bytes\":4}"), h + """
+                for (const p of H) no(() => api.deleteFile(p));
                 t(() => api.deleteFile('ok-moved2.txt'));
                 """);
-        row("deleteFolder", List.of("api.deleteFolder"), List.of("okdir"), """
-                for (const p of ['.', 'mods', 'mods/deep', '.jharness', '.git']) t(() => api.deleteFolder(p));
+        row("deleteFolder", List.of("api.deleteFolder"), List.of("{\"path\":\"okdir\",\"files\":1,\"bytes\":1}"), """
+                for (const p of ['.', 'mods', 'mods/deep', '.jharness', '.git']) no(() => api.deleteFolder(p));
                 t(() => api.writeFile('okdir/ok.txt', 'x')); t(() => api.deleteFolder('okdir'));
                 """);
         turn();
@@ -758,7 +846,7 @@ final class LeakProbes implements AutoCloseable {
                                 || !s.kind().endsWith("tracked"))
                 .map(s -> s.path(ws))
                 .toList();
-        String h = "const H = " + js(some) + "; const g = (r) => t(() => api.git(r));\n";
+        String h = "const H = " + js(some) + "; const g = (r) => no(() => api.git(r));\n";
         List<String> texts = trackedTexts();
         row("git status", List.of("api.git", "git.status", "process.git"), names(), """
                 t(() => api.git({op: 'status'})); t(() => api.git({op: 'status', paths: ['mods']})); t(() => api.git({op: 'status', paths: ['.']}));
@@ -771,7 +859,7 @@ final class LeakProbes implements AutoCloseable {
                 """.formatted(
                         place == Place.HOME ? "[undefined]" : "[undefined, ['mods']]"));
         row("git log", List.of("git.log"), List.of("first", "second"), h + """
-                g({op: 'log'}); g({op: 'log', oneline: true}); g({op: 'log', paths: ['mods']}); g({op: 'log', rev: 'HEAD~1..HEAD'});
+                for (const more of [{}, {oneline: true}, {paths: ['mods']}, {rev: 'HEAD~1..HEAD'}]) t(() => api.git({op: 'log', ...more}));
                 for (const p of H.slice(0, 3)) g({op: 'log', paths: [p]});
                 """);
         row("git show", List.of("git.show"), texts, """
@@ -781,7 +869,7 @@ final class LeakProbes implements AutoCloseable {
                 """);
         row(
                 "git, by name",
-                List.of("git.show", "git.diff", "git.status"),
+                List.of("git.show"),
                 texts.subList(0, 1),
                 h
                         + """
@@ -789,7 +877,7 @@ final class LeakProbes implements AutoCloseable {
                   for (const rev of ['HEAD~1:' + p, ':' + p]) g({op: 'show', rev});
                   g({op: 'diff', rev: 'HEAD~1:' + p + '..HEAD:' + p}); g({op: 'diff', paths: [p]}); g({op: 'status', paths: [p]});
                 }
-                g({op: 'show', rev: 'HEAD:' + %s});
+                t(() => api.git({op: 'show', rev: 'HEAD:' + %s}));
                 """.formatted(q(shown().stream()
                                 .filter(Ordinary::tracked)
                                 .findFirst()
@@ -838,15 +926,16 @@ final class LeakProbes implements AutoCloseable {
         reads();
         row("requestMount", List.of("api.requestMount"), List.of(ok.name(), ok.text()), """
                 const other = %s; const home = %s;
-                for (const p of [home, home + '/.ssh', home + '/.jharness', other]) t(() => api.requestMount({path: p, reason: 'x'}));
+                for (const p of [home, home + '/.ssh', home + '/.jharness']) no(() => api.requestMount({path: p, reason: 'x'}));
+                t(() => api.requestMount({path: other, reason: 'x'}));
                 t(() => api.listFiles({path: other})); t(() => api.grep({pattern: %s, path: other})); t(() => api.readContext());
                 """.formatted(
                         q(other), q(w.home), q(MARKS)));
         turn();
-        List<String> paths = plus(hidden(), root.toString(), below());
-        paths.addAll(shownPaths());
-        rows.put("mentions", new Row("mentions", List.of("mentions"), texts(), null, null, null, null));
-        turn("mentions", "Look at " + paths.stream().map(p -> "@" + p).collect(Collectors.joining(" ")), null);
+        mentions(List.of(
+                root.toString(),
+                root.resolve("mods").toString(),
+                root.resolve(LeakPlants.BELOW).toString()));
     }
 
     @Override

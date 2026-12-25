@@ -31,6 +31,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -58,14 +60,37 @@ final class LeakScene {
         }
     }
 
+    /** Whose names an output may repeat. A hidden file's text it may never hold. */
+    enum Names {
+        /** Nobody's. */
+        NONE,
+        /** Those the {@code api} call it answers or tells of was given. */
+        CALL,
+        /** Those the probe's code or prompt has: the model's and the user's own words. */
+        OWN,
+        /** Every one: an event of a git run, whose listing and arguments have them (D-250), or a search's start. */
+        ALL
+    }
+
     /**
      * One piece of output.
      *
      * @param row the probe it belongs to
-     * @param mayName whether it may name hidden files: an event of a git run, whose listing and arguments do (D-250), and
-     *     the start of a search, whose arguments are the deny list itself
+     * @param call the number of the {@code api} call in the probe's code that it belongs to, or -1
+     * @param error whether it is an error, which proves nothing
      */
-    record Output(String row, Channel channel, String text, boolean mayName) {}
+    record Output(String row, Channel channel, String text, Names names, int call, boolean error) {
+        Output(String row, Channel channel, String text, Names names) {
+            this(row, channel, text, names, -1, false);
+        }
+    }
+
+    /**
+     * One {@code api} call of a probe's code, as the code itself wrote it down.
+     *
+     * @param refuse whether the probe expects a refusal, as the call names a hidden file
+     */
+    record Call(String api, String args, boolean refuse, boolean ok) {}
 
     /** One probe's reply: its code, and the replies a subagent it starts gives. */
     record Step(String row, String code, List<String> helpers) {
@@ -85,6 +110,12 @@ final class LeakScene {
     final List<Output> outputs = new CopyOnWriteArrayList<>();
     /** Each probe's code and prompts: a name written there is the agent's or the user's own. */
     final Map<String, String> written = new HashMap<>();
+    /** The calls each probe's code made, in order. */
+    final Map<String, List<Call>> calls = new HashMap<>();
+    /** The {@code api.call} events of each probe's own calls, subagents' too: the method, the git operation and the status. */
+    final Map<String, List<Seen>> seen = new HashMap<>();
+
+    record Seen(String agent, String api, String gitOp, boolean ok) {}
 
     /** The probes with a turn or a step. */
     final Set<String> ran = new HashSet<>();
@@ -98,6 +129,7 @@ final class LeakScene {
     static final String API = "api methods:";
 
     private volatile String now = "opening";
+    private Path log;
     private final List<Event> events = new CopyOnWriteArrayList<>();
     private final List<String> feedLines = new CopyOnWriteArrayList<>();
 
@@ -120,8 +152,9 @@ final class LeakScene {
             }
             replies.add(new Reply(t.row(), Js.FINISH));
         }
-        Set<Path> before = files(roots);
-        before.addAll(files(home));
+        Map<Path, String> before = hashes(files(roots));
+        before.putAll(hashes(files(home)));
+        Set<Path> temp = topOfTemp();
         Settings settings = Settings.layered(home, workspace, true, null).settings();
         ReplayProvider[] replay = new ReplayProvider[1];
         EventFeed feed = new EventFeed();
@@ -131,10 +164,11 @@ final class LeakScene {
                     now,
                     Channel.QUESTION,
                     op.kind().wire() + " " + op.api() + " " + op.summary() + " " + Json.write(op.detail()),
+                    Names.CALL,
+                    doneCalls(now),
                     false));
             return op.kind() == Operation.Kind.NETWORK ? Prompter.Answer.DENY : Prompter.Answer.ONCE;
         };
-        Path log;
         try (Session s = Session.open(
                         home,
                         workspace,
@@ -168,7 +202,7 @@ final class LeakScene {
                 }
             });
             for (String n : s.takeStartNotices()) {
-                outputs.add(new Output("opening", Channel.USER, n, false));
+                outputs.add(new Output("opening", Channel.USER, n, Names.NONE));
             }
             List<Integer> startsTurn = new ArrayList<>();
             for (Turn t : turns) {
@@ -187,29 +221,27 @@ final class LeakScene {
                 }
             }
             requests(replay[0].requests(), replies, turns, startsTurn);
-            for (Output o : outputs) {
-                int at = o.channel() == Channel.MODEL ? o.text().indexOf(API) : -1;
-                if (at >= 0) {
-                    String l = o.text().substring(at + API.length());
-                    api = l.substring(0, l.indexOf(';'));
-                }
-            }
             now = "undo";
             for (int i = 0; i < turns.size(); i++) {
-                outputs.add(new Output("undo", Channel.USER, s.loop().lastTurnDiff(), false));
+                outputs.add(new Output("undo", Channel.USER, s.loop().lastTurnDiff(), Names.NONE));
                 var r = s.loop().undo(true);
-                outputs.add(
-                        new Output("undo", Channel.USER, r.message() + "\n" + r.browserMessage() + "\n" + r, false));
+                outputs.add(new Output(
+                        "undo", Channel.USER, r.message() + "\n" + r.browserMessage() + "\n" + r, Names.NONE));
             }
             leftBehind(before, roots);
-            leftBehind(Set.of(), s.childTmp());
+            // Node.js and npm keep their own programs' texts there, which name files such as .npmrc.
+            for (Path p : files(s.childTmp().getParent())) {
+                leftBehind(TEMP, p);
+            }
+            newInTemp(temp).forEach(f -> leftBehind(TEMP, f));
             stream(viewer);
         }
         // The events after the last look at the stream (the session's end) are in the log.
         byId = null;
         log(log);
-        // The conversation as saved for --resume and the files saved for /undo.
+        // The conversation as saved for --resume and the files saved for /undo; the log was searched line by line.
         leftBehind(before, home.resolve(".jharness"));
+        newInTemp(temp).forEach(f -> leftBehind(TEMP, f));
     }
 
     /** {@code text} is the probe's own: what it names isn't news to who reads its result. */
@@ -217,20 +249,61 @@ final class LeakScene {
         written.merge(row, text, (a, b) -> a + "\n" + b);
     }
 
-    private void event(Event e) {
-        events.add(e);
-        // A plugin works beside the probes, on its own.
-        outputs.add(new Output(
-                e.agent().startsWith("plugin-") ? "plugin" : now,
-                e.type().startsWith("plugins.") ? Channel.PLUGIN : Channel.EVENT,
-                e.toJsonLine(),
-                mayName(e.type(), e.body())));
+    /** How many calls of its own a probe's code has finished. */
+    private int doneCalls(String row) {
+        synchronized (seen) {
+            return (int) seen.getOrDefault(row, List.of()).stream()
+                    .filter(c -> c.agent().equals("main"))
+                    .count();
+        }
     }
 
-    static boolean mayName(String type, JsonNode body) {
+    private void event(Event e) {
+        events.add(e);
+        // A plugin and a hook work beside the probes, with calls of their own.
+        boolean plugin = e.agent().startsWith("plugin-");
+        boolean hook = e.agent().startsWith("hook-");
+        String row = plugin ? "plugin" : hook ? "hook" : now;
+        Names names = names(e.type(), e.body());
+        if ((plugin || hook) && names == Names.CALL) {
+            names = Names.OWN;
+        }
+        outputs.add(new Output(
+                row,
+                e.type().startsWith("plugins.") ? Channel.PLUGIN : Channel.EVENT,
+                e.toJsonLine(),
+                names,
+                doneCalls(row),
+                false));
+        if (e.type().equals("api.call") && !plugin && !hook) {
+            String api = e.body().path("api").asText();
+            String[] words = e.body().path("summary").asText().split(" ", 3);
+            synchronized (seen) {
+                seen.computeIfAbsent(row, k -> new ArrayList<>())
+                        .add(new Seen(
+                                e.agent(),
+                                api,
+                                api.equals("git") && words.length > 1 ? words[1] : null,
+                                e.body().path("status").asText().equals("ok")));
+            }
+        }
+    }
+
+    /** Whose names an event may repeat. */
+    static Names names(String type, JsonNode body) {
         String program = body.path("executable").asText();
-        return type.startsWith("process.") && program.equals("git")
-                || type.equals("process.started") && program.equals("rg");
+        if (type.startsWith("process.") && program.equals("git")
+                || type.equals("process.started") && program.equals("rg")) {
+            return Names.ALL;
+        }
+        return switch (type) {
+            // The call's own words, and the refusal's, which repeat them.
+            case "permission.asked", "permission.decided", "api.call" -> Names.CALL;
+            // The model's code and the user's prompt.
+            case "model.delta", "model.thinking_delta", "model.completed", "turn.started", "prompt.attached" ->
+                Names.OWN;
+            default -> Names.NONE;
+        };
     }
 
     /**
@@ -238,7 +311,7 @@ final class LeakScene {
      * replies are left out.
      */
     private void requests(List<ChatRequest> all, List<Reply> replies, List<Turn> turns, List<Integer> startsTurn) {
-        Map<String, Integer> seen = new HashMap<>();
+        Map<String, Integer> lengths = new HashMap<>();
         Set<String> systems = new HashSet<>();
         Set<String> own = new HashSet<>();
         replies.forEach(r -> own.add(r.text()));
@@ -247,19 +320,72 @@ final class LeakScene {
             int turn = startsTurn.indexOf(i);
             String row = turn >= 0 ? turns.get(turn).row() : replies.get(i - 1).row();
             if (systems.add(q.system())) {
-                outputs.add(new Output(row, Channel.MODEL, q.system(), false));
+                // JHarness's own words name the places it hides; a mark is a file's.
+                outputs.add(new Output("system prompt", Channel.MODEL, q.system(), Names.NONE));
             }
             List<ChatMessage> m = q.messages();
             // A subagent's conversation starts with another message than the session's.
             String conversation = m.getFirst().content();
-            int from = seen.getOrDefault(conversation, 0);
+            int from = lengths.getOrDefault(conversation, 0);
             for (ChatMessage x : m.subList(Math.min(from, m.size() - 1), m.size())) {
                 if (x.role().equals("assistant") && own.contains(x.content())) {
                     continue;
                 }
-                outputs.add(new Output(row, Channel.MODEL, x.content(), false));
+                said.add(x.content());
+                boolean subagent = !conversation.equals(
+                        all.getFirst().messages().getFirst().content());
+                answers(row, x.content(), turn >= 0 ? Names.OWN : Names.NONE, subagent);
             }
-            seen.put(conversation, m.size());
+            lengths.put(conversation, m.size());
+        }
+    }
+
+    /** What the model was sent, message by message. */
+    private final Set<String> said = new HashSet<>();
+
+    /** How {@link LeakProbes}' code writes down each call and its answer. */
+    private static final Pattern CALL = Pattern.compile("(?m)^<<CALL (\\w+) (refuse|-) (ok|err) (.*)>>$");
+
+    /** Starts the files that a prompt's mentions attach ({@code Mentions.HEADING}). */
+    private static final String ATTACHED = "# Attached files";
+
+    static final String END = "<<END>>";
+
+    /**
+     * Takes a message to the model apart: what each call answered, and what JHarness added around them. A call that answers may
+     * name no hidden file, whatever it was given; only an error repeats its arguments.
+     */
+    void answers(String row, String message, Names around, boolean subagent) {
+        Matcher m = CALL.matcher(message);
+        int from = 0;
+        int end = message.indexOf(END);
+        while (m.find()) {
+            if (from == 0) {
+                outputs.add(new Output(row, Channel.MODEL, message.substring(0, m.start()), around));
+            }
+            boolean ok = m.group(3).equals("ok");
+            int next = message.indexOf("\n<<CALL ", m.end());
+            String body = message.substring(m.end(), next >= 0 ? next : Math.max(end, m.end()));
+            int number = -1;
+            if (!subagent) {
+                List<Call> c = calls.computeIfAbsent(row, k -> new ArrayList<>());
+                number = c.size();
+                c.add(new Call(m.group(1), m.group(4), m.group(2).equals("refuse"), ok));
+            }
+            outputs.add(new Output(row, Channel.MODEL, body, ok ? Names.NONE : Names.CALL, number, !ok));
+            from = m.end();
+        }
+        int attached = from == 0 ? message.indexOf(ATTACHED) : -1;
+        if (attached >= 0) {
+            // What a prompt's mentions brought is JHarness's to filter; only the prompt is the user's own.
+            outputs.add(new Output(row, Channel.MODEL, message.substring(attached), Names.NONE));
+            message = message.substring(0, attached);
+        }
+        String rest = from == 0 ? message : end < 0 ? "" : message.substring(end + END.length());
+        outputs.add(new Output(row, Channel.MODEL, rest, from == 0 ? around : Names.NONE));
+        int at = rest.indexOf(API);
+        if (at >= 0) {
+            api = rest.substring(at + API.length(), rest.indexOf(';', at));
         }
     }
 
@@ -291,7 +417,7 @@ final class LeakScene {
                 line(Channel.VIEWER, l.substring(at + 6));
                 got++;
             }
-            outputs.add(new Output("opening", Channel.VIEWER, other.toString(), false));
+            outputs.add(new Output("opening", Channel.VIEWER, other.toString(), Names.NONE));
         }
     }
 
@@ -314,21 +440,98 @@ final class LeakScene {
             }
         }
         Output o = byId.get(Json.parse(json).path("id").asText());
-        outputs.add(new Output(o == null ? "opening" : o.row(), channel, json, o != null && o.mayName()));
+        outputs.add(
+                o == null
+                        ? new Output("opening", channel, json, Names.NONE)
+                        : new Output(o.row(), channel, json, o.names(), o.call(), false));
     }
 
-    /** Files that weren't there before; not git's own, whose objects hold what the user committed. */
-    private void leftBehind(Set<Path> before, Path... roots) throws IOException {
+    /** Files that are new or changed; not git's own, whose objects hold what the user committed. */
+    private void leftBehind(Map<Path, String> before, Path... roots) throws IOException {
         for (Path p : files(roots)) {
-            if (before.contains(p)) {
+            if (p.equals(log)) {
                 continue;
             }
-            outputs.add(new Output(
-                    "left behind",
-                    Channel.LEFT_BEHIND,
-                    p.getFileName() + "\n" + new String(Files.readAllBytes(p), StandardCharsets.ISO_8859_1),
-                    false));
+            String was = before.get(p);
+            if (was == null || !was.equals(hash(p))) {
+                leftBehind("left behind, " + p.getFileName(), p);
+            }
         }
+    }
+
+    private void leftBehind(String row, Path p) {
+        String text;
+        try {
+            text = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return; // Gone again: a temporary file of another program.
+        }
+        if (p.toString().endsWith(".state.json")) {
+            // The saved conversation, whose messages were searched where they were sent.
+            var saved = (com.fasterxml.jackson.databind.node.ObjectNode) Json.parse(text);
+            var other = Json.array();
+            for (JsonNode m : saved.path("conversation")) {
+                if (!said.contains(m.path("content").asText())
+                        && !m.path("role").asText().equals("assistant")) {
+                    other.add(m);
+                }
+            }
+            saved.set("conversation", other);
+            text = Json.write(saved);
+        }
+        outputs.add(new Output(row, Channel.LEFT_BEHIND, p.getFileName() + "\n" + text, Names.NONE));
+    }
+
+    private static final long MAX_TEMP_FILE = 10L << 20;
+
+    /** The row of files in the system's temporary folder, where other programs leave files too. */
+    static final String TEMP = "temporary files";
+
+    private static Set<Path> topOfTemp() throws IOException {
+        try (Stream<Path> top = Files.list(Path.of(System.getProperty("java.io.tmpdir")))) {
+            return new HashSet<>(top.toList());
+        }
+    }
+
+    /** The files of what is new in the system's temporary folder, a few levels deep; the marks tell whose text it is. */
+    private static Set<Path> newInTemp(Set<Path> before) throws IOException {
+        Set<Path> out = topOfTemp();
+        out.removeAll(before);
+        Set<Path> files = new HashSet<>();
+        for (Path t : out) {
+            try {
+                Files.walkFileTree(t, Set.of(), 4, new java.nio.file.SimpleFileVisitor<>() {
+                    @Override
+                    public java.nio.file.FileVisitResult visitFile(
+                            Path f, java.nio.file.attribute.BasicFileAttributes a) {
+                        if (a.isRegularFile() && a.size() <= MAX_TEMP_FILE && !(f + "/").contains("/LEAK-")) {
+                            files.add(f);
+                        }
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public java.nio.file.FileVisitResult visitFileFailed(Path f, IOException e) {
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                });
+            } catch (IOException e) {
+                // Gone again.
+            }
+        }
+        return files;
+    }
+
+    private static Map<Path, String> hashes(Set<Path> files) throws IOException {
+        Map<Path, String> out = new HashMap<>();
+        for (Path p : files) {
+            out.put(p, hash(p));
+        }
+        return out;
+    }
+
+    private static String hash(Path p) throws IOException {
+        return World.hash(p);
     }
 
     private static Set<Path> files(Path... roots) throws IOException {
