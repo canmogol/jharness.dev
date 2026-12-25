@@ -35,6 +35,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T022 Other programs' temporary files can't fail the suite; `@` completion is tried in a mount too (S3, S4; AC-02, AC-04)
 - [x] T023 The records say what is fixed, and where open leaks are kept (S5; AC-08)
 - [x] T024 A glob's own text tells whether it names a folder or definitions; one from the workspace's top names no definition by its short path; a hidden project definition leaves the user's own usable (third review U1–U5; AC-05)
+- [x] T025 A glob with very many choices in braces doesn't hold up the start (AC-05)
 
 ## Traceability
 
@@ -44,7 +45,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-02 | T003, T004, T005, T006, T016, T019, T022 |
 | AC-03 | T003, T004, T005, T014 |
 | AC-04 | T002, T015, T017, T022 |
-| AC-05 | T008, T011, T013, T020, T021, T024 |
+| AC-05 | T008, T011, T013, T020, T021, T024, T025 |
 | AC-06 | T007, T017 |
 | AC-07 | T009, T011, T018 |
 | AC-08 | T010, T023 |

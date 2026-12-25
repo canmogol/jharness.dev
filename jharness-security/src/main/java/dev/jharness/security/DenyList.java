@@ -99,7 +99,11 @@ public final class DenyList {
                 return true;
             }
             if (inWorkspace && glob.denied(full)) {
-                for (String name : alternatives(m.name())) {
+                List<String> choices = alternatives(m.name());
+                if (choices.isEmpty()) {
+                    return true;
+                }
+                for (String name : choices) {
                     String top = withoutAnyNames(name);
                     boolean whole = top.isEmpty() || alone(m.with(top)).denied(folder);
                     if (!whole && alone(m.with(name)).denied(full)) {
@@ -133,7 +137,13 @@ public final class DenyList {
         return new DenyList(List.of(glob), false, ignoreCase, reading);
     }
 
-    /** A valid glob without its braces: one for each choice. */
+    /** The most choices in braces that are asked one by one. */
+    private static final int MAX_CHOICES = 1000;
+
+    /**
+     * A valid glob without its braces: one for each choice. Empty when there are more than {@link #MAX_CHOICES}: each group
+     * multiplies them, and a project's list is read before the user trusts the project.
+     */
     private static List<String> alternatives(String glob) {
         List<String> out = new ArrayList<>(List.of(""));
         List<String> before = List.of();
@@ -152,6 +162,9 @@ public final class DenyList {
                 before = List.copyOf(out);
             } else if (inGroup && c == ',') {
                 done.addAll(out);
+                if (done.size() > MAX_CHOICES) {
+                    return List.of();
+                }
                 out = new ArrayList<>(before);
             } else if (inGroup && c == '}') {
                 done.addAll(out);
