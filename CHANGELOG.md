@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: 1600618fca821ff24c091abad73611d00b5825bd -->
+<!-- last-commit: 1076eed5367e7d647a8677d7b31738e9f28f8593 -->
+
+## 2026-12-25 · 220 Canary leak test
+
+- A new test plants hidden files, tries every `api` method, git operation and kind of process against them, and searches everything that comes out. A new way for the agent to reach files fails the build until the test covers it.
+- Fix: `api.skill` leaves out and refuses files on the deny list in a skill's folder, also in your own skills.
+- Fix: refusals and errors of `api.deleteFolder` and of a language server's edit no longer name a hidden file, and neither do the events of a search in your home folder or a mount.
+- **Changed:** a skill, command, function or agent whose own file `files.deny` names doesn't load; `/extensions` says why. Naming `.jharness` or a whole folder of them, such as `.jharness/skills/**`, turns nothing off. `docs/extensions.md` has the rule. Tool definitions, hooks and plugins on the list still load.
+- Fix: a project's deny list with very many choices in braces can't hold up the start.
 
 ## 2026-12-24 · 231 Undo names every change of yours
 
