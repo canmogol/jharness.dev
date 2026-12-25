@@ -176,7 +176,7 @@ class JsBlocksTest {
     /** Spec 160: the patterns stay linear on long replies made to slow them. */
     @Test
     void codeWithoutItsOpeningLineIsLinearOnLongReplies() {
-        // A few seconds in all; a pattern that is quadratic on one of these takes longer than the limit on that one alone.
+        // A few seconds in all; on one of these a quadratic pattern alone takes longer than the limit.
         assertTimeoutPreemptively(java.time.Duration.ofSeconds(60), () -> {
             int n = 200_000;
             for (String part : new String[] {
