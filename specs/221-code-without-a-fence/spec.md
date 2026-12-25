@@ -1,6 +1,6 @@
 # Spec 221 — Code without its opening line
 
-Status: In progress · Phase: After 0.0.4 · Created: 2026-12-25
+Status: Done · Phase: After 0.0.4 · Created: 2026-12-25
 
 ## Summary
 

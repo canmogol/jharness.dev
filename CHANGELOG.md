@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: 1076eed5367e7d647a8677d7b31738e9f28f8593 -->
+<!-- last-commit: 47aa32e75aa05d34ede859f8c8e24f61b05755f1 -->
+
+## 2026-12-25 · 221 Code without its opening line
+
+- When the model leaves out the opening ```` ```js ```` line and the rest is clearly its code, the code runs. The terminal and the browser viewer mark such a step. Permissions decide each call as before.
+- Other code that didn't run gets up to two reminders, where it got one.
+- **Changed:** a turn whose last reply still holds code that never ran ends with the new stop reason `no_action`, and `jharness -p` exits with 1. It was `done` and 0. A plain answer stays `done` with exit code 0.
+- With `-p`, automatic turns (`agent.autoTurns`) stop on `no_action`.
+- Events: `loop.code` can have `fence: "missing"`, `loop.nudged` has `attempt`, and `turn.completed` and `subagent.completed` can have `no_action`.
 
 ## 2026-12-25 · 220 Canary leak test
 

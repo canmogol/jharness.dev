@@ -1,6 +1,6 @@
 # Plan 221 — Code without its opening line
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-25
+Spec: `spec.md` · Status: Done · Created: 2026-12-25
 
 ## Approach
 
@@ -51,10 +51,10 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-25
 
 ## Checks
 
-- [ ] Full tests on Linux; the modules touched on macOS
-- [ ] The `spotbugs` and `lint` jobs' commands
-- [ ] Terminal and browser checks on Linux and macOS
-- [ ] CI green
+- [x] Full tests on Linux; the modules touched on macOS
+- [x] The `spotbugs` and `lint` jobs' commands
+- [x] Terminal and browser checks on Linux and macOS
+- [x] CI green
 
 ## Risks
 
