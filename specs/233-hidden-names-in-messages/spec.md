@@ -41,7 +41,7 @@ Three places still named a file that is hidden from the agent, all found by the 
 | --- | --- |
 | AC-01 | A refused `switch`, `pull` or `restore` that would change a `.jharness` folder names no hidden path; a path the agent may see is named as before |
 | AC-02 | A refusal for a repository inside this one names no hidden path; one the agent may see is named as before |
-| AC-03 | When anything JHarness asks git for a call fails, git's words in the message name no hidden file, are at most 30,000 characters and cut at a line; a failed `log`, `branch` or `status` names none either; `.git/config` and a lock file are still named |
+| AC-03 | When anything JHarness asks git for a call fails, git's words in the message name no hidden file; a refusal repeats at most 30,000 characters of them, cut at a line; a failed `log`, `branch` or `status` names none either; `.git/config` and a lock file are still named |
 | AC-04 | `process.completed` of `rg` holds no name and no text of a file the file policy hides, for `api.grep` and `api.listFiles`, in the workspace and in a mount, also when the search is stopped |
 | AC-05 | Ordinary results, a build folder's own files too, and an error that ends a search still show in that event; the call's answer doesn't change |
 | AC-06 | A name is checked against a glob of 200 groups or 60 stars in well under a second, whether it matches or not |
