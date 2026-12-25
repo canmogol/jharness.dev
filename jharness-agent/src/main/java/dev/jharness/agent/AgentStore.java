@@ -6,6 +6,7 @@ import dev.jharness.config.ConfigException;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import dev.jharness.security.DenyList;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,7 +30,7 @@ import java.util.function.Supplier;
  */
 final class AgentStore {
 
-    static final List<String> FILES = List.of("agent.json", "prompt.md", "helpers.js");
+    static final List<String> FILES = List.of(AgentDefinition.FILES);
     static final Set<String> FIELDS =
             Set.of("name", "description", "prompt", "helpers", "model", "tools", "maxSteps", "mode", "scope");
 
@@ -56,6 +57,7 @@ final class AgentStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
+    private final DenyList deny;
     private final Predicate<String> knownModel;
     /** The {@code api} methods an agent may call, by agent name; null for all. */
     private final Function<String, Set<String>> toolsOf;
@@ -67,6 +69,7 @@ final class AgentStore {
             Path home,
             Path workspace,
             boolean trusted,
+            DenyList deny,
             Predicate<String> knownModel,
             Function<String, Set<String>> toolsOf,
             EventBus bus,
@@ -74,6 +77,7 @@ final class AgentStore {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
+        this.deny = deny;
         this.knownModel = knownModel;
         this.toolsOf = toolsOf;
         this.bus = bus;
@@ -93,7 +97,10 @@ final class AgentStore {
         var o = Json.object();
         var a = o.putArray("agents");
         var e = o.putArray("errors");
-        for (AgentDefinition.Found f : AgentDefinition.find(home, workspace, trusted)) {
+        for (AgentDefinition.Found f : AgentDefinition.find(home, workspace, trusted, deny)) {
+            if (f.denied()) {
+                continue; // the user's list says why
+            }
             String path = (f.source().equals("user") ? "~/.jharness/agents/" : ".jharness/agents/") + f.name() + "/";
             if (f.ignored()) {
                 e.addObject().put("path", path).put("error", "ignored: the project isn't trusted");
@@ -158,7 +165,7 @@ final class AgentStore {
             throw new IllegalArgumentException(
                     "\"name\" uses lower-case letters, digits and '-', at most 40 (it's the folder's name)");
         }
-        String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
+        String scope = q.path("scope").asText(defaultScope(name, delete));
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
@@ -173,6 +180,14 @@ final class AgentStore {
         }
         Path root = scope.equals("user") ? userFolder(home) : projectFolder(workspace);
         Path dir = root.resolve(name);
+        Map<String, String> files = delete ? Map.of() : files(q);
+        // An agent always has an agent.json, so its name decides for a delete too.
+        java.util.Set<String> touched = new java.util.HashSet<>(files.keySet());
+        touched.add("agent.json");
+        DeniedDefinitions.refuse(
+                DeniedDefinitions.of(deny, "agents", scope).refuses(dir, name, touched, AgentDefinition.FILES),
+                "agent",
+                name);
         checkFolders(root, dir);
         String shown = (scope.equals("user") ? "~/.jharness/agents/" : ".jharness/agents/") + name + "/";
         boolean exists = Files.isRegularFile(dir.resolve("agent.json"), LinkOption.NOFOLLOW_LINKS);
@@ -196,7 +211,6 @@ final class AgentStore {
                     text.toString().strip(),
                     "delete the agent " + name + " (" + shown + ")");
         }
-        Map<String, String> files = files(q);
         AgentDefinition def = stage(name, scope, files);
         if (def.model() != null && !knownModel.test(def.model())) {
             throw new IllegalArgumentException(
@@ -344,17 +358,23 @@ final class AgentStore {
         }
     }
 
-    /** A delete without a scope finds the agent: the project's first, as it hides the user's. */
-    private String deleteScope(String name) {
-        if (trusted
-                && Files.isRegularFile(
-                        projectFolder(workspace).resolve(name).resolve("agent.json"), LinkOption.NOFOLLOW_LINKS)) {
+    /**
+     * The scope of a call that gives none: the project, but for a delete where only the user has one. A project's own on the
+     * deny list is left out, so that the user's of the same name can be saved and deleted.
+     */
+    private String defaultScope(String name, boolean delete) {
+        Path project = projectFolder(workspace).resolve(name);
+        boolean hidden = DeniedDefinitions.of(deny, "agents", "project")
+                .refuses(project, name, Set.of("agent.json"), AgentDefinition.FILES);
+        if (!hidden
+                && (!delete
+                        || trusted && Files.isRegularFile(project.resolve("agent.json"), LinkOption.NOFOLLOW_LINKS))) {
             return "project";
         }
         if (Files.isRegularFile(userFolder(home).resolve(name).resolve("agent.json"), LinkOption.NOFOLLOW_LINKS)) {
             return "user";
         }
-        return trusted ? "project" : "user";
+        return trusted || !delete ? "project" : "user";
     }
 
     private static String read(Path f) {

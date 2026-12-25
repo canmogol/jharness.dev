@@ -6,8 +6,13 @@ Linux and macOS CI runners have one, so a skip there means the security checks d
 module that has tests but no reports, it fails too: a gate that reads nothing passes nothing. Run after the JVM tests:
 
     python3 -I scripts/sandbox-skips.py .
+
+Spec 220: the native smoke's lines too, which are JSON objects with a check, a status and a detail:
+
+    python3 -I scripts/sandbox-skips.py --smoke FILE
 """
 import glob
+import json
 import os
 import re
 import sys
@@ -44,7 +49,39 @@ def missing_reports(root):
     return missing
 
 
+def smoke_skips(path):
+    """Each skipped check of a smoke run whose detail names the sandbox, and how many security checks there were."""
+    found = []
+    checks = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(r, dict) or not str(r.get("check", "")).startswith("security "):
+                continue
+            checks += 1
+            if r.get("status") == "skip" and NO_SANDBOX.search(str(r.get("detail", ""))):
+                found.append((r["check"], str(r["detail"])[:300]))
+    return found, checks
+
+
+def smoke(path):
+    found, checks = smoke_skips(path)
+    if not checks:
+        sys.exit(f"{path} has no security check: the smoke didn't run them, or its output changed")
+    for name, reason in found:
+        print(f"::error::{name} skipped: {reason}")
+    if found:
+        sys.exit(f"{len(found)} check(s) that need the OS sandbox were skipped on a runner that has one")
+    print("no sandbox check was skipped")
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--smoke":
+        smoke(sys.argv[2])
+        return
     root = sys.argv[1] if len(sys.argv) > 1 else "."
     if not glob.glob(os.path.join(root, "**", "target", "surefire-reports", "TEST-*.xml"), recursive=True):
         sys.exit(f"no TEST-*.xml report under {root}: run the tests first, or the reports moved")

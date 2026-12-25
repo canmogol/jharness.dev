@@ -3,6 +3,7 @@
 
     python3 -I scripts/test-gates-test.py
 """
+import json
 import os
 import subprocess
 import sys
@@ -73,6 +74,22 @@ def sandbox_cases():
               and "c has" not in out, out)
 
 
+def smoke_cases():
+    def line(check, status, detail):
+        return json.dumps({"check": check, "status": status, "detail": detail}) + "\n"
+    ok = "not JSON\n" + line("api", "pass", "") + line("security ESC-04", "pass", "contained")
+    for name, text, fails in [
+        ("no skips", ok, False),
+        ("a skip for want of a tool", ok + line("security LEAK project: npm", "skip", "npm is not installed"), False),
+        ("a skip for want of the sandbox", ok + line("security LEAK project: git show", "skip", "no OS sandbox here: bwrap"), True),
+        ("no security check at all", line("api", "pass", ""), True),
+    ]:
+        with tempfile.TemporaryDirectory() as d:
+            write(os.path.join(d, "smoke.jsonl"), text)
+            code, out = run("sandbox-skips.py", "--smoke", os.path.join(d, "smoke.jsonl"))
+            check(f"smoke {'fails' if fails else 'passes'}: {name}", (code != 0) == fails, out)
+
+
 def coverage_cases():
     with tempfile.TemporaryDirectory() as d:
         write(os.path.join(d, "jharness-net", "target", "site", "jacoco", "jacoco.csv"),
@@ -98,4 +115,5 @@ def coverage_cases():
 
 if __name__ == "__main__":
     sandbox_cases()
+    smoke_cases()
     coverage_cases()

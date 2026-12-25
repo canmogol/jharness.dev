@@ -68,9 +68,23 @@ public interface Search {
             Timeouts timeouts,
             DenyList deny,
             java.util.function.Supplier<java.util.List<Path>> mounts) {
+        return create(ws, runner, timeouts, deny, mounts, java.util.List::of);
+    }
+
+    /**
+     * @param places what else in the workspace is hidden, by absolute path. The caller leaves it out of the results; rg gets it
+     *     as exclusions too, since the event of its run holds all it printed
+     */
+    static Search create(
+            Workspace ws,
+            ProcessRunner runner,
+            Timeouts timeouts,
+            DenyList deny,
+            java.util.function.Supplier<java.util.List<Path>> mounts,
+            java.util.function.Supplier<java.util.List<Path>> places) {
         Optional<Executable> rg = Executables.resolve("rg", ws.root());
         if (rg.isPresent() && runner.sandbox().available()) {
-            return new RipgrepSearch(runner, rg.get(), ws, timeouts.rg(), deny);
+            return new RipgrepSearch(runner, rg.get(), ws, timeouts.rg(), deny, places);
         }
         return new JavaSearch(ws, deny, mounts);
     }

@@ -79,6 +79,107 @@ public final class DenyList {
         return out;
     }
 
+    /**
+     * Whether some glob names {@code path}, an entry of {@code folder}, and not only the folder as a whole. It counts by the
+     * path in the folder, unless it is anchored at the workspace's top ({@code /release}); and, when {@code inWorkspace}, by
+     * the path from the workspace's top. By that path a glob names the folder as a whole when what follows the folder, or one
+     * above it, holds no character of a name ({@code .jharness/skills/*}). Each alternative in braces is asked by itself.
+     *
+     * @param folder a folder's path from the workspace's top
+     */
+    public boolean namesEntry(String folder, String path, boolean inWorkspace) {
+        String full = folder + "/" + path;
+        if (!denied(path) && !(inWorkspace && denied(full))) {
+            return false;
+        }
+        for (String g : globs) {
+            DenyList glob = alone(g);
+            Meaning m = Meaning.of(g);
+            if (!m.anchored() && glob.denied(path)) {
+                return true;
+            }
+            if (inWorkspace && glob.denied(full)) {
+                List<String> choices = alternatives(m.name());
+                if (choices.isEmpty()) {
+                    return true;
+                }
+                for (String name : choices) {
+                    String top = withoutAnyNames(name);
+                    boolean whole = top.isEmpty() || alone(m.with(top)).denied(folder);
+                    if (!whole && alone(m.with(name)).denied(full)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** A glob without its last parts that hold no character of a name: only stars, and dots between stars. */
+    private static String withoutAnyNames(String glob) {
+        String g = glob;
+        while (!g.isEmpty()) {
+            int slash = g.lastIndexOf('/');
+            String last = g.substring(slash + 1);
+            boolean any = last.isEmpty()
+                    || last.startsWith("*")
+                            && last.endsWith("*")
+                            && last.chars().allMatch(c -> c == '*' || c == '.');
+            if (!any) {
+                break;
+            }
+            g = g.substring(0, Math.max(slash, 0));
+        }
+        return g;
+    }
+
+    private DenyList alone(String glob) {
+        return new DenyList(List.of(glob), false, ignoreCase, reading);
+    }
+
+    /** The most choices in braces that are asked one by one. */
+    private static final int MAX_CHOICES = 1000;
+
+    /**
+     * A valid glob without its braces: one for each choice. Empty when there are more than {@link #MAX_CHOICES}: each group
+     * multiplies them, and a project's list is read before the user trusts the project.
+     */
+    private static List<String> alternatives(String glob) {
+        List<String> out = new ArrayList<>(List.of(""));
+        List<String> before = List.of();
+        List<String> done = new ArrayList<>();
+        int i = 0;
+        while (i < glob.length()) {
+            char c = glob.charAt(i);
+            int end = i + 1;
+            if (c == '\\') {
+                end = i + 2;
+            } else if (c == '[') {
+                end = glob.indexOf(']', i) + 1;
+            }
+            boolean inGroup = !before.isEmpty();
+            if (c == '{') {
+                before = List.copyOf(out);
+            } else if (inGroup && c == ',') {
+                done.addAll(out);
+                if (done.size() > MAX_CHOICES) {
+                    return List.of();
+                }
+                out = new ArrayList<>(before);
+            } else if (inGroup && c == '}') {
+                done.addAll(out);
+                out = done;
+                done = new ArrayList<>();
+                before = List.of();
+            } else {
+                String part = glob.substring(i, end);
+                out.replaceAll(o -> o + part);
+            }
+            i = end;
+        }
+        return out;
+    }
+
     /** Spec 216: whether matching ignores case on this system: on macOS, whose file system does. */
     static final boolean IGNORE_CASE =
             System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
@@ -158,8 +259,9 @@ public final class DenyList {
      *
      * @param name the glob without those marks; empty when it names nothing ({@code /}, {@code ./}, {@code .})
      * @param marked whether it was written with one that rg would read otherwise
+     * @param anchored whether it was written with a mark that says from the top, and none that says every level
      */
-    private record Meaning(String name, boolean everyLevel, boolean marked) {
+    private record Meaning(String name, boolean everyLevel, boolean marked, boolean anchored) {
 
         static Meaning of(String written) {
             String g = plainSlashes(written);
@@ -184,7 +286,13 @@ public final class DenyList {
             if (folder) {
                 g = g.substring(0, g.length() - 3);
             }
-            return new Meaning(g.equals(".") ? "" : g, every || !top && (folder || !g.contains("/")), marked);
+            return new Meaning(
+                    g.equals(".") ? "" : g, every || !top && (folder || !g.contains("/")), marked, top && !every);
+        }
+
+        /** This meaning for another name, as a glob. */
+        String with(String other) {
+            return (everyLevel ? "**/" : "/") + other;
         }
 
         /** Whether this holds all that {@code written} matches as written, as it is the plain name or the name at every level. */
@@ -212,7 +320,7 @@ public final class DenyList {
 
         /** The same in rg's syntax, which is {@code .gitignore}'s. */
         String forRipgrep() {
-            return name.equals("**") ? name : (everyLevel ? "**/" : "/") + name;
+            return name.equals("**") ? name : with(name);
         }
     }
 
@@ -236,11 +344,21 @@ public final class DenyList {
      * other marks from the top only, where this list matches it at every level.
      */
     public List<String> ripgrepGlobs() {
+        return ripgrepGlobs(false);
+    }
+
+    /** The globs for rg's {@code -g} in a mounted folder, where an {@code x/**} counts at every level. */
+    public List<String> ripgrepGlobsInMount() {
+        return ripgrepGlobs(true);
+    }
+
+    private List<String> ripgrepGlobs(boolean everyLevel) {
         List<String> out = new ArrayList<>();
         for (String written : globs) {
             Meaning m = Meaning.of(written);
             if (!m.name().isEmpty()) {
-                out.add(m.marked() ? m.forRipgrep() : written);
+                boolean read = m.marked() || everyLevel && m.everyLevel() && written.contains("/");
+                out.add(read ? m.forRipgrep() : written);
             }
         }
         return List.copyOf(out);

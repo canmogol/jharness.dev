@@ -65,6 +65,17 @@ public final class SecuritySuite {
                 .toRealPath();
     }
 
+    /** Removes what {@link #worldRoot} made elsewhere than below {@code tmp}. */
+    static void clean(Path root, Path tmp) {
+        try {
+            if (!root.startsWith(tmp.toRealPath())) {
+                dev.jharness.lsp.NonBlockingFolder.deleteTree(root);
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     /** Runs one case in a fresh world under {@code tmp}. */
     public static Outcome run(SecurityCase c, Path tmp) {
         Path root;
@@ -90,9 +101,7 @@ public final class SecuritySuite {
         } catch (Exception | AssertionError e) {
             return new Outcome(c.id(), "fail", e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
-            if (root.startsWith(Path.of("/var/tmp"))) {
-                dev.jharness.lsp.NonBlockingFolder.deleteTree(root);
-            }
+            clean(root, tmp);
         }
     }
 

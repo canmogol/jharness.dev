@@ -92,6 +92,9 @@ public final class LanguageServers implements AutoCloseable {
     private final EventBus bus;
     private final Supplier<Origin> origin;
     private final Predicate<Path> readable;
+    /** Whether a path, in the workspace or not, is hidden from the agent: no message names it. */
+    private final Predicate<Path> hidden;
+
     private final Map<Key, LspServer> running = new LinkedHashMap<>();
     private final Map<String, Integer> crashes = new LinkedHashMap<>();
     private final Map<String, String> disabled = new LinkedHashMap<>();
@@ -133,7 +136,22 @@ public final class LanguageServers implements AutoCloseable {
             EventBus bus,
             Supplier<Origin> origin,
             Predicate<Path> readable) {
+        this(settings, runner, workspace, home, trusted, bus, origin, readable, p -> false);
+    }
+
+    /** As above; {@code hidden} says whether a path is hidden from the agent, so that no message names it. */
+    public LanguageServers(
+            LanguageServerSettings settings,
+            ProcessRunner runner,
+            Path workspace,
+            Path home,
+            boolean trusted,
+            EventBus bus,
+            Supplier<Origin> origin,
+            Predicate<Path> readable,
+            Predicate<Path> hidden) {
         this.readable = readable;
+        this.hidden = hidden;
         this.runner = runner;
         this.workspace = workspace;
         this.home = home;
@@ -737,6 +755,10 @@ public final class LanguageServers implements AutoCloseable {
     /** Whether the agent may read this workspace path and it goes through no link. */
     boolean readable(Path f) {
         return f.startsWith(workspace) && !f.equals(workspace) && readable.test(f);
+    }
+
+    boolean hidden(Path f) {
+        return hidden.test(f);
     }
 
     static String label(LanguageServerSettings.Server s) {

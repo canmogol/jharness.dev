@@ -130,6 +130,27 @@ public final class WorkspaceEdits {
             LanguageServerSettings.Edits limits,
             long deadlineNanos)
             throws Refused {
+        return plan(edit, workspace, sent, mayBeOld, p -> false, limits, deadlineNanos);
+    }
+
+    /** What a message calls a file the server's edit names and the agent may not know of. */
+    public static final String HIDDEN = "a file hidden from the agent";
+
+    /**
+     * As above.
+     *
+     * @param hidden whether a path is hidden from the agent: an edit that names one is refused before anything is read, and
+     *     the message doesn't name it, as the server chose it and not the agent
+     */
+    static Plan plan(
+            JsonNode edit,
+            Path workspace,
+            Function<Path, LspServer.Sent> sent,
+            java.util.function.Predicate<Path> mayBeOld,
+            java.util.function.Predicate<Path> hidden,
+            LanguageServerSettings.Edits limits,
+            long deadlineNanos)
+            throws Refused {
         if (edit == null || edit.isNull() || edit.isMissingNode()) {
             return Plan.NONE;
         }
@@ -137,7 +158,7 @@ public final class WorkspaceEdits {
             throw new Refused("the server's edit isn't a WorkspaceEdit");
         }
         Map<Path, Entry> files = new LinkedHashMap<>();
-        Loader load = new Loader(workspace, files, limits);
+        Loader load = new Loader(workspace, files, limits, hidden);
         Budget budget = new Budget(limits, deadlineNanos);
         if (edit.has("documentChanges") && !edit.get("documentChanges").isNull()) {
             JsonNode dc = edit.get("documentChanges");
@@ -146,14 +167,14 @@ public final class WorkspaceEdits {
             }
             // Counted before any work, so a long list is refused without reading a file for it.
             budget.count(dc.size());
-            Set<Path> current = refuseOlder(dc, workspace, sent, mayBeOld, load, budget);
+            Set<Path> current = refuseOlder(dc, sent, mayBeOld, load, budget);
             for (JsonNode c : dc) {
                 budget.check();
                 if (c.has("kind")) {
-                    resource(c, workspace, load);
+                    resource(c, load);
                 } else {
                     JsonNode td = c.path("textDocument");
-                    Path p = path(td.path("uri"), workspace);
+                    Path p = load.path(td.path("uri"));
                     JsonNode v = td.get("version");
                     Integer version = v == null || v.isNull() ? null : v.isInt() ? v.asInt() : -1;
                     text(load.get(p), c.path("edits"), version, sent.apply(p), current.contains(p), budget);
@@ -166,7 +187,7 @@ public final class WorkspaceEdits {
             }
             for (var e : ch.properties()) {
                 budget.check();
-                Path p = path(new com.fasterxml.jackson.databind.node.TextNode(e.getKey()), workspace);
+                Path p = load.path(new com.fasterxml.jackson.databind.node.TextNode(e.getKey()));
                 text(load.get(p), e.getValue(), null, sent.apply(p), false, budget);
             }
         }
@@ -241,11 +262,32 @@ public final class WorkspaceEdits {
         final LanguageServerSettings.Edits limits;
 
         private final Path workspace;
+        private final java.util.function.Predicate<Path> hidden;
+        /** The paths asked about, as an edit may name one file in many changes. */
+        private final Map<Path, Boolean> asked = new java.util.HashMap<>();
 
-        Loader(Path workspace, Map<Path, Entry> files, LanguageServerSettings.Edits limits) {
+        Loader(
+                Path workspace,
+                Map<Path, Entry> files,
+                LanguageServerSettings.Edits limits,
+                java.util.function.Predicate<Path> hidden) {
+            this.hidden = hidden;
             this.workspace = workspace;
             this.files = files;
             this.limits = limits;
+        }
+
+        /** {@link WorkspaceEdits#path}, after a look whether it is hidden: every later message may name it. */
+        Path path(JsonNode uri) throws Refused {
+            refuseHidden(uri);
+            return WorkspaceEdits.path(uri, workspace);
+        }
+
+        void refuseHidden(JsonNode uri) throws Refused {
+            Path p = uri == null || !uri.isTextual() ? null : LspServer.path(uri.asText());
+            if (p != null && !dev.jharness.events.RealPath.reserved(p) && asked.computeIfAbsent(p, hidden::test)) {
+                throw new Refused("the server's edit changes " + HIDDEN + "; api.code doesn't apply that");
+            }
         }
 
         Entry get(Path p) throws Refused {
@@ -414,14 +456,14 @@ public final class WorkspaceEdits {
     }
 
     /** A create, rename or delete of a file. Only create and rename are allowed, and neither may overwrite. */
-    private static void resource(JsonNode c, Path workspace, Loader load) throws Refused {
+    private static void resource(JsonNode c, Loader load) throws Refused {
         String kind = c.path("kind").asText("");
         JsonNode opts = c.path("options");
         boolean overwrite = opts.path("overwrite").asBoolean(false);
         boolean ignore = opts.path("ignoreIfExists").asBoolean(false);
         switch (kind) {
             case "create" -> {
-                Entry e = load.get(path(c.get("uri"), workspace));
+                Entry e = load.get(load.path(c.get("uri")));
                 if (e.current != null) {
                     if (overwrite) {
                         throw new Refused(
@@ -435,8 +477,8 @@ public final class WorkspaceEdits {
                 e.current = "";
             }
             case "rename" -> {
-                Entry from = load.get(path(c.get("oldUri"), workspace));
-                Entry to = load.get(path(c.get("newUri"), workspace));
+                Entry from = load.get(load.path(c.get("oldUri")));
+                Entry to = load.get(load.path(c.get("newUri")));
                 if (from.current == null) {
                     throw new Refused("the server's edit renames " + from.path + ", which doesn't exist");
                 }
@@ -461,9 +503,11 @@ public final class WorkspaceEdits {
                 from.edits = 0;
                 from.movedFrom = null;
             }
-            case "delete" ->
+            case "delete" -> {
+                load.refuseHidden(c.get("uri"));
                 throw new Refused("the server's edit deletes "
                         + cut(c.path("uri").asText()) + "; api.code doesn't let a server delete files");
+            }
             default ->
                 throw new Refused(
                         "the server's edit has a change of kind \"" + cut(kind) + "\", which api.code doesn't apply");
@@ -477,7 +521,6 @@ public final class WorkspaceEdits {
      */
     private static Set<Path> refuseOlder(
             JsonNode changes,
-            Path workspace,
             Function<Path, LspServer.Sent> sent,
             java.util.function.Predicate<Path> mayBeOld,
             Loader load,
@@ -491,7 +534,7 @@ public final class WorkspaceEdits {
             if (c.has("kind") || !v.isInt() || v.asInt() != 0) {
                 continue;
             }
-            Path p = path(c.path("textDocument").path("uri"), workspace);
+            Path p = load.path(c.path("textDocument").path("uri"));
             if (sent.apply(p) != null || old.contains(p) || current.contains(p)) {
                 continue;
             }

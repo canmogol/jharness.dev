@@ -61,18 +61,30 @@ public final class Smoke {
         System.exit(s.failures.isEmpty() ? 0 : 1);
     }
 
-    /** Spec 018 AC-08: every security case, one {@code security <ID>} check each; a skip is printed and doesn't fail. */
+    /**
+     * Spec 018 AC-08 and spec 220: every security case and every row of the canary leak test, one {@code security <ID>} check
+     * each; a skip is printed and doesn't fail.
+     */
     private void security(Path tmp) {
         for (var c : dev.jharness.testkit.security.SecuritySuite.all()) {
-            var o = dev.jharness.testkit.security.SecuritySuite.run(c, tmp.resolve(c.id()));
-            if (o.status().equals("skip") || o.status().equals("exception")) {
-                System.out.println(Json.write(Json.object()
-                        .put("check", "security " + c.id())
-                        .put("status", o.status())
-                        .put("detail", o.detail())));
-            } else {
-                check("security " + c.id(), o.passed(), o.detail());
-            }
+            security(dev.jharness.testkit.security.SecuritySuite.run(c, tmp.resolve(c.id())));
+        }
+        long t0 = System.nanoTime();
+        dev.jharness.testkit.security.LeakSuite.run(tmp.resolve("leaks")).forEach(this::security);
+        System.out.println(Json.write(Json.object()
+                .put("check", "security LEAK time")
+                .put("status", "info")
+                .put("detail", (System.nanoTime() - t0) / 1_000_000 + " ms")));
+    }
+
+    private void security(dev.jharness.testkit.security.SecurityCase.Outcome o) {
+        if (o.status().equals("skip") || o.status().equals("exception")) {
+            System.out.println(Json.write(Json.object()
+                    .put("check", "security " + o.id())
+                    .put("status", o.status())
+                    .put("detail", o.detail())));
+        } else {
+            check("security " + o.id(), o.passed(), o.detail());
         }
     }
 

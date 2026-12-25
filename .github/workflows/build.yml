@@ -196,6 +196,10 @@ jobs:
           ls -l jharness-testkit/target/jharness-smoke
           ./jharness-testkit/target/jharness-smoke | tee smoke-${{ inputs.target }}.jsonl
 
+      # Spec 220: the runners have an OS sandbox, so a check that found none didn't check anything.
+      - name: No sandbox check was skipped
+        run: python3 -I scripts/sandbox-skips.py --smoke smoke-${{ inputs.target }}.jsonl
+
       # Spec 158, D-194: isolate creation (median of 20) and one isolate run, against this target's baseline in
       # scripts/perf-baselines/; a clear regression or a product limit fails the job (docs/testing/benchmarks.md).
       - name: Isolate benchmarks

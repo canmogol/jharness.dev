@@ -432,7 +432,18 @@ public final class Main implements Callable<Integer> {
     /** User, project and session layers; {@code --model} and {@code --offline} are the session layer (D-043). */
     private Settings.Layered layered(Path h, Path ws, boolean trusted) throws ConfigException {
         var session = dev.jharness.events.Json.object();
-        agentDef = agentName == null ? null : dev.jharness.agent.AgentDefinition.resolve(h, ws, trusted, agentName);
+        // Its deny list doesn't depend on the session layer, which the agent's own model goes into.
+        agentDef = agentName == null
+                ? null
+                : dev.jharness.agent.AgentDefinition.resolve(
+                        h,
+                        ws,
+                        trusted,
+                        agentName,
+                        new dev.jharness.security.DenyList(Settings.layered(h, ws, trusted, null)
+                                .settings()
+                                .files()
+                                .deny()));
         if (model != null) {
             session.put("model", model);
         } else if (agentDef != null && agentDef.model() != null) {
