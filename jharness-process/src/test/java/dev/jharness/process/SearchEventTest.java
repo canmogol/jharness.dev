@@ -170,7 +170,7 @@ class SearchEventTest {
                   printf '%s\\n' '{"type":"match","data":{"path":{"bytes":"aGlkZGVu"},"lines":{"text":"hidden"}}}'
                   printf '%s\\n' 'rg: hidden warning'
                   printf '%s' '{"type":"match","data":{"path":{"text":"a/open.txt"},"lines":{"text":"hid';;
-                *) printf './a/open.txt\\000rg: hidden warning\\n./a/open.txt\\000./a/hid';;
+                *) printf './a/open.txt\\000./a/x\\377\\000rg: hidden warning\\n./a/open.txt\\000./a/hid';;
                 esac
                 exit 2
                 """);

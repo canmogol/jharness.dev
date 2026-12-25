@@ -230,7 +230,8 @@ public final class RipgrepSearch implements Search {
         StringBuilder b = new StringBuilder();
         String[] paths = full.substring(0, end).split("\0");
         for (String p : paths.length > EVENT_FILES ? Arrays.copyOf(paths, EVENT_FILES) : paths) {
-            if (p.startsWith(prefix) && !hides(p)) {
+            // A name that isn't UTF-8 comes with this character, so it isn't the file's.
+            if (p.startsWith(prefix) && p.indexOf('\ufffd') < 0 && !hides(p)) {
                 b.append(p).append('\0');
             }
         }
