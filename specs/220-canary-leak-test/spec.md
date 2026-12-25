@@ -1,6 +1,6 @@
 # Spec 220 — Canary leak test
 
-Status: In progress · Phase: After 0.0.4 · Created: 2026-12-24
+Status: Done · Phase: After 0.0.4 · Created: 2026-12-24
 
 ## Summary
 

@@ -20,7 +20,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T009 The native smoke runs it; time measured (AC-07)
 - [x] T010 `docs/testing/`, roadmap (AC-08)
 - [x] T011 Full verify and static checks on Linux, the suite on macOS (AC-05, AC-07)
-- [ ] T012 CI green
+- [x] T012 CI green
 
 ## Group 4 — Review findings
 - [x] T013 Names are excused for the call that was given them, never in an answer; folder mentions have a turn of their own (R1; AC-05)

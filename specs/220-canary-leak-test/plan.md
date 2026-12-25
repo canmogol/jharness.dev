@@ -1,6 +1,6 @@
 # Plan 220 — Canary leak test
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-24
+Spec: `spec.md` · Status: Done · Created: 2026-12-24
 
 ## Approach
 
@@ -46,9 +46,9 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-24
 
 ## Checks
 
-- [ ] JVM tests of the testkit and every module changed, on Linux and macOS
-- [ ] The native smoke in CI, every target
-- [ ] The `spotbugs` and `lint` jobs' commands
+- [x] JVM tests of the testkit and every module changed, on Linux and macOS
+- [x] The native smoke in CI, every target
+- [x] The `spotbugs` and `lint` jobs' commands
 
 ## Risks
 
