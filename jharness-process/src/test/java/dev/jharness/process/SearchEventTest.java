@@ -127,7 +127,7 @@ class SearchEventTest {
 
         runner.waiting((p, args, timeout) -> {
             p.waitFor();
-            Thread.sleep(200); // the reader has taken all that was printed
+            Thread.sleep(200); // real time: the reader takes what was printed, and nothing tells when it has
             throw new InterruptedException();
         });
         assertThrows(IllegalStateException.class, () -> search.grep("word", root, null, false, 100));
