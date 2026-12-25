@@ -4866,8 +4866,8 @@ The procedure is in `docs/adversarial-review.md`.
 **Decision.** Spec 221. Amends D-116 (one reminder a turn; nothing outside a `js` block runs).
 
 - **It runs.** A reply whose only fence is a bare closing one on its last line, and whose code calls the `api` or a saved function. The code starts at the first line that starts like code: such a call, a declaration, a control statement or a comment. Above it there may be only lines that read as words; a line that may be a statement means a reminder, since the rest would run without it. `loop.code` says `fence: "missing"`. Every `api` call is decided as in a `js` block, and code that doesn't parse fails as any block does.
-- **It doesn't.** Unlabelled blocks, blocks marked as another kind of JavaScript (`ts`, `jsx`…), and anything less clear get a reminder. Any call above a lone closing fence gets at least that.
-- **What counts as a call.** Only the methods in `api.d.ts`. The user's own `api.get(…)`, blocks in other languages and `hook` blocks never count.
+- **It doesn't.** Blocks without a label or with any but `js` and `javascript`, and anything less clear, get a reminder. So does a call outside the blocks when a bare fence closes no block or a line of code ends in one.
+- **What counts as a call.** The methods in `api.d.ts` and saved functions (`fn.NAME(`), in blocks too, but not in comments or inline code. The user's own `api.get(…)` and blocks marked as another language or format, `hook` among them, never count.
 - **Reminders.** Up to two in a row, no steps; they count from the start after a block has run. `loop.nudged` says which (`attempt`).
 - **`no_action`.** The turn's stop reason when the last reply still holds code that didn't run after the reminders, in a subagent too. `error` says why, `jharness -p` exits with 1, and `beforeDone` checks and stop hooks don't run. With `-p` it ends the automatic turns; in the terminal they go on, as after `error` and `max_steps`. A plain answer is `done` with exit code 0, whether code ran in the turn or not.
 
