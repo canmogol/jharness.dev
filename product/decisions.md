@@ -272,6 +272,7 @@ Last updated: 2026-12-25
 | D-261 | Processes may still write a repository's `.git/hooks` and `.git/config`; JHarness tells the user when one changed them, in a spec of its own after 0.0.4 | Accepted |
 | D-262 | On macOS JHarness clears its own copy of its environment and arguments at start, and the guide recommends `~/.jharness/secrets` for keys (spec 228) | Accepted |
 | D-263 | A project's configuration of every kind loads only from a real `.jharness` folder with real entries, never through a link; of linked settings and network rules only a named few entries that make JHarness stricter count. The agent's own calls can't change a `.jharness` folder at any depth of the workspace (spec 229) | Accepted |
+| D-264 | Git's file-changing steps (`switch`, the merge of `pull`, `restore`) get at least the default time (`timeouts.process`), even when the agent asks for less (spec 232) | Accepted |
 | D-265 | Code that lacks only its opening js line and ends with the closing one runs; other code that didn't run gets up to two reminders, counted again after a run; a turn whose last reply still holds such code ends with `no_action`, exit code 1 with `-p`. Amends D-116 (spec 221) | Accepted |
 
 ---
@@ -604,6 +605,8 @@ All defaults and maximums are configurable in the `timeouts` section of `setting
 **Why.** A single `mvn test` can take minutes, which a run-level watchdog would kill. These values match Claude Code's Bash tool: 2 minutes by default, up to 10 minutes on request, and 30,000 characters of output returned. Large build logs would otherwise fill the model's context.
 
 **Source.** Proposal accepted by the user on 2026-11-17.
+
+**Note (spec 232).** Changed for git at the user's word, 2026-12-25: on a time limit or Esc, git first gets up to 2 seconds to end by itself (SIGTERM), so that it removes its lock files; then everything left of it is killed. Every other tool is killed at once, as before. A git killed at once can leave a lock that blocks later git commands. The cost: stopping a git that doesn't end by itself takes up to 2 seconds longer.
 
 ## D-029 — No long-lived background processes in v1
 
@@ -4861,6 +4864,25 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-23: "Project settings don't have to load from a link. It can be a folder."
 
+## D-264 — Git's file-changing steps get at least the default time
+
+**Decision.** Follows D-028. A step of `api.git` that changes files on disk gets at least the default time, `timeouts.process`, and never more than `timeouts.processMax`, even when the call's `timeoutMs` is shorter.
+
+| Step | Time |
+| --- | --- |
+| `switch`, the merge of `pull` and of `switch` with `update`, `restore` (all its files together) | `timeoutMs`, at least the default |
+| Lookups before it, `fetch`, `add`, `commit`, unstaging, reads, `push`, `clone` | `timeoutMs`, as before |
+
+A longer `timeoutMs` counts as before, and Esc still stops every step.
+
+**Why.** git can't take a checkout back that is stopped halfway: files stay half changed. The agent chooses `timeoutMs` without knowing how large a checkout is.
+
+**Rejected.** Only saying afterwards that files may be half changed: true, but the user is left to repair them. No limit for these steps: a git that hangs would hold the call for good.
+
+**Cost.** A call can take longer than its `timeoutMs`; `docs/api.md` and the user guide say so.
+
+**Source.** User, 2026-12-25, on spec 232's open question.
+
 ## D-265 — Code without its opening line
 
 **Decision.** Spec 221. Amends D-116 (one reminder a turn; nothing outside a `js` block runs).
@@ -5154,7 +5176,9 @@ Questions raised during design, the answers given, and why each mattered.
 | Q272 | Should JHarness block processes from changing a repository's hooks and settings, or tell the user? | Tell the user; its own spec after 0.0.4 | The user, 2026-12-23 | D-261 |
 | Q273 | What should JHarness do about keys in the environment on macOS, where other programs' environments stay readable to a build? | Clear its own copy, and recommend `~/.jharness/secrets` in the guide | The user, 2026-12-23 | D-262 |
 | Q274 | May a project's configuration load through a link, and may the agent change a `.jharness` folder further down in the workspace? | No to both, fixed before 0.0.4; a project's settings can be a real folder | The user, 2026-12-23 | D-263 |
+| Q275 | May a short `timeoutMs` of the agent stop git while it changes files? | No: that step gets at least the default time | The user, 2026-12-25, spec 232's open question | D-264 |
 | Q276 | What happens when a model's code lacks only its opening js line, and when its code never runs? | The first runs; other code gets two reminders, then the turn ends with `no_action` and `-p` exits with 1; a plain answer stays `done` | The user, 2026-12-21 and 2026-12-25 | D-265 |
+| Q277 | May git get up to 2 seconds to clean up its lock files on a time limit or Esc, before it is killed? | Yes, git only; other tools are killed at once | The user, 2026-12-25, spec 232 | D-028 |
 
 ---
 

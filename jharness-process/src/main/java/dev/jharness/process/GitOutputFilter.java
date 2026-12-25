@@ -142,7 +142,10 @@ final class GitOutputFilter {
         if (r.exitCode() != 0 || r.stdoutCut() || r.timedOut()) {
             outside = r.exitCode() == 128 && !r.timedOut();
             String err = r.stderr().strip();
-            String msg = (err.isEmpty() ? "git found no repository" : err) + "\n";
+            String msg = (err.isEmpty()
+                            ? r.timedOut() ? "git was still looking for the repository" : "git found no repository"
+                            : err)
+                    + "\n";
             return new ProcessResult(r.exitCode() == 0 ? 128 : r.exitCode(), msg, false, msg, false, r.timedOut(), 0);
         }
         String[] lines = r.text().split("\n", -1);
@@ -686,9 +689,17 @@ final class GitOutputFilter {
         return a;
     }
 
+    /** No answer in time isn't an answer that git knows no such object. */
+    private static void inTime(ProcessRunner.Separate r) {
+        if (r.timedOut()) {
+            throw new GitOperations.OutOfTime(r.durationMs(), "looking up \"rev\"");
+        }
+    }
+
     /** The full hash of a rev's object, or null. */
     private String hash(String rev) {
         ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--verify", "--quiet", rev));
+        inTime(r);
         String h = r.text().strip();
         return r.exitCode() == 0 && h.matches("[0-9a-f]{40,64}") ? h : null;
     }
@@ -829,6 +840,7 @@ final class GitOutputFilter {
     /** The object type of a rev ({@code commit}, {@code tag}, {@code tree}, {@code blob}), or empty if git finds none. */
     private String type(String rev) {
         ProcessRunner.Separate r = git.run(true, List.of("cat-file", "-t", rev));
+        inTime(r);
         String t = r.text().strip();
         return r.exitCode() == 0 && t.matches("[a-z]+") ? t : "";
     }

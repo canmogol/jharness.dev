@@ -564,4 +564,216 @@ class GitNetworkTest {
             assertEquals(Operation.Kind.GIT_WRITE, GitOperations.kind(req("{\"op\":\"" + op + "\"}")), op);
         }
     }
+
+    private GitOperations ops(Path root, ProcessRunner runner, Executable git) {
+        return new GitOperations(
+                runner,
+                git,
+                new Workspace(root),
+                Duration.ofSeconds(60),
+                Duration.ofMinutes(10),
+                false,
+                Map.of(srv.hostKey(), GitServer.TOKEN),
+                srv.caConfig());
+    }
+
+    private ProcessRunner runner() {
+        return new ProcessRunner(bus, () -> Origin.main(1), 30_000, srv.sandbox);
+    }
+
+    /** Spec 232: what is asked before git reaches the remote may run out of time too, and is no answer then. */
+    @Test
+    void aLookupBeforeTheNetworkThatRunsOutOfTimeStopsTheCall() throws Exception {
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
+        Path b = ws.resolve("b");
+        int before = srv.requests.size();
+        for (String command : List.of("get-url", GitOperations.RISKY_KEYS, "^filter\\.")) {
+            ProcessRunner r = runner();
+            r.waiting((p, args, timeout) -> args.stream().noneMatch(command::equals)
+                    && p.waitFor(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS));
+            for (String op : List.of("fetch", "pull", "push")) {
+                String what = op + " " + command;
+                String said = assertThrows(
+                                OperationException.class,
+                                () -> ops(b, r, new Executable("git", srv.git))
+                                        .run(req("{\"op\":\"" + op + "\",\"ref\":\"main\"}")),
+                                what)
+                        .getMessage();
+                assertTrue(said.contains("ran out of time"), what + ": " + said);
+                assertFalse(said.contains("no remote named") || said.contains("failed"), what + ": " + said);
+            }
+        }
+        assertEquals(before, srv.requests.size(), "nothing reached the remote");
+    }
+
+    /** Spec 232: with the network git runs under one more program in the sandbox, and is still the one that is asked. */
+    @Test
+    void aStoppedCloneIsRemovedByGit() throws Exception {
+        Path reached = ws.resolve("reached");
+        java.util.concurrent.CountDownLatch ended = new java.util.concurrent.CountDownLatch(1);
+        srv.beforeAnswer = () -> {
+            try {
+                Files.createFile(reached);
+                ended.await();
+            } catch (java.io.IOException | InterruptedException e) {
+                // The test fails for want of the file, or is over.
+            }
+        };
+        ProcessRunner r = runner();
+        r.waiting(GitOutOfTimeTest.outOfTimeAt(reached, a -> a.contains("clone")));
+        ProcessResult c = ops(ws, r, new Executable("git", srv.git))
+                .run(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"c\"}"));
+        assertTrue(c.timedOut(), c.output());
+        ended.countDown();
+        assertFalse(Files.exists(ws.resolve("c")), "git removed what it had made");
+        assertTrue(c.output().contains("Time ran out") && c.output().contains("c isn't there"), c.output());
+    }
+
+    /** Runs the call with a git that does {@code instead} for this command, until it has made the file REACHED. */
+    private ProcessResult outOfTime(Path root, String command, String instead, String json) throws Exception {
+        Path reached = root.resolve(".git/reached");
+        Files.deleteIfExists(reached);
+        ProcessRunner r = runner();
+        r.waiting(GitOutOfTimeTest.outOfTimeAt(reached, a -> String.join(" ", a).contains(" " + command + " ")));
+        Executable git = GitSwitchChecksTest.stub(
+                root,
+                srv.git.toString(),
+                command,
+                instead.replace("REAL", "'" + srv.git + "'").replace("REACHED", ": > '" + reached + "'")
+                        + "; exec sleep 60");
+        ProcessResult result = ops(root, r, git).run(req(json), p -> false);
+        assertTrue(result.timedOut(), result.output());
+        assertTrue(result.output().contains("Time ran out (60000 ms), so git was stopped."), result.output());
+        return result;
+    }
+
+    /** Spec 232: each call to a remote says what it knows once its time is out. */
+    @Test
+    void aNetworkCallOutOfTimeSaysWhatItLeft() throws Exception {
+        for (String dir : List.of("a", "b")) {
+            ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"" + dir + "\"}");
+            identity(ws.resolve(dir));
+        }
+        Path a = ws.resolve("a");
+        Path b = ws.resolve("b");
+        String git = srv.git.toString();
+        Files.writeString(b.resolve("README.md"), "new\n");
+        GitServer.sh(b, git, "commit", "-q", "-am", "new");
+        String pushed = GitServer.sh(b, git, "rev-parse", "HEAD").strip();
+        String old = GitServer.sh(a, git, "rev-parse", "HEAD").strip();
+
+        ProcessResult r =
+                outOfTime(b, "push --no-verify", "REAL \"$@\"; REACHED", "{\"op\":\"push\",\"ref\":\"main\"}");
+        assertTrue(r.output().contains("The remote may have taken the push: fetch before you push again."), r.output());
+        assertTrue(srv.log().contains("new"), "it had");
+
+        r = outOfTime(a, "fetch --no-recurse-submodules", "REACHED", "{\"op\":\"fetch\"}");
+        assertEquals("Time ran out (60000 ms), so git was stopped.\n", r.output());
+
+        String pull = "{\"op\":\"pull\",\"ref\":\"main\"}";
+        r = outOfTime(a, "fetch --no-recurse-submodules", "REACHED", pull);
+        assertTrue(r.output().contains("Nothing was merged."), r.output());
+        r = outOfTime(a, "merge --ff-only", "echo half > README.md; REACHED", pull);
+        assertTrue(r.output().contains("HEAD is on main, and files may be half changed"), r.output());
+        assertEquals(old, GitServer.sh(a, git, "rev-parse", "HEAD").strip());
+        GitServer.sh(a, git, "checkout", "-q", "README.md");
+        r = outOfTime(a, "merge --ff-only", "REAL \"$@\"; REACHED", pull);
+        assertTrue(r.output().contains("HEAD is on main, so the pull is done."), r.output());
+        assertEquals(pushed, GitServer.sh(a, git, "rev-parse", "HEAD").strip());
+
+        r = outOfTime(
+                a,
+                "clone --no-recurse-submodules",
+                "mkdir c; REACHED",
+                "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"c\"}");
+        assertTrue(r.output().contains("c is there and unfinished: ask the user to delete it"), r.output());
+        assertTrue(Files.isDirectory(a.resolve("c")));
+    }
+
+    /** Spec 232: git keeps a clone it is stopped in while it checks out the files, and a complete one is no rubbish. */
+    @Test
+    void aCloneThatStaysIsToldByItsState() throws Exception {
+        String git = srv.git.toString();
+        String url = "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"";
+        ok(ops(ws), url + "b\"}");
+        Path b = ws.resolve("b");
+        identity(b);
+        Files.writeString(b.resolve(".gitattributes"), "*.slow filter=slow\n");
+        Files.writeString(b.resolve("z.slow"), "text\n");
+        GitServer.sh(b, git, "add", ".");
+        GitServer.sh(b, git, "commit", "-q", "-m", "slow");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+        String clone = "clone --no-recurse-submodules";
+
+        ProcessResult r = outOfTime(
+                b, clone, "exec REAL -c \"filter.slow.smudge=REACHED; exec sleep 60\" \"$@\"", url + "part\"}");
+        assertTrue(Files.isDirectory(b.resolve("part/.git")), "git keeps it");
+        assertFalse(Files.exists(b.resolve("part/.git/index")));
+        assertTrue(
+                r.output().contains("part is there with its commits, but not all its files are checked out"),
+                r.output());
+        assertFalse(r.output().contains("delete"), r.output());
+        GitServer.sh(b.resolve("part"), git, "reset", "-q", "--hard");
+        assertEquals("text\n", Files.readString(b.resolve("part/z.slow")), "what the text says to run helps");
+
+        // The clone's own settings run nothing while it is looked at.
+        r = outOfTime(
+                b,
+                clone,
+                "REAL \"$@\"; REAL -C whole config core.fsmonitor 'touch ../ran'; REAL -C whole config diff.external 'touch"
+                        + " ../ran'; REACHED",
+                url + "whole\"}");
+        assertTrue(r.output().contains("whole is there and complete"), r.output());
+        assertFalse(r.output().contains("delete") || r.output().contains("unfinished"), r.output());
+        assertFalse(Files.exists(b.resolve("ran")));
+
+        r = outOfTime(b, clone, "REAL init -q none; REACHED", url + "none\"}");
+        assertTrue(r.output().contains("none is there without a commit"), r.output());
+
+        Path reached = b.resolve(".git/reached");
+        Files.delete(reached);
+        ProcessRunner slow = runner();
+        ProcessRunner.Waiting atMark = GitOutOfTimeTest.outOfTimeAt(reached, a -> a.contains("clone"));
+        slow.waiting((p, args, timeout) -> !args.contains("diff-index") && atMark.ended(p, args, timeout));
+        Executable stub =
+                GitSwitchChecksTest.stub(b, git, clone, "'" + git + "' \"$@\"; : > '" + reached + "'; exec sleep 60");
+        r = ops(b, slow, stub).run(req(url + "any\"}"), p -> false);
+        assertTrue(r.output().contains("any is there; it may be complete or unfinished"), r.output());
+    }
+
+    /** Spec 232: a pull's fetch has the call's time, and the merge that changes files at least the default. */
+    @Test
+    void aShortTimeIsForThePullsFetchOnly() throws Exception {
+        for (String dir : List.of("a", "b")) {
+            ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"" + dir + "\"}");
+            identity(ws.resolve(dir));
+        }
+        Path a = ws.resolve("a");
+        Path b = ws.resolve("b");
+        Files.writeString(b.resolve("README.md"), "new\n");
+        GitServer.sh(b, srv.git.toString(), "commit", "-q", "-am", "new");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+        String pull = "{\"op\":\"pull\",\"ref\":\"main\",\"timeoutMs\":7}";
+        List<String> given = new CopyOnWriteArrayList<>();
+        ProcessRunner r = runner();
+        r.waiting((p, args, timeout) -> {
+            for (String step : List.of("fetch", "merge")) {
+                if (args.contains(step)) {
+                    given.add(step + " " + timeout.toMillis());
+                }
+            }
+            return p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
+        });
+        ProcessResult done = ops(a, r, new Executable("git", srv.git)).run(req(pull), p -> false);
+        assertEquals(0, done.exitCode(), done.output());
+        assertEquals(List.of("fetch 7", "merge 60000"), given);
+        assertEquals("new\n", Files.readString(a.resolve("README.md")));
+
+        r.waiting(
+                (p, args, timeout) -> !args.contains("fetch") && p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS));
+        done = ops(a, r, new Executable("git", srv.git)).run(req(pull), p -> false);
+        assertTrue(done.timedOut());
+        assertTrue(
+                done.output().contains("Time ran out (7 ms), so git was stopped. Nothing was merged."), done.output());
+    }
 }

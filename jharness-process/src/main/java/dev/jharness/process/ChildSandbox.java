@@ -845,6 +845,14 @@ public final class ChildSandbox {
 
     private static volatile String bubblewrapTooOld;
 
+    /**
+     * How many processes stand between the one that is started and the program itself. {@code sandbox-exec} becomes the
+     * program; bubblewrap stays, with a first process of its own inside, and so does the bridge of a run with a network.
+     */
+    int wrappers(Grants g) {
+        return mechanism != Mechanism.BUBBLEWRAP ? 0 : g.network() || g.serves() != 0 ? 3 : 2;
+    }
+
     private Launch wrap(List<String> argv, Path cwd, Grants g, Map<String, String> env, ReadsDescriptors fds) {
         // The caller's route, taken once: the binds, the profile and the bridge all follow the caller on this thread,
         // as the run's environment and Maven settings do.

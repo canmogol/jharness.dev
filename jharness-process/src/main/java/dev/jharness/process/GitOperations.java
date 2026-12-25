@@ -745,14 +745,8 @@ public final class GitOperations {
         }
         String head = branch(req, "head", false);
         if (head == null) {
-            ProcessResult r = runner.run(
-                    git,
-                    concat(HARDENING, List.of("rev-parse", "--abbrev-ref", "HEAD")),
-                    workspace.root(),
-                    t,
-                    env(),
-                    LOCAL);
-            head = r.full().strip();
+            ProcessResult r = local(concat(HARDENING, List.of("rev-parse", "--abbrev-ref", "HEAD")), t, env());
+            head = inTime(r, "looking up the current branch").full().strip();
             if (r.exitCode() != 0 || head.equals("HEAD") || !head.matches(REF)) {
                 throw new OperationException(
                         "no current branch to open a pull request from; pass \"head\" or switch to a branch");
@@ -782,7 +776,7 @@ public final class GitOperations {
     private String pullRequestUrl(String remote, Duration t) {
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(List.of("remote", "get-url", "--push", remote));
-        ProcessResult r = runner.run(git, argv, workspace.root(), t, env(), LOCAL);
+        ProcessResult r = inTime(local(argv, t, env()), "looking up the remote \"" + remote + "\"");
         if (r.exitCode() != 0) {
             throw new OperationException(
                     "no remote named \"" + remote + "\" (" + r.output().strip() + ")");
@@ -868,8 +862,7 @@ public final class GitOperations {
         if (!names.meets()) {
             return null;
         }
-        List<String> changed = new ArrayList<>(
-                filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), checkTime(), env, LOCAL))));
+        List<String> changed = new ArrayList<>(filterOverrides(repoFilters(local(FILTER_QUERY, checkTime(), env))));
         changed.addAll(List.of(
                 "diff",
                 "--name-only",
@@ -990,7 +983,7 @@ public final class GitOperations {
         all.add("--");
         all.addAll(PROJECT_CANDIDATES);
         // Patterns, so without --literal-pathspecs; they are fixed, and nothing of the request is among the paths.
-        return answered(runner.run(git, concat(HARDENING_MAGIC, all), workspace.root(), checkTime(), env, LOCAL));
+        return answered(local(concat(HARDENING_MAGIC, all), checkTime(), env));
     }
 
     /**
@@ -1037,7 +1030,14 @@ public final class GitOperations {
     private void eachName(Map<String, String> env, java.util.function.Consumer<byte[]> each, String... args) {
         NestedRepositories.Tokens names = new NestedRepositories.Tokens(each);
         ProcessRunner.Separate r = runner.runStreamed(
-                git, concat(HARDENING_MAGIC, List.of(args)), workspace.root(), checkTime(), env, LOCAL, names);
+                git,
+                concat(HARDENING_MAGIC, List.of(args)),
+                workspace.root(),
+                checkTime(),
+                env,
+                LOCAL,
+                names,
+                ProcessRunner.Ending.ASK_FIRST);
         if (r.timedOut() || r.exitCode() != 0) {
             throw unchecked(r.timedOut(), r.exitCode(), r.stderr());
         }
@@ -1075,9 +1075,34 @@ public final class GitOperations {
         }
     }
 
+    /** A git that JHarness asked something, and that ran out of time before it answered. */
+    static final class OutOfTime extends OperationException {
+        private static final long serialVersionUID = 1L;
+
+        OutOfTime(long ms, String doing) {
+            super("git ran out of time (" + ms + " ms) while " + doing + ", so JHarness didn't go on");
+        }
+    }
+
+    /** An answer that came, whatever it is; one that didn't come stops the call and is never read as a no. */
+    private static ProcessResult inTime(ProcessResult r, String doing) {
+        if (r.timedOut()) {
+            throw new OutOfTime(r.durationMs(), doing);
+        }
+        return r;
+    }
+
+    private static final String LOOKING_AT_HEAD = "looking up HEAD";
+    private static final String SETTINGS = "looking up the repository's settings";
+
+    /** Runs git with no network. */
+    private ProcessResult local(List<String> argv, Duration t, Map<String, String> env) {
+        return runner.run(git, argv, workspace.root(), t, env, LOCAL, List.of(), ProcessRunner.Ending.ASK_FIRST);
+    }
+
     /** Runs a read-only git query; the result is checked by the caller. */
     private ProcessResult query(Duration t, Map<String, String> env, String... args) {
-        return runner.run(git, concat(HARDENING, List.of(args)), workspace.root(), t, env, LOCAL);
+        return local(concat(HARDENING, List.of(args)), t, env);
     }
 
     /** The commit a full ref name points at, or null when git says there is no such ref; any other answer throws. */
@@ -1136,7 +1161,7 @@ public final class GitOperations {
     }
 
     private int count(String range, Map<String, String> env) {
-        ProcessResult r = query(checkTime(), env, "rev-list", "--count", range);
+        ProcessResult r = inTime(query(checkTime(), env, "rev-list", "--count", range), "counting commits");
         try {
             if (r.exitCode() == 0) {
                 return Integer.parseInt(r.full().strip());
@@ -1178,7 +1203,8 @@ public final class GitOperations {
      * Without a local branch it is made from the remote one that was checked: git never searches for one itself, as its
      * search follows the remotes' own settings and could find another.
      */
-    private ProcessResult plainSwitch(String branch, Duration t, Map<String, String> env, Predicate<String> hidden) {
+    private ProcessResult plainSwitch(
+            String branch, Duration t, Map<String, String> env, Predicate<String> hidden, GitClosing closing) {
         String target = commitOf("refs/heads/" + branch, env);
         String from = null;
         if (target == null) {
@@ -1197,12 +1223,14 @@ public final class GitOperations {
         if (no != null) {
             throw new OperationException(no + updateHint(branch, env));
         }
-        return runLocal(
+        closing.switchesTo(branch, false);
+        return changeFiles(
                 from == null
                         ? List.of("switch", KEEP_IGNORED, "--no-guess", branch)
                         : List.of("switch", KEEP_IGNORED, "-c", branch, "--track", from),
                 t,
-                env);
+                env,
+                closing);
     }
 
     private String updateHint(String branch, Map<String, String> env) {
@@ -1222,12 +1250,14 @@ public final class GitOperations {
     /**
      * Spec 136: {@code switch} with {@code update}. Every check runs before anything changes: the fast-forward, the
      * {@code .jharness/} check against the final commit, and other worktrees. The branch ref then moves with the old
-     * value checked (never forced); if git then refuses the switch (local changes), it moves back.
+     * value checked (never forced); if git then refuses the switch (local changes), it moves back. Not when HEAD turns out
+     * to be on it, or can't be read: a branch that moves under HEAD shows the upstream's change as one the user staged.
      */
-    private ProcessResult switchUpdate(String branch, Duration t, Map<String, String> env, Predicate<String> hidden) {
+    private ProcessResult switchUpdate(
+            String branch, Duration t, Map<String, String> env, Predicate<String> hidden, GitClosing closing) {
         FastForward ff = fastForward(branch, env);
         if (ff == null || !ff.moves()) {
-            return plainSwitch(branch, t, env, hidden);
+            return plainSwitch(branch, t, env, hidden, closing);
         }
         refuseConfigChange(ff.to(), "switching to " + branch + " at " + ff.upstreamName(), "switch", env, hidden);
         String local = "refs/heads/" + branch;
@@ -1242,7 +1272,8 @@ public final class GitOperations {
         String moved = "Fast-forwarded " + branch + " from " + ff.from().substring(0, 12) + " to "
                 + ff.to().substring(0, 12) + " (" + ff.counted() + ", " + ff.upstreamName() + ").\n";
         if (current) {
-            ProcessResult m = runLocal(
+            closing.movesTo(ff.to());
+            ProcessResult m = changeFiles(
                     List.of(
                             "merge",
                             "--ff-only",
@@ -1252,8 +1283,15 @@ public final class GitOperations {
                             "--no-edit",
                             ff.to()),
                     t,
-                    env);
-            return m.exitCode() == 0 ? prefixed(m, moved) : m;
+                    env,
+                    closing);
+            if (m.exitCode() == 0) {
+                return prefixed(m, moved);
+            }
+            if (m.timedOut() || closing.inDoubt(m)) {
+                closing.add(standing(ff, env));
+            }
+            return m;
         }
         ProcessResult u = query(
                 checkTime(),
@@ -1264,28 +1302,159 @@ public final class GitOperations {
                 local,
                 ff.to(),
                 ff.from());
+        if (u.timedOut() || GitClosing.killed(u)) {
+            // It may have moved the branch all the same.
+            throw new OperationException("git " + (u.timedOut() ? "ran out of time" : "was stopped") + " while moving "
+                    + branch + ", so there was no switch. " + goesBack(ff, env, closing));
+        }
         if (u.exitCode() != 0) {
             throw new OperationException(branch + " changed while it was being fast-forwarded; nothing was switched ("
                     + u.output().strip() + ")");
         }
-        ProcessResult s = runLocal(List.of("switch", KEEP_IGNORED, "--no-guess", branch), t, env);
+        closing.switchesTo(branch, true);
+        ProcessResult s;
+        try {
+            s = changeFiles(List.of("switch", KEEP_IGNORED, "--no-guess", branch), t, env, closing);
+        } catch (ProcessRunner.StillRunning e) {
+            // What HEAD says now may change yet, so the branch stays.
+            throw new OperationException(e.getMessage() + ". " + branch + " was moved to " + GitClosing.brief(ff.to())
+                    + " for the switch; it was at " + GitClosing.brief(ff.from()) + ".");
+        } catch (OperationException | java.io.UncheckedIOException | IllegalArgumentException e) {
+            // git didn't start: a lookup without an answer, no process to be had, too many arguments. An interrupt is
+            // an IllegalStateException and passes, as no more git may run then.
+            throw new OperationException(e.getMessage() + ". " + goesBack(ff, env, closing));
+        }
         if (s.exitCode() == 0) {
             return prefixed(s, moved);
         }
-        ProcessResult back = query(
-                checkTime(), env, "update-ref", "-m", "jharness: switch --update failed", local, ff.from(), ff.to());
-        String note = back.exitCode() == 0
-                ? "\n" + branch + " was left at " + ff.from().substring(0, 12) + "; nothing was switched."
-                : "\n" + branch + " is now at " + ff.to().substring(0, 12) + " (" + ff.upstreamName() + "); it was at "
-                        + ff.from().substring(0, 12) + ".";
-        return new ProcessResult(
-                s.exitCode(),
-                s.output() + note,
-                s.truncated(),
-                s.full() + note,
-                s.fullTruncated(),
-                s.timedOut(),
-                s.durationMs());
+        String stands = goesBack(ff, env, closing);
+        // Another failure may come once files are changed, such as with HEAD locked.
+        boolean refused = !s.timedOut()
+                && !closing.inDoubt(s)
+                && closing.head().known()
+                && !closing.head().on(branch);
+        closing.add(refused ? stands.substring(0, stands.length() - 1) + "; nothing was switched." : stands);
+        return s;
+    }
+
+    /**
+     * Moves the branch an update moved back to where it was, once git has ended, and only when HEAD is known to be
+     * elsewhere; then says where the branch is.
+     */
+    private String goesBack(FastForward ff, Map<String, String> env, GitClosing closing) {
+        if (closing.head().known() && !closing.head().on(ff.branch())) {
+            try {
+                query(
+                        checkTime(),
+                        env,
+                        "update-ref",
+                        "-m",
+                        "jharness: switch --update failed",
+                        "refs/heads/" + ff.branch(),
+                        ff.from(),
+                        ff.to());
+            } catch (ProcessRunner.StillRunning e) {
+                return "Whether " + ff.branch() + " went back to " + GitClosing.brief(ff.from()) + " isn't known.";
+            } catch (java.io.UncheckedIOException e) {
+                // Where the branch is now says it.
+            }
+        }
+        return standing(ff, env);
+    }
+
+    /** Where the branch of an update is, as git has it now. */
+    private String standing(FastForward ff, Map<String, String> env) {
+        String from = GitClosing.brief(ff.from());
+        String now;
+        try {
+            now = commitOf("refs/heads/" + ff.branch(), env);
+        } catch (OperationException | java.io.UncheckedIOException e) {
+            return "Where " + ff.branch() + " is couldn't be read; it was at " + from + ".";
+        }
+        if (ff.from().equals(now)) {
+            return ff.branch() + " was left at " + from + ".";
+        }
+        return ff.branch() + " is now "
+                + (now == null ? "gone" : "at " + GitClosing.brief(now))
+                + (ff.to().equals(now) ? " (" + ff.upstreamName() + ")" : "") + "; it was at " + from + ".";
+    }
+
+    /** Where HEAD is, without a refusal when git can't say. */
+    private GitClosing.Head headNow(Map<String, String> env) {
+        try {
+            return new GitClosing.Head(true, headRef(env), commitOf("HEAD", env));
+        } catch (OperationException | java.io.UncheckedIOException e) {
+            return GitClosing.Head.UNKNOWN;
+        }
+    }
+
+    /** How a call that ran out of time or failed is told what it left. */
+    private GitClosing closing(ObjectNode req) {
+        return new GitClosing(op(req), CallTimeout.of(req, timeout, max), new GitClosing.Repository() {
+            @Override
+            public GitClosing.Head head() {
+                return headNow(env());
+            }
+
+            /** git says where: a linked worktree has its index elsewhere. */
+            @Override
+            public java.util.Optional<Path> lock() {
+                try {
+                    ProcessResult r = query(checkTime(), env(), "rev-parse", "--git-path", "index.lock");
+                    String at = r.full().strip();
+                    if (r.exitCode() != 0 || at.isEmpty()) {
+                        return java.util.Optional.empty();
+                    }
+                    Path lock = Path.of(at);
+                    return java.nio.file.Files.exists(workspace.root().resolve(lock), NOFOLLOW_LINKS)
+                            ? java.util.Optional.of(lock)
+                            : java.util.Optional.empty();
+                } catch (OperationException | java.io.UncheckedIOException | java.nio.file.InvalidPathException e) {
+                    return java.util.Optional.empty();
+                }
+            }
+
+            @Override
+            public GitClosing.Clone clone(Path folder) {
+                try {
+                    return cloneIn(folder);
+                } catch (OperationException | java.io.UncheckedIOException e) {
+                    return GitClosing.Clone.UNKNOWN;
+                }
+            }
+        });
+    }
+
+    /**
+     * How far a clone has got. Only commits and the index are compared, never files, so none of the clone's filters is asked
+     * for, and the prefix turns its other programs off as everywhere.
+     */
+    private GitClosing.Clone cloneIn(Path folder) {
+        if (!java.nio.file.Files.isDirectory(folder, NOFOLLOW_LINKS)
+                || !java.nio.file.Files.isDirectory(folder.resolve(".git"), NOFOLLOW_LINKS)) {
+            return GitClosing.Clone.UNFINISHED;
+        }
+        ProcessResult head = inClone(folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}");
+        if (saidNo(head)) {
+            return GitClosing.Clone.NO_COMMIT;
+        }
+        if (head.timedOut() || head.exitCode() != 0) {
+            return GitClosing.Clone.UNKNOWN;
+        }
+        ProcessResult index = inClone(
+                folder, "diff-index", "--cached", "--quiet", "--no-ext-diff", "--ignore-submodules=all", "HEAD", "--");
+        if (saidNo(index)) {
+            return GitClosing.Clone.NO_FILES;
+        }
+        return !index.timedOut() && index.exitCode() == 0 ? GitClosing.Clone.COMPLETE : GitClosing.Clone.UNKNOWN;
+    }
+
+    /** A query in a clone. Its folder is named, so that git never takes the workspace's repository around it instead. */
+    private ProcessResult inClone(Path folder, String... args) {
+        List<String> argv = new ArrayList<>(HARDENING);
+        argv.addAll(List.of("--git-dir=.git", "--work-tree=."));
+        argv.addAll(List.of(args));
+        return runner.run(git, argv, folder, checkTime(), ENV, LOCAL, List.of(), ProcessRunner.Ending.ASK_FIRST);
     }
 
     private static ProcessResult prefixed(ProcessResult r, String line) {
@@ -1300,24 +1469,45 @@ public final class GitOperations {
     }
 
     private static ProcessResult suffixed(ProcessResult r, String lines) {
-        String sep = lines.isEmpty() || r.full().isEmpty() || r.full().endsWith("\n") ? "" : "\n";
         return new ProcessResult(
                 r.exitCode(),
-                r.output() + sep + lines,
+                onNewLine(r.output(), lines),
                 r.truncated(),
-                r.full() + sep + lines,
+                onNewLine(r.full(), lines),
                 r.fullTruncated(),
                 r.timedOut(),
                 r.durationMs(),
                 r.unlisted());
     }
 
+    private static String onNewLine(String text, String lines) {
+        return text + (lines.isEmpty() || text.isEmpty() || text.endsWith("\n") ? "" : "\n") + lines;
+    }
+
+    /**
+     * The time a step gets that changes files in the working tree: a switch, a merge or a restore. Cut short it leaves them
+     * half changed, so a call that asks for less than the default gets the default here (D-264).
+     */
+    private Duration stepTime(Duration t) {
+        return t.compareTo(checkTime()) < 0 ? checkTime() : t;
+    }
+
+    /** Runs such a step. The lookup before it has the call's own time: nothing is changed yet. */
+    private ProcessResult changeFiles(List<String> args, Duration t, Map<String, String> env, GitClosing closing) {
+        closing.gets(stepTime(t));
+        return runLocal(args, t, stepTime(t), env);
+    }
+
     /** A local git write with the repository's filter drivers turned off. */
     private ProcessResult runLocal(List<String> args, Duration t, Map<String, String> env) {
+        return runLocal(args, t, t, env);
+    }
+
+    private ProcessResult runLocal(List<String> args, Duration lookup, Duration t, Map<String, String> env) {
         List<String> argv = new ArrayList<>(HARDENING);
-        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
+        argv.addAll(filterOverrides(repoFilters(local(FILTER_QUERY, lookup, env))));
         argv.addAll(args);
-        return runner.run(git, argv, workspace.root(), t, env, LOCAL);
+        return local(argv, t, env);
     }
 
     /**
@@ -1346,7 +1536,7 @@ public final class GitOperations {
      * Spec 114: pull is a fetch, a check that the fetched commit leaves {@code .jharness/} as it is, then a fast-forward
      * merge; a pull that would change project configuration is the user's.
      */
-    private ProcessResult pull(ObjectNode req, Predicate<String> hidden) {
+    private ProcessResult pull(ObjectNode req, Predicate<String> hidden, GitClosing closing) {
         Duration t = CallTimeout.of(req, timeout, max);
         List<String> fetch = new ArrayList<>(List.of("fetch", "--no-recurse-submodules", remote(req)));
         ref(fetch, req);
@@ -1358,16 +1548,18 @@ public final class GitOperations {
         String to = fetchedToMerge(env);
         refuseConfigChange(to, "pulling from " + remote(req), "pull", env, hidden);
         String branch = emptyBranch(env);
+        closing.movesTo(to);
         if (branch != null) {
             // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't.
             // And -c refuses when the branch got a commit meanwhile.
-            return runLocal(List.of("switch", KEEP_IGNORED, "--no-track", "-c", branch, to), t, env);
+            return changeFiles(List.of("switch", KEEP_IGNORED, "--no-track", "-c", branch, to), t, env, closing);
         }
         // The commit that was checked, not FETCH_HEAD, which can name several.
-        return runLocal(
+        return changeFiles(
                 List.of("merge", "--ff-only", KEEP_IGNORED, "--no-stat", "--no-verify-signatures", "--no-edit", to),
                 t,
-                env);
+                env,
+                closing);
     }
 
     /**
@@ -1837,8 +2029,7 @@ public final class GitOperations {
     }
 
     private GitWorkFiles workFiles(String op, Predicate<String> hidden, Duration t, Map<String, String> env) {
-        List<String> filters =
-                filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL)));
+        List<String> filters = filterOverrides(repoFilters(local(FILTER_QUERY, t, env)));
         return new GitWorkFiles(gitFor(op, t, env, filters), shown(hidden), workspace.root());
     }
 
@@ -1880,7 +2071,9 @@ public final class GitOperations {
      * takes files only: a folder that appears at a checked name is an error, never walked. {@code git add --dry-run} runs
      * first for git's own answers about paths it doesn't know or ignores.
      */
-    private ProcessResult stage(List<String> paths, Predicate<String> hidden, Duration t, Map<String, String> env) {
+    private ProcessResult stage(
+            List<String> paths, Predicate<String> hidden, Duration t, Map<String, String> env, GitClosing closing) {
+        closing.locksIndex();
         GitWorkFiles.Add add = workFiles("add", hidden, t, env).toAdd(paths);
         if (add.refused() != null) {
             return add.refused();
@@ -1898,7 +2091,8 @@ public final class GitOperations {
                 "staged",
                 "stage",
                 t,
-                env);
+                env,
+                closing);
     }
 
     /**
@@ -1911,10 +2105,14 @@ public final class GitOperations {
             Predicate<String> hidden,
             Undo undo,
             Duration t,
-            Map<String, String> env) {
+            Map<String, String> env,
+            GitClosing closing) {
         GitWorkFiles w = workFiles("restore", hidden, t, env);
         List<String> known = new ArrayList<>(List.of("ls-files", "--error-unmatch"));
-        if (staged && query(t, env, "rev-parse", "--verify", "--quiet", "HEAD").exitCode() == 0) {
+        if (staged
+                && inTime(query(t, env, "rev-parse", "--verify", "--quiet", "HEAD"), LOOKING_AT_HEAD)
+                                .exitCode()
+                        == 0) {
             // A file whose deletion is staged is known too.
             known.add("--with-tree=HEAD");
         }
@@ -1930,7 +2128,14 @@ public final class GitOperations {
             // file and a folder of one name take each other's place. It moves no branch and touches no file on disk.
             GitWorkFiles.Selection u = w.toUnstage(paths);
             return changed(
-                    u, List.of(new Step(List.of("reset", "-q", "--"), u.files())), DONE, "unstaged", "unstage", t, env);
+                    u,
+                    List.of(new Step(List.of("reset", "-q", "--"), u.files())),
+                    DONE,
+                    "unstaged",
+                    "unstage",
+                    t,
+                    env,
+                    closing);
         }
         GitWorkFiles.Selection s = toRestore(w, paths, undo);
         List<String> kept = new ArrayList<>(s.files());
@@ -1938,8 +2143,15 @@ public final class GitOperations {
         if (undo != null && !kept.isEmpty()) {
             undo.save(kept);
         }
-        ProcessResult r =
-                changed(s, List.of(new Step(List.of("restore", "--"), s.files())), DONE, "restored", "restore", t, env);
+        ProcessResult r = changed(
+                s,
+                List.of(new Step(List.of("restore", "--"), s.files())),
+                DONE,
+                "restored",
+                "restore",
+                t,
+                env,
+                closing);
         return s.tooBig().isEmpty()
                 ? r
                 : suffixed(
@@ -1967,23 +2179,51 @@ public final class GitOperations {
             String done,
             String user,
             Duration t,
-            Map<String, String> env) {
+            Map<String, String> env,
+            GitClosing closing) {
         ProcessResult all = first;
         int before = 0;
-        for (Step step : steps) {
-            for (List<String> group : GitWorkFiles.groups(step.files())) {
+        boolean onDisk = done.equals("restored");
+        Duration step = onDisk ? stepTime(t) : t;
+        // All commands that change files on disk share one time, however many the files need.
+        long deadline = 0;
+        for (Step command : steps) {
+            for (List<String> group : GitWorkFiles.groups(command.files())) {
                 List<String> args = new ArrayList<>(NAMES_AS_LISTED);
-                args.addAll(step.command());
+                args.addAll(command.command());
                 args.addAll(group);
-                ProcessResult r = runLocal(args, t, env);
+                closing.changesFiles(done);
+                ProcessResult r;
+                try {
+                    if (!onDisk) {
+                        r = runLocal(args, t, env);
+                    } else if (before == 0) {
+                        deadline = System.nanoTime() + step.toNanos();
+                        r = changeFiles(args, t, env, closing);
+                    } else {
+                        // Files are changed already, so the lookup has this time too.
+                        long left = deadline - System.nanoTime();
+                        if (left <= 0) {
+                            throw new OutOfTime(step.toMillis(), "changing files");
+                        }
+                        r = runLocal(args, Duration.ofNanos(left), env);
+                    }
+                } catch (OutOfTime e) {
+                    if (before == 0) {
+                        throw e;
+                    }
+                    // The groups before this one are done.
+                    r = new ProcessResult(-1, "", false, "", false, true, 0);
+                }
                 all = prefixed(r, all.full());
                 if (r.exitCode() != 0) {
-                    return before == 0
+                    return before == 0 || r.timedOut() || GitClosing.killed(r)
                             ? all
                             : suffixed(
                                     all, "The first " + GitWorkFiles.count(before, "file") + " were " + done + ".\n");
                 }
                 before += group.size();
+                closing.did(group.size());
             }
         }
         if (first.exitCode() != 0) {
@@ -2005,20 +2245,23 @@ public final class GitOperations {
     }
 
     /** Spec 227: a commit takes what is staged, the user's own hidden files too, and then says how many of those it holds. */
-    private ProcessResult commit(List<String> args, Predicate<String> hidden, Duration t, Map<String, String> env) {
+    private ProcessResult commit(
+            List<String> args, Predicate<String> hidden, Duration t, Map<String, String> env, GitClosing closing) {
+        // Only what HEAD was before tells whether a commit that ran out of time was made.
+        closing.commitsOn(headBefore(env));
         long t0 = System.nanoTime();
         ProcessResult r = runLocal(args, t, env);
         if (hidden == null) {
             return r;
         }
-        if (r.exitCode() != 0) {
-            GitOutputFilter f = filterFor(
-                    "commit",
-                    hidden,
-                    t,
-                    env,
-                    filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
-            int[] staged = r.exitCode() == 1 && !r.timedOut() ? f.count(GitOutputFilter.STAGED) : null;
+        boolean made = r.exitCode() == 0 || (r.timedOut() || GitClosing.killed(r)) && closing.committed();
+        if (!made && r.exitCode() != 1) {
+            return r;
+        }
+        if (!made) {
+            GitOutputFilter f =
+                    filterFor("commit", hidden, t, env, filterOverrides(repoFilters(local(FILTER_QUERY, t, env))));
+            int[] staged = f.count(GitOutputFilter.STAGED);
             if (staged == null || staged[0] > 0) {
                 return r;
             }
@@ -2055,6 +2298,15 @@ public final class GitOperations {
                                 + " api.git, which can't. Tell the user before anything is pushed.\n");
     }
 
+    /** HEAD before a commit; unknown when git fails for its own reasons, which the commit then gives. */
+    private GitClosing.Head headBefore(Map<String, String> env) {
+        ProcessResult r =
+                inTime(query(checkTime(), env, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"), LOOKING_AT_HEAD);
+        return r.exitCode() == 0
+                ? new GitClosing.Head(true, null, r.full().strip())
+                : saidNo(r) ? new GitClosing.Head(true, null, null) : GitClosing.Head.UNKNOWN;
+    }
+
     private void refuseOffline(String op) {
         if (offline) {
             throw new OperationException("offline mode: git " + op + " needs the network");
@@ -2065,7 +2317,7 @@ public final class GitOperations {
     String remoteUrl(String remote, boolean push, Duration t) {
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(push ? List.of("remote", "get-url", "--push", remote) : List.of("remote", "get-url", remote));
-        ProcessResult r = runner.run(git, argv, workspace.root(), t, env(), LOCAL);
+        ProcessResult r = inTime(local(argv, t, env()), "looking up the remote \"" + remote + "\"");
         if (r.exitCode() != 0) {
             throw new OperationException(
                     "no remote named \"" + remote + "\" (" + r.output().strip() + ")");
@@ -2109,6 +2361,7 @@ public final class GitOperations {
 
     /** Repo-scope keys from {@link #RISKY_QUERY} other than filters, which are overridden instead (AC-04). */
     static List<String> riskyRepoKeys(ProcessResult r) {
+        inTime(r, SETTINGS);
         if (r.exitCode() == 1 && r.full().isBlank()) {
             return List.of();
         }
@@ -2208,13 +2461,13 @@ public final class GitOperations {
         argv.addAll(NETWORK);
         String url;
         if (!op.equals("clone")) {
-            List<String> risky = riskyRepoKeys(runner.run(git, RISKY_QUERY, workspace.root(), t, env(), LOCAL));
+            List<String> risky = riskyRepoKeys(local(RISKY_QUERY, t, env()));
             if (!risky.isEmpty()) {
                 throw new OperationException("the repository's own config sets " + String.join(", ", risky)
                         + ", which git network operations don't allow; remove it from .git/config");
             }
             url = remoteUrl(remoteArg(args), op.equals("push"), t);
-            argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env(), LOCAL))));
+            argv.addAll(filterOverrides(repoFilters(local(FILTER_QUERY, t, env()))));
         } else {
             url = args.get(args.indexOf("--") + 1);
         }
@@ -2246,7 +2499,8 @@ public final class GitOperations {
                         left,
                         fixed,
                         new ChildSandbox.Grants(List.of(), true).withReads(ChildSandbox.Reads.DENIED_FILES),
-                        secrets));
+                        secrets,
+                        ProcessRunner.Ending.ASK_FIRST));
     }
 
     static final int PROXY_CONNECT_ATTEMPTS = ProcessRunner.PROXY_ATTEMPTS;
@@ -2273,10 +2527,13 @@ public final class GitOperations {
      */
     private ProcessResult branchList(List<String> args, Duration t, Map<String, String> env) {
         ProcessResult r = query(t, env, args.toArray(String[]::new));
-        if (r.exitCode() != 0 || query(t, env, "symbolic-ref", "-q", "HEAD").exitCode() != 1) {
+        if (r.exitCode() != 0
+                || inTime(query(t, env, "symbolic-ref", "-q", "HEAD"), LOOKING_AT_HEAD)
+                                .exitCode()
+                        != 1) {
             return r;
         }
-        ProcessResult h = query(t, env, "rev-parse", "--short", "HEAD");
+        ProcessResult h = inTime(query(t, env, "rev-parse", "--short", "HEAD"), LOOKING_AT_HEAD);
         String sha = h.full().strip();
         if (h.exitCode() != 0 || !sha.matches("[0-9a-f]{4,64}")) {
             return r;
@@ -2300,13 +2557,16 @@ public final class GitOperations {
     /** Spec 227: as {@link #run(ObjectNode, Predicate)}; {@code undo} (or null) saves the files a restore changes. */
     public ProcessResult run(ObjectNode req, Predicate<String> hidden, Undo undo) {
         long t0 = System.nanoTime();
-        ProcessResult r = run0(req, hidden, undo);
+        GitClosing closing = closing(req);
+        ProcessResult own = run0(req, hidden, undo, closing);
+        ProcessResult r = own;
         if (hidden != null && NAMING.contains(op(req))) {
             // Spec 216: what commit, switch and pull print about the files they changed.
-            Duration t = left(CallTimeout.of(req, timeout, max), t0);
+            Duration t = left(closing.time(), t0);
             r = filterFor(op(req), hidden, t, env(), List.of()).withoutHiddenNames(r);
         }
-        return r;
+        // Last, as a call without time left has none to check these lines, which name no file.
+        return suffixed(r, closing.lines(own));
     }
 
     /** What is left of a call's time for checking its output: a second at least, so that a call that used it all can say why. */
@@ -2319,7 +2579,7 @@ public final class GitOperations {
     /** Spec 216: ops whose output names changed files ({@code create mode ...}, {@code M\tpath}), with no file text. */
     static final Set<String> NAMING = Set.of("commit", "switch", "pull");
 
-    private ProcessResult run0(ObjectNode req, Predicate<String> hidden, Undo undo) {
+    private ProcessResult run0(ObjectNode req, Predicate<String> hidden, Undo undo, GitClosing closing) {
         if (op(req).equals("pr")) {
             throw new OperationException("git pr opens a pull request through GitHub, not git");
         }
@@ -2328,9 +2588,12 @@ public final class GitOperations {
         }
         List<String> args = args(req);
         if (op(req).equals("pull")) {
-            return pull(req, hidden);
+            return pull(req, hidden, closing);
         }
         if (NETWORK_OPS.contains(op(req))) {
+            if (op(req).equals("clone")) {
+                closing.clones(workspace.root().resolve(args.getLast()), args.getLast());
+            }
             return runNetwork(op(req), args, CallTimeout.of(req, timeout, max));
         }
         Duration t = CallTimeout.of(req, timeout, max);
@@ -2339,22 +2602,26 @@ public final class GitOperations {
             refuseConfigRestore(pathsOf(args), env);
         }
         if (op(req).equals("add")) {
-            return stage(pathsOf(args), hidden, t, env);
+            return stage(pathsOf(args), hidden, t, env, closing);
         }
         if (op(req).equals("restore")) {
-            return restore(pathsOf(args), bool(req, "staged"), hidden, undo, t, env);
+            return restore(pathsOf(args), bool(req, "staged"), hidden, undo, t, env, closing);
         }
         if (op(req).equals("commit")) {
-            return commit(args, hidden, t, env);
+            return commit(args, hidden, t, env, closing);
         }
         if (op(req).equals("branch")) {
             return branchList(args, t, env);
         }
         if (op(req).equals("switch") && bool(req, "update")) {
-            return switchUpdate(args.get(args.size() - 1), t, env, hidden);
+            return switchUpdate(args.get(args.size() - 1), t, env, hidden, closing);
         }
         if (op(req).equals("switch") && !bool(req, "create")) {
-            return plainSwitch(args.get(args.size() - 1), t, env, hidden);
+            return plainSwitch(args.get(args.size() - 1), t, env, hidden, closing);
+        }
+        if (op(req).equals("switch")) {
+            closing.makesBranch(args.getLast());
+            return changeFiles(args, t, env, closing);
         }
         if (hidden != null && FILTERED.contains(op(req))) {
             return filtered(req, args, hidden, t, env);
@@ -2369,8 +2636,7 @@ public final class GitOperations {
      */
     private ProcessResult filtered(
             ObjectNode req, List<String> args, Predicate<String> hidden, Duration t, Map<String, String> env) {
-        List<String> filters =
-                filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL)));
+        List<String> filters = filterOverrides(repoFilters(local(FILTER_QUERY, t, env)));
         String op = op(req);
         GitOutputFilter f = filterFor(op, hidden, t, env, filters);
         String rev = req.hasNonNull("rev") ? req.get("rev").asText() : null;
@@ -2399,7 +2665,14 @@ public final class GitOperations {
                 List<String> argv = new ArrayList<>(literal ? HARDENING : HARDENING_MAGIC);
                 argv.addAll(filters);
                 argv.addAll(a);
-                return runner.runSeparate(git, argv, workspace.root(), Duration.ofNanos(left), env, LOCAL);
+                return runner.runSeparate(
+                        git,
+                        argv,
+                        workspace.root(),
+                        Duration.ofNanos(left),
+                        env,
+                        LOCAL,
+                        ProcessRunner.Ending.ASK_FIRST);
             }
 
             @Override
@@ -2421,6 +2694,7 @@ public final class GitOperations {
      * ({@code local<TAB>filter.<driver>.<key>} lines). Driver names may contain dots.
      */
     static Set<String> repoFilters(ProcessResult r) {
+        inTime(r, SETTINGS);
         if (r.exitCode() == 1 && r.full().isBlank()) {
             return Set.of();
         }
