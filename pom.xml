@@ -33,7 +33,7 @@
          The modules' own Maven version never changes. It is a snapshot because the trusted checksums in
          .mvn/maven.config want a pin for every other artifact, which files this build makes can't have; and it isn't a
          number so that nothing takes it for JHarness's version. -->
-    <jharness.version>0.1.0-SNAPSHOT</jharness.version>
+    <jharness.version>0.0.5</jharness.version>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- Spec 178, D-214: a fixed time in every jar entry, so two builds of one commit give the same bytes
