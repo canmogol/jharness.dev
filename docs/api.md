@@ -586,7 +586,7 @@ type MatchesJson = string;
 
 ```ts
 /** {"exitCode": number, "output": string, "truncated": boolean, "timedOut": boolean, "durationMs": number, "hint"?: string}
- *   — output is the last 30,000 characters; a timeout kills the process tree, and git's last line then says what it left;
+ *   — output is the last 30,000 characters; a timeout kills the run; git's last line then says what it left;
  *   hint says how the user fixes a missing or refused git token */
 type GitResultJson = string;
 ```
@@ -673,7 +673,7 @@ interface GrepQuery {
 ### Timed
 
 ```ts
-/** Git and tool requests also take timeoutMs: default 120000 (2 min; the least git gets to change files), at most 600000. */
+/** Git and tool requests take timeoutMs: default 120000 (the least git gets to change files), at most 600000. */
 interface Timed {
   timeoutMs?: number;
 }
