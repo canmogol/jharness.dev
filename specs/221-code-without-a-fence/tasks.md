@@ -18,8 +18,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T008 User guide, `docs/api.md`, D-265, roadmap (AC-07)
 - [x] T009 Full verify and static checks on Linux (AC-01 to AC-06)
-- [ ] T010 macOS, terminal and browser checks (AC-06)
-- [ ] T011 CI green
+- [x] T010 macOS, terminal and browser checks (AC-06)
+- [x] T011 CI green
 
 ## Group 4 — Review findings
 - [x] T012 Only the methods of `api.d.ts` count, in blocks that could be JavaScript, run red (AC-02, AC-03)
