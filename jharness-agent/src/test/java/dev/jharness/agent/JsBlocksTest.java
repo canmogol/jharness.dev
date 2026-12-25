@@ -189,7 +189,69 @@ class JsBlocksTest {
         runs("fn.fixImports('src')", "fn.fixImports('src')\n```");
         runs("const n = fn.fixImports('src');\nn", "I'll fix them.\nconst n = fn.fixImports('src');\nn\n```");
         assertNull(JsBlocks.unrun("/*\n * api.readFile('a')\n */\nconst a = 1;\n```"), "only in a comment");
-        assertNull(JsBlocks.unrun("Use fn.fixImports('src') for that."), "no fence, and not the api");
+        assertNull(JsBlocks.unrun("Use fn.fixImports('src') for that."), "a sentence without a fence");
+    }
+
+    /** Code on the opening line would be taken for the block's label. */
+    @Test
+    void codeOnTheOpeningLineIsUnrun() {
+        String reason = "a code block with code on its opening line";
+        assertEquals(reason, JsBlocks.unrun("```api.readFile('a.txt')\n```"));
+        assertEquals(reason, JsBlocks.unrun("```const r = api.readFile('a.txt');\nr.length\n```"));
+        assertNull(JsBlocks.unrun("```python api.readFile('a.txt')\n```"));
+    }
+
+    /** Code whose closing fence isn't alone at the end doesn't run, but isn't taken for the answer either. */
+    @Test
+    void codeAroundAStrayFenceIsUnrun() {
+        String code = "console.log(api.readFile('a.txt'));";
+        for (String reply : new String[] {
+            code + "\n```\nThat reads it.",
+            code + "\n```\n```",
+            code + "\n```\n\nOutput:\n```\nold\n```",
+            code + "\n```\n```json\n{}\n```",
+            "```json\n{}\n```\n" + code + "\n```\nDone.",
+            code + "```",
+            code + " ```\nThat reads it.",
+            code + "\n    ```",
+            code + "\n\t```\nThat reads it.",
+            "Let me: ```js\n" + code + "\n```"
+        }) {
+            doesntRun("code outside a code block", reply);
+        }
+        doesntRun("a js block indented too far", "1. Read it:\n\n    ```js\n    " + code + "\n    ```");
+        assertNull(JsBlocks.unrun("1. Read it:\n\n    ```python\n    api.readFile('a')\n    ```"));
+        assertNull(JsBlocks.unrun("Use ```api.readFile(path)```"), "inline code");
+    }
+
+    /** A finished answer names calls in backticks, whatever else is on its line. */
+    @Test
+    void callsInBackticksArentCode() {
+        for (String line : new String[] {
+            "`api.readFile(path)`",
+            "It uses `api.readFile(path)`; nothing else changed.",
+            "Reads & writes: `api.readFile(p)` \u2192 `api.writeFile(p, s)`",
+            "| `api.readFile(path)` | reads |",
+            "With path=a.txt, `api.readFile(path)` => its text."
+        }) {
+            doesntRun(null, line + "\n```");
+            doesntRun(null, "Done.\n```\n" + line);
+        }
+        doesntRun("code outside a code block", "out(`a`, api.readFile(`b`))\n```");
+    }
+
+    /** {@code fn.apply(} belongs to a function called fn; any other call on it is a saved function's, in blocks too. */
+    @Test
+    void savedFunctionsCount() {
+        for (String own : new String[] {"apply", "call", "bind", "toString"}) {
+            assertNull(JsBlocks.unrun("```ts\nreturn fn." + own + "(this)\n```"), own);
+            doesntRun(null, "fn." + own + "(this)\n```");
+        }
+        assertEquals("a code block with no js label", JsBlocks.unrun("```\nfn.fixImports('src')\n```"));
+        assertEquals("a code block marked ts, not js", JsBlocks.unrun("```ts\nfn.fixImports('src')\n```"));
+        assertEquals("a code block with no js label", JsBlocks.unrun("```\nfn.applyAll('src')\n```"));
+        String whole = "fn.backup?.('a.txt')\nfn.log`gone`\napi.deleteFile('a.txt')";
+        runs(whole, whole + "\n```");
     }
 
     /** What is dropped above the code must read as words; a statement there would be left out of the run. */
@@ -251,10 +313,24 @@ class JsBlocksTest {
         assertNull(JsBlocks.unrun("const users = api.get('/users')"), "outside a block too");
         assertNull(JsBlocks.unrun("api.get('/users')\n```"));
         for (String label :
-                new String[] {"python", "java", "go", "kotlin", "diff", "hook", "json", "sh", "text", "md"}) {
+                new String[] {"python", "Java", "go", "kotlin", "c++", "c#", "diff", "hook", "json", "md"}) {
             assertNull(JsBlocks.unrun("```" + label + "\napi.readFile('a.txt')\n```"), label);
         }
-        for (String label : new String[] {"ts", "TypeScript", "jsx", "tsx", "mjs", "cjs", "js:a.js", "{.js}"}) {
+        for (String label : new String[] {
+            "ts",
+            "TypeScript",
+            "jsx",
+            "mjs",
+            "js:a.js",
+            "{.js}",
+            "tool_code",
+            "tool_call",
+            "code",
+            "run",
+            "javascipt",
+            "text",
+            "bash"
+        }) {
             assertEquals(
                     "a code block marked " + label + ", not js",
                     JsBlocks.unrun("```" + label + "\napi.readFile('a.txt')\n```"));
