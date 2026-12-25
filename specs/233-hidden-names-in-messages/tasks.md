@@ -20,15 +20,22 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [ ] T009 Full verify and the static checks on Linux; the canary leak test on macOS (AC-01 to AC-08)
 - [ ] T010 CI green
 
+## Group 4 — Review findings
+- [x] T011 git's words go through the file policy at one place for every public call, an absolute path in them too; failed `log`, `branch` and `status` as well; run red (AC-03)
+- [x] T012 Names in front of `.git`, in `.git/modules` and out of `.git` again are checked, and `.git/config` still shows; run red (AC-03)
+- [x] T013 A refusal repeats only the end of git's words, in whole lines; run red (AC-03)
+- [x] T014 A listed name that isn't UTF-8 stays out of the event; run red (AC-04)
+- [x] T015 Globs are compared with the JDK's matcher where case is ignored too (AC-07)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T001, T005 |
 | AC-02 | T001, T005 |
-| AC-03 | T001, T005 |
-| AC-04 | T002, T006 |
+| AC-03 | T001, T005, T011, T012, T013 |
+| AC-04 | T002, T006, T014 |
 | AC-05 | T002, T006 |
 | AC-06 | T003, T007 |
-| AC-07 | T007 |
+| AC-07 | T007, T015 |
 | AC-08 | T004, T008 |

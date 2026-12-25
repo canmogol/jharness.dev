@@ -27,8 +27,8 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-25
 
 | Piece | Where |
 | --- | --- |
-| Messages | `GitOperations`: `refusal`, `configChange`, `refuseConfigRestore`, the checks' errors |
-| git's own lines | `GitWorkFiles.withoutHidden`, which filters git's messages for `add` and `restore` already |
+| Messages | `GitOperations`: `refusal`, `configChange`, `refuseConfigRestore` |
+| git's own lines | `GitOperations.GitSaid` holds them, `telling` around each public call shows them through `GitWorkFiles.message`, the filter `add` and `restore` use already; `GitOutputFilter.filesNamed` says what a name in or around `.git` tells |
 | The search's event | `RipgrepSearch` gives `ProcessRunner.run` what the event may show of the output; `Search.create` gets the file policy's `hidden` from the session |
 | Globs | `Glob`, used by `DenyList` |
 | Probes | `LeakPlants`, `LeakProbes` |
@@ -41,7 +41,8 @@ Why a matcher of our own: a limit on groups or stars would refuse globs that are
 
 | Case | Answer |
 | --- | --- |
-| `rg` prints a path that isn't UTF-8, a line is cut at the output's limit, or `rg` is stopped in the middle of a name | Not shown |
+| `rg` prints a path that isn't UTF-8 (in a listing it comes with U+FFFD), a line is cut at the output's limit, or `rg` is stopped in the middle of a name | Not shown |
+| git's words are long, or are cut where a name stands | Only the end is checked and shown, and a line cut at the start or the end isn't |
 | The filter fails | The event has no output; it is still published |
 | Many results hold up the call | The file policy takes about 0.08 ms a file (measured: 1.5 s for 20,000), so an event tells of the first 1,000 files a search found and says when there were more |
 | The new matcher reads a glob in another way | Compared with the old one on random globs and names, and by a test with the JDK's own matcher |
