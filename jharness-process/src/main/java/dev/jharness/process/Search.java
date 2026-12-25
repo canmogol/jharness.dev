@@ -68,12 +68,14 @@ public interface Search {
             Timeouts timeouts,
             DenyList deny,
             java.util.function.Supplier<java.util.List<Path>> mounts) {
-        return create(ws, runner, timeouts, deny, mounts, java.util.List::of);
+        return create(ws, runner, timeouts, deny, mounts, java.util.List::of, p -> false);
     }
 
     /**
      * @param places what else in the workspace is hidden, by absolute path. The caller leaves it out of the results; rg gets it
-     *     as exclusions too, since the event of its run holds all it printed
+     *     as exclusions too
+     * @param hidden the file policy's word on a result's path, for the event of rg's run: rg reads the deny list in ways of
+     *     its own, so it prints some of what the caller then leaves out
      */
     static Search create(
             Workspace ws,
@@ -81,10 +83,11 @@ public interface Search {
             Timeouts timeouts,
             DenyList deny,
             java.util.function.Supplier<java.util.List<Path>> mounts,
-            java.util.function.Supplier<java.util.List<Path>> places) {
+            java.util.function.Supplier<java.util.List<Path>> places,
+            java.util.function.Predicate<String> hidden) {
         Optional<Executable> rg = Executables.resolve("rg", ws.root());
         if (rg.isPresent() && runner.sandbox().available()) {
-            return new RipgrepSearch(runner, rg.get(), ws, timeouts.rg(), deny, places);
+            return new RipgrepSearch(runner, rg.get(), ws, timeouts.rg(), deny, places, hidden);
         }
         return new JavaSearch(ws, deny, mounts);
     }

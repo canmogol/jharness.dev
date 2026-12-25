@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -261,6 +262,43 @@ public final class ProcessRunner {
             ChildSandbox.Grants grants,
             List<String> secrets,
             Ending ending) {
+        return run(exe, args, cwd, timeout, env, grants, secrets, ending, ProcessResult::full);
+    }
+
+    /**
+     * @param shown what {@code process.completed} may hold of the output, which the caller gets whole: for a program that
+     *     prints what the file policy hides
+     */
+    public ProcessResult run(
+            Executable exe,
+            List<String> args,
+            Path cwd,
+            Duration timeout,
+            Map<String, String> env,
+            ChildSandbox.Grants grants,
+            Function<ProcessResult, String> shown) {
+        return run(exe, args, cwd, timeout, env, grants, List.of(), Ending.AT_ONCE, shown);
+    }
+
+    /** What the event holds; nothing when that can't be told. */
+    private static String forEvent(ProcessResult r, Function<ProcessResult, String> shown) {
+        try {
+            return shown.apply(r);
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    private ProcessResult run(
+            Executable exe,
+            List<String> args,
+            Path cwd,
+            Duration timeout,
+            Map<String, String> env,
+            ChildSandbox.Grants grants,
+            List<String> secrets,
+            Ending ending,
+            Function<ProcessResult, String> shown) {
         checkEnding(exe, ending);
         if (!sandbox.available()) {
             throw new OperationException("cannot run " + exe.name() + ": no OS sandbox (" + sandbox.reason() + ")");
@@ -336,7 +374,7 @@ public final class ProcessRunner {
                             .put("durationMs", ms)
                             .put("timedOut", false)
                             .put("cancelled", true)
-                            .put("output", stopped.full())
+                            .put("output", forEvent(stopped, shown))
                             .put("outputTruncated", stopped.fullTruncated()));
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while running " + exe.name());
@@ -349,7 +387,7 @@ public final class ProcessRunner {
                 .put("exitCode", code)
                 .put("durationMs", ms)
                 .put("timedOut", timedOut)
-                .put("output", r.full())
+                .put("output", forEvent(r, shown))
                 .put("outputTruncated", r.fullTruncated());
         bus.publish(origin.get(), "process.completed", done);
         if (!gone) {

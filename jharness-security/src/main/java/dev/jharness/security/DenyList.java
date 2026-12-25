@@ -5,7 +5,6 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 /**
@@ -46,13 +45,13 @@ public final class DenyList {
 
     private final Reading reading;
 
-    private final List<Pattern> byName = new ArrayList<>();
+    private final List<Glob> byName = new ArrayList<>();
     /** The globs with '/' as written, but for those that {@link #named} says too. */
-    private final List<Pattern> byPath = new ArrayList<>();
+    private final List<Glob> byPath = new ArrayList<>();
     /** What the globs' meanings name, matched against the whole path. */
-    private final List<Pattern> named = new ArrayList<>();
+    private final List<Glob> named = new ArrayList<>();
     /** The same, matching also everything in it: one match for a path and all its folders, none by itself. */
-    private final List<Pattern> namedWithContents = new ArrayList<>();
+    private final List<Glob> namedWithContents = new ArrayList<>();
 
     public DenyList(List<String> extra) {
         this(extra, true, IGNORE_CASE, Reading.DENIED);
@@ -215,13 +214,13 @@ public final class DenyList {
     }
 
     private void compile(String g, boolean ignoreCase) {
-        Pattern m = glob(g, ignoreCase);
-        List<Pattern> more = new ArrayList<>();
+        Glob m = Glob.of(g, ignoreCase);
+        List<Glob> more = new ArrayList<>();
         if (g.contains("/") && g.endsWith("/**")) {
-            more.add(glob(g.substring(0, g.length() - 3), ignoreCase));
+            more.add(Glob.of(g.substring(0, g.length() - 3), ignoreCase));
             // A folder glob also applies below nested folders, e.g. sub/.git/config.
-            more.add(glob("**/" + g, ignoreCase));
-            more.add(glob("**/" + g.substring(0, g.length() - 3), ignoreCase));
+            more.add(Glob.of("**/" + g, ignoreCase));
+            more.add(Glob.of("**/" + g.substring(0, g.length() - 3), ignoreCase));
         }
         Meaning meaning = Meaning.of(g);
         boolean read = reading == Reading.DENIED && !meaning.name().isEmpty();
@@ -239,15 +238,14 @@ public final class DenyList {
     /** What a deny glob means, on top of what it matches as written; the contents of what it names go with it. */
     private void compile(Meaning m, boolean ignoreCase) {
         if (m.everyLevel() && !m.name().contains("/")) {
-            byName.add(glob(m.name(), ignoreCase));
+            byName.add(Glob.of(m.name(), ignoreCase));
             if (!m.name().contains("**")) {
                 return;
             }
             // A "**" inside a name crosses folders ("a**b" is a/x/b too), so one name at a time doesn't find it all.
         }
-        String regex = (m.everyLevel() ? "(?:.*/)?" : "") + regex(m.name());
-        named.add(pattern(regex, ignoreCase));
-        namedWithContents.add(pattern(regex + "(?:/.*)?", ignoreCase));
+        named.add(Glob.of(m.name(), m.everyLevel(), false, ignoreCase));
+        namedWithContents.add(Glob.of(m.name(), m.everyLevel(), true, ignoreCase));
     }
 
     /**
@@ -326,8 +324,8 @@ public final class DenyList {
 
     /**
      * Spec 216: case folded fully, one character to several where Unicode says so ({@code ß} and {@code ẞ} to
-     * {@code SS}, {@code ﬁ} to {@code FI}), as APFS compares names; on top of {@link Pattern#UNICODE_CASE}, which folds
-     * one character to one. Without the characters HFS+ ignores in a name.
+     * {@code SS}, {@code ﬁ} to {@code FI}), as APFS compares names; on top of {@link Glob}, which folds one
+     * character to one. Without the characters HFS+ ignores in a name.
      */
     static String fold(String s) {
         return Spelling.fold(Spelling.withoutIgnored(s));
@@ -364,143 +362,6 @@ public final class DenyList {
         return List.copyOf(out);
     }
 
-    /**
-     * A glob as the default file system's {@code glob:} matcher reads it on Linux and macOS, as a regular expression
-     * with {@link Pattern#DOTALL}. Spec 216: the JDK's own matcher stops {@code **} at a line break, so
-     * {@code vault/**} missed {@code vault/a\nb}; and paths are matched as strings, so no name needs to be encodable in
-     * the file name encoding ({@code LC_ALL=C}). Case is kept; see {@link #glob(String, boolean)}.
-     */
-    static Pattern glob(String glob) {
-        return glob(glob, false);
-    }
-
-    /**
-     * As {@link #glob(String)}, ignoring case (Unicode case) when {@code ignoreCase} is set: on macOS, whose file
-     * system takes {@code .ENV} for {@code .env}.
-     */
-    static Pattern glob(String glob, boolean ignoreCase) {
-        return pattern(regex(glob), ignoreCase);
-    }
-
-    private static Pattern pattern(String regex, boolean ignoreCase) {
-        return Pattern.compile(
-                "^" + regex + "$", Pattern.DOTALL | (ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0));
-    }
-
-    /** The regular expression of {@link #glob(String)}, without its ends. */
-    private static String regex(String glob) {
-        StringBuilder regex = new StringBuilder();
-        boolean inGroup = false;
-        int i = 0;
-        while (i < glob.length()) {
-            char c = glob.charAt(i++);
-            switch (c) {
-                case '\\' -> {
-                    if (i == glob.length()) {
-                        throw new PatternSyntaxException("No character to escape", glob, i - 1);
-                    }
-                    char next = glob.charAt(i++);
-                    if ("\\*?[{".indexOf(next) >= 0 || ".^$+{[]|()".indexOf(next) >= 0) {
-                        regex.append('\\');
-                    }
-                    regex.append(next);
-                }
-                case '/' -> regex.append(c);
-                case '[' -> {
-                    regex.append("[[^/]&&[");
-                    if (next(glob, i) == '^') {
-                        regex.append("\\^");
-                        i++;
-                    } else {
-                        if (next(glob, i) == '!') {
-                            regex.append('^');
-                            i++;
-                        }
-                        if (next(glob, i) == '-') {
-                            regex.append('-');
-                            i++;
-                        }
-                    }
-                    boolean hasRangeStart = false;
-                    char last = 0;
-                    while (i < glob.length()) {
-                        c = glob.charAt(i++);
-                        if (c == ']') {
-                            break;
-                        }
-                        if (c == '/') {
-                            throw new PatternSyntaxException("Explicit 'name separator' in class", glob, i - 1);
-                        }
-                        if (c == '\\' || c == '[' || c == '&' && next(glob, i) == '&') {
-                            regex.append('\\');
-                        }
-                        regex.append(c);
-                        if (c == '-') {
-                            if (!hasRangeStart) {
-                                throw new PatternSyntaxException("Invalid range", glob, i - 1);
-                            }
-                            c = next(glob, i++);
-                            if (c == 0 || c == ']') {
-                                break;
-                            }
-                            if (c < last) {
-                                throw new PatternSyntaxException("Invalid range", glob, i - 3);
-                            }
-                            regex.append(c);
-                            hasRangeStart = false;
-                        } else {
-                            hasRangeStart = true;
-                            last = c;
-                        }
-                    }
-                    if (c != ']') {
-                        throw new PatternSyntaxException("Missing ']", glob, i - 1);
-                    }
-                    regex.append("]]");
-                }
-                case '{' -> {
-                    if (inGroup) {
-                        throw new PatternSyntaxException("Cannot nest groups", glob, i - 1);
-                    }
-                    regex.append("(?:(?:");
-                    inGroup = true;
-                }
-                case '}' -> {
-                    if (inGroup) {
-                        regex.append("))");
-                        inGroup = false;
-                    } else {
-                        regex.append('}');
-                    }
-                }
-                case ',' -> regex.append(inGroup ? ")|(?:" : ",");
-                case '*' -> {
-                    if (next(glob, i) == '*') {
-                        regex.append(".*");
-                        i++;
-                    } else {
-                        regex.append("[^/]*");
-                    }
-                }
-                case '?' -> regex.append("[^/]");
-                default -> {
-                    if (".^$+{[]|()".indexOf(c) >= 0) {
-                        regex.append('\\');
-                    }
-                    regex.append(c);
-                }
-            }
-        }
-        if (inGroup) {
-            throw new PatternSyntaxException("Missing '}", glob, i - 1);
-        }
-        return regex.toString();
-    }
-
-    private static char next(String glob, int i) {
-        return i < glob.length() ? glob.charAt(i) : 0;
-    }
-
     /** A '/'-separated path as {@link Path#of} writes it: no empty parts, no trailing '/'. */
     private static String normal(String p) {
         StringBuilder b = new StringBuilder();
@@ -523,7 +384,7 @@ public final class DenyList {
     /**
      * The forms of a name or path that every pattern is matched against: as given and in NFC. Each glob is compiled as
      * written and in NFC ({@code données/**} denies {@code données} in decomposed form, NFD, as macOS and git can give
-     * it, and the other way round, the same on Linux and macOS; macOS's own matcher relies on {@link Pattern#CANON_EQ}
+     * it, and the other way round, the same on Linux and macOS; macOS's own matcher relies on {@code Pattern.CANON_EQ}
      * instead, which has gaps). Both forms count, as NFC lengthens some characters (U+0958 becomes two), so a {@code ?}
      * or a class written with one still matches the name as written. When case is ignored, the folded forms of both
      * count too. No form joins anything across a '/', so a path's forms hold those of each name in it.
@@ -537,10 +398,10 @@ public final class DenyList {
         return new java.util.LinkedHashSet<>(java.util.Arrays.asList(name, nfc, fold(name), fold(nfc)));
     }
 
-    private static boolean any(List<Pattern> patterns, java.util.Collection<String> forms) {
-        for (Pattern m : patterns) {
+    private static boolean any(List<Glob> patterns, java.util.Collection<String> forms) {
+        for (Glob m : patterns) {
             for (String f : forms) {
-                if (m.matcher(f).matches()) {
+                if (m.matches(f)) {
                     return true;
                 }
             }

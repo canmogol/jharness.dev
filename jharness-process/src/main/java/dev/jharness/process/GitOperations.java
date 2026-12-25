@@ -593,6 +593,15 @@ public final class GitOperations {
      * {@link #pullRequest} does. No token is needed: without one the read goes without it.
      */
     public PullTarget pullTarget(ObjectNode req) {
+        return pullTarget(req, null);
+    }
+
+    /** As above; a refusal names no file {@code hidden} hides. */
+    public PullTarget pullTarget(ObjectNode req, Predicate<String> hidden) {
+        return telling(hidden, () -> pullTarget0(req));
+    }
+
+    private PullTarget pullTarget0(ObjectNode req) {
         String op = op(req);
         if (!PULL_READS.contains(op)) {
             throw new IllegalArgumentException("not a pull request read");
@@ -712,6 +721,15 @@ public final class GitOperations {
      * https, ssh or scp-like, on a host {@link Forges} knows; the head defaults to the current branch.
      */
     public PullRequest pullRequest(ObjectNode req) {
+        return pullRequest(req, null);
+    }
+
+    /** As above; a refusal names no file {@code hidden} hides. */
+    public PullRequest pullRequest(ObjectNode req, Predicate<String> hidden) {
+        return telling(hidden, () -> pullRequest0(req));
+    }
+
+    private PullRequest pullRequest0(ObjectNode req) {
         if (!op(req).equals("pr")) {
             throw new IllegalArgumentException("not a pr request");
         }
@@ -778,8 +796,7 @@ public final class GitOperations {
         argv.addAll(List.of("remote", "get-url", "--push", remote));
         ProcessResult r = inTime(local(argv, t, env()), "looking up the remote \"" + remote + "\"");
         if (r.exitCode() != 0) {
-            throw new OperationException(
-                    "no remote named \"" + remote + "\" (" + r.output().strip() + ")");
+            throw new GitSaid("no remote named \"" + remote + "\" (", r, ")");
         }
         String url = r.full().strip();
         return url.regionMatches(true, 0, "https://", 0, 8) ? remoteUrl(remote, true, t) : url;
@@ -808,14 +825,16 @@ public final class GitOperations {
      * it may; a check that gets no answer throws.
      */
     private String refusal(String rev, String doing, String verb, Map<String, String> env, Predicate<String> hidden) {
-        String changed = configChange(rev, env);
+        String changed = configChange(rev, env, hidden);
         if (changed != null) {
             return configMessage(doing, changed, verb);
         }
         String nested = replacedRepository(rev, env);
         if (nested != null) {
-            return doing + " would put files in the place of " + nested
-                    + "/, a repository of its own, or of what it holds, which git may delete"
+            boolean hides = hidesFromTop(nested, topFolder(env), hidden);
+            return doing + " would put files in the place of "
+                    + (hides ? "a folder " + GitWorkFiles.HIDDEN : nested + "/")
+                    + ", a repository of its own, or of what it holds, which git may delete"
                     + " and /undo can't bring back; ask the user to " + verb;
         }
         OtherSpellings.Lost lost = lostToAnotherSpelling(rev, env);
@@ -834,8 +853,14 @@ public final class GitOperations {
 
     /** A path from the repository's top as a message may name it. */
     private String shownFromTop(String path, Path top, Predicate<String> hidden) {
+        return hidesFromTop(path, top, hidden) ? HIDDEN_FILE : path;
+    }
+
+    private static final String HIDDEN_FILE = "a file " + GitWorkFiles.HIDDEN;
+
+    private boolean hidesFromTop(String path, Path top, Predicate<String> hidden) {
         if (hidden == null) {
-            return path;
+            return false;
         }
         Path p;
         try {
@@ -843,8 +868,7 @@ public final class GitOperations {
         } catch (java.io.UncheckedIOException e) {
             p = top.resolve(path);
         }
-        boolean hides = hidden.test(p.startsWith(workspace.root()) ? workspace.relative(p) : p.toString());
-        return hides ? "a file hidden from the agent" : path;
+        return hidden.test(p.startsWith(workspace.root()) ? workspace.relative(p) : p.toString());
     }
 
     /**
@@ -914,17 +938,77 @@ public final class GitOperations {
     /** The result of a check, which counts only when git finished it: anything else refuses the call. */
     private static ProcessResult answered(ProcessResult r) {
         if (r.timedOut() || r.exitCode() != 0) {
-            throw unchecked(r.timedOut(), r.exitCode(), r.output());
+            throw r.timedOut() ? unchecked("git ran out of time") : new GitSaid(UNCHECKED, r, "");
         }
         return r;
     }
 
-    private static OperationException unchecked(boolean timedOut, int exitCode, String said) {
-        String why = timedOut
-                ? "git ran out of time"
-                : said.isBlank() ? "git ended with exit code " + exitCode : said.strip();
-        return new OperationException(
-                "JHarness couldn't check that .jharness/ stays as it is, so it didn't go on: " + why);
+    private static ProcessRunner.Separate answered(ProcessRunner.Separate r) {
+        if (r.timedOut() || r.exitCode() != 0) {
+            throw r.timedOut()
+                    ? unchecked("git ran out of time")
+                    : new GitSaid(UNCHECKED, r.exitCode(), r.stderr(), false, "");
+        }
+        return r;
+    }
+
+    private static final String UNCHECKED =
+            "JHarness couldn't check that .jharness/ stays as it is, so it didn't go on: ";
+
+    /** @param why in JHarness's own words; git's go through {@link GitSaid} */
+    private static OperationException unchecked(String why) {
+        return new OperationException(UNCHECKED + why);
+    }
+
+    /**
+     * A refusal that repeats git's words, which may name any file. They aren't in its message until {@link #telling} has
+     * taken those out that name a hidden one, so a refusal that doesn't pass there is without them.
+     */
+    private static final class GitSaid extends OperationException {
+        private static final long serialVersionUID = 1L;
+
+        private final String before;
+        private final int exitCode;
+        private final String words;
+        private final boolean cutStart;
+        private final String after;
+
+        /** @param cutStart whether the words start inside a line */
+        GitSaid(String before, int exitCode, String words, boolean cutStart, String after) {
+            super(before + ended(exitCode) + after);
+            this.before = before;
+            this.exitCode = exitCode;
+            this.words = words;
+            this.cutStart = cutStart;
+            this.after = after;
+        }
+
+        GitSaid(String before, ProcessResult r, String after) {
+            this(before, r.exitCode(), r.output(), r.truncated(), after);
+        }
+
+        private static String ended(int exitCode) {
+            return "git ended with exit code " + exitCode;
+        }
+
+        GitSaid and(String more) {
+            return new GitSaid(before, exitCode, words, cutStart, after + more);
+        }
+
+        OperationException shown(GitWorkFiles files) {
+            String said = files.message(words, cutStart).strip();
+            return new OperationException(before + (said.isEmpty() ? ended(exitCode) : said) + after);
+        }
+    }
+
+    /** Every public call that asks git something goes through here, so that no refusal names a hidden file. */
+    private <T> T telling(Predicate<String> hidden, java.util.function.Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (GitSaid e) {
+            throw e.shown(
+                    new GitWorkFiles(gitFor("check", checkTime(), env(), List.of()), shown(hidden), workspace.root()));
+        }
     }
 
     /** Whether git answered a {@code --quiet} question with no: exit code 1 without a word. */
@@ -946,20 +1030,35 @@ public final class GitOperations {
 
     /**
      * The first path of a {@code -z} list that lies in a {@code .jharness/}, at any depth and in any spelling, or null when
-     * none does. A line break ends a name too, as git's warnings come in the same output.
+     * none does; {@link #HIDDEN_FILE} for a hidden one. A line break ends a name too, as git's warnings come in the same
+     * output.
      */
-    private static String projectFile(String names) {
-        for (String n : names.split("[\0\n]")) {
-            if (Spelling.inAnyProjectFolder(n)) {
-                return n;
+    private static String projectFile(String names, Predicate<String> hidden) {
+        for (String entry : names.split("\0")) {
+            for (String n : entry.split("\n")) {
+                if (Spelling.inAnyProjectFolder(n)) {
+                    return hidden != null && hidesNameIn(entry, hidden) ? HIDDEN_FILE : n;
+                }
             }
         }
         return null;
     }
 
+    /** Whether the name that ends this entry is hidden; it may start behind any line break, where a warning ends. */
+    private static boolean hidesNameIn(String entry, Predicate<String> hidden) {
+        int at = 0;
+        do {
+            if (hidden.test(entry.substring(at))) {
+                return true;
+            }
+            at = entry.indexOf('\n', at) + 1;
+        } while (at > 0);
+        return false;
+    }
+
     /** The first file under a {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
-    private String configChange(String rev, Map<String, String> env) {
-        return firstProjectFile(projectDiff(List.of("--ignore-submodules=none", headOrEmpty(env), rev), env));
+    private String configChange(String rev, Map<String, String> env, Predicate<String> hidden) {
+        return firstProjectFile(projectDiff(List.of("--ignore-submodules=none", headOrEmpty(env), rev), env), hidden);
     }
 
     /**
@@ -1010,26 +1109,23 @@ public final class GitOperations {
     }
 
     private Path topFolder(Map<String, String> env) {
-        ProcessRunner.Separate r =
-                gitFor("rev-parse", checkTime(), env, List.of()).run(true, List.of("rev-parse", "--show-toplevel"));
-        if (r.timedOut() || r.exitCode() != 0) {
-            throw unchecked(r.timedOut(), r.exitCode(), r.stderr());
-        }
+        ProcessRunner.Separate r = answered(
+                gitFor("rev-parse", checkTime(), env, List.of()).run(true, List.of("rev-parse", "--show-toplevel")));
         String top = GitOutputFilter.utf8(r.stdout());
         if (r.stdoutCut() || top == null || !top.startsWith("/") || !top.endsWith("\n")) {
-            throw unchecked(false, 0, "it can't tell the repository's folder");
+            throw unchecked("it can't tell the repository's folder");
         }
         try {
             return Path.of(top.substring(0, top.length() - 1));
         } catch (java.nio.file.InvalidPathException e) {
-            throw unchecked(false, 0, "it can't tell the repository's folder");
+            throw unchecked("it can't tell the repository's folder");
         }
     }
 
     /** Gives {@code each} every name of a git listing for a check, of any length; one not read to its end refuses the call. */
     private void eachName(Map<String, String> env, java.util.function.Consumer<byte[]> each, String... args) {
         NestedRepositories.Tokens names = new NestedRepositories.Tokens(each);
-        ProcessRunner.Separate r = runner.runStreamed(
+        ProcessRunner.Separate r = answered(runner.runStreamed(
                 git,
                 concat(HARDENING_MAGIC, List.of(args)),
                 workspace.root(),
@@ -1037,12 +1133,9 @@ public final class GitOperations {
                 env,
                 LOCAL,
                 names,
-                ProcessRunner.Ending.ASK_FIRST);
-        if (r.timedOut() || r.exitCode() != 0) {
-            throw unchecked(r.timedOut(), r.exitCode(), r.stderr());
-        }
+                ProcessRunner.Ending.ASK_FIRST));
         if (r.stdoutCut() || !names.whole()) {
-            throw unchecked(false, 0, "git's list of names ended too early");
+            throw unchecked("git's list of names ended too early");
         }
     }
 
@@ -1052,8 +1145,8 @@ public final class GitOperations {
     }
 
     /** {@link #projectFile} of a git answer; one too long to have been kept whole is refused rather than half checked. */
-    private static String firstProjectFile(ProcessResult r) {
-        String f = projectFile(r.full());
+    private static String firstProjectFile(ProcessResult r, Predicate<String> hidden) {
+        String f = projectFile(r.full(), hidden);
         if (f == null && r.fullTruncated()) {
             throw tooManyToCheck();
         }
@@ -1113,7 +1206,7 @@ public final class GitOperations {
         }
         String h = answered(r).full().strip();
         if (!h.matches("[0-9a-f]{40,64}")) {
-            throw unchecked(false, 0, h);
+            throw new GitSaid(UNCHECKED, 0, h, false, "");
         }
         return h;
     }
@@ -1169,8 +1262,7 @@ public final class GitOperations {
         } catch (NumberFormatException e) {
             // reported below
         }
-        throw new OperationException(
-                "git rev-list failed (exit " + r.exitCode() + "): " + r.output().strip());
+        throw new GitSaid("git rev-list failed (exit " + r.exitCode() + "): ", r, "");
     }
 
     /** The remotes that have a branch of this name here. */
@@ -1215,7 +1307,7 @@ public final class GitOperations {
                         + branch;
                 target = commitOf(from, env);
                 if (target == null) {
-                    throw unchecked(false, 0, from + " is gone");
+                    throw unchecked(from + " is gone");
                 }
             }
         }
@@ -1308,8 +1400,7 @@ public final class GitOperations {
                     + branch + ", so there was no switch. " + goesBack(ff, env, closing));
         }
         if (u.exitCode() != 0) {
-            throw new OperationException(branch + " changed while it was being fast-forwarded; nothing was switched ("
-                    + u.output().strip() + ")");
+            throw new GitSaid(branch + " changed while it was being fast-forwarded; nothing was switched (", u, ")");
         }
         closing.switchesTo(branch, true);
         ProcessResult s;
@@ -1322,7 +1413,8 @@ public final class GitOperations {
         } catch (OperationException | java.io.UncheckedIOException | IllegalArgumentException e) {
             // git didn't start: a lookup without an answer, no process to be had, too many arguments. An interrupt is
             // an IllegalStateException and passes, as no more git may run then.
-            throw new OperationException(e.getMessage() + ". " + goesBack(ff, env, closing));
+            String then = ". " + goesBack(ff, env, closing);
+            throw e instanceof GitSaid said ? said.and(then) : new OperationException(e.getMessage() + then);
         }
         if (s.exitCode() == 0) {
             return prefixed(s, moved);
@@ -1514,7 +1606,7 @@ public final class GitOperations {
      * Spec 114: restoring a folder that holds {@code .jharness/} (the workspace, say) would undo the user's changes to
      * project configuration; then the agent names the files to restore, or the user restores.
      */
-    private void refuseConfigRestore(List<String> paths, Map<String, String> env) {
+    private void refuseConfigRestore(List<String> paths, Map<String, String> env, Predicate<String> hidden) {
         boolean covers = paths.stream().anyMatch(p -> p.isEmpty() || p.equals(".") || Spelling.inAnyProjectFolder(p));
         if (!covers) {
             return;
@@ -1524,7 +1616,7 @@ public final class GitOperations {
             return; // nothing to restore from: the restore gives git's own message
         }
         answered(repo);
-        String changed = firstProjectFile(projectDiff(List.of(), env));
+        String changed = firstProjectFile(projectDiff(List.of(), env), hidden);
         if (changed != null) {
             throw new OperationException(
                     "restoring " + String.join(" ", paths) + " would change .jharness/ (" + changed
@@ -1908,6 +2000,10 @@ public final class GitOperations {
      * how many files, the names of the files a restore changes, and how many files {@code hidden} hides.
      */
     public String summary(ObjectNode req, Predicate<String> hidden, Undo undo) {
+        return telling(hidden, () -> summary0(req, hidden, undo));
+    }
+
+    private String summary0(ObjectNode req, Predicate<String> hidden, Undo undo) {
         String op = op(req);
         List<String> a = args(req);
         return switch (op) {
@@ -2058,6 +2154,7 @@ public final class GitOperations {
                 undo == null ? Integer.MAX_VALUE : undo.maxFiles(),
                 undo == null ? Long.MAX_VALUE : undo.maxBytes(),
                 f -> undo != null && undo.changedSince(f));
+        // Hidden files aren't among them.
         for (String f : s.files()) {
             if (Spelling.inAnyProjectFolder(f)) {
                 throw new OperationException(configMessage("restoring " + String.join(" ", paths), f, "restore it"));
@@ -2319,8 +2416,7 @@ public final class GitOperations {
         argv.addAll(push ? List.of("remote", "get-url", "--push", remote) : List.of("remote", "get-url", remote));
         ProcessResult r = inTime(local(argv, t, env()), "looking up the remote \"" + remote + "\"");
         if (r.exitCode() != 0) {
-            throw new OperationException(
-                    "no remote named \"" + remote + "\" (" + r.output().strip() + ")");
+            throw new GitSaid("no remote named \"" + remote + "\" (", r, ")");
         }
         String url = r.full().strip();
         if (!url.regionMatches(true, 0, "https://", 0, 8)) {
@@ -2366,8 +2462,7 @@ public final class GitOperations {
             return List.of();
         }
         if (r.exitCode() != 0) {
-            throw new OperationException("git config failed (exit " + r.exitCode() + "): "
-                    + r.output().strip());
+            throw new GitSaid("git config failed (exit " + r.exitCode() + "): ", r, "");
         }
         List<String> keys = new ArrayList<>();
         for (String line : r.full().split("\n")) {
@@ -2558,10 +2653,10 @@ public final class GitOperations {
     public ProcessResult run(ObjectNode req, Predicate<String> hidden, Undo undo) {
         long t0 = System.nanoTime();
         GitClosing closing = closing(req);
-        ProcessResult own = run0(req, hidden, undo, closing);
+        ProcessResult own = telling(hidden, () -> run0(req, hidden, undo, closing));
         ProcessResult r = own;
-        if (hidden != null && NAMING.contains(op(req))) {
-            // Spec 216: what commit, switch and pull print about the files they changed.
+        if (hidden != null && (NAMING.contains(op(req)) || own.exitCode() != 0 && LISTING.contains(op(req)))) {
+            // Spec 216: what commit, switch and pull print about the files they changed, and why a listing failed.
             Duration t = left(closing.time(), t0);
             r = filterFor(op(req), hidden, t, env(), List.of()).withoutHiddenNames(r);
         }
@@ -2578,6 +2673,9 @@ public final class GitOperations {
 
     /** Spec 216: ops whose output names changed files ({@code create mode ...}, {@code M\tpath}), with no file text. */
     static final Set<String> NAMING = Set.of("commit", "switch", "pull");
+
+    /** Ops that list commits or branches, so only an error of theirs can name a file. */
+    private static final Set<String> LISTING = Set.of("log", "branch");
 
     private ProcessResult run0(ObjectNode req, Predicate<String> hidden, Undo undo, GitClosing closing) {
         if (op(req).equals("pr")) {
@@ -2599,7 +2697,7 @@ public final class GitOperations {
         Duration t = CallTimeout.of(req, timeout, max);
         Map<String, String> env = env();
         if (op(req).equals("restore") && !bool(req, "staged")) {
-            refuseConfigRestore(pathsOf(args), env);
+            refuseConfigRestore(pathsOf(args), env, hidden);
         }
         if (op(req).equals("add")) {
             return stage(pathsOf(args), hidden, t, env, closing);
@@ -2699,8 +2797,7 @@ public final class GitOperations {
             return Set.of();
         }
         if (r.exitCode() != 0) {
-            throw new OperationException("git config failed (exit " + r.exitCode() + "): "
-                    + r.output().strip());
+            throw new GitSaid("git config failed (exit " + r.exitCode() + "): ", r, "");
         }
         Set<String> drivers = new java.util.TreeSet<>();
         for (String line : r.full().split("\n")) {

@@ -143,7 +143,8 @@ final class LeakRemote {
                             Timeouts.defaults(),
                             policy.denyList(),
                             policy::mounts,
-                            policy::hiddenPlaces),
+                            policy::hiddenPlaces,
+                            policy::hidden),
                     git);
             isolate = new IsolateManager(SandboxSettings.defaults(), bus, () -> origin).create("main", "main");
 
