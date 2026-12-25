@@ -63,6 +63,19 @@ function jharnessCheckLine(ev) {
   return "check " + ev.check + ": " + what + (summary ? " \u2014 " + (summary.length > 300 ? summary.slice(0, 300) + "\u2026" : summary) : "");
 }
 
+// A step's line, as the terminal writes it. The reply streamed as text when the js line before its code was missing, so the
+// line says that it ran.
+function jharnessCodeStep(ev) {
+  const n = Number(ev.lines) || 0;
+  return "step " + ev.step + ": running " + n + (n === 1 ? " line" : " lines")
+    + (ev.fence === "missing" ? " (the js line before " + (n === 1 ? "it" : "them") + " was missing)" : "");
+}
+
+// The reminder for code that didn't run; a turn has up to two in a row.
+function jharnessNudgeLine(ev) {
+  return "that code didn't run (" + ev.reason + "); asking " + (ev.attempt > 1 ? "again " : "") + "for it in a js block";
+}
+
 // Spec 204 (D-233): the one-time line for a request priced past a price tier, as the TUI writes it; null for any other.
 function jharnessTierNotice(ev) {
   if (!ev || ev.type !== "model.completed" || !(Number(ev.priceTier) > 0)) return null;
@@ -143,6 +156,7 @@ function jharnessAgentCard(a) {
     running: ["running", "●", "running"], waiting: ["waiting", "?", "waiting"], done: ["done", "✓", "done"],
     stopped: ["stopped", "■", "stopped"], interrupted: ["stopped", "■", "interrupted"],
     error: ["failed", "✕", "failed"], max_steps: ["failed", "✕", "out of steps"],
+    no_action: ["failed", "✕", "code didn't run"],
   };
   const p = pills[a.status] || ["stopped", "■", String(a.status || "").replace(/_/g, " ")];
   const live = jharnessAgentLive(a);
@@ -1147,7 +1161,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "loop.code":
         replies.delete(ev.agent);
-        step(ev, "step " + ev.step + ": running " + count(ev.lines, "line"));
+        step(ev, jharnessCodeStep(ev));
         break;
       case "loop.result":
         step(ev, "step " + ev.step + ": " + ev.status + (ev.error ? " — " + cut(ev.error, 400) : ""), ev.status === "ok" ? "" : "bad");
@@ -1301,7 +1315,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         step(ev, "JHarness crashed: " + cut(ev.exception, 300) + (ev.report ? " (report: " + ev.report + ")" : ""), "bad");
         break;
       case "loop.nudged":
-        step(ev, "that code didn't run (" + ev.reason + "); asking for it in a js block");
+        step(ev, jharnessNudgeLine(ev));
         break;
       case "process.started":
         if (ev.background) step(ev, "started " + ev.process + " in the background: " + ev.executable + " " + (Array.isArray(ev.args) ? ev.args.join(" ") : ""));

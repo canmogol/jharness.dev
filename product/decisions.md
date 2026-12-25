@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 ---
 
@@ -129,7 +129,7 @@ Last updated: 2026-12-23
 | D-113 | Agents the model writes and follow-ups for subagents: `api.customAgents`, `saveAgent`, `deleteAgent` (always asked, tools only narrow); `api.messageAgent` continues an idle subagent in its own conversation, the way it started; `api.agents` says which are idle | Accepted |
 | D-114 | `/extensions` prints each kind as a Markdown table, the name in yellow, the description cut to fit the terminal; `/extensions KIND NAME` shows one whole; no `!` shell commands from the input | Accepted |
 | D-115 | Mounts without a restart: `/mount`, `/unmount` change the session's read-only mounts at once and save them (project when trusted, else the session; `--user`); `api.requestMount` always asks the user; `/`, home and `~/.jharness` refused | Accepted |
-| D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged` | Accepted |
+| D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged`; amended by D-265: up to two, and code that lacks only its opening line runs | Accepted |
 | D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted; amended by D-149 (macOS in its own run) |
 | D-118 | After `/model NAME`, the status line's context item shows the new model's window at once: `session.model_changed` carries `contextWindow` | Accepted |
 | D-119 | A smaller system prompt: types only rare calls use, and the user's guide, are behind `api.help(name)`, which returns a method or type with every type it uses; the prompt names them | Accepted |
@@ -272,6 +272,7 @@ Last updated: 2026-12-23
 | D-261 | Processes may still write a repository's `.git/hooks` and `.git/config`; JHarness tells the user when one changed them, in a spec of its own after 0.0.4 | Accepted |
 | D-262 | On macOS JHarness clears its own copy of its environment and arguments at start, and the guide recommends `~/.jharness/secrets` for keys (spec 228) | Accepted |
 | D-263 | A project's configuration of every kind loads only from a real `.jharness` folder with real entries, never through a link; of linked settings and network rules only a named few entries that make JHarness stricter count. The agent's own calls can't change a `.jharness` folder at any depth of the workspace (spec 229) | Accepted |
+| D-265 | Code that lacks only its opening js line and ends with the closing one runs; other code that didn't run gets up to two reminders, counted again after a run; a turn whose last reply still holds such code ends with `no_action`, exit code 1 with `-p`. Amends D-116 (spec 221) | Accepted |
 
 ---
 
@@ -2229,6 +2230,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 - **Detection.** A reply with no `js` block is checked for code that meant to run: a fenced block of another label or none whose body calls `api.NAME(`, or a line outside any block that starts like code calling the api (`const x = api.…(`, `api.…(`, `await api.…(`, `JSON.parse(api.…(`). Prose and inline code that name a call don't count.
 - **Correction.** Such a reply gets one message a turn: the code didn't run, why, the form that runs, and "send it again, or reply without code if you meant to finish". It isn't a step. A second miss in the turn ends it.
 - **Events.** `loop.nudged` (`reason`); the TUI shows a dim line.
+
+**Amended by [D-265](#d-265--code-without-its-opening-line)**, 2026-12-25: code that lacks only its opening js line runs, other code gets up to two reminders, and a turn whose last reply still holds such code ends with `no_action`.
 
 **Why.** "The TUI showed the following": Sonnet answered "Can you read this file?" with `const r = api.readFile(…)` as plain text and an empty code block, so nothing ran and the turn ended; asked "What happened?", it said it had left out the js fence (user, 2026-12-02). Every model can miss a fence now and then; one correction costs one request.
 
@@ -4858,6 +4861,24 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-23: "Project settings don't have to load from a link. It can be a folder."
 
+## D-265 — Code without its opening line
+
+**Decision.** Spec 221. Amends D-116 (one reminder a turn; nothing outside a `js` block runs).
+
+- **It runs.** A reply whose only fence is a bare closing one on its last line, and whose code calls the `api` or a saved function. The code starts at the first line that starts like code: such a call, a declaration, a control statement or a comment. Above it there may be only lines that read as words; a line that may be a statement means a reminder, since the rest would run without it. `loop.code` says `fence: "missing"`. Every `api` call is decided as in a `js` block, and code that doesn't parse fails as any block does.
+- **It doesn't.** Blocks without a label or with any but `js` and `javascript`, and anything less clear, get a reminder. So does a call outside the blocks when a bare fence closes no block or a line of code ends in one.
+- **What counts as a call.** The methods in `api.d.ts` and saved functions (`fn.NAME(`), in blocks too, but not in comments or inline code. The user's own `api.get(…)` and blocks marked as another language or format, `hook` among them, never count.
+- **Reminders.** Up to two in a row, no steps; they count from the start after a block has run. `loop.nudged` says which (`attempt`).
+- **`no_action`.** The turn's stop reason when the last reply still holds code that didn't run after the reminders, in a subagent too. `error` says why, `jharness -p` exits with 1, and `beforeDone` checks and stop hooks don't run. With `-p` it ends the automatic turns; in the terminal they go on, as after `error` and `max_steps`. A plain answer is `done` with exit code 0, whether code ran in the turn or not.
+
+**Why.** In a live eval run Sonnet 5.5 left out the opening line, and the turn ended as `done` after 0 steps. A script would see exit code 0 for a task nobody had worked on.
+
+**Rejected.** Running an unlabelled or `ts` block (it might be an example, as D-116 says). `no_action` for every turn that ran no code (`jharness -p "explain this file"` may need none). Reminders without a limit (a model that never gets the form right would loop).
+
+**Cost.** An example that lost its opening line, calls the `api` and ends the reply runs; permissions still decide each call.
+
+**Source.** User, 2026-12-21 and 2026-12-25. Specifying 221-code-without-a-fence.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -5133,6 +5154,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q272 | Should JHarness block processes from changing a repository's hooks and settings, or tell the user? | Tell the user; its own spec after 0.0.4 | The user, 2026-12-23 | D-261 |
 | Q273 | What should JHarness do about keys in the environment on macOS, where other programs' environments stay readable to a build? | Clear its own copy, and recommend `~/.jharness/secrets` in the guide | The user, 2026-12-23 | D-262 |
 | Q274 | May a project's configuration load through a link, and may the agent change a `.jharness` folder further down in the workspace? | No to both, fixed before 0.0.4; a project's settings can be a real folder | The user, 2026-12-23 | D-263 |
+| Q276 | What happens when a model's code lacks only its opening js line, and when its code never runs? | The first runs; other code gets two reminders, then the turn ends with `no_action` and `-p` exits with 1; a plain answer stays `done` | The user, 2026-12-21 and 2026-12-25 | D-265 |
 
 ---
 

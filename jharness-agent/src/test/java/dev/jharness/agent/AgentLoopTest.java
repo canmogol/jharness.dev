@@ -100,36 +100,110 @@ class AgentLoopTest {
                         && e.body().has("error")));
     }
 
-    /** Spec 083: code outside a js block gets one correction, then runs when sent again; a second miss ends the turn. */
+    private List<Event> of(String type) {
+        return events.stream().filter(e -> e.type().equals(type)).toList();
+    }
+
+    /** Spec 083, spec 221 AC-03, AC-04: code that didn't run gets two reminders, then the turn ends with no_action. */
     @Test
-    void codeThatDidntRunGetsOneCorrection() throws Exception {
+    void codeThatDidntRunGetsTwoReminders() throws Exception {
+        String miss = "const r = api.readFile('src/App.java');\nr.length\n```\n```";
         open(
                 "{}",
-                "const r = api.readFile('src/App.java');\nr.length\n```\n```",
+                miss,
+                "```ts\napi.readFile('src/App.java').length\n```",
                 "```js\napi.readFile('src/App.java').length\n```",
                 "It has 47 characters.",
-                "api.readFile('src/App.java')",
+                miss,
+                miss,
                 "api.readFile('src/App.java') again",
                 "spare");
         TurnResult r = session.loop().turn("How long is App.java?", d -> {});
         assertEquals("done", r.stopReason());
-        assertEquals(1, r.steps(), "the correction isn't a step");
+        assertNull(r.error());
+        assertEquals(1, r.steps(), "a reminder isn't a step");
         assertEquals("It has 47 characters.", r.reply());
-        String fed = lastUserMessage(1);
-        assertTrue(fed.startsWith(AgentLoop.UNRUN_PREFIX + "code outside a code block)"), fed);
-        List<Event> nudged =
-                events.stream().filter(e -> e.type().equals("loop.nudged")).toList();
-        assertEquals(1, nudged.size());
+        assertTrue(
+                lastUserMessage(1).startsWith(AgentLoop.UNRUN_PREFIX + "code outside a code block)"),
+                lastUserMessage(1));
+        assertTrue(
+                lastUserMessage(2).startsWith(AgentLoop.UNRUN_PREFIX + "a code block marked ts, not js)"),
+                lastUserMessage(2));
         assertEquals(
-                "code outside a code block",
-                nudged.getFirst().body().get("reason").asText());
+                List.of("code outside a code block 1", "a code block marked ts, not js 2"),
+                of("loop.nudged").stream()
+                        .map(e ->
+                                e.body().get("reason").asText() + " " + e.body().path("attempt"))
+                        .toList());
+        assertFalse(of("loop.code").getFirst().body().has("fence"), "a js block of its own");
 
         TurnResult again = session.loop().turn("And now?", d -> {});
-        assertEquals("done", again.stopReason(), "once a turn: the second miss ends it");
+        assertEquals("no_action", again.stopReason());
+        assertEquals("the last reply's code didn't run: code outside a code block", again.error());
+        assertEquals(0, again.steps());
         assertEquals("api.readFile('src/App.java') again", again.reply());
-        assertEquals(
-                2, events.stream().filter(e -> e.type().equals("loop.nudged")).count(), "a new turn may correct once");
+        assertEquals(4, of("loop.nudged").size(), "two a turn");
+        Event end = of("turn.completed").getLast();
+        assertEquals("no_action", end.body().get("stopReason").asText());
+        assertEquals(again.error(), end.body().get("error").asText());
         assertEquals(1, replay.remaining());
+    }
+
+    /** Spec 221, AC-03: the reminders count from the start after a block has run. */
+    @Test
+    void remindersCountAgainAfterARun() throws Exception {
+        String miss = "```\napi.readFile('src/App.java')\n```";
+        open("{}", miss, miss, "```js\n1\n```", miss, miss, "```js\n2\n```", miss, miss, miss, "spare");
+        TurnResult r = session.loop().turn("go", d -> {});
+        assertEquals("no_action", r.stopReason(), "after steps too, when the last reply's code never ran");
+        assertEquals(2, r.steps());
+        assertEquals(
+                List.of(1, 2, 1, 2, 1, 2),
+                of("loop.nudged").stream()
+                        .map(e -> e.body().path("attempt").asInt())
+                        .toList());
+        assertEquals(1, replay.remaining());
+    }
+
+    /** Spec 221, AC-04: a reminded model that answers without code has finished. */
+    @Test
+    void anAnswerAfterAReminderIsDone() throws Exception {
+        open("{}", "```\napi.readFile('src/App.java')\n```", "That was only an example.");
+        TurnResult r = session.loop().turn("How do I read a file?", d -> {});
+        assertEquals("done", r.stopReason());
+        assertEquals(0, r.steps());
+        assertEquals(1, of("loop.nudged").size());
+    }
+
+    /** An answer that shows the user's own client is an answer: no reminder, and done. */
+    @Test
+    void anAnswerAboutTheUsersOwnApiIsDone() throws Exception {
+        open("{}", "Your client is called like this:\n```ts\nconst users = await api.get('/users');\n```", "spare");
+        TurnResult r = session.loop().turn("How do I call our client?", d -> {});
+        assertEquals("done", r.stopReason());
+        assertTrue(of("loop.nudged").isEmpty());
+        assertEquals(1, replay.remaining());
+    }
+
+    /** Spec 221, AC-01: code that lacks only its opening line runs, and its result goes to the model. */
+    @Test
+    void codeWithoutItsOpeningLineRuns() throws Exception {
+        open(
+                "{}",
+                "I'll read it.\nconst t = api.readFile('src/App.java');\nt.split('\\n')[0]\n```",
+                "const t = = api.readFile('src/App.java');\n```",
+                "It starts with class App.");
+        TurnResult r = session.loop().turn("How does it start?", d -> {});
+        assertEquals("done", r.stopReason());
+        assertEquals(2, r.steps());
+        assertTrue(lastUserMessage(1).startsWith(AgentLoop.RESULT_PREFIX), lastUserMessage(1));
+        assertTrue(lastUserMessage(1).contains("class App {"), lastUserMessage(1));
+        assertTrue(lastUserMessage(2).contains("SyntaxError"), "code that doesn't parse fails as in any block");
+        assertTrue(of("loop.nudged").isEmpty());
+        for (Event e : of("loop.code")) {
+            assertEquals("missing", e.body().path("fence").asText());
+        }
+        assertEquals(2, of("loop.code").getFirst().body().get("lines").asInt(), "without the prose");
     }
 
     @Test

@@ -182,6 +182,7 @@ class ViewerAgentCardsTest {
             {"interrupted", "stopped", "interrupted"},
             {"error", "failed", "failed"},
             {"max_steps", "failed", "out of steps"},
+            {"no_action", "failed", "code didn't run"},
             {"odd_one", "stopped", "odd one"}
         };
         for (String[] w : want) {

@@ -156,6 +156,26 @@ class ChecksTest {
         assertTrue(of("checks.still_failing").isEmpty());
     }
 
+    /** Spec 221: checks and stop hooks are for finished work; a turn whose last code never ran isn't. */
+    @Test
+    void aTurnThatEndsWithNoActionRunsNoChecksOrStopHook() throws Exception {
+        Path hooks = Files.createDirectories(tmp.resolve("home/.jharness/hooks"));
+        Files.writeString(hooks.resolve("more.js"), "function stop(turn) { return {continue: 'go on'}; }");
+        String miss = "```\napi.readFile('a.txt')\n```";
+        run(
+                "{\"beforeDone\": [{\"tool\": \"gitv\", \"op\": \"marker\"}]}",
+                js("api.writeFile('a.txt', 'x'); 'ok'"),
+                miss,
+                miss,
+                miss,
+                "never");
+        assertEquals(4, replay.requests().size());
+        assertEquals(
+                "no_action", of("turn.completed").getFirst().get("stopReason").asText());
+        assertTrue(of("check.started").isEmpty());
+        assertTrue(of("hook.ran").isEmpty(), "" + of("hook.ran"));
+    }
+
     @Test
     void aCheckThatCantRunIsAnErrorAndNeverMakesTheAgentGoOn() throws Exception {
         run(
