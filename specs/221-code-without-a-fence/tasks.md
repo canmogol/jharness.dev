@@ -28,7 +28,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T015 A hook draft that names an `api` call gets no reminder, run red (AC-03)
 - [x] T016 Spec and D-265 say what is built (AC-07)
 - [x] T017 Full verify and static checks on Linux (AC-01 to AC-06)
-- [ ] T018 Second review: any label but another language's, stray fences, saved functions in blocks, calls in inline code, run red; full verify on Linux (AC-02 to AC-04)
+- [x] T018 Second review: any label but another language's, stray fences, saved functions in blocks, calls in inline code, run red; full verify on Linux (AC-02 to AC-04)
 
 ## Traceability
 
