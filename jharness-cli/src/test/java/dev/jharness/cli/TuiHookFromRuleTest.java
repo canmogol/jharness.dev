@@ -109,6 +109,18 @@ class TuiHookFromRuleTest {
         assertEquals(List.of("hook.proposed", "hook.tested", "hook.saved"), events);
     }
 
+    /** A hook whose message names an api call is a draft, not code that never ran. */
+    @Test
+    void aHookThatNamesAnApiCallIsDrafted() throws Exception {
+        String reply = REPLY.replace("change package.json and run npm install", "use api.tool('npm', {op: 'install'})");
+        assertNotEquals(REPLY, reply);
+        String sc = run("/hook-from-rule 1\ny\n/exit\n", false, reply, reply, reply);
+        assertFalse(sc.contains("that code didn't run"), sc);
+        assertFalse(sc.contains("no_action"), sc);
+        assertTrue(sc.contains("Hook no-lock-edits: 2 of 2 cases passed in the hook sandbox."), sc);
+        assertEquals(List.of("hook.proposed", "hook.tested", "hook.saved"), events);
+    }
+
     @Test
     void aNoWritesNothing() throws Exception {
         String sc = run("/hook-from-rule never edit package-lock.json\nn\n/exit\n", false, REPLY);

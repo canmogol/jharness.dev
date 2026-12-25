@@ -132,7 +132,7 @@ class JsBlocksTest {
     void unclearRepliesDontRun() {
         String outside = "code outside a code block";
         // Prose with a stray fence, and code that calls nothing.
-        doesntRun(null, "I read it with api.readFile(path) and changed two lines.\n```");
+        doesntRun(null, "I read it with `api.readFile(path)` and changed two lines.\n```");
         doesntRun(null, "let me check the files, for example a.txt; try it, do it, if you like (all of it)\n```");
         doesntRun(null, "const a = 1;\na + 1\n```");
         doesntRun(null, "// api.readFile('a') would read it\nconst a = 1;\n```");
@@ -162,6 +162,114 @@ class JsBlocksTest {
         doesntRun(outside, "text = ''\nfor (const f of ['a', 'b']) {\n  text += api.readFile(f)\n}\n```");
         doesntRun(outside, "main()\nfunction main() {\n  return api.readFile('a')\n}\n```");
         doesntRun(outside, "let x: string = '';\nif (!x) {\n  x = api.readFile('a')\n}\n```");
+    }
+
+    /** Whatever its form, code that calls the api or a saved function above a lone closing fence never ends the turn as done. */
+    @Test
+    void aCallAboveALoneClosingFenceRunsOrIsUnrun() {
+        for (String code : new String[] {
+            "console.log(api.readFile('a.txt'));",
+            "return api.readFile('a.txt');",
+            "[...api.tools()].length",
+            "({a: api.readFile('a')})",
+            "['a','b'].map(f => api.readFile(f)).join()",
+            "await Promise.all([api.readFile('a')]);",
+            "(async () => {\n  api.readFile('a');\n})()",
+            "x = `${api.readFile('a')}`",
+            "out(`a`, api.readFile(`b`))",
+            "['src/*.js'].map(g => api.listFiles(g))",
+            "/* read */ api.readFile('a')",
+            "[fn.fixImports('src')]",
+            "I read it with api.readFile(path) and changed two lines."
+        }) {
+            for (String reply : new String[] {code + "\n```", "Let me look.\n\n" + code + "\n```\n"}) {
+                assertTrue(JsBlocks.find(reply).isPresent() || JsBlocks.unrun(reply) != null, reply);
+            }
+        }
+        runs("fn.fixImports('src')", "fn.fixImports('src')\n```");
+        runs("const n = fn.fixImports('src');\nn", "I'll fix them.\nconst n = fn.fixImports('src');\nn\n```");
+        assertNull(JsBlocks.unrun("/*\n * api.readFile('a')\n */\nconst a = 1;\n```"), "only in a comment");
+        assertNull(JsBlocks.unrun("Use fn.fixImports('src') for that."), "no fence, and not the api");
+    }
+
+    /** What is dropped above the code must read as words; a statement there would be left out of the run. */
+    @Test
+    void onlyWordsAreDroppedAboveTheCode() {
+        String code = "api.deleteFile('a.txt')";
+        for (String above : new String[] {
+            "backup('a.txt'); // keep a copy first",
+            "backup('a.txt') // keep a copy first",
+            "backup ('a.txt')",
+            "throw 'stop'",
+            "return // not yet",
+            "return",
+            "dry && process.exit()",
+            "dry || process.exit()",
+            "cfg['x'] = 1",
+            "count++",
+            "count--",
+            "delete cfg.x",
+            "import x from 'y'",
+            "export default x",
+            "'use strict'",
+            "main",
+            "typescript",
+            "let a, b",
+            "sum = a + b",
+            "see https://example.com/x for it",
+            "x => x",
+            ".then(x)",
+            "it is `${x}` here"
+        }) {
+            assertEquals(Optional.empty(), JsBlocks.find(above + "\n" + code + "\n```"), above);
+            assertEquals(Optional.empty(), JsBlocks.find("First this.\n" + above + "\n\n" + code + "\n```"), above);
+            assertEquals("code outside a code block", JsBlocks.unrun(above + "\n" + code + "\n```"), above);
+        }
+        for (String above : new String[] {
+            "I'll delete it (it's a copy), then check \u2014 once.",
+            "Now `a.txt` goes, with `api.deleteFile(path)`:",
+            "## Step 2: delete a.txt",
+            "- First, a.txt!",
+            "1. **Delete** the \"old\" file?",
+            "Ich l\u00f6sche die Datei.",
+            "JavaScript",
+            "js"
+        }) {
+            runs(code, above + "\n" + code + "\n```");
+        }
+        String whole = "fn.backup('a.txt'); // keep a copy first\n" + code;
+        runs(whole, whole + "\n```");
+    }
+
+    /** Only the api's own methods count, in blocks that could be meant as js: the user's project may have an "api" too. */
+    @Test
+    void theUsersOwnApiIsntCode() {
+        for (String label : new String[] {"", "ts", "typescript", "tsx", "python", "java", "go", "kotlin", "diff"}) {
+            assertNull(
+                    JsBlocks.unrun("The client:\n```" + label + "\nconst r = api.get('/x');\napi.post(r)\n```"), label);
+        }
+        assertNull(JsBlocks.unrun("const users = api.get('/users')"), "outside a block too");
+        assertNull(JsBlocks.unrun("api.get('/users')\n```"));
+        for (String label :
+                new String[] {"python", "java", "go", "kotlin", "diff", "hook", "json", "sh", "text", "md"}) {
+            assertNull(JsBlocks.unrun("```" + label + "\napi.readFile('a.txt')\n```"), label);
+        }
+        for (String label : new String[] {"ts", "TypeScript", "jsx", "tsx", "mjs", "cjs", "js:a.js", "{.js}"}) {
+            assertEquals(
+                    "a code block marked " + label + ", not js",
+                    JsBlocks.unrun("```" + label + "\napi.readFile('a.txt')\n```"));
+        }
+    }
+
+    /** The names come from api.d.ts, the text the model gets. */
+    @Test
+    void everyMethodOfTheApiCounts() {
+        java.util.List<String> names = dev.jharness.sandbox.ApiDocs.shipped().methods();
+        assertTrue(names.contains("readFile") && names.contains("tool"), names.toString());
+        for (String name : names) {
+            assertEquals("a code block with no js label", JsBlocks.unrun("```\napi." + name + "()\n```"), name);
+            assertNull(JsBlocks.unrun("```\napi." + name + "X()\n```"), name);
+        }
     }
 
     /** A hook's {@code call.api} is a field, not a call of the api, so a drafted hook gets no reminder. */
@@ -202,7 +310,13 @@ class JsBlocksTest {
                 "if (",
                 "\r",
                 "``\n",
-                "* "
+                "* ",
+                "fn.a",
+                "api.readFile",
+                "a (",
+                "a--",
+                "/* */",
+                "a 'b' "
             }) {
                 String many = part.repeat(n / part.length());
                 for (String start : new String[] {"", "const a", "class A", "a"}) {

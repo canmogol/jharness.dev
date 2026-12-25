@@ -175,6 +175,16 @@ class AgentLoopTest {
         assertEquals(1, of("loop.nudged").size());
     }
 
+    /** An answer that shows the user's own client is an answer: no reminder, and done. */
+    @Test
+    void anAnswerAboutTheUsersOwnApiIsDone() throws Exception {
+        open("{}", "Your client is called like this:\n```ts\nconst users = await api.get('/users');\n```", "spare");
+        TurnResult r = session.loop().turn("How do I call our client?", d -> {});
+        assertEquals("done", r.stopReason());
+        assertTrue(of("loop.nudged").isEmpty());
+        assertEquals(1, replay.remaining());
+    }
+
     /** Spec 221, AC-01: code that lacks only its opening line runs, and its result goes to the model. */
     @Test
     void codeWithoutItsOpeningLineRuns() throws Exception {
