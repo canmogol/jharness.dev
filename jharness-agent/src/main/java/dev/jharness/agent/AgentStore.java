@@ -178,9 +178,16 @@ final class AgentStore {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its agents don't load; use scope \"user\"");
         }
-        DeniedDefinitions.refuse(DeniedDefinitions.folder(deny, name, AgentDefinition.FILES), "agent", name);
         Path root = scope.equals("user") ? userFolder(home) : projectFolder(workspace);
         Path dir = root.resolve(name);
+        Map<String, String> files = delete ? Map.of() : files(q);
+        // An agent always has an agent.json, so its name decides for a delete too.
+        java.util.Set<String> touched = new java.util.HashSet<>(files.keySet());
+        touched.add("agent.json");
+        DeniedDefinitions.refuse(
+                DeniedDefinitions.of(deny, "agents", scope).refuses(dir, name, touched, AgentDefinition.FILES),
+                "agent",
+                name);
         checkFolders(root, dir);
         String shown = (scope.equals("user") ? "~/.jharness/agents/" : ".jharness/agents/") + name + "/";
         boolean exists = Files.isRegularFile(dir.resolve("agent.json"), LinkOption.NOFOLLOW_LINKS);
@@ -204,7 +211,6 @@ final class AgentStore {
                     text.toString().strip(),
                     "delete the agent " + name + " (" + shown + ")");
         }
-        Map<String, String> files = files(q);
         AgentDefinition def = stage(name, scope, files);
         if (def.model() != null && !knownModel.test(def.model())) {
             throw new IllegalArgumentException(

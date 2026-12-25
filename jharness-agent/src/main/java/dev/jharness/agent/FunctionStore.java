@@ -149,7 +149,7 @@ final class FunctionStore {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its functions don't load; use scope \"user\"");
         }
-        DeniedDefinitions.refuse(DeniedDefinitions.file(deny, name + ".js"), "function", name);
+        DeniedDefinitions.refuse(DeniedDefinitions.of(deny, "functions", scope).names(name + ".js"), "function", name);
         Path dir = scope.equals("user") ? FunctionLibrary.userFolder(home) : FunctionLibrary.projectFolder(workspace);
         checkFolder(dir);
         Path f = dir.resolve(name + ".js");

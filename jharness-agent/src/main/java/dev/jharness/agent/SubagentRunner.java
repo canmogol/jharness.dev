@@ -626,7 +626,8 @@ final class SubagentRunner implements Subagents {
                         workspace,
                         trusted,
                         an.asText(),
-                        new dev.jharness.security.DenyList(settings.files().deny()));
+                        new dev.jharness.security.DenyList(settings.files().deny()),
+                        byUser);
             } catch (ConfigException e) {
                 throw new IllegalArgumentException(e.getMessage());
             }

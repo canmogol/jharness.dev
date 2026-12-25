@@ -97,7 +97,6 @@ final class SkillStore {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its skills don't load; use scope \"user\"");
         }
-        DeniedDefinitions.refuse(DeniedDefinitions.folder(deny, name, SkillLibrary.FILES), "skill", name);
         for (String k : new String[] {"description", "body", "helpers"}) {
             if (q.hasNonNull(k) && !q.get(k).isTextual()) {
                 throw new IllegalArgumentException("\"" + k + "\" must be a string");
@@ -140,6 +139,10 @@ final class SkillStore {
         }
         Path root = scope.equals("user") ? SkillLibrary.userFolder(home) : SkillLibrary.projectFolder(workspace);
         Path dir = root.resolve(name);
+        DeniedDefinitions.refuse(
+                DeniedDefinitions.of(deny, "skills", scope).refuses(dir, name, files.keySet(), SkillLibrary.FILES),
+                "skill",
+                name);
         checkFolders(root, dir);
         boolean exists = Files.isRegularFile(dir.resolve("SKILL.md"), LinkOption.NOFOLLOW_LINKS);
         StringBuilder text = new StringBuilder();

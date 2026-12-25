@@ -130,7 +130,7 @@ public record AgentDefinition(
         return find(home, workspace, trusted, new DenyList(List.of()));
     }
 
-    /** As above, with those {@code deny} names marked. */
+    /** As above, with those {@code deny} names marked; such a project agent leaves the user's own in place. */
     public static List<Found> find(Path home, Path workspace, boolean trusted, DenyList deny) {
         Map<String, Found> m = new java.util.TreeMap<>();
         for (Found f : folders(home.resolve(".jharness").resolve("agents"), "user", false, deny)) {
@@ -140,7 +140,7 @@ public record AgentDefinition(
             return List.copyOf(m.values());
         }
         for (Found f : folders(workspace.resolve(".jharness").resolve("agents"), "project", !trusted, deny)) {
-            if (!m.containsKey(f.name()) || !f.ignored() && !linked(f.dir())) {
+            if (!m.containsKey(f.name()) || f.loads() && !linked(f.dir())) {
                 m.put(f.name(), f);
             }
         }
@@ -160,7 +160,12 @@ public record AgentDefinition(
             for (Path d : s.sorted(Comparator.comparing(Path::toString)).toList()) {
                 String n = d.getFileName().toString();
                 if (NAME.matcher(n).matches() && Files.isDirectory(d) && Files.isRegularFile(d.resolve("agent.json"))) {
-                    out.add(new Found(n, source, d, ignored, DeniedDefinitions.folder(deny, n, FILES)));
+                    out.add(new Found(
+                            n,
+                            source,
+                            d,
+                            ignored,
+                            DeniedDefinitions.of(deny, "agents", source).names(d, n, FILES)));
                 }
             }
         } catch (IOException e) {
@@ -175,8 +180,17 @@ public record AgentDefinition(
         return resolve(home, workspace, trusted, name, new DenyList(List.of()));
     }
 
-    /** As above; one that {@code deny} names is refused by its name alone, whether there is one or not. */
+    /** As above, for the user: of one that {@code deny} names the reason is given. */
     public static AgentDefinition resolve(Path home, Path workspace, boolean trusted, String name, DenyList deny)
+            throws ConfigException {
+        return resolve(home, workspace, trusted, name, deny, true);
+    }
+
+    /**
+     * @param user whether the user asked. The model learns only what the name itself tells: an agent hidden for one of its
+     *     files is unknown to it
+     */
+    static AgentDefinition resolve(Path home, Path workspace, boolean trusted, String name, DenyList deny, boolean user)
             throws ConfigException {
         List<Found> all = find(home, workspace, trusted, deny);
         for (Found f : all) {
@@ -189,7 +203,9 @@ public record AgentDefinition(
                 return read(f);
             }
         }
-        if (NAME.matcher(name).matches() && DeniedDefinitions.folder(deny, name, FILES)) {
+        DeniedDefinitions denied = DeniedDefinitions.of(deny, "agents", "project");
+        if (NAME.matcher(name).matches() && (denied.names(name) || denied.names(name + "/agent.json"))
+                || user && all.stream().anyMatch(f -> f.name().equals(name) && f.denied())) {
             throw new ConfigException("agent \"" + name + "\" " + DeniedDefinitions.WHY);
         }
         List<String> known = all.stream().filter(Found::loads).map(Found::name).toList();

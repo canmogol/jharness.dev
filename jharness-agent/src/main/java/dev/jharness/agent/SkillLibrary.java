@@ -435,7 +435,7 @@ public final class SkillLibrary {
                     continue;
                 }
                 String shown = prefix + name + "/";
-                if (DeniedDefinitions.folder(deny, name, FILES)) {
+                if (DeniedDefinitions.of(deny, "skills", scope).names(d, name, FILES)) {
                     no.put(shown, DeniedDefinitions.WHY);
                     continue;
                 }

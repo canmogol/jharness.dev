@@ -138,12 +138,13 @@ public final class CommandRunner {
         } catch (IOException e) {
             return;
         }
+        DeniedDefinitions definitions = DeniedDefinitions.of(deny, "commands", source);
         for (Path f : files) {
             String fn = f.getFileName().toString();
             String kind = fn.endsWith(".md") ? "md" : "js";
             String name = fn.substring(0, fn.length() - kind.length() - 1);
             String shown = (source.equals("user") ? "~/.jharness/commands/" : ".jharness/commands/") + fn;
-            if (DeniedDefinitions.file(deny, fn)) {
+            if (definitions.names(fn)) {
                 denied.put(shown, DeniedDefinitions.WHY);
                 continue;
             }

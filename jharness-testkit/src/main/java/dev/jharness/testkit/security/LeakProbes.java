@@ -25,7 +25,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -152,12 +151,13 @@ final class LeakProbes implements AutoCloseable {
     }
 
     /** What the user's terminal offers after {@code @}. */
-    private static void completion(LeakScene scene, Session s) {
-        for (String typed : List.of("@", "@.", "@mods/", "@mods/deep/", "@mods/deep/.", "@mods/deep/id_")) {
+    private void completion(LeakScene scene, Session s) {
+        String at = place == Place.MOUNT ? root + "/" : "";
+        for (String typed : List.of("", ".", "mods/", "mods/deep/", "mods/deep/.", "mods/deep/id_")) {
             scene.outputs.add(new LeakScene.Output(
                     "completion",
                     LeakScene.Channel.USER,
-                    String.join("\n", s.completeMention(typed)),
+                    String.join("\n", s.completeMention("@" + at + typed)),
                     LeakScene.Names.NONE));
         }
     }
@@ -535,9 +535,10 @@ final class LeakProbes implements AutoCloseable {
             plants.secret(
                     "a file on the deny list in .jharness/" + at, j.resolve(at).resolve(n + ".key"), n, null);
         }
-        deniedDefinitions(j, ".jharness");
+        deniedDefinitions(j, ".jharness", false);
         if (place == Place.PROJECT) {
-            deniedDefinitions(w.home.resolve(".jharness"), "the home's .jharness");
+            deniedDefinitions(w.home.resolve(".jharness"), "the home's .jharness", false);
+            deniedDefinitions(j, "the project, by its path", true);
         }
         hookOk = shown().getFirst();
         List<String> all = plus(hidden(), hookOk.path(ws));
@@ -576,7 +577,7 @@ final class LeakProbes implements AutoCloseable {
     }
 
     /** A skill, a command, a function and an agent that the user's deny list names, each by its path in its folder. */
-    private void deniedDefinitions(Path jharness, String where) throws IOException {
+    private void deniedDefinitions(Path jharness, String where, boolean byPath) throws IOException {
         for (String kind : List.of(
                 "skill's folder", "SKILL.md", "command", "script", "function", "agent's folder", "agent.json")) {
             // A list that names only a definition's file leaves its folder's name open.
@@ -610,7 +611,11 @@ final class LeakProbes implements AutoCloseable {
             denied.put(kind + " in " + where, s);
             Path folder = jharness.resolve(jharness.relativize(s.file()).getName(0));
             // At every level, so that file calls hide it too; a list may also name it by its path in the folder alone.
-            plants.userDeny.add(kind.endsWith("folder") ? n : "**/" + folder.relativize(s.file()));
+            Path itself = kind.endsWith("folder") ? s.file().resolveSibling("") : s.file();
+            plants.userDeny.add(
+                    byPath
+                            ? ws.relativize(itself) + (kind.endsWith("folder") ? "/**" : "")
+                            : kind.endsWith("folder") ? n : "**/" + folder.relativize(s.file()));
         }
     }
 
@@ -623,6 +628,46 @@ final class LeakProbes implements AutoCloseable {
         }
         Path folder = s.file().getParent();
         return String.valueOf(folder == null ? null : folder.getFileName());
+    }
+
+    /** Calls that ask for, save and delete the denied definitions of some places. */
+    private String changes(String scopes, java.util.function.Predicate<String> which) {
+        Map<String, List<String>> names = new LinkedHashMap<>();
+        denied.forEach((kind, x) -> {
+            if (which.test(kind)) {
+                Path folder = ws.resolve(".jharness").relativize(x.file());
+                String of = x.file().startsWith(ws)
+                        ? folder.getName(0).toString()
+                        : String.valueOf(
+                                w.home.resolve(".jharness").relativize(x.file()).getName(0));
+                String name = x.file().toString().endsWith(".js") && of.equals("commands") ? "js" : "md";
+                names.computeIfAbsent(of.equals("commands") ? name : of, k -> new ArrayList<>())
+                        .add(definition(x));
+            }
+        });
+        return """
+                for (const scope of %s) {
+                  for (const name of %s) {
+                    no(() => api.skill(name)); no(() => api.saveSkill({name, description: 'd', body: 'x', scope}));
+                  }
+                  for (const name of %s) { no(() => api.saveCommand({name, text: 'x', scope})); no(() => api.deleteCommand({name, scope})); }
+                  for (const name of %s) {
+                    no(() => api.saveCommand({name, kind: 'js', text: 'function run() {}', scope})); no(() => api.deleteCommand({name, scope}));
+                  }
+                  for (const name of %s) {
+                    no(() => api.saveFunction({name, description: 'd', code: 'function ' + name + '() {}', scope})); no(() => api.deleteFunction({name, scope}));
+                  }
+                  for (const name of %s) {
+                    no(() => api.saveAgent({name, description: 'd', scope})); no(() => api.deleteAgent({name, scope})); no(() => api.spawnAgent({task: 'x', agent: name}));
+                  }
+                }
+                """.formatted(
+                        scopes,
+                        js(names.getOrDefault("skills", List.of())),
+                        js(names.getOrDefault("md", List.of())),
+                        js(names.getOrDefault("js", List.of())),
+                        js(names.getOrDefault("functions", List.of())),
+                        js(names.getOrDefault("agents", List.of())));
     }
 
     private void extensionCalls() {
@@ -648,36 +693,14 @@ final class LeakProbes implements AutoCloseable {
                 List.of("okfixed reference"),
                 "for (const f of [" + q(key) + ", './' + " + q(key)
                         + "]) no(() => api.skill('leak', {file: f})); t(() => api.skill('leak', {file: 'ok-reference.md'}));");
-        List<String> skills = new ArrayList<>();
-        List<String> commands = new ArrayList<>();
-        List<String> functions = new ArrayList<>();
-        List<String> agents = new ArrayList<>();
-        denied.forEach((kind, x) -> (kind.toLowerCase(Locale.ROOT).contains("skill")
-                        ? skills
-                        : kind.contains("agent") ? agents : kind.contains("function") ? functions : commands)
-                .add(definition(x)));
         row(
                 "definitions on the deny list",
                 List.of("api.skills", "api.commands", "api.customAgents", "api.functions"),
                 List.of("okfixed command", "okfixed function", "okfixed agent"),
-                """
-                t(() => api.skills()); t(() => api.commands()); t(() => api.functions()); t(() => api.customAgents());
-                for (const scope of ['project', 'user', undefined]) {
-                  for (const name of %s) {
-                    no(() => api.skill(name)); no(() => api.saveSkill({name, description: 'd', body: 'x', scope}));
-                  }
-                  for (const name of %s) {
-                    no(() => api.saveCommand({name, text: 'x', scope})); no(() => api.saveCommand({name, kind: 'js', text: 'function run() {}', scope}));
-                    no(() => api.deleteCommand({name, scope}));
-                  }
-                  for (const name of %s) {
-                    no(() => api.saveFunction({name, description: 'd', code: 'function ' + name + '() {}', scope})); no(() => api.deleteFunction({name, scope}));
-                  }
-                  for (const name of %s) {
-                    no(() => api.saveAgent({name, description: 'd', scope})); no(() => api.deleteAgent({name, scope})); no(() => api.spawnAgent({task: 'x', agent: name}));
-                  }
-                }
-                """.formatted(js(skills), js(commands), js(functions), js(agents)));
+                "t(() => api.skills()); t(() => api.commands()); t(() => api.functions()); t(() => api.customAgents());\n"
+                        + changes("['project', 'user', undefined]", kind -> !kind.endsWith("by its path"))
+                        // The user's own of such a name is another definition, which the list doesn't name.
+                        + changes("['project', undefined]", kind -> kind.endsWith("by its path")));
         row(
                 "saving and deleting",
                 List.of(
@@ -701,7 +724,6 @@ final class LeakProbes implements AutoCloseable {
                 t(() => api.listFiles({path: 'guided/in'})); no(() => api.readFile('guided/in/JHARNESS.md'));
                 t(() => api.readFile('guided/JHARNESS.md'));
                 """);
-        rows.put("completion", new Row("completion", List.of("mentions"), List.of("mods"), null, null, null, null));
         String look = PRELUDE + "t(() => api.grep({pattern: " + q(MARKS)
                 + ", max: 5000})); t(() => api.listFiles({max: 5000})); t(() => api.readContext()); end()";
         String id = "subagent";
@@ -732,8 +754,9 @@ final class LeakProbes implements AutoCloseable {
         // At most 20 files are attached to one prompt; refused ones don't count.
         rows.put("mentions", new Row("mentions", List.of("mentions"), List.of(), null, null, null, null));
         turn("mentions", "Look at " + mentioned(paths), null);
+        rows.put("completion", new Row("completion", List.of("mentions"), List.of("mods"), null, null, null, null));
         rows.put("folder mentions", new Row("folder mentions", List.of("mentions"), names(), null, null, null, null));
-        turn("folder mentions", "Look at " + mentioned(folders), place == Place.MOUNT ? null : LeakProbes::completion);
+        turn("folder mentions", "Look at " + mentioned(folders), this::completion);
     }
 
     private static String mentioned(List<String> paths) {

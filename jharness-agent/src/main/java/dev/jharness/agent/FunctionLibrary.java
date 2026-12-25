@@ -190,7 +190,7 @@ public final class FunctionLibrary {
                 String file = f.getFileName().toString();
                 String name = file.substring(0, file.length() - 3);
                 String shown = (scope.equals("user") ? "~/.jharness/functions/" : ".jharness/functions/") + file;
-                if (DeniedDefinitions.file(deny, file)) {
+                if (DeniedDefinitions.of(deny, "functions", scope).names(file)) {
                     no.put(shown, DeniedDefinitions.WHY);
                     continue;
                 }

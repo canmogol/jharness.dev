@@ -87,7 +87,7 @@ class DeniedDefinitionsTest {
                     assertFalse(model.contains("theirs"), model);
                     assertTrue(model.contains("fine"), model);
                     assertFalse(Files.readString(s.logPath()).contains("theirs"), "nor do the events");
-                    for (String kind : List.of("skills", "commands", "functions", "agents")) {
+                    for (String kind : KINDS) {
                         String errors = s.extensions(kind).errors().toString();
                         assertTrue(errors.contains("hidmine") && errors.contains("theirs"), kind + ": " + errors);
                         assertTrue(errors.contains("is on the deny list (files.deny), so it doesn't load"), errors);
@@ -99,15 +99,154 @@ class DeniedDefinitionsTest {
                 });
     }
 
+    private static final List<String> KINDS = List.of("skills", "commands", "functions", "agents");
+
+    /** The kinds of which a definition called {@code name} loads. */
+    private static List<String> loading(Session s, String name) {
+        return KINDS.stream().filter(k -> s.extensionNames(k).contains(name)).toList();
+    }
+
     @Test
     void aListThatNamesTheWholeFolderTurnsNothingOff() throws Exception {
         folders();
         define(ws.resolve(".jharness"), "fine", "shown");
-        session("[\".jharness\", \".jharness/**\", \".jharness/skills/fine\"]", "1", (s, replay) -> {
-            for (String kind : List.of("skills", "commands", "functions", "agents")) {
-                assertTrue(s.extensionNames(kind).contains("fine"), kind);
-            }
+        for (String whole : List.of(
+                ".jharness",
+                ".jharness/",
+                ".jharness/**",
+                "**/.jharness/**",
+                ".jharness/*",
+                ".jharness/*/*",
+                ".jharness/skills\", \".jharness/commands/**\", \"functions\", \"**/agents/**",
+                ".jharness/{skills,commands,functions,agents}/*")) {
+            session("[\"" + whole + "\"]", "1", (s, replay) -> assertEquals(KINDS, loading(s, "fine"), whole));
+        }
+    }
+
+    /** The agent can't read such a file, so it doesn't get it as a definition either. */
+    @Test
+    void oneNamedByItsPathInTheWorkspaceDoesntLoad() throws Exception {
+        folders();
+        define(ws.resolve(".jharness"), "priv", "TEXT-HIDDEN");
+        define(ws.resolve(".jharness"), "fine", "shown");
+        for (String list : List.of(
+                "\".jharness/skills/priv/**\", \".jharness/commands/priv.md\", \".jharness/functions/priv.js\", \".jharness/agents/priv\"",
+                "\"**/skills/priv/**\", \"commands/priv.md/**\", \"**/functions/priv.*\", \"**/agents/priv/agent.json\"",
+                "\"/.jharness/*/priv\", \".jharness/*/priv.*\"",
+                // Named by itself, it counts next to a glob that names the whole folder.
+                "\".jharness/**\", \".jharness/skills/priv\", \".jharness/{commands,functions}/pri?.{md,js}\", \".jharness/agents/priv/\"")) {
+            session(
+                    "[" + list + "]",
+                    "api.skills() + api.commands() + api.functions() + api.customAgents()",
+                    (s, replay) -> {
+                        assertEquals(List.of(), loading(s, "priv"), list);
+                        assertEquals(KINDS, loading(s, "fine"), list);
+                        assertFalse(replay.requests().toString().contains("TEXT-HIDDEN"), list);
+                        assertFalse(replay.requests().toString().contains("priv"), list);
+                    });
+        }
+    }
+
+    /** A glob for the files' kind names every one of them, by the file's own name or by its path. */
+    @Test
+    void aGlobForTheirFilesCounts() throws Exception {
+        folders();
+        define(ws.resolve(".jharness"), "fine", "shown");
+        for (String glob : List.of("*.md", "**/*.md", ".jharness/commands/*.md")) {
+            session(
+                    "[\"" + glob + "\"]",
+                    "1",
+                    (s, replay) -> assertFalse(loading(s, "fine").contains("commands"), glob));
+        }
+    }
+
+    /** The user's own files have no path in a workspace, so such a glob is about the project's. */
+    @Test
+    void aPathInTheWorkspaceLeavesTheUsersOwn() throws Exception {
+        folders();
+        define(home.resolve(".jharness"), "priv", "the user's");
+        session(
+                "[\".jharness/skills/priv\", \".jharness/commands/priv.md\", \".jharness/functions/priv.js\", \".jharness/agents/priv\"]",
+                "1",
+                (s, replay) -> assertEquals(KINDS, loading(s, "priv")));
+    }
+
+    /** Only a file that is there makes a definition a hidden one. */
+    @Test
+    void aGlobForAFileADefinitionDoesntHaveLeavesIt() throws Exception {
+        folders();
+        for (Path root : List.of(home, ws)) {
+            String name = root.equals(home) ? "mine" : "fine";
+            define(root.resolve(".jharness"), name, "shown");
+            define(root.resolve(".jharness"), name + "js", "TEXT-HIDDEN");
+            write(root.resolve(".jharness/skills/" + name + "js/helpers.js"), "const x = 1;\n");
+            write(root.resolve(".jharness/agents/" + name + "js/helpers.js"), "const x = 1;\n");
+        }
+        for (String glob : List.of("*.js", "prompt.md\", \"helpers.js")) {
+            session("[\"" + glob + "\"]", "1", (s, replay) -> {
+                for (String name : List.of("mine", "fine")) {
+                    List<String> load = loading(s, name);
+                    assertTrue(load.containsAll(List.of("skills", "commands", "agents")), glob + ": " + load);
+                    List<String> with = loading(s, name + "js");
+                    assertFalse(with.contains("skills") || with.contains("agents"), glob + ": " + with);
+                }
+            });
+        }
+    }
+
+    /** What a save or a delete would write or remove decides, so a glob for scripts leaves the rest. */
+    @Test
+    void aGlobForScriptsRefusesOnlyWhatTouchesOne() throws Exception {
+        folders();
+        define(ws.resolve(".jharness"), "fine", "shown");
+        define(ws.resolve(".jharness"), "withjs", "TEXT-HIDDEN");
+        write(ws.resolve(".jharness/skills/withjs/helpers.js"), "const x = 1;\n");
+        write(ws.resolve(".jharness/agents/withjs/helpers.js"), "const x = 1;\n");
+        Files.delete(ws.resolve(".jharness/commands/withjs.md"));
+        write(ws.resolve(".jharness/commands/withjs.js"), "// TEXT-HIDDEN\nfunction run() {}\n");
+        String code = """
+                const o = [];
+                const t = (f) => { try { f(); o.push('ok'); } catch (e) { o.push(e.message.includes('deny list') ? 'denied' : e.message); } };
+                const d = 'd', name = 'fine', js = 'withjs';
+                t(() => api.saveSkill({name, description: d, body: 'b'}));
+                t(() => api.saveSkill({name, description: d, body: 'b', helpers: 'const y = 1;'}));
+                t(() => api.saveSkill({name: js, description: d, body: 'b'}));
+                t(() => api.saveAgent({name, description: d, prompt: 'p'}));
+                t(() => api.saveAgent({name, description: d, helpers: 'const y = 1;'}));
+                t(() => api.saveAgent({name: js, description: d})); t(() => api.deleteAgent(js)); t(() => api.deleteAgent(name));
+                t(() => api.saveCommand({name, text: 'x'})); t(() => api.saveCommand({name: 'other', kind: 'js', text: 'function run() {}'}));
+                t(() => api.saveCommand({name: js, text: 'x'})); t(() => api.deleteCommand(js)); t(() => api.deleteCommand(js));
+                t(() => api.saveFunction({name, description: d, code: 'function fine() {}'})); t(() => api.deleteFunction(name));
+                o.join('|')""";
+        session("[\"*.js\"]", code, (s, replay) -> {
+            String result = replay.requests().getLast().messages().getLast().content();
+            assertTrue(
+                    result.contains(
+                            "ok|denied|denied|ok|denied|denied|denied|ok|ok|denied|ok|ok|there is no command withjs|denied|denied"),
+                    result);
+            assertFalse(String.join("", asked).contains("TEXT-HIDDEN"), asked.toString());
         });
+        assertTrue(Files.exists(ws.resolve(".jharness/skills/withjs/helpers.js")));
+        assertTrue(Files.exists(ws.resolve(".jharness/commands/withjs.js")));
+    }
+
+    /** An agent with a hidden file is unknown to the model, and explained to the user. */
+    @Test
+    void anAgentWithAHiddenFileIsUnknownToTheModel() throws Exception {
+        folders();
+        define(ws.resolve(".jharness"), "withjs", "x");
+        write(ws.resolve(".jharness/agents/withjs/helpers.js"), "const x = 1;\n");
+        String code = """
+                const t = (name) => { try { return api.spawnAgent({task: 'x', agent: name}); } catch (e) { return e.message.replaceAll(name, 'NAME'); } };
+                String(t('withjs') === t('nowhere'))""";
+        session("[\"*.js\"]", code, (s, replay) -> {
+            String result = replay.requests().getLast().messages().getLast().content();
+            assertTrue(result.contains("true"), result);
+        });
+        var e = assertThrows(
+                ConfigException.class,
+                () -> AgentDefinition.resolve(home, ws, true, "withjs", new DenyList(List.of("*.js"))));
+        assertEquals("agent \"withjs\" is on the deny list (files.deny), so it doesn't load", e.getMessage());
     }
 
     @Test

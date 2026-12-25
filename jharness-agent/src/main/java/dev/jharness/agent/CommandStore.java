@@ -123,15 +123,15 @@ final class CommandStore {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its commands don't load; use scope \"user\"");
         }
-        // Either kind: a message about the other file would tell that there is one.
-        DeniedDefinitions.refuse(
-                DeniedDefinitions.file(deny, name + ".md") || DeniedDefinitions.file(deny, name + ".js"),
-                "command",
-                name);
+        DeniedDefinitions denied = DeniedDefinitions.of(deny, "commands", scope);
         Path dir = scope.equals("user") ? CommandRunner.userFolder(home) : CommandRunner.projectFolder(workspace);
         checkFolder(dir);
         if (delete) {
+            DeniedDefinitions.refuse(denied.names(name + ".md") && denied.names(name + ".js"), "command", name);
             for (String kind : new String[] {"md", "js"}) {
+                if (denied.names(name + "." + kind)) {
+                    continue; // As if it weren't there: it doesn't load.
+                }
                 Path f = dir.resolve(name + "." + kind);
                 if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
                     String text;
@@ -151,6 +151,7 @@ final class CommandStore {
         if (!kind.equals("md") && !kind.equals("js")) {
             throw new IllegalArgumentException("\"kind\" is md (a prompt) or js (a run(args) function)");
         }
+        DeniedDefinitions.refuse(denied.names(name + "." + kind), "command", name);
         if (!q.path("text").isTextual() || q.path("text").asText().isBlank()) {
             throw new IllegalArgumentException("\"text\" is the command file's content");
         }
@@ -160,7 +161,8 @@ final class CommandStore {
         }
         Path f = dir.resolve(name + "." + kind);
         Path other = dir.resolve(name + "." + (kind.equals("md") ? "js" : "md"));
-        if (Files.exists(other, LinkOption.NOFOLLOW_LINKS)) {
+        // A message about the other file would tell that there is one; a hidden one doesn't load beside this.
+        if (!denied.names(String.valueOf(other.getFileName())) && Files.exists(other, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException(
                     other.getFileName() + " already defines /c-" + name + "; delete it first");
         }
