@@ -274,16 +274,21 @@ final class EventPrinter {
                 }
             }
             case "loop.nudged" -> {
-                // Spec 083: the reply's code didn't run; the model is asked once to send it in a js block.
+                // The reply's code didn't run; the model is asked up to twice in a row to send it in a js block.
                 tui.out.println();
                 tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + "that code didn't run ("
-                        + e.body().path("reason").asText() + "); asking for it in a js block")));
+                        + e.body().path("reason").asText() + "); asking "
+                        + (e.body().path("attempt").asInt(1) > 1 ? "again " : "") + "for it in a js block")));
             }
             case "loop.code" -> {
                 tui.out.println();
-                tui.raw.println(tui.styler.step(
-                        "▸ " + who + "step " + e.body().get("step").asInt() + ": running "
-                                + count(e.body().get("lines").asInt(), "line")));
+                int lines = e.body().get("lines").asInt();
+                // The reply streamed as text, not as code, so the line says that it ran.
+                String missing = e.body().path("fence").asText().equals("missing")
+                        ? " (the js line before " + (lines == 1 ? "it" : "them") + " was missing)"
+                        : "";
+                tui.raw.println(tui.styler.step("▸ " + who + "step "
+                        + e.body().get("step").asInt() + ": running " + count(lines, "line") + missing));
             }
             case "instructions.loaded" -> {
                 // Spec 165: a subfolder's instruction files went into the agent's conversation; at start the event has

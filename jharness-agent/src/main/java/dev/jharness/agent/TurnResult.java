@@ -2,7 +2,8 @@ package dev.jharness.agent;
 
 /**
  * @param reply the model's last reply
- * @param stopReason {@code done} (a reply without code), {@code max_steps}, {@code error} or {@code interrupted}
+ * @param stopReason {@code done} (a reply without code), {@code no_action} (the last reply holds code that never ran, after
+ *     the reminders), {@code max_steps}, {@code error}, {@code stopped} or {@code interrupted}
  * @param steps RunJS steps taken in the turn
  * @param notice spec 171: for a stopped or failed main turn, where it stood or what failed, in words; else null
  * @param after spec 171: the line after the notice (the message kept, the file changes), possibly empty; else null

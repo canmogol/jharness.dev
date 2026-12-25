@@ -80,7 +80,7 @@ class SkillsTest {
         write(user.resolve("linkmd/real.md"), skill("linkmd", "d", "Body."));
         Files.createSymbolicLink(user.resolve("linkmd/SKILL.md"), user.resolve("linkmd/real.md"));
 
-        var lib = new SkillLibrary(home, ws, true, null, null);
+        var lib = new SkillLibrary(home, ws, true, new dev.jharness.security.DenyList(List.of()), null, null);
         assertEquals(
                 List.of("deploy"),
                 List.copyOf(lib.skills().keySet()),
@@ -98,7 +98,7 @@ class SkillsTest {
         assertTrue(e.get("~/.jharness/skills/linked/").contains("link"), e.toString());
         assertTrue(e.get("~/.jharness/skills/linkmd/").contains("not a link"), e.toString());
 
-        var untrusted = new SkillLibrary(home, ws, false, null, null);
+        var untrusted = new SkillLibrary(home, ws, false, new dev.jharness.security.DenyList(List.of()), null, null);
         assertEquals("user", untrusted.skills().get("deploy").scope(), "an untrusted project's skills don't load");
         assertEquals(List.of("deploy"), SkillLibrary.projectSkills(home, ws), "the trust question lists them");
         assertEquals(List.of("deploy"), Session.projectSkills(home, ws));
@@ -108,7 +108,7 @@ class SkillsTest {
                     user.resolve(String.format("s%03d/SKILL.md", i)),
                     skill(String.format("s%03d", i), "number " + i, "Body."));
         }
-        var many = new SkillLibrary(home, ws, true, null, null);
+        var many = new SkillLibrary(home, ws, true, new dev.jharness.security.DenyList(List.of()), null, null);
         assertEquals(SkillLibrary.MAX_SKILLS, many.skills().size());
         assertTrue(
                 many.errors().values().stream().anyMatch(x -> x.contains("more than 100 skills")),
@@ -120,14 +120,17 @@ class SkillsTest {
     void thePromptListsACappedIndex() throws Exception {
         home = Files.createDirectories(tmp.resolve("home"));
         ws = Files.createDirectories(tmp.resolve("ws"));
-        assertEquals("", new SkillLibrary(home, ws, true, null, null).prompt(), "no section without skills");
+        assertEquals(
+                "",
+                new SkillLibrary(home, ws, true, new dev.jharness.security.DenyList(List.of()), null, null).prompt(),
+                "no section without skills");
         Path user = home.resolve(".jharness/skills");
         for (int i = 0; i < 25; i++) {
             write(
                     user.resolve(String.format("skill-%02d-%s/SKILL.md", i, "x".repeat(28))),
                     skill(String.format("skill-%02d-%s", i, "x".repeat(28)), "d".repeat(200), "SECRET BODY " + i));
         }
-        String p = new SkillLibrary(home, ws, true, null, null).prompt();
+        String p = new SkillLibrary(home, ws, true, new dev.jharness.security.DenyList(List.of()), null, null).prompt();
         assertTrue(p.startsWith("\n# Your skills\n"), p);
         assertTrue(p.contains("- skill-00-" + "x".repeat(28) + ": " + "d".repeat(120) + "…\n"), p);
         assertTrue(p.contains("- skill-19-"), p);
@@ -493,7 +496,7 @@ class SkillsTest {
         Files.setPosixFilePermissions(skills.resolve("helpers/helpers.js"), rw);
         Files.setPosixFilePermissions(
                 skills.resolve("folder"), java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
-        var lib = new SkillLibrary(home, ws, true, null, null);
+        var lib = new SkillLibrary(home, ws, true, new dev.jharness.security.DenyList(List.of()), null, null);
         assertEquals(
                 java.util.Set.of("fine"), lib.skills().keySet(), lib.errors().toString());
         for (String n : List.of("md", "helpers", "folder")) {
@@ -524,7 +527,7 @@ class SkillsTest {
         Files.setPosixFilePermissions(skills.resolve("shared/helpers.js"), rw);
         Files.setPosixFilePermissions(skills.resolve("shared"), rwx);
         Files.setPosixFilePermissions(skills, rwx);
-        var lib = new SkillLibrary(home, ws, true, null, null);
+        var lib = new SkillLibrary(home, ws, true, new dev.jharness.security.DenyList(List.of()), null, null);
         assertEquals(
                 java.util.Set.of("shared"), lib.skills().keySet(), lib.errors().toString());
     }

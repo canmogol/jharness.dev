@@ -590,6 +590,26 @@ class TuiTest {
                 screen());
     }
 
+    /** Spec 221, AC-06: code run without its opening line, the reminders and a turn that did nothing show. */
+    @Test
+    void codeWithoutItsOpeningLineAndNoActionShow() throws Exception {
+        Path home = tmp.resolve("home");
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Files.writeString(ws.resolve("a.txt"), "old");
+        String miss = "```\napi.readFile('a.txt')\n```";
+        Tui tui = new Tui(terminal("read a.txt\n/exit\n"), null);
+        try (Session s =
+                replaySession(home, ws, "{}", tui, "const t = api.readFile('a.txt');\nt\n```", miss, miss, miss)) {
+            tui.run(s);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("▸ step 1: running 2 lines (the js line before them was missing)"), sc);
+        String reason = "▸ that code didn't run (a code block with no js label); asking ";
+        assertTrue(sc.contains(reason + "for it in a js block"), sc);
+        assertTrue(sc.contains(reason + "again for it in a js block"), sc);
+        assertTrue(sc.contains("[no_action: the last reply's code didn't run: a code block with no js label]"), sc);
+    }
+
     /** Spec 027 AC-07, spec 141: a background subagent shows only its start. */
     @Test
     void backgroundSubagentsShowOnlyStartAndEnd() throws Exception {

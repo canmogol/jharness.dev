@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
+import dev.jharness.security.DenyList;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -39,6 +40,7 @@ final class CommandStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
+    private final DenyList deny;
     private final Supplier<CommandRunner> runner;
     private final Runnable reload;
     private final EventBus bus;
@@ -48,6 +50,7 @@ final class CommandStore {
             Path home,
             Path workspace,
             boolean trusted,
+            DenyList deny,
             Supplier<CommandRunner> runner,
             Runnable reload,
             EventBus bus,
@@ -55,6 +58,7 @@ final class CommandStore {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
+        this.deny = deny;
         this.runner = runner;
         this.reload = reload;
         this.bus = bus;
@@ -106,7 +110,7 @@ final class CommandStore {
             throw new IllegalArgumentException(
                     "\"name\" uses lower-case letters, digits and '-', starting with a letter, at most 40 (it becomes /c-NAME)");
         }
-        String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
+        String scope = q.path("scope").asText(defaultScope(name, q.path("kind").asText("md"), delete));
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
@@ -119,10 +123,15 @@ final class CommandStore {
             throw new IllegalArgumentException(
                     "this project isn't trusted, so its commands don't load; use scope \"user\"");
         }
+        DeniedDefinitions denied = DeniedDefinitions.of(deny, "commands", scope);
         Path dir = scope.equals("user") ? CommandRunner.userFolder(home) : CommandRunner.projectFolder(workspace);
         checkFolder(dir);
         if (delete) {
+            DeniedDefinitions.refuse(denied.names(name + ".md") && denied.names(name + ".js"), "command", name);
             for (String kind : new String[] {"md", "js"}) {
+                if (denied.names(name + "." + kind)) {
+                    continue; // As if it weren't there: it doesn't load.
+                }
                 Path f = dir.resolve(name + "." + kind);
                 if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
                     String text;
@@ -142,6 +151,7 @@ final class CommandStore {
         if (!kind.equals("md") && !kind.equals("js")) {
             throw new IllegalArgumentException("\"kind\" is md (a prompt) or js (a run(args) function)");
         }
+        DeniedDefinitions.refuse(denied.names(name + "." + kind), "command", name);
         if (!q.path("text").isTextual() || q.path("text").asText().isBlank()) {
             throw new IllegalArgumentException("\"text\" is the command file's content");
         }
@@ -151,7 +161,8 @@ final class CommandStore {
         }
         Path f = dir.resolve(name + "." + kind);
         Path other = dir.resolve(name + "." + (kind.equals("md") ? "js" : "md"));
-        if (Files.exists(other, LinkOption.NOFOLLOW_LINKS)) {
+        // A message about the other file would tell that there is one; a hidden one doesn't load beside this.
+        if (!denied.names(String.valueOf(other.getFileName())) && Files.exists(other, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException(
                     other.getFileName() + " already defines /c-" + name + "; delete it first");
         }
@@ -220,10 +231,19 @@ final class CommandStore {
         return Json.write(r);
     }
 
-    /** Spec 079: a delete without a scope finds the command: the project's first, then the user's. */
-    private String deleteScope(String name) {
+    /**
+     * The scope of a call that gives none: the project, but for a delete where only the user has one. A project's own on the
+     * deny list is left out, so that the user's of the same name can be saved and deleted.
+     */
+    private String defaultScope(String name, String saved, boolean delete) {
+        DeniedDefinitions project = DeniedDefinitions.of(deny, "commands", "project");
+        if (!delete && !project.names(name + "." + saved)) {
+            return "project";
+        }
         for (String kind : new String[] {"md", "js"}) {
-            if (trusted
+            if (delete
+                    && trusted
+                    && !project.names(name + "." + kind)
                     && Files.isRegularFile(
                             CommandRunner.projectFolder(workspace).resolve(name + "." + kind),
                             LinkOption.NOFOLLOW_LINKS)) {
@@ -236,7 +256,7 @@ final class CommandStore {
                 return "user";
             }
         }
-        return trusted ? "project" : "user";
+        return trusted || !delete ? "project" : "user";
     }
 
     /** The commands folder and its parent must not be links, so a write can't land elsewhere. */

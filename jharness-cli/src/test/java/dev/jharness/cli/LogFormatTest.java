@@ -45,6 +45,33 @@ class LogFormatTest {
         assertFalse(bad.contains("sub-1\u001b[31m"), "the agent is escaped: " + bad);
     }
 
+    /** Spec 221, AC-06: a run without its opening line, a reminder's number and why a turn did nothing. */
+    @Test
+    void codeThatDidntRunShows() {
+        LogFormat f = new LogFormat(ZoneOffset.UTC, false);
+        var base = Json.object()
+                .put("ts", "2026-12-01T16:55:49Z")
+                .put("agent", "main")
+                .put("turn", 1);
+        assertTrue(f.line(base.deepCopy()
+                        .put("type", "loop.code")
+                        .put("step", 1)
+                        .put("lines", 2)
+                        .put("fence", "missing"))
+                .endsWith("loop.code  step=1 lines=2 fence=missing"));
+        assertTrue(f.line(base.deepCopy()
+                        .put("type", "loop.nudged")
+                        .put("reason", "code outside a code block")
+                        .put("attempt", 2))
+                .endsWith("loop.nudged  reason=code outside a code block attempt=2"));
+        assertTrue(f.line(base.deepCopy()
+                        .put("type", "turn.completed")
+                        .put("steps", 0)
+                        .put("stopReason", "no_action")
+                        .put("error", "the last reply's code didn't run"))
+                .endsWith("turn.completed  steps=0 stopReason=no_action error=the last reply's code didn't run"));
+    }
+
     /** Spec 186 (review R3 of PR #303): a refusal summary's hosts show in jharness log and /agents NAME. */
     @Test
     void aRefusalSummaryShowsItsHosts() {

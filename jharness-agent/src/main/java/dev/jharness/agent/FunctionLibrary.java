@@ -1,6 +1,7 @@
 package dev.jharness.agent;
 
 import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.security.DenyList;
 import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -52,9 +53,14 @@ public final class FunctionLibrary {
     private final Path projectDir;
     private Map<String, Function> functions = Map.of();
     private Map<String, String> errors = Map.of();
+    /** The files the deny list names, apart from {@link #errors}, which the agent reads too. */
+    private Map<String, String> denied = Map.of();
+
+    private final DenyList deny;
     private String stamp;
 
-    FunctionLibrary(Path home, Path workspace, boolean trusted) {
+    FunctionLibrary(Path home, Path workspace, boolean trusted, DenyList deny) {
+        this.deny = deny;
         this.userDir = userFolder(home);
         this.projectDir = trusted && !dev.jharness.config.ProjectFolder.isUsers(home, workspace, "functions")
                 ? projectFolder(workspace)
@@ -80,10 +86,18 @@ public final class FunctionLibrary {
         return functions;
     }
 
-    /** Files that didn't load, by shown path, with the reason. */
+    /** Files that didn't load, by shown path, with the reason; not those the deny list names. */
     public synchronized Map<String, String> errors() {
         refresh();
         return errors;
+    }
+
+    /** As {@link #errors}, for the user: those the deny list names too. */
+    public synchronized Map<String, String> allErrors() {
+        refresh();
+        Map<String, String> all = new TreeMap<>(errors);
+        all.putAll(denied);
+        return all;
     }
 
     /** What every block gets as {@code fn}. */
@@ -121,9 +135,10 @@ public final class FunctionLibrary {
         }
         Map<String, Function> fs = new TreeMap<>();
         Map<String, String> errs = new TreeMap<>();
-        read(userDir, "user", fs, errs);
+        Map<String, String> no = new TreeMap<>();
+        read(userDir, "user", fs, errs, no);
         if (projectDir != null && !linked()) {
-            read(projectDir, "project", fs, errs);
+            read(projectDir, "project", fs, errs, no);
         }
         if (fs.size() > MAX_FUNCTIONS) {
             List<String> names = new ArrayList<>(fs.keySet());
@@ -133,6 +148,7 @@ public final class FunctionLibrary {
         }
         functions = java.util.Collections.unmodifiableMap(fs);
         errors = java.util.Collections.unmodifiableMap(errs);
+        denied = java.util.Collections.unmodifiableMap(no);
         stamp = now;
     }
 
@@ -164,7 +180,8 @@ public final class FunctionLibrary {
         return b.toString();
     }
 
-    private static void read(Path dir, String scope, Map<String, Function> fs, Map<String, String> errs) {
+    private void read(
+            Path dir, String scope, Map<String, Function> fs, Map<String, String> errs, Map<String, String> no) {
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
@@ -173,6 +190,10 @@ public final class FunctionLibrary {
                 String file = f.getFileName().toString();
                 String name = file.substring(0, file.length() - 3);
                 String shown = (scope.equals("user") ? "~/.jharness/functions/" : ".jharness/functions/") + file;
+                if (DeniedDefinitions.of(deny, "functions", scope).names(file)) {
+                    no.put(shown, DeniedDefinitions.WHY);
+                    continue;
+                }
                 try {
                     if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
                         throw new IOException("isn't a regular file");

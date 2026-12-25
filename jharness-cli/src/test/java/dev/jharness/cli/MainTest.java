@@ -552,6 +552,45 @@ class MainTest {
                 "events carry the session");
     }
 
+    /** Spec 221, AC-05: a run whose last code never ran exits with 1 and says why, in every output format. */
+    @Test
+    void codeThatNeverRanExitsWithOne() throws Exception {
+        String miss = "```\napi.readFile('a.txt')\n```";
+        String why = "the last reply's code didn't run: a code block with no js label";
+        for (String format : List.of("text", "json", "stream-json")) {
+            out.reset();
+            err.reset();
+            Path replies = replay(miss, miss, miss);
+            assertEquals(
+                    1,
+                    run(
+                            "--home",
+                            home.toString(),
+                            "--cwd",
+                            ws.toString(),
+                            "--replay",
+                            replies.toString(),
+                            "--output",
+                            format,
+                            "-p",
+                            "read it"),
+                    format);
+            if (format.equals("text")) {
+                String e = err.toString(java.nio.charset.StandardCharsets.UTF_8);
+                assertTrue(e.contains("jharness: stopped: no_action (" + why + ")"), e);
+                continue;
+            }
+            var j = dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8)
+                    .strip()
+                    .lines()
+                    .reduce((a, b) -> b)
+                    .orElseThrow());
+            assertEquals("no_action", j.get("stopReason").asText(), format);
+            assertEquals(why, j.get("error").asText(), format);
+            assertEquals(1, j.get("exitCode").asInt(), format);
+        }
+    }
+
     /** Spec 047 AC-04, AC-06: exit codes, and bad flag values. */
     @Test
     void exitCodesAndBadFlags() throws Exception {

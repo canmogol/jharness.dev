@@ -26,11 +26,13 @@ import java.util.function.Consumer;
 public final class AgentLoop {
 
     static final String RESULT_PREFIX = "Result of your code:\n";
-    /** Spec 083: the correction for code that didn't run because it wasn't in a js block. */
+    /** Spec 083: the reminder for code that didn't run because it wasn't in a js block. */
     static final String UNRUN_PREFIX = "Your last reply had code that didn't run (";
 
     static final String UNRUN_NOTE = "). Only a fenced block marked js runs:\n\n```js\n// your code\n```\n\n"
             + "If you meant to run it, send it again in one js block. If you meant to finish, reply again without code.";
+    /** Reminders for code that didn't run, in a row; more would let a model that never gets the form right spin. */
+    static final int MAX_NUDGES = 2;
     /** Longest error text put on {@code loop.result} (spec 009 AC-03). */
     static final int ERROR_CHARS = 2000;
 
@@ -946,7 +948,7 @@ public final class AgentLoop {
         int checkTries = 0;
         boolean checksFailed = false;
         boolean checksGaveUp = false;
-        boolean nudged = false;
+        int nudges = 0;
         stepsNow = 0;
         if (interrupted) {
             return end(new TurnResult("", "interrupted", 0, null), takeBack && takeBack(asked), false);
@@ -1026,11 +1028,22 @@ public final class AgentLoop {
             }
             Optional<JsBlocks.Found> code = JsBlocks.find(last);
             if (code.isEmpty()) {
-                // Spec 083: code that didn't run because it wasn't in a js block gets one correction a turn.
-                String unrun = nudged ? null : JsBlocks.unrun(last);
-                if (unrun != null && !interrupted) {
-                    nudged = true;
-                    bus.publish(turns.get(), "loop.nudged", Json.object().put("reason", unrun));
+                // Code that didn't run gets two reminders; then the turn ends. The checks and the stop hook are for
+                // finished work, so they don't run.
+                String unrun = JsBlocks.unrun(last);
+                if (unrun != null) {
+                    if (interrupted) {
+                        return end(new TurnResult(last, "interrupted", steps, null));
+                    }
+                    if (nudges == MAX_NUDGES) {
+                        return end(
+                                new TurnResult(last, "no_action", steps, "the last reply's code didn't run: " + unrun));
+                    }
+                    nudges++;
+                    bus.publish(
+                            turns.get(),
+                            "loop.nudged",
+                            Json.object().put("reason", unrun).put("attempt", nudges));
                     conversation.add(ChatMessage.user(UNRUN_PREFIX + unrun + UNRUN_NOTE));
                     continue;
                 }
@@ -1071,12 +1084,16 @@ public final class AgentLoop {
             }
             steps++;
             stepsNow = steps;
+            nudges = 0;
             int ignored = code.get().ignored();
             var codeEvent = Json.object()
                     .put("step", steps)
                     .put("lines", code.get().code().split("\n", -1).length);
             if (ignored > 0) {
                 codeEvent.put("ignoredBlocks", ignored);
+            }
+            if (code.get().fenceMissing()) {
+                codeEvent.put("fence", "missing");
             }
             bus.publish(turns.get(), "loop.code", codeEvent);
             FolderInstructions ff = folderFiles;

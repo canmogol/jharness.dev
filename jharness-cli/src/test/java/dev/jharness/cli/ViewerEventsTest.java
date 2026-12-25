@@ -44,7 +44,9 @@ class ViewerEventsTest {
                 "jharnessEventsChoice",
                 "jharnessAgentLabel",
                 "jharnessAgentChoices",
-                "jharnessCheckLine")) {
+                "jharnessCheckLine",
+                "jharnessCodeStep",
+                "jharnessNudgeLine")) {
             Matcher m = Pattern.compile("(?s)\nfunction " + fn + "\\(.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + fn + " at the top level");
             js.eval(Source.create("js", m.group()));
@@ -174,5 +176,36 @@ class ViewerEventsTest {
                 app.contains(
                         "case \"check.finished\":\n        step(ev, jharnessCheckLine(ev), ev.outcome === \"passed\" ? \"\" : \"bad\");"),
                 "the page uses it");
+    }
+
+    /** Spec 221, AC-06: code run without its opening line and the reminders read as in the terminal. */
+    @Test
+    void codeWithoutItsOpeningLine() {
+        Value step = js.eval("js", "(e) => jharnessCodeStep(JSON.parse(e))");
+        assertEquals(
+                "step 1: running 1 line",
+                step.execute("{\"step\":1,\"lines\":1}").asString());
+        assertEquals(
+                "step 2: running 3 lines (the js line before them was missing)",
+                step.execute("{\"step\":2,\"lines\":3,\"fence\":\"missing\"}").asString());
+        assertEquals(
+                "step 3: running 1 line (the js line before it was missing)",
+                step.execute("{\"step\":3,\"lines\":1,\"fence\":\"missing\"}").asString());
+        Value nudge = js.eval("js", "(e) => jharnessNudgeLine(JSON.parse(e))");
+        String first = "that code didn't run (code outside a code block); asking for it in a js block";
+        assertEquals(
+                first,
+                nudge.execute("{\"reason\":\"code outside a code block\"}").asString(),
+                "a log from before the attempts");
+        assertEquals(
+                first,
+                nudge.execute("{\"reason\":\"code outside a code block\",\"attempt\":1}")
+                        .asString());
+        assertEquals(
+                "that code didn't run (code outside a code block); asking again for it in a js block",
+                nudge.execute("{\"reason\":\"code outside a code block\",\"attempt\":2}")
+                        .asString());
+        assertTrue(app.contains("step(ev, jharnessCodeStep(ev));"), "the page uses it");
+        assertTrue(app.contains("step(ev, jharnessNudgeLine(ev));"), "the page uses it");
     }
 }

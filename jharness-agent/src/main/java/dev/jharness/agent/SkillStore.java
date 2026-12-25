@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import dev.jharness.security.DenyList;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -46,13 +47,15 @@ final class SkillStore {
     private final Path home;
     private final Path workspace;
     private final boolean trusted;
+    private final DenyList deny;
     private final EventBus bus;
     private final Supplier<Origin> origin;
 
-    SkillStore(Path home, Path workspace, boolean trusted, EventBus bus, Supplier<Origin> origin) {
+    SkillStore(Path home, Path workspace, boolean trusted, DenyList deny, EventBus bus, Supplier<Origin> origin) {
         this.home = home;
         this.workspace = workspace;
         this.trusted = trusted;
+        this.deny = deny;
         this.bus = bus;
         this.origin = origin;
     }
@@ -81,7 +84,7 @@ final class SkillStore {
             throw new IllegalArgumentException(
                     "\"name\" uses lower-case letters, digits and '-', at most 40 (it's the folder's name)");
         }
-        String scope = q.path("scope").asText("project");
+        String scope = q.path("scope").asText(defaultScope(name));
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
@@ -136,6 +139,10 @@ final class SkillStore {
         }
         Path root = scope.equals("user") ? SkillLibrary.userFolder(home) : SkillLibrary.projectFolder(workspace);
         Path dir = root.resolve(name);
+        DeniedDefinitions.refuse(
+                DeniedDefinitions.of(deny, "skills", scope).refuses(dir, name, files.keySet(), SkillLibrary.FILES),
+                "skill",
+                name);
         checkFolders(root, dir);
         boolean exists = Files.isRegularFile(dir.resolve("SKILL.md"), LinkOption.NOFOLLOW_LINKS);
         StringBuilder text = new StringBuilder();
@@ -196,6 +203,21 @@ final class SkillStore {
         } finally {
             Files.deleteIfExists(tmp);
         }
+    }
+
+    /**
+     * The scope of a save that gives none: the project. When the project's skill of that name is on the deny list and the
+     * user has one too, it is the user's.
+     */
+    private String defaultScope(String name) {
+        boolean hidden = DeniedDefinitions.of(deny, "skills", "project")
+                .refuses(
+                        SkillLibrary.projectFolder(workspace).resolve(name),
+                        name,
+                        java.util.Set.of("SKILL.md"),
+                        SkillLibrary.FILES);
+        Path users = SkillLibrary.userFolder(home).resolve(name).resolve("SKILL.md");
+        return hidden && Files.isRegularFile(users, LinkOption.NOFOLLOW_LINKS) ? "user" : "project";
     }
 
     /** The skills folder, its parent and the skill's folder must not be links, so a write can't land elsewhere. */

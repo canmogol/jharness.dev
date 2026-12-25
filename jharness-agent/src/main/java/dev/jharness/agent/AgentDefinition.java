@@ -3,6 +3,7 @@ package dev.jharness.agent;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.jharness.config.ConfigException;
 import dev.jharness.events.Json;
+import dev.jharness.security.DenyList;
 import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -100,8 +101,23 @@ public record AgentDefinition(
     /** Largest {@code prompt.md} or {@code helpers.js}. */
     public static final int MAX_FILE_BYTES = 32 * 1024;
 
-    /** An agent folder found on disk; {@code ignored} when it is in a project that isn't trusted. */
-    public record Found(String name, String source, Path dir, boolean ignored) {}
+    /** The files an agent is made of. */
+    static final String[] FILES = {"agent.json", "prompt.md", "helpers.js"};
+
+    /**
+     * An agent folder found on disk; {@code ignored} when it is in a project that isn't trusted, {@code denied} when the deny
+     * list names it, so it doesn't load.
+     */
+    public record Found(String name, String source, Path dir, boolean ignored, boolean denied) {
+        public Found(String name, String source, Path dir, boolean ignored) {
+            this(name, source, dir, ignored, false);
+        }
+
+        /** Whether it is one to start. */
+        boolean loads() {
+            return !ignored && !denied;
+        }
+    }
 
     /**
      * The agents in {@code ~/.jharness/agents} and the project's {@code .jharness/agents}, by name. A
@@ -111,28 +127,37 @@ public record AgentDefinition(
      * the code to another server (D-011).
      */
     public static List<Found> find(Path home, Path workspace, boolean trusted) {
+        return find(home, workspace, trusted, new DenyList(List.of()));
+    }
+
+    /** As above, with those {@code deny} names marked; such a project agent stands beside the user's own. */
+    public static List<Found> find(Path home, Path workspace, boolean trusted, DenyList deny) {
         Map<String, Found> m = new java.util.TreeMap<>();
-        for (Found f : folders(home.resolve(".jharness").resolve("agents"), "user", false)) {
+        for (Found f : folders(home.resolve(".jharness").resolve("agents"), "user", false, deny)) {
             m.put(f.name(), f);
         }
         if (!dev.jharness.config.ProjectFolder.loads(home, workspace, "agents")) {
             return List.copyOf(m.values());
         }
-        for (Found f : folders(workspace.resolve(".jharness").resolve("agents"), "project", !trusted)) {
-            if (!m.containsKey(f.name()) || !f.ignored() && !linked(f.dir())) {
+        List<Found> hidden = new ArrayList<>();
+        for (Found f : folders(workspace.resolve(".jharness").resolve("agents"), "project", !trusted, deny)) {
+            if (!m.containsKey(f.name()) || f.loads() && !linked(f.dir())) {
                 m.put(f.name(), f);
+            } else if (f.denied() && !f.ignored()) {
+                hidden.add(f);
             }
         }
-        return List.copyOf(m.values());
+        List<Found> all = new ArrayList<>(m.values());
+        all.addAll(hidden);
+        all.sort(Comparator.comparing(Found::name));
+        return List.copyOf(all);
     }
 
     private static boolean linked(Path dir) {
-        return Files.isSymbolicLink(dir)
-                || Stream.of("agent.json", "prompt.md", "helpers.js")
-                        .anyMatch(f -> Files.isSymbolicLink(dir.resolve(f)));
+        return Files.isSymbolicLink(dir) || Stream.of(FILES).anyMatch(f -> Files.isSymbolicLink(dir.resolve(f)));
     }
 
-    private static List<Found> folders(Path root, String source, boolean ignored) {
+    private static List<Found> folders(Path root, String source, boolean ignored, DenyList deny) {
         if (!Files.isDirectory(root)) {
             return List.of();
         }
@@ -141,7 +166,12 @@ public record AgentDefinition(
             for (Path d : s.sorted(Comparator.comparing(Path::toString)).toList()) {
                 String n = d.getFileName().toString();
                 if (NAME.matcher(n).matches() && Files.isDirectory(d) && Files.isRegularFile(d.resolve("agent.json"))) {
-                    out.add(new Found(n, source, d, ignored));
+                    out.add(new Found(
+                            n,
+                            source,
+                            d,
+                            ignored,
+                            DeniedDefinitions.of(deny, "agents", source).names(d, n, FILES)));
                 }
             }
         } catch (IOException e) {
@@ -153,9 +183,24 @@ public record AgentDefinition(
     /** The agent named {@code name}, read and checked; unknown, ignored or invalid agents stop start-up. */
     public static AgentDefinition resolve(Path home, Path workspace, boolean trusted, String name)
             throws ConfigException {
-        List<Found> all = find(home, workspace, trusted);
+        return resolve(home, workspace, trusted, name, new DenyList(List.of()));
+    }
+
+    /** As above, for the user: of one that {@code deny} names the reason is given. */
+    public static AgentDefinition resolve(Path home, Path workspace, boolean trusted, String name, DenyList deny)
+            throws ConfigException {
+        return resolve(home, workspace, trusted, name, deny, true);
+    }
+
+    /**
+     * @param user whether the user asked. The model learns only what the name itself tells: an agent hidden for one of its
+     *     files is unknown to it
+     */
+    static AgentDefinition resolve(Path home, Path workspace, boolean trusted, String name, DenyList deny, boolean user)
+            throws ConfigException {
+        List<Found> all = find(home, workspace, trusted, deny);
         for (Found f : all) {
-            if (f.name().equals(name)) {
+            if (f.name().equals(name) && !f.denied()) {
                 if (f.ignored()) {
                     throw new ConfigException(
                             "agent \"" + name + "\" is in .jharness/agents of a project you haven't trusted;"
@@ -164,8 +209,12 @@ public record AgentDefinition(
                 return read(f);
             }
         }
-        List<String> known =
-                all.stream().filter(f -> !f.ignored()).map(Found::name).toList();
+        DeniedDefinitions denied = DeniedDefinitions.of(deny, "agents", "project");
+        if (NAME.matcher(name).matches() && (denied.names(name) || denied.names(name + "/agent.json"))
+                || user && all.stream().anyMatch(f -> f.name().equals(name) && f.denied())) {
+            throw new ConfigException("agent \"" + name + "\" " + DeniedDefinitions.WHY);
+        }
+        List<String> known = all.stream().filter(Found::loads).map(Found::name).toList();
         throw new ConfigException("unknown agent \"" + name + "\""
                 + (known.isEmpty()
                         ? " (no agents in ~/.jharness/agents or .jharness/agents)"

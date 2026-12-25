@@ -23,9 +23,9 @@ import javax.net.ssl.SSLContext;
  * is self-signed for {@code git.test} and valid until 2126; {@link #CA_PEM} is passed to git as
  * {@code http.sslCAInfo}. Not product code.
  */
-final class SmokeGitServer implements AutoCloseable {
+public final class SmokeGitServer implements AutoCloseable {
 
-    static final String HOST = "git.test";
+    public static final String HOST = "git.test";
 
     /** PKCS12, password {@code changeit}: an EC key and its self-signed certificate. */
     private static final String KEYSTORE = """
@@ -62,12 +62,12 @@ final class SmokeGitServer implements AutoCloseable {
             -----END CERTIFICATE-----
             """;
 
-    final Path root;
-    final Path ca;
+    public final Path root;
+    public final Path ca;
     private final Path git;
     private final HttpsServer server;
 
-    SmokeGitServer(Path dir, Path git) throws Exception {
+    public SmokeGitServer(Path dir, Path git) throws Exception {
         this.git = git;
         root = Files.createDirectories(dir.resolve("srv"));
         run(root, git.toString(), "init", "-q", "--bare", "-b", "main", "repo.git");
@@ -113,7 +113,7 @@ final class SmokeGitServer implements AutoCloseable {
         }
     }
 
-    String url() {
+    public String url() {
         return "https://" + HOST + ":" + server.getAddress().getPort() + "/repo.git";
     }
 

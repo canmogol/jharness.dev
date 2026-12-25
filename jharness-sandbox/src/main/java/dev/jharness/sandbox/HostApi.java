@@ -255,7 +255,22 @@ public final class HostApi {
         }
     }
 
-    private static String message(Exception e) {
+    /** What the agent reads of a failure; an I/O error has its file's whole path, which is left out for a hidden one. */
+    private String message(Exception e) {
+        String m = plainMessage(e);
+        for (Throwable t = e; m != null && t != null; t = t.getCause()) {
+            if (t instanceof java.nio.file.FileSystemException f) {
+                for (String path : new String[] {f.getFile(), f.getOtherFile()}) {
+                    if (hiddenPath(path)) {
+                        m = m.replace(path, "a file hidden from the agent");
+                    }
+                }
+            }
+        }
+        return m;
+    }
+
+    private static String plainMessage(Exception e) {
         if (e instanceof Workspace.PathException
                 || e instanceof OperationException
                 || e instanceof EventException
@@ -270,6 +285,17 @@ public final class HostApi {
             return "no such file: " + n.getFile();
         }
         return e.getClass().getSimpleName() + ": " + e.getMessage();
+    }
+
+    private boolean hiddenPath(String path) {
+        if (path == null || path.isEmpty()) {
+            return false;
+        }
+        try {
+            return s.files().hidden(s.workspace().root().resolve(path));
+        } catch (RuntimeException e) {
+            return true;
+        }
     }
 
     private static String error(String msg) {
@@ -924,43 +950,7 @@ public final class HostApi {
                                 ? rel + " is not a folder; use api.deleteFile"
                                 : "no such folder: " + rel);
             }
-            // Never follows links: a link inside could lead out of the workspace, and undo can't bring one back.
-            try (Stream<Path> walk = Files.walk(p)) {
-                for (Path x : (Iterable<Path>) walk::iterator) {
-                    String r = s.workspace().relative(x);
-                    // Spec 213 (D-249): what a build folder (node_modules, target) holds doesn't keep it.
-                    if (s.files().keepsFolder(r)
-                            || r.equals(".git")
-                            || r.endsWith("/.git")
-                            || r.contains("/.git/")
-                            || r.startsWith(".git/")) {
-                        throw new IllegalArgumentException(
-                                rel + " holds " + r + ", which is off limits; the folder can't be deleted");
-                    }
-                    if (Files.isSymbolicLink(x)) {
-                        throw new IllegalArgumentException(
-                                rel + " holds the link " + r + "; delete it with api.deleteFile first");
-                    }
-                    if (Files.isDirectory(x, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                        folders.add(x);
-                    } else if (Files.isRegularFile(x, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                        long n = Files.size(x);
-                        if (n > Checkpoints.MAX_BYTES) {
-                            throw new IllegalArgumentException(
-                                    r + " is " + n + " bytes; a folder can be deleted only if every file is up to "
-                                            + Checkpoints.MAX_BYTES + ", so that undo can bring it back");
-                        }
-                        bytes += n;
-                        files.add(x);
-                        if (files.size() > MAX_DELETE_FILES) {
-                            throw new IllegalArgumentException(
-                                    rel + " has more than " + MAX_DELETE_FILES + " files; delete smaller folders");
-                        }
-                    } else {
-                        throw new IllegalArgumentException(rel + " holds " + r + ", which is not a file or folder");
-                    }
-                }
-            }
+            bytes = contents(p, rel, files, folders);
         } catch (RuntimeException | IOException e) {
             return reject("deleteFolder", e);
         }
@@ -1004,6 +994,71 @@ public final class HostApi {
                             Json.object().put("path", rel).put("files", count).put("bytes", total));
             return Json.write(Json.object().put("path", rel).put("files", count).put("bytes", total));
         });
+    }
+
+    /**
+     * Collects what the folder {@code top} holds, itself first and each folder before what is in it, and returns the files'
+     * bytes; refuses when something in it keeps it. Each entry is asked about before it is opened, so a hidden folder that
+     * can't be opened is refused as a hidden one. Links aren't followed: one could lead out of the workspace, and undo can't
+     * bring one back.
+     */
+    private long contents(Path top, String rel, List<Path> files, List<Path> folders) throws IOException {
+        long bytes = 0;
+        java.util.Deque<Path> todo = new java.util.ArrayDeque<>(List.of(top));
+        while (!todo.isEmpty()) {
+            Path x = todo.pop();
+            String r = s.workspace().relative(x);
+            // Spec 213 (D-249): what a build folder (node_modules, target) holds doesn't keep it.
+            if (s.files().keepsFolder(r)
+                    || r.equals(".git")
+                    || r.endsWith("/.git")
+                    || r.contains("/.git/")
+                    || r.startsWith(".git/")) {
+                throw new IllegalArgumentException(
+                        rel + " holds " + shown(r) + ", which is off limits; the folder can't be deleted");
+            }
+            if (Files.isSymbolicLink(x)) {
+                throw new IllegalArgumentException(
+                        s.files().hidden(r)
+                                ? rel + " holds " + shown(r) + "; the folder can't be deleted"
+                                : rel + " holds the link " + r + "; delete it with api.deleteFile first");
+            }
+            if (Files.isDirectory(x, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                folders.add(x);
+                try (var entries = Files.newDirectoryStream(x)) {
+                    entries.forEach(todo::push);
+                } catch (java.nio.file.DirectoryIteratorException e) {
+                    throw e.getCause();
+                }
+            } else if (Files.isRegularFile(x, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                long n = Files.size(x);
+                if (n > Checkpoints.MAX_BYTES) {
+                    throw new IllegalArgumentException(
+                            shown(r) + " is " + n + " bytes; a folder can be deleted only if every file is up to "
+                                    + Checkpoints.MAX_BYTES + ", so that undo can bring it back");
+                }
+                bytes += n;
+                files.add(x);
+                if (files.size() > MAX_DELETE_FILES) {
+                    throw new IllegalArgumentException(
+                            rel + " has more than " + MAX_DELETE_FILES + " files; delete smaller folders");
+                }
+            } else {
+                throw new IllegalArgumentException(rel + " holds " + shown(r) + ", which is not a file or folder");
+            }
+        }
+        return bytes;
+    }
+
+    /**
+     * What a message about a folder's content calls the workspace path {@code r}: a file the policy hides isn't named, but
+     * for git's and JHarness's own folders, whose names say nothing.
+     */
+    private String shown(String r) {
+        String name = r.substring(r.lastIndexOf('/') + 1);
+        return s.files().hidden(r) && !name.equals(".git") && !name.equals(".jharness")
+                ? "something hidden from the agent"
+                : r;
     }
 
     /** Saves a checkpoint, then deletes the file (spec 056). */
@@ -1932,6 +1987,11 @@ public final class HostApi {
         List<Checked> out = new java.util.ArrayList<>();
         java.util.Map<Path, String> rels = new java.util.HashMap<>();
         for (var c : plan.changes()) {
+            // The server chose the file, not the agent.
+            if (s.files().hidden(c.path()) || c.movedFrom() != null && s.files().hidden(c.movedFrom())) {
+                throw new Workspace.PathException(
+                        "the edit changes " + dev.jharness.lsp.WorkspaceEdits.HIDDEN + "; api.code doesn't apply that");
+            }
             FilePolicy.Target t = c.after() == null
                     ? s.files().delete(c.path().toString())
                     : s.files().write(c.path().toString());

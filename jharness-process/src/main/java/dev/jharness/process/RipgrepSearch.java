@@ -44,6 +44,7 @@ public final class RipgrepSearch implements Search {
     private final Workspace ws;
     private final Duration timeout;
     private final DenyList deny;
+    private final java.util.function.Supplier<List<Path>> places;
     /** Whether a search's folder is at or in a build folder; tests replace it to check a folder swapped after. */
     java.util.function.Predicate<Path> inBuildFolder;
 
@@ -52,6 +53,17 @@ public final class RipgrepSearch implements Search {
     }
 
     public RipgrepSearch(ProcessRunner runner, Executable rg, Workspace ws, Duration timeout, DenyList deny) {
+        this(runner, rg, ws, timeout, deny, List::of);
+    }
+
+    /** @param places what else in the workspace is hidden, by absolute path, asked for at each search */
+    RipgrepSearch(
+            ProcessRunner runner,
+            Executable rg,
+            Workspace ws,
+            Duration timeout,
+            DenyList deny,
+            java.util.function.Supplier<List<Path>> places) {
         if (!rg.name().equals("rg")) {
             throw new IllegalArgumentException("not rg: " + rg);
         }
@@ -60,14 +72,19 @@ public final class RipgrepSearch implements Search {
         this.ws = ws;
         this.timeout = timeout;
         this.deny = deny;
+        this.places = places;
         this.inBuildFolder = d -> Search.inBuildFolder(ws, deny, d);
     }
 
-    private void excludes(List<String> a, boolean open) {
+    private void excludes(List<String> a, Path dir, boolean open) {
+        for (Path p : places.get()) {
+            a.add("-g");
+            a.add("!/" + ws.relative(p).replaceAll("[\\\\*?\\[\\]{}!]", "\\\\$0"));
+        }
         if (open) {
             return;
         }
-        for (String g : deny.ripgrepGlobs()) {
+        for (String g : dir.startsWith(ws.root()) ? deny.ripgrepGlobs() : deny.ripgrepGlobsInMount()) {
             a.add("-g");
             a.add("!" + g);
         }
@@ -99,7 +116,7 @@ public final class RipgrepSearch implements Search {
             a.add("-g");
             a.add(glob);
         }
-        excludes(a, open);
+        excludes(a, dir, open);
         a.add("-e");
         a.add(pattern);
         a.add("--");
@@ -121,7 +138,7 @@ public final class RipgrepSearch implements Search {
             a.add("-g");
             a.add(glob);
         }
-        excludes(a, open);
+        excludes(a, dir, open);
         a.add("--");
         a.add(Search.display(ws, dir));
         check(a);

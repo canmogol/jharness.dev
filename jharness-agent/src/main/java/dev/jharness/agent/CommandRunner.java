@@ -8,6 +8,7 @@ import dev.jharness.sandbox.AgentIsolate;
 import dev.jharness.sandbox.ApiServices;
 import dev.jharness.sandbox.IsolateManager;
 import dev.jharness.sandbox.RunResult;
+import dev.jharness.security.DenyList;
 import dev.jharness.security.UserFiles;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -57,6 +58,9 @@ public final class CommandRunner {
 
     private final Map<String, Command> commands = new TreeMap<>();
     private final Map<String, String> errors = new TreeMap<>();
+    /** The files the deny list names, apart from {@link #errors}, which the agent reads too. */
+    private final Map<String, String> denied = new TreeMap<>();
+
     private final Settings settings;
     private final EventBus bus;
     private final TurnCounter turns;
@@ -94,6 +98,7 @@ public final class CommandRunner {
             Path home,
             Path workspace,
             boolean trusted,
+            DenyList deny,
             Settings settings,
             EventBus bus,
             TurnCounter turns,
@@ -101,9 +106,9 @@ public final class CommandRunner {
             Set<AgentIsolate> running) {
         CommandRunner r = new CommandRunner(settings, bus, turns, running);
         r.services = services;
-        r.read(userFolder(home), "user");
+        r.read(userFolder(home), "user", deny);
         if (trusted && dev.jharness.config.ProjectFolder.loads(home, workspace, "commands")) {
-            r.read(projectFolder(workspace), "project");
+            r.read(projectFolder(workspace), "project", deny);
         }
         var e = Json.object();
         var names = e.putArray("commands");
@@ -121,7 +126,7 @@ public final class CommandRunner {
         return r;
     }
 
-    private void read(Path dir, String source) {
+    private void read(Path dir, String source, DenyList deny) {
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
@@ -133,11 +138,16 @@ public final class CommandRunner {
         } catch (IOException e) {
             return;
         }
+        DeniedDefinitions definitions = DeniedDefinitions.of(deny, "commands", source);
         for (Path f : files) {
             String fn = f.getFileName().toString();
             String kind = fn.endsWith(".md") ? "md" : "js";
             String name = fn.substring(0, fn.length() - kind.length() - 1);
             String shown = (source.equals("user") ? "~/.jharness/commands/" : ".jharness/commands/") + fn;
+            if (definitions.names(fn)) {
+                denied.put(shown, DeniedDefinitions.WHY);
+                continue;
+            }
             try {
                 if (!NAME.matcher(name).matches()) {
                     throw new IOException(
@@ -299,8 +309,16 @@ public final class CommandRunner {
         return List.copyOf(new java.util.LinkedHashSet<>(args));
     }
 
+    /** The files that didn't load, by shown path, with the reason; not those the deny list names. */
     public Map<String, String> errors() {
         return Map.copyOf(errors);
+    }
+
+    /** As {@link #errors}, for the user: those the deny list names too. */
+    public Map<String, String> allErrors() {
+        Map<String, String> all = new TreeMap<>(errors);
+        all.putAll(denied);
+        return all;
     }
 
     public Command get(String name) {

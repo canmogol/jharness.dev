@@ -1,6 +1,22 @@
 # Changelog
 
-<!-- last-commit: 1600618fca821ff24c091abad73611d00b5825bd -->
+<!-- last-commit: 47aa32e75aa05d34ede859f8c8e24f61b05755f1 -->
+
+## 2026-12-25 · 221 Code without its opening line
+
+- When the model leaves out the opening ```` ```js ```` line and the rest is clearly its code, the code runs. The terminal and the browser viewer mark such a step. Permissions decide each call as before.
+- Other code that didn't run gets up to two reminders, where it got one.
+- **Changed:** a turn whose last reply still holds code that never ran ends with the new stop reason `no_action`, and `jharness -p` exits with 1. It was `done` and 0. A plain answer stays `done` with exit code 0.
+- With `-p`, automatic turns (`agent.autoTurns`) stop on `no_action`.
+- Events: `loop.code` can have `fence: "missing"`, `loop.nudged` has `attempt`, and `turn.completed` and `subagent.completed` can have `no_action`.
+
+## 2026-12-25 · 220 Canary leak test
+
+- A new test plants hidden files, tries every `api` method, git operation and kind of process against them, and searches everything that comes out. A new way for the agent to reach files fails the build until the test covers it.
+- Fix: `api.skill` leaves out and refuses files on the deny list in a skill's folder, also in your own skills.
+- Fix: refusals and errors of `api.deleteFolder` and of a language server's edit no longer name a hidden file, and neither do the events of a search in your home folder or a mount.
+- **Changed:** a skill, command, function or agent whose own file `files.deny` names doesn't load; `/extensions` says why. Naming `.jharness` or a whole folder of them, such as `.jharness/skills/**`, turns nothing off. `docs/extensions.md` has the rule. Tool definitions, hooks and plugins on the list still load.
+- Fix: a project's deny list with very many choices in braces can't hold up the start.
 
 ## 2026-12-24 · 231 Undo names every change of yours
 
