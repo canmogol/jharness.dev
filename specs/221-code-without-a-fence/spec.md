@@ -1,6 +1,6 @@
 # Spec 221 — Code without its opening line
 
-Status: Draft, waits for the open question · Phase: After 0.0.4 · Created: 2026-12-25
+Status: In progress · Phase: After 0.0.4 · Created: 2026-12-25
 
 ## Summary
 
@@ -31,7 +31,7 @@ A model sometimes writes its JavaScript without the opening ```` ```js ```` line
 | Everything else | Stays a reminder: an unlabelled or `ts` block might be an example (D-116) |
 | Permissions | Unchanged: every `api` call is decided as in a js block |
 | Reminders | Two a turn, no steps. They count again from the start after a block has run |
-| `no_action` | The turn's stop reason when the last reply still holds code that didn't run after the reminders. The result says so; `jharness -p` exits with 1. See the open question |
+| `no_action` | The turn's stop reason when the last reply still holds code that didn't run after the reminders. The result says so; `jharness -p` exits with 1. A plain answer, as to `jharness -p "explain this file"`, stays `done` with exit code 0, whether code ran in the turn or not (user, 2026-12-25) |
 | Where it shows | Terminal, browser viewer, `jharness log`, headless JSON, subagent results (`api.d.ts`), goals and `agent.autoTurns` stop on it as on other reasons that aren't `done` |
 | Events | `loop.code` gets `fence: "missing"` for such a run; `loop.nudged` gets `attempt`; `turn.completed` and `subagent.completed` may have `no_action` |
 
@@ -47,16 +47,10 @@ A model sometimes writes its JavaScript without the opening ```` ```js ```` line
 | AC-06 | The events have the new fields and pass their schema; the terminal and the viewer show both cases |
 | AC-07 | The user guide, `docs/api.md` and D-116 say it |
 
-## Open question
-
-| Question | Proposal |
-| --- | --- |
-| Is `no_action` for every turn without a step, or only for one whose code never ran? | Only when the last reply still holds code that never ran, whatever ran before. A plain answer, as to `jharness -p "explain this file"`, stays `done` with exit code 0 |
-
 ## Out of scope
 
 - Running an unlabelled block, or one of another label.
 
 ## Dependencies and assumptions
 
-- Amends D-116 (one reminder, "running anything else" rejected): agreed by the user on 2026-12-21, recorded with this spec. No new dependency.
+- Amends D-116 (one reminder, "running anything else" rejected): agreed by the user on 2026-12-21 and 2026-12-25, recorded as D-265 with this spec. No new dependency.
