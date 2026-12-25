@@ -219,14 +219,13 @@ final class GitClosing {
      * (LC_ALL). Only its first line counts, after the hints and the line on what a merge is about to do: git prints file names
      * as they are, so what follows may be part of one. A first line of another kind, a warning too, may hold one itself.
      */
-    private static final java.util.regex.Pattern REFUSED = java.util.regex.Pattern.compile("(?:hint:[^\n]*\n"
-            + "|Updating [0-9a-f]+\\.\\.[0-9a-f]+\n)*(?:"
+    private static final java.util.regex.Pattern REFUSED = java.util.regex.Pattern.compile("(?:"
             // Files that would be lost, or are in conflict.
             + "error: Your local changes to the following files would be overwritten by "
             + "|error: The following untracked working tree files would be (?:overwritten|removed) by "
             + "|error: Updating the following directories would lose untracked files in them:"
             + "|error: Refusing to remove the current working directory:"
-            + "|error: you need to resolve your current index first\n"
+            + "|error: you need to resolve your current index first"
             + "|error: Merging is not possible because you have unmerged files"
             // A merge, rebase or another command that isn't finished.
             + "|fatal: cannot switch branch (?:while|in the middle of) "
@@ -236,9 +235,9 @@ final class GitClosing {
             + "|fatal: refusing to merge unrelated histories"
             + "|fatal: invalid reference: "
             + "|fatal: a branch is expected, got "
-            + "|fatal: '[^'\n]*' is already (?:used by worktree|checked out) at "
+            + "|fatal: '[^']*' is already (?:used by worktree|checked out) at "
             // git locks the index first of all.
-            + "|(?:error|fatal): Unable to create '[^'\n]*/index\\.lock': )");
+            + "|(?:error|fatal): Unable to create '[^']*/index\\.lock': )");
 
     /**
      * Whether a switch or merge failed in a way that may have changed files. A switch ends with 1 only when it refuses,
@@ -256,7 +255,24 @@ final class GitClosing {
         if (makes || branch != null && r.exitCode() == 1) {
             return false;
         }
-        return !REFUSED.matcher(r.full()).lookingAt();
+        return !REFUSED.matcher(firstLine(r.full())).lookingAt();
+    }
+
+    private static final java.util.regex.Pattern MERGING =
+            java.util.regex.Pattern.compile("Updating [0-9a-f]+\\.\\.[0-9a-f]+");
+
+    /** git's first line that is neither a hint nor what a merge is about to do; empty when there is none. */
+    private static String firstLine(String text) {
+        int at = 0;
+        while (at < text.length()) {
+            int end = text.indexOf('\n', at);
+            String line = text.substring(at, end < 0 ? text.length() : end);
+            if (!line.startsWith("hint:") && !MERGING.matcher(line).matches()) {
+                return line;
+            }
+            at = end < 0 ? text.length() : end + 1;
+        }
+        return "";
     }
 
     private String state() {
