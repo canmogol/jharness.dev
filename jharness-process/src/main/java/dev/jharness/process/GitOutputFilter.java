@@ -1,5 +1,6 @@
 package dev.jharness.process;
 
+import dev.jharness.events.RealPath;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -141,7 +142,17 @@ final class GitOutputFilter {
         ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--show-toplevel", "--show-prefix"));
         if (r.exitCode() != 0 || r.stdoutCut() || r.timedOut()) {
             outside = r.exitCode() == 128 && !r.timedOut();
-            String err = r.stderr().strip();
+            if (outside) {
+                top = root;
+                prefix = "";
+            }
+            NameChecks checks = new NameChecks(this::hides, git.deadline(), outside ? NameChecks.MAX_LOOKS : 0);
+            String err = checks.lines(
+                            r.stderr().strip(),
+                            false,
+                            r.stderr().length() >= ProcessRunner.FULL_OUTPUT_CHARS,
+                            l -> !checks.fits(l) || mentions(l, checks) ? GitWorkFiles.HIDDEN_LINE : l)
+                    .strip();
             String msg = (err.isEmpty()
                             ? r.timedOut() ? "git was still looking for the repository" : "git found no repository"
                             : err)
@@ -177,13 +188,32 @@ final class GitOutputFilter {
         } catch (RuntimeException e) {
             return true;
         }
-        if (abs.startsWith(root)) {
-            String w = root.relativize(abs).toString().replace('\\', '/');
-            return !w.isEmpty() && hidden.test(w);
-        }
         // Outside the workspace (the repository holds it): as an absolute path, and by its path in the repository, so a
         // deny-list path glob still counts.
-        return hidden.test(abs.toString()) || hidden.test(rel);
+        return hides(abs, root, hidden) || !abs.startsWith(root) && !root.startsWith(abs) && hidden.test(rel);
+    }
+
+    /**
+     * Whether an absolute path in one of git's messages is hidden: as git names it, and where it really is, as the
+     * workspace's folder may be named in another way. The workspace and the folders above it aren't.
+     */
+    static boolean hides(Path abs, Path root, Predicate<String> hidden) {
+        if (root.startsWith(abs)) {
+            return false;
+        }
+        if (hidden.test(abs.startsWith(root) ? root.relativize(abs).toString().replace('\\', '/') : abs.toString())) {
+            return true;
+        }
+        Path real;
+        try {
+            real = RealPath.orAbsolute(abs);
+        } catch (java.io.UncheckedIOException e) {
+            return false;
+        }
+        return !real.equals(abs)
+                && !root.startsWith(real)
+                && hidden.test(
+                        real.startsWith(root) ? root.relativize(real).toString().replace('\\', '/') : real.toString());
     }
 
     /** The NUL-terminated tokens of {@code -z} output; refuses text after the last NUL unless the output was cut. */
@@ -410,8 +440,6 @@ final class GitOutputFilter {
         }
         if (!found && outside) {
             // No repository: git's message, whose names can only be the workspace's.
-            top = root;
-            prefix = "";
             found = true;
         }
         NameChecks checks = new NameChecks(this::hides, git.deadline(), found ? NameChecks.MAX_LOOKS : 0);
@@ -516,21 +544,11 @@ final class GitOutputFilter {
     /**
      * Whether one of git's messages names a hidden file. git words them in many ways ({@code modified:   .env},
      * {@code open(".env")}, {@code file '.env' would be}), so every stretch of the line that could be a name is tried, spaces
-     * inside it included. git's own folder doesn't count: "not a git repository" and a lock file's message name it.
+     * inside it included. git's own folder doesn't count: "not a git repository" and a lock file's message name it. The
+     * folder it is in does, and so does the repository whose git folder is kept in {@code .git/modules}.
      */
     static boolean mentions(String line, Predicate<String> hides) {
-        Predicate<String> h = p -> {
-            String s = p;
-            while (s.endsWith("/")) {
-                s = s.substring(0, s.length() - 1);
-            }
-            return !s.isBlank()
-                    && !s.equals(".git")
-                    && !s.startsWith(".git/")
-                    && !s.contains("/.git/")
-                    && !s.endsWith("/.git")
-                    && hides.test(s);
-        };
+        Predicate<String> h = p -> filesNamed(p).stream().anyMatch(hides);
         java.util.regex.Matcher q = C_QUOTED.matcher(line);
         while (q.find()) {
             if (h.test(unescaped(q.group(1)))) {
@@ -561,6 +579,33 @@ final class GitOutputFilter {
             }
         }
         return false;
+    }
+
+    /** What a name in a message says of the user's files: itself, or for one in git's own folder what is around that. */
+    static List<String> filesNamed(String name) {
+        if (name.isBlank()) {
+            return List.of();
+        }
+        List<String> parts = new ArrayList<>();
+        for (String part : name.split("/")) {
+            if (part.equals("..") && !parts.isEmpty() && !parts.getLast().equals("..")) {
+                parts.removeLast();
+            } else if (!part.isEmpty() && !part.equals(".")) {
+                parts.add(part);
+            }
+        }
+        String start = name.startsWith("/") ? "/" : "";
+        int git = parts.indexOf(".git");
+        List<String> files =
+                new ArrayList<>(List.of(start + String.join("/", git < 0 ? parts : parts.subList(0, git))));
+        if (git >= 0 && git + 1 < parts.size() && parts.get(git + 1).equals("modules")) {
+            // A repository in another has its folder in the other's modules/.
+            List<String> in = parts.subList(git + 2, parts.size());
+            files.add(String.join("/", in));
+            files.add(in.stream().filter(x -> !x.equals("modules")).collect(java.util.stream.Collectors.joining("/")));
+        }
+        files.removeIf(f -> f.isBlank() || f.equals("/"));
+        return files;
     }
 
     /** The name inside git's double quotes, its C escapes undone. */
