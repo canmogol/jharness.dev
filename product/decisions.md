@@ -606,6 +606,8 @@ All defaults and maximums are configurable in the `timeouts` section of `setting
 
 **Source.** Proposal accepted by the user on 2026-11-17.
 
+**Note (spec 232).** Changed for git at the user's word, 2026-12-25: on a time limit or Esc, git first gets up to 2 seconds to end by itself (SIGTERM), so that it removes its lock files; then everything left of it is killed. Every other tool is killed at once, as before. A git killed at once can leave a lock that blocks later git commands. The cost: stopping a git that doesn't end by itself takes up to 2 seconds longer.
+
 ## D-029 — No long-lived background processes in v1
 
 **Decision.** Every process the host starts must finish within its timeout. Dev servers, watch modes and other long-lived background processes are not supported in v1.
@@ -5176,6 +5178,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q274 | May a project's configuration load through a link, and may the agent change a `.jharness` folder further down in the workspace? | No to both, fixed before 0.0.4; a project's settings can be a real folder | The user, 2026-12-23 | D-263 |
 | Q275 | May a short `timeoutMs` of the agent stop git while it changes files? | No: that step gets at least the default time | The user, 2026-12-25, spec 232's open question | D-264 |
 | Q276 | What happens when a model's code lacks only its opening js line, and when its code never runs? | The first runs; other code gets two reminders, then the turn ends with `no_action` and `-p` exits with 1; a plain answer stays `done` | The user, 2026-12-21 and 2026-12-25 | D-265 |
+| Q277 | May git get up to 2 seconds to clean up its lock files on a time limit or Esc, before it is killed? | Yes, git only; other tools are killed at once | The user, 2026-12-25, spec 232 | D-028 |
 
 ---
 
