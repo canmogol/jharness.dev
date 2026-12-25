@@ -1,6 +1,6 @@
 # Plan 233 — Hidden names in messages
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-25
+Spec: `spec.md` · Status: Done · Created: 2026-12-25
 
 ## Approach
 
@@ -50,9 +50,9 @@ Why a matcher of our own: a limit on groups or stars would refuse globs that are
 
 ## Checks
 
-- [ ] Tests of the touched modules and those above them on Linux; the canary leak test on macOS
-- [ ] The `spotbugs` and `lint` jobs' commands
-- [ ] CI green, Linux and macOS
+- [x] Tests of the touched modules and those above them on Linux; the canary leak test on macOS
+- [x] The `spotbugs` and `lint` jobs' commands
+- [x] CI green, Linux and macOS
 
 ## Risks
 

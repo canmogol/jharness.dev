@@ -18,7 +18,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T008 `docs/testing/`, roadmap (AC-08)
 - [x] T009 Full verify and the static checks on Linux; the canary leak test on macOS (AC-01 to AC-08)
-- [ ] T010 CI green
+- [x] T010 CI green
 
 ## Group 4 — Review findings
 - [x] T011 git's words go through the file policy at one place for every public call, an absolute path in them too; failed `log`, `branch` and `status` as well; run red (AC-03)
