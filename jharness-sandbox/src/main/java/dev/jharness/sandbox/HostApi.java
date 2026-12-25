@@ -1986,6 +1986,11 @@ public final class HostApi {
         List<Checked> out = new java.util.ArrayList<>();
         java.util.Map<Path, String> rels = new java.util.HashMap<>();
         for (var c : plan.changes()) {
+            // The server chose the file, not the agent.
+            if (s.files().hidden(c.path()) || c.movedFrom() != null && s.files().hidden(c.movedFrom())) {
+                throw new Workspace.PathException(
+                        "the edit changes " + dev.jharness.lsp.WorkspaceEdits.HIDDEN + "; api.code doesn't apply that");
+            }
             FilePolicy.Target t = c.after() == null
                     ? s.files().delete(c.path().toString())
                     : s.files().write(c.path().toString());

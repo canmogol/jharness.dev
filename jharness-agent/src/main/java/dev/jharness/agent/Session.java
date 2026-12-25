@@ -663,7 +663,8 @@ public final class Session implements AutoCloseable {
                 access.trusted(),
                 bus,
                 turns,
-                files::readsPlain);
+                files::readsPlain,
+                files::hidden);
         // Spec 180 (D-229): and api.code edits through them, for the main agent and its subagents.
         ApiServices services = new ApiServices(
                 files,

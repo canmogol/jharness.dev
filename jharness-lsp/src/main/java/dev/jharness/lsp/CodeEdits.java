@@ -786,6 +786,7 @@ public final class CodeEdits {
                     workspace,
                     srv::sent,
                     srv::mayHoldOldText,
+                    servers::hidden,
                     config.edits(),
                     System.nanoTime() + config.edits().request().toNanos());
             for (WorkspaceEdits.FileChange c : p.changes()) {

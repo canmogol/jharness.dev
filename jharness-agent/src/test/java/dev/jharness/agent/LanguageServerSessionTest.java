@@ -132,7 +132,8 @@ class LanguageServerSessionTest {
                                 && e.get("available").asBoolean()),
                 "needs the OS sandbox");
         String r = resultOf(3);
-        assertTrue(r.contains("private/k.fake"), "the server's answer names it: " + r);
+        assertTrue(r.contains("the server's edit changes a file hidden from the agent"), r);
+        assertFalse(r.contains("k.fake"), "the server named it, not the agent: " + r);
         String got = Files.readString(tmp.resolve("ws/received.log"));
         assertTrue(got.contains("foo()"), got);
         assertFalse(got.contains("CANARY"), got);

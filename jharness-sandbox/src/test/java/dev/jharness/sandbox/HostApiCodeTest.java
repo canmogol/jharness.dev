@@ -92,7 +92,8 @@ class HostApiCodeTest {
                 true,
                 fx.bus,
                 () -> Origin.main(1),
-                files::readsPlain);
+                files::readsPlain,
+                files::hidden);
         checkpoints =
                 new Checkpoints(tmp.resolve("home/checkpoints/s-test"), fx.ws.root(), fx.bus, () -> Origin.main(1));
         PermissionGate gate = new PermissionGate() {
@@ -220,8 +221,11 @@ class HostApiCodeTest {
             String err = error(api.code(
                     "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
             assertTrue(err.startsWith("refused the language server's edit: "), err);
+            boolean project = target.startsWith(".jharness");
             assertTrue(
-                    err.contains("deny list") || err.contains("JHarness project configuration"), target + ": " + err);
+                    err.contains(project ? "JHarness project configuration" : "a file hidden from the agent"),
+                    target + ": " + err);
+            assertEquals(project, err.contains(target), "a hidden file the server chose isn't named: " + err);
         }
         // Spec 228: another spelling of the project's folder, which macOS takes for the same one, in a repository that
         // stores it so.
