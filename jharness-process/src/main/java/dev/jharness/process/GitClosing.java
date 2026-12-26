@@ -67,13 +67,25 @@ final class GitClosing {
         }
     }
 
-    private static final String LOOK = "look at api.git({op: \"status\"}) before you go on.";
+    /** Who reads the lines: the agent has {@code api.git}, the user git itself. */
+    private boolean forUser;
+
+    private String look(String at, String before) {
+        return "look at " + (forUser ? "git " + at : "api.git({op: \"" + at + "\"})") + " before you " + before + ".";
+    }
+
+    private String lookAtStatus() {
+        return look("status", "go on");
+    }
 
     private final String op;
     private Duration time;
-    private final Repository repository;
+    private Repository repository;
 
     private boolean writes;
+    /** Whether git was started on the step noted last, which changes something. */
+    private boolean begun;
+
     private String branch;
     private boolean fromElsewhere;
     private boolean makes;
@@ -84,7 +96,14 @@ final class GitClosing {
     private Path folder;
     private String folderShown;
     private String note = "";
+    private java.util.function.Supplier<String> stands;
+    /** For a restore whose files were saved: how many differ from their copies, or -1; of how many; how many had none. */
+    private int changed = -1;
+
+    private int saved;
+    private int unsaved;
     private Head after;
+    private Clone cloned;
 
     GitClosing(String op, Duration time, Repository repository) {
         this.op = op;
@@ -102,6 +121,7 @@ final class GitClosing {
      */
     void switchesTo(String name, boolean elsewhere) {
         writes = true;
+        begun = false;
         branch = name;
         fromElsewhere = elsewhere;
     }
@@ -115,6 +135,7 @@ final class GitClosing {
     /** A step that moves HEAD, and its branch, to this commit, once all files are changed. */
     void movesTo(String hash) {
         writes = true;
+        begun = false;
         commit = hash;
     }
 
@@ -133,6 +154,26 @@ final class GitClosing {
     /** A command that takes git's lock on the index, though it changes nothing yet, such as an add's dry run. */
     void locksIndex() {
         writes = true;
+    }
+
+    /**
+     * git starts on the step noted last. An interrupt that came before keeps it from starting, so that nothing is changed.
+     */
+    void begins() {
+        Interrupted.check("git " + op);
+        begun = true;
+    }
+
+    /** What to say of a call that is stopped from here on, whether or not its next step has begun. */
+    void standsAs(java.util.function.Supplier<String> what) {
+        stands = what;
+    }
+
+    /** What a restore left: of {@code of} saved files so many changed, and {@code without} more were never saved. */
+    void restored(int files, int of, int without) {
+        changed = files;
+        saved = of;
+        unsaved = without;
     }
 
     /** The time of the step that comes now, when it isn't the call's own. */
@@ -163,6 +204,72 @@ final class GitClosing {
 
     // ---------------------------------------------------------------------------------------------------------------
     // what became of it
+
+    /**
+     * What a call left that the user stopped, once git has ended.
+     *
+     * @param now reads the repository
+     */
+    GitOperations.Left stopped(Repository now) {
+        repository = now;
+        if (stands != null) {
+            String said = stands.get();
+            stands = () -> said;
+        }
+        String agent = left();
+        if (agent.isEmpty() && !begun && CHANGING.contains(op)) {
+            agent = "Nothing was changed.";
+        }
+        forUser = true;
+        String user = left();
+        return new GitOperations.Left(op, true, begun && changesFiles(), user, agent);
+    }
+
+    private static final java.util.Set<String> CHANGING =
+            java.util.Set.of("switch", "pull", "restore", "add", "commit", "push", "clone");
+
+    private String left() {
+        StringBuilder b = new StringBuilder();
+        if (begun) {
+            b.append(state());
+        }
+        if (stands != null) {
+            b.append(b.isEmpty() ? "" : " ").append(stands.get());
+        }
+        if (begun && writes) {
+            lockLine().ifPresent(l -> b.append(b.isEmpty() ? "" : " ").append(l));
+        }
+        return b.toString();
+    }
+
+    /** Whether the step changes files that {@code /undo} has no copy of. */
+    private boolean changesFiles() {
+        return switch (op) {
+            case "switch" -> !makes;
+            case "pull" -> writes;
+            case "clone" -> true;
+            case "restore" -> "restored".equals(done) && (changed < 0 || unsaved > 0);
+            default -> false;
+        };
+    }
+
+    /** What a call that ended by itself may have done to files that {@code /undo} has no copy of. */
+    GitOperations.Left ended(ProcessResult r) {
+        boolean none = op.equals("restore")
+                ? false
+                : r.exitCode() == 0
+                        ? THERE_ALREADY.matcher(firstLine(r.full())).lookingAt()
+                        : !r.timedOut() && !killed(r) && !inDoubt(r);
+        return new GitOperations.Left(op, false, begun && changesFiles() && !none, "", "");
+    }
+
+    private static final java.util.regex.Pattern THERE_ALREADY =
+            java.util.regex.Pattern.compile("Already (?:on '|up to date\\.)");
+
+    /** The same for a call that gave no result of git's. */
+    GitOperations.Left failed() {
+        return new GitOperations.Left(op, false, begun && changesFiles(), "", "");
+    }
 
     /** Where HEAD is now that git has ended; read once, so that all that is done and said of it agrees. */
     Head head() {
@@ -205,15 +312,18 @@ final class GitClosing {
             b.append('\n');
         }
         if (writes && r.exitCode() != 0) {
-            repository
-                    .lock()
-                    .ifPresent(
-                            l -> b.append(GitWorkFiles.clean(l.toString(), 4096))
-                                    .append(
-                                            " is there: another git is running, or one that was stopped left it. Git can't change files or"
-                                                    + " commit until it is gone. JHarness doesn't delete it; the user may, once no git runs.\n"));
+            lockLine().ifPresent(l -> b.append(l).append('\n'));
         }
         return b.toString();
+    }
+
+    private Optional<String> lockLine() {
+        return repository
+                .lock()
+                .map(l -> GitWorkFiles.clean(l.toString(), 4096)
+                        + " is there: another git is running, or one that was stopped left it. Git can't change files or"
+                        + " commit until it is gone. JHarness doesn't delete it; "
+                        + (forUser ? "you may, once no git runs." : "the user may, once no git runs."));
     }
 
     /**
@@ -297,14 +407,16 @@ final class GitClosing {
                         ? "The commit was made: " + brief(head().commit()) + "."
                         : before.known() && head().known()
                                 ? "No commit was made."
-                                : "Whether the commit was made couldn't be read: look at api.git({op: \"log\"}) before you"
-                                        + " commit again.";
+                                : "Whether the commit was made couldn't be read: " + look("log", "commit again");
             }
             case "add", "restore" ->
                 done == null
                         ? ""
-                        : GitWorkFiles.count(count, "file") + (count == 1 ? " was " : " were ") + done
-                                + " for certain, and more may be: " + LOOK;
+                        : changed >= 0 && unsaved == 0
+                                ? restored()
+                                : GitWorkFiles.count(Math.max(count, changed), "file")
+                                        + (Math.max(count, changed) == 1 ? " was " : " were ") + done
+                                        + " for certain, and more may be: " + lookAtStatus();
             case "push" -> "The remote may have taken the push: fetch before you push again.";
             case "clone" ->
                 folderShown
@@ -315,8 +427,32 @@ final class GitClosing {
         };
     }
 
+    /** For the user nothing: these files count as the turn's changes, which are named and which {@code /undo} reverts. */
+    private String restored() {
+        if (forUser) {
+            return "";
+        }
+        return changed == 0
+                ? "No file was restored."
+                : changed + " of " + GitWorkFiles.count(saved, "file") + (changed == 1 ? " was" : " were")
+                        + " restored, perhaps not all in full: " + lookAtStatus();
+    }
+
     private String cloned() {
-        return switch (repository.clone(folder)) {
+        if (cloned == null) {
+            cloned = repository.clone(folder);
+        }
+        if (forUser) {
+            return switch (cloned) {
+                case COMPLETE -> " is there and complete, so the clone was made.";
+                case NO_FILES ->
+                    " is there with its commits, but not all its files are checked out: git reset --hard in it does that.";
+                case NO_COMMIT -> " is there without a commit, so it is unfinished, or the remote is empty.";
+                case UNFINISHED -> " is there and unfinished: delete it before it is cloned again.";
+                case UNKNOWN -> " is there; it may be complete or unfinished.";
+            };
+        }
+        return switch (cloned) {
             case COMPLETE -> " is there and complete, so the clone was made.";
             // api.git works on the workspace's own repository only.
             case NO_FILES ->
@@ -334,10 +470,11 @@ final class GitClosing {
     private String moved(String so) {
         Head h = head();
         if (!h.known()) {
-            return "Where HEAD is couldn't be read, and files may be half changed: " + LOOK;
+            return "Where HEAD is couldn't be read, and files may be half changed: " + lookAtStatus();
         }
         boolean there = branch != null ? h.on(branch) : h.at(commit);
-        return "HEAD is " + h.shown() + (there ? ", so " + so + "." : ", and files may be half changed: " + LOOK);
+        return "HEAD is " + h.shown()
+                + (there ? ", so " + so + "." : ", and files may be half changed: " + lookAtStatus());
     }
 
     static String brief(String hash) {

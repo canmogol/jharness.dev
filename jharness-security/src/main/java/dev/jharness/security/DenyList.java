@@ -1,11 +1,10 @@
 package dev.jharness.security;
 
+import dev.jharness.config.Glob;
 import java.nio.file.Path;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
-import java.util.regex.PatternSyntaxException;
 
 /**
  * Globs for files the agent may never read or write (D-041). A glob without '/' matches the file or folder name at any
@@ -200,27 +199,62 @@ public final class DenyList {
                 compile(g, ignoreCase);
             }
             if (ignoreCase) {
-                // Also folded, as the names are, since APFS folds case fully (ß is ss). The fold keeps the glob syntax
-                // characters; a class range it puts out of order is left to the forms above.
-                for (String g : new java.util.LinkedHashSet<>(List.of(fold(written), fold(nfc(written))))) {
-                    try {
-                        compile(g, true);
-                    } catch (PatternSyntaxException e) {
-                        // The written forms still apply.
-                    }
+                // Also folded, as the names are, since APFS folds case fully (ß is ss).
+                for (String g : new java.util.LinkedHashSet<>(List.of(foldGlob(written), foldGlob(nfc(written))))) {
+                    compile(g, true);
                 }
             }
         }
     }
 
+    /**
+     * {@link #fold} of a glob, which is a valid glob again. Folding all of it can break one: the range of a class is turned
+     * around ({@code [_-a]}), or a character it leaves out was escaped or stood before the end of a group. Then the parts between
+     * the characters of the syntax are folded one by one, and such a class stays as written: it matches in any case anyway.
+     */
+    static String foldGlob(String glob) {
+        String whole = fold(glob);
+        if (Glob.valid(whole)) {
+            return whole;
+        }
+        StringBuilder b = new StringBuilder();
+        int i = 0;
+        while (i < glob.length()) {
+            char c = glob.charAt(i);
+            int end = i + 1;
+            if (c == '\\') {
+                end = glob.offsetByCodePoints(i + 1, 1);
+                fold(glob.substring(i + 1, end))
+                        .codePoints()
+                        .forEach(x -> b.append('\\').appendCodePoint(x));
+            } else if (c == '[') {
+                end = glob.indexOf(']', i) + 1;
+                String folded = fold(glob.substring(i, end));
+                b.append(Glob.valid(folded) ? folded : glob.substring(i, end));
+            } else if (SYNTAX.indexOf(c) >= 0) {
+                b.append(c);
+            } else {
+                while (end < glob.length() && ("\\[" + SYNTAX).indexOf(glob.charAt(end)) < 0) {
+                    end++;
+                }
+                b.append(fold(glob.substring(i, end)));
+            }
+            i = end;
+        }
+        return b.toString();
+    }
+
+    private static final String SYNTAX = "{},*?/";
+
     private void compile(String g, boolean ignoreCase) {
         Glob m = Glob.of(g, ignoreCase);
         List<Glob> more = new ArrayList<>();
-        if (g.contains("/") && g.endsWith("/**")) {
-            more.add(Glob.of(g.substring(0, g.length() - 3), ignoreCase));
+        String plain = Meaning.plainSlashes(g);
+        if (plain.endsWith("/**")) {
+            more.add(Glob.of(plain.substring(0, plain.length() - 3), ignoreCase));
             // A folder glob also applies below nested folders, e.g. sub/.git/config.
-            more.add(Glob.of("**/" + g, ignoreCase));
-            more.add(Glob.of("**/" + g.substring(0, g.length() - 3), ignoreCase));
+            more.add(Glob.of("**/" + plain, ignoreCase));
+            more.add(Glob.of("**/" + plain.substring(0, plain.length() - 3), ignoreCase));
         }
         Meaning meaning = Meaning.of(g);
         boolean read = reading == Reading.DENIED && !meaning.name().isEmpty();
@@ -378,7 +412,7 @@ public final class DenyList {
 
     /** Spec 216: a glob or name in Unicode NFC. */
     static String nfc(String s) {
-        return Normalizer.isNormalized(s, Normalizer.Form.NFC) ? s : Normalizer.normalize(s, Normalizer.Form.NFC);
+        return Glob.nfc(s);
     }
 
     /**

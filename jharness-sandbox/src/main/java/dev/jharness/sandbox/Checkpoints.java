@@ -275,6 +275,21 @@ public final class Checkpoints {
     private final TreeMap<Integer, Set<String>> git = new TreeMap<>();
     private int blobs;
 
+    /** Names the agent gave a file by changing only their letter case, and the names before: one file on some disks. */
+    private final Set<Path> respelled = new java.util.HashSet<>();
+
+    /** Files git changed whose hash is still to be taken, in the order they were saved. */
+    private final java.util.ArrayDeque<Unread> unread = new java.util.ArrayDeque<>();
+
+    /**
+     * @param stamp the file's {@link #stamp} when git had ended
+     * @param first whether the change's own copy is the first of the turn
+     */
+    private record Unread(int turn, Path file, String stamp, boolean first) {}
+
+    /** The state of a file that changed before its hash was taken: no file's state equals it. */
+    private static final String CHANGED_SINCE = "changed since";
+
     public Checkpoints(Path root, Path workspace, EventBus bus, Supplier<Origin> origin) {
         this.root = root;
         this.workspace = workspace;
@@ -373,6 +388,9 @@ public final class Checkpoints {
      * anything else, read without following a link, so a link never matches a saved hash.
      */
     private String hashOf(Path p) throws IOException {
+        if (!there(p)) {
+            return OthersText.ABSENT;
+        }
         try {
             byte[] b = PlainFiles.read(workspace, p);
             return b == null ? OthersText.ABSENT : sha(b);
@@ -381,9 +399,25 @@ public final class Checkpoints {
         }
     }
 
+    /**
+     * Whether what is found at this path has this name. On a disk that ignores case a file is found under another spelling
+     * too; one the agent renamed that way has only the name its folder lists.
+     */
+    private boolean there(Path p) {
+        return !respelled.contains(p) || CaseRename.listed(p);
+    }
+
+    /** Both names of a file that is about to get another letter case; from here on each counts as spelled only. */
+    synchronized void respelled(Path from, Path to) {
+        respelled.add(from);
+        respelled.add(to);
+    }
+
     /** As {@link #hashOf}, but {@code too large} for a file that no turn would save, as an entry says of it. */
     private String stateOf(Path p, String state) throws IOException {
-        return Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS) && Files.size(p) > MAX_BYTES
+        return !state.equals(OthersText.ABSENT)
+                        && Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)
+                        && Files.size(p) > MAX_BYTES
                 ? OthersText.TOO_LARGE
                 : state;
     }
@@ -411,6 +445,7 @@ public final class Checkpoints {
      * no diff shows its text.
      */
     public synchronized boolean beforeChange(int turn, Path file, String display, boolean hidden) {
+        readTheRest();
         Map<Path, Entry> t = turns.computeIfAbsent(turn, k -> new LinkedHashMap<>());
         Entry had = t.get(file);
         if (had != null) {
@@ -430,8 +465,9 @@ public final class Checkpoints {
             int slash = display.lastIndexOf('/');
             display = (slash < 0 ? "" : display.substring(0, slash + 1)) + "(file on the deny list " + ++masked + ")";
         }
+        Path copy = null;
         try {
-            boolean existed = Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
+            boolean existed = there(file) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
             String before = OthersText.ABSENT;
             String blob = null;
             boolean large = false;
@@ -450,9 +486,9 @@ public final class Checkpoints {
                     before = sha(saved.data());
                     Path dir = privateDir(root.resolve(Integer.toString(turn)).resolve("blobs"));
                     blob = Integer.toString(++blobs);
-                    Path b = dir.resolve(blob);
-                    Files.write(b, saved.data());
-                    Files.setPosixFilePermissions(b, PosixFilePermissions.fromString("rw-------"));
+                    copy = dir.resolve(blob);
+                    Files.write(copy, saved.data());
+                    Files.setPosixFilePermissions(copy, PosixFilePermissions.fromString("rw-------"));
                 }
             }
             t.put(
@@ -470,6 +506,9 @@ public final class Checkpoints {
                             .put("tooLarge", large));
             return true;
         } catch (IOException e) {
+            if (copy != null && !t.containsKey(file)) {
+                delete(copy);
+            }
             throw new UncheckedIOException("cannot save checkpoint for " + display, e);
         }
     }
@@ -484,13 +523,38 @@ public final class Checkpoints {
      * {@code /undo} never "restores" a file the agent didn't touch (such as deleting one someone else created meanwhile).
      */
     public synchronized void forget(int turn, Path file) {
-        Map<Path, Entry> t = turns.get(turn);
-        if (t == null || t.remove(file) == null) {
-            return;
+        readTheRest();
+        if (drop(turn, file)) {
+            record(turn);
         }
+    }
+
+    /** Takes the entry out with its copy; {@link #record} then writes the turn's manifest, once for many. */
+    private boolean drop(int turn, Path file) {
+        Entry e = turns.getOrDefault(turn, Map.of()).get(file);
+        if (e == null) {
+            return false;
+        }
+        turns.get(turn).remove(file);
         steps(turn).removeIf(s -> file.equals(s.path));
+        if (e.blob() != null) {
+            delete(root.resolve(Integer.toString(turn)).resolve("blobs").resolve(e.blob()));
+        }
+        return true;
+    }
+
+    /** A copy no entry names any more; one that can't be deleted goes with the session's others. */
+    private static void delete(Path copy) {
         try {
-            if (t.isEmpty()) {
+            Files.deleteIfExists(copy);
+        } catch (IOException e) {
+            // Left for prune.
+        }
+    }
+
+    private void record(int turn) {
+        try {
+            if (turns.getOrDefault(turn, Map.of()).isEmpty()) {
                 turns.remove(turn);
                 steps.remove(turn);
                 Files.deleteIfExists(root.resolve(Integer.toString(turn)).resolve("manifest.json"));
@@ -500,6 +564,142 @@ public final class Checkpoints {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * What the disk says of a file without reading it: another one, or the same with another text or other permission bits,
+     * has another stamp. Null when it can't be read, which counts as changed.
+     */
+    String stamp(Path file) {
+        if (!there(file)) {
+            return OthersText.ABSENT;
+        }
+        try {
+            return new TreeMap<>(Files.readAttributes(
+                            file, "unix:fileKey,size,lastModifiedTime,ctime,mode", LinkOption.NOFOLLOW_LINKS))
+                    .toString();
+        } catch (java.nio.file.NoSuchFileException e) {
+            return OthersText.ABSENT;
+        } catch (IOException | UnsupportedOperationException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Drops what {@link #beforeChange} did for files that then weren't touched, as the change never began.
+     *
+     * @param saved those of {@code files} it saved a copy of
+     */
+    synchronized void unchanged(int turn, java.util.Collection<Path> files, java.util.Collection<Path> saved) {
+        readTheRest();
+        for (Path f : files) {
+            leftAsFound(turn, f, saved.contains(f));
+        }
+        record(turn);
+    }
+
+    private void leftAsFound(int turn, Path file, boolean first) {
+        if (first) {
+            drop(turn, file);
+            return;
+        }
+        Step s = lastStep(turn, file);
+        if (s != null) {
+            s.left = s.found;
+        }
+    }
+
+    /**
+     * Records what git left of files that {@link #beforeChange} was called for. One with the stamp it had is as it was, and
+     * isn't read; its entry goes when the copy is this change's. The others are read, but only until the thread is
+     * interrupted: the rest wait until something needs them, so that Esc ends the turn at once.
+     *
+     * @param stamps each file's {@link #stamp} right before it was saved
+     * @param saved those whose copy this change made
+     * @return the files that changed, each as {@code display} names it
+     */
+    synchronized List<String> settle(int turn, Map<Path, String> stamps, java.util.Collection<Path> saved) {
+        readTheRest();
+        List<String> changed = new ArrayList<>();
+        stamps.forEach((file, before) -> {
+            Entry e = turns.getOrDefault(turn, Map.of()).get(file);
+            if (e == null) {
+                return;
+            }
+            String now = stamp(file);
+            if (before != null && before.equals(now)) {
+                leftAsFound(turn, file, saved.contains(file));
+            } else {
+                changed.add(e.display());
+                unread.add(new Unread(turn, file, now, saved.contains(file)));
+            }
+        });
+        while (!unread.isEmpty() && !Thread.currentThread().isInterrupted()) {
+            read(unread.remove());
+        }
+        record(turn);
+        return changed;
+    }
+
+    /** Before anything looks at the entries. */
+    private void readTheRest() {
+        Set<Integer> of = new java.util.TreeSet<>();
+        while (!unread.isEmpty()) {
+            Unread u = unread.remove();
+            read(u);
+            of.add(u.turn());
+        }
+        of.forEach(this::record);
+    }
+
+    private void read(Unread u) {
+        Entry e = turns.getOrDefault(u.turn(), Map.of()).get(u.file());
+        if (e == null) {
+            return;
+        }
+        String after = CHANGED_SINCE;
+        Set<PosixFilePermission> bits = perms(u.file());
+        try {
+            String read = hashOf(u.file());
+            // Only the file git left may be taken for it: whoever changed it since, /undo must not write over that.
+            if (u.stamp() != null && u.stamp().equals(stamp(u.file()))) {
+                after = read;
+            }
+        } catch (IOException x) {
+            // It can't be read, so what git left isn't known.
+        }
+        if (u.first() && !e.tooLarge() && e.before().equals(after) && java.util.Objects.equals(e.perms(), bits)) {
+            drop(u.turn(), u.file());
+            return;
+        }
+        left(u.turn(), e, after, bits);
+        Step s = lastStep(u.turn(), u.file());
+        if (s != null) {
+            try {
+                s.left = stateOf(u.file(), after);
+            } catch (IOException x) {
+                s.left = CHANGED_SINCE;
+            }
+        }
+    }
+
+    private void left(int turn, Entry e, String after, Set<PosixFilePermission> bits) {
+        turns.get(turn)
+                .put(
+                        e.path(),
+                        new Entry(
+                                e.display(),
+                                e.path(),
+                                e.existed(),
+                                e.before(),
+                                e.blob(),
+                                after,
+                                e.tooLarge(),
+                                e.hidden(),
+                                e.perms(),
+                                bits,
+                                e.mixed(),
+                                e.mixedText()));
     }
 
     private List<Step> steps(int turn) {
@@ -522,6 +722,7 @@ public final class Checkpoints {
      * swapped names. Permission bits someone else set are no text, so their mark stays.
      */
     public synchronized void moved(int turn, Map<Path, Path> moves) {
+        readTheRest();
         Map<Path, Entry> t = turns.getOrDefault(turn, Map.of());
         List<Path> to = new ArrayList<>();
         Map<Step, Path> arrived = new java.util.HashMap<>();
@@ -548,6 +749,7 @@ public final class Checkpoints {
      * else's text is in both, so undo names either one it would delete.
      */
     public synchronized void copied(int turn, Map<Path, Path> copies) {
+        readTheRest();
         Map<Path, Entry> t = turns.getOrDefault(turn, Map.of());
         copies.forEach((from, to) -> {
             Entry e = t.get(from);
@@ -562,6 +764,7 @@ public final class Checkpoints {
 
     /** Records what the agent left, for the conflict check at undo time. */
     public synchronized void afterChange(int turn, Path file) {
+        readTheRest();
         Map<Path, Entry> t = turns.get(turn);
         if (t == null || !t.containsKey(file)) {
             return;
@@ -569,21 +772,7 @@ public final class Checkpoints {
         try {
             Entry e = t.get(file);
             String after = hashOf(file);
-            t.put(
-                    file,
-                    new Entry(
-                            e.display(),
-                            e.path(),
-                            e.existed(),
-                            e.before(),
-                            e.blob(),
-                            after,
-                            e.tooLarge(),
-                            e.hidden(),
-                            e.perms(),
-                            perms(file),
-                            e.mixed(),
-                            e.mixedText()));
+            left(turn, e, after, perms(file));
             Step s = lastStep(turn, file);
             if (s != null) {
                 s.left = stateOf(file, after);
@@ -599,6 +788,7 @@ public final class Checkpoints {
      * {@code /undo} doesn't name it.
      */
     public synchronized void forgetUnchanged(int turn, Path file) {
+        readTheRest();
         Entry e = turns.getOrDefault(turn, Map.of()).get(file);
         try {
             if (e != null
@@ -618,6 +808,7 @@ public final class Checkpoints {
      * change, so replacing the file now would lose what it holds.
      */
     public synchronized boolean changedSince(int turn, Path file) {
+        readTheRest();
         Entry e = turns.getOrDefault(turn, Map.of()).get(file);
         try {
             return e != null && (e.mixed() || e.after() == null || !asLeft(e, file, hashOf(file)));
@@ -630,7 +821,7 @@ public final class Checkpoints {
      * Whether the file is as the agent's last change in the turn left it, or as it was saved when that change failed and
      * recorded nothing. A file too large to save has no text to compare with then.
      */
-    private static boolean asLeft(Entry e, Path file, String state) {
+    private boolean asLeft(Entry e, Path file, String state) {
         if (e.after() == null) {
             return e.tooLarge() || e.before().equals(state) && java.util.Objects.equals(e.perms(), perms(file));
         }
@@ -638,7 +829,10 @@ public final class Checkpoints {
     }
 
     /** A plain file's permission bits, not following a link; null when there is none. */
-    private static Set<PosixFilePermission> perms(Path file) {
+    private Set<PosixFilePermission> perms(Path file) {
+        if (!there(file)) {
+            return null;
+        }
         try {
             var a = Files.readAttributes(
                     file, java.nio.file.attribute.PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -665,6 +859,24 @@ public final class Checkpoints {
 
     public synchronized void touchedGit(int turn, String op) {
         git.computeIfAbsent(turn, k -> new LinkedHashSet<>()).add(op);
+    }
+
+    /** turn -> the git operations that may have changed files no copy was made of. */
+    private final TreeMap<Integer, Set<String>> gitFiles = new TreeMap<>();
+
+    /** A git operation of this turn may have changed files that aren't among the turn's. */
+    synchronized void gitChangedFiles(int turn, String op) {
+        gitFiles.computeIfAbsent(turn, k -> new LinkedHashSet<>()).add(op);
+    }
+
+    /** What {@link #diff} doesn't show of a turn, as a sentence; empty when it shows all. */
+    public synchronized String gitNote(int turn) {
+        Set<String> ops = gitFiles.getOrDefault(turn, Set.of());
+        return ops.isEmpty()
+                ? ""
+                : "The agent's git " + String.join(" and ", ops)
+                        + " may have changed files in the last turn, which /diff doesn't show: look at git status and git"
+                        + " log.";
     }
 
     /** Turns that changed files or ran git, oldest first. */
@@ -701,6 +913,7 @@ public final class Checkpoints {
      * unless {@code force}.
      */
     public synchronized Restore restore(int keepThrough, boolean force) {
+        readTheRest();
         return restoreChecked(keepThrough, force);
     }
 
@@ -804,7 +1017,10 @@ public final class Checkpoints {
             List<String> notes = new ArrayList<>();
             List<String> again = new ArrayList<>();
             List<String> overwrote = new ArrayList<>();
-            for (Entry e : firstOf.values()) {
+            // On a disk that ignores case the new name of a file must be gone before the old one can come back.
+            List<Entry> inOrder = new ArrayList<>(firstOf.values());
+            inOrder.sort(java.util.Comparator.comparing(e -> e.existed() || !respelled.contains(e.path())));
+            for (Entry e : inOrder) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
                     notes.add(e.display() + " was over 10 MB, so it wasn't saved.");
@@ -820,7 +1036,7 @@ public final class Checkpoints {
                 // Written or removed only as a plain file, through folders opened without following a
                 // link. A4: a file with a second name is replaced under this name only, which never writes the others.
                 try {
-                    boolean there = PlainFiles.exists(e.path());
+                    boolean there = PlainFiles.exists(e.path()) && there(e.path());
                     if (!e.existed()) {
                         if (there) {
                             PlainFiles.delete(workspace, e.path(), true);
@@ -859,6 +1075,7 @@ public final class Checkpoints {
                     turns.remove(t);
                     steps.remove(t);
                     git.remove(t);
+                    gitFiles.remove(t);
                 });
             }
             var files = Json.array();
@@ -984,7 +1201,7 @@ public final class Checkpoints {
                 }
                 String after;
                 try {
-                    byte[] now = PlainFiles.read(workspace, e.path());
+                    byte[] now = there(e.path()) ? PlainFiles.read(workspace, e.path()) : null;
                     after = now == null ? null : new String(now, StandardCharsets.UTF_8);
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
                     sb.append(e.display()).append(": not a plain file any more, no diff\n");

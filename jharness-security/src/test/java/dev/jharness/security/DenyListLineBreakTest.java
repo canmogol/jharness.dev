@@ -2,6 +2,7 @@ package dev.jharness.security;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.config.Glob;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;

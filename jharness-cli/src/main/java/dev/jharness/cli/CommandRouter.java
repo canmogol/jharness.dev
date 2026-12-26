@@ -119,8 +119,11 @@ final class CommandRouter {
             case "/diff" -> {
                 String d = session.loop().lastTurnDiff();
                 // Spec 195: colored as a turn's diffs are.
-                tui.raw.print(
-                        d.isEmpty() ? tui.styler.dim("No file changes in the last turn.") + "\n" : tui.styler.diff(d));
+                String note = session.loop().lastTurnNote(d);
+                tui.raw.print(d.isEmpty() ? "" : tui.styler.diff(d));
+                if (!note.isEmpty()) {
+                    tui.raw.println(tui.styler.dim(tui.wrap(note)));
+                }
             }
             case "/undo" -> {
                 if (!tui.commands.busy(session, "/undo")) {

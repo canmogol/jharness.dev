@@ -367,6 +367,18 @@ class BuildOperationsTest {
                 OperationException.class, () -> g.args("gofmt", req("{\"op\":\"check-folder\",\"folder\":\"-w\"}")));
     }
 
+    /** Spec 234: the hint says what a hidden file is like on the system it runs on. */
+    @Test
+    void theReadsHintFitsTheSystem() throws Exception {
+        String mac = BuildOperations.hiddenOnes(ChildSandbox.Mechanism.SEATBELT);
+        assertTrue(mac.contains("are refused") && !mac.contains("empty"), mac);
+        String linux = BuildOperations.hiddenOnes(ChildSandbox.Mechanism.BUBBLEWRAP);
+        assertTrue(linux.contains("read as empty") && !linux.contains("refused"), linux);
+        BuildOperations g = goOps(false);
+        String hint = g.readHint("go", new ProcessResult(1, "open ~/.npmrc\n", false, "", false, false, 5));
+        assertTrue(hint.contains(BuildOperations.hiddenOnes(runner.sandbox().mechanism())), hint);
+    }
+
     /** Spec 177 AC-04: a failed run whose output names a hidden home or workspace path gets a hint with the reads entry. */
     @Test
     void aHiddenFileGetsAReadsHint() throws Exception {

@@ -203,6 +203,156 @@ class GitOutOfTimeTest {
         assertFalse(locked(), "git removed its lock");
     }
 
+    /** Stops a call with an interrupt, as Esc does, once {@code when} is there; what it says it left. */
+    private GitOperations.Left stopped(GitOperations g, String json, Path when) throws Exception {
+        // Only the interrupt ends it.
+        runner.waiting((p, args, timeout) -> p.waitFor(60, TimeUnit.SECONDS));
+        List<GitOperations.Left> left = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicReference<Throwable> thrown =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        boolean[] interrupted = {false};
+        Thread t = Thread.ofPlatform().start(() -> {
+            try {
+                g.run(Json.parseObject(json), p -> false, null, left::add);
+            } catch (Throwable e) {
+                interrupted[0] = Thread.currentThread().isInterrupted();
+                thrown.set(e);
+            }
+        });
+        long until = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (!Files.exists(when)) {
+            assertTrue(t.isAlive() && System.nanoTime() < until, json + " never got there: " + thrown.get());
+            Thread.sleep(5); // real time: waits for git to get there
+        }
+        t.interrupt();
+        t.join(Duration.ofSeconds(30));
+        assertInstanceOf(Interrupted.class, thrown.get(), json);
+        assertTrue(interrupted[0], "the thread stays interrupted: " + json);
+        assertEquals(1, left.size(), json + " told " + left);
+        assertTrue(left.getFirst().stopped(), json);
+        return left.getFirst();
+    }
+
+    private static final String GO_ON = " before you go on.";
+
+    /** Spec 234: a call the user stops says what it left, read once git has ended. */
+    @Test
+    void aStoppedSwitchSaysWhatItLeft() throws Exception {
+        sh("branch", "-q", "-f", "up", "origin/up");
+        GitOperations.Left l = stopped(standIn(SWITCH, STUCK), PLAIN, reached);
+        assertTrue(l.files());
+        assertEquals("HEAD is on work, and files may be half changed: look at git status" + GO_ON, l.user());
+        assertEquals(
+                "HEAD is on work, and files may be half changed: look at api.git({op: \"status\"})" + GO_ON, l.agent());
+        sh("checkout", "-q", "-f", "work");
+        Files.delete(reached);
+        l = stopped(standIn(SWITCH, DONE), PLAIN, reached);
+        assertTrue(l.files());
+        assertEquals("HEAD is on up, so the switch was made.", l.user());
+        sh("switch", "-q", "work");
+        Files.delete(reached);
+        l = stopped(standIn(SWITCH, DONE), "{\"op\":\"switch\",\"branch\":\"made\",\"create\":true}", reached);
+        assertFalse(l.files(), "a new branch at the same commit changes no file");
+        assertEquals("HEAD is on made, so the switch was made.", l.user());
+    }
+
+    @Test
+    void aStoppedUpdateSaysWhereTheBranchIs() throws Exception {
+        String from = sh("rev-parse", "up").substring(0, 12);
+        String to = sh("rev-parse", "origin/up").substring(0, 12);
+        String moved = "up is now at " + to + " (origin/up); it was at " + from + ".";
+        GitOperations.Left l = stopped(standIn(SWITCH, STUCK), UPDATE, reached);
+        assertTrue(l.files());
+        assertEquals(
+                "HEAD is on work, and files may be half changed: look at git status" + GO_ON + " " + moved, l.user());
+        sh("checkout", "-q", "-f", "work");
+        sh("branch", "-q", "-f", "up", from);
+        Files.delete(reached);
+        // Once the branch has moved, but before the switch.
+        l = stopped(standIn("update-ref", DONE), UPDATE, reached);
+        assertFalse(l.files());
+        assertEquals(moved, l.user());
+    }
+
+    @Test
+    void theOtherStoppedWritesSayWhatTheyLeft() throws Exception {
+        Files.writeString(ws.resolve("a.txt"), "mine\n");
+        GitOperations.Left l = stopped(
+                standIn("restore", "REACHED; exec sleep 60"), "{\"op\":\"restore\",\"paths\":[\"a.txt\"]}", reached);
+        assertTrue(l.files(), "without copies nobody can tell");
+        assertEquals("0 files were restored for certain, and more may be: look at git status" + GO_ON, l.user());
+        Files.delete(reached);
+        l = stopped(standIn("update-index", DONE), "{\"op\":\"add\",\"paths\":[\"a.txt\"]}", reached);
+        assertFalse(l.files());
+        assertEquals("0 files were staged for certain, and more may be: look at git status" + GO_ON, l.user());
+        Files.delete(reached);
+        l = stopped(standIn("commit", DONE), "{\"op\":\"commit\",\"message\":\"m\"}", reached);
+        assertFalse(l.files());
+        assertEquals("The commit was made: " + sh("rev-parse", "HEAD").substring(0, 12) + ".", l.user());
+    }
+
+    /** Before git has started on the files nothing is changed, whatever it was asked for. */
+    @Test
+    void aCallStoppedBeforeGitBeganLeftNothing() throws Exception {
+        sh("branch", "-q", "-f", "up", "origin/up");
+        Files.writeString(ws.resolve("z.slow"), "mine\n");
+        for (String json : List.of(
+                PLAIN,
+                "{\"op\":\"restore\",\"paths\":[\"z.slow\"]}",
+                "{\"op\":\"commit\",\"message\":\"m\"}",
+                "{\"op\":\"add\",\"paths\":[\"z.slow\"]}")) {
+            Files.deleteIfExists(reached);
+            GitOperations.Left l = stopped(standIn("^filter\\.", "REACHED; exec sleep 60"), json, reached);
+            assertFalse(l.files(), json);
+            assertEquals("", l.user(), json);
+            assertEquals("Nothing was changed.", l.agent(), json);
+        }
+        assertEquals("mine\n", Files.readString(ws.resolve("z.slow")));
+    }
+
+    /** An interrupt that is there already keeps git from starting. */
+    @Test
+    void anInterruptedCallStartsNoGit() throws Exception {
+        sh("branch", "-q", "-f", "up", "origin/up");
+        Files.createFile(reached);
+        GitOperations.Left l = stopped(git(Executables.resolve("git", ws).orElseThrow()), PLAIN, reached);
+        // The interrupt comes at any time here; what is said must fit what is there.
+        boolean there = sh("symbolic-ref", "HEAD").equals("refs/heads/up");
+        assertEquals(there, l.user().contains("so the switch was made"), l.user());
+        if (l.user().isEmpty()) {
+            assertEquals("", sh("status", "--porcelain", "-uno"));
+        }
+    }
+
+    /** What a call that ended by itself may have changed. */
+    @Test
+    void aCallThatEndedSaysWhetherFilesMayHaveChanged() throws Exception {
+        sh("branch", "-q", "-f", "up", "origin/up");
+        GitOperations g = git(Executables.resolve("git", ws).orElseThrow());
+        record Case(String json, boolean files) {}
+        for (Case c : List.of(
+                new Case(PLAIN, true),
+                new Case(PLAIN, false), // it is there already
+                new Case("{\"op\":\"switch\",\"branch\":\"work\"}", true),
+                new Case("{\"op\":\"switch\",\"branch\":\"new\",\"create\":true}", false),
+                new Case("{\"op\":\"switch\",\"branch\":\"new\",\"create\":true}", false), // refused
+                new Case("{\"op\":\"status\"}", false))) {
+            List<GitOperations.Left> left = new ArrayList<>();
+            g.run(Json.parseObject(c.json()), p -> false, null, left::add);
+            assertEquals(1, left.size());
+            assertEquals(c.files(), left.getFirst().files(), c.toString());
+            assertFalse(left.getFirst().stopped());
+        }
+        // Refused for the user's changes, and one whose time ran out on the way.
+        Files.writeString(ws.resolve("a.txt"), "mine\n");
+        List<GitOperations.Left> left = new ArrayList<>();
+        g.run(Json.parseObject(PLAIN), p -> false, null, left::add);
+        assertFalse(left.getFirst().files());
+        sh("checkout", "-q", "-f", "work");
+        standIn(SWITCH, STUCK).run(Json.parseObject(PLAIN), p -> false, null, left::add);
+        assertTrue(left.getLast().files());
+    }
+
     /** The time of the commands holding {@code command} is out at once. */
     private void noTimeFor(String command) {
         runner.waiting((p, args, timeout) -> !(" " + String.join(" ", args) + " ").contains(" " + command + " ")

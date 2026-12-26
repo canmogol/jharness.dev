@@ -608,6 +608,35 @@ final class PlainFiles {
         }
     }
 
+    /**
+     * Renames {@code from} to {@code to}, a name in the same folder that differs only in its letter case and leads to the same
+     * file there ({@link CaseRename}): one step, so the file is never without a name.
+     */
+    // As in delete: the very object decides who closes the folder stream.
+    @SuppressWarnings("ReferenceEquality")
+    static void respell(Path root, Path from, Path to) throws IOException {
+        List<Path> parts = parts(root, from);
+        try (NonBlockingFolder top = top(root)) {
+            NonBlockingFolder dir = folder(top, root, parts, false, PlainFiles::noHook);
+            try {
+                Path name = parts.getLast();
+                Object key = plainFile(dir, name, from, true).fileKey();
+                // Asked last: where the two names aren't one, a rename would replace the other file.
+                if (!CaseRename.oneEntry(from, to)) {
+                    throw new NotPlain(from + " and " + to + " aren't one file any more");
+                }
+                dir.rename(name, to.getFileName());
+                if (!ours(dir, to.getFileName(), key) || !CaseRename.listed(to)) {
+                    throw new NotPlain(from + " didn't get its new name");
+                }
+            } finally {
+                if (dir != top) {
+                    dir.close();
+                }
+            }
+        }
+    }
+
     /** Deletes the empty folder {@code folder}, through the folders from the root, none followed if it is a link. */
     // As in delete: the very object decides who closes the folder stream.
     @SuppressWarnings("ReferenceEquality")

@@ -304,6 +304,11 @@ public record LanguageServerSettings(Map<String, Server> servers) {
                 throw new ConfigException(
                         where + ".files entries are globs inside the workspace, such as \"*.go\" or \"web/**/*.ts\"");
             }
+            try {
+                Glob.check(f);
+            } catch (java.util.regex.PatternSyntaxException e) {
+                throw new ConfigException(where + ".files: \"" + f + "\" is not a valid glob: " + Glob.why(e));
+            }
         }
         List<String> markers = strings(n.get("rootMarkers"), where + ".rootMarkers");
         for (String m : markers) {

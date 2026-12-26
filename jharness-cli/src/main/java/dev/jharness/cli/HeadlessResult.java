@@ -19,6 +19,9 @@ final class HeadlessResult {
     private final long started = System.nanoTime();
     private final Usage usage = new Usage();
     private final Set<String> files = new LinkedHashSet<>();
+    /** Whether git may have changed files that {@link #files} doesn't hold. */
+    private boolean gitFiles;
+
     private final List<ObjectNode> denied = new ArrayList<>();
     private final Set<String> subagents = new LinkedHashSet<>();
 
@@ -31,6 +34,10 @@ final class HeadlessResult {
         switch (e.type()) {
             case "model.completed" -> usage.add(e.type(), e.agent(), b);
             case "file.changed" -> files.add(b.path("path").asText());
+            case "api.call" -> {
+                b.path("git").path("restored").forEach(f -> files.add(f.asText()));
+                gitFiles |= b.path("git").path("files").asBoolean();
+            }
             case "folder.deleted" -> files.add(b.path("path").asText() + "/");
             case "permission.decided" -> {
                 if (!b.path("allowed").asBoolean(true)) {
@@ -63,6 +70,12 @@ final class HeadlessResult {
         o.set("usage", usage.total.json());
         var f = o.putArray("filesChanged");
         files.forEach(f::add);
+        if (gitFiles) {
+            o.put("gitMayHaveChangedFiles", true);
+        }
+        if (r.stopReason().equals("interrupted") && r.notice() != null) {
+            o.put("notice", r.after() == null || r.after().isEmpty() ? r.notice() : r.notice() + " " + r.after());
+        }
         var d = o.putArray("denied");
         denied.forEach(d::add);
         var s = o.putArray("subagents");

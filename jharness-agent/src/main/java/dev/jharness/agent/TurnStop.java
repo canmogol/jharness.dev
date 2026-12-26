@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.Event;
 import dev.jharness.events.Json;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -14,6 +15,7 @@ import java.util.Set;
 public final class TurnStop {
 
     private final String agent;
+    private final GitSteps git;
     /** start, model, reply, retry, code, process, question or subagent. */
     private String phase = "start";
 
@@ -29,21 +31,28 @@ public final class TurnStop {
     /** Spec 186: set when the turn is being stopped; where it stood stays as it was, whatever the stop ends after it. */
     private boolean stopping;
 
-    TurnStop(String agent) {
+    /** @param git what git calls left; it hears each event first */
+    TurnStop(String agent, GitSteps git) {
         this.agent = agent;
+        this.git = git;
     }
 
     synchronized void onEvent(Event e) {
         JsonNode b = e.body();
         if (!e.agent().equals(agent)) {
             // A foreground subagent works inside this agent's step.
-            if (e.type().equals("subagent.started") && !b.path("background").asBoolean(false) && phase.equals("code")) {
+            if ((e.type().equals("subagent.started") || e.type().equals("subagent.continued"))
+                    && !b.path("background").asBoolean(false)
+                    && phase.equals("code")) {
                 phase = "subagent";
                 subagent = e.agent();
-            } else if (e.type().equals("subagent.completed")
-                    && phase.equals("subagent")
-                    && e.agent().equals(subagent)) {
-                phase = "code";
+            } else if (phase.equals("subagent") && e.agent().equals(subagent)) {
+                if (e.type().equals("subagent.completed") && !stopping) {
+                    phase = "code";
+                } else if (e.type().equals("file.changed")) {
+                    // Its changes are this turn's for /undo and /diff.
+                    files.add(b.path("path").asText());
+                }
             }
             return;
         }
@@ -84,7 +93,8 @@ public final class TurnStop {
                 step = b.path("step").asInt(step);
             }
             case "process.started" -> {
-                if (!b.path("background").asBoolean(false)) {
+                // While a subagent works this agent's code waits, so the process is the subagent's.
+                if (!b.path("background").asBoolean(false) && !phase.equals("subagent")) {
                     phase = "process";
                     executable = executable(b.path("executable").asText("a tool"));
                 }
@@ -205,18 +215,40 @@ public final class TurnStop {
         } else {
             return null;
         }
-        return new Stop(notice, unsent ? KEPT : filesLine(files.size(), r.steps()), unsent, files.size(), phase);
+        List<GitSteps.Call> calls = git.ofTurn(agent);
+        Set<String> changed = new HashSet<>(files);
+        calls.forEach(c -> changed.addAll(c.restored()));
+        boolean more = calls.stream().anyMatch(GitSteps.Call::files);
+        return new Stop(
+                notice,
+                unsent ? KEPT : left(changed.size(), r.steps(), calls, more),
+                unsent,
+                changed.size(),
+                more,
+                phase);
+    }
+
+    /** "No files changed." is said only when nothing the turn ran may have changed one. */
+    private String left(int changed, int steps, List<GitSteps.Call> calls, boolean more) {
+        String line = changed == 0 && more ? "" : filesLine(changed, steps);
+        String said = GitSteps.forUser(calls, agent, changed > 0);
+        return line + (line.isEmpty() || said.isEmpty() ? "" : " ") + said;
     }
 
     /** What {@link #describe} found: the notice, the line after it (may be empty), and the fields for {@code turn.completed}. */
-    record Stop(String notice, String after, boolean unsent, int filesChanged, String stoppedAt) {
+    record Stop(String notice, String after, boolean unsent, int filesChanged, boolean gitFiles, String stoppedAt) {
 
         ObjectNode fields() {
-            return Json.object()
+            ObjectNode o = Json.object()
                     .put("notice", after.isEmpty() ? notice : notice + " " + after)
                     .put("stoppedAt", stoppedAt)
                     .put("unsent", unsent)
                     .put("filesChanged", filesChanged);
+            if (gitFiles) {
+                // git may have changed files that the count doesn't hold.
+                o.put("gitMayHaveChangedFiles", true);
+            }
+            return o;
         }
     }
 }

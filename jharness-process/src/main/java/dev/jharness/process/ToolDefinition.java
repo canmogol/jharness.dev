@@ -2,6 +2,7 @@ package dev.jharness.process;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.Glob;
 import dev.jharness.events.Json;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.HiddenHome;
@@ -860,9 +861,9 @@ public final class ToolDefinition {
                         at + ": " + v + " must be ~/PATH or a workspace glob; .git is never hidden");
             }
             try {
-                java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + v);
-            } catch (IllegalArgumentException e) {
-                throw new DefinitionException(at + ": " + v + " is not a valid glob: " + e.getMessage());
+                Glob.check(v);
+            } catch (PatternSyntaxException e) {
+                throw new DefinitionException(at + ": " + v + " is not a valid glob: " + Glob.why(e));
             }
             return v;
         }

@@ -1,5 +1,6 @@
-package dev.jharness.security;
+package dev.jharness.config;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -15,7 +16,7 @@ import java.util.regex.PatternSyntaxException;
  * length times the name's. A regular expression tries them one after the other, which for a few stars or some twenty groups
  * in braces takes minutes or years, and a project's globs are matched before the user trusts the project.
  */
-final class Glob {
+public final class Glob {
 
     private enum Kind {
         /** This character; as {@link Step#folded} has it. */
@@ -67,7 +68,7 @@ final class Glob {
     }
 
     /** @param ignoreCase whether case is ignored, one character for one (Unicode case) */
-    static Glob of(String glob, boolean ignoreCase) {
+    public static Glob of(String glob, boolean ignoreCase) {
         return of(glob, false, false, ignoreCase);
     }
 
@@ -75,7 +76,7 @@ final class Glob {
      * @param everyLevel whether it also matches below any folder
      * @param contents whether it also matches everything in what it matches
      */
-    static Glob of(String glob, boolean everyLevel, boolean contents, boolean ignoreCase) {
+    public static Glob of(String glob, boolean everyLevel, boolean contents, boolean ignoreCase) {
         Glob g = new Glob(ignoreCase);
         if (everyLevel) {
             Step skip = g.add(Step.go());
@@ -184,6 +185,43 @@ final class Glob {
         text.setLength(0);
     }
 
+    /**
+     * Throws unless the glob is valid in every form that a deny list matches: as written and in Unicode NFC, which can turn the
+     * range of a class around ({@code [\u2100-\u2126]}). What a deny list makes of a valid glob besides is valid too.
+     */
+    public static void check(String glob) {
+        of(glob, false);
+        String nfc = nfc(glob);
+        if (!nfc.equals(glob)) {
+            try {
+                of(nfc, false);
+            } catch (PatternSyntaxException e) {
+                throw new PatternSyntaxException(
+                        e.getDescription() + " in Unicode NFC, which is matched too", nfc, e.getIndex());
+            }
+        }
+    }
+
+    /** What is wrong with a glob, on one line. */
+    public static String why(PatternSyntaxException e) {
+        return e.getDescription() + (e.getIndex() < 0 ? "" : " (at character " + (e.getIndex() + 1) + ")");
+    }
+
+    /** Whether the glob can be read, in the form given. */
+    public static boolean valid(String glob) {
+        try {
+            of(glob, false);
+            return true;
+        } catch (PatternSyntaxException e) {
+            return false;
+        }
+    }
+
+    /** A glob or name in Unicode NFC. */
+    public static String nfc(String s) {
+        return Normalizer.isNormalized(s, Normalizer.Form.NFC) ? s : Normalizer.normalize(s, Normalizer.Form.NFC);
+    }
+
     private static boolean surrogate(int c) {
         return c > 0xffff || Character.isSurrogate((char) c);
     }
@@ -263,7 +301,7 @@ final class Glob {
         return i < glob.length() ? glob.charAt(i) : 0;
     }
 
-    boolean matches(String name) {
+    public boolean matches(String name) {
         if (!holdsNeeded(name)) {
             return false;
         }

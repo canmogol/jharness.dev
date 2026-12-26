@@ -58,6 +58,12 @@ public final class HostApi {
 
     /** Asks the gate (not counted toward the wall clock), runs the body, emits events, wraps the result. */
     private String call(String api, Operation.Kind kind, String summary, ObjectNode detail, Body body) {
+        return call(api, kind, summary, detail, Json.object(), body);
+    }
+
+    /** @param more what the body adds to the call's {@code api.call} event, however it ends */
+    private String call(
+            String api, Operation.Kind kind, String summary, ObjectNode detail, ObjectNode more, Body body) {
         List<String> folders = List.copyOf(touching);
         touching.clear();
         Hooks hooks = s.hooks();
@@ -118,6 +124,7 @@ public final class HostApi {
         try {
             String v = asCaller(body);
             var ok = Json.object().put("api", api).put("status", "ok").put("summary", summary);
+            ok.setAll(more);
             putFolders(ok, folders);
             s.bus().publish(s.origin().get(), "api.call", ok);
             post(hooks, agent, api, kind, summary, "ok", v, null);
@@ -129,6 +136,7 @@ public final class HostApi {
                     .put("status", "error")
                     .put("summary", summary)
                     .put("error", msg);
+            failed.setAll(more);
             putFolders(failed, folders);
             s.bus().publish(s.origin().get(), "api.call", failed);
             post(hooks, agent, api, kind, summary, "error", null, msg);
@@ -413,6 +421,41 @@ public final class HostApi {
                         s.origin().get(),
                         "file.changed",
                         Json.object().put("path", rel).put("diff", diff));
+    }
+
+    /** Gives the file its name in another letter case, by one rename; for {@code /undo} it is a move like any other. */
+    private void respell(Path src, String relFrom, Path dst, String relTo, String diff) throws IOException {
+        Checkpoints cp = s.checkpoints();
+        boolean known = cp != null && cp.changed(turn(), src);
+        boolean first = false;
+        try {
+            if (cp != null) {
+                cp.respelled(src, dst);
+                first = cp.beforeChange(turn(), dst, relTo);
+                cp.beforeChange(turn(), src, relFrom, s.files().hidden(relFrom));
+            }
+            PlainFiles.respell(s.workspace().root(), src, dst);
+        } catch (IOException | RuntimeException x) {
+            if (cp != null) {
+                if (first) {
+                    cp.forget(turn(), dst);
+                }
+                if (!known) {
+                    cp.forgetUnchanged(turn(), src);
+                }
+            }
+            if (x instanceof PlainFiles.NotPlain) {
+                throw new IllegalArgumentException(
+                        relFrom + " changed after it was checked (" + x.getMessage() + "); nothing was moved");
+            }
+            throw x;
+        }
+        if (cp != null) {
+            cp.afterChange(turn(), dst);
+            cp.moved(turn(), java.util.Map.of(src, dst));
+            cp.afterChange(turn(), src);
+        }
+        changed(relTo, diff);
     }
 
     /**
@@ -806,6 +849,7 @@ public final class HostApi {
         String relFrom;
         String relTo;
         long size;
+        boolean respells;
         try {
             if (from == null || to == null) {
                 throw new IllegalArgumentException("moveFile needs from and to");
@@ -824,10 +868,16 @@ public final class HostApi {
             if (!Files.isRegularFile(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new IllegalArgumentException("no such file: " + relFrom);
             }
-            if (src.equals(dst)) {
+            Path spelled = CaseRename.target(s.workspace(), src, to);
+            respells = spelled != null;
+            if (respells) {
+                // The new name at its real place too, as it may have been given through a link.
+                dst = spelled;
+                relTo = s.workspace().relative(spelled);
+                s.files().write(relTo);
+            } else if (src.equals(dst)) {
                 throw new IllegalArgumentException("from and to are the same file");
-            }
-            if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            } else if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new IllegalArgumentException(relTo + " already exists; delete it first or pick another name");
             }
             size = Files.size(src);
@@ -840,6 +890,12 @@ public final class HostApi {
         }
         String text = currentText(src);
         String diff = text == null ? "" : Diffs.unified(relTo, null, text);
+        return moveFile(src, relFrom, dst, relTo, size, respells, diff);
+    }
+
+    /** @param respells whether the new name is the file's own in another letter case, on a disk that takes both for one */
+    private String moveFile(
+            Path src, String relFrom, Path dst, String relTo, long size, boolean respells, String diff) {
         return call(
                 "moveFile",
                 Operation.Kind.WRITE,
@@ -849,7 +905,7 @@ public final class HostApi {
                     if (!Files.isRegularFile(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         throw new IllegalArgumentException("no such file: " + relFrom);
                     }
-                    if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    if (!respells && Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         throw new IllegalArgumentException(relTo + " already exists");
                     }
                     if (Files.size(src) > Checkpoints.MAX_BYTES) {
@@ -865,7 +921,11 @@ public final class HostApi {
                     if (moved == null) {
                         throw new IllegalArgumentException("no such file: " + relFrom);
                     }
-                    move(src, relFrom, dst, relTo, diff, moved);
+                    if (respells) {
+                        respell(src, relFrom, dst, relTo, diff);
+                    } else {
+                        move(src, relFrom, dst, relTo, diff, moved);
+                    }
                     s.bus()
                             .publish(
                                     s.origin().get(),
@@ -1164,9 +1224,12 @@ public final class HostApi {
     /** Spec 227: saves the files a git restore is about to change, as every other change of a file is saved. */
     private final class GitUndo implements GitOperations.Undo {
 
-        private final List<Path> files = new java.util.ArrayList<>();
+        /** Each file and what the disk said of it right before it was saved. */
+        private final java.util.Map<Path, String> files = new java.util.LinkedHashMap<>();
         /** Those this call saved first; a file saved earlier in the turn keeps that copy whatever git does. */
-        private final List<Path> saved = new java.util.ArrayList<>();
+        private final java.util.Set<Path> saved = new java.util.HashSet<>();
+        /** The files git changed, by name. */
+        private List<String> changed = List.of();
 
         @Override
         public int maxFiles() {
@@ -1185,19 +1248,27 @@ public final class HostApi {
 
         @Override
         public void save(List<String> names) {
-            for (String n : names) {
-                FilePolicy.Target t = s.files().write(n);
-                if (s.checkpoints().beforeChange(turn(), t.path(), t.display())) {
-                    saved.add(t.path());
+            try {
+                for (String n : names) {
+                    dev.jharness.process.Interrupted.check("git restore");
+                    FilePolicy.Target t = s.files().write(n);
+                    String stamp = s.checkpoints().stamp(t.path());
+                    if (s.checkpoints().beforeChange(turn(), t.path(), t.display())) {
+                        saved.add(t.path());
+                    }
+                    files.put(t.path(), stamp);
                 }
-                files.add(t.path());
+            } catch (RuntimeException e) {
+                // git doesn't start without every copy, so none is needed.
+                s.checkpoints().unchanged(turn(), files.keySet(), saved);
+                throw e;
             }
         }
 
-        /** Records what git left. */
-        void done() {
-            files.forEach(p -> s.checkpoints().afterChange(turn(), p));
-            saved.forEach(p -> s.checkpoints().forgetUnchanged(turn(), p));
+        @Override
+        public int settle() {
+            changed = s.checkpoints().settle(turn(), files, saved);
+            return changed.size();
         }
     }
 
@@ -1269,7 +1340,8 @@ public final class HostApi {
         if (GitOperations.pullRead(a)) {
             return pullRead(a, kind, summary);
         }
-        return call("git", kind, summary, a, () -> {
+        ObjectNode more = Json.object();
+        return call("git", kind, summary, a, more, () -> {
             if (s.checkpoints() != null && kind == Operation.Kind.GIT_WRITE) {
                 // Spec 136: undo doesn't move a fast-forwarded branch back; its note names the op, and the result names
                 // the old commit.
@@ -1279,14 +1351,8 @@ public final class HostApi {
                                 op.equals("switch") && a.path("update").asBoolean(false) ? "switch with update" : op);
             }
             // Spec 216 (D-250): status, diff and show leave out what the file policy hides from file calls.
-            ProcessResult result;
-            try {
-                result = outsideRunClock(() -> s.git().run(a, s.files()::hidden, undo));
-            } finally {
-                if (undo != null) {
-                    undo.done();
-                }
-            }
+            ProcessResult result = outsideRunClock(() -> s.git()
+                    .run(a, s.files()::hidden, undo, l -> left(l, undo == null ? List.of() : undo.changed, more)));
             // Spec 134: a missing or refused token says how the user fixes it, to the agent and in the user's view.
             GitOperations.CredentialHint hint = result.exitCode() != 0 && GitOperations.network(a)
                     ? outsideRunClock(() -> s.git().credentialHint(a, result))
@@ -1297,6 +1363,27 @@ public final class HostApi {
             String r = GitOperations.toJson(result, hint == null ? null : hint.message());
             return r;
         });
+    }
+
+    /** Notes on the call's event what its result can't tell a turn that the user stops: see {@link GitOperations.Left}. */
+    private void left(GitOperations.Left l, List<String> restored, ObjectNode event) {
+        if (!l.stopped() && !l.files() && restored.isEmpty()) {
+            return;
+        }
+        ObjectNode git = event.putObject("git")
+                .put("op", l.op())
+                .put("stopped", l.stopped())
+                .put("files", l.files());
+        if (l.stopped()) {
+            git.put("left", l.user()).put("leftForAgent", l.agent());
+        }
+        if (!restored.isEmpty()) {
+            var a = git.putArray("restored");
+            restored.forEach(a::add);
+        }
+        if (l.files() && s.checkpoints() != null) {
+            s.checkpoints().gitChangedFiles(turn(), l.op());
+        }
     }
 
     /**
