@@ -555,12 +555,9 @@ final class GitOutputFilter {
      * in what the name means, and only then does the file policy look all of it up.
      */
     private boolean isThere(String path) {
-        int from = path.startsWith("/") ? 1 : 0;
-        int slash = path.indexOf('/', from);
-        String first = path.substring(from, slash < 0 ? path.length() : slash);
-        if (from == 1) {
-            return isIn(Path.of("/"), first);
-        }
+        // An absolute one begins at the top of the disk, wherever it is resolved.
+        int slash = path.indexOf('/', 1);
+        String first = path.substring(0, slash < 0 ? path.length() : slash);
         return first.equals("..")
                 || isIn(root, first)
                 || !root.equals(top) && isIn(top, first)
