@@ -3,6 +3,7 @@ package dev.jharness.security;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.jharness.events.SecondPath;
 import dev.jharness.testing.Tries;
 import dev.jharness.testing.Tries.Gen;
 import java.io.IOException;
@@ -158,6 +159,9 @@ class HiddenNamesTest {
             for (String s : starts) {
                 SEGMENTS.forEach(x -> edges.add(s + "/" + x));
             }
+            // Nothing at the end of a way through links that leaves the workspace.
+            edges.addAll(
+                    List.of("out/.ssh/none", "up/home/.ssh/none/x", "in/none", "up/home/none", "a/target/x.key/none"));
             int[] hidden = new int[2];
             Tries.forAll(e.getKey(), 4000, edges, g -> path(g, starts), p -> {
                 boolean want = policy.hidden(p, true);
@@ -165,6 +169,29 @@ class HiddenNamesTest {
                 assertEquals(want, policy.hidden(p), p);
             });
             assertTrue(hidden[0] > 300 && hidden[1] > 300, e.getKey() + ": " + hidden[0] + " and " + hidden[1]);
+        }
+    }
+
+    /** A folder that the disk shows at a second path, which no link tells: what isn't there in it counts as well. */
+    @Test
+    void whatIsntThereIsHiddenAtASecondPathToo() throws Exception {
+        Path top = tmp.toRealPath();
+        Path home = Files.createDirectories(top.resolve("home"));
+        Files.createDirectories(home.resolve(".ssh"));
+        Files.createDirectories(home.resolve("project"));
+        try (SecondPath unknown = new SecondPath(top, false)) {
+            unknown.show();
+            for (Path ws : List.of(home.resolve("project"), unknown.of(home), home)) {
+                FilePolicy policy = new FilePolicy(new Workspace(ws), List.of(unknown.of(home)), List.of(), home);
+                for (String name :
+                        List.of(".ssh/none", ".ssh/none/x", ".aws/none", ".jharness/none", "none", "project/none")) {
+                    for (Path at : List.of(home.resolve(name), unknown.of(home).resolve(name))) {
+                        boolean want = policy.hidden(at.toString(), true);
+                        assertEquals(want, policy.hidden(at.toString()), ws + ": " + at);
+                        assertEquals(name.startsWith("."), want, ws + ": " + at);
+                    }
+                }
+            }
         }
     }
 
