@@ -922,7 +922,14 @@ public final class Checkpoints {
      * unless {@code force}.
      */
     public synchronized Restore restore(int keepThrough, boolean force) {
-        readTheRest();
+        try {
+            readTheRest();
+        } catch (UncheckedIOException e) {
+            throw new IllegalStateException(
+                    "Nothing was undone: the list of saved files can't be written. The turns are kept; run the same"
+                            + " command again.",
+                    e);
+        }
         return restoreChecked(keepThrough, force);
     }
 
@@ -1037,10 +1044,17 @@ public final class Checkpoints {
             List<String> notes = new ArrayList<>();
             List<String> again = new ArrayList<>();
             List<String> overwrote = new ArrayList<>();
-            // What goes away goes first, over all turns: on a disk that ignores case it may be what an old name leads
-            // to.
+            // What comes back goes first, so that a moved file is never in neither place. Only a name that goes away in
+            // another spelling goes before it: on a disk that ignores case, it may be what the old name leads to.
+            Set<String> leaving = new java.util.HashSet<>();
+            firstOf.values().stream().filter(e -> !e.existed()).forEach(e -> leaving.add(key(e)));
             List<Entry> inOrder = new ArrayList<>(firstOf.values());
-            inOrder.sort(java.util.Comparator.comparing(Entry::existed));
+            inOrder.sort(java.util.Comparator.comparingInt(e -> !e.existed() ? 1 : leaving.contains(key(e)) ? 2 : 0));
+            // The texts that couldn't go back, and whether the disk refused one; then what may hold them stays.
+            Set<String> missing = new java.util.HashSet<>();
+            boolean refused = false;
+            Set<String> staying = new java.util.HashSet<>();
+            List<String> held = new ArrayList<>();
             for (Entry e : inOrder) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
@@ -1052,6 +1066,13 @@ public final class Checkpoints {
                     if (conflicts.contains(e.display())) {
                         overwrote.add(e.display());
                     }
+                    continue;
+                }
+                if (!e.existed()
+                        ? refused || missing.contains(lastOf.get(e.path()).left())
+                        : staying.contains(key(e))) {
+                    staying.add(key(e));
+                    held.add(e.display());
                     continue;
                 }
                 // Written or removed only as a plain file, through folders opened without following a
@@ -1076,6 +1097,7 @@ public final class Checkpoints {
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
                     // H2: left as it is, for whatever reason (forced or a swap after its check): the turns stay too.
                     again.add(e.display());
+                    missing.add(e.before());
                     // I1: what is in the way now: the user's to move, or a race a rerun can get past.
                     Blocked b = blocker(e);
                     if (b != null) {
@@ -1086,12 +1108,21 @@ public final class Checkpoints {
                 } catch (IOException x) {
                     // Such as a folder that can't be written. The other files go back, and the turns stay.
                     again.add(e.display());
+                    refused = true;
                     notes.add(e.display() + " couldn't be put back ("
                             + (x instanceof java.nio.file.AccessDeniedException
                                     ? "permission denied"
                                     : "the disk refused it")
-                            + "); it was left as it is.");
+                            + "); "
+                            + (PlainFiles.exists(e.path())
+                                    ? "it was left as it is."
+                                    : "it isn't there now, and its saved copy is kept."));
                 }
+            }
+            if (!held.isEmpty()) {
+                notes.add("Left as " + (held.size() == 1 ? "it is" : "they are") + " until the other files are back: "
+                        + String.join(", ", held) + ".");
+                again.addAll(held);
             }
             // Named in the order the turns changed them.
             List<String> names = firstOf.values().stream().map(Entry::display).toList();
@@ -1137,6 +1168,10 @@ public final class Checkpoints {
                             + " be read again, run the same command again.",
                     e);
         }
+    }
+
+    private static String key(Entry e) {
+        return Spelling.key(e.path().toString());
     }
 
     /**

@@ -284,6 +284,10 @@ class CheckpointsTest {
         cp.beforeChange(1, ws.resolve("brief.txt"), "brief.txt");
         Files.delete(ws.resolve("brief.txt"));
         cp.afterChange(1, ws.resolve("brief.txt"));
+        agentWrites(1, "grown.txt", "text\n");
+        try (var f = new java.io.RandomAccessFile(ws.resolve("grown.txt").toFile(), "rw")) {
+            f.setLength(Checkpoints.MAX_BYTES + 1);
+        }
         agentWrites(1, "z.txt", "last\n");
         Files.delete(root.resolve("1/blobs").resolve(blobOf("lost.txt")));
         Files.setPosixFilePermissions(ws.resolve("shut.txt"), java.util.Set.of());
@@ -294,6 +298,7 @@ class CheckpointsTest {
         assertTrue(d.contains("latin.txt: not UTF-8 text, no diff\n"), d);
         assertTrue(d.contains("new.png: new, not UTF-8 text, no diff\n"), d);
         assertTrue(d.contains("lost.txt: its saved copy can't be read, no diff\n"), d);
+        assertTrue(d.contains("grown.txt: over 10 MB now, no diff\n"), d);
         assertFalse(d.contains("same.png") || d.contains("brief.txt"), d);
         assertTrue(d.contains("+last"), d);
         if (!Files.isReadable(ws.resolve("shut.txt"))) { // root reads it anyway
@@ -324,6 +329,65 @@ class CheckpointsTest {
         Checkpoints.Restore r = cp.restore(0, false);
         assertTrue(r.done(), r.message());
         assertEquals("old", Files.readString(ws.resolve("dir/in.txt")));
+    }
+
+    /** A move is undone old place first: when that can't be written, the file stays where the agent put it. */
+    @Test
+    void aMovedFileIsNeverInNeitherPlace() throws Exception {
+        Path old = Files.createDirectories(ws.resolve("old"));
+        Files.writeString(old.resolve("notes.txt"), "text");
+        for (String n : List.of("notes.txt", "old/notes.txt")) {
+            cp.beforeChange(1, ws.resolve(n), n);
+        }
+        Files.move(old.resolve("notes.txt"), ws.resolve("notes.txt"));
+        for (String n : List.of("notes.txt", "old/notes.txt")) {
+            cp.afterChange(1, ws.resolve(n));
+        }
+        Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isWritable(old), "root writes it anyway");
+            for (boolean force : List.of(false, true)) {
+                Checkpoints.Restore r = cp.restore(0, force);
+                assertFalse(r.done(), r.message());
+                assertEquals(List.of("notes.txt", "old/notes.txt"), r.again(), r.message());
+                assertTrue(
+                        r.message()
+                                .contains("old/notes.txt couldn't be put back (permission denied); it isn't there now"),
+                        r.message());
+                assertTrue(
+                        r.message().contains("Left as it is until the other files are back: notes.txt."), r.message());
+                assertEquals("text", Files.readString(ws.resolve("notes.txt")));
+            }
+        } finally {
+            Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+        assertTrue(cp.restore(0, false).done());
+        assertEquals("text", Files.readString(old.resolve("notes.txt")));
+        assertFalse(Files.exists(ws.resolve("notes.txt")));
+    }
+
+    /** The same when something stands at the old name; a new file that holds another text goes. */
+    @Test
+    void aMovedFileStaysWhenItsOldNameIsTaken() throws Exception {
+        Files.writeString(ws.resolve("notes.txt"), "text");
+        for (String n : List.of("notes.txt", "moved.txt")) {
+            cp.beforeChange(1, ws.resolve(n), n);
+        }
+        Files.move(ws.resolve("notes.txt"), ws.resolve("moved.txt"));
+        for (String n : List.of("notes.txt", "moved.txt")) {
+            cp.afterChange(1, ws.resolve(n));
+        }
+        agentWrites(1, "new.txt", "created");
+        Files.createDirectories(ws.resolve("notes.txt"));
+        Checkpoints.Restore r = cp.restore(0, true);
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of("notes.txt", "moved.txt"), r.again(), r.message());
+        assertEquals("text", Files.readString(ws.resolve("moved.txt")));
+        assertFalse(Files.exists(ws.resolve("new.txt")));
+        Files.delete(ws.resolve("notes.txt"));
+        assertTrue(cp.restore(0, false).done());
+        assertEquals("text", Files.readString(ws.resolve("notes.txt")));
+        assertFalse(Files.exists(ws.resolve("moved.txt")));
     }
 
     /** What can't be read stops an undo before anything is written, with the file's name, and the turn stays. */
