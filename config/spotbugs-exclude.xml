@@ -484,6 +484,29 @@
     <Bug pattern="EI_EXPOSE_REP2"/>
   </Match>
 
+  <Match>
+    <!-- Spec 236: the session's one list of linked files, shared on purpose by its file policy and its sandbox; its sets
+         are concurrent. -->
+    <Or>
+      <Class name="dev.jharness.security.FilePolicy"/>
+      <Class name="dev.jharness.process.ChildSandbox$Policy"/>
+    </Or>
+    <Field name="linked"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <!-- Spec 236: the session's one file policy, shared on purpose. -->
+    <Class name="dev.jharness.agent.FolderInstructions"/>
+    <Field name="policy"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <!-- Bytes just read, handed to their one reader. -->
+    <Class name="dev.jharness.sandbox.CheckedFiles$Start"/>
+    <Field name="data"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+
   <!-- MS_EXPOSE_REP (1): A static field returned. -->
   <!-- BUILT_IN is wrapped in Collections.unmodifiableMap when loaded. -->
   <Match>

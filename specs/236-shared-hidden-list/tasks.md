@@ -5,26 +5,26 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-26
 Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
 
 ## Group 1 — What holds today
-- [ ] T001 The agreement test: one set of files, six places, a reason for each difference (AC-05)
+- [x] T001 The agreement test: one set of files, six places, a reason for each difference (AC-05)
 
 ## Group 2 — The list
-- [ ] T002 `LinkedFiles` and its tests: entries, folders, spellings, use from several threads (AC-01)
-- [ ] T003 `FilePolicy` asks it: calls by name, results, folders to delete (AC-01, AC-04)
-- [ ] T004 `ChildSandbox.Policy` carries it and `WorkspaceHides` hides it (AC-02, AC-04)
-- [ ] T005 One list for a session, shared with its subagents (AC-03)
-- [ ] T006 The agreement test again, with the linked files on the list (AC-05)
+- [x] T002 `LinkedFiles` and its tests: entries, folders, spellings, use from several threads (AC-01)
+- [x] T003 `FilePolicy` asks it: calls by name, results, folders to delete (AC-01, AC-04)
+- [x] T004 `ChildSandbox.Policy` carries it and `WorkspaceHides` hides it (AC-02, AC-04)
+- [x] T005 One list for a session, shared with its subagents (AC-03)
+- [x] T006 The agreement test again, with the linked files on the list (AC-05)
 
 ## Group 3 — Instruction files and mentions
-- [ ] T007 Tests first: a file, and a folder on the way, swapped for a link after the check; the links that work today (AC-07, AC-08)
-- [ ] T008 The open without following a link, for `HostApi`, instruction files and mentions (AC-07, AC-08)
-- [ ] T009 The session's policy for instruction files, at a start, a reload, a profile switch, in subfolders and for subagents (AC-06)
+- [x] T007 Tests first: a file, and a folder on the way, swapped for a link after the check; the links that work today (AC-07, AC-08)
+- [x] T008 The open without following a link, for `HostApi`, instruction files and mentions (AC-07, AC-08)
+- [x] T009 The session's policy for instruction files, at a start, a reload, a profile switch, in subfolders and for subagents (AC-06)
 
 ## Group 4 — The other fixes
-- [ ] T010 Test first, then the fix: a denied link to the workspace or above it (AC-09)
-- [ ] T011 Tests first, then the fix: a mount of the home in the settings, its notice, `/mount` with the same check (AC-10)
+- [x] T010 Test first, then the fix: a denied link to the workspace or above it (AC-09)
+- [x] T011 Tests first, then the fix: a mount of the home in the settings, its notice, `/mount` with the same check (AC-10)
 
 ## Group 5 — Docs and checks
-- [ ] T012 User guide, threat model, `docs/testing`, roadmap (AC-11)
+- [x] T012 User guide, threat model, `docs/testing`, roadmap (AC-11)
 - [ ] T013 Full verify and the static checks on Linux (AC-01 to AC-11)
 - [ ] T014 CI green; the Mac checks in `plan.md` (AC-02, AC-05, AC-09, AC-10)
 

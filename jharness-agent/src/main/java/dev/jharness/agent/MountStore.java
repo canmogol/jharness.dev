@@ -134,27 +134,19 @@ public final class MountStore {
             throw new IllegalArgumentException(path + " is not a folder");
         }
         Path real;
-        Path realHome;
         Path realWs;
         try {
             real = RealPath.of(raw);
-            realHome = RealPath.of(home);
             realWs = RealPath.of(workspace);
         } catch (IOException e) {
             throw new IllegalArgumentException("can't read " + path + ": " + e.getMessage());
         }
-        if (real.getParent() == null) {
-            throw new IllegalArgumentException("the whole file system can't be mounted");
-        }
-        if (RealPath.names(realHome).stream().anyMatch(h -> h.startsWith(real))) {
-            throw new IllegalArgumentException(
-                    real + " holds your home folder; mount a project folder inside it instead");
+        String tooWide = tooWide(real, home);
+        if (tooWide != null) {
+            throw new IllegalArgumentException(tooWide);
         }
         if (real.startsWith(realWs)) {
             throw new IllegalArgumentException(real + " is in the workspace, which the agent can already read");
-        }
-        if (real.startsWith(realHome.resolve(".jharness"))) {
-            throw new IllegalArgumentException(real + " is JHarness's own folder");
         }
         // Spec 212 (D-248): nor one in or holding any JHarness folder (the user's too, ignoring case, through links).
         var own = files.jharnessFolder(real, true);
@@ -169,6 +161,32 @@ public final class MountStore {
                     + ", a credential file or folder JHarness hides from the agent and every process");
         }
         return real;
+    }
+
+    /**
+     * Why a folder is never mounted, by {@code /mount} or by {@code files.mounts} in the settings (D-115): it is the whole
+     * file system, or a home or a folder that holds one; null when it is neither. Both the session's home and the user's own
+     * count, by each path macOS shows them at and wherever the disk says that the folder is the same.
+     *
+     * @param real the folder's real path
+     */
+    static String tooWide(Path real, Path home) {
+        if (real.getParent() == null) {
+            return real + " is the whole file system; mount the folders the agent needs instead";
+        }
+        String user = System.getProperty("user.home", "");
+        for (Path h : user.startsWith("/") ? List.of(home, Path.of(user)) : List.of(home)) {
+            Path at = RealPath.orAbsolute(h);
+            List<Path> holding = new ArrayList<>();
+            for (Path up = at; up != null; up = up.getParent()) {
+                holding.add(up);
+            }
+            if (RealPath.names(at).stream().anyMatch(n -> n.startsWith(real))
+                    || holding.contains(new RealPath.Places(holding).by(real))) {
+                return real + " holds your home folder; mount a project folder inside it instead";
+            }
+        }
+        return null;
     }
 
     /** What {@link #add} did: the scope the mount got, and the words for the user or the model. */

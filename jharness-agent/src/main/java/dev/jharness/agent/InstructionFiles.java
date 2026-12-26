@@ -1,8 +1,10 @@
 package dev.jharness.agent;
 
+import dev.jharness.sandbox.CheckedFiles;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Workspace;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -57,10 +59,9 @@ public final class InstructionFiles {
     /**
      * Reads the listed files and then {@code JHARNESS.md} from the workspace.
      *
-     * @param home the session's home, whose {@code .jharness} no file reaches (spec 212, review R2 of PR #343), or null
+     * @param policy the session's own, so that a file it hides is hidden here too
      */
-    public static Loaded read(Workspace ws, Path home, List<String> denyGlobs, List<String> listed) {
-        FilePolicy policy = new FilePolicy(ws, List.of(), denyGlobs == null ? List.of() : denyGlobs, home);
+    public static Loaded read(FilePolicy policy, List<String> listed) {
         List<File> files = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         List<Refused> refused = new ArrayList<>();
@@ -70,7 +71,7 @@ public final class InstructionFiles {
             if (p.equals(JHARNESS_MD)) {
                 continue;
             }
-            Object r = one(ws, policy, p);
+            Object r = one(policy, p);
             if (r == null) {
                 missing.add(p);
             } else if (r instanceof Refused x) {
@@ -95,7 +96,7 @@ public final class InstructionFiles {
                 files.add(new File(p, text));
             }
         }
-        Object j = one(ws, policy, JHARNESS_MD);
+        Object j = one(policy, JHARNESS_MD);
         if (j instanceof Refused x) {
             refused.add(x);
         } else if (j instanceof Read f && !f.text.isBlank() && seen.add(f.real)) {
@@ -108,7 +109,8 @@ public final class InstructionFiles {
     record Read(Path real, String text) {}
 
     /** A {@link Read}, a {@link Refused}, or null for a file that doesn't exist. */
-    static Object one(Workspace ws, FilePolicy policy, String path) {
+    static Object one(FilePolicy policy, String path) {
+        Workspace ws = policy.workspace();
         Path rel;
         try {
             rel = Path.of(path);
@@ -130,25 +132,32 @@ public final class InstructionFiles {
         if (!Files.exists(ws.root().resolve(rel), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return null;
         }
-        Path real;
+        FilePolicy.Target file;
         try {
-            real = policy.read(norm).path();
+            file = policy.read(norm);
         } catch (Workspace.PathException e) {
             return new Refused(path, e.getMessage());
         }
-        String relReal = ws.relative(real);
-        if (dev.jharness.security.Spelling.inProjectFolder(relReal)) {
+        Path real = file.path();
+        if (dev.jharness.security.Spelling.inProjectFolder(file.relative())) {
             return new Refused(path, "it leads into .jharness/, which holds JHarness's own settings");
         }
         try {
             if (!Files.isRegularFile(real)) {
                 return new Refused(path, "not a regular file");
             }
-            if (Files.size(real) > MAX_BYTES) {
+            CheckedFiles.Start read = CheckedFiles.read(policy, file, (int) MAX_BYTES);
+            if (read.size() > MAX_BYTES) {
                 return new Refused(path, "larger than 1 MiB");
             }
-            String text = Files.readString(real, StandardCharsets.UTF_8);
+            // Refuses what isn't UTF-8.
+            String text = StandardCharsets.UTF_8
+                    .newDecoder()
+                    .decode(ByteBuffer.wrap(read.data()))
+                    .toString();
             return new Read(real, text);
+        } catch (IllegalArgumentException e) {
+            return new Refused(path, e.getMessage());
         } catch (IOException | java.io.UncheckedIOException e) {
             return new Refused(path, "can't be read as UTF-8 text");
         }

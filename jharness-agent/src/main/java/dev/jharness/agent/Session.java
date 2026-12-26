@@ -31,6 +31,7 @@ import dev.jharness.sandbox.Checkpoints;
 import dev.jharness.sandbox.IsolateManager;
 import dev.jharness.sandbox.RunResult;
 import dev.jharness.security.FilePolicy;
+import dev.jharness.security.LinkedFiles;
 import dev.jharness.security.PermissionEngine;
 import dev.jharness.security.PermissionGate;
 import dev.jharness.security.PermissionMode;
@@ -444,8 +445,11 @@ public final class Session implements AutoCloseable {
         // (F-06).
         // Spec 197: on Linux a child's root holds the system's and its toolchain's folders, and these from the user's
         // settings.
+        // What deny-listed links lead to: one list for the session's processes and its file policy.
+        LinkedFiles linked = new LinkedFiles();
         ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(
                         ws.root(), childTmp, home, settings.files().deny())
+                .withLinked(linked)
                 .withReadable(settings.processes().readablePaths(home)));
         if (sandbox.available()) {
             var cred = proxy.credentials();
@@ -525,9 +529,23 @@ public final class Session implements AutoCloseable {
                 Environment.get("JAVA_HOME"),
                 settings.offline());
         builds.useProcessLimits(settings.processes().max(), settings.processes().outputChars());
+        List<Path> mounts = new java.util.ArrayList<>();
+        for (Path m : new java.util.LinkedHashSet<>(settings.files().mounts())) {
+            String tooWide = MountStore.tooWide(m, home);
+            if (tooWide == null) {
+                mounts.add(m);
+            } else {
+                bus.publish(
+                        turns.get(),
+                        "session.log_notice",
+                        Json.object()
+                                .put(
+                                        "notice",
+                                        "files.mounts in the settings has a folder that isn't mounted: " + tooWide));
+            }
+        }
         // Spec 212 (D-248): the session's home too, so its .jharness is out of reach as the user's is.
-        FilePolicy files =
-                new FilePolicy(ws, settings.files().mounts(), settings.files().deny(), home);
+        FilePolicy files = new FilePolicy(ws, mounts, settings.files().deny(), home, linked);
         builds.useDenyList(files.denyList());
         Search search = Search.create(
                 ws, runner, settings.timeouts(), files.denyList(), files::mounts, files::hiddenPlaces, files::hidden);
@@ -695,8 +713,8 @@ public final class Session implements AutoCloseable {
         String contextJson = ctx.ok() ? ctx.value() : null;
         // Spec 144 (D-179): the profile's instruction files (AGENTS.md unless set), then JHARNESS.md; the user's own
         // file last.
-        InstructionFiles.Loaded instructions = InstructionFiles.read(
-                ws, home, settings.files().deny(), settings.models().instructions(profileName));
+        InstructionFiles.Loaded instructions =
+                InstructionFiles.read(files, settings.models().instructions(profileName));
         bus.publish(
                 turns.get(),
                 "instructions.loaded",
@@ -724,8 +742,7 @@ public final class Session implements AutoCloseable {
         loop.trackStops();
         loop.useCompaction(settings.agent().autoCompact(), settings.agent().compactAt());
         // Spec 165 (D-201): instruction files of the subfolders each agent works in, with the step's result.
-        FolderInstructions folderFiles =
-                new FolderInstructions(ws, home, settings.files().deny(), settings.folderInstructions());
+        FolderInstructions folderFiles = new FolderInstructions(files, settings.folderInstructions());
         Session[] self = new Session[1];
         if (folderFiles.enabled()) {
             bus.subscribe(folderFiles::onEvent);
@@ -757,11 +774,7 @@ public final class Session implements AutoCloseable {
                 services,
                 loop,
                 contextJson,
-                p -> InstructionFiles.read(
-                                ws,
-                                home,
-                                settings.files().deny(),
-                                settings.models().instructions(p))
+                p -> InstructionFiles.read(files, settings.models().instructions(p))
                         .files(),
                 userMd,
                 toolsText);
@@ -1334,8 +1347,7 @@ public final class Session implements AutoCloseable {
         if (promptParts == null || before == null || next.equals(before.listed())) {
             return;
         }
-        InstructionFiles.Loaded now =
-                InstructionFiles.read(workspace, home, settings.files().deny(), next);
+        InstructionFiles.Loaded now = InstructionFiles.read(files, next);
         instructions = now;
         loop.useSystem(SystemPrompt.build(promptParts.contextJson(), now.files(), promptParts.userMd(), agent)
                 + promptParts.tail());
@@ -1362,7 +1374,7 @@ public final class Session implements AutoCloseable {
     private volatile FolderInstructions folderFiles;
 
     public FolderInstructions folderInstructions() {
-        return folderFiles == null ? FolderInstructions.off(workspace) : folderFiles;
+        return folderFiles == null ? FolderInstructions.off(files) : folderFiles;
     }
 
     /** Spec 144: the instruction files in the system prompt now, those missing and those refused. */
@@ -2582,11 +2594,7 @@ public final class Session implements AutoCloseable {
 
     private Instructions readInstructions() {
         return new Instructions(
-                InstructionFiles.read(
-                        workspace,
-                        home,
-                        settings.files().deny(),
-                        settings.models().instructions(profile)),
+                InstructionFiles.read(files, settings.models().instructions(profile)),
                 SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md")));
     }
 

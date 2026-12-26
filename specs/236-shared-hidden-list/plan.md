@@ -1,6 +1,6 @@
 # Plan 236 — One list of linked files, and small fixes
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-26
+Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 
 ## Approach
 
@@ -33,9 +33,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-26
 | Hiding it | `ChildSandbox.Policy` carries it, also when `detect` makes the paths real; `WorkspaceHides` adds it to the targets of denied links before `result`, so the same rules hold for both |
 | One for a session | Made in `Session.build` before the sandbox, given to the sandbox's policy and to the file policy |
 | One policy | `InstructionFiles.read` and `one`, and `FolderInstructions`, take the `FilePolicy` |
-| Opening | `PlainFiles.openForReading` for a checked target, in the workspace or its mount; used by `HostApi`, `InstructionFiles` and `Mentions` |
-| A link to the workspace or above | `WorkspaceHides`: one question, `RealPath.names(workspace)` against the target, for links in open and in denied folders and for the list |
-| Mounts | `MountStore`: what makes a folder the home or one that holds it, asked by `check` and by `Session.build`, which mounts the rest and publishes the notice |
+| Opening | `CheckedFiles`: `HostApi`'s open of a checked path, in the workspace or its mount, moved out for `InstructionFiles` and `Mentions` |
+| A link to the workspace or above | `WorkspaceHides.hidesNothing`: one question, `RealPath.names(workspace)` against the target, for links in open and in denied folders and for the list |
+| Mounts | `MountStore.tooWide`: whether a folder is `/`, a home or one that holds it, asked by `check` and by `Session.build`, which mounts the rest and publishes the notice. Nothing else puts a mount from the settings into the file policy, so a refused one can't come back in the session |
 | The agreement test | `jharness-process`, beside `DenyListAgreementTest`: a row for each file with one answer for each place, and a reason where they differ |
 
 ## What can go wrong

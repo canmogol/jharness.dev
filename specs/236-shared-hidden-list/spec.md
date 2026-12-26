@@ -1,6 +1,6 @@
 # Spec 236 — One list of linked files, and small fixes
 
-Status: Draft · Phase: After 0.0.5 · Created: 2026-12-26
+Status: In progress · Phase: After 0.0.5 · Created: 2026-12-26
 
 ## Summary
 
@@ -38,7 +38,7 @@ The ground for D-257 (a deny-listed link and the file it leads to count as one),
 | Instruction files | The link rules stay: an `AGENTS.md` that is a link to `CLAUDE.md` in the workspace is read, once; one that leads to a file the policy hides, or out of the workspace, is refused. The file it leads to is what is checked and opened |
 | A file that changes between the check and the read | An instruction file is refused with a warning, a mention is left out with the reason; nothing of it is read |
 | A link to the workspace or above | It hides nothing from processes, wherever it stands and by either path macOS shows a folder at. The link itself stays denied, by its name |
-| Mounts in the settings | The home is the session's and the user's own. It counts by its real path, through links, and when the disk says that it is the same folder. The other mounts of the list are mounted. The settings file isn't changed; `/unmount` takes the entry out |
+| Mounts in the settings | The home is the session's and the user's own. It counts by its real path, through links, and when the disk says that it is the same folder. The other mounts of the list are mounted. Other folders that `/mount` refuses (`~/.jharness`, credential folders, folders in the workspace) are no error in the settings, as before: what is hidden there stays hidden. The settings file isn't changed; `/unmount` takes the entry out |
 | Events | No new type: the notice is a `session.log_notice`, which the terminal, the browser and `-p` show |
 
 ## Acceptance criteria
