@@ -267,7 +267,8 @@ class CheckpointsTest {
         Files.write(ws.resolve("latin.txt"), latin);
         Files.writeString(ws.resolve("lost.txt"), "text\n");
         Files.writeString(ws.resolve("shut.txt"), "text\n");
-        for (String n : List.of("gone.png", "changed.png", "same.png", "latin.txt", "lost.txt", "new.png", "shut.txt")) {
+        for (String n :
+                List.of("gone.png", "changed.png", "same.png", "latin.txt", "lost.txt", "new.png", "shut.txt")) {
             cp.beforeChange(1, ws.resolve(n), n);
         }
         Files.delete(ws.resolve("gone.png"));
@@ -275,9 +276,14 @@ class CheckpointsTest {
         Files.writeString(ws.resolve("latin.txt"), "caf\u00e9\n");
         Files.writeString(ws.resolve("lost.txt"), "other\n");
         Files.write(ws.resolve("new.png"), image);
-        for (String n : List.of("gone.png", "changed.png", "same.png", "latin.txt", "lost.txt", "new.png", "shut.txt")) {
+        for (String n :
+                List.of("gone.png", "changed.png", "same.png", "latin.txt", "lost.txt", "new.png", "shut.txt")) {
             cp.afterChange(1, ws.resolve(n));
         }
+        agentWrites(1, "brief.txt", "text\n");
+        cp.beforeChange(1, ws.resolve("brief.txt"), "brief.txt");
+        Files.delete(ws.resolve("brief.txt"));
+        cp.afterChange(1, ws.resolve("brief.txt"));
         agentWrites(1, "z.txt", "last\n");
         Files.delete(root.resolve("1/blobs").resolve(blobOf("lost.txt")));
         Files.setPosixFilePermissions(ws.resolve("shut.txt"), java.util.Set.of());
@@ -288,11 +294,66 @@ class CheckpointsTest {
         assertTrue(d.contains("latin.txt: not UTF-8 text, no diff\n"), d);
         assertTrue(d.contains("new.png: new, not UTF-8 text, no diff\n"), d);
         assertTrue(d.contains("lost.txt: its saved copy can't be read, no diff\n"), d);
-        assertFalse(d.contains("same.png"), d);
+        assertFalse(d.contains("same.png") || d.contains("brief.txt"), d);
         assertTrue(d.contains("+last"), d);
         if (!Files.isReadable(ws.resolve("shut.txt"))) { // root reads it anyway
             assertTrue(d.contains("shut.txt: "), d);
         }
+    }
+
+    /** A folder that can't be written holds up its own files only; the turn stays, and a second try finishes it. */
+    @Test
+    void aFileThatCantBeWrittenKeepsTheTurnAndTheOthersGoBack() throws Exception {
+        Path dir = Files.createDirectories(ws.resolve("dir"));
+        for (String n : List.of("dir/in.txt", "one.txt", "two.txt")) {
+            Files.writeString(ws.resolve(n), "old");
+            agentWrites(1, n, "new");
+        }
+        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isWritable(dir), "root writes it anyway");
+            Checkpoints.Restore r = cp.restore(0, false);
+            assertFalse(r.done(), r.message());
+            assertEquals(List.of("one.txt", "two.txt"), r.restored(), r.message());
+            assertEquals(List.of("dir/in.txt"), r.again(), r.message());
+            assertTrue(r.message().contains("dir/in.txt couldn't be put back (permission denied)"), r.message());
+            assertEquals("new", Files.readString(ws.resolve("dir/in.txt")));
+        } finally {
+            Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals("old", Files.readString(ws.resolve("dir/in.txt")));
+    }
+
+    /** What can't be read stops an undo before anything is written, with the file's name, and the turn stays. */
+    @Test
+    void aFileOrCopyThatCantBeReadStopsTheUndoBeforeItWrites() throws Exception {
+        for (String n : List.of("a.txt", "b.txt")) {
+            Files.writeString(ws.resolve(n), "old");
+            agentWrites(1, n, "new");
+        }
+        Files.setPosixFilePermissions(ws.resolve("b.txt"), java.util.Set.of());
+        if (!Files.isReadable(ws.resolve("b.txt"))) { // root reads it anyway
+            for (boolean force : List.of(false, true)) {
+                String said = assertThrows(IllegalStateException.class, () -> cp.restore(0, force))
+                        .getMessage();
+                assertTrue(said.startsWith("Nothing was undone: b.txt, or its saved copy, can't be read."), said);
+                assertEquals("new", Files.readString(ws.resolve("a.txt")));
+            }
+        }
+        Files.setPosixFilePermissions(ws.resolve("b.txt"), PosixFilePermissions.fromString("rw-r--r--"));
+        Path blob = root.resolve("1/blobs").resolve(blobOf("b.txt"));
+        byte[] copy = Files.readAllBytes(blob);
+        Files.delete(blob);
+        String said = assertThrows(IllegalStateException.class, () -> cp.restore(0, false))
+                .getMessage();
+        assertTrue(said.startsWith("Nothing was undone: b.txt, or its saved copy, can't be read."), said);
+        assertEquals("new", Files.readString(ws.resolve("a.txt")));
+        Files.write(blob, copy);
+        assertTrue(cp.restore(0, false).done());
+        assertEquals("old", Files.readString(ws.resolve("a.txt")));
+        assertEquals("old", Files.readString(ws.resolve("b.txt")));
     }
 
     private String blobOf(String name) throws Exception {
@@ -1073,7 +1134,7 @@ class CheckpointsTest {
         agentWrites(1, "b.txt", "v1");
         Files.delete(root.resolve("1/blobs/2"));
         for (boolean force : List.of(false, true)) {
-            assertThrows(java.io.UncheckedIOException.class, () -> cp.restore(0, force));
+            assertThrows(IllegalStateException.class, () -> cp.restore(0, force));
             assertEquals("v1", text("a.txt"));
             assertEquals(List.of(1), cp.turns());
         }

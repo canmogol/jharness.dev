@@ -86,7 +86,8 @@ class GlobSettingsTest {
 
     @Test
     void theCharacterNamedIsInTheGlob() {
-        for (var c : java.util.Map.of("[!]", 1, "[]", 1, "src/[!]", 5, "a[!]b", 2, "[z", 2).entrySet()) {
+        for (var c : java.util.Map.of("[!]", 1, "[]", 1, "src/[!]", 5, "a[!]b", 2, "[z", 2, "[a-", 3)
+                .entrySet()) {
             String said = assertThrows(ConfigException.class, () -> Settings.parse(deny(c.getKey()), "s"))
                     .getMessage();
             assertTrue(said.endsWith("(at character " + c.getValue() + ")"), said);

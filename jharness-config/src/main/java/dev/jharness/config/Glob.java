@@ -290,7 +290,7 @@ public final class Glob {
             }
         }
         if (c != ']') {
-            throw new PatternSyntaxException("Missing ']", glob, i - 1);
+            throw new PatternSyntaxException("Missing ']", glob, Math.min(i, glob.length()) - 1);
         }
         int flags = ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0;
         Pattern in;
