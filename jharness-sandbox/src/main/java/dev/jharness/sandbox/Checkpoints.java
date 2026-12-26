@@ -124,7 +124,18 @@ public final class Checkpoints {
             List<Integer> turns,
             List<String> notes,
             List<String> again,
-            List<Blocked> blocked) {
+            List<Blocked> blocked,
+            List<Spelled> spelled) {
+
+        /**
+         * A conflict over a file's name, on a disk that ignores its letter case.
+         *
+         * @param file the name the undo gives back
+         * @param now the name the file has now, null when it isn't shown; with {@code twice} its other name in these turns
+         * @param twice whether the undone turns changed the file under both names, so that they can't be undone at once
+         * @param changed whether it is a conflict for its text too
+         */
+        public record Spelled(String file, String now, boolean twice, boolean changed) {}
 
         /**
          * @param again files not restored this time because an open didn't finish or wasn't tried; the
@@ -136,6 +147,7 @@ public final class Checkpoints {
             notes = List.copyOf(notes);
             again = List.copyOf(again);
             blocked = List.copyOf(blocked);
+            spelled = List.copyOf(spelled);
         }
 
         public Restore(
@@ -146,7 +158,7 @@ public final class Checkpoints {
                 List<String> gitOps,
                 List<Integer> turns,
                 List<String> notes) {
-            this(done, restored, conflicts, notRestorable, gitOps, turns, notes, List.of(), List.of());
+            this(done, restored, conflicts, notRestorable, gitOps, turns, notes, List.of(), List.of(), List.of());
         }
 
         public Restore(
@@ -156,7 +168,7 @@ public final class Checkpoints {
                 List<String> notRestorable,
                 List<String> gitOps,
                 List<Integer> turns) {
-            this(done, restored, conflicts, notRestorable, gitOps, turns, List.of(), List.of(), List.of());
+            this(done, restored, conflicts, notRestorable, gitOps, turns, List.of(), List.of(), List.of(), List.of());
         }
 
         /** The message for the terminal, where {@code --force} can be added. */
@@ -175,14 +187,49 @@ public final class Checkpoints {
             }
             StringBuilder sb = new StringBuilder();
             if (!done && again.isEmpty()) {
-                sb.append("Not undone: these files changed since the agent wrote them: ")
-                        .append(String.join(", ", conflicts))
-                        .append('.');
+                sb.append("Not undone: ");
+                for (Spelled f : spelled) {
+                    if (f.twice()) {
+                        return sb.append(f.file() + " and " + f.now()
+                                        + " are one file on this disk, and these turns changed it"
+                                        + " under both names. Undo one turn at a time instead.")
+                                .toString();
+                    }
+                }
+                List<String> named = spelled.stream()
+                        .filter(f -> !f.changed())
+                        .map(Spelled::file)
+                        .toList();
+                List<String> changed =
+                        conflicts.stream().filter(f -> !named.contains(f)).toList();
+                if (!changed.isEmpty()) {
+                    sb.append("these files changed since the agent wrote them: ")
+                            .append(String.join(", ", changed))
+                            .append('.');
+                }
+                for (Spelled f : spelled) {
+                    sb.append(sb.toString().endsWith(" ") ? "" : " ")
+                            .append(f.file())
+                            .append(" has another spelling now")
+                            .append(f.now() == null ? "" : " (" + f.now() + ")")
+                            .append(" than the agent left.");
+                }
                 if (blocked.size() == conflicts.size() && !blocked.isEmpty()) {
                     return sb.append(" Even --force can't restore them until you act: ")
                             .append(shownBlocked())
                             .append('.')
                             .toString();
+                }
+                if (changed.isEmpty() && blocked.isEmpty()) {
+                    String now = spelled.size() == 1 && spelled.getFirst().now() != null
+                            ? spelled.getFirst().now() + " holds"
+                            : "the files hold";
+                    sb.append(browser ? " Run the same command with --force in the terminal" : " Use --force")
+                            .append(" to put the old name and text back, over what ")
+                            .append(now)
+                            .append(" now.");
+                    notes.forEach(n -> sb.append(' ').append(n));
+                    return sb.toString();
                 }
                 sb.append(
                         browser
@@ -432,6 +479,29 @@ public final class Checkpoints {
     private Path spelledOtherwise(Path p, Set<Path> known) {
         Path other = respelled.contains(p) ? CaseRename.inPlaceOf(p, oneEntry) : null;
         return other == null || known.contains(other) ? null : other;
+    }
+
+    /**
+     * The entry before {@code e} that names the same file by another spelling, when both have a copy to put back; null for
+     * none. That takes a new spelling from someone else, or from git, as the agent's own rename leaves no copy for the new name.
+     */
+    private Entry otherNameOf(Entry e, java.util.Collection<Entry> inOrder) {
+        for (Entry o : inOrder) {
+            if (o.path().equals(e.path())) {
+                return null;
+            }
+            // Only on a disk that takes the spellings for one name is any name respelled.
+            if (o.existed()
+                    && e.existed()
+                    && (respelled.contains(o.path()) || respelled.contains(e.path()))
+                    && java.util.Objects.equals(o.path().getParent(), e.path().getParent())
+                    && dev.jharness.security.Spelling.same(
+                            String.valueOf(o.path().getFileName()),
+                            String.valueOf(e.path().getFileName()))) {
+                return o;
+            }
+        }
+        return null;
     }
 
     /** Both names of a file that is about to get another letter case; from here on each counts as spelled only. */
@@ -969,9 +1039,11 @@ public final class Checkpoints {
         Map<Path, Entry> firstOf = new LinkedHashMap<>();
         Map<Path, Entry> lastOf = new LinkedHashMap<>();
         Map<Path, List<Entry>> newestFirst = new LinkedHashMap<>();
+        Map<Path, Integer> firstTurn = new java.util.HashMap<>();
         for (int t : undone) {
             for (Entry e : turns.getOrDefault(t, Map.of()).values()) {
                 firstOf.putIfAbsent(e.path(), e);
+                firstTurn.putIfAbsent(e.path(), t);
                 lastOf.put(e.path(), e);
                 newestFirst.computeIfAbsent(e.path(), k -> new ArrayList<>()).addFirst(e);
             }
@@ -982,6 +1054,22 @@ public final class Checkpoints {
                 gitOps.add(op);
             }
         }));
+        for (Entry e : List.copyOf(firstOf.values())) {
+            Entry earlier = otherNameOf(e, firstOf.values());
+            if (earlier == null) {
+                continue;
+            }
+            if (firstTurn.get(earlier.path()).equals(firstTurn.get(e.path()))) {
+                // One turn can't be undone in parts: its first copy of the file is the one from before it.
+                firstOf.remove(e.path());
+                continue;
+            }
+            // Each turn has a copy to put back, under a name of its own, but the disk has room for one of them only.
+            var twice = new Restore.Spelled(earlier.display(), e.display(), true, false);
+            List<String> both = List.of(earlier.display(), e.display());
+            return new Restore(
+                    false, List.of(), both, List.of(), gitOps, undone, List.of(), List.of(), List.of(), List.of(twice));
+        }
         try {
             List<String> conflicts = new ArrayList<>();
             List<Blocked> blocked = new ArrayList<>();
@@ -992,7 +1080,7 @@ public final class Checkpoints {
             boolean asLeft = true;
             // Files that another spelling keeps from coming back, and that spelling.
             Map<Path, Path> otherwise = new java.util.HashMap<>();
-            List<String> spelled = new ArrayList<>();
+            List<Restore.Spelled> spelled = new ArrayList<>();
             Map<Path, String> targets = new java.util.HashMap<>();
             firstOf.forEach((p, e) -> targets.put(p, e.before()));
             OthersText others = new OthersText(steps.tailMap(keepThrough, false), targets);
@@ -1021,12 +1109,10 @@ public final class Checkpoints {
                     conflict = !now.equals(left) || others.heldBy(p) || others.onlyInCopy(p) || others.bitsChanged(p);
                 }
                 Path other = e.existed() ? spelledOtherwise(p, firstOf.keySet()) : null;
+                boolean changed = conflict;
                 if (other != null) {
                     conflict = true;
                     otherwise.put(p, other);
-                    if (!e.hidden()) {
-                        spelled.add(e.display() + " is now spelled " + other.getFileName() + ".");
-                    }
                 }
                 if (!conflict && others.gone(p)) {
                     gone.add(e.display());
@@ -1039,17 +1125,20 @@ public final class Checkpoints {
                     Blocked b = blocker(e, other);
                     if (b != null) {
                         blocked.add(b);
+                    } else if (other != null) {
+                        String spelling = e.hidden() ? null : String.valueOf(other.getFileName());
+                        spelled.add(new Restore.Spelled(e.display(), spelling, false, changed));
                     }
                 }
             }
             if (!conflicts.isEmpty() && !force) {
                 // Another file that changed since makes the next /undo stop too.
-                List<String> hint = new ArrayList<>(spelled);
-                if (!inCopies.isEmpty() && asLeft) {
-                    hint.add("Someone else's text in " + String.join(", ", inCopies)
-                            + " was saved by a later turn: /undo, one turn at a time, may bring that text back.");
-                }
-                return new Restore(false, List.of(), conflicts, List.of(), gitOps, undone, hint, List.of(), blocked);
+                List<String> hint = inCopies.isEmpty() || !asLeft
+                        ? List.of()
+                        : List.of("Someone else's text in " + String.join(", ", inCopies)
+                                + " was saved by a later turn: /undo, one turn at a time, may bring that text back.");
+                return new Restore(
+                        false, List.of(), conflicts, List.of(), gitOps, undone, hint, List.of(), blocked, spelled);
             }
             for (Entry e : firstOf.values()) {
                 if (e.blob() != null && !already.contains(e.path())) {
@@ -1099,7 +1188,14 @@ public final class Checkpoints {
                     restored.add(e.display());
                     // Named as overwritten changes, without claiming whose (the user's, or text an
                     // earlier, partial undo put back); only the turns being undone are read.
-                    if (conflicts.contains(e.display())) {
+                    var renamed = spelled.stream()
+                            .filter(f -> !f.changed() && f.file().equals(e.display()))
+                            .findFirst();
+                    if (renamed.isPresent()) {
+                        String was = renamed.get().now();
+                        notes.add(e.display() + " has its old name and text again, over what "
+                                + (was == null ? "it" : was) + " held.");
+                    } else if (conflicts.contains(e.display())) {
                         overwrote.add(e.display());
                     }
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
@@ -1143,7 +1239,8 @@ public final class Checkpoints {
                 ev.set("again", kept);
             }
             bus.publish(origin.get(), "checkpoint.restored", ev);
-            return new Restore(again.isEmpty(), restored, conflicts, skipped, gitOps, undone, notes, again, blocked);
+            return new Restore(
+                    again.isEmpty(), restored, conflicts, skipped, gitOps, undone, notes, again, blocked, List.of());
         } catch (IOException e) {
             throw new UncheckedIOException("cannot restore checkpoint", e);
         }

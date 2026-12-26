@@ -43,7 +43,7 @@ The findings of the 0.0.5 release test that are left (`findings/v0.0.5.md`), and
 | After git has ended | Files whose inode, size and times are as they were when they were saved are unchanged and aren't read again. The hashes of the others are taken after Esc only when `/undo` or a later change needs them; a file that changed until then counts as changed by someone else |
 | A `pull` that is stopped in its fetch, or after it | Nothing was merged, but the text says that the fetch may have updated the remote's branches |
 | A failure after a stop | It never hides the stop: the turn is told as a stopped one, and the failure goes with it |
-| Case renames | When both names lead to one entry of the folder, spelled as one of them, and differ in more than Unicode normalization, the file is renamed. Both names, and the new one at its real place, pass the file policy. `/undo` takes the new name away first, then brings the old one back. When the file has yet another spelling by then (the user's, or that of git's index after a `restore`), `/undo` stops and names it; `--force` gives the file its old name and text |
+| Case renames | When both names lead to one entry of the folder, spelled as one of them, and differ in more than Unicode normalization, the file is renamed. Both names, and the new one at its real place, pass the file policy. `/undo` takes the new name away first, then brings the old one back. When the file has yet another spelling by then (the user's, or that of git's index after a `restore` of the folder), `/undo` stops, names it and blames no one; `--force` gives the file its old name and text. When the turns to undo have a copy under each of two names, nothing is undone, with `--force` either, and the text says to undo one turn at a time; within one turn the first copy counts |
 | Events | No new type; `api.call` gets the optional `git` object |
 
 ## Acceptance criteria
@@ -68,6 +68,7 @@ The findings of the 0.0.5 release test that are left (`findings/v0.0.5.md`), and
 | Gap | Why |
 | --- | --- |
 | Files stay half changed after Esc | As in spec 232: git has no way back from there |
+| After a case rename `api.git` `restore` can't name the file, by its old name or its new one: git gets the name on the disk, which its index doesn't know | It is refused with git's words and changes nothing; `restore` of the folder works |
 | Hashes put off by Esc cost their time at the next `/undo` or change | Reading the files is what took the time |
 | A git call of a background subagent isn't in the main agent's notice | Esc doesn't stop it |
 

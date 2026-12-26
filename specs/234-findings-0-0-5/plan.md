@@ -59,7 +59,8 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 | The user edits a restored file before its hash is taken | Its stamp differs from the one taken when git ended, so it counts as changed by someone else and `/undo` stops at it |
 | A hard link or a link that looks like a case rename | Both names must be one entry, by the folder's own listing and the file's identity without following links |
 | The old name is found through the new one on a disk that ignores case, so `/undo` would write, then delete the file | A renamed file counts under its listed name only, and new names go before old ones come back |
-| The file gets a third spelling before `/undo`, by the user or by `git restore .` or `git restore OLDNAME`, which use the index's name | A conflict that names the spelling; `--force` renames it, then restores it. A link or folder there is named as the user's to move |
+| The file gets another spelling before `/undo`, by the user or by `git restore .`, which uses the index's name | A conflict that names the spelling and blames no one; `--force` renames it, then restores it. A link or folder there is named as the user's to move |
+| Several turns are undone at once, and they have copies under both names | Both can't come back on this disk, so nothing is changed, with `--force` either; one turn at a time works. In one turn only the first copy is used |
 | Writing the turn's list fails after a copy was saved, or dropping the copies fails after Esc | The entry and copy go; the first exception stays the one that counts |
 | The disk changes between the question and the rename | Asked again right before the rename; where the names aren't one entry any more, nothing is renamed |
 | A deny glob names only one of the two spellings | Both names, and the new one at its real place, pass the file policy |

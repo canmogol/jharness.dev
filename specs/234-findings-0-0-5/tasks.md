@@ -35,6 +35,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T018 Tests for the stamp's times, the interrupt right before git's start and the question right before a rename (AC-04, AC-08, AC-10)
 - [x] T019 Nothing of a failed save stays, and no failure hides a stop (AC-04, AC-07)
 - [x] T020 What a stopped `pull` may have fetched (AC-04)
+- [x] T021 Undoing several turns that changed a file under both names; words that blame no one (AC-10)
 
 ## Measured (T010)
 
@@ -58,6 +59,6 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-07 | T008, T009, T010, T019 |
 | AC-08 | T008, T009, T010, T018 |
 | AC-09 | T011, T016 |
-| AC-10 | T012, T016, T017, T018 |
+| AC-10 | T012, T016, T017, T018, T021 |
 | AC-11 | T013 |
 | AC-12 | T014 |

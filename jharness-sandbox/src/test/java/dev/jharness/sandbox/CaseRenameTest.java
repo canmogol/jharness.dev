@@ -2,6 +2,7 @@ package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import dev.jharness.events.Origin;
 import dev.jharness.security.Decision;
@@ -167,11 +168,22 @@ class CaseRenameTest {
         Checkpoints.Restore r = cp.restore(keep, false);
         assertFalse(r.done(), r.message());
         assertEquals(List.of(was), r.conflicts());
-        assertTrue(r.message().contains(was + " is now spelled " + is + "."), r.message());
-        assertFalse(r.message().contains("run the same command again"), r.message());
+        // Nobody need have changed anything: git gives a file its index's spelling, for the agent too.
+        String said = "Not undone: " + was + " has another spelling now (" + is + ") than the agent left.";
+        assertEquals(
+                said + " Use --force to put the old name and text back, over what " + is + " holds now.", r.message());
+        assertEquals(
+                said
+                        + " Run the same command with --force in the terminal to put the old name and text back, over what "
+                        + is + " holds now.",
+                r.browserMessage());
         assertEquals(List.of(is), names("."));
         r = cp.restore(keep, true);
         assertTrue(r.done(), r.message());
+        assertTrue(
+                r.message().contains(was + " has its old name and text again, over what " + is + " held."),
+                r.message());
+        assertFalse(r.message().contains("Overwrote changes"), r.message());
         assertEquals(List.of(was), names("."));
         assertEquals(text, Files.readString(root.resolve(was)));
     }
@@ -185,33 +197,120 @@ class CaseRenameTest {
                 "rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(root.resolve("price.js"))));
     }
 
-    /** A restore by the old name, or of the folder, gives the file its name in git's index again. */
+    /** What {@code api.git} restore of the folder leaves of {@code Price.js}: git's index names it {@code price.js}. */
+    private void gitRestores(String text) throws Exception {
+        if (ignoresCase) {
+            js("api.git({op: 'restore', paths: ['.']})");
+        } else {
+            Path p = root.resolve("Price.js");
+            Map<Path, String> before = Map.of(p, cp.stamp(p));
+            boolean first = cp.beforeChange(turn, p, "Price.js");
+            Files.delete(p);
+            Files.writeString(root.resolve("price.js"), text);
+            cp.settle(turn, before, first ? List.of(p) : List.of());
+        }
+        assertEquals(List.of("price.js"), names("."));
+        assertEquals(text, Files.readString(root.resolve("price.js")));
+    }
+
+    private void commitPrice() throws Exception {
+        git("add", "price.js");
+        git("commit", "-q", "-m", "price");
+    }
+
     @Test
     void theSpellingOfGitsIndexStopsTheUndo() throws Exception {
-        for (String path : List.of(".", "price.js")) {
-            turn = 1;
-            useDisk(cp.oneEntry());
-            git("add", "price.js");
-            git("commit", "-q", "--allow-empty", "-m", "price");
-            js("api.moveFile('price.js', 'Price.js')");
-            turn = 2;
-            js("api.writeFile('Price.js', 'edited\\n')");
-            if (ignoresCase) {
-                js("api.git({op: 'restore', paths: ['" + path + "']})");
-            } else {
-                Path p = root.resolve("Price.js");
-                Map<Path, String> before = Map.of(p, cp.stamp(p));
-                assertFalse(cp.beforeChange(2, p, "Price.js"));
-                Files.delete(p);
-                Files.writeString(root.resolve("price.js"), "text\n");
-                assertEquals(List.of("Price.js"), cp.settle(2, before, List.of()));
-            }
-            assertEquals(List.of("price.js"), names("."));
-            stopsThenForced(1, "price.js", "Price.js", "text\n");
-            Checkpoints.Restore r = cp.restore(0, false);
-            assertTrue(r.done(), r.message());
-            assertEquals(List.of("price.js"), names("."));
+        commitPrice();
+        js("api.moveFile('price.js', 'Price.js')");
+        turn = 2;
+        js("api.writeFile('Price.js', 'edited\\n')");
+        gitRestores("text\n");
+        stopsThenForced(1, "price.js", "Price.js", "text\n");
+        undone(0);
+        assertEquals(List.of("price.js"), names("."));
+    }
+
+    /** git gets the name the disk has, which its index doesn't know: the old name restores nothing, and that is said. */
+    @Test
+    void aRestoreByTheOldNameIsRefused() throws Exception {
+        assumeTrue(ignoresCase, "here the old name is another file");
+        commitPrice();
+        js("api.moveFile('price.js', 'Price.js')");
+        js("api.writeFile('Price.js', 'edited\\n')");
+        RunResult r = run(PermissionGate.allowAll(), "api.git({op: 'restore', paths: ['price.js']})");
+        assertEquals("ok", r.status(), r.error());
+        assertTrue(
+                r.value().contains("pathspec 'Price.js' did not match any file(s) known to git")
+                        && r.value().contains("Nothing was restored."),
+                r.value());
+        assertEquals(List.of("Price.js"), names("."));
+        assertEquals("edited\n", Files.readString(root.resolve("Price.js")));
+    }
+
+    /** The turns after {@code keep} have a copy under each name: nothing is touched, forced or not, and it says what works. */
+    private void onlyOneTurnAtATime(int keep, String older, String newer, String is, String text) throws Exception {
+        List<Integer> turns = cp.turns();
+        for (boolean force : new boolean[] {false, true}) {
+            Checkpoints.Restore r = cp.restore(keep, force);
+            assertEquals(List.of(is), names("."), r.message());
+            assertEquals(text, Files.readString(root.resolve(is)));
+            assertFalse(r.done(), r.message());
+            assertEquals(List.of(), r.restored());
+            String said =
+                    "Not undone: " + older + " and " + newer + " are one file on this disk, and these turns changed"
+                            + " it under both names. Undo one turn at a time instead.";
+            assertEquals(said, r.message());
+            assertEquals(said, r.browserMessage());
+            assertEquals(turns, cp.turns());
         }
+    }
+
+    /** Turn 1 renames; turn 2 edits, and git's restore gives the old name back; turn 3 edits under that one. */
+    @Test
+    void turnsThatChangedItUnderBothNamesAreUndoneOneAtATime() throws Exception {
+        commitPrice();
+        js("api.moveFile('price.js', 'Price.js')");
+        turn = 2;
+        js("api.writeFile('Price.js', 'second\\n')");
+        gitRestores("text\n");
+        turn = 3;
+        js("api.writeFile('price.js', 'third\\n')");
+        onlyOneTurnAtATime(1, "Price.js", "price.js", "price.js", "third\n");
+        undone(2);
+        assertEquals(List.of("price.js"), names("."));
+        assertEquals("text\n", Files.readString(root.resolve("price.js")));
+        stopsThenForced(1, "price.js", "Price.js", "text\n");
+        undone(0);
+        assertEquals(List.of("price.js"), names("."));
+    }
+
+    /** The user gives it a third spelling, under which the agent goes on. */
+    @Test
+    void aThirdSpellingIsUndoneOneTurnAtATime() throws Exception {
+        js("api.moveFile('price.js', 'Price.js')");
+        spell("Price.js", "PRICE.js");
+        turn = 2;
+        js("api.writeFile('PRICE.js', 'second\\n')");
+        onlyOneTurnAtATime(0, "price.js", "PRICE.js", "PRICE.js", "second\n");
+        undone(1);
+        assertEquals(List.of("PRICE.js"), names("."));
+        assertEquals("text\n", Files.readString(root.resolve("PRICE.js")));
+        stopsThenForced(0, "PRICE.js", "price.js", "text\n");
+    }
+
+    /** One turn can't be undone in parts, so there its first copy is the one that counts. */
+    @Test
+    void bothNamesInOneTurnGiveBackTheFirst() throws Exception {
+        commitPrice();
+        js("api.moveFile('price.js', 'Price.js'); api.writeFile('Price.js', 'first\\n')");
+        turn = 2;
+        js("api.writeFile('Price.js', 'second\\n')");
+        gitRestores("text\n");
+        js("api.writeFile('price.js', 'third\\n')");
+        stopsThenForced(1, "price.js", "Price.js", "first\n");
+        undone(0);
+        assertEquals(List.of("price.js"), names("."));
+        assertEquals("text\n", Files.readString(root.resolve("price.js")));
     }
 
     /** Both turns at once: the old name is there already, with git's text. */
