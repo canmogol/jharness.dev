@@ -64,7 +64,7 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 
 ## Checks
 
-- [ ] Tests of the touched modules, then the full verify and the static checks on Linux
+- [x] Tests of the touched modules, then the full verify and the static checks on Linux
 - [ ] CI green, Linux and macOS
 - [ ] On a Mac: a case rename and its `/undo`, Esc during a switch, the build hint
 
