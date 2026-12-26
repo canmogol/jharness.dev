@@ -363,7 +363,7 @@ class GitOutputFilterTest {
         return new ProcessResult(1, text, false, text, false, false, 1);
     }
 
-    /** Long text costs a bounded number of looks at the disk; its end, which the model gets, is checked first. */
+    /** Long text costs a bounded number of names; its end, which the model gets, is checked first. */
     @Test
     void onlyCheckedLinesOfALongMessageAreShown() {
         java.util.concurrent.atomic.AtomicInteger looks = new java.util.concurrent.atomic.AtomicInteger();
@@ -376,12 +376,12 @@ class GitOutputFilterTest {
                 ROOT,
                 1000);
         StringBuilder text = new StringBuilder("remote: see .env\n");
-        for (int i = 0; i < 20_000; i++) {
+        for (int i = 0; i < 60_000; i++) {
             text.append("remote: line w").append(i).append(" of many\n");
         }
         text.append("remote: at last .env\nremote: the end\n");
         ProcessResult r = f.withoutHiddenNames(failed(text.toString()));
-        assertTrue(looks.get() <= 11_000, looks + " looks");
+        assertTrue(looks.get() <= NameChecks.MAX_TRIES, looks + " names");
         assertFalse(r.full().contains(".env"), "no hidden name");
         assertTrue(r.output()
                 .endsWith(" of many\nremote: (a line about a file hidden from the agent)\nremote: the end\n"));
@@ -504,6 +504,7 @@ class GitOutputFilterTest {
                 "remote: done\rremote: see .env",
                 "remote: \u001b[31m.env\u001b[0m is not allowed",
                 "remote: \u001b[1;31mvault/x\u001b[m",
+                "remote: .\u001b[1men\u001b[mv",
                 "remote: do not push .env.",
                 "remote: do not push .env!",
                 "remote: did you mean .env?",
@@ -627,6 +628,7 @@ class GitOutputFilterTest {
                 + " ! [rejected]        vault -> vault (non-fast-forward)\n"
                 + " ! [remote rejected] main -> main (pre-receive hook declined)\n"
                 + " ! [remote rejected] vault -> vault (cannot lock ref 'refs/heads/vault': 'refs/heads/vault/x' exists)\n"
+                + "error: some odd ref refs/heads/vault is there\n"
                 + "error: cannot lock ref 'refs/remotes/origin/vault/x': 'refs/remotes/origin/vault' exists\n";
         assertEquals(shown, said(shown));
         shown += "branch 'vault' set up to track 'origin/vault'.\n"
@@ -750,7 +752,7 @@ class GitOutputFilterTest {
                     java.time.Duration.ofSeconds(60),
                     () -> assertTrue(f.withoutHiddenNames(failed(text)).output().endsWith("fatal: at last\n")),
                     line);
-            assertTrue(looks.get() <= NameChecks.MAX_LOOKS, looks + " looks for " + line);
+            assertTrue(looks.get() <= NameChecks.MAX_TRIES, looks + " names for " + line);
         }
         // Nothing is asked about here, so only the count of what is tried ends it.
         String same = ("a/.. ".repeat(800) + "\n").repeat(37) + "fatal: at last\n";

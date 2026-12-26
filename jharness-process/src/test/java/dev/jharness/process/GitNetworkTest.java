@@ -344,7 +344,7 @@ class GitNetworkTest {
         GitOperations top = ops(ws);
         assertEquals(
                 "git clone " + srv.url() + " into repo",
-                top.summary(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}")));
+                top.summary(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}"), x -> false, null));
         ok(top, "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}");
         ok(top, "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"b\"}");
         assertEquals("seed\n", Files.readString(ws.resolve("repo/README.md")));
@@ -364,7 +364,9 @@ class GitNetworkTest {
         Files.writeString(b.resolve("B.txt"), "from b\n");
         ok(gb, "{\"op\":\"add\",\"paths\":[\"B.txt\"]}");
         ok(gb, "{\"op\":\"commit\",\"message\":\"add B\"}");
-        assertEquals("git push origin main → " + srv.url(), gb.summary(req("{\"op\":\"push\",\"ref\":\"main\"}")));
+        assertEquals(
+                "git push origin main → " + srv.url(),
+                gb.summary(req("{\"op\":\"push\",\"ref\":\"main\"}"), x -> false, null));
         ok(gb, "{\"op\":\"push\",\"ref\":\"main\"}");
         assertTrue(srv.log().contains("add B"), srv.log());
 
@@ -471,7 +473,9 @@ class GitNetworkTest {
                 "origin",
                 "http://" + srv.hostKey() + "/repo.git");
         assertThrows(
-                OperationException.class, () -> ga.summary(req("{\"op\":\"push\"}")), "the push URL is checked too");
+                OperationException.class,
+                () -> ga.summary(req("{\"op\":\"push\"}"), x -> false, null),
+                "the push URL is checked too");
         OperationException none =
                 assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"fetch\",\"remote\":\"upstream\"}")));
         assertTrue(none.getMessage().contains("no remote named \"upstream\""), none.getMessage());
@@ -514,7 +518,8 @@ class GitNetworkTest {
             assertTrue(e.getMessage().startsWith("offline mode: git "), e.getMessage());
         }
         assertThrows(
-                OperationException.class, () -> off.summary(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}")));
+                OperationException.class,
+                () -> off.summary(req("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}"), x -> false, null));
 
         ProcessRunner noProxy = new ProcessRunner(bus, () -> Origin.main(1), 30_000, TestSandboxes.in(ws));
         GitOperations g =
@@ -641,7 +646,7 @@ class GitNetworkTest {
                 command,
                 instead.replace("REAL", "'" + srv.git + "'").replace("REACHED", ": > '" + reached + "'")
                         + "; exec sleep 60");
-        ProcessResult result = ops(root, r, git).run(req(json), p -> false);
+        ProcessResult result = ops(root, r, git).run(req(json), x -> false);
         assertTrue(result.timedOut(), result.output());
         assertTrue(result.output().contains("Time ran out (60000 ms), so git was stopped."), result.output());
         return result;
@@ -799,7 +804,7 @@ class GitNetworkTest {
         slow.waiting((p, args, timeout) -> !args.contains("diff-index") && atMark.ended(p, args, timeout));
         Executable stub =
                 GitSwitchChecksTest.stub(b, git, clone, "'" + git + "' \"$@\"; : > '" + reached + "'; exec sleep 60");
-        r = ops(b, slow, stub).run(req(url + "any\"}"), p -> false);
+        r = ops(b, slow, stub).run(req(url + "any\"}"), x -> false);
         assertTrue(r.output().contains("any is there; it may be complete or unfinished"), r.output());
     }
 
@@ -826,14 +831,14 @@ class GitNetworkTest {
             }
             return p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
         });
-        ProcessResult done = ops(a, r, new Executable("git", srv.git)).run(req(pull), p -> false);
+        ProcessResult done = ops(a, r, new Executable("git", srv.git)).run(req(pull), x -> false);
         assertEquals(0, done.exitCode(), done.output());
         assertEquals(List.of("fetch 7", "merge 60000"), given);
         assertEquals("new\n", Files.readString(a.resolve("README.md")));
 
         r.waiting(
                 (p, args, timeout) -> !args.contains("fetch") && p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS));
-        done = ops(a, r, new Executable("git", srv.git)).run(req(pull), p -> false);
+        done = ops(a, r, new Executable("git", srv.git)).run(req(pull), x -> false);
         assertTrue(done.timedOut());
         assertTrue(
                 done.output().contains("Time ran out (7 ms), so git was stopped. Nothing was merged;"), done.output());
@@ -935,10 +940,10 @@ class GitNetworkTest {
                 "repo.git",
                 "pre-receive",
                 "i=0; while [ $i -lt 6000 ]; do echo \"a$i b$i c$i d$i e$i f$i g$i h$i .env\"; i=$((i+1)); done >&2\nexit 1\n");
-        java.util.concurrent.atomic.AtomicInteger looks = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger names = new java.util.concurrent.atomic.AtomicInteger();
         java.util.function.Predicate<String> h = hidden(b);
         ProcessResult r = ops(b).run(req("{\"op\":\"push\",\"ref\":\"main\"}"), p -> {
-            looks.incrementAndGet();
+            names.incrementAndGet();
             return h.test(p);
         });
         assertNotEquals(0, r.exitCode());
@@ -950,8 +955,7 @@ class GitNetworkTest {
         assertFalse(r.output().contains(".env") || r.full().contains(".env"));
         assertTrue(r.output().contains("not shown") || r.output().contains(LINE), "says so");
         assertTrue(r.output().length() <= 30_000, "" + r.output().length());
-        // Each name is asked about from one or two places.
-        assertTrue(looks.get() <= 3 * NameChecks.MAX_LOOKS, looks + " looks");
+        assertTrue(names.get() <= NameChecks.MAX_TRIES, names + " names");
     }
 
     /** A clone whose files can't be written names them from its own folder. */
@@ -1013,7 +1017,10 @@ class GitNetworkTest {
         assertFalse(r.output().contains(".env"), r.output());
         hook("a/vault", "post-receive", "exit 0\n");
 
-        // A push that is rejected.
+        // A push that is rejected. A user's configuration may turn git's hints off; this one is about them too.
+        GitServer.sh(b, g, "config", "advice.pushUpdateRejected", "true");
+        GitServer.sh(b, g, "config", "advice.pushNonFastForward", "true"); // an older name of the same
+        GitServer.sh(b, g, "config", "advice.pushFetchFirst", "true");
         commit(other, "o.txt");
         GitServer.sh(other, g, "push", "-q", srv.root.resolve("a/vault").toString(), "main", "HEAD:refs/heads/vault/x");
         r = ops(b).run(req("{\"op\":\"push\",\"ref\":\"main\"}"), h);
@@ -1070,6 +1077,61 @@ class GitNetworkTest {
         }
     }
 
+    /** A branch of the request is no news, whatever it is called; a path that goes on after it, or another name, is. */
+    @Test
+    void theRequestsOwnBranchHidesNoLine() throws Exception {
+        String g = srv.git.toString();
+        Path b = cloned("repo.git", "b");
+        java.util.function.Predicate<String> h = hidden(b, "secrets", "vault");
+        hook(
+                "repo.git",
+                "post-receive",
+                "read o n ref; name=${ref#refs/heads/}\necho \"Create a pull request for '$name' by visiting:\" >&2\n"
+                        + "echo \"     " + srv.url("repo")
+                        + "/pull/new/$name\" >&2\necho \"stored $name/key.txt\" >&2\n"
+                        + "echo 'and vault' >&2\n");
+        for (String branch : List.of("secrets", "fix/secrets")) {
+            GitServer.sh(b, g, "branch", branch.replace("secrets", "x"));
+            GitServer.sh(b, g, "branch", "-m", branch.replace("secrets", "x"), branch);
+            ProcessResult r = ops(b).run(req("{\"op\":\"push\",\"ref\":\"" + branch + "\"}"), h);
+            assertEquals(0, r.exitCode(), r.output());
+            assertTrue(
+                    r.output().contains("remote: Create a pull request for '" + branch + "' by visiting:"), r.output());
+            assertTrue(r.output().contains("remote:      " + srv.url("repo") + "/pull/new/" + branch), r.output());
+            assertFalse(r.output().contains("key.txt") || r.output().contains("vault"), r.output());
+            assertTrue(r.output().contains("-> " + branch + "\n"), r.output());
+            GitServer.sh(b, g, "branch", "-D", branch);
+            GitServer.sh(srv.root, g, "--git-dir=repo.git", "update-ref", "-d", "refs/heads/" + branch);
+            GitServer.sh(b, g, "update-ref", "-d", "refs/remotes/origin/" + branch);
+        }
+        for (String branch : List.of("secrets", "fix/secrets")) {
+            record Case(String op, String said) {}
+            for (Case c : List.of(
+                    new Case("fetch", "fatal: couldn't find remote ref " + branch + "\n"),
+                    new Case("pull", "fatal: couldn't find remote ref " + branch + "\n"),
+                    new Case("push", "error: src refspec " + branch + " does not match any\n"))) {
+                ProcessResult r = ops(b).run(req("{\"op\":\"" + c.op() + "\",\"ref\":\"" + branch + "\"}"), h);
+                assertNotEquals(0, r.exitCode());
+                assertTrue(r.output().contains(c.said()), c + ": " + r.output());
+            }
+            ProcessResult r = ops(b).run(req("{\"op\":\"switch\",\"branch\":\"" + branch + "\"}"), h);
+            assertTrue(r.output().contains("fatal: invalid reference: " + branch + "\n"), r.output());
+        }
+        // A push of it that is rejected.
+        hook("repo.git", "post-receive", "exit 0\n");
+        Path other = cloned("repo.git", "other");
+        commit(other, "o.txt");
+        GitServer.sh(other, g, "push", "-q", srv.root.resolve("repo.git").toString(), "HEAD:refs/heads/secrets");
+        commit(b, "n.txt");
+        GitServer.sh(b, g, "branch", "secrets");
+        ProcessResult r = ops(b).run(req("{\"op\":\"push\",\"ref\":\"secrets\"}"), h);
+        assertTrue(r.output().contains(" ! [rejected]        secrets -> secrets (fetch first)\n"), r.output());
+        assertFalse(r.output().contains(LINE), r.output());
+        // In a call about files the same word is a file's.
+        r = ops(b).run(req("{\"op\":\"restore\",\"paths\":[\"secrets\"]}"), h);
+        assertFalse(r.output().contains("secrets"), r.output());
+    }
+
     /** A remote can be a folder of the user's; a refusal that says so doesn't name a hidden one. */
     @Test
     void aRemoteThatIsAHiddenFolderIsntNamed() throws Exception {
@@ -1089,23 +1151,37 @@ class GitNetworkTest {
             for (String json : List.of(
                     "{\"op\":\"fetch\",\"remote\":\"other\"}",
                     "{\"op\":\"push\",\"remote\":\"other\",\"ref\":\"main\"}",
-                    "{\"op\":\"prList\",\"remote\":\"other\"}")) {
-                String said = assertThrows(OperationException.class, () -> {
-                            if (json.contains("prList")) {
-                                ops(b).pullTarget(req(json), hidden(b, "vault"));
-                            } else {
-                                ops(b).summary(req(json), hidden(b, "vault"), null);
-                            }
-                        })
-                        .getMessage();
-                assertTrue(said.startsWith("remote \"other\" is "), said);
+                    "{\"op\":\"pr\",\"title\":\"t\",\"base\":\"main\",\"remote\":\"other\"}",
+                    "{\"op\":\"prList\",\"remote\":\"other\"}",
+                    "{\"op\":\"prView\",\"number\":1,\"remote\":\"other\"}")) {
+                List<String> saids = new java.util.ArrayList<>();
+                saids.add(assertThrows(
+                                OperationException.class, () -> ops(b).summary(req(json), hidden(b, "vault"), null))
+                        .getMessage());
+                if (json.contains("\"pr")) {
+                    saids.add(assertThrows(OperationException.class, () -> {
+                                if (json.contains("\"pr\"")) {
+                                    ops(b).pullRequest(req(json), hidden(b, "vault"));
+                                } else {
+                                    ops(b).pullTarget(req(json), hidden(b, "vault"));
+                                }
+                            })
+                            .getMessage());
+                }
                 String shown = c.address().replace("git@git.test/", "git.test/");
-                assertEquals(
-                        c.shown(),
-                        said.contains(shown) || said.contains(shown.replace("git@", "")),
-                        json + " " + c + ": " + said);
-                assertEquals(!c.shown(), said.contains("hidden from the agent"), json + " " + c + ": " + said);
-                assertEquals(c.shown() && c.address().contains("vault"), said.contains("vault"), said);
+                for (String said : saids) {
+                    assertTrue(said.startsWith("remote \"other\" is "), said);
+                    assertEquals(
+                            c.shown(),
+                            said.contains(shown) || said.contains(shown.replace("git@", "")),
+                            json + " " + c + ": " + said);
+                    assertEquals(!c.shown(), said.contains("hidden from the agent"), json + " " + c + ": " + said);
+                    assertEquals(c.shown() && c.address().contains("vault"), said.contains("vault"), said);
+                }
+                // Who forgets the policy learns less, not more.
+                String without = assertThrows(OperationException.class, () -> ops(b).summary(req(json), null, null))
+                        .getMessage();
+                assertFalse(without.contains("/r.git") || without.contains("a b"), without);
             }
         }
         // A password in an address is never shown.

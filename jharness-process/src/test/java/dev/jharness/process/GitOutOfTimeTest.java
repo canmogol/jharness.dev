@@ -121,7 +121,7 @@ class GitOutOfTimeTest {
     private static final String DONE = "REAL \"$@\"; REACHED; exec sleep 60";
 
     private static ProcessResult run(GitOperations g, String json) {
-        return g.run(Json.parseObject(json), p -> false);
+        return g.run(Json.parseObject(json), x -> false);
     }
 
     private static final String SWITCH = "switch --no-overwrite-ignore";
@@ -213,7 +213,7 @@ class GitOutOfTimeTest {
         boolean[] interrupted = {false};
         Thread t = Thread.ofPlatform().start(() -> {
             try {
-                g.run(Json.parseObject(json), p -> false, null, left::add);
+                g.run(Json.parseObject(json), x -> false, null, left::add);
             } catch (Throwable e) {
                 interrupted[0] = Thread.currentThread().isInterrupted();
                 thrown.set(e);
@@ -343,7 +343,7 @@ class GitOutOfTimeTest {
                 Duration.ofSeconds(60));
         try {
             return assertThrows(
-                    Interrupted.class, () -> g.run(Json.parseObject(json), p -> false, undo, left::add), json);
+                    Interrupted.class, () -> g.run(Json.parseObject(json), x -> false, undo, left::add), json);
         } finally {
             assertTrue(at[1], json + " never ran " + of);
             assertTrue(Thread.interrupted(), "the thread stays interrupted: " + json);
@@ -417,7 +417,7 @@ class GitOutOfTimeTest {
                 new Case("{\"op\":\"switch\",\"branch\":\"new\",\"create\":true}", false), // refused
                 new Case("{\"op\":\"status\"}", false))) {
             List<GitOperations.Left> left = new ArrayList<>();
-            g.run(Json.parseObject(c.json()), p -> false, null, left::add);
+            g.run(Json.parseObject(c.json()), x -> false, null, left::add);
             assertEquals(1, left.size());
             assertEquals(c.files(), left.getFirst().files(), c.toString());
             assertFalse(left.getFirst().stopped());
@@ -425,10 +425,10 @@ class GitOutOfTimeTest {
         // Refused for the user's changes, and one whose time ran out on the way.
         Files.writeString(ws.resolve("a.txt"), "mine\n");
         List<GitOperations.Left> left = new ArrayList<>();
-        g.run(Json.parseObject(PLAIN), p -> false, null, left::add);
+        g.run(Json.parseObject(PLAIN), x -> false, null, left::add);
         assertFalse(left.getFirst().files());
         sh("checkout", "-q", "-f", "work");
-        standIn(SWITCH, STUCK).run(Json.parseObject(PLAIN), p -> false, null, left::add);
+        standIn(SWITCH, STUCK).run(Json.parseObject(PLAIN), x -> false, null, left::add);
         assertTrue(left.getLast().files());
     }
 
@@ -469,17 +469,17 @@ class GitOutOfTimeTest {
         String pr = "{\"op\":\"pr\",\"title\":\"t\",\"base\":\"main\"}";
         noTimeFor("get-url");
         for (String op : List.of("fetch", "pull", "push", "prList")) {
-            ranOutOfTime(op, () -> g.summary(Json.parseObject("{\"op\":\"" + op + "\"}")));
+            ranOutOfTime(op, () -> g.summary(Json.parseObject("{\"op\":\"" + op + "\"}"), x -> false, null));
         }
-        ranOutOfTime("prView", () -> g.pullTarget(Json.parseObject("{\"op\":\"prView\",\"number\":1}")));
-        ranOutOfTime("pr", () -> g.pullRequest(Json.parseObject(pr)));
+        ranOutOfTime("prView", () -> g.pullTarget(Json.parseObject("{\"op\":\"prView\",\"number\":1}"), x -> false));
+        ranOutOfTime("pr", () -> g.pullRequest(Json.parseObject(pr), x -> false));
         noTimeFor("rev-parse --abbrev-ref HEAD");
-        ranOutOfTime("pr head", () -> g.pullRequest(Json.parseObject(pr)));
+        ranOutOfTime("pr head", () -> g.pullRequest(Json.parseObject(pr), x -> false));
         runner.waiting((p, args, timeout) -> p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS));
-        assertEquals("work", g.pullRequest(Json.parseObject(pr)).head());
+        assertEquals("work", g.pullRequest(Json.parseObject(pr), x -> false).head());
         assertTrue(assertThrows(
                         OperationException.class,
-                        () -> g.summary(Json.parseObject("{\"op\":\"fetch\",\"remote\":\"other\"}")))
+                        () -> g.summary(Json.parseObject("{\"op\":\"fetch\",\"remote\":\"other\"}"), x -> false, null))
                 .getMessage()
                 .startsWith("no remote named \"other\" (error: No such remote 'other'"));
     }

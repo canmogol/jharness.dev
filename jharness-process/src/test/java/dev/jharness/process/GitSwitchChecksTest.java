@@ -86,7 +86,7 @@ class GitSwitchChecksTest {
     }
 
     private static ProcessResult run(GitOperations g, String json) {
-        return g.run(Json.parseObject(json));
+        return g.run(Json.parseObject(json), any -> false);
     }
 
     private static String refusal(GitOperations g, String json, String what) {
@@ -192,7 +192,10 @@ class GitSwitchChecksTest {
             unchanged(json);
         }
         Files.writeString(ws.resolve("A.java"), "class A { }\n");
-        assertTrue(git().summary(Json.parseObject("{\"op\":\"restore\",\"paths\":[\"A.java\"],\"timeoutMs\":1}"))
+        assertTrue(git().summary(
+                        Json.parseObject("{\"op\":\"restore\",\"paths\":[\"A.java\"],\"timeoutMs\":1}"),
+                        p -> false,
+                        null)
                 .contains("discards the changes in 1 file: A.java"));
     }
 

@@ -50,9 +50,6 @@ public final class LeakSuite {
         m.put("api.proposePlan", "shows the user what the agent wrote itself");
         m.put("api.models", "lists the profiles of the settings");
         m.put("api.waitAgent", "was removed; it only says so");
-        m.put("git.pr", "asks the host's API, not git; it sends the title and text the agent wrote and branch names");
-        m.put("git.prList", "asks the host's API, not git");
-        m.put("git.prView", "asks the host's API, not git");
         m.put("process.model-helper", "judges a call's summary; it gets no workspace and no home");
         m.put("process.dictation", "turns a recording the user made into text; it gets no workspace and no home");
         return Map.copyOf(m);

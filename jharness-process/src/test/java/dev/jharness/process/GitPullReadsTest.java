@@ -84,26 +84,28 @@ class GitPullReadsTest {
     @Test
     void theRepositoryAndTokenAreThePullRequests() throws Exception {
         GitOperations g = git(false, Map.of("github.com/a", "tok-a"));
-        GitOperations.PullTarget t = g.pullTarget(req("{\"op\":\"prList\"}"));
+        GitOperations.PullTarget t = g.pullTarget(req("{\"op\":\"prList\"}"), x -> false);
         assertSame(GitHubForge.INSTANCE, t.forge());
         assertEquals("a/b", t.where().fullName());
         assertEquals(20, t.max());
         assertEquals("tok-a", g.token(t.where()));
         assertEquals("the token in GH_A (git.credentials key \"github.com/a\")", g.tokenSource(t.where()));
-        assertEquals("list open GitHub pull requests on a/b (up to 20)", g.summary(req("{\"op\":\"prList\"}")));
+        assertEquals(
+                "list open GitHub pull requests on a/b (up to 20)",
+                g.summary(req("{\"op\":\"prList\"}"), x -> false, null));
         sh(exe.path().toString(), "remote", "set-url", "origin", "git@git.acme.corp:platform/api.git");
-        t = g.pullTarget(req("{\"op\":\"prView\",\"number\":12}"));
+        t = g.pullTarget(req("{\"op\":\"prView\",\"number\":12}"), x -> false);
         assertSame(GitLabForge.INSTANCE, t.forge());
         assertEquals(12, t.number());
         assertNull(g.token(t.where()), "no key for git.acme.corp: the read goes without a token");
         assertEquals("no token", g.tokenSource(t.where()));
         assertEquals(
                 "view GitLab merge request !12 on git.acme.corp/platform/api",
-                g.summary(req("{\"op\":\"prView\",\"number\":12}")));
+                g.summary(req("{\"op\":\"prView\",\"number\":12}"), x -> false, null));
         sh(exe.path().toString(), "remote", "set-url", "origin", "ssh://git@bb.acme.corp:7999/PLAT/api.git");
         assertSame(
                 BitbucketDataCenterForge.INSTANCE,
-                g.pullTarget(req("{\"op\":\"prList\",\"max\":50}")).forge());
+                g.pullTarget(req("{\"op\":\"prList\",\"max\":50}"), x -> false).forge());
     }
 
     @Test
@@ -120,23 +122,26 @@ class GitPullReadsTest {
                 "{\"op\":\"prView\",\"number\":\"7\"}",
                 "{\"op\":\"prView\",\"number\":3,\"title\":\"x\"}",
                 "{\"op\":\"prList\",\"remote\":\"-x\"}")) {
-            assertThrows(OperationException.class, () -> g.pullTarget(req(bad)), bad);
+            assertThrows(OperationException.class, () -> g.pullTarget(req(bad), x -> false), bad);
         }
     }
 
     @Test
     void offlineRefusesReads() {
         GitOperations g = git(true, Map.of());
-        OperationException e = assertThrows(OperationException.class, () -> g.pullTarget(req("{\"op\":\"prList\"}")));
+        OperationException e =
+                assertThrows(OperationException.class, () -> g.pullTarget(req("{\"op\":\"prList\"}"), x -> false));
         assertEquals("offline mode: git prList needs the network", e.getMessage());
-        assertThrows(OperationException.class, () -> g.summary(req("{\"op\":\"prView\",\"number\":1}")));
+        assertThrows(
+                OperationException.class, () -> g.summary(req("{\"op\":\"prView\",\"number\":1}"), x -> false, null));
     }
 
     @Test
     void aRemoteOnAnUnknownHostSaysHowToNameIt() throws Exception {
         sh(exe.path().toString(), "remote", "set-url", "origin", "https://code.example.com/a/b.git");
         OperationException e = assertThrows(
-                OperationException.class, () -> git(false, Map.of()).pullTarget(req("{\"op\":\"prList\"}")));
+                OperationException.class,
+                () -> git(false, Map.of()).pullTarget(req("{\"op\":\"prList\"}"), x -> false));
         assertTrue(e.getMessage().contains("\"git\": {\"hosts\""), e.getMessage());
     }
 }

@@ -66,6 +66,8 @@ final class GitOutputFilter {
     private Path cloned;
     /** Whether the words are those of a call that went to a remote: a server's can stand on any line of them. */
     private boolean servers;
+    /** Names of branches and tags that the call's own request holds, the longest first. */
+    private List<String> asked = List.of();
 
     /**
      * @param hidden the file policy's {@code hidden}: a workspace-relative path, or an absolute one outside the workspace
@@ -89,6 +91,17 @@ final class GitOutputFilter {
         address = url == null ? null : withoutEnd(url);
         cloned = folder;
         servers = words;
+        return this;
+    }
+
+    /**
+     * The branches and tags that the call's request names: no news to the agent, so such a name by itself is no file's in
+     * git's words. A path that goes on after it is.
+     */
+    GitOutputFilter asked(List<String> refs) {
+        asked = refs.stream()
+                .sorted(java.util.Comparator.comparingInt(String::length).reversed())
+                .toList();
         return this;
     }
 
@@ -412,7 +425,7 @@ final class GitOutputFilter {
         for (byte[] t : tokens(r, "git commit")) {
             all.add(new String(t, StandardCharsets.UTF_8));
         }
-        NameChecks checks = new NameChecks(this::hides, git.deadline(), Integer.MAX_VALUE);
+        NameChecks checks = new NameChecks(this::hides, git.deadline(), Integer.MAX_VALUE, p -> true);
         int hide = (int) all.stream().filter(checks).count();
         return checks.missed() ? null : new int[] {all.size(), hide};
     }
@@ -457,18 +470,18 @@ final class GitOutputFilter {
         int at = all.length() - r.output().length();
         boolean whole = !r.truncated()
                 || !r.fullTruncated() && at > 0 && all.endsWith(r.output()) && all.charAt(at - 1) == '\n';
-        String checked = checked(
+        String out = checked(
                 r.output(),
                 !whole && !labeledOnly,
                 r.fullTruncated() && !r.truncated(),
                 r.output().isBlank() || place(),
-                labeledOnly);
-        String out = end(checked, Math.max(outputChars, r.output().length()));
+                labeledOnly,
+                Math.max(outputChars, r.output().length()));
         if (!r.truncated() && out.equals(r.output())) {
             return r;
         }
         // What isn't shown wasn't checked, so the result doesn't keep it.
-        boolean cut = r.truncated() || r.fullTruncated() || out.length() < checked.length();
+        boolean cut = r.truncated() || r.fullTruncated();
         return new ProcessResult(r.exitCode(), out, cut, out, cut, r.timedOut(), r.durationMs(), r.unlisted());
     }
 
@@ -495,32 +508,33 @@ final class GitOutputFilter {
             from = listed;
             cut = false;
         }
-        return end(
-                checked(words.substring(from), cut, words.length() >= ProcessRunner.FULL_OUTPUT_CHARS, placed, false),
-                max);
+        return checked(
+                words.substring(from), cut, words.length() >= ProcessRunner.FULL_OUTPUT_CHARS, placed, false, max);
     }
 
-    /** The last whole lines of at most {@code max} characters: what stands for a line can be longer than the line. */
-    private static String end(String text, int max) {
-        return text.length() <= max ? text : text.substring(text.indexOf('\n', text.length() - max - 1) + 1);
-    }
-
-    private String checked(String text, boolean cutStart, boolean cutEnd, boolean placed, boolean labeledOnly) {
+    /** @param max the most characters of the answer; the lines before that are counted, as those that can't be checked */
+    private String checked(
+            String text, boolean cutStart, boolean cutEnd, boolean placed, boolean labeledOnly, int max) {
         if (text.isBlank()) {
             return text;
         }
-        NameChecks checks = new NameChecks(this::hidesNamed, git.deadline(), placed ? NameChecks.MAX_LOOKS : 0);
+        NameChecks checks = checks(placed ? NameChecks.MAX_PARTS : 0);
         return checks.lines(
                 text,
                 cutStart,
                 cutEnd,
+                max,
                 l -> labeledOnly && !LABELED_LINES.matcher(l).find() ? l : shown(l, checks));
+    }
+
+    private NameChecks checks(int maxParts) {
+        return new NameChecks(this::hidesNamed, git.deadline(), maxParts, this::isThere);
     }
 
     /** Whether an address or a path that git printed names a hidden file; also when that can't be told. */
     boolean names(String text) {
-        NameChecks checks = new NameChecks(this::hidesNamed, git.deadline(), NameChecks.MAX_LOOKS);
-        return !place() || !checks.fits(text) || mentions("'" + text + "'", checks);
+        NameChecks checks = checks(NameChecks.MAX_PARTS);
+        return !place() || !checks.fits(text) || mentions("'" + text + "'", false, checks);
     }
 
     /**
@@ -528,9 +542,37 @@ final class GitOutputFilter {
      * absolute one, and from its new folder in a clone.
      */
     private boolean hidesNamed(String path) {
-        return hides(path)
-                || !path.startsWith("/")
-                        && (!root.equals(top) && hidesFrom(root, path) || cloned != null && hidesFrom(cloned, path));
+        if (path.startsWith("/") || root.equals(top) && cloned == null) {
+            return hides(path);
+        }
+        return hidesFrom(root, path)
+                || !root.equals(top) && hidesFrom(top, path)
+                || cloned != null && hidesFrom(cloned, path);
+    }
+
+    /**
+     * Whether something is where a name begins, from one of the places it can count from. Only then does the disk have a say
+     * in what the name means, and only then does the file policy look all of it up.
+     */
+    private boolean isThere(String path) {
+        int from = path.startsWith("/") ? 1 : 0;
+        int slash = path.indexOf('/', from);
+        String first = path.substring(from, slash < 0 ? path.length() : slash);
+        if (from == 1) {
+            return isIn(Path.of("/"), first);
+        }
+        return first.equals("..")
+                || isIn(root, first)
+                || !root.equals(top) && isIn(top, first)
+                || cloned != null && isIn(cloned, first);
+    }
+
+    private static boolean isIn(Path folder, String name) {
+        try {
+            return java.nio.file.Files.exists(folder.resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        } catch (java.nio.file.InvalidPathException e) {
+            return false;
+        }
     }
 
     private boolean hidesFrom(Path folder, String path) {
@@ -599,11 +641,17 @@ final class GitOutputFilter {
             return shown(line, true, checks);
         }
         StringBuilder b = new StringBuilder();
+        String before = "";
         for (int at = 0; at < line.length(); ) {
             int end = line.indexOf('\r', at);
             boolean ends = end >= 0;
             String s = shown(line.substring(at, ends ? end : line.length()), at == 0, checks);
-            b.append(s == null ? GitWorkFiles.HIDDEN_LINE : s).append(ends ? "\r" : "");
+            String part = (s == null ? GitWorkFiles.HIDDEN_LINE : s) + (ends ? "\r" : "");
+            // What stands for a part is longer than most: once is enough for those that follow each other.
+            if (!part.endsWith(GitWorkFiles.HIDDEN_LINE + "\r") || !part.equals(before)) {
+                b.append(part);
+            }
+            before = part;
             at = ends ? end + 1 : line.length();
         }
         return b.toString();
@@ -620,7 +668,7 @@ final class GitOutputFilter {
         if (forms) {
             int reason = reasonAfterRefs(line);
             if (reason >= 0) {
-                return !mentions(withoutRefs(withoutAddress(line.substring(reason))), checks)
+                return !mentionsIn(line.substring(reason), true, true, checks)
                         ? line
                         : line.substring(0, reason) + "(a reason about a file " + GitWorkFiles.HIDDEN + ")";
             }
@@ -635,11 +683,11 @@ final class GitOutputFilter {
                 }
             }
         }
-        String rest = withoutAddress(line);
-        if (!mentions(forms && !SERVERS.matcher(line).find() ? withoutRefs(rest) : rest, checks)) {
+        boolean listed = forms && LISTED_LINE.matcher(line).matches();
+        if (!mentionsIn(line, forms && !SERVERS.matcher(line).find(), !listed, checks)) {
             return line;
         }
-        if (forms && LISTED_LINE.matcher(line).matches()) {
+        if (listed) {
             // git refused because of this file; without a word on it the refusal would name no reason.
             return "\t(a file " + GitWorkFiles.HIDDEN + ")";
         }
@@ -696,8 +744,46 @@ final class GitOutputFilter {
         return false;
     }
 
-    /** The line without the address of the call's remote, which is no file's name; a path that goes on after it stays. */
-    private String withoutAddress(String line) {
+    /**
+     * Whether a line names a hidden file, but for what is no file's name: the address of the call's remote, refs in a line of
+     * git's own, and the branches and tags of the request.
+     */
+    private boolean mentionsIn(String line, boolean gits, boolean askedToo, NameChecks checks) {
+        java.util.regex.Matcher color = COLOR.matcher(line);
+        if (!color.find()) {
+            return mentionsPlain(line, gits, askedToo, checks);
+        }
+        // A color can stand next to a name or in it.
+        return mentionsPlain(color.replaceAll(" "), gits, askedToo, checks)
+                || mentionsPlain(color.replaceAll(""), gits, askedToo, checks);
+    }
+
+    private boolean mentionsPlain(String line, boolean gits, boolean askedToo, NameChecks checks) {
+        String rest = line;
+        List<String> links = new ArrayList<>();
+        rest = withoutAddress(rest, askedToo, links);
+        if (gits) {
+            rest = withoutRefs(rest);
+        }
+        if (askedToo) {
+            rest = withoutAsked(rest);
+        }
+        // A link to a file has parts of its host's before the name, such as "blob/main/".
+        for (String link : links) {
+            if (mentions(link, true, checks)) {
+                return true;
+            }
+        }
+        return mentions(rest, false, checks);
+    }
+
+    /**
+     * The line without the address of the call's remote. A path that goes on after it stays.
+     *
+     * @param askedToo whether a link may end in a branch of the request
+     * @param links gets each such path
+     */
+    private String withoutAddress(String line, boolean askedToo, List<String> links) {
         int at = address == null || address.isEmpty() ? -1 : line.indexOf(address);
         if (at < 0) {
             return line;
@@ -711,7 +797,21 @@ final class GitOutputFilter {
             }
             if (addressEnds(line, end)) {
                 b.append(line, from, at).append(' ');
-                from = end < line.length() && line.charAt(end) == '/' ? end + 1 : end;
+                from = end;
+                if (end < line.length() && line.charAt(end) == '/') {
+                    from++;
+                    int stop = from;
+                    while (stop < line.length()
+                            && !isBlank(line.charAt(stop))
+                            && "'\"".indexOf(line.charAt(stop)) < 0) {
+                        stop++;
+                    }
+                    String link = line.substring(from, stop);
+                    link = askedToo ? withoutAskedAtEnd(link) : link;
+                    links.add(link);
+                    b.append(link);
+                    from = stop;
+                }
             }
             at = line.indexOf(address, end);
         }
@@ -720,6 +820,44 @@ final class GitOutputFilter {
 
     private static boolean addressEnds(String line, int at) {
         return at == line.length() || line.charAt(at) == '/' || endsName(line, at);
+    }
+
+    /** The text without the branches and tags of the request, where one stands by itself. */
+    private String withoutAsked(String text) {
+        String out = text;
+        for (String name : asked) {
+            StringBuilder b = new StringBuilder();
+            int from = 0;
+            for (int at = out.indexOf(name); at >= 0; at = out.indexOf(name, at + 1)) {
+                if (at >= from && standsAlone(out, at) && endsWhole(out, at + name.length())) {
+                    b.append(out, from, at).append(' ');
+                    from = at + name.length();
+                }
+            }
+            out = b.append(out, from, out.length()).toString();
+        }
+        return out;
+    }
+
+    /** A link without the branch of the request that its path ends in, as in {@code pull/new/fix/x}. */
+    private String withoutAskedAtEnd(String link) {
+        for (String name : asked) {
+            int at = link.lastIndexOf(name);
+            if (at >= 0 && (at == 0 || link.charAt(at - 1) == '/') && endsWhole(link, at + name.length())) {
+                return link.substring(0, at) + " " + link.substring(at + name.length());
+            }
+        }
+        return link;
+    }
+
+    /** Whether nothing of a name stands right before this place. */
+    private static boolean standsAlone(String text, int at) {
+        Kind before = at == 0 ? Kind.BLANK : kind(text, at - 1);
+        return before == Kind.OTHER || before == Kind.BLANK;
+    }
+
+    private static boolean endsWhole(String text, int at) {
+        return endsName(text, at) && (at == text.length() || text.charAt(at) != '/');
     }
 
     private static final java.util.regex.Pattern REF =
@@ -732,7 +870,7 @@ final class GitOutputFilter {
         int from = 0;
         while (m.find()) {
             String ref = m.group();
-            if ((m.start() == 0 || startsAfter(line.charAt(m.start() - 1))) && isRef(ref)) {
+            if (standsAlone(line, m.start()) && isRef(ref)) {
                 b.append(line, from, m.start()).append(' ');
                 from = m.end();
             }
@@ -740,65 +878,124 @@ final class GitOutputFilter {
         return b.append(line, from, line.length()).toString();
     }
 
-    private static final String BEFORE_A_NAME = " '\"(,:{=>[<`|;&";
-    private static final String AFTER_A_NAME = " '\"),:;}]>`|#?";
-
-    private static boolean startsAfter(char c) {
-        return BEFORE_A_NAME.indexOf(c) >= 0 || separates(c);
+    /** What a character says of where a name starts and ends in a text. */
+    private enum Kind {
+        /** It belongs to a name. */
+        NAME,
+        /** It can belong to one between two others, or stand next to it: a dash, a full stop, a slash. */
+        EITHER,
+        /** It may be in a name, but a text puts it around names: a quote, a bracket, a comma, an arrow. */
+        OTHER,
+        BLANK
     }
 
-    /** Whether a name can end before this character; a full stop ends one only where a sentence ends. */
-    private static boolean endsName(String line, int at) {
+    private static Kind kind(String text, int at) {
+        char c = text.charAt(at);
+        if (c < 128) {
+            return Character.isLetterOrDigit(c) || c == '_'
+                    ? Kind.NAME
+                    : "-+.@~/".indexOf(c) >= 0 ? Kind.EITHER : c == ' ' || c == '\t' ? Kind.BLANK : Kind.OTHER;
+        }
+        int whole = Character.isLowSurrogate(c) && at > 0 ? text.codePointBefore(at + 1) : text.codePointAt(at);
+        return switch (Character.getType(whole)) {
+            case Character.UPPERCASE_LETTER,
+                    Character.LOWERCASE_LETTER,
+                    Character.TITLECASE_LETTER,
+                    Character.MODIFIER_LETTER,
+                    Character.OTHER_LETTER,
+                    Character.DECIMAL_DIGIT_NUMBER,
+                    Character.LETTER_NUMBER,
+                    Character.OTHER_NUMBER,
+                    Character.NON_SPACING_MARK,
+                    Character.ENCLOSING_MARK,
+                    Character.COMBINING_SPACING_MARK -> Kind.NAME;
+            case Character.SPACE_SEPARATOR, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> Kind.BLANK;
+            default -> Kind.OTHER;
+        };
+    }
+
+    private static boolean isBlank(char c) {
+        return c == ' ' || c == '\t' || Character.isSpaceChar(c);
+    }
+
+    /** Whether a name can end before this place; a full stop or a dash ends one only when nothing of a name follows. */
+    private static boolean endsName(String text, int at) {
         int i = at;
-        while (i < line.length() && (line.charAt(i) == '.' || line.charAt(i) == '!')) {
+        while (i < text.length() && kind(text, i) == Kind.EITHER) {
             i++;
         }
-        return i == line.length() || AFTER_A_NAME.indexOf(line.charAt(i)) >= 0 || separates(line.charAt(i));
-    }
-
-    private static boolean separates(char c) {
-        int type = Character.getType(c);
-        return type == Character.CONTROL
-                || type == Character.INITIAL_QUOTE_PUNCTUATION
-                || type == Character.FINAL_QUOTE_PUNCTUATION;
+        return i == text.length() || kind(text, i) != Kind.NAME;
     }
 
     /** What a server's text is colored with. */
     private static final java.util.regex.Pattern COLOR = java.util.regex.Pattern.compile("\u001b\\[[0-9;?]*[@-~]");
 
-    /** The most ends tried for one start of a name: a name holds a few of these characters at most. */
+    /** The most ends tried for one start of a name: a name holds a few characters at most that could end it. */
     private static final int ENDS = 24;
 
     /**
      * Whether one of git's messages names a hidden file. git words them in many ways ({@code modified:   .env},
-     * {@code open(".env")}, {@code file '.env' would be}), so every stretch of the line that could be a name is tried, spaces
-     * inside it included, and what stands between two quotes. git's own folder doesn't count: "not a git repository" and a
-     * lock file's message name it. The folder it is in does, and so do the names of the repositories and working trees git
-     * keeps in it.
+     * {@code open(".env")}, {@code file '.env' would be}), and a server in any. So every stretch of the line that could be a
+     * name is tried, spaces inside it included, and what stands between two quotes: a name starts and ends next to any
+     * character that a text puts around names, and goes on over it as well. git's own folder doesn't count: "not a git
+     * repository" and a lock file's message name it. The folder it is in does, and so do the names of the repositories and
+     * working trees git keeps in it.
+     *
+     * @param inLink whether a name may also start after a slash, as in the rest of a link
      */
-    static boolean mentions(String message, NameChecks checks) {
-        String line = COLOR.matcher(message).replaceAll(" ");
+    static boolean mentions(String line, boolean inLink, NameChecks checks) {
         if (quoted(line, '"', checks) || quoted(line, '\'', checks)) {
             return true;
         }
-        int[] ends = new int[line.length() + 1];
+        int length = line.length();
+        boolean[] starts = new boolean[length + 1];
+        boolean[] ends = new boolean[length + 1];
+        Kind[] kinds = new Kind[length];
+        for (int i = 0; i < length; i++) {
+            kinds[i] = kind(line, i);
+        }
+        starts[0] = true;
+        for (int i = 1; i < length; i++) {
+            char c = line.charAt(i - 1);
+            starts[i] = switch (kinds[i - 1]) {
+                case NAME -> false;
+                case EITHER -> c != '.' && starts[i - 1] || inLink && c == '/';
+                case OTHER, BLANK -> !Character.isLowSurrogate(line.charAt(i));
+            };
+        }
+        int[] at = new int[length + 1];
         int n = 0;
-        for (int i = 1; i <= line.length(); i++) {
-            // Between spaces there is one end, at the first.
-            if (line.charAt(i - 1) != ' ' && endsName(line, i)) {
-                ends[n++] = i;
+        ends[length] = true;
+        for (int i = length - 1; i > 0; i--) {
+            ends[i] = switch (kinds[i]) {
+                case NAME -> false;
+                case EITHER -> ends[i + 1];
+                case OTHER, BLANK -> !Character.isLowSurrogate(line.charAt(i));
+            };
+        }
+        for (int i = 1; i <= length; i++) {
+            if (ends[i] && kinds[i - 1] != Kind.BLANK) {
+                at[n++] = i;
             }
         }
         int next = 0;
-        for (int start = 0; start < line.length(); start++) {
-            if (line.charAt(start) == ' ' || start > 0 && !startsAfter(line.charAt(start - 1))) {
+        for (int start = 0; start < length; start++) {
+            if (!starts[start] || kinds[start] == Kind.BLANK) {
                 continue;
             }
-            while (next < n && ends[next] <= start) {
+            while (next < n && at[next] <= start) {
                 next++;
             }
             for (int e = next; e < Math.min(n, next + ENDS); e++) {
-                if (hides(line.substring(start, ends[e]), checks)) {
+                String stretch = line.substring(start, at[e]);
+                if (NameChecks.tooDeep(stretch)) {
+                    // Nothing in it could end a name: one of very many parts. Else it is several, such as a class path.
+                    if (e == next) {
+                        return true;
+                    }
+                    break;
+                }
+                if (hides(stretch, checks)) {
                     return true;
                 }
             }
@@ -834,6 +1031,13 @@ final class GitOutputFilter {
 
     private static boolean hides(String stretch, NameChecks checks) {
         if (!checks.tries()) {
+            return true;
+        }
+        if (NameChecks.tooDeep(stretch)) {
+            return false; // what stands between two quotes; each name in it is tried by itself
+        }
+        // The two sides of a diff.
+        if ((stretch.startsWith("a/") || stretch.startsWith("b/")) && hides(stretch.substring(2), checks)) {
             return true;
         }
         for (String f : filesNamed(stretch)) {

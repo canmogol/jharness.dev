@@ -87,21 +87,23 @@ class GitPullRequestHostsTest {
                 "git@gitlab.com:group/sub/project.git",
                 "ssh://git@gitlab.com:2222/group/sub/project.git")) {
             remote(url);
-            GitOperations.PullRequest p = g.pullRequest(req(PR));
+            GitOperations.PullRequest p = g.pullRequest(req(PR), any -> false);
             assertSame(GitLabForge.INSTANCE, p.forge(), url);
             assertEquals("group/sub", p.owner());
             assertEquals("project", p.repo());
             assertEquals("gitlab.com", p.where().host());
             assertEquals("tok-group", g.token(p), url);
             assertEquals("the token in the secret (git.credentials key \"gitlab.com/group\")", g.tokenSource(p));
-            assertEquals("GitLab merge request on group/sub/project: work → main: Move the docs", g.summary(req(PR)));
+            assertEquals(
+                    "GitLab merge request on group/sub/project: work → main: Move the docs",
+                    g.summary(req(PR), any -> false, null));
         }
         remote("git@git.acme.corp:platform/api.git");
-        GitOperations.PullRequest p = g.pullRequest(req(PR.replace("}", ",\"draft\":true}")));
+        GitOperations.PullRequest p = g.pullRequest(req(PR.replace("}", ",\"draft\":true}")), any -> false);
         assertEquals("tok-acme", g.token(p));
         assertEquals(
                 "GitLab merge request on git.acme.corp/platform/api: work → main (draft): Move the docs",
-                g.summary(req(PR.replace("}", ",\"draft\":true}"))),
+                g.summary(req(PR.replace("}", ",\"draft\":true}")), any -> false, null),
                 "a self-hosted host is named in the prompt");
     }
 
@@ -110,18 +112,20 @@ class GitPullRequestHostsTest {
     void gitHubEnterpriseServer() throws Exception {
         GitOperations g = git(Map.of("ghe.acme.corp/o", "tok-ghe", "github.com", "tok-gh"), HOSTS);
         remote("https://ghe.acme.corp/o/r.git");
-        GitOperations.PullRequest p = g.pullRequest(req(PR));
+        GitOperations.PullRequest p = g.pullRequest(req(PR), any -> false);
         assertSame(GitHubForge.INSTANCE, p.forge());
         assertEquals("tok-ghe", g.token(p));
-        assertEquals("GitHub pull request on ghe.acme.corp/o/r: work → main: Move the docs", g.summary(req(PR)));
+        assertEquals(
+                "GitHub pull request on ghe.acme.corp/o/r: work → main: Move the docs",
+                g.summary(req(PR), any -> false, null));
         remote("git@github.com:a/b.git");
-        p = g.pullRequest(req(PR));
+        p = g.pullRequest(req(PR), any -> false);
         assertEquals(
                 new GitOperations.PullRequest("a", "b", "Move the docs", null, "main", "work", false),
                 p,
                 "an ssh github.com remote");
         assertEquals("tok-gh", g.githubToken(p));
-        assertEquals("GitHub pull request on a/b: work → main: Move the docs", g.summary(req(PR)));
+        assertEquals("GitHub pull request on a/b: work → main: Move the docs", g.summary(req(PR), any -> false, null));
     }
 
     /** AC-03: Gitea refuses a draft before anything else, saying what to do instead. */
@@ -129,10 +133,13 @@ class GitPullRequestHostsTest {
     void giteaRefusesDraftsBeforeAsking() throws Exception {
         GitOperations g = git(Map.of("code.acme.corp", "tok-gitea"), HOSTS);
         remote("https://code.acme.corp/o/r");
-        assertSame(GiteaForge.GITEA, g.pullRequest(req(PR)).forge());
-        assertEquals("Gitea pull request on code.acme.corp/o/r: work → main: Move the docs", g.summary(req(PR)));
-        OperationException e =
-                assertThrows(OperationException.class, () -> g.summary(req(PR.replace("}", ",\"draft\":true}"))));
+        assertSame(GiteaForge.GITEA, g.pullRequest(req(PR), any -> false).forge());
+        assertEquals(
+                "Gitea pull request on code.acme.corp/o/r: work → main: Move the docs",
+                g.summary(req(PR), any -> false, null));
+        OperationException e = assertThrows(
+                OperationException.class,
+                () -> g.summary(req(PR.replace("}", ",\"draft\":true}")), any -> false, null));
         assertTrue(
                 e.getMessage().contains("has no draft pull requests")
                         && e.getMessage().contains("WIP:"),
@@ -145,7 +152,7 @@ class GitPullRequestHostsTest {
         GitOperations g =
                 git(Map.of("github.com", "tok-gh", "ghe.acme.corp", "tok-ghe", "api.github.com", "tok-api"), HOSTS);
         remote("https://git.acme.corp/g/p.git");
-        OperationException e = assertThrows(OperationException.class, () -> g.pullRequest(req(PR)));
+        OperationException e = assertThrows(OperationException.class, () -> g.pullRequest(req(PR), any -> false));
         assertTrue(
                 e.getMessage()
                                 .startsWith(
@@ -161,17 +168,17 @@ class GitPullRequestHostsTest {
         assertNull(GitOperations.unmappedGithubTarget(e.getMessage()), "not GitHub's");
         assertNull(GitOperations.unmapped("something else"));
         remote("https://github.com/a/b");
-        GitOperations.PullRequest p = g.pullRequest(req(PR));
+        GitOperations.PullRequest p = g.pullRequest(req(PR), any -> false);
         assertEquals("tok-gh", g.token(p), "github.com's key, not api.github.com's");
         GitOperations noGh = git(Map.of("api.github.com", "tok-api", "ghe.acme.corp", "tok-ghe"), HOSTS);
         assertThrows(
                 OperationException.class,
-                () -> noGh.pullRequest(req(PR)),
+                () -> noGh.pullRequest(req(PR), any -> false),
                 "a key for the API host doesn't cover github.com");
         remote("https://ghe.acme.corp:8443/a/b");
         assertThrows(
                 OperationException.class,
-                () -> g.pullRequest(req(PR)),
+                () -> g.pullRequest(req(PR), any -> false),
                 "ghe.acme.corp:8443 isn't the named host ghe.acme.corp");
     }
 
@@ -180,7 +187,7 @@ class GitPullRequestHostsTest {
     void remotesThatAreRefused() throws Exception {
         GitOperations g = git(Map.of("gitlab.com", "tok"), Forges.builtIn());
         remote("https://git.acme.corp/g/p.git");
-        OperationException e = assertThrows(OperationException.class, () -> g.pullRequest(req(PR)));
+        OperationException e = assertThrows(OperationException.class, () -> g.pullRequest(req(PR), any -> false));
         assertTrue(
                 e.getMessage()
                                 .startsWith(
@@ -193,16 +200,17 @@ class GitPullRequestHostsTest {
                 "file:///srv/git/p.git",
                 "ssh://u:pw-secret@gitlab.com/g/p.git")) {
             remote(bad);
-            OperationException x = assertThrows(OperationException.class, () -> g.pullRequest(req(PR)), bad);
+            OperationException x =
+                    assertThrows(OperationException.class, () -> g.pullRequest(req(PR), any -> false), bad);
             assertFalse(x.getMessage().contains("pw-secret"), x.getMessage());
         }
         remote("https://u:pw-secret@gitlab.com/g/p.git");
-        OperationException x = assertThrows(OperationException.class, () -> g.pullRequest(req(PR)));
+        OperationException x = assertThrows(OperationException.class, () -> g.pullRequest(req(PR), any -> false));
         assertTrue(
                 x.getMessage().contains("user name or password")
                         && !x.getMessage().contains("pw-secret"),
                 x.getMessage());
         remote("git@gitlab.com:g/p.git");
-        assertEquals("tok", g.token(g.pullRequest(req(PR))));
+        assertEquals("tok", g.token(g.pullRequest(req(PR), any -> false)));
     }
 }

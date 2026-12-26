@@ -171,7 +171,8 @@ class GitTokenScopeTest {
             OperationException e = assertThrows(OperationException.class, () -> g.run(req(json)), json);
             assertTrue(e.getMessage().contains("user name or password"), e.getMessage());
             assertFalse(e.getMessage().contains("pw-in-url-123"), e.getMessage());
-            OperationException s = assertThrows(OperationException.class, () -> g.summary(req(json)), json);
+            OperationException s =
+                    assertThrows(OperationException.class, () -> g.summary(req(json), x -> false, null), json);
             assertFalse(s.getMessage().contains("pw-in-url-123"), s.getMessage());
         }
         assertEquals(before, srv.requests.size(), "git never connected");

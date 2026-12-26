@@ -261,7 +261,7 @@ class GitWorkFilesTest {
 
     private static boolean mentions(String line, Predicate<String> h) {
         long later = System.nanoTime() + Duration.ofMinutes(1).toNanos();
-        return GitOutputFilter.mentions(line, new NameChecks(h, later, NameChecks.MAX_LOOKS));
+        return GitOutputFilter.mentions(line, false, new NameChecks(h, later, NameChecks.MAX_PARTS, p -> false));
     }
 
     /** Every label git prints before a name, and git's messages that hold one, in the forms git words them. */

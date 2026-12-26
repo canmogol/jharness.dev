@@ -173,7 +173,9 @@ class GitOperationsTest {
                 0,
                 git.run(req("{\"op\":\"switch\",\"branch\":\"nowhere\"}")).exitCode(),
                 "a missing branch without create fails");
-        assertEquals("git switch -c x", git.summary(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
+        assertEquals(
+                "git switch -c x",
+                git.summary(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}"), x -> false, null));
         assertEquals(Operation.Kind.GIT_WRITE, GitOperations.kind(req("{\"op\":\"switch\",\"branch\":\"x\"}")));
         for (String bad : List.of("-x", "--orphan", "a..b", "x.lock", "a:b", "+x", "x/", "a@{1}", "a b", "", "x.")) {
             assertThrows(
@@ -212,31 +214,34 @@ class GitOperationsTest {
         sh(exe.path().toString(), "switch", "-q", "-c", "docs-move");
         String pr = "{\"op\":\"pr\",\"title\":\"Move the docs\",\"body\":\"Why\",\"base\":\"main\"}";
         GitOperations gh = withToken(false);
-        assertThrows(OperationException.class, () -> gh.pullRequest(req(pr)), "no remote");
+        assertThrows(OperationException.class, () -> gh.pullRequest(req(pr), x -> false), "no remote");
         // Spec 172: gitlab.com is a known host now; a host nobody named is still refused, saying which remotes work.
         sh(exe.path().toString(), "remote", "add", "origin", "https://git.example.org/o/r.git");
-        OperationException other = assertThrows(OperationException.class, () -> gh.pullRequest(req(pr)));
+        OperationException other = assertThrows(OperationException.class, () -> gh.pullRequest(req(pr), x -> false));
         assertTrue(other.getMessage().contains("https://github.com/OWNER/REPO"), other.getMessage());
         sh(exe.path().toString(), "remote", "set-url", "origin", "https://github.com/canmogol/menu.stream.git");
-        GitOperations.PullRequest p = gh.pullRequest(req(pr));
+        GitOperations.PullRequest p = gh.pullRequest(req(pr), x -> false);
         assertEquals(
                 new GitOperations.PullRequest(
                         "canmogol", "menu.stream", "Move the docs", "Why", "main", "docs-move", false),
                 p);
         assertEquals(
-                "GitHub pull request on canmogol/menu.stream: docs-move → main: Move the docs", gh.summary(req(pr)));
+                "GitHub pull request on canmogol/menu.stream: docs-move → main: Move the docs",
+                gh.summary(req(pr), x -> false, null));
         assertEquals("tok-123", gh.githubToken(p));
         // Spec 134: no token for the repository: the message names its keys, the secret, the permissions and the
         // restart.
-        OperationException noToken = assertThrows(OperationException.class, () -> git.pullRequest(req(pr)));
+        OperationException noToken = assertThrows(OperationException.class, () -> git.pullRequest(req(pr), x -> false));
         assertTrue(
                 noToken.getMessage().contains("\"github.com/canmogol/menu.stream\": \"GITHUB_TOKEN\""),
                 noToken.getMessage());
         assertEquals("github.com/canmogol/menu.stream", GitOperations.unmappedGithubTarget(noToken.getMessage()));
         assertEquals(
                 "other",
-                gh.pullRequest(req(
-                                "{\"op\":\"pr\",\"title\":\"T\",\"base\":\"main\",\"head\":\"other\",\"draft\":true}"))
+                gh.pullRequest(
+                                req(
+                                        "{\"op\":\"pr\",\"title\":\"T\",\"base\":\"main\",\"head\":\"other\",\"draft\":true}"),
+                                any -> false)
                         .head());
         for (String bad : List.of(
                 "{\"op\":\"pr\",\"base\":\"main\"}",
@@ -246,14 +251,14 @@ class GitOperationsTest {
                 "{\"op\":\"pr\",\"title\":\"T\",\"base\":\"docs-move\"}",
                 "{\"op\":\"pr\",\"title\":\"" + "x".repeat(GitOperations.TITLE_MAX + 1) + "\",\"base\":\"main\"}",
                 "{\"op\":\"pr\",\"title\":\"T\",\"base\":\"main\",\"repo\":\"other/repo\"}")) {
-            assertThrows(OperationException.class, () -> gh.pullRequest(req(bad)), bad);
+            assertThrows(OperationException.class, () -> gh.pullRequest(req(bad), x -> false), bad);
         }
         assertThrows(OperationException.class, () -> gh.run(req(pr)), "pr never runs git");
         OperationException offline =
-                assertThrows(OperationException.class, () -> withToken(true).pullRequest(req(pr)));
+                assertThrows(OperationException.class, () -> withToken(true).pullRequest(req(pr), x -> false));
         assertTrue(offline.getMessage().contains("offline"), offline.getMessage());
         sh(exe.path().toString(), "remote", "set-url", "origin", "https://github.com/a/b/c.git");
-        assertThrows(OperationException.class, () -> gh.pullRequest(req(pr)), "not OWNER/REPO");
+        assertThrows(OperationException.class, () -> gh.pullRequest(req(pr), x -> false), "not OWNER/REPO");
     }
 
     /** Spec 134, AC-04: a pull request uses its repository's key, then its owner's, then github.com's; never another repository's. */
@@ -276,16 +281,17 @@ class GitOperationsTest {
                 java.util.Map.of("github.com/a/x", "AX_TOKEN"));
         String pr = "{\"op\":\"pr\",\"title\":\"T\",\"base\":\"main\"}";
         sh(exe.path().toString(), "remote", "add", "origin", "https://github.com/a/x.git");
-        GitOperations.PullRequest ax = g.pullRequest(req(pr));
+        GitOperations.PullRequest ax = g.pullRequest(req(pr), x -> false);
         assertEquals("tok-ax", g.githubToken(ax));
         assertEquals("the token in AX_TOKEN (git.credentials key \"github.com/a/x\")", g.githubTokenSource(ax));
-        assertEquals("tok-ax", g.githubToken(g.pullRequest(req(pr.replace("}", ",\"head\":\"other\"}")))));
+        assertEquals("tok-ax", g.githubToken(g.pullRequest(req(pr.replace("}", ",\"head\":\"other\"}")), x -> false)));
         sh(exe.path().toString(), "remote", "set-url", "origin", "https://github.com/B/z");
-        assertEquals("tok-b", g.githubToken(g.pullRequest(req(pr))), "the owner's key, ignoring case");
+        assertEquals("tok-b", g.githubToken(g.pullRequest(req(pr), x -> false)), "the owner's key, ignoring case");
         for (String other :
                 List.of("https://github.com/a/y.git", "https://github.com/c/x.git", "https://github.com/a/X.git")) {
             sh(exe.path().toString(), "remote", "set-url", "origin", other);
-            OperationException e = assertThrows(OperationException.class, () -> g.pullRequest(req(pr)), other);
+            OperationException e =
+                    assertThrows(OperationException.class, () -> g.pullRequest(req(pr), x -> false), other);
             assertTrue(
                     e.getMessage().contains("needs a GitHub token, and none is mapped")
                             && e.getMessage().contains("Pull requests: read and write"),
@@ -293,7 +299,7 @@ class GitOperationsTest {
             assertFalse(e.getMessage().contains("tok-"), e.getMessage());
         }
         sh(exe.path().toString(), "remote", "set-url", "origin", "https://u:tok-in-url@github.com/a/x.git");
-        OperationException e = assertThrows(OperationException.class, () -> g.pullRequest(req(pr)));
+        OperationException e = assertThrows(OperationException.class, () -> g.pullRequest(req(pr), x -> false));
         assertTrue(
                 e.getMessage().contains("user name or password")
                         && !e.getMessage().contains("tok-in-url"),

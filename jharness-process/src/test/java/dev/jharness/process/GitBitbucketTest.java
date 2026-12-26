@@ -95,18 +95,20 @@ class GitBitbucketTest {
                 "git@bitbucket.org:acme/menu.git",
                 "ssh://git@bitbucket.org/acme/menu.git")) {
             remote(url);
-            GitOperations.PullRequest p = g.pullRequest(req(PR.replace("}", ",\"draft\":true}")));
+            GitOperations.PullRequest p = g.pullRequest(req(PR.replace("}", ",\"draft\":true}")), x -> false);
             assertSame(BitbucketCloudForge.INSTANCE, p.forge(), url);
             assertEquals("bitbucket.org", p.where().host());
             assertEquals("tok-acme", g.token(p), url);
             assertEquals("the token in the secret (git.credentials key \"bitbucket.org/acme\")", g.tokenSource(p));
             assertEquals(
                     "Bitbucket Cloud pull request on acme/menu: work → main (draft): Move the docs",
-                    g.summary(req(PR.replace("}", ",\"draft\":true}"))));
+                    g.summary(req(PR.replace("}", ",\"draft\":true}")), x -> false, null));
         }
         GitOperations apiOnly = git(Map.of("api.bitbucket.org", "tok-api"), Forges.builtIn());
         OperationException e = assertThrows(
-                OperationException.class, () -> apiOnly.pullRequest(req(PR)), "the API host's key doesn't count");
+                OperationException.class,
+                () -> apiOnly.pullRequest(req(PR), x -> false),
+                "the API host's key doesn't count");
         assertTrue(
                 e.getMessage()
                                 .startsWith(
@@ -133,25 +135,25 @@ class GitBitbucketTest {
                 "ssh://git@bitbucket.acme.corp:7999/PLAT/api.git",
                 "git@bitbucket.acme.corp:PLAT/api.git")) {
             remote(url);
-            GitOperations.PullRequest p = g.pullRequest(req(PR));
+            GitOperations.PullRequest p = g.pullRequest(req(PR), x -> false);
             assertSame(BitbucketDataCenterForge.INSTANCE, p.forge(), url);
             assertEquals("PLAT", p.owner());
             assertEquals("api", p.repo());
             assertEquals("tok-repo", g.token(p), url + ": the project and repository key, never scm");
             assertEquals(
                     "Bitbucket Data Center pull request on bitbucket.acme.corp/PLAT/api: work → main: Move the docs",
-                    g.summary(req(PR)));
+                    g.summary(req(PR), x -> false, null));
         }
         remote("https://bitbucket.acme.corp/scm/OTHER/web.git");
-        assertEquals("tok-host", g.token(g.pullRequest(req(PR))));
+        assertEquals("tok-host", g.token(g.pullRequest(req(PR), x -> false)));
         GitOperations unnamed = git(Map.of("bitbucket.acme.corp", "tok-host"), Forges.builtIn());
-        OperationException e = assertThrows(OperationException.class, () -> unnamed.pullRequest(req(PR)));
+        OperationException e = assertThrows(OperationException.class, () -> unnamed.pullRequest(req(PR), x -> false));
         assertTrue(
                 e.getMessage().contains("\"hosts\": {\"bitbucket.acme.corp\": \"KIND\"}")
                         && e.getMessage().contains("bitbucket-datacenter"),
                 e.getMessage());
         remote("https://bitbucket.acme.corp/bitbucket/scm/PLAT/api.git");
-        e = assertThrows(OperationException.class, () -> g.pullRequest(req(PR)));
+        e = assertThrows(OperationException.class, () -> g.pullRequest(req(PR), x -> false));
         assertTrue(e.getMessage().contains("isn't supported"), e.getMessage());
     }
 
@@ -211,7 +213,7 @@ class GitBitbucketTest {
     void personalRepositoriesHaveKeysThatWork() throws Exception {
         remote("https://bitbucket.acme.corp/scm/~jane/notes.git");
         OperationException e = assertThrows(
-                OperationException.class, () -> git(Map.of(), HOSTS).pullRequest(req(PR)));
+                OperationException.class, () -> git(Map.of(), HOSTS).pullRequest(req(PR), x -> false));
         assertTrue(
                 e.getMessage().contains("\"bitbucket.acme.corp/~jane/notes\": \"BITBUCKET_TOKEN\"")
                         && e.getMessage().contains("\"bitbucket.acme.corp/~jane\""),
@@ -220,7 +222,7 @@ class GitBitbucketTest {
                 List.of("bitbucket.acme.corp/~jane/notes", "bitbucket.acme.corp/~jane", "bitbucket.acme.corp/~Jane")) {
             dev.jharness.config.GitCredentials.Key.parse(key); // the suggested keys parse
             GitOperations g = git(Map.of(key, "tok-jane", "bitbucket.acme.corp/~bob", "tok-bob"), HOSTS);
-            assertEquals("tok-jane", g.token(g.pullRequest(req(PR))), key);
+            assertEquals("tok-jane", g.token(g.pullRequest(req(PR), x -> false)), key);
             assertEquals("tok-jane", g.tokenFor("https://bitbucket.acme.corp/scm/~jane/notes.git"), key + ": git too");
             assertEquals(
                     List.of(Map.entry(

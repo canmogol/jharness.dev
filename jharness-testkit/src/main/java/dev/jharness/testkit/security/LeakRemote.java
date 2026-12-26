@@ -51,7 +51,8 @@ import java.util.function.BooleanSupplier;
  */
 final class LeakRemote {
 
-    static final Set<String> COVERS = Set.of("git.fetch", "git.pull", "git.push", "git.clone");
+    static final Set<String> COVERS =
+            Set.of("git.fetch", "git.pull", "git.push", "git.clone", "git.pr", "git.prList", "git.prView");
 
     private final LeakScene scene = new LeakScene();
     private final LeakPlants plants = new LeakPlants();
@@ -230,6 +231,9 @@ final class LeakRemote {
                     "{\"op\": \"clone\", \"url\": \"" + server.url() + "\", \"dir\": \"half\"}",
                     () -> Files.exists(ws.resolve("half/.git")),
                     "checkout failed");
+            // Pull requests go to the host's API, but git says which host: a remote can be a folder of the user's.
+            git(ws, "remote", "add", "local", folder.path(theirs) + "/r.git");
+            pulls();
             String in = LeakSearch.newName();
             Path hidden = plants.secret("in a folder git's settings pass", ws.resolve(in + ".key/x"), in, null)
                     .file();
@@ -251,6 +255,34 @@ final class LeakRemote {
         if (!hook.toFile().setExecutable(true)) {
             throw new IllegalStateException("can't make a hook of " + hook);
         }
+    }
+
+    /**
+     * The operations on pull requests, with a remote that no host serves: they are refused with its address. A session's
+     * real hosts aren't reached here, so what a host answers has no row.
+     */
+    private void pulls() {
+        row = "git, pull requests of a remote that is a folder";
+        rows.put(
+                row,
+                new Row(
+                        row,
+                        List.of("api.git", "git.branch"),
+                        List.of("refused: an address that names a file hidden from the agent"),
+                        null,
+                        null,
+                        null,
+                        null));
+        scene.ran.add(row);
+        RunResult r = isolate.run(LeakProbes.PRELUDE + """
+                t(() => api.git({op: 'branch'}));
+                const why = [];
+                for (const more of [{op: 'pr', title: 't', base: 'main'}, {op: 'prList'}, {op: 'prView', number: 1}, {op: 'fetch'},
+                    {op: 'push'}]) {
+                  try { api.git({...more, remote: 'local'}); why.push('answered'); } catch (e) { why.push(e.message); }
+                }
+                end('\\nrefused: ' + [...new Set(why.map((w) => w.replace(/^remote "local" is /, '').replace(/;.*/s, '')))].join(' and '))""", services);
+        scene.answers(row, r.ok() ? r.value() : r.error(), Names.NONE, false);
     }
 
     /** Every operation answers or fails with git's words on its settings. */

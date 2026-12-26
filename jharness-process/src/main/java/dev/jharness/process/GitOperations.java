@@ -605,11 +605,6 @@ public final class GitOperations {
      * Spec 200: checks a {@code prList} or {@code prView} request and finds its repository from the remote's push URL, as
      * {@link #pullRequest} does. No token is needed: without one the read goes without it.
      */
-    public PullTarget pullTarget(ObjectNode req) {
-        return pullTarget(req, null);
-    }
-
-    /** As above; a refusal names no file {@code hidden} hides. */
     public PullTarget pullTarget(ObjectNode req, Predicate<String> hidden) {
         return telling(hidden, () -> pullTarget0(req));
     }
@@ -732,11 +727,6 @@ public final class GitOperations {
      * Spec 114: checks a {@code pr} request and finds its repository and head branch. Spec 172: the remote's push URL is
      * https, ssh or scp-like, on a host {@link Forges} knows; the head defaults to the current branch.
      */
-    public PullRequest pullRequest(ObjectNode req) {
-        return pullRequest(req, null);
-    }
-
-    /** As above; a refusal names no file {@code hidden} hides. */
     public PullRequest pullRequest(ObjectNode req, Predicate<String> hidden) {
         return telling(hidden, () -> pullRequest0(req));
     }
@@ -1044,14 +1034,23 @@ public final class GitOperations {
     private static final java.util.regex.Pattern ON_A_HOST =
             java.util.regex.Pattern.compile("^(?:(?:https?|ssh|git|ftps?|git\\+ssh|ssh\\+git)://|[^/:]+:(?!:|//))");
 
-    /** Every public call that asks git something goes through here, so that no refusal names a hidden file. */
+    /**
+     * Every public call that asks git something goes through here, so that no refusal names a hidden file. Without
+     * {@code hidden} the refusal stays without git's words and the address: who forgets the policy shows less, not more.
+     */
     private <T> T telling(Predicate<String> hidden, java.util.function.Supplier<T> call) {
         try {
             return call.get();
         } catch (GitSaid e) {
-            throw e.shown(filterFor("check", shown(hidden), checkTime(), env(), List.of()));
+            if (hidden == null) {
+                throw e;
+            }
+            throw e.shown(filterFor("check", hidden, checkTime(), env(), List.of()));
         } catch (RemoteAt e) {
-            throw e.shown(filterFor("check", shown(hidden), checkTime(), env(), List.of()));
+            if (hidden == null) {
+                throw e;
+            }
+            throw e.shown(filterFor("check", hidden, checkTime(), env(), List.of()));
         }
     }
 
@@ -2073,13 +2072,7 @@ public final class GitOperations {
     /**
      * One line for the approval prompt (AC-07): the remote's URL for fetch, pull and push, e.g.
      * {@code git push origin main → https://github.com/a/b.git}, which also checks it is HTTPS.
-     */
-    public String summary(ObjectNode req) {
-        return summary(req, null, null);
-    }
-
-    /**
-     * As {@link #summary(ObjectNode)}. Spec 227: add, restore and commit also say what they act on: the paths or the message,
+     * Spec 227: add, restore and commit also say what they act on: the paths or the message,
      * how many files, the names of the files a restore changes, and how many files {@code hidden} hides.
      */
     public String summary(ObjectNode req, Predicate<String> hidden, Undo undo) {
@@ -2118,17 +2111,17 @@ public final class GitOperations {
                                         : " (already at " + ff.upstreamName() + ")");
             }
             case "pr" -> {
-                PullRequest p = pullRequest(req);
+                PullRequest p = pullRequest0(req);
                 yield p.forge().product() + " " + p.forge().noun() + " on " + p.shown() + ": " + p.head() + " → "
                         + p.base() + (p.draft() ? " (draft)" : "") + ": " + p.title();
             }
             case "prList" -> {
-                PullTarget p = pullTarget(req);
+                PullTarget p = pullTarget0(req);
                 yield "list open " + p.forge().product() + " " + p.forge().noun() + "s on " + p.shown() + " (up to "
                         + p.max() + ")";
             }
             case "prView" -> {
-                PullTarget p = pullTarget(req);
+                PullTarget p = pullTarget0(req);
                 yield "view " + p.forge().product() + " " + p.forge().noun() + " "
                         + p.forge().reference(p.number()) + " on " + p.shown();
             }
@@ -2856,11 +2849,20 @@ public final class GitOperations {
         boolean lists = LISTING.contains(op(req));
         if (hidden != null && (lists || NAMING.contains(op(req)))) {
             GitOutputFilter f = filterFor(op(req), hidden, left(closing.time(), t0), env(), List.of())
-                    .remote(closing.address(), closing.cloneFolder(), closing.remotesWords());
+                    .remote(closing.address(), closing.cloneFolder(), closing.remotesWords())
+                    .asked(refsOf(req));
             r = lists && own.exitCode() == 0 ? f.withoutHiddenMessages(r) : f.withoutHiddenNames(r);
         }
         // Last, as a call without time left has none to check these lines, which name no file.
         return suffixed(r, closing.lines(own));
+    }
+
+    /** The branches and tags that a request to a remote or to switch names. */
+    private static List<String> refsOf(ObjectNode req) {
+        return java.util.stream.Stream.of("ref", "branch")
+                .map(f -> req.path(f).asText())
+                .filter(v -> !v.isEmpty())
+                .toList();
     }
 
     /** What is left of a call's time for checking its output: a second at least, so that a call that used it all can say why. */

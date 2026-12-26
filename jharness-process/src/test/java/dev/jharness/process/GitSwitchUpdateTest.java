@@ -117,7 +117,7 @@ class GitSwitchUpdateTest {
         String old = mergedPullRequest();
         assertEquals(
                 "git switch main (fast-forward to origin/main: 2 commits)",
-                git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+                git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"), x -> false, null));
         assertEquals(
                 Operation.Kind.GIT_WRITE,
                 GitOperations.kind(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
@@ -133,7 +133,7 @@ class GitSwitchUpdateTest {
                 r.output());
         assertEquals(
                 "git switch main (already at origin/main)",
-                git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+                git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"), x -> false, null));
         assertEquals(
                 0,
                 git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"))
@@ -211,7 +211,7 @@ class GitSwitchUpdateTest {
         sh("fetch", "-q", "origin");
         assertThrows(
                 OperationException.class,
-                () -> git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")),
+                () -> git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"), x -> false, null),
                 "refused before asking");
         OperationException d = assertThrows(
                 OperationException.class,
@@ -310,7 +310,7 @@ class GitSwitchUpdateTest {
         assertEquals(
                 List.of("switch", "--no-overwrite-ignore", "-c", "x"),
                 git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
-        assertEquals("git switch main", git.summary(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
+        assertEquals("git switch main", git.summary(req("{\"op\":\"switch\",\"branch\":\"main\"}"), x -> false, null));
         mergedPullRequest();
         assertEquals(
                 0,
@@ -352,7 +352,7 @@ class GitSwitchUpdateTest {
         sh("fetch", "-q", "origin");
         assertEquals(
                 "git switch main (fast-forward to origin/main: 1 commit)",
-                git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}")));
+                git.summary(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"), x -> false, null));
         ProcessResult r = git.run(req("{\"op\":\"switch\",\"branch\":\"main\",\"update\":true}"));
         assertEquals(0, r.exitCode(), r.output());
         assertNotEquals(old, rev("main"));
