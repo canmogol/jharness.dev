@@ -1,0 +1,128 @@
+package dev.jharness.process;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.security.FilePolicy;
+import dev.jharness.security.LinkedFiles;
+import dev.jharness.security.Workspace;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** What the session's {@link LinkedFiles} holds is hidden from processes, with no link that leads there. */
+class LinkedFilesSandboxTest {
+
+    @TempDir
+    Path tmp;
+
+    Path ws;
+    Path home;
+    final LinkedFiles linked = new LinkedFiles();
+    ChildSandbox.Policy policy;
+
+    @BeforeEach
+    void plant() throws Exception {
+        ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        home = Files.createDirectories(tmp.resolve("home")).toRealPath();
+        Files.createDirectories(ws.resolve("cfg"));
+        Files.createDirectories(ws.resolve("folder"));
+        Files.writeString(ws.resolve("cfg/dev.txt"), "DEV\n");
+        Files.writeString(ws.resolve("folder/in.txt"), "IN\n");
+        Files.writeString(ws.resolve("plain.txt"), "PLAIN\n");
+        policy = ChildSandbox.Policy.forSession(
+                        ws, Files.createDirectories(tmp.resolve("t")).toRealPath(), home)
+                .withLinked(linked);
+    }
+
+    private List<Path> hidden(String... reads) {
+        return ChildSandbox.deniedInWorkspace(policy, List.of(reads)).stream()
+                .sorted()
+                .toList();
+    }
+
+    private ProcessRunner runner() {
+        ChildSandbox sandbox = ChildSandbox.detect(policy);
+        assumeTrue(sandbox.available(), "no OS sandbox here");
+        return new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, sandbox);
+    }
+
+    private String sh(ProcessRunner runner, String code) throws Exception {
+        Path probe = Files.writeString(ws.resolve("probe.sh"), "#!/bin/sh\n" + code + "\necho end\n");
+        assertTrue(probe.toFile().setExecutable(true));
+        ProcessResult r = runner.run(new Executable("probe", probe), List.of(), ws, Duration.ofSeconds(30), Map.of());
+        assertEquals(0, r.exitCode(), r.output());
+        return r.full();
+    }
+
+    /** Entries added after the sandbox was made count for the next process; the files are held in place. */
+    @Test
+    void aProcessDoesNotSeeThem() throws Exception {
+        ProcessRunner runner = runner();
+        String cat = "cat cfg/dev.txt folder/in.txt plain.txt 2>/dev/null";
+        assertEquals("DEV\nIN\nPLAIN\nend\n", sh(runner, cat));
+        linked.add(ws.resolve("cfg/dev.txt"));
+        linked.add(ws.resolve("folder"));
+        linked.add(ws.resolve("gone.txt"));
+        linked.add(ws.resolve("gone/too"));
+        assertEquals("PLAIN\nend\n", sh(runner, cat));
+        sh(runner, "mv cfg cfg2 2>/dev/null; rm -f cfg/dev.txt 2>/dev/null; true");
+        assertEquals("DEV\n", Files.readString(ws.resolve("cfg/dev.txt")));
+    }
+
+    @Test
+    void thePolicysCopiesKeepTheList() {
+        assertSame(linked, policy.withReadable(List.of()).linked());
+        assertSame(linked, ChildSandbox.detect(policy).policy().linked());
+    }
+
+    /** What leads elsewhere, is gone, or would hide the workspace, is left out; a tool's reads give back what a list names. */
+    @Test
+    void whatIsHidden() throws Exception {
+        linked.add(ws.resolve("cfg/dev.txt"));
+        linked.add(ws.resolve("gone.txt"));
+        linked.add(ws);
+        linked.add(ws.getParent());
+        assertEquals(List.of(ws.resolve("cfg/dev.txt")), hidden());
+        // A link on the list hides what it leads to now.
+        Files.createSymbolicLink(ws.resolve("now"), Path.of("plain.txt"));
+        linked.add(ws.resolve("now"));
+        assertEquals(List.of(ws.resolve("cfg/dev.txt"), ws.resolve("plain.txt")), hidden());
+        assertEquals(hidden(), hidden("cfg/dev.txt"), "only the deny list's own files can be given back");
+    }
+
+    /** git add of a folder leaves the file out and counts it, as a deny-listed one. */
+    @Test
+    void gitAddLeavesThemOut() throws Exception {
+        ProcessRunner runner = runner();
+        linked.add(ws.resolve("cfg/dev.txt"));
+        Files.writeString(ws.resolve("cfg/other.txt"), "x\n");
+        Executable git = Executables.resolve("git", ws).orElseThrow();
+        Process init = new ProcessBuilder(git.path().toString(), "init", "-q")
+                .directory(ws.toFile())
+                .redirectErrorStream(true)
+                .start();
+        String said = new String(init.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, init.waitFor(), said);
+        FilePolicy files = new FilePolicy(new Workspace(ws), List.of(), List.of(), home, linked);
+        GitOperations ops = new GitOperations(runner, git, new Workspace(ws), Duration.ofSeconds(30));
+        assertEquals("cfg", files.stage("cfg").relative());
+        String added = ops.run(Json.parseObject("{\"op\": \"add\", \"paths\": [\"cfg\"]}"), files::hidden)
+                .output();
+        assertTrue(added.contains("hidden from the agent"), added);
+        assertFalse(added.contains("dev.txt"), added);
+        String status =
+                ops.run(Json.parseObject("{\"op\": \"status\"}"), files::hidden).output();
+        assertTrue(status.contains("A  cfg/other.txt"), status);
+        assertFalse(status.contains("dev.txt"), status);
+    }
+}

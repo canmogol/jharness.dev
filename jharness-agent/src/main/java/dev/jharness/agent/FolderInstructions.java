@@ -102,24 +102,22 @@ public final class FolderInstructions {
     }
 
     private final Workspace ws;
-    private final List<String> deny;
-    /** Spec 212: the session's home, whose .jharness no file reaches. */
-    private final Path home;
+    /** The session's own, so that a file it hides is hidden here too. */
+    private final FilePolicy policy;
 
     private final boolean enabled;
     private final Map<String, State> agents = new ConcurrentHashMap<>();
 
-    /** @param home the session's home, whose {@code .jharness} no file reaches (spec 212, review R2 of PR #343), or null */
-    public FolderInstructions(Workspace ws, Path home, List<String> deny, boolean enabled) {
-        this.ws = ws;
-        this.home = home;
-        this.deny = deny == null ? List.of() : List.copyOf(deny);
+    /** @param policy the session's file policy */
+    public FolderInstructions(FilePolicy policy, boolean enabled) {
+        this.ws = policy.workspace();
+        this.policy = policy;
         this.enabled = enabled;
     }
 
     /** Off: nothing is marked or loaded. */
-    public static FolderInstructions off(Workspace ws) {
-        return new FolderInstructions(ws, null, List.of(), false);
+    public static FolderInstructions off(FilePolicy policy) {
+        return new FolderInstructions(policy, false);
     }
 
     public boolean enabled() {
@@ -250,7 +248,6 @@ public final class FolderInstructions {
             List<String> listed = st.listed.get();
             List<String> names = names(listed);
             Set<Path> inPrompt = inPrompt(listed);
-            FilePolicy policy = new FilePolicy(ws, List.of(), deny, home);
             StringBuilder text = new StringBuilder();
             List<Found> found = new ArrayList<>();
             for (String m : marked) {
@@ -265,7 +262,7 @@ public final class FolderInstructions {
                     List<InstructionFiles.Refused> refused = new ArrayList<>();
                     for (String name : names) {
                         String path = folder + "/" + name;
-                        Object r = InstructionFiles.one(ws, policy, path);
+                        Object r = InstructionFiles.one(policy, path);
                         if (r == null) {
                             continue;
                         }

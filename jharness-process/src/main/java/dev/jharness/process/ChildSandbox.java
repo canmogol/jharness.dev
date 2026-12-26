@@ -3,6 +3,7 @@ package dev.jharness.process;
 import dev.jharness.events.RealPath;
 import dev.jharness.security.DenyList;
 import dev.jharness.security.HiddenHome;
+import dev.jharness.security.LinkedFiles;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -91,17 +92,26 @@ public final class ChildSandbox {
      *     stand-in is made once under the host's temp folder and never made again there
      * @param readable folders and files every child may read besides the allowlist's own (spec 197, {@code processes.readable});
      *     on Linux only, where a child's root holds nothing else ({@link RootAllowlist})
+     * @param linked the session's list of what denied links lead to, which its file policy has too
      */
-    public record Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny, Path state, List<Path> readable) {
+    public record Policy(
+            Path workspace,
+            Path tmp,
+            List<Path> hidden,
+            DenyList deny,
+            Path state,
+            List<Path> readable,
+            LinkedFiles linked) {
 
         public Policy {
             hidden = List.copyOf(hidden);
             java.util.Objects.requireNonNull(deny, "deny");
+            java.util.Objects.requireNonNull(linked, "linked");
             readable = List.copyOf(readable);
         }
 
         public Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny, Path state) {
-            this(workspace, tmp, hidden, deny, state, List.of());
+            this(workspace, tmp, hidden, deny, state, List.of(), new LinkedFiles());
         }
 
         /** Not a session's: no state folder. */
@@ -111,7 +121,12 @@ public final class ChildSandbox {
 
         /** The same policy, with these folders readable too (spec 197). */
         public Policy withReadable(List<Path> r) {
-            return new Policy(workspace, tmp, hidden, deny, state, r);
+            return new Policy(workspace, tmp, hidden, deny, state, r, linked);
+        }
+
+        /** The same policy, with the session's list. */
+        public Policy withLinked(LinkedFiles l) {
+            return new Policy(workspace, tmp, hidden, deny, state, readable, l);
         }
 
         /** With the built-in deny list. */
@@ -592,7 +607,8 @@ public final class ChildSandbox {
                     p.hidden().stream().map(ChildSandbox::realOrAbsolute).toList(),
                     p.deny(),
                     p.state(),
-                    p.readable());
+                    p.readable(),
+                    p.linked());
         } catch (RealPath.Reserved e) {
             throw new OperationException(e.getMessage());
         } catch (IOException e) {

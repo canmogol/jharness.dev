@@ -353,30 +353,10 @@ public final class HostApi {
         }
     }
 
-    /**
-     * The file a checked path names, opened through the folders from its root (the
-     * workspace or its mount) without following a link, so a folder swapped since the check for a link to the JHarness
-     * folder or out of the workspace is refused, never read through.
-     */
-    private SeekableByteChannel open(Path p, boolean mounted, String rel) throws IOException {
-        Path root = s.workspace().root();
-        if (mounted) {
-            root = s.files().mounts().stream()
-                    .filter(p::startsWith)
-                    .max(java.util.Comparator.comparingInt(Path::getNameCount))
-                    .orElseThrow(() -> new IllegalArgumentException(rel + " is in no mount now"));
-        }
-        try {
-            return PlainFiles.openForReading(root, p);
-        } catch (PlainFiles.NotPlain e) {
-            throw new IllegalArgumentException(
-                    rel + " changed after it was checked (" + e.getMessage() + "); nothing was read");
-        }
-    }
-
-    /** A workspace file's bytes, read as {@link #open} does; null when it is larger than {@code max}. */
+    /** A workspace file's bytes, read as {@link CheckedFiles} does; null when it is larger than {@code max}. */
     private byte[] workspaceBytes(Path p, long max) throws IOException {
-        try (SeekableByteChannel ch = open(p, false, s.workspace().relative(p))) {
+        try (SeekableByteChannel ch =
+                CheckedFiles.open(s.files(), p, false, s.workspace().relative(p))) {
             long size = ch.size();
             return size > max ? null : Reads.all(ch, size);
         }
@@ -595,7 +575,7 @@ public final class HostApi {
                         throw new IllegalArgumentException(
                                 Files.isDirectory(p) ? rel + " is a folder" : "no such file: " + rel);
                     }
-                    try (SeekableByteChannel ch = open(p, mounted, rel)) {
+                    try (SeekableByteChannel ch = CheckedFiles.open(s.files(), p, mounted, rel)) {
                         if (!o.isEmpty()) {
                             // Spec 061: a part of the file, by lines or bytes, as UTF-8 text.
                             return Reads.text(ch, rel, o);
@@ -648,7 +628,7 @@ public final class HostApi {
                         throw new IllegalArgumentException(
                                 Files.isDirectory(p) ? rel + " is a folder" : "no such file: " + rel);
                     }
-                    try (SeekableByteChannel ch = open(p, mounted, rel)) {
+                    try (SeekableByteChannel ch = CheckedFiles.open(s.files(), p, mounted, rel)) {
                         return Json.write(Reads.bytes(ch, rel, o));
                     }
                 });

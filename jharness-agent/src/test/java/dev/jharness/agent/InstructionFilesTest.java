@@ -2,6 +2,7 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Workspace;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,12 +33,13 @@ class InstructionFilesTest {
         Files.writeString(ws.resolve("docs/STYLE.md"), "style");
         Files.writeString(ws.resolve("JHARNESS.md"), "jharness");
         var l = InstructionFiles.read(
-                new Workspace(ws), null, List.of(), List.of("JHARNESS.md", "AGENTS.md", "CLAUDE.md", "docs/STYLE.md"));
+                new FilePolicy(new Workspace(ws), List.of(), List.of(), null),
+                List.of("JHARNESS.md", "AGENTS.md", "CLAUDE.md", "docs/STYLE.md"));
         assertEquals(List.of("AGENTS.md", "docs/STYLE.md", "JHARNESS.md"), l.names());
         assertEquals(List.of("CLAUDE.md"), l.missing());
         assertTrue(l.refused().isEmpty(), reasons(l).toString());
         assertEquals("jharness", l.files().getLast().text());
-        var none = InstructionFiles.read(new Workspace(ws), null, List.of(), List.of());
+        var none = InstructionFiles.read(new FilePolicy(new Workspace(ws), List.of(), List.of(), null), List.of());
         assertEquals(List.of("JHARNESS.md"), none.names(), "an empty list still reads JHARNESS.md");
     }
 
@@ -55,9 +57,7 @@ class InstructionFilesTest {
         Files.writeString(ws.resolve("private.md"), "hidden");
         Files.createSymbolicLink(ws.resolve("JHARNESS.md"), outside);
         var l = InstructionFiles.read(
-                new Workspace(ws),
-                null,
-                List.of("private.md"),
+                new FilePolicy(new Workspace(ws), List.of(), List.of("private.md"), null),
                 List.of(
                         outside.toString(),
                         "../outside.md",
@@ -101,7 +101,8 @@ class InstructionFilesTest {
         Path ws = ws();
         Files.writeString(ws.resolve("AGENTS.md"), "shared");
         Files.createSymbolicLink(ws.resolve("CLAUDE.md"), ws.resolve("AGENTS.md"));
-        var l = InstructionFiles.read(new Workspace(ws), null, List.of(), List.of("CLAUDE.md", "AGENTS.md"));
+        var l = InstructionFiles.read(
+                new FilePolicy(new Workspace(ws), List.of(), List.of(), null), List.of("CLAUDE.md", "AGENTS.md"));
         assertEquals(List.of("CLAUDE.md"), l.names());
     }
 
@@ -114,7 +115,9 @@ class InstructionFilesTest {
         Files.writeString(ws.resolve("b.md"), "b".repeat(40_000));
         Files.writeString(ws.resolve("c.md"), "c");
         Files.writeString(ws.resolve("JHARNESS.md"), "j".repeat(40_000));
-        var l = InstructionFiles.read(new Workspace(ws), null, List.of(), List.of("huge.md", "a.md", "b.md", "c.md"));
+        var l = InstructionFiles.read(
+                new FilePolicy(new Workspace(ws), List.of(), List.of(), null),
+                List.of("huge.md", "a.md", "b.md", "c.md"));
         assertEquals(List.of("a.md", "b.md", "JHARNESS.md"), l.names());
         assertTrue(
                 reasons(l).getFirst().contains("larger than 1 MiB"), reasons(l).toString());
@@ -144,7 +147,8 @@ class InstructionFilesTest {
                 Files.createDirectories(home.resolve(".jharness")).resolve("secrets"), "MARKER-SECRET");
         Files.createSymbolicLink(ws.resolve("AGENTS.md"), secret);
         Files.createSymbolicLink(ws.resolve("JHARNESS.md"), secret);
-        var l = InstructionFiles.read(new Workspace(ws), home, List.of(), List.of("AGENTS.md"));
+        var l = InstructionFiles.read(
+                new FilePolicy(new Workspace(ws), List.of(), List.of(), home), List.of("AGENTS.md"));
         assertEquals(List.of(), l.names(), reasons(l).toString());
         assertEquals(2, l.refused().size(), reasons(l).toString());
         assertTrue(l.files().stream().noneMatch(f -> f.text().contains("MARKER-SECRET")));

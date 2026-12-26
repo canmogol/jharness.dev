@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.jharness.events.Event;
 import dev.jharness.events.Json;
 import dev.jharness.llm.ChatMessage;
+import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Workspace;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,7 +23,7 @@ class FolderInstructionsTest {
 
     private FolderInstructions folders(List<String> deny, List<String> listed) throws Exception {
         ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
-        FolderInstructions f = new FolderInstructions(new Workspace(ws), null, deny, true);
+        FolderInstructions f = new FolderInstructions(new FilePolicy(new Workspace(ws), List.of(), deny, null), true);
         f.register("main", () -> listed);
         return f;
     }
@@ -213,7 +214,8 @@ class FolderInstructionsTest {
                 List.of("web/src/AGENTS.md"),
                 paths(f.take("main")),
                 "web/ came with the saved conversation; an assistant line doesn't count");
-        FolderInstructions off = new FolderInstructions(new Workspace(ws), null, List.of(), false);
+        FolderInstructions off =
+                new FolderInstructions(new FilePolicy(new Workspace(ws), List.of(), List.of(), null), false);
         off.register("main", () -> List.of("AGENTS.md"));
         off.touched("main", "web");
         assertEquals(FolderInstructions.Take.NONE, off.take("main"));
@@ -240,7 +242,8 @@ class FolderInstructionsTest {
         Path home = Files.createDirectories(ws.resolve("home"));
         Path secret = Files.writeString(
                 Files.createDirectories(home.resolve(".jharness")).resolve("secrets"), "MARKER-SECRET");
-        FolderInstructions f = new FolderInstructions(new Workspace(ws), home, List.of(), true);
+        FolderInstructions f =
+                new FolderInstructions(new FilePolicy(new Workspace(ws), List.of(), List.of(), home), true);
         f.register("main", () -> List.of("AGENTS.md"));
         write("web/x.ts", "x");
         Files.createSymbolicLink(ws.resolve("web/AGENTS.md"), secret);

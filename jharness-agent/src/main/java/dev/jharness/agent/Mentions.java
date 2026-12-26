@@ -2,10 +2,10 @@ package dev.jharness.agent;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.Json;
+import dev.jharness.sandbox.CheckedFiles;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Workspace;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -140,11 +140,9 @@ public final class Mentions {
                     skipped.add(new Skipped(t.display(), "not a regular file"));
                     continue;
                 }
-                long size = Files.size(t.path());
-                byte[] bytes;
-                try (InputStream in = Files.newInputStream(t.path())) {
-                    bytes = in.readNBytes(READ_BYTES);
-                }
+                CheckedFiles.Start read = CheckedFiles.read(files, t, READ_BYTES);
+                long size = read.size();
+                byte[] bytes = read.data();
                 if (binary(bytes)) {
                     skipped.add(new Skipped(t.display(), "a binary file"));
                     continue;
