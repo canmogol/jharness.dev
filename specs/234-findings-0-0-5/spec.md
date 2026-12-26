@@ -73,7 +73,8 @@ The findings of the 0.0.5 release test that are left (`findings/v0.0.5.md`), and
 | --- | --- |
 | Files stay half changed after Esc | As in spec 232: git has no way back from there |
 | `moveFile` doesn't change the letter case in one step | It was built and taken out again: `/undo` of it had to follow every further spelling by the user or by git, which cost more risk than the step is worth |
-| When the text differs too, or the name has a third spelling, `/undo` on such a disk stops with "these files changed since the agent wrote them" and needs `--force` | The disk shows the new file under the old name, and whose change it is can't be told; nothing is lost |
+| When the text differs too, or the name has a third spelling, `/undo` on such a disk stops with "these files changed since the agent wrote them" and needs `--force` | The disk shows the new file under the old name, and whose change it is can't be told; nothing is lost without `--force` |
+| When the undone turns changed a file under two spellings, which takes a new spelling by the user or by git, `--force` may bring back the text of the later one, and rarely an undo without it does | Older than this spec. The older text stays in the session's folder under `~/.jharness/checkpoints`; undoing one turn at a time avoids it when the changes are in different turns |
 | Once a name has another letter case, `api.git` `restore` can't name the file, by its old name or its new one: git gets the name on the disk, which its index doesn't know | It is refused with git's words and changes nothing; `restore` of the folder works |
 | Hashes put off by Esc cost their time at the next `/undo` or change | Reading the files is what took the time |
 | A git call of a background subagent isn't in the main agent's notice | Esc doesn't stop it |

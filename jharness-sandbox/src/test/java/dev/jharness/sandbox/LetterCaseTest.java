@@ -217,6 +217,10 @@ class LetterCaseTest {
         git("commit", "-q", "-m", "price");
         js("api.moveFile('price.js', 'tmp.js'); api.moveFile('tmp.js', 'Price.js')");
         if (ignoresCase) {
+            // git leaves a file alone, its name too, while the text is the index's; and in the turn of the moves
+            // api.git doesn't restore it, as it can't tell whose change it is.
+            js("api.writeFile('Price.js', 'edited\\n')");
+            turn = 2;
             js("api.git({op: 'restore', paths: ['.']})");
         } else {
             Path p = root.resolve("Price.js");
