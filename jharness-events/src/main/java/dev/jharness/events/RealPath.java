@@ -146,6 +146,9 @@ public final class RealPath {
      */
     public static Path orAbsolute(Path p) {
         Path a = p.toAbsolutePath().normalize();
+        if (shown() == null && !Files.exists(p)) {
+            return a; // as below, without the cost of an exception for each name that isn't there
+        }
         try {
             plain(a);
             return of(p);

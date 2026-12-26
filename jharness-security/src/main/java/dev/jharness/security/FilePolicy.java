@@ -239,7 +239,11 @@ public final class FilePolicy {
     }
 
     private Optional<Path> jharnessFolder(List<Path> forms, boolean holding) {
-        for (Path j : jharnessFolders()) {
+        return jharnessFolder(forms, holding, jharnessFolders());
+    }
+
+    private static Optional<Path> jharnessFolder(List<Path> forms, boolean holding, List<Path> folders) {
+        for (Path j : folders) {
             for (Path x : forms) {
                 if (under(x, j) || holding && under(j, x)) {
                     return Optional.of(j);
@@ -361,6 +365,57 @@ public final class FilePolicy {
         Optional<Path> known = now.folders()
                 .computeIfAbsent(folder, x -> Optional.ofNullable(now.places().by(x)));
         return with(s, known.map(k -> k.resolve(name)).orElse(null));
+    }
+
+    /**
+     * What the disk says of the folders in which {@link #hidden} was asked about names that aren't there, for a second: each
+     * folder's {@link #formsOfResult}, and JHarness's own folders. An answer that is a second old can't show a file, as there
+     * is none at such a name.
+     */
+    private record Above(long until, List<Path> jharness, java.util.Map<Path, List<Path>> forms) {}
+
+    private volatile Above above;
+
+    private Above above() {
+        Above a = above;
+        if (a == null || System.nanoTime() - a.until() > 0) {
+            a = new Above(
+                    System.nanoTime() + 1_000_000_000L,
+                    jharnessFolders(),
+                    new java.util.concurrent.ConcurrentHashMap<>());
+            above = a;
+        }
+        return a;
+    }
+
+    /**
+     * The folder in which an absolute path stops existing, or null when all of it is there or that can't be told by its
+     * names. Past that folder the disk can't change what the path means: there is no link, no other spelling and no build
+     * folder, so only the folder has to be looked up, once for all names in it.
+     */
+    private static Path lastFolderThere(Path from, Path a) {
+        if (!a.equals(a.normalize()) || !a.startsWith(from) || RealPath.reserved(a)) {
+            return null;
+        }
+        Path at = from;
+        for (int i = from.getNameCount(); i < a.getNameCount(); i++) {
+            Path next = at.resolve(a.getName(i));
+            if (!java.nio.file.Files.exists(next, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                return at;
+            }
+            at = next;
+        }
+        return null;
+    }
+
+    /** {@link #formsOfResult} of a path that isn't there past {@code folder}. */
+    private List<Path> formsBelow(Path folder, Path a) {
+        List<Path> forms = above().forms().computeIfAbsent(folder, f -> {
+            List<Path> s = spelled(f);
+            return with(s, asked().places().by(s.getLast()));
+        });
+        Path rest = folder.relativize(a);
+        return forms.stream().map(f -> f.resolve(rest)).toList();
     }
 
     /**
@@ -533,6 +588,12 @@ public final class FilePolicy {
      * JHarness's own folder, or (spec 216) in one of the home's credential files and folders.
      */
     public boolean hidden(String resultPath) {
+        return hidden(resultPath, false);
+    }
+
+    /** @param everyStep whether each part of the path is looked up on the disk, also where that can't change the answer */
+    boolean hidden(String resultPath, boolean everyStep) {
+        Path there;
         try {
             Path p = Path.of(resultPath);
             if (p.isAbsolute() && !p.equals(RealPath.shorter(p))) {
@@ -540,8 +601,10 @@ public final class FilePolicy {
                 p = Path.of(resultPath);
             }
             Path a = p.isAbsolute() ? p : workspace.root().resolve(p);
-            List<Path> forms = formsOfResult(a);
-            if (jharnessFolder(forms, false).isPresent()
+            there = everyStep ? null : lastFolderThere(p.isAbsolute() ? a.getRoot() : workspace.root(), a);
+            List<Path> forms = there == null ? formsOfResult(a) : formsBelow(there, a);
+            if (jharnessFolder(forms, false, there == null ? jharnessFolders() : above().jharness())
+                            .isPresent()
                     || credential(forms, false).isPresent()) {
                 return true;
             }
@@ -563,7 +626,7 @@ public final class FilePolicy {
         boolean given = isAbsolute(resultPath)
                 ? deny.denied(resultPath) || deny.denied(inWorkspace(resultPath))
                 : deny.deniedInWorkspace(resultPath, this::buildFolder);
-        return given || deniedOnDisk(resultPath);
+        return given || !workspace.root().equals(there) && deniedOnDisk(resultPath);
     }
 
     /** An absolute path in the workspace relative to it, so the globs that count from its top apply; else as it is. */
