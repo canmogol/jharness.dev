@@ -1,6 +1,8 @@
 package dev.jharness.process;
 
+import dev.jharness.events.RealPath;
 import dev.jharness.security.DenyList;
+import dev.jharness.security.LinkedFiles;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.FileVisitResult;
@@ -18,7 +20,9 @@ import java.util.Set;
  * What the deny list hides of the workspace from one run (spec 177), found by walking it: {@code hide}, the files and
  * folders the run can't read, and {@code readOnly}, those a tool's {@code reads} globs give back to it. A denied folder is
  * one entry. {@code .git}, which builds and git read, is left out, and so is what a real {@code node_modules} or
- * {@code target} folder holds (D-249). No link is followed; a denied link hides the file it leads to.
+ * {@code target} folder holds (D-249). No link is followed; a denied link hides the file it leads to, and so does what the
+ * session's {@link dev.jharness.security.LinkedFiles} holds, whether a link still leads there or not. A link to the workspace
+ * or to a folder above it hides nothing: that would leave no run anything to work on.
  *
  * <p>One method decides each folder ({@link Folder} says how) and one each file. Two rules hold whatever {@code files.deny} and {@code reads} say:
  * another deny glob never shows a file that was hidden without it, and a {@code reads} glob never shows what the home's
@@ -72,7 +76,9 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
 
         private final Set<Path> hide = new LinkedHashSet<>();
         private final Set<Path> readOnly = new LinkedHashSet<>();
-        /** Where denied links lead: hidden only for that, not because the deny list names it itself. */
+        /** The session's list. */
+        private final LinkedFiles known;
+        /** Where denied links lead, and what the session's list holds: hidden only for that, not because the deny list names it itself. */
         private final Set<Path> linked = new LinkedHashSet<>();
         /** The folder hidden or given back whole that the walk is in, where it looks at links only; else null. */
         private Path whole;
@@ -85,6 +91,7 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
             this.deny = p.deny();
             this.asWritten = DenyList.only(deny.globs());
             this.reads = DenyList.only(reads);
+            this.known = p.linked();
             for (Path h : homeHidden) {
                 this.homeHidden.add(h.toAbsolutePath().normalize());
                 this.homeHidden.add(ChildSandbox.realOrAbsolute(h));
@@ -157,7 +164,7 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
                 return FileVisitResult.CONTINUE;
             }
             Path real = ChildSandbox.realOrAbsolute(f);
-            if (nothingToHide(f, real, attrs.isSymbolicLink())) {
+            if (attrs.isSymbolicLink() && hidesNothing(real)) {
                 return FileVisitResult.CONTINUE;
             }
             if (whole != null) {
@@ -176,16 +183,15 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
         }
 
         /**
-         * A link is hidden where it leads, as the child would open it; one that leads nowhere, or to the host's {@code /tmp}
-         * outside what the child sees, has nothing to hide. Anything else counts even when it can't be checked again, since
-         * a child may have just made its folder unreadable (spec 210).
+         * A link is hidden where it leads, as the child would open it; one that leads nowhere, to the host's {@code /tmp}
+         * outside what the child sees, or to the workspace or above it, has nothing to hide. A file that is no link counts
+         * even when it can't be checked again, since a child may have just made its folder unreadable (spec 210).
          */
-        private boolean nothingToHide(Path x, Path real, boolean link) {
-            return link && !Files.exists(real)
-                    || !real.equals(x)
-                            && real.startsWith(ChildSandbox.TMP)
-                            && !real.startsWith(ws)
-                            && !real.startsWith(tmp);
+        private boolean hidesNothing(Path real) {
+            return !Files.exists(real)
+                    || real.startsWith(ChildSandbox.TMP) && !real.startsWith(ws) && !real.startsWith(tmp)
+                    // By both paths macOS shows a folder at.
+                    || RealPath.names(ws).stream().anyMatch(w -> w.startsWith(real));
         }
 
         /**
@@ -294,6 +300,12 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
             for (Path x : readOnly) {
                 if (asWritten.deniedEntry(ws.relativize(x))) {
                     named.add(x);
+                }
+            }
+            for (Path x : known.paths()) {
+                Path real = ChildSandbox.realOrAbsolute(x);
+                if (!hidesNothing(real)) {
+                    linked.add(real);
                 }
             }
             for (Path x : linked) {
