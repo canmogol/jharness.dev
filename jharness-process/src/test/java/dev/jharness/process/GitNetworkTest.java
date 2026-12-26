@@ -838,4 +838,283 @@ class GitNetworkTest {
         assertTrue(
                 done.output().contains("Time ran out (7 ms), so git was stopped. Nothing was merged;"), done.output());
     }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // names of hidden files in what git prints
+
+    private java.util.function.Predicate<String> hidden(Path root, String... deny) throws Exception {
+        return new dev.jharness.security.FilePolicy(
+                new Workspace(root),
+                List.of(),
+                List.of(deny),
+                Files.createDirectories(tmp.resolve("home")).toRealPath())::hidden;
+    }
+
+    private Path cloned(String path, String dir) throws Exception {
+        ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url(path) + "\",\"dir\":\"" + dir + "\"}");
+        Path r = ws.resolve(dir);
+        identity(r);
+        return r;
+    }
+
+    private void commit(Path repo, String file) throws Exception {
+        Files.createDirectories(repo.resolve(file).getParent());
+        Files.writeString(repo.resolve(file), file + "\n");
+        GitServer.sh(repo, srv.git.toString(), "add", "-f", file);
+        GitServer.sh(repo, srv.git.toString(), "commit", "-q", "-m", "add a file");
+    }
+
+    private void hook(String repo, String name, String script) throws Exception {
+        Path h = srv.root.resolve(repo).resolve("hooks").resolve(name);
+        Files.createDirectories(h.getParent());
+        Files.writeString(h, "#!/bin/sh\n" + script);
+        assertTrue(h.toFile().setExecutable(true));
+    }
+
+    private static final String LINE = GitWorkFiles.HIDDEN_LINE;
+
+    /** What a server says of a request that fails, in every operation that reaches one. */
+    @Test
+    void aServersErrorNamesNoHiddenFile() throws Exception {
+        Path b = cloned("repo.git", "b");
+        srv.failure = "look at vault/x first\nand .env\r\nplain words\n";
+        for (String op : List.of("fetch", "pull", "push", "clone")) {
+            boolean clone = op.equals("clone");
+            Path root = clone ? ws : b;
+            ProcessResult r = ops(root)
+                    .run(
+                            req(
+                                    clone
+                                            ? "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"c\"}"
+                                            : "{\"op\":\"" + op + "\",\"ref\":\"main\"}"),
+                            hidden(root, "vault"));
+            assertNotEquals(0, r.exitCode());
+            for (String text : List.of(r.output(), r.full())) {
+                assertFalse(text.contains("vault") || text.contains(".env"), op + ": " + text);
+                assertTrue(text.contains("remote: " + LINE), op + ": " + text);
+                assertTrue(text.contains("remote: plain words\n"), op + ": " + text);
+                assertTrue(text.contains("fatal: unable to access '" + srv.url() + "/'"), op + ": " + text);
+            }
+        }
+    }
+
+    /** A hook's text on a push that is declined and on one that is taken; git's own lines after it stay. */
+    @Test
+    void aHooksTextNamesNoHiddenFile() throws Exception {
+        Path b = cloned("repo.git", "b");
+        commit(b, "n.txt");
+        hook(
+                "repo.git",
+                "pre-receive",
+                "printf 'checking .env\\rchecking a.txt\\r\\n' >&2\nprintf '\\033[31m.env\\033[0m is not allowed\\n' >&2\n"
+                        + "echo 'path: config/.env:1' >&2\necho 'ask the owners' >&2\nexit 1\n");
+        ProcessResult r = ops(b).run(req("{\"op\":\"push\",\"ref\":\"main\"}"), hidden(b));
+        assertNotEquals(0, r.exitCode());
+        assertFalse(r.full().contains(".env") || r.output().contains(".env"), r.output());
+        assertTrue(r.output().contains("checking a.txt") && r.output().contains("ask the owners"), r.output());
+        assertTrue(
+                r.output()
+                        .endsWith(
+                                "To " + srv.url() + "\n ! [remote rejected] main -> main (pre-receive hook declined)\n"
+                                        + "error: failed to push some refs to '" + srv.url() + "'\n"),
+                r.output());
+
+        hook("repo.git", "pre-receive", "echo 'stored .env' >&2\n");
+        r = ops(b).run(req("{\"op\":\"push\",\"ref\":\"main\"}"), hidden(b));
+        assertEquals(0, r.exitCode(), r.output());
+        assertFalse(r.output().contains(".env"), r.output());
+        assertTrue(r.output().contains("remote: " + LINE) && r.output().contains("  main -> main\n"), r.output());
+    }
+
+    /** However much a server sends first, git's own reason is checked first and shown; the rest is counted. */
+    @Test
+    void gitsReasonSurvivesAFloodOfText() throws Exception {
+        Path b = cloned("repo.git", "b");
+        commit(b, "n.txt");
+        hook(
+                "repo.git",
+                "pre-receive",
+                "i=0; while [ $i -lt 6000 ]; do echo \"a$i b$i c$i d$i e$i f$i g$i h$i .env\"; i=$((i+1)); done >&2\nexit 1\n");
+        java.util.concurrent.atomic.AtomicInteger looks = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.function.Predicate<String> h = hidden(b);
+        ProcessResult r = ops(b).run(req("{\"op\":\"push\",\"ref\":\"main\"}"), p -> {
+            looks.incrementAndGet();
+            return h.test(p);
+        });
+        assertNotEquals(0, r.exitCode());
+        assertTrue(
+                r.output()
+                        .endsWith(" ! [remote rejected] main -> main (pre-receive hook declined)\n"
+                                + "error: failed to push some refs to '" + srv.url() + "'\n"),
+                r.output().substring(Math.max(0, r.output().length() - 500)));
+        assertFalse(r.output().contains(".env") || r.full().contains(".env"));
+        assertTrue(r.output().contains("not shown") || r.output().contains(LINE), "says so");
+        assertTrue(r.output().length() <= 30_000, "" + r.output().length());
+        // Each name is asked about from one or two places.
+        assertTrue(looks.get() <= 3 * NameChecks.MAX_LOOKS, looks + " looks");
+    }
+
+    /** A clone whose files can't be written names them from its own folder. */
+    @Test
+    void aClonesCheckoutNamesNoHiddenFile() throws Exception {
+        String g = srv.git.toString();
+        Path b = cloned("a/x.git", "b");
+        String blob = GitServer.sh(b, g, "hash-object", "-w", "README.md").strip();
+        String tooLong = "x".repeat(300);
+        int n = 0;
+        for (String name : List.of(tooLong + ".key", "vault/" + tooLong, "conf/" + tooLong, "seen/" + tooLong)) {
+            // git stops at the first file it can't write.
+            GitServer.sh(b, g, "reset", "-q", "--soft", "origin/main");
+            GitServer.sh(b, g, "read-tree", "HEAD");
+            GitServer.sh(b, g, "update-index", "--add", "--cacheinfo", "100644," + blob + "," + name);
+            GitServer.sh(b, g, "commit", "-q", "-m", "a long name");
+            GitServer.sh(b, g, "push", "-q", "-f", srv.root.resolve("a/x.git").toString(), "HEAD:main");
+            String dir = "c" + n++;
+            // The third is hidden only by its place in the new folder.
+            ProcessResult r = ops(ws).run(
+                            req("{\"op\":\"clone\",\"url\":\"" + srv.url("a/x.git") + "\",\"dir\":\"" + dir + "\"}"),
+                            hidden(ws, "vault", dir + "/conf/**"));
+            assertNotEquals(0, r.exitCode());
+            String out = r.output();
+            assertTrue(out.startsWith("Cloning into '" + dir + "'...\n"), out);
+            if (name.startsWith("seen/")) {
+                assertTrue(out.contains(name) && !out.contains(LINE), out);
+            } else {
+                assertTrue(out.contains("error: " + LINE + "\n") && !out.contains("xxx"), out);
+                assertFalse(out.contains(".key") || out.contains("vault") || out.contains("conf/"), out);
+            }
+            assertTrue(out.contains("Clone succeeded, but checkout failed."), out);
+        }
+    }
+
+    /** What a person needs to go on is shown as git wrote it, with a repository and branches named like hidden folders. */
+    @Test
+    void gitsOwnMessagesAreShownWhateverTheRemoteIsCalled() throws Exception {
+        String g = srv.git.toString();
+        GitServer.sh(srv.root, g, "clone", "-q", "--bare", "repo.git", "a/vault");
+        GitServer.sh(srv.root, g, "--git-dir=a/vault", "config", "http.receivepack", "true");
+        String url = srv.url("a/vault");
+        Path b = cloned("a/vault", "b");
+        Path other = cloned("a/vault", "other");
+        java.util.function.Predicate<String> h = hidden(b, "vault", "secrets");
+
+        // A new branch, with the link a server prints for it, and the same link to a hidden file.
+        commit(b, "n.txt");
+        hook(
+                "a/vault",
+                "post-receive",
+                "echo 'Create a pull request by visiting:' >&2\necho '     " + url
+                        + "/pull/new/feature' >&2\necho '     " + url + "/blob/main/.env' >&2\n");
+        GitServer.sh(b, g, "branch", "feature");
+        ProcessResult r = ops(b).run(req("{\"op\":\"push\",\"ref\":\"feature\"}"), h);
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("     " + url + "/pull/new/feature"), r.output());
+        assertTrue(r.output().contains("To " + url + "\n * [new branch]      feature -> feature\n"), r.output());
+        assertFalse(r.output().contains(".env"), r.output());
+        hook("a/vault", "post-receive", "exit 0\n");
+
+        // A push that is rejected.
+        commit(other, "o.txt");
+        GitServer.sh(other, g, "push", "-q", srv.root.resolve("a/vault").toString(), "main", "HEAD:refs/heads/vault/x");
+        r = ops(b).run(req("{\"op\":\"push\",\"ref\":\"main\"}"), h);
+        assertNotEquals(0, r.exitCode());
+        assertTrue(
+                r.output()
+                        .startsWith("To " + url + "\n ! [rejected]        main -> main (fetch first)\n"
+                                + "error: failed to push some refs to '" + url + "'\n"
+                                + "hint: Updates were rejected because"),
+                r.output());
+        assertFalse(r.output().contains(LINE), r.output());
+
+        // A ref that can't be made, then a fetch and a pull that can't go on.
+        GitServer.sh(b, g, "update-ref", "refs/remotes/origin/vault", "HEAD");
+        r = ops(b).run(req("{\"op\":\"fetch\"}"), h);
+        assertNotEquals(0, r.exitCode());
+        assertFalse(r.output().contains(LINE), r.output());
+        assertTrue(
+                r.output().contains("From " + url) && r.output().contains("some local refs could not be updated"),
+                r.output());
+        GitServer.sh(b, g, "update-ref", "-d", "refs/remotes/origin/vault");
+        r = ops(b).run(req("{\"op\":\"fetch\"}"), h);
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("vault/x") && r.output().contains("-> origin/vault/x"), r.output());
+        r = ops(b).run(req("{\"op\":\"pull\",\"ref\":\"main\"}"), h);
+        assertTrue(r.output().contains("fatal: Not possible to fast-forward, aborting."), r.output());
+
+        // No such repository.
+        r = ops(ws).run(
+                        req("{\"op\":\"clone\",\"url\":\"" + srv.url("vault/none") + "\",\"dir\":\"no\"}"),
+                        hidden(ws, "vault"));
+        assertTrue(r.output().contains("fatal: repository '" + srv.url("vault/none") + "/' not found"), r.output());
+
+        // A sign-in that fails: git's line, and how the user sets up a token, also when the line can't be shown.
+        for (Map<String, String> tokens : List.of(Map.<String, String>of(), Map.of(srv.hostKey(), "tok_wrong_1"))) {
+            for (boolean hostHidden : List.of(false, true)) {
+                List<GitOperations.Left> left = new java.util.ArrayList<>();
+                ProcessResult no = ops(b, false, tokens)
+                        .run(
+                                req("{\"op\":\"push\",\"ref\":\"feature\"}"),
+                                hostHidden ? p -> p.contains(GitServer.HOST) : h,
+                                null,
+                                left::add);
+                assertNotEquals(0, no.exitCode());
+                assertEquals(
+                        !hostHidden,
+                        no.output().contains("could not read Username for 'https://" + srv.hostKey() + "'"),
+                        no.output());
+                assertFalse(no.output().contains("tok_wrong_1"), "the token");
+                GitOperations.CredentialHint hint = left.getFirst().signIn();
+                assertNotNull(hint, no.output());
+                assertEquals(!tokens.isEmpty(), hint.refused());
+            }
+        }
+    }
+
+    /** A remote can be a folder of the user's; a refusal that says so doesn't name a hidden one. */
+    @Test
+    void aRemoteThatIsAHiddenFolderIsntNamed() throws Exception {
+        Path b = cloned("repo.git", "b");
+        String g = srv.git.toString();
+        record Case(String address, boolean shown) {}
+        for (Case c : List.of(
+                new Case(ws + "/vault/r.git", false),
+                new Case("../vault/r.git", false),
+                new Case("file://" + ws + "/vault/r.git", false),
+                new Case("vault/a b", false),
+                new Case(ws + "/seen/r.git", true),
+                new Case("ssh://git@git.test/a/vault.git", true),
+                new Case("http://git.test/vault/r.git", true),
+                new Case("git@git.test:vault/r.git", true))) {
+            GitServer.sh(b, g, "config", "remote.other.url", c.address());
+            for (String json : List.of(
+                    "{\"op\":\"fetch\",\"remote\":\"other\"}",
+                    "{\"op\":\"push\",\"remote\":\"other\",\"ref\":\"main\"}",
+                    "{\"op\":\"prList\",\"remote\":\"other\"}")) {
+                String said = assertThrows(OperationException.class, () -> {
+                            if (json.contains("prList")) {
+                                ops(b).pullTarget(req(json), hidden(b, "vault"));
+                            } else {
+                                ops(b).summary(req(json), hidden(b, "vault"), null);
+                            }
+                        })
+                        .getMessage();
+                assertTrue(said.startsWith("remote \"other\" is "), said);
+                String shown = c.address().replace("git@git.test/", "git.test/");
+                assertEquals(
+                        c.shown(),
+                        said.contains(shown) || said.contains(shown.replace("git@", "")),
+                        json + " " + c + ": " + said);
+                assertEquals(!c.shown(), said.contains("hidden from the agent"), json + " " + c + ": " + said);
+                assertEquals(c.shown() && c.address().contains("vault"), said.contains("vault"), said);
+            }
+        }
+        // A password in an address is never shown.
+        GitServer.sh(b, g, "config", "remote.other.url", "https://me:pass_123@git.test/a/vault.git");
+        String said = assertThrows(
+                        OperationException.class,
+                        () -> ops(b).run(req("{\"op\":\"fetch\",\"remote\":\"other\"}"), hidden(b, "vault")))
+                .getMessage();
+        assertFalse(said.contains("pass_123"), said);
+        assertTrue(said.contains("https://git.test/a/vault.git"), said);
+    }
 }

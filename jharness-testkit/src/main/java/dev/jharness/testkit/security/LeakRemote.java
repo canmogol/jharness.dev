@@ -176,6 +176,31 @@ final class LeakRemote {
             git(ws, "config", "user.name", "T");
             git(ws, "commit", "-q", "-a", "-m", "ours");
             String head = git(ws, "rev-parse", "HEAD");
+
+            // A server names files in its own words: a hook's, and those of an error.
+            StringBuilder said = new StringBuilder("see " + o.name() + "\n");
+            for (Secret s : plants.secrets) {
+                if (s.path(theirs).startsWith(".git/")) {
+                    continue; // no server knows of it, and messages may name git's own files
+                }
+                said.append("path: ").append(s.path(theirs)).append(":1\n");
+            }
+            Path words = Files.writeString(tmp.resolve("words"), said);
+            hook(bare, "pre-receive", "cat '" + words + "' >&2; exit 1");
+            row("git push, declined", "{\"op\": \"push\"}", () -> true, o.name(), "pre-receive hook declined");
+            Files.delete(bare.resolve("hooks/pre-receive"));
+            hook(bare, "post-receive", "cat '" + words + "' >&2");
+            server.failure = said.toString();
+            for (String op : List.of("fetch", "pull", "push")) {
+                row("git " + op + ", refused", "{\"op\": \"" + op + "\"}", () -> true, o.name(), "error: 500");
+            }
+            row(
+                    "git clone, refused",
+                    "{\"op\": \"clone\", \"url\": \"" + server.url() + "\", \"dir\": \"none\"}",
+                    () -> true,
+                    o.name(),
+                    "error: 500");
+            server.failure = null;
             row("git push", "{\"op\": \"push\"}", () -> {
                 try {
                     return git(bare, "rev-parse", "main").equals(head);
@@ -183,6 +208,34 @@ final class LeakRemote {
                     return false;
                 }
             });
+
+            // git names the file it can't write in a clone, and the settings it can't read in every operation.
+            Files.delete(bare.resolve("hooks/post-receive"));
+            String blob = git(theirs, "rev-parse", "HEAD:" + name).strip();
+            Secret folder = plants.secrets.stream()
+                    .filter(s -> s.name() != null)
+                    .findFirst()
+                    .orElseThrow();
+            git(theirs, "read-tree", "--empty");
+            git(
+                    theirs,
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    "100644," + blob + "," + folder.path(theirs) + "/" + "x".repeat(300));
+            git(theirs, "commit", "-q", "-m", "a name no disk takes");
+            git(theirs, "push", "-q", "-f", "origin", "HEAD:main");
+            row(
+                    "git clone, not checked out",
+                    "{\"op\": \"clone\", \"url\": \"" + server.url() + "\", \"dir\": \"half\"}",
+                    () -> Files.exists(ws.resolve("half/.git")),
+                    "checkout failed");
+            String in = LeakSearch.newName();
+            Path hidden = plants.secret("in a folder git's settings pass", ws.resolve(in + ".key/x"), in, null)
+                    .file();
+            Files.writeString(ws.resolve("bad.cfg"), "[bad\n");
+            git(ws, "config", "include.path", hidden.getParent() + "/../bad.cfg");
+            broken();
         } finally {
             if (isolate != null) {
                 isolate.close();
@@ -190,6 +243,37 @@ final class LeakRemote {
             dev.jharness.lsp.NonBlockingFolder.deleteTree(net);
         }
         return LeakSuite.judge("remote", tmp.resolve("theirs"), rows, plants, scene);
+    }
+
+    private static void hook(Path bare, String name, String script) throws Exception {
+        Path hook = Files.createDirectories(bare.resolve("hooks")).resolve(name);
+        Files.writeString(hook, "#!/bin/sh\n" + script + "\n");
+        if (!hook.toFile().setExecutable(true)) {
+            throw new IllegalStateException("can't make a hook of " + hook);
+        }
+    }
+
+    /** Every operation answers or fails with git's words on its settings. */
+    private void broken() {
+        row = "git, settings it can't read";
+        rows.put(
+                row,
+                new Row(
+                        row,
+                        List.of("api.git", "git.branch"),
+                        List.of("hidden from the agent"),
+                        null,
+                        null,
+                        null,
+                        null));
+        scene.ran.add(row);
+        RunResult r = isolate.run(LeakProbes.PRELUDE + """
+                for (const [op, more] of Object.entries({branch: {}, status: {}, diff: {}, show: {rev: 'HEAD'}, log: {},
+                    add: {paths: ['.']}, restore: {paths: ['.']}, commit: {message: 'x'}, switch: {branch: 'x'}, fetch: {}})) {
+                  t(() => api.git({op, ...more}));
+                }
+                end()""", services);
+        scene.answers(row, r.ok() ? r.value() : r.error(), Names.NONE, false);
     }
 
     private static Path clone(Path bare, Path to) throws Exception {
@@ -202,12 +286,14 @@ final class LeakRemote {
     private void event(Event e) {
         scene.outputs.add(new Output(row, Channel.EVENT, e.toJsonLine(), LeakScene.names(e.type(), e.body())));
         if (e.type().equals("api.call")) {
+            // A call that is refused before its question has no more than "git" there.
+            String[] words = e.body().path("summary").asText().split(" ");
             scene.seen
                     .computeIfAbsent(row, k -> new ArrayList<>())
                     .add(new Seen(
                             "main",
                             "git",
-                            e.body().path("summary").asText().split(" ")[1],
+                            words.length > 1 ? words[1] : null,
                             e.body().path("status").asText().equals("ok")));
         }
     }

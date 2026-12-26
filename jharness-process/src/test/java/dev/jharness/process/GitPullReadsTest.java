@@ -72,7 +72,8 @@ class GitPullReadsTest {
         for (String op : List.of("{\"op\":\"prList\"}", "{\"op\":\"prView\",\"number\":3}")) {
             assertEquals(Operation.Kind.GIT_READ, GitOperations.kind(req(op)), op);
             assertTrue(GitOperations.pullRead(req(op)));
-            assertFalse(GitOperations.network(req(op)), "no git process reaches a remote");
+            assertFalse(
+                    GitOperations.NETWORK_OPS.contains(GitOperations.op(req(op))), "no git process reaches a remote");
             OperationException e = assertThrows(
                     OperationException.class, () -> git(false, Map.of()).run(req(op)));
             assertTrue(e.getMessage().contains("through the host's API"), e.getMessage());

@@ -10,7 +10,8 @@ import java.util.Optional;
  * Spec 232: the lines that end the output of a git call that ran out of time, or of a write that failed: what the call did
  * and left. {@link GitOperations} notes here what the call is about to do; what became of it is then read from the
  * repository, never told from how git ended. The lines hold counts, branches, commits, the clone's folder and the lock's
- * path only, so they name no file that is hidden from the agent.
+ * path only. That path can hold the name of a working tree or of a repository in this one, so the agent gets it only when it
+ * names nothing hidden.
  */
 final class GitClosing {
 
@@ -96,6 +97,8 @@ final class GitClosing {
     private Path folder;
     private String folderShown;
     private String note = "";
+    /** The address of the remote the call goes to, once it does. */
+    private String address;
     /** Whether a pull's fetch was started, which moves the remote's branches as they come. */
     private boolean fetching;
 
@@ -108,7 +111,11 @@ final class GitClosing {
     private Head after;
     private Clone cloned;
 
-    GitClosing(String op, Duration time, Repository repository) {
+    /** Whether a path names a file that is hidden from the agent. */
+    private final java.util.function.Predicate<Path> hidden;
+
+    GitClosing(String op, Duration time, Repository repository, java.util.function.Predicate<Path> hidden) {
+        this.hidden = hidden;
         this.op = op;
         this.time = time;
         this.repository = repository;
@@ -204,6 +211,26 @@ final class GitClosing {
     void clones(Path target, String shown) {
         folder = target;
         folderShown = GitWorkFiles.clean(shown, 300);
+    }
+
+    /** The call goes to the remote at this address. */
+    void goesTo(String url) {
+        address = url;
+    }
+
+    /** Null when the call hasn't gone to a remote. */
+    String address() {
+        return address;
+    }
+
+    /** Whether the call's words are what git printed on its way to the remote, not of a step after that. */
+    boolean remotesWords() {
+        return address != null && !writes;
+    }
+
+    /** The folder a clone makes; null for another call. */
+    Path cloneFolder() {
+        return folder;
     }
 
     /** A sentence to add, about what the call knows. */
@@ -333,7 +360,7 @@ final class GitClosing {
     private Optional<String> lockLine() {
         return repository
                 .lock()
-                .map(l -> GitWorkFiles.clean(l.toString(), 4096)
+                .map(l -> (forUser || !hidden.test(l) ? GitWorkFiles.clean(l.toString(), 4096) : "A lock file of git's")
                         + " is there: another git is running, or one that was stopped left it. Git can't change files or"
                         + " commit until it is gone. JHarness doesn't delete it; "
                         + (forUser ? "you may, once no git runs." : "the user may, once no git runs."));

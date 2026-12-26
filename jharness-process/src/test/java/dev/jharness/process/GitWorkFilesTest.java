@@ -259,6 +259,11 @@ class GitWorkFilesTest {
         assertTrue(made.output().contains("Read the .env file"), made.output());
     }
 
+    private static boolean mentions(String line, Predicate<String> h) {
+        long later = System.nanoTime() + Duration.ofMinutes(1).toNanos();
+        return GitOutputFilter.mentions(line, new NameChecks(h, later, NameChecks.MAX_LOOKS));
+    }
+
     /** Every label git prints before a name, and git's messages that hold one, in the forms git words them. */
     @Test
     void messagesThatNameAHiddenFileAreRecognized() {
@@ -284,7 +289,7 @@ class GitWorkFilesTest {
                 "fatal: bad config line 1 in file .git/modules/my.key",
                 "fatal: bad config line 1 in file .git/modules/x/modules/my.key",
                 "fatal: Unable to create '/w/my.key/.git/index.lock': File exists.")) {
-            assertTrue(GitOutputFilter.mentions(line, h), line);
+            assertTrue(mentions(line, h), line);
         }
         for (String line : List.of(
                 "\tmodified:   a.txt",
@@ -294,9 +299,9 @@ class GitWorkFilesTest {
                 "error: could not lock config file sub/.git/config: File exists",
                 "fatal: bad config line 1 in file .git/modules/lib/config",
                 "error: Your local changes to the following files would be overwritten by merge:")) {
-            assertFalse(GitOutputFilter.mentions(line, hidden()), line);
+            assertFalse(mentions(line, hidden()), line);
         }
-        assertTrue(GitOutputFilter.mentions("error: " + "word ".repeat(400) + "'.env'", h), "a long line too");
+        assertTrue(mentions("error: " + "word ".repeat(400) + "'.env'", h), "a long line too");
     }
 
     @Test
