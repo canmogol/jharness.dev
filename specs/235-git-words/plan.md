@@ -18,7 +18,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-26
 | IV No shell | The same git calls through `ProcessRunner`, typed | Yes |
 | V Proxy | Unchanged | Yes |
 | VI Strings | Unchanged | Yes |
-| VII Safe by default | Hidden names are left out in more places; what shows again (the rest of a failed read's message, the remote's address, branch names, a word in a sentence) names no file | Yes |
+| VII Safe by default | Hidden names are left out in more places; what shows again (the rest of a failed read's message, the remote's address, branch names) names no file | Yes |
 | VIII Events | Unchanged | Yes |
 | IX Native first | Plain JDK; no regular expression that can recurse on git's text | Yes |
 | X Tested | Each case has a test that failed first, and probes in the canary leak test, on the JVM and the native binary | Yes |
@@ -34,12 +34,12 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-26
 | `.git/modules/NAME`, `.git/worktrees/NAME` | `filesNamed` gives NAME; the last part isn't part of it when it is a file of git's own, such as `config` |
 | From where a name counts | One `hides` in `GitOutputFilter`: the repository's top, the workspace, an absolute path, and the folders the call adds (`clone`'s). `GitWorkFiles.hides` and `withoutHidden` go |
 | Refusals and failed reads | `GitOutputFilter.message`, moved from `GitWorkFiles`: cuts, then checks. `failed`, `repository`, `toAdd`, `check`, `list` and `GitSaid` use it. `failed`'s own rule, `namesHidden` and `QUOTED` go |
-| Results | `withoutHiddenNames` for every operation whose result holds git's words; `add` and `restore` at the step that runs git, as JHarness's own lines come after it. When the output was cut, `full` holds no more than it |
+| Results | `withoutHiddenNames` for every operation whose result holds git's words; `add`, `restore` and `commit` at the step that runs git, as JHarness's own lines come after it. What JHarness decides by git's words (a proxy retry, whether files may have changed, the sign-in hint) it reads in git's own text. When the output was cut, `full` holds no more than it |
 | `namesHiddenFile` | Goes. Its four forms still say which lines are left out without a word instead of replaced |
-| Not file names | The call gives the filter its remote's address, and it is passed over with an ending `.git` or `/`; what follows it is checked. `refs/heads/`, `refs/remotes/` and `refs/tags/` begin a ref. In `remote:` lines a plain word beside another plain word isn't a name |
-| Lines about refs | The list of forms gets `To https:`, ` = [` and ` + 1a2b3c4...5d6e7f8`. The reason in brackets at the end of a rejected ref is checked: it can be the server's |
-| Carriage returns and color codes | A line is checked in the parts its carriage returns make, and a color code ends a name. Only the first part can have a form that isn't checked |
-| Bounds | `NameChecks`: today's 10,000 looks at the disk and 4,096 characters a line, and a limit on the stretches tried for one call |
+| Not file names | The call gives the filter its remote's address, and it is passed over with an ending `.git` or `/`; what follows it is checked. In git's own lines `refs/heads/`, `refs/remotes/` and `refs/tags/` begin a ref. No other word is passed over |
+| Lines about refs | One strict form for them, also ` = [` and ` + 1a2b3c4...5d6e7f8`; `From https:` goes, as the address is known. The reason in brackets at the end is checked: it can be the server's. In what git prints on its way to a remote only this form counts, and the line about a new upstream |
+| Carriage returns and color codes | A line is checked in the parts its carriage returns make, and a color code ends a name. Only the first part can have a form that isn't checked, and a `remote:` line has none |
+| Bounds | `NameChecks`: today's 10,000 looks at the disk and 4,096 characters a line, and a limit on the stretches tried for one call; past one, a name counts as hidden |
 | The line about a lock file | `GitClosing` asks the same check about the lock's path |
 | Probes | `LeakRemote`, `LeakProbes` |
 
@@ -63,9 +63,9 @@ Why not a class of its own: the check needs the repository's top and the workspa
 | Progress lines with `\r` | A server's progress is one long line: checked part by part, so that a long one isn't left out as a whole |
 | Windows line ends from a server | The carriage return ends the name |
 | A very long line or name | Over 4,096 characters a line isn't shown. No recursion, and the stretches tried are limited for the whole call |
-| A server's text that looks like a line of git's | git puts `remote:` before every line of a server; after a carriage return no form counts |
-| A folder with an ordinary name is hidden (`secrets`) | A sentence of a server that uses the word is shown; the word alone, after a colon, in quotes or in a path is a name |
-| The hint for a failed sign-in is looked for in the checked text | The remote's address is never what hides the line; a test has a repository with a deny-listed name |
+| A server's text that looks like a line of git's | No form counts after `remote:` or a carriage return. An error of the server can have several lines and `remote:` on none, so in the words of a call to a remote no form counts but the ones about refs, whose names are checked to be refs |
+| A folder with an ordinary name is hidden (`secrets`) | A sentence of a server that uses the word is replaced, as `pull` does it; the model sees that it was a `remote:` line, and git's own lines after it |
+| The line about a failed sign-in is hidden, so its hint doesn't come | The hint is decided by git's own text; a test has a repository with a deny-listed name |
 | JHarness decides by git's words whether files may have changed | It reads git's own result, as now |
 | JHarness's own lines are taken for git's | They are added after the check |
 

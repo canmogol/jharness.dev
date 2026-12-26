@@ -1009,4 +1009,66 @@ class HiddenGitOutputTest {
             noSecretInEvents();
         }
     }
+
+    /** The files of a commit in git's quotes and escapes, listed one by one by the policy's exact names. */
+    @Test
+    void aCommitNamesNoQuotedHiddenFile() throws Exception {
+        Path repo = Files.createDirectories(tmp.resolve("repo"));
+        open(repo, repo, Files.createDirectories(tmp.resolve("home")), List.of("clé.txt", "my own.txt"));
+        write("clé.txt", "1\n2\n3\n");
+        write("my own.txt", "4\n");
+        write("é.txt", "5\n");
+        host("add", "-A");
+        ProcessResult r = run("{\"op\":\"commit\",\"message\":\"one\"}");
+        assertEquals(0, r.exitCode(), r.output());
+        clean(r, "cl\\303", "clé", "my own");
+        assertTrue(r.output().contains(" create mode 100644 \"\\303\\251.txt\"\n"), r.output());
+        assertTrue(r.output().contains("2 files in this commit are hidden from the agent"), r.output());
+        Files.move(ws.resolve("clé.txt"), ws.resolve("t.txt"));
+        Files.move(ws.resolve("é.txt"), ws.resolve("u.txt"));
+        host("add", "-A");
+        r = run("{\"op\":\"commit\",\"message\":\"two\"}");
+        clean(r, "cl\\303", "clé");
+        assertTrue(r.output().contains("u.txt"), r.output());
+    }
+
+    /** The folder of a linked working tree in the other repository has a name of its own, also in the line about a lock. */
+    @Test
+    void theNameOfALinkedWorkingTreeIsChecked() throws Exception {
+        for (boolean hides : List.of(true, false)) {
+            String name = hides ? "a.key" : "side";
+            Path main = Files.createDirectories(tmp.resolve("main-" + hides)).toRealPath();
+            open(main, main, Files.createDirectories(tmp.resolve("home")), List.of());
+            write("a.txt", "1\n");
+            commitAll("one");
+            host("worktree", "add", "-q", "-b", "side", tmp.resolve(name).toString());
+            Path plain = tmp.toRealPath().resolve("plain-" + hides);
+            Files.move(tmp.resolve(name), plain);
+            host("worktree", "repair", plain.toString());
+            Path home = tmp.resolve("home");
+            ws = plain;
+            Workspace w = new Workspace(plain);
+            git = new GitOperations(
+                    new ProcessRunner(
+                            new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(tmp.toRealPath(), home)),
+                    exe,
+                    w,
+                    Duration.ofSeconds(30));
+            policy = new FilePolicy(w, List.of(), List.of(), home);
+            Files.createFile(main.resolve(".git/worktrees/" + name + "/index.lock"));
+            write("a.txt", "2\n");
+            ProcessResult r = run("{\"op\":\"add\",\"paths\":[\"a.txt\"]}");
+            assertNotEquals(0, r.exitCode());
+            if (hides) {
+                clean(r, "a.key");
+                assertTrue(r.output().contains("fatal: " + GitWorkFiles.HIDDEN_LINE), r.output());
+                assertTrue(r.output().contains("A lock file of git's is there: another git is running"), r.output());
+            } else {
+                String lock = main.resolve(".git/worktrees/side/index.lock").toString();
+                assertTrue(r.output().contains("fatal: Unable to create '" + lock + "': File exists."), r.output());
+                assertTrue(r.output().contains(lock + " is there: another git is running"), r.output());
+            }
+            assertTrue(r.output().contains("Another git process seems to be running"), r.output());
+        }
+    }
 }

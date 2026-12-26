@@ -1026,7 +1026,7 @@ class GitOutOfTimeTest {
     /** What counts is git's first line, after what a merge says it is about to do. */
     @Test
     void onlyTheFirstLineTellsARefusal() {
-        GitClosing c = new GitClosing("pull", Duration.ofSeconds(1), null);
+        GitClosing c = new GitClosing("pull", Duration.ofSeconds(1), null, p -> false);
         c.movesTo("0".repeat(40));
         String merging = "Updating 1a2b3c4..5d6e7f8\n";
         String local =

@@ -1324,13 +1324,14 @@ public final class HostApi {
                                 turn(),
                                 op.equals("switch") && a.path("update").asBoolean(false) ? "switch with update" : op);
             }
-            // Spec 216 (D-250): status, diff and show leave out what the file policy hides from file calls.
-            ProcessResult result = outsideRunClock(() -> s.git()
-                    .run(a, s.files()::hidden, undo, l -> left(l, undo == null ? List.of() : undo.changed, more)));
+            // Spec 216 (D-250): git's output leaves out what the file policy hides from file calls.
+            GitOperations.CredentialHint[] signIn = new GitOperations.CredentialHint[1];
+            ProcessResult result = outsideRunClock(() -> s.git().run(a, s.files()::hidden, undo, l -> {
+                signIn[0] = l.signIn();
+                left(l, undo == null ? List.of() : undo.changed, more);
+            }));
             // Spec 134: a missing or refused token says how the user fixes it, to the agent and in the user's view.
-            GitOperations.CredentialHint hint = result.exitCode() != 0 && GitOperations.network(a)
-                    ? outsideRunClock(() -> s.git().credentialHint(a, result))
-                    : null;
+            GitOperations.CredentialHint hint = signIn[0];
             if (hint != null) {
                 credentialsNeeded(hint.op(), hint.target(), hint.key(), hint.secret(), hint.refused(), hint.notice());
             }

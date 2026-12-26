@@ -628,8 +628,7 @@ public final class GitOperations {
         try {
             found = forges.find(GitRemote.parse(raw));
         } catch (IllegalArgumentException e) {
-            throw new OperationException(
-                    "remote \"" + remote + "\" is " + withoutUserInfo(raw) + "; " + e.getMessage());
+            throw new RemoteAt(remote, raw, e.getMessage());
         }
         return new PullTarget(
                 op,
@@ -755,8 +754,7 @@ public final class GitOperations {
         try {
             found = forges.find(GitRemote.parse(raw));
         } catch (IllegalArgumentException e) {
-            throw new OperationException(
-                    "remote \"" + remote + "\" is " + withoutUserInfo(raw) + "; " + e.getMessage());
+            throw new RemoteAt(remote, raw, e.getMessage());
         }
         Forge forge = found.forge();
         ForgeRepo where = found.repo();
@@ -1008,19 +1006,52 @@ public final class GitOperations {
             return new GitSaid(before, exitCode, words, cutStart, after + more);
         }
 
-        OperationException shown(GitWorkFiles files) {
-            String said = files.message(words, cutStart).strip();
-            return new OperationException(before + (said.isEmpty() ? ended(exitCode) : said) + after);
+        OperationException shown(GitOutputFilter filter) {
+            String said = filter.message(words, cutStart).strip();
+            String git = said.isEmpty()
+                    ? ended(exitCode)
+                    : GitOutputFilter.saysNothing(said) ? ended(exitCode) + ": " + said : said;
+            return new OperationException(before + git + after);
         }
     }
+
+    /**
+     * A refusal because of a remote's address, which can be a folder of the user's. It isn't in its message until
+     * {@link #telling} has found that it names no hidden one.
+     */
+    private static final class RemoteAt extends OperationException {
+        private static final long serialVersionUID = 1L;
+
+        private final String before;
+        private final String url;
+        private final String after;
+
+        RemoteAt(String remote, String url, String after) {
+            super("remote \"" + remote + "\" can't be used here; " + after);
+            this.before = "remote \"" + remote + "\" is ";
+            this.url = url;
+            this.after = "; " + after;
+        }
+
+        OperationException shown(GitOutputFilter filter) {
+            boolean hides = !ON_A_HOST.matcher(url).find() && filter.names(url);
+            return new OperationException(
+                    before + (hides ? "an address that names " + HIDDEN_FILE : withoutUserInfo(url)) + after);
+        }
+    }
+
+    /** An address on another machine, as git tells one from a folder's: with a scheme, or {@code [user@]host:path}. */
+    private static final java.util.regex.Pattern ON_A_HOST =
+            java.util.regex.Pattern.compile("^(?:(?:https?|ssh|git|ftps?|git\\+ssh|ssh\\+git)://|[^/:]+:(?!:|//))");
 
     /** Every public call that asks git something goes through here, so that no refusal names a hidden file. */
     private <T> T telling(Predicate<String> hidden, java.util.function.Supplier<T> call) {
         try {
             return call.get();
         } catch (GitSaid e) {
-            throw e.shown(
-                    new GitWorkFiles(gitFor("check", checkTime(), env(), List.of()), shown(hidden), workspace.root()));
+            throw e.shown(filterFor("check", shown(hidden), checkTime(), env(), List.of()));
+        } catch (RemoteAt e) {
+            throw e.shown(filterFor("check", shown(hidden), checkTime(), env(), List.of()));
         }
     }
 
@@ -1495,8 +1526,12 @@ public final class GitOperations {
     }
 
     /** How a call that ran out of time or failed is told what it left. */
-    private GitClosing closing(ObjectNode req) {
-        return new GitClosing(op(req), CallTimeout.of(req, timeout, max), repository());
+    private GitClosing closing(ObjectNode req, Predicate<String> hidden) {
+        return new GitClosing(
+                op(req),
+                CallTimeout.of(req, timeout, max),
+                repository(),
+                p -> hidden != null && GitOutputFilter.names(p, workspace.root(), hidden));
     }
 
     /** What the repository says; what isn't answered after a stop isn't known. */
@@ -1685,7 +1720,7 @@ public final class GitOperations {
         Duration t = CallTimeout.of(req, timeout, max);
         List<String> fetch = new ArrayList<>(List.of("fetch", "--no-recurse-submodules", remote(req)));
         ref(fetch, req);
-        ProcessResult f = runNetwork("pull", fetch, t, closing::fetches);
+        ProcessResult f = runNetwork("pull", fetch, t, closing, closing::fetches);
         if (f.exitCode() != 0) {
             return f;
         }
@@ -2035,11 +2070,6 @@ public final class GitOperations {
         return cloneDir(req, cloneUrl(req));
     }
 
-    /** Whether the op reaches a remote. */
-    public static boolean network(ObjectNode req) {
-        return NETWORK_OPS.contains(op(req));
-    }
-
     /**
      * One line for the approval prompt (AC-07): the remote's URL for fetch, pull and push, e.g.
      * {@code git push origin main → https://github.com/a/b.git}, which also checks it is HTTPS.
@@ -2179,7 +2209,7 @@ public final class GitOperations {
 
     private GitWorkFiles workFiles(String op, Predicate<String> hidden, Duration t, Map<String, String> env) {
         List<String> filters = filterOverrides(repoFilters(local(FILTER_QUERY, t, env)));
-        return new GitWorkFiles(gitFor(op, t, env, filters), shown(hidden), workspace.root());
+        return new GitWorkFiles(gitFor(op, t, env, filters), shown(hidden), workspace.root(), runner.outputChars());
     }
 
     /** Spec 227: how {@code /undo} saves the files a restore is about to change. */
@@ -2257,6 +2287,7 @@ public final class GitOperations {
                 new ProcessResult(add.exitCode(), add.warnings(), false, add.warnings(), false, false, 0),
                 "staged",
                 "stage",
+                hidden,
                 t,
                 env,
                 closing);
@@ -2300,6 +2331,7 @@ public final class GitOperations {
                     DONE,
                     "unstaged",
                     "unstage",
+                    hidden,
                     t,
                     env,
                     closing);
@@ -2319,6 +2351,7 @@ public final class GitOperations {
                     DONE,
                     "restored",
                     "restore",
+                    hidden,
                     t,
                     env,
                     closing);
@@ -2349,6 +2382,14 @@ public final class GitOperations {
                 undo.settle(), kept.size(), s.links().size() + s.tooBig().size());
     }
 
+    /** The words of a step that has run, checked before JHarness's own lines come after them. */
+    private ProcessResult checked(Predicate<String> hidden, ProcessResult r, Duration t, Map<String, String> env) {
+        return hidden == null || r.output().isBlank()
+                ? r
+                : filterFor("check", hidden, left(t, System.nanoTime()), env, List.of())
+                        .withoutHiddenNames(r);
+    }
+
     private static final ProcessResult DONE = new ProcessResult(0, "", false, "", false, false, 0);
 
     /**
@@ -2367,6 +2408,7 @@ public final class GitOperations {
             ProcessResult first,
             String done,
             String user,
+            Predicate<String> hidden,
             Duration t,
             Map<String, String> env,
             GitClosing closing) {
@@ -2404,7 +2446,7 @@ public final class GitOperations {
                     // The groups before this one are done.
                     r = new ProcessResult(-1, "", false, "", false, true, 0);
                 }
-                all = prefixed(r, all.full());
+                all = prefixed(checked(hidden, r, t, env), all.full());
                 if (r.exitCode() != 0) {
                     return before == 0 || r.timedOut() || GitClosing.killed(r)
                             ? all
@@ -2444,15 +2486,16 @@ public final class GitOperations {
             return r;
         }
         boolean made = r.exitCode() == 0 || (r.timedOut() || GitClosing.killed(r)) && closing.committed();
+        ProcessResult said = checked(hidden, r, t, env);
         if (!made && r.exitCode() != 1) {
-            return r;
+            return said;
         }
         if (!made) {
             GitOutputFilter f =
                     filterFor("commit", hidden, t, env, filterOverrides(repoFilters(local(FILTER_QUERY, t, env))));
             int[] staged = f.count(GitOutputFilter.STAGED);
             if (staged == null || staged[0] > 0) {
-                return r;
+                return said;
             }
             // git then prints a status for people to read; the agent gets the one that is read entry by entry.
             ProcessResult status = f.status(STATUS);
@@ -2474,14 +2517,14 @@ public final class GitOperations {
         }
         if (n == null) {
             return suffixed(
-                    r,
+                    said,
                     "This commit's files couldn't all be listed, so it may hold files " + GitWorkFiles.HIDDEN
                             + ". Tell the user before anything is pushed.\n");
         }
         return n[1] == 0
-                ? r
+                ? said
                 : suffixed(
-                        r,
+                        said,
                         GitWorkFiles.count(n[1], "file") + " in this commit " + (n[1] == 1 ? "is " : "are ")
                                 + GitWorkFiles.HIDDEN + " (the deny list, or a credential file): already staged, not by"
                                 + " api.git, which can't. Tell the user before anything is pushed.\n");
@@ -2512,8 +2555,7 @@ public final class GitOperations {
         }
         String url = r.full().strip();
         if (!url.regionMatches(true, 0, "https://", 0, 8)) {
-            throw new OperationException("remote \"" + remote + "\" is " + withoutUserInfo(url)
-                    + "; git network operations use https:// remotes only");
+            throw new RemoteAt(remote, url, "git network operations use https:// remotes only");
         }
         // Spec 134: a user name or password in the URL is a credential JHarness neither knows nor redacts; tokens come
         // from git.credentials.
@@ -2638,7 +2680,7 @@ public final class GitOperations {
     }
 
     /** @param begins called right before git goes to the remote */
-    private ProcessResult runNetwork(String op, List<String> args, Duration t, Runnable begins) {
+    private ProcessResult runNetwork(String op, List<String> args, Duration t, GitClosing closing, Runnable begins) {
         refuseOffline(op);
         ChildSandbox.ProxyRoute route = runner.sandbox().route();
         if (route == null) {
@@ -2659,6 +2701,7 @@ public final class GitOperations {
         } else {
             url = args.get(args.indexOf("--") + 1);
         }
+        closing.goesTo(url);
         argv.addAll(args);
         env.put("GIT_ASKPASS", "");
         List<Map.Entry<String, String>> config = networkConfig(route, url);
@@ -2755,8 +2798,18 @@ public final class GitOperations {
      * @param files whether it may have changed files on disk that {@code /undo} has no copy of
      * @param user for a stopped call, what there is to say of it, in words for the user; may be empty
      * @param agent the same for the agent
+     * @param signIn how the user fixes a sign-in that the remote refused, told by git's own words; null for another end
      */
-    public record Left(String op, boolean stopped, boolean files, String user, String agent) {}
+    public record Left(String op, boolean stopped, boolean files, String user, String agent, CredentialHint signIn) {
+
+        Left(String op, boolean stopped, boolean files, String user, String agent) {
+            this(op, stopped, files, user, agent, null);
+        }
+
+        private Left with(CredentialHint hint) {
+            return new Left(op, stopped, files, user, agent, hint);
+        }
+    }
 
     /**
      * As {@link #run(ObjectNode, Predicate, Undo)}.
@@ -2766,13 +2819,13 @@ public final class GitOperations {
      */
     public ProcessResult run(
             ObjectNode req, Predicate<String> hidden, Undo undo, java.util.function.Consumer<Left> left) {
-        GitClosing closing = closing(req);
+        GitClosing closing = closing(req, hidden);
         boolean told = false;
         try {
             ProcessResult[] own = new ProcessResult[1];
             ProcessResult r = run(req, hidden, undo, closing, own);
             told = true;
-            left.accept(closing.ended(own[0]));
+            left.accept(closing.ended(own[0]).with(credentialHint(req, own[0])));
             return r;
         } catch (Interrupted e) {
             // Its lookups are the only git that still runs, and they change nothing.
@@ -2800,10 +2853,11 @@ public final class GitOperations {
         ProcessResult own = telling(hidden, () -> run0(req, hidden, undo, closing));
         git[0] = own;
         ProcessResult r = own;
-        if (hidden != null && (NAMING.contains(op(req)) || own.exitCode() != 0 && LISTING.contains(op(req)))) {
-            // Spec 216: what commit, switch and pull print about the files they changed, and why a listing failed.
-            Duration t = left(closing.time(), t0);
-            r = filterFor(op(req), hidden, t, env(), List.of()).withoutHiddenNames(r);
+        boolean lists = LISTING.contains(op(req));
+        if (hidden != null && (lists || NAMING.contains(op(req)))) {
+            GitOutputFilter f = filterFor(op(req), hidden, left(closing.time(), t0), env(), List.of())
+                    .remote(closing.address(), closing.cloneFolder(), closing.remotesWords());
+            r = lists && own.exitCode() == 0 ? f.withoutHiddenMessages(r) : f.withoutHiddenNames(r);
         }
         // Last, as a call without time left has none to check these lines, which name no file.
         return suffixed(r, closing.lines(own));
@@ -2816,10 +2870,13 @@ public final class GitOperations {
         return left.compareTo(least) < 0 ? least : left;
     }
 
-    /** Spec 216: ops whose output names changed files ({@code create mode ...}, {@code M\tpath}), with no file text. */
-    static final Set<String> NAMING = Set.of("commit", "switch", "pull");
+    /**
+     * Ops whose output is git's words, and a server's, as they are, with no file text. The output of the others is checked
+     * where it is made, as JHarness's own lines follow it.
+     */
+    static final Set<String> NAMING = Set.of("switch", "pull", "fetch", "push", "clone");
 
-    /** Ops that list commits or branches, so only an error of theirs can name a file. */
+    /** Ops that list commits or branches, so only a message of git's among them can name a file. */
     private static final Set<String> LISTING = Set.of("log", "branch");
 
     private ProcessResult run0(ObjectNode req, Predicate<String> hidden, Undo undo, GitClosing closing) {
@@ -2837,7 +2894,7 @@ public final class GitOperations {
             if (op(req).equals("clone")) {
                 closing.clones(workspace.root().resolve(args.getLast()), args.getLast());
             }
-            return runNetwork(op(req), args, CallTimeout.of(req, timeout, max), closing::begins);
+            return runNetwork(op(req), args, CallTimeout.of(req, timeout, max), closing, closing::begins);
         }
         Duration t = CallTimeout.of(req, timeout, max);
         Map<String, String> env = env();

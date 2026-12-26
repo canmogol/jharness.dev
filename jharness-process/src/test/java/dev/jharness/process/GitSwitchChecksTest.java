@@ -886,4 +886,67 @@ class GitSwitchChecksTest {
             }
         }
     }
+
+    /**
+     * A step of an add or a restore that fails after git's checks, a warning among a log's lines or the branches, and an
+     * add that git refuses in very many words: the same check, and never more than the limit.
+     */
+    @Test
+    void everyStepsWordsAreChecked() throws Exception {
+        String words = "echo 'error: vault/../x.cfg is odd' >&2; echo 'fatal: broken' >&2; ";
+        record Case(String json, String command, String then) {}
+        for (Case c : List.of(
+                new Case("{\"op\":\"add\",\"paths\":[\"A.java\"]}", "update-index", "exit 128"),
+                new Case("{\"op\":\"add\",\"paths\":[\"A.java\"]}", "add --dry-run", "exit 128"),
+                new Case("{\"op\":\"restore\",\"paths\":[\"A.java\"]}", "ls-files --error-unmatch", "exit 128"),
+                new Case("{\"op\":\"restore\",\"paths\":[\"A.java\"]}", "restore", "exit 128"),
+                new Case("{\"op\":\"restore\",\"paths\":[\"A.java\"],\"staged\":true}", "reset", "exit 128"),
+                new Case("{\"op\":\"commit\",\"message\":\"m\"}", "commit", "exit 128"),
+                new Case("{\"op\":\"switch\",\"branch\":\"new\",\"create\":true}", "switch", "exit 128"),
+                new Case("{\"op\":\"log\"}", "log", ""),
+                new Case("{\"op\":\"branch\"}", "for-each-ref", ""))) {
+            Files.writeString(ws.resolve("A.java"), "class A { int x; }\n");
+            if (c.json().contains("staged")) {
+                sh("add", "A.java");
+            }
+            ProcessResult r = git(stub(ws, exe, c.command(), words + c.then()), Duration.ofSeconds(60))
+                    .run(Json.parseObject(c.json()), GitSwitchChecksTest::hides);
+            assertEquals(c.then().isEmpty(), r.exitCode() == 0, c + ": " + r.output());
+            assertFalse(r.output().contains("vault") || r.full().contains("vault"), c + ": " + r.output());
+            assertTrue(
+                    r.output().contains("error: " + GitWorkFiles.HIDDEN_LINE + "\nfatal: broken\n"),
+                    c + ": " + r.output());
+            assertTrue(
+                    !c.then().isEmpty()
+                            || r.output().contains("main")
+                            || r.output().contains("commit "),
+                    r.output());
+            sh("reset", "-q");
+        }
+        ProcessResult r = git(
+                        stub(ws, exe, "add --dry-run", "yes 'warning: odd' | head -n 90000 >&2; exit 128"),
+                        Duration.ofSeconds(60))
+                .run(Json.parseObject("{\"op\":\"add\",\"paths\":[\"A.java\"]}"), GitSwitchChecksTest::hides);
+        assertTrue(
+                r.output().length() < 30_100 && r.output().contains("warning: odd"),
+                "" + r.output().length());
+    }
+
+    /** A refusal whose words are one line too long to check still says that git failed, and how. */
+    @Test
+    void aRefusalSaysHowGitEndedWhenItsWordsCantBeShown() throws Exception {
+        changedElsewhere();
+        String said = refusalWithoutNames(
+                git(
+                        stub(
+                                ws,
+                                exe,
+                                "diff --name-only -z --relative",
+                                "head -c 200000 /dev/zero | tr '\\0' x >&2; exit 7"),
+                        Duration.ofSeconds(60)),
+                SWITCH,
+                "one long line");
+        assertTrue(said.contains("git ended with exit code 7") && said.contains("1 line not shown"), said);
+        assertTrue(said.length() < 1000, said);
+    }
 }

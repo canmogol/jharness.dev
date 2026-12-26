@@ -33,10 +33,10 @@ What git prints reaches the model in the results of `api.git` and in its refusal
 | Which files | The file policy decides, as for file calls. A name counts from the repository's top, from the workspace, as an absolute path, and for `clone` from the new folder |
 | Folders on the way | A path is hidden when a folder it passes through is, also one that `..` leaves again |
 | Names in git's own folder | `.git/config` and lock files are named as before. A path in `.git/modules/NAME` or `.git/worktrees/NAME` is checked by NAME, also in JHarness's own line about a lock file that was left |
-| What isn't a file name | The address of the remote the call uses, branches and tags, a commit's subject, and a plain word in a server's sentence |
+| What isn't a file name | The address of the remote the call uses, but not a path that follows it; refs by their full name; the branches in git's lines about refs; a commit's subject. Nothing else is passed over in a server's text: a word there that is a hidden name counts as one |
 | A line that names a hidden file | `(a line about a file hidden from the agent)`, after git's `fatal:`, `error:`, `warning:`, `hint:` or `remote:`. Lines that only list a changed file are left out, as before |
-| Limits | A result shows the last `timeouts.outputChars` characters, a refusal the last 30,000. Text is cut first and only what is left is checked. What can't be checked within the bounds isn't shown, and its lines are counted |
-| `status`, `diff`, `show` that succeed; `log`; `branch` | Unchanged |
+| Limits | A result shows the last `timeouts.outputChars` characters, a refusal the last 30,000. Text is cut first and only what is left is checked, its last lines first, so that git's own reason is there however much a server sends. What can't be checked within the bounds isn't shown, and its lines are counted |
+| `status`, `diff`, `show`, `log` and `branch` that succeed | Unchanged, but for warnings of git's among the lines of a log or the branches |
 
 ## Acceptance criteria
 
@@ -47,9 +47,9 @@ What git prints reaches the model in the results of `api.git` and in its refusal
 | AC-03 | A name is recognized with spaces in it, in single or double quotes, with git's escapes, on both sides of a rename, before a line's carriage return, in color codes, brackets or backticks, and at the end of a sentence |
 | AC-04 | A path that passes through a hidden folder and leaves it with `..` counts as naming that folder; a path through visible folders doesn't |
 | AC-05 | Messages about `.git/modules/NAME` and `.git/worktrees/NAME`, and the line about a lock file that was left, name no hidden NAME; `.git/config`, `.git/index.lock` and a visible NAME are shown |
-| AC-06 | No result is longer than `timeouts.outputChars` and no refusal repeats more than 30,000 characters of git's words, with JHarness's own lines on top; a line that is cut isn't shown |
+| AC-06 | No result is longer than `timeouts.outputChars` and no refusal repeats more than 30,000 characters of git's words, with JHarness's own lines on top; a line that is cut isn't shown. When none of git's words can be shown, the agent still learns that git failed and its exit code |
 | AC-07 | A name or line of any length ends no call with a stack overflow; checking 150,000 characters of the worst text found takes a few seconds at most, and never more than the call's time |
-| AC-08 | Shown as git wrote them, also when a deny-listed name is a word in the remote's address, in a branch or in a server's sentence: a rejected push, a failed sign-in with its hint, a merge conflict, an unknown branch or repository, a new or updated branch |
+| AC-08 | git's own messages are shown as git wrote them, also when a deny-listed name is a word in the remote's address or in a ref: a rejected push, a failed sign-in with its hint, a merge conflict, an unknown repository, a new or updated branch, a ref that can't be locked, and the link to open a pull request. A server's other text is shown as it is with the default deny list |
 | AC-09 | A refusal about a remote whose address is a path names no hidden folder |
 | AC-10 | One check is left: the rule of failed runs and the second path check are gone |
 | AC-11 | The canary leak test has a probe for the output of `clone`, `fetch` and `push` and for a failed read |

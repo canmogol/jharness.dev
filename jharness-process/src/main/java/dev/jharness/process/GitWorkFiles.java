@@ -67,11 +67,16 @@ final class GitWorkFiles {
     private final GitOutputFilter.Git git;
     private final Predicate<String> hidden;
     private final Path root;
+    private final GitOutputFilter words;
+    private final int said;
 
-    GitWorkFiles(GitOutputFilter.Git git, Predicate<String> hidden, Path root) {
+    /** @param outputChars the most characters of a result */
+    GitWorkFiles(GitOutputFilter.Git git, Predicate<String> hidden, Path root, int outputChars) {
         this.git = git;
         this.hidden = hidden;
         this.root = root;
+        this.words = new GitOutputFilter(git, hidden, root, outputChars);
+        this.said = Math.min(outputChars, MESSAGE_CHARS);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -94,9 +99,7 @@ final class GitWorkFiles {
             if (rest.exitCode() <= 1
                     && !rest.timedOut()
                     && rest.stderr().length() < ProcessRunner.FULL_OUTPUT_CHARS
-                    && withoutHidden(rest.stderr())
-                            .lines()
-                            .noneMatch(l -> l.matches("(error|fatal): .*") || l.contains(NameChecks.NOT_SHOWN))) {
+                    && onlyHiddenToBlame(rest.stderr())) {
                 dry = rest;
                 exit = 0;
                 unreadable = true;
@@ -461,7 +464,7 @@ final class GitWorkFiles {
             throw new Unlisted(what
                     + (r.timedOut()
                             ? " ran out of time, so nothing was changed"
-                            : " failed: " + message(r.stderr(), false).strip()));
+                            : " failed: " + words.message(r.stderr(), false).strip()));
         }
         if (r.stdoutCut()) {
             throw tooMany(what);
@@ -478,74 +481,22 @@ final class GitWorkFiles {
         return new Unlisted(what + " got a listing that can't be read, so nothing was changed");
     }
 
-    /** git's messages with each line that names a hidden file, or can't be checked, replaced. */
+    /** git's messages as a result shows them: their end, with each line replaced that names a hidden file. */
     private String withoutHidden(String text) {
-        return withoutHidden(text, false, text.length() >= ProcessRunner.FULL_OUTPUT_CHARS);
+        String s = words.message(text, false, said);
+        return s.isEmpty() || s.endsWith("\n") ? s : s + "\n";
+    }
+
+    /** Whether every error in these messages is about a hidden file; all of them are looked at, as none is shown here. */
+    private boolean onlyHiddenToBlame(String text) {
+        return words.message(text, false, ProcessRunner.FULL_OUTPUT_CHARS)
+                .lines()
+                .noneMatch(l ->
+                        l.matches("(error|fatal): .*") && !l.endsWith(HIDDEN_LINE) || l.contains(NameChecks.NOT_SHOWN));
     }
 
     /** The most characters of git's words that a refusal repeats. */
     static final int MESSAGE_CHARS = 30_000;
-
-    /**
-     * The end of git's words, as a refusal may repeat them: without the names git had listed, each of which ends in NUL, and
-     * without a line that names a hidden file. No line is cut.
-     *
-     * @param cutStart whether the text starts inside a line
-     */
-    String message(String text, boolean cutStart) {
-        int from = Math.max(0, text.length() - MESSAGE_CHARS);
-        boolean cut = from == 0 ? cutStart : text.charAt(from - 1) != '\n';
-        int listed = text.lastIndexOf('\0') + 1;
-        if (listed > from) {
-            from = listed;
-            cut = false;
-        }
-        String shown = withoutHidden(text.substring(from), cut, text.length() >= ProcessRunner.FULL_OUTPUT_CHARS);
-        // What stands for a line can be longer than the line.
-        return shown.length() <= MESSAGE_CHARS
-                ? shown
-                : shown.substring(shown.indexOf('\n', shown.length() - MESSAGE_CHARS - 1) + 1);
-    }
-
-    private String withoutHidden(String text, boolean cutStart, boolean cutEnd) {
-        if (text.isBlank()) {
-            return text;
-        }
-        String top = null;
-        try {
-            ProcessRunner.Separate r = git.run(true, List.of("rev-parse", "--show-prefix"));
-            if (!r.timedOut()) {
-                // 128: no repository, so a name can only be the workspace's.
-                top = r.exitCode() == 0 ? r.text().strip() : r.exitCode() == 128 ? "" : null;
-            }
-        } catch (OperationException e) {
-            // Out of time: without the workspace's place no name can be told.
-        }
-        String at = top;
-        NameChecks checks = new NameChecks(p -> hides(p, at), git.deadline(), at == null ? 0 : NameChecks.MAX_LOOKS);
-        String all = text.lines().map(l -> l + "\n").collect(java.util.stream.Collectors.joining());
-        if (cutEnd && !text.endsWith("\n")) {
-            all = all.substring(0, all.length() - 1);
-        }
-        return checks.lines(
-                all, cutStart, cutEnd, l -> !checks.fits(l) || GitOutputFilter.mentions(l, checks) ? HIDDEN_LINE : l);
-    }
-
-    /** git's messages name a path from the repository's top, from the workspace or as an absolute one. */
-    private boolean hides(String path, String top) {
-        if (path.startsWith("/")) {
-            try {
-                return GitOutputFilter.hides(Path.of(path), root, hidden);
-            } catch (java.nio.file.InvalidPathException e) {
-                return true;
-            }
-        }
-        return hidden.test(path)
-                || !top.isEmpty()
-                        && path.startsWith(top)
-                        && !path.equals(top)
-                        && hidden.test(path.substring(top.length()));
-    }
 
     /** What stands for a line of git's that names a hidden file. */
     static final String HIDDEN_LINE = "(a line about a file hidden from the agent)";

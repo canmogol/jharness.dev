@@ -17,6 +17,12 @@ final class NameChecks implements Predicate<String> {
     /** Looks at the disk for the messages of one call. */
     static final int MAX_LOOKS = 10_000;
 
+    /**
+     * Stretches of text tried as a name for one call: some times what the longest output needs that is made of ordinary
+     * messages.
+     */
+    static final int MAX_TRIES = 500_000;
+
     /** The longest line that is checked, longer than any path git takes. */
     static final int MAX_LINE = 4096;
 
@@ -24,6 +30,7 @@ final class NameChecks implements Predicate<String> {
     private final long deadline;
     private final int maxLooks;
     private final Map<String, Boolean> known = new HashMap<>();
+    private int tries;
     private boolean missed;
 
     /** @param deadline when the call's time ends, as {@link System#nanoTime} */
@@ -51,6 +58,16 @@ final class NameChecks implements Predicate<String> {
         boolean hidden = hides.test(name);
         known.put(name, hidden);
         return hidden;
+    }
+
+    /** Whether one more stretch of text may be tried as a name; when not, it counts as unchecked. */
+    boolean tries() {
+        if (tries >= MAX_TRIES) {
+            missed = true;
+            return false;
+        }
+        tries++;
+        return true;
     }
 
     /** Whether a name went unchecked. */
