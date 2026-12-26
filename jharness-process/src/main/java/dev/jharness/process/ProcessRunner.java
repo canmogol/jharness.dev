@@ -377,7 +377,7 @@ public final class ProcessRunner {
                             .put("output", forEvent(stopped, shown))
                             .put("outputTruncated", stopped.fullTruncated()));
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("interrupted while running " + exe.name());
+            throw new Interrupted("interrupted while running " + exe.name());
         }
         int code = timedOut ? -1 : p.exitValue();
         long ms = (System.nanoTime() - t0) / 1_000_000;
@@ -615,7 +615,7 @@ public final class ProcessRunner {
                             .put("output", "")
                             .put("outputTruncated", false));
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("interrupted while running " + exe.name());
+            throw new Interrupted("interrupted while running " + exe.name());
         }
         int code = timedOut ? -1 : p.exitValue();
         long ms = (System.nanoTime() - t0) / 1_000_000;

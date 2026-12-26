@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * The {@code files} section (D-041): {@code mounts} are absolute paths of folders the agent may read
@@ -65,6 +66,9 @@ public record FileSettings(List<Path> mounts, List<String> deny, int checkpointD
                 String v = n.asText();
                 switch (e.getKey()) {
                     case "mounts" -> {
+                        if (v.indexOf('\0') >= 0) {
+                            throw new ConfigException(where + ": path contains a NUL character");
+                        }
                         Path p = Path.of(v);
                         if (!p.isAbsolute()) {
                             throw new ConfigException(where + ": " + v + " must be an absolute path");
@@ -81,6 +85,12 @@ public record FileSettings(List<Path> mounts, List<String> deny, int checkpointD
                     case "deny" -> {
                         if (v.indexOf('\0') >= 0) {
                             throw new ConfigException(where + ": glob contains a NUL character");
+                        }
+                        try {
+                            Glob.check(v);
+                        } catch (PatternSyntaxException ex) {
+                            // Refused, never left out: a list that denies less than it says would go unnoticed.
+                            throw new ConfigException(where + ": \"" + v + "\" is not a valid glob: " + Glob.why(ex));
                         }
                         deny.add(v);
                     }

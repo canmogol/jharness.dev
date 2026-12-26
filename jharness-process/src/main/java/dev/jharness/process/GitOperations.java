@@ -350,11 +350,24 @@ public final class GitOperations {
         this.samePlace = OtherSpellings::samePlace;
     }
 
+    /** The most time each lookup gets that says what a stopped call left: the user waits for the turn to end. */
+    private static final Duration AFTER_A_STOP = Duration.ofSeconds(2);
+
+    /** The same, whose own lookups have only the time they may take after a stop. */
+    private GitOperations inAHurry() {
+        Duration t = checkTime().compareTo(AFTER_A_STOP) < 0 ? checkTime() : AFTER_A_STOP;
+        return new GitOperations(this, samePlace, t);
+    }
+
     private GitOperations(GitOperations o, java.util.function.BiPredicate<Path, Path> samePlace) {
+        this(o, samePlace, o.timeout);
+    }
+
+    private GitOperations(GitOperations o, java.util.function.BiPredicate<Path, Path> samePlace, Duration timeout) {
         this.runner = o.runner;
         this.git = o.git;
         this.workspace = o.workspace;
-        this.timeout = o.timeout;
+        this.timeout = timeout;
         this.max = o.max;
         this.offline = o.offline;
         this.tokens = o.tokens;
@@ -1385,6 +1398,7 @@ public final class GitOperations {
             }
             return m;
         }
+        closing.standsAs(() -> inAHurry().standing(ff, env));
         ProcessResult u = query(
                 checkTime(),
                 env,
@@ -1460,7 +1474,7 @@ public final class GitOperations {
         String now;
         try {
             now = commitOf("refs/heads/" + ff.branch(), env);
-        } catch (OperationException | java.io.UncheckedIOException e) {
+        } catch (OperationException | java.io.UncheckedIOException | Interrupted e) {
             return "Where " + ff.branch() + " is couldn't be read; it was at " + from + ".";
         }
         if (ff.from().equals(now)) {
@@ -1482,7 +1496,44 @@ public final class GitOperations {
 
     /** How a call that ran out of time or failed is told what it left. */
     private GitClosing closing(ObjectNode req) {
-        return new GitClosing(op(req), CallTimeout.of(req, timeout, max), new GitClosing.Repository() {
+        return new GitClosing(op(req), CallTimeout.of(req, timeout, max), repository());
+    }
+
+    /** What the repository says; what isn't answered after a stop isn't known. */
+    private GitClosing.Repository repositoryAfterAStop() {
+        GitClosing.Repository r = inAHurry().repository();
+        return new GitClosing.Repository() {
+            @Override
+            public GitClosing.Head head() {
+                try {
+                    return r.head();
+                } catch (Interrupted e) {
+                    return GitClosing.Head.UNKNOWN;
+                }
+            }
+
+            @Override
+            public java.util.Optional<Path> lock() {
+                try {
+                    return r.lock();
+                } catch (Interrupted e) {
+                    return java.util.Optional.empty();
+                }
+            }
+
+            @Override
+            public GitClosing.Clone clone(Path folder) {
+                try {
+                    return r.clone(folder);
+                } catch (Interrupted e) {
+                    return GitClosing.Clone.UNKNOWN;
+                }
+            }
+        };
+    }
+
+    private GitClosing.Repository repository() {
+        return new GitClosing.Repository() {
             @Override
             public GitClosing.Head head() {
                 return headNow(env());
@@ -1514,7 +1565,7 @@ public final class GitOperations {
                     return GitClosing.Clone.UNKNOWN;
                 }
             }
-        });
+        };
     }
 
     /**
@@ -1587,18 +1638,20 @@ public final class GitOperations {
     /** Runs such a step. The lookup before it has the call's own time: nothing is changed yet. */
     private ProcessResult changeFiles(List<String> args, Duration t, Map<String, String> env, GitClosing closing) {
         closing.gets(stepTime(t));
-        return runLocal(args, t, stepTime(t), env);
+        return runLocal(args, t, stepTime(t), env, closing);
     }
 
     /** A local git write with the repository's filter drivers turned off. */
-    private ProcessResult runLocal(List<String> args, Duration t, Map<String, String> env) {
-        return runLocal(args, t, t, env);
+    private ProcessResult runLocal(List<String> args, Duration t, Map<String, String> env, GitClosing closing) {
+        return runLocal(args, t, t, env, closing);
     }
 
-    private ProcessResult runLocal(List<String> args, Duration lookup, Duration t, Map<String, String> env) {
+    private ProcessResult runLocal(
+            List<String> args, Duration lookup, Duration t, Map<String, String> env, GitClosing closing) {
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(filterOverrides(repoFilters(local(FILTER_QUERY, lookup, env))));
         argv.addAll(args);
+        closing.begins();
         return local(argv, t, env);
     }
 
@@ -1632,7 +1685,7 @@ public final class GitOperations {
         Duration t = CallTimeout.of(req, timeout, max);
         List<String> fetch = new ArrayList<>(List.of("fetch", "--no-recurse-submodules", remote(req)));
         ref(fetch, req);
-        ProcessResult f = runNetwork("pull", fetch, t);
+        ProcessResult f = runNetwork("pull", fetch, t, closing::fetches);
         if (f.exitCode() != 0) {
             return f;
         }
@@ -2144,8 +2197,21 @@ public final class GitOperations {
          */
         boolean changedSince(String file);
 
-        /** Saves these workspace-relative files; called once, right before git changes them. What it throws stops the call. */
+        /**
+         * Saves these workspace-relative files; called once, right before git changes them. What it throws stops the call, an
+         * {@link Interrupted} too; then it keeps nothing of what it saved.
+         */
         void save(List<String> files);
+
+        /**
+         * Notes what git left of the saved files, however it ended; called once after {@link #save}. After an interrupt it
+         * returns without reading them.
+         *
+         * @return how many changed, or -1 when that isn't known
+         */
+        default int settle() {
+            return -1;
+        }
     }
 
     private static GitWorkFiles.Selection toRestore(GitWorkFiles w, List<String> paths, Undo undo) {
@@ -2153,7 +2219,11 @@ public final class GitOperations {
                 paths,
                 undo == null ? Integer.MAX_VALUE : undo.maxFiles(),
                 undo == null ? Long.MAX_VALUE : undo.maxBytes(),
-                f -> undo != null && undo.changedSince(f));
+                f -> {
+                    // It may read the file.
+                    Interrupted.check("git restore");
+                    return undo != null && undo.changedSince(f);
+                });
         // Hidden files aren't among them.
         for (String f : s.files()) {
             if (Spelling.inAnyProjectFolder(f)) {
@@ -2237,24 +2307,46 @@ public final class GitOperations {
         GitWorkFiles.Selection s = toRestore(w, paths, undo);
         List<String> kept = new ArrayList<>(s.files());
         kept.removeAll(s.links());
-        if (undo != null && !kept.isEmpty()) {
+        boolean saved = undo != null && !kept.isEmpty();
+        if (saved) {
             undo.save(kept);
         }
-        ProcessResult r = changed(
-                s,
-                List.of(new Step(List.of("restore", "--"), s.files())),
-                DONE,
-                "restored",
-                "restore",
-                t,
-                env,
-                closing);
+        ProcessResult r;
+        try {
+            r = changed(
+                    s,
+                    List.of(new Step(List.of("restore", "--"), s.files())),
+                    DONE,
+                    "restored",
+                    "restore",
+                    t,
+                    env,
+                    closing);
+        } catch (RuntimeException e) {
+            if (saved) {
+                try {
+                    settled(undo, kept, s, closing);
+                } catch (RuntimeException x) {
+                    // Why the restore ended counts, above all that the user stopped it.
+                    e.addSuppressed(x);
+                }
+            }
+            throw e;
+        }
+        if (saved) {
+            settled(undo, kept, s, closing);
+        }
         return s.tooBig().isEmpty()
                 ? r
                 : suffixed(
                         r,
                         "/undo can't bring back " + GitWorkFiles.names(s.tooBig()) + ": over " + (undo.maxBytes() >> 20)
                                 + " MB, so it wasn't saved.\n");
+    }
+
+    private static void settled(Undo undo, List<String> kept, GitWorkFiles.Selection s, GitClosing closing) {
+        closing.restored(
+                undo.settle(), kept.size(), s.links().size() + s.tooBig().size());
     }
 
     private static final ProcessResult DONE = new ProcessResult(0, "", false, "", false, false, 0);
@@ -2293,7 +2385,7 @@ public final class GitOperations {
                 ProcessResult r;
                 try {
                     if (!onDisk) {
-                        r = runLocal(args, t, env);
+                        r = runLocal(args, t, env, closing);
                     } else if (before == 0) {
                         deadline = System.nanoTime() + step.toNanos();
                         r = changeFiles(args, t, env, closing);
@@ -2303,7 +2395,7 @@ public final class GitOperations {
                         if (left <= 0) {
                             throw new OutOfTime(step.toMillis(), "changing files");
                         }
-                        r = runLocal(args, Duration.ofNanos(left), env);
+                        r = runLocal(args, Duration.ofNanos(left), env, closing);
                     }
                 } catch (OutOfTime e) {
                     if (before == 0) {
@@ -2347,7 +2439,7 @@ public final class GitOperations {
         // Only what HEAD was before tells whether a commit that ran out of time was made.
         closing.commitsOn(headBefore(env));
         long t0 = System.nanoTime();
-        ProcessResult r = runLocal(args, t, env);
+        ProcessResult r = runLocal(args, t, env, closing);
         if (hidden == null) {
             return r;
         }
@@ -2545,7 +2637,8 @@ public final class GitOperations {
                 .encodeToString(("x-access-token:" + token).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    private ProcessResult runNetwork(String op, List<String> args, Duration t) {
+    /** @param begins called right before git goes to the remote */
+    private ProcessResult runNetwork(String op, List<String> args, Duration t, Runnable begins) {
         refuseOffline(op);
         ChildSandbox.ProxyRoute route = runner.sandbox().route();
         if (route == null) {
@@ -2583,6 +2676,7 @@ public final class GitOperations {
         // runs on macOS 14). Nothing reached the proxy then, so the run is safe to repeat.
         String refused = "Failed to connect to 127.0.0.1 port " + route.port() + " ";
         Map<String, String> fixed = Map.copyOf(env);
+        begins.run();
         return runner.retryingProxyRefusals(
                 git.name(),
                 t,
@@ -2651,9 +2745,60 @@ public final class GitOperations {
 
     /** Spec 227: as {@link #run(ObjectNode, Predicate)}; {@code undo} (or null) saves the files a restore changes. */
     public ProcessResult run(ObjectNode req, Predicate<String> hidden, Undo undo) {
-        long t0 = System.nanoTime();
+        return run(req, hidden, undo, l -> {});
+    }
+
+    /**
+     * What a call left behind that its result doesn't reach the agent with, or that {@code /undo} can't bring back.
+     *
+     * @param stopped whether the user stopped the call
+     * @param files whether it may have changed files on disk that {@code /undo} has no copy of
+     * @param user for a stopped call, what there is to say of it, in words for the user; may be empty
+     * @param agent the same for the agent
+     */
+    public record Left(String op, boolean stopped, boolean files, String user, String agent) {}
+
+    /**
+     * As {@link #run(ObjectNode, Predicate, Undo)}.
+     *
+     * @param left gets what the call left, once, however it ends: before {@link Interrupted} is thrown for one that the user
+     *     stopped, by when git has ended
+     */
+    public ProcessResult run(
+            ObjectNode req, Predicate<String> hidden, Undo undo, java.util.function.Consumer<Left> left) {
         GitClosing closing = closing(req);
+        boolean told = false;
+        try {
+            ProcessResult[] own = new ProcessResult[1];
+            ProcessResult r = run(req, hidden, undo, closing, own);
+            told = true;
+            left.accept(closing.ended(own[0]));
+            return r;
+        } catch (Interrupted e) {
+            // Its lookups are the only git that still runs, and they change nothing.
+            boolean interrupted = Thread.interrupted();
+            try {
+                told = true;
+                left.accept(closing.stopped(repositoryAfterAStop()));
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            throw e;
+        } finally {
+            if (!told) {
+                left.accept(closing.failed());
+            }
+        }
+    }
+
+    /** @param git gets git's own result, with nothing replaced */
+    private ProcessResult run(
+            ObjectNode req, Predicate<String> hidden, Undo undo, GitClosing closing, ProcessResult[] git) {
+        long t0 = System.nanoTime();
         ProcessResult own = telling(hidden, () -> run0(req, hidden, undo, closing));
+        git[0] = own;
         ProcessResult r = own;
         if (hidden != null && (NAMING.contains(op(req)) || own.exitCode() != 0 && LISTING.contains(op(req)))) {
             // Spec 216: what commit, switch and pull print about the files they changed, and why a listing failed.
@@ -2692,7 +2837,7 @@ public final class GitOperations {
             if (op(req).equals("clone")) {
                 closing.clones(workspace.root().resolve(args.getLast()), args.getLast());
             }
-            return runNetwork(op(req), args, CallTimeout.of(req, timeout, max));
+            return runNetwork(op(req), args, CallTimeout.of(req, timeout, max), closing::begins);
         }
         Duration t = CallTimeout.of(req, timeout, max);
         Map<String, String> env = env();
@@ -2724,7 +2869,7 @@ public final class GitOperations {
         if (hidden != null && FILTERED.contains(op(req))) {
             return filtered(req, args, hidden, t, env);
         }
-        return runLocal(args, t, env);
+        return runLocal(args, t, env, closing);
     }
 
     /**

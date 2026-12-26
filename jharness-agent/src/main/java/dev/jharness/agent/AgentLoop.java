@@ -654,6 +654,15 @@ public final class AgentLoop {
         return checkpoints.diff(liveTurns.lastKey());
     }
 
+    /**
+     * The line below {@code diff}, which {@link #lastTurnDiff} gave: that git may have changed more files, or that nothing
+     * changed; empty when the diff says it all.
+     */
+    public synchronized String lastTurnNote(String diff) {
+        String git = checkpoints == null || liveTurns.isEmpty() ? "" : checkpoints.gitNote(liveTurns.lastKey());
+        return git.isEmpty() && diff.isEmpty() ? "No file changes in the last turn." : git;
+    }
+
     /** The turns that {@code /rewind} can go back to. */
     public synchronized List<Integer> turns() {
         return List.copyOf(liveTurns.keySet());
@@ -851,10 +860,30 @@ public final class AgentLoop {
 
     public void trackStops() {
         if (stops == null) {
-            TurnStop t = new TurnStop(turns.agent());
+            GitSteps g = new GitSteps(turns.agent());
+            bus.subscribe(g::onEvent);
+            gitSteps = g;
+            TurnStop t = new TurnStop(turns.agent(), g);
             stops = t;
             bus.subscribe(t::onEvent);
         }
+    }
+
+    /** What the session's git calls left; null where no main agent tracks its stops. */
+    private volatile GitSteps gitSteps;
+
+    GitSteps gitSteps() {
+        return gitSteps;
+    }
+
+    /** For a subagent: the main agent's, which hears its calls too. */
+    void useGitSteps(GitSteps g) {
+        gitSteps = g;
+    }
+
+    private String gitOfStoppedStep() {
+        GitSteps g = gitSteps;
+        return g == null ? "" : g.ofStoppedStep(turns.agent());
     }
 
     public ModelProvider provider() {
@@ -1118,8 +1147,8 @@ public final class AgentLoop {
             }
             bus.publish(turns.get(), "loop.result", result);
             if (interrupted) {
-                conversation.add(ChatMessage.user(withStepNotes(
-                        RESULT_PREFIX + "The user stopped this code with Esc." + folderText + hookMessages())));
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc."
+                        + gitOfStoppedStep() + folderText + hookMessages())));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
             // Spec 165 folder files, then spec 164's checks and spec 166's diagnostics (the step feedback), then what

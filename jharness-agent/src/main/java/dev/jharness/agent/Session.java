@@ -2179,6 +2179,11 @@ public final class Session implements AutoCloseable {
         return subagents.talk(name, message, onDelta);
     }
 
+    /** Tests: a subagent's loop. */
+    AgentLoop subagentLoop(String name) {
+        return subagents.loop(name);
+    }
+
     /** Esc while talking to a subagent: stops its turn. */
     public void interruptSubagent(String name) {
         subagents.interrupt(name);

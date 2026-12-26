@@ -1057,8 +1057,8 @@ public final class BuildOperations {
         }
         String list = String.join(", ", named.stream().distinct().limit(5).toList());
         return "If this failed reading " + list + ": the OS sandbox hides " + (named.size() == 1 ? "it" : "them")
-                + " from " + tool
-                + " (credential files under the home and the workspace's deny-listed files read as empty). No api call can change that."
+                + " from " + tool + " (" + hiddenOnes(sandbox == null ? null : sandbox.mechanism())
+                + "). No api call can change that."
                 + " Tell the user: if " + tool + " needs " + (named.size() == 1 ? "it" : "them")
                 + ", they (not the agent) add \"reads\": ["
                 + String.join(
@@ -1069,6 +1069,16 @@ public final class BuildOperations {
                                 .map(x -> "\"" + x + "\"")
                                 .toList()) + "] to ~/.jharness/tools/" + tool
                 + ".json, which " + tool + " then reads read-only.";
+    }
+
+    /** What a process finds at a file the OS sandbox hides: Linux shows an empty one in its place, macOS only refuses. */
+    static String hiddenOnes(ChildSandbox.Mechanism m) {
+        return "credential files under the home and the workspace's deny-listed files "
+                + (m == ChildSandbox.Mechanism.SEATBELT
+                        ? "are refused, as if without permission"
+                        : m == ChildSandbox.Mechanism.BUBBLEWRAP
+                                ? "read as empty, or aren't there"
+                                : "read as empty on Linux and are refused on macOS");
     }
 
     /**

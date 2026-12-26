@@ -107,6 +107,10 @@ else
     echo "Checked the build attestation: $repo's release workflow built $file"
   elif [ "$status" = 4 ]; then
     not_checked "gh isn't logged in; run gh auth login"
+  elif grep -Eq "^(error creating Sigstore verifier: |Error: (failed to (find recognized issuer from bundle content|choose verifier based on provided bundle issuer): )?(failed to (create (Public Good|GitHub)( Sigstore)? verifier|create TUF client|get trusted root): |(public good|GitHub) verifier is not available ))" "$tmp/attestation"; then
+    # gh got no further than its own start, so it says nothing about the file.
+    cat "$tmp/attestation" >&2
+    die "$file's build attestation couldn't be checked: gh couldn't start its verifier or get the trust data it needs; nothing was installed. Try again later, or from another network (a proxy, a firewall or IPv6 may be in the way): gh gets the data from tuf-repo-cdn.sigstore.dev and tuf-repo.github.com. A newer gh may help too"
   else
     cat "$tmp/attestation" >&2
     die "$file's build attestation doesn't verify (gh exited $status); nothing was installed"

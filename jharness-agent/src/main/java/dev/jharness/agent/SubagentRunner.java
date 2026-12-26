@@ -844,6 +844,7 @@ final class SubagentRunner implements Subagents {
             loop.useStepFeedback(parent.stepFeedback());
             // Spec 214: the run's --max-cost covers its subagents' requests too.
             loop.useRequestGate(parent.requestGate());
+            loop.useGitSteps(parent.gitSteps());
             // Spec 164: subagents run the checks only with checks.subagents; else main's cover their changes.
             Checks ck = parent.checks();
             if (ck != null && ck.settings().subagents()) {
@@ -1250,6 +1251,11 @@ final class SubagentRunner implements Subagents {
         run.replyLine = firstLine(r.reply());
         run.current = null;
         return r;
+    }
+
+    /** Tests: a subagent's loop. */
+    AgentLoop loop(String name) {
+        return find(name).loop;
     }
 
     /** Esc while the user talks to a subagent: stops its current turn only. */

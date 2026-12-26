@@ -435,9 +435,9 @@ final class BrowserControl implements dev.jharness.web.Control {
                     }
                 }
                 String d = session.loop().lastTurnDiff();
-                yield d.isEmpty()
-                        ? "No file changes in the last turn."
-                        : d.length() > 200_000 ? d.substring(0, 200_000) + "\n…" : d;
+                String note = session.loop().lastTurnNote(d);
+                String cut = d.length() > 200_000 ? d.substring(0, 200_000) + "\n…" : d;
+                yield cut + (cut.isEmpty() || cut.endsWith("\n") || note.isEmpty() ? "" : "\n") + note;
             }
             case "compact" -> {
                 synchronized (tui.turns) {

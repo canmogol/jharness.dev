@@ -1,6 +1,6 @@
 #!/bin/sh
 # Spec 178, D-214: checks install.sh's attestation step against a stand-in gh, with a stand-in release in a file://
-# folder: a passing attestation installs, a failing one installs nothing, gh missing or logged out installs with a
+# folder: a passing attestation installs, a failing one or one gh couldn't check installs nothing, gh missing or logged out installs with a
 # line saying how to check by hand, and --require-attestation refuses both. Run by the lint job.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -28,7 +28,7 @@ for t in linux-amd64 linux-aarch64 macos-aarch64; do
 done
 (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
 
-# The stand-in gh: GH_MODE pass, fail, logged-out or old; it records its arguments.
+# The stand-in gh: GH_MODE pass, fail, logged-out, old or no-verifier (GH_SAYS is its error then); it records its arguments.
 cat > "$work/gh" <<'EOF'
 #!/bin/sh
 [ "$1 $2" = "attestation verify" ] || { echo "unknown command $1" >&2; exit 1; }
@@ -38,6 +38,7 @@ echo "$*" > "$GH_ARGS"
 case "$GH_MODE" in
   pass) echo "Verification succeeded!" ;;
   fail) echo "Error: verifying with issuer \"sigstore.dev\": no matching attestations" >&2; exit 1 ;;
+  no-verifier) echo "$GH_SAYS" >&2; exit 1 ;;
   logged-out) echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4 ;;
 esac
 EOF
@@ -122,6 +123,44 @@ refused || fail "a failing attestation was installed"
 echo "$err" | grep -q "build attestation doesn't verify (gh exited 1); nothing was installed" \
   || fail "no refusal message: $err"
 echo "$err" | grep -q "no matching attestations" || fail "gh's reason isn't shown: $err"
+
+echo "$err" | grep -q "couldn't be checked" && fail "a failing attestation reads as one that wasn't checked: $err"
+
+# Spec 234: gh that can't start its verifier or get its trust data has checked nothing. Nothing is installed all the
+# same, and the message says which it is. The texts are those of gh 2.49 to 2.105.
+export GH_SAYS
+while IFS= read -r GH_SAYS; do
+  for how in auto require; do
+    export JHARNESS_ATTESTATION=$how
+    install no-verifier "$work/gh"
+    unset JHARNESS_ATTESTATION
+    refused || fail "installed ($how) though gh couldn't check: $GH_SAYS"
+    echo "$err" | grep -q "build attestation couldn't be checked: gh couldn't start its verifier.*nothing was installed" \
+      || fail "no line saying it couldn't be checked ($how): $err"
+    echo "$err" | grep -q "tuf-repo-cdn.sigstore.dev" || fail "no hint on what to try: $err"
+    echo "$err" | grep -q "doesn't verify" && fail "says the attestation doesn't verify: $err"
+    echo "$err" | grep -qF "$GH_SAYS" || fail "gh's reason isn't shown: $err"
+  done
+done <<'EOT'
+error creating Sigstore verifier: no valid Sigstore verifiers could be initialized
+Error: failed to find recognized issuer from bundle content: failed to create Public Good Sigstore verifier: failed to create TUF client: tuf refresh failed
+Error: failed to choose verifier based on provided bundle issuer: public good verifier is not available (initialization may have failed)
+Error: failed to create Public Good verifier: failed to get trusted root: HTTP 403
+Error: failed to create TUF client: tuf refresh failed
+EOT
+# Any other failure, one that only mentions the verifier too, keeps the plain message.
+while IFS= read -r GH_SAYS; do
+  install no-verifier "$work/gh"
+  refused || fail "installed though gh failed: $GH_SAYS"
+  echo "$err" | grep -q "build attestation doesn't verify (gh exited 1); nothing was installed" \
+    || fail "not the plain message for: $GH_SAYS: $err"
+done <<'EOT'
+Error: HTTP 404: Not Found
+Error: no attestations were verified
+Error: failed to find recognized issuer from bundle content: leaf certificate issuer is not recognized
+Error: verifying with issuer "error creating Sigstore verifier: x"
+EOT
+unset GH_SAYS
 
 install logged-out "$work/gh"
 installed || fail "gh logged out didn't install: $err"

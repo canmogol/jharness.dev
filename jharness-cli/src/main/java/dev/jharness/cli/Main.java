@@ -682,6 +682,11 @@ public final class Main implements Callable<Integer> {
                 } else if (!r.stopReason().equals("done")) {
                     err.println(
                             "jharness: stopped: " + r.stopReason() + (r.error() != null ? " (" + r.error() + ")" : ""));
+                    if (r.stopReason().equals("interrupted")
+                            && r.after() != null
+                            && !r.after().isEmpty()) {
+                        err.println("jharness: " + TerminalSafe.escape(r.after()));
+                    }
                 }
             } else {
                 synchronized (out) {

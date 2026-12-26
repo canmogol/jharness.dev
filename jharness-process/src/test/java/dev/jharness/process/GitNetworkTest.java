@@ -647,6 +647,66 @@ class GitNetworkTest {
         return result;
     }
 
+    /** Spec 234: a pull stopped in its fetch, or after it, merges nothing, but the remote's branches may have moved. */
+    @Test
+    void aStoppedPullSaysThatItMayHaveFetched() throws Exception {
+        for (String dir : List.of("a", "b")) {
+            ok(ops(ws), "{\"op\":\"clone\",\"url\":\"" + srv.url() + "\",\"dir\":\"" + dir + "\"}");
+            identity(ws.resolve(dir));
+        }
+        Path a = ws.resolve("a");
+        Path b = ws.resolve("b");
+        String git = srv.git.toString();
+        String old = GitServer.sh(a, git, "rev-parse", "HEAD").strip();
+        Files.writeString(b.resolve("README.md"), "new\n");
+        GitServer.sh(b, git, "commit", "-q", "-am", "new");
+        ok(ops(b), "{\"op\":\"push\",\"ref\":\"main\"}");
+        String said = "Nothing was merged; the fetch may have updated the remote's branches.";
+        for (String when : List.of("before", "process.started", "process.completed")) {
+            EventBus own = new EventBus("s-stop");
+            boolean[] fetching = {false};
+            boolean[] done = {false};
+            own.subscribe(e -> {
+                boolean fetch = e.type().equals("process.started")
+                        && e.body().get("args").toString().contains("\"fetch\"");
+                fetching[0] |= fetch;
+                // Before: right after the last lookup, which asks for the filters.
+                boolean lookup = e.type().equals("process.started")
+                        && e.body().get("args").toString().contains("^filter");
+                if (!done[0]
+                        && (when.equals("before")
+                                ? lookup
+                                : fetching[0] && e.type().equals(when))) {
+                    done[0] = true;
+                    Thread.currentThread().interrupt();
+                }
+            });
+            GitOperations g = new GitOperations(
+                    new ProcessRunner(own, () -> Origin.main(1), 30_000, srv.sandbox),
+                    new Executable("git", srv.git),
+                    new Workspace(a),
+                    Duration.ofSeconds(60),
+                    Duration.ofMinutes(10),
+                    false,
+                    Map.of(srv.hostKey(), GitServer.TOKEN),
+                    srv.caConfig());
+            List<GitOperations.Left> left = new CopyOnWriteArrayList<>();
+            assertThrows(
+                    Interrupted.class,
+                    () -> g.run(req("{\"op\":\"pull\",\"ref\":\"main\"}"), p -> false, null, left::add),
+                    when);
+            assertTrue(Thread.interrupted(), when);
+            assertEquals(1, left.size(), when);
+            assertFalse(left.getFirst().files(), when);
+            assertEquals(
+                    when.equals("before") ? "Nothing was changed." : said,
+                    left.getFirst().agent(),
+                    when);
+            assertEquals(when.equals("before") ? "" : said, left.getFirst().user(), when);
+            assertEquals(old, GitServer.sh(a, git, "rev-parse", "HEAD").strip(), when);
+        }
+    }
+
     /** Spec 232: each call to a remote says what it knows once its time is out. */
     @Test
     void aNetworkCallOutOfTimeSaysWhatItLeft() throws Exception {
@@ -672,7 +732,9 @@ class GitNetworkTest {
 
         String pull = "{\"op\":\"pull\",\"ref\":\"main\"}";
         r = outOfTime(a, "fetch --no-recurse-submodules", "REACHED", pull);
-        assertTrue(r.output().contains("Nothing was merged."), r.output());
+        assertTrue(
+                r.output().contains("Nothing was merged; the fetch may have updated the remote's branches."),
+                r.output());
         r = outOfTime(a, "merge --ff-only", "echo half > README.md; REACHED", pull);
         assertTrue(r.output().contains("HEAD is on main, and files may be half changed"), r.output());
         assertEquals(old, GitServer.sh(a, git, "rev-parse", "HEAD").strip());
@@ -774,6 +836,6 @@ class GitNetworkTest {
         done = ops(a, r, new Executable("git", srv.git)).run(req(pull), p -> false);
         assertTrue(done.timedOut());
         assertTrue(
-                done.output().contains("Time ran out (7 ms), so git was stopped. Nothing was merged."), done.output());
+                done.output().contains("Time ran out (7 ms), so git was stopped. Nothing was merged;"), done.output());
     }
 }

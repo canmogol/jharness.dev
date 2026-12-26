@@ -41,6 +41,139 @@ class CheckpointsTest {
         cp.afterChange(turn, f);
     }
 
+    private java.util.Map<Path, String> stamps(String... names) {
+        java.util.Map<Path, String> m = new java.util.LinkedHashMap<>();
+        for (String n : names) {
+            m.put(ws.resolve(n), Checkpoints.stamp(ws.resolve(n)));
+        }
+        return m;
+    }
+
+    private long copies() throws Exception {
+        try (var w = Files.walk(root)) {
+            return w.filter(p -> p.getParent().endsWith("blobs")).count();
+        }
+    }
+
+    /** What git does to a file: another one takes its place. */
+    private void replaced(String name, String text) throws Exception {
+        Files.delete(ws.resolve(name));
+        Files.writeString(ws.resolve(name), text);
+    }
+
+    /** Another text of the same length in the same file: neither its identity nor its size shows it. */
+    private void inPlace(String name, String text, boolean timeBack) throws Exception {
+        Path f = ws.resolve(name);
+        var time = Files.getLastModifiedTime(f);
+        assertEquals(Files.size(f), text.length(), name);
+        Thread.sleep(20); // real time: a file system may count time in steps of some milliseconds
+        Files.writeString(f, text);
+        if (timeBack) {
+            // Only the time of the change itself still shows it.
+            Files.setLastModifiedTime(f, time);
+        }
+    }
+
+    /**
+     * Spec 234: after an interrupt the files git changed aren't read until something needs it; then the outcome is the same,
+     * and one that changed meanwhile isn't taken for what git left.
+     */
+    @Test
+    void afterAnInterruptFilesAreReadOnlyWhenNeeded() throws Exception {
+        for (boolean interrupt : new boolean[] {false, true}) {
+            for (boolean later : new boolean[] {false, true}) {
+                for (boolean timeBack : new boolean[] {false, true}) {
+                    settles(interrupt, later, timeBack);
+                }
+            }
+        }
+    }
+
+    private void settles(boolean interrupt, boolean later, boolean timeBack) throws Exception {
+        String what = interrupt + " " + later + " " + timeBack;
+        Files.writeString(ws.resolve("same.txt"), "same");
+        Files.writeString(ws.resolve("git.txt"), "mine");
+        Files.writeString(ws.resolve("place.txt"), "mine");
+        Files.deleteIfExists(ws.resolve("back.txt"));
+        long had = Files.isDirectory(root) ? copies() : 0; // an undo leaves its copies
+        var before = stamps("same.txt", "git.txt", "place.txt", "back.txt");
+        before.keySet().forEach(p -> cp.beforeChange(1, p, p.getFileName().toString()));
+        replaced("git.txt", "git's");
+        inPlace("place.txt", "gits", timeBack);
+        Files.writeString(ws.resolve("back.txt"), "git's");
+        if (interrupt) {
+            Thread.currentThread().interrupt();
+        }
+        List<String> changed = cp.settle(1, before, before.keySet());
+        assertEquals(interrupt, Thread.interrupted(), what);
+        assertEquals(List.of("git.txt", "place.txt", "back.txt"), changed, what);
+        assertEquals(had + 2, copies(), "the file that stayed needs none: " + what);
+        if (later) {
+            inPlace("git.txt", "user!", timeBack);
+            Checkpoints.Restore r = cp.restore(0, false);
+            assertFalse(r.done(), what);
+            assertEquals(List.of("git.txt"), r.conflicts(), what);
+            assertEquals("user!", Files.readString(ws.resolve("git.txt")), what);
+            assertTrue(cp.restore(0, true).done(), what);
+        } else {
+            Checkpoints.Restore r = cp.restore(0, false);
+            assertTrue(r.done(), what + ": " + r.message());
+            assertEquals(List.of("git.txt", "place.txt", "back.txt"), r.restored(), what);
+        }
+        assertEquals("mine", Files.readString(ws.resolve("git.txt")), what);
+        assertEquals("mine", Files.readString(ws.resolve("place.txt")), what);
+        assertFalse(Files.exists(ws.resolve("back.txt")), what);
+    }
+
+    /** Spec 234: a file whose save fails isn't changed then, so nothing of it stays, not even when only the list failed. */
+    @Test
+    void aSaveThatFailsAtItsListLeavesNothing() throws Exception {
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        Files.writeString(ws.resolve("b.txt"), "b");
+        for (boolean first : new boolean[] {true, false}) {
+            int turn = first ? 1 : 2;
+            if (!first) {
+                agentWrites(turn, "a.txt", "v1");
+            }
+            long had = first ? 0 : copies();
+            Path list = root.resolve(turn + "/manifest.json");
+            Files.deleteIfExists(list);
+            Files.createDirectories(list.resolve("in the way"));
+            assertThrows(java.io.UncheckedIOException.class, () -> cp.beforeChange(turn, ws.resolve("b.txt"), "b.txt"));
+            assertEquals(had, copies());
+            assertEquals(first ? List.of() : List.of(2), cp.turns());
+            Files.delete(list.resolve("in the way"));
+            Files.delete(list);
+        }
+        // Their own edit of the file isn't the undo's business.
+        Files.writeString(ws.resolve("b.txt"), "mine");
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals(List.of("a.txt"), r.restored());
+        assertEquals("mine", Files.readString(ws.resolve("b.txt")));
+    }
+
+    /** Spec 234: an interrupted save drops its own copies only; what the turn had stays, and can be undone. */
+    @Test
+    void whatWasSavedForNothingIsDropped() throws Exception {
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        Files.writeString(ws.resolve("b.txt"), "b");
+        agentWrites(1, "a.txt", "v1");
+        assertFalse(cp.beforeChange(1, ws.resolve("a.txt"), "a.txt"));
+        assertTrue(cp.beforeChange(1, ws.resolve("b.txt"), "b.txt"));
+        assertEquals(2, copies());
+        cp.unchanged(1, List.of(ws.resolve("a.txt"), ws.resolve("b.txt")), List.of(ws.resolve("b.txt")));
+        assertEquals(1, copies());
+        assertEquals(1, Checkpoints.manifest(root, 1).get("files").size());
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals(List.of("a.txt"), r.restored());
+        assertEquals("v0", Files.readString(ws.resolve("a.txt")));
+        cp.beforeChange(2, ws.resolve("b.txt"), "b.txt");
+        cp.unchanged(2, List.of(ws.resolve("b.txt")), List.of(ws.resolve("b.txt")));
+        assertEquals(List.of(), cp.turns(), "a turn without entries is none");
+    }
+
     @Test
     void undoRestoresTheLastTurnAndRemovesCreatedFiles() throws Exception {
         Files.writeString(ws.resolve("a.txt"), "v0");

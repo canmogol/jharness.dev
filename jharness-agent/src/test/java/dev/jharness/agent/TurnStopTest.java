@@ -308,7 +308,7 @@ class TurnStopTest {
         assertEquals("", TurnStop.filesLine(0, 0));
         assertEquals("The 3 file changes from this turn are kept; /undo reverts them.", TurnStop.filesLine(3, 1));
         EventBus bus = new EventBus("s");
-        TurnStop t = new TurnStop("main");
+        TurnStop t = new TurnStop("main", new GitSteps("main"));
         bus.subscribe(t::onEvent);
         var main = dev.jharness.events.Origin.main(1);
         bus.publish(main, "turn.started", Json.object().put("prompt", "x"));

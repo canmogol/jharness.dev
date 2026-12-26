@@ -512,6 +512,57 @@ class TuiBrowserControlTest {
         return Json.parse(post("act", json).body());
     }
 
+    /** Spec 234: files that git changed aren't in the turn's diff, so /diff says that there may be some, here and there. */
+    @Test
+    void theDiffSaysWhenGitMayHaveChangedFiles() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-git"));
+        for (List<String> c : List.of(
+                List.of("init", "-q", "-b", "main"),
+                List.of(
+                        "-c",
+                        "user.name=T",
+                        "-c",
+                        "user.email=t@example.invalid",
+                        "commit",
+                        "-q",
+                        "--allow-empty",
+                        "-m",
+                        "x"),
+                List.of("branch", "other"))) {
+            List<String> cmd = new java.util.ArrayList<>(List.of("git"));
+            cmd.addAll(c);
+            assertEquals(
+                    0, new ProcessBuilder(cmd).directory(ws.toFile()).start().waitFor());
+        }
+        String note =
+                "The agent's git switch may have changed files in the last turn, which /diff doesn't show: look at"
+                        + " git status and git log.";
+        List<JsonNode> got = new java.util.concurrent.CopyOnWriteArrayList<>();
+        live(
+                "go\r",
+                shows("Switched it."),
+                Keys.settled(() -> tui[0]),
+                "/diff\r",
+                shows("/diff doesn't show"),
+                "/view\r",
+                shows("Control: "),
+                browser(() -> got.add(act("{\"action\":\"diff\"}"))),
+                (BooleanSupplier) () -> !got.isEmpty(),
+                "/exit\r");
+        try (Session s = Session.open(
+                tmp.resolve("home-git"),
+                ws,
+                Settings.parse("{\"permissions\":{\"mode\":\"auto\"}}", "t"),
+                Session.Access.prompter(tui[0].prompter()).trusted(true).interactive(true),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(
+                        List.of("```js\napi.git({op: 'switch', branch: 'other'})\n```", "Switched it."), bus, turns))) {
+            tui[0].run(s);
+        }
+        assertTrue(screen().contains(note), screen());
+        assertFalse(screen().contains("No file changes in the last turn."), screen());
+        assertEquals(note, got.getFirst().path("message").asText());
+    }
+
     /** Spec 098 AC-02 to AC-05: the panels start a custom agent, change a todo list, and refuse what can't be done. */
     @Test
     void thePanelsStartAnAgentAndChangeTodos() throws Exception {
