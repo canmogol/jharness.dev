@@ -30,7 +30,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T017 Tests first, run red: names next to any punctuation, denied paths behind `a/` and in links (AC-03)
 - [x] T018 Tests first, run red: the request's own branch (AC-08)
 - [x] T019 Tests first, run red: lines that grow past the limit (AC-06); a row for an address that only begins like the remote's (AC-08)
-- [ ] T020 Full verify and the static checks on Linux (AC-01 to AC-12)
+- [x] T020 Full verify and the static checks on Linux (AC-01 to AC-12)
 
 ## Traceability
 
