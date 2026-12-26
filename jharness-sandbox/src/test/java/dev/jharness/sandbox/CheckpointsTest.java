@@ -44,7 +44,7 @@ class CheckpointsTest {
     private java.util.Map<Path, String> stamps(String... names) {
         java.util.Map<Path, String> m = new java.util.LinkedHashMap<>();
         for (String n : names) {
-            m.put(ws.resolve(n), cp.stamp(ws.resolve(n)));
+            m.put(ws.resolve(n), Checkpoints.stamp(ws.resolve(n)));
         }
         return m;
     }

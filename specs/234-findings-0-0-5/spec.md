@@ -12,13 +12,14 @@ The findings of the 0.0.5 release test that are left (`findings/v0.0.5.md`), and
 | Esc during a git `switch`, `pull` or `restore` | "No files changed.", with thousands of files changed | What git left, for the user, the agent and `/diff` |
 | Esc while a large `restore` saves its copies | The turn goes on for 16 to 24 s | It ends after the file being saved, and nothing is restored |
 | The hint after a build that couldn't read a hidden file, on macOS | It says that such files read as empty | It says that they are refused |
-| `moveFile("price.js", "Price.js")` on a disk that ignores case | "from and to are the same file" | The file has the new name |
+| `moveFile("price.js", "Price.js")` on a disk that ignores case | "from and to are the same file" | The same, and how to do it: two moves, through another name |
+| `/undo` of those two moves, on such a disk | It says "Restored", and the file is gone | The old name, text and permission bits are back |
 | `install.sh` when `gh` can't start its verifier | The attestation "doesn't verify" | It couldn't be checked, and what to try; nothing is installed, as before |
 
 ## Roadmap items
 
 - The 0.0.5 findings
-- The 0.0.4 findings: `moveFile` and the letter case (F-M41, F-M05)
+- The 0.0.4 findings: `moveFile` and the letter case (F-M41, F-M05): the error says how
 
 ## User stories
 
@@ -43,7 +44,9 @@ The findings of the 0.0.5 release test that are left (`findings/v0.0.5.md`), and
 | After git has ended | Files whose inode, size and times are as they were when they were saved are unchanged and aren't read again. The hashes of the others are taken after Esc only when `/undo` or a later change needs them; a file that changed until then counts as changed by someone else |
 | A `pull` that is stopped in its fetch, or after it | Nothing was merged, but the text says that the fetch may have updated the remote's branches |
 | A failure after a stop | It never hides the stop: the turn is told as a stopped one, and the failure goes with it |
-| Case renames | When both names lead to one entry of the folder, spelled as one of them, and differ in more than Unicode normalization, the file is renamed. Both names, and the new one at its real place, pass the file policy. `/undo` takes the new name away first, then brings the old one back. When the file has yet another spelling by then (the user's, or that of git's index after a `restore` of the folder), `/undo` stops, names it and blames no one; `--force` gives the file its old name and text. When the turns to undo have a copy under each of two names, nothing is undone, with `--force` either, and the text says to undo one turn at a time; within one turn the first copy counts |
+| Another letter case for a name | On a disk that ignores case `moveFile` still refuses it and changes nothing. When the names differ only in letter case and are one entry, the error adds "to change only the letter case of a name, move the file to another name first, then to the new one"; for a link to the file the words stay |
+| The order of `/undo` | Over all undone turns, what goes away is removed first; only then is anything written back. An old name that shares its spelling with one that goes away is always written, though its text seems to be there already |
+| What `/undo` removes | Only a file that the disk has under the very name the agent gave it. Under another spelling it may be the user's by now: a conflict |
 | Events | No new type; `api.call` gets the optional `git` object |
 
 ## Acceptance criteria
@@ -59,23 +62,26 @@ The findings of the 0.0.5 release test that are left (`findings/v0.0.5.md`), and
 | AC-07 | Esc while copies are saved ends the turn after the file being saved; nothing is restored, no copy or entry of that call stays, not even when saving fails, and copies from earlier in the turn stay |
 | AC-08 | Esc after git has begun a `restore` ends the turn without reading the files again; `/undo` brings back every file git changed, and refuses one that changed after |
 | AC-09 | The build hint says that hidden files read as empty on Linux and that they are refused on macOS |
-| AC-10 | A rename that changes only the letter case works on a disk that ignores case, `/undo` brings the old name back or names the spelling that keeps it from doing so, and the file policy is asked about both names; a link or a second name of the file is still refused |
+| AC-10 | A move that changes only the letter case of a name on a disk that ignores case is refused, changes nothing and says how to do it; a link to the file or a second name of it is refused with the words of before |
 | AC-11 | `install.sh` says that the attestation couldn't be checked when `gh` can't start its verifier or get its trust data, and installs nothing; for any other failure the message stays |
 | AC-12 | The user guide says the above. `api.d.ts` stays as it is: it is part of the system prompt, which has a size limit |
+| AC-13 | On a disk that ignores case no `/undo` or `/rewind` loses a file whose name got another letter case: by two moves in one turn or in several, by a delete and a new file, in a folder spelled anew, after a `restore` that gave it the spelling of git's index, after a new spelling by the user, and when an undo that stopped part way is run again |
 
 ## What remains
 
 | Gap | Why |
 | --- | --- |
 | Files stay half changed after Esc | As in spec 232: git has no way back from there |
-| After a case rename `api.git` `restore` can't name the file, by its old name or its new one: git gets the name on the disk, which its index doesn't know | It is refused with git's words and changes nothing; `restore` of the folder works |
+| `moveFile` doesn't change the letter case in one step | It was built and taken out again: `/undo` of it had to follow every further spelling by the user or by git, which cost more risk than the step is worth |
+| When the text differs too, or the name has a third spelling, `/undo` on such a disk stops with "these files changed since the agent wrote them" and needs `--force` | The disk shows the new file under the old name, and whose change it is can't be told; nothing is lost |
+| Once a name has another letter case, `api.git` `restore` can't name the file, by its old name or its new one: git gets the name on the disk, which its index doesn't know | It is refused with git's words and changes nothing; `restore` of the folder works |
 | Hashes put off by Esc cost their time at the next `/undo` or change | Reading the files is what took the time |
 | A git call of a background subagent isn't in the main agent's notice | Esc doesn't stop it |
 
 ## Out of scope
 
 - Putting half-changed files back.
-- Renaming a folder by its letter case.
+- Changing the letter case of a file's or folder's name in one step.
 
 ## Dependencies and assumptions
 

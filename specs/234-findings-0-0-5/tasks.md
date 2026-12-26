@@ -22,20 +22,20 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — The smaller ones
 - [x] T011 [P] The hint for each system (AC-09)
-- [x] T012 [P] Case renames, with tests that use the disk's own behaviour on macOS (AC-10)
+- [x] T012 [P] The words for a move to another letter case of the same name (AC-10)
 - [x] T013 [P] `install.sh` and its check (AC-11)
 
 ## Group 5 — Docs and checks
 - [x] T014 User guide, `docs/testing`, roadmap (AC-12)
 - [x] T015 Full verify and the static checks on Linux (AC-01 to AC-12); one failure, `SessionChaosTest.refusedConnection`, is in code this spec doesn't touch and didn't come again in 150 runs
-- [ ] T016 CI green; the Mac checks in `plan.md` (AC-04, AC-09, AC-10)
+- [ ] T016 CI green; the Mac checks in `plan.md` (AC-04, AC-09, AC-13)
 
 ## Group 6 — Review findings
-- [x] T017 `/undo` after another spelling of a renamed file (AC-10)
-- [x] T018 Tests for the stamp's times, the interrupt right before git's start and the question right before a rename (AC-04, AC-08, AC-10)
+- [x] T017 The rename in one step taken out again (AC-10)
+- [x] T018 Tests for the stamp's times and the interrupt right before git's start (AC-04, AC-08)
 - [x] T019 Nothing of a failed save stays, and no failure hides a stop (AC-04, AC-07)
 - [x] T020 What a stopped `pull` may have fetched (AC-04)
-- [x] T021 Undoing several turns that changed a file under both names; words that blame no one (AC-10)
+- [x] T021 `/undo` removes first, then writes; tests with a stand-in that failed in the old order (AC-13)
 
 ## Measured (T010)
 
@@ -59,6 +59,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-07 | T008, T009, T010, T019 |
 | AC-08 | T008, T009, T010, T018 |
 | AC-09 | T011, T016 |
-| AC-10 | T012, T016, T017, T018, T021 |
+| AC-10 | T012, T017 |
 | AC-11 | T013 |
 | AC-12 | T014 |
+| AC-13 | T016, T021 |

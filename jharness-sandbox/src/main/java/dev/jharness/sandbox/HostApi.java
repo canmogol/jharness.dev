@@ -2,6 +2,7 @@ package dev.jharness.sandbox;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.jharness.config.Glob;
 import dev.jharness.events.EventException;
 import dev.jharness.events.Json;
 import dev.jharness.net.http.HttpException;
@@ -13,6 +14,7 @@ import dev.jharness.process.Search;
 import dev.jharness.security.Decision;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Operation;
+import dev.jharness.security.Spelling;
 import dev.jharness.security.Workspace;
 import java.io.IOException;
 import java.nio.channels.SeekableByteChannel;
@@ -423,45 +425,6 @@ public final class HostApi {
                         Json.object().put("path", rel).put("diff", diff));
     }
 
-    private java.util.function.BiPredicate<Path, Path> oneEntry() {
-        return s.checkpoints() == null ? CaseRename::oneEntry : s.checkpoints().oneEntry();
-    }
-
-    /** Gives the file its name in another letter case, by one rename; for {@code /undo} it is a move like any other. */
-    private void respell(Path src, String relFrom, Path dst, String relTo, String diff) throws IOException {
-        Checkpoints cp = s.checkpoints();
-        boolean known = cp != null && cp.changed(turn(), src);
-        boolean first = false;
-        try {
-            if (cp != null) {
-                cp.respelled(src, dst);
-                first = cp.beforeChange(turn(), dst, relTo);
-                cp.beforeChange(turn(), src, relFrom, s.files().hidden(relFrom));
-            }
-            PlainFiles.respell(s.workspace().root(), src, dst, oneEntry());
-        } catch (IOException | RuntimeException x) {
-            if (cp != null) {
-                if (first) {
-                    cp.forget(turn(), dst);
-                }
-                if (!known) {
-                    cp.forgetUnchanged(turn(), src);
-                }
-            }
-            if (x instanceof PlainFiles.NotPlain) {
-                throw new IllegalArgumentException(
-                        relFrom + " changed after it was checked (" + x.getMessage() + "); nothing was moved");
-            }
-            throw x;
-        }
-        if (cp != null) {
-            cp.afterChange(turn(), dst);
-            cp.moved(turn(), java.util.Map.of(src, dst));
-            cp.afterChange(turn(), src);
-        }
-        changed(relTo, diff);
-    }
-
     /**
      * Writes the file under its new name, then removes the old one, with checkpoints. A move whose old file can't be
      * removed is taken back, so the text stays in one place that undo knows of; {@code file.changed} for the new name
@@ -853,7 +816,6 @@ public final class HostApi {
         String relFrom;
         String relTo;
         long size;
-        boolean respells;
         try {
             if (from == null || to == null) {
                 throw new IllegalArgumentException("moveFile needs from and to");
@@ -872,16 +834,11 @@ public final class HostApi {
             if (!Files.isRegularFile(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new IllegalArgumentException("no such file: " + relFrom);
             }
-            Path spelled = CaseRename.target(s.workspace(), src, to, oneEntry());
-            respells = spelled != null;
-            if (respells) {
-                // The new name at its real place too, as it may have been given through a link.
-                dst = spelled;
-                relTo = s.workspace().relative(spelled);
-                s.files().write(relTo);
-            } else if (src.equals(dst)) {
-                throw new IllegalArgumentException("from and to are the same file");
-            } else if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            if (src.equals(dst)) {
+                throw new IllegalArgumentException(
+                        sameFile(s.workspace().root().resolve(to).normalize(), src));
+            }
+            if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new IllegalArgumentException(relTo + " already exists; delete it first or pick another name");
             }
             size = Files.size(src);
@@ -894,12 +851,6 @@ public final class HostApi {
         }
         String text = currentText(src);
         String diff = text == null ? "" : Diffs.unified(relTo, null, text);
-        return moveFile(src, relFrom, dst, relTo, size, respells, diff);
-    }
-
-    /** @param respells whether the new name is the file's own in another letter case, on a disk that takes both for one */
-    private String moveFile(
-            Path src, String relFrom, Path dst, String relTo, long size, boolean respells, String diff) {
         return call(
                 "moveFile",
                 Operation.Kind.WRITE,
@@ -909,7 +860,7 @@ public final class HostApi {
                     if (!Files.isRegularFile(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         throw new IllegalArgumentException("no such file: " + relFrom);
                     }
-                    if (!respells && Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         throw new IllegalArgumentException(relTo + " already exists");
                     }
                     if (Files.size(src) > Checkpoints.MAX_BYTES) {
@@ -925,11 +876,7 @@ public final class HostApi {
                     if (moved == null) {
                         throw new IllegalArgumentException("no such file: " + relFrom);
                     }
-                    if (respells) {
-                        respell(src, relFrom, dst, relTo, diff);
-                    } else {
-                        move(src, relFrom, dst, relTo, diff, moved);
-                    }
+                    move(src, relFrom, dst, relTo, diff, moved);
                     s.bus()
                             .publish(
                                     s.origin().get(),
@@ -942,6 +889,24 @@ public final class HostApi {
                     return Json.write(
                             Json.object().put("from", relFrom).put("to", relTo).put("bytes", size));
                 });
+    }
+
+    /**
+     * Why a move of a file to itself is refused. Only when both are one entry of its folder, in another letter case on a disk that
+     * ignores it, does the way round help; a link to the file is a name of its own.
+     *
+     * @param to the new name as given
+     * @param file the file's real path, with its name as the disk has it
+     */
+    static String sameFile(Path to, Path file) {
+        String given = Glob.nfc(String.valueOf(to.getFileName()));
+        String name = Glob.nfc(String.valueOf(file.getFileName()));
+        boolean respelled = !given.equals(name) && Spelling.same(given, name) && !Files.isSymbolicLink(to);
+        return "from and to are the same file"
+                + (respelled
+                        ? "; to change only the letter case of a name, move the file to another name first, then to the new"
+                                + " one"
+                        : "");
     }
 
     @HostAccess.Export
@@ -1256,7 +1221,7 @@ public final class HostApi {
                 for (String n : names) {
                     dev.jharness.process.Interrupted.check("git restore");
                     FilePolicy.Target t = s.files().write(n);
-                    String stamp = s.checkpoints().stamp(t.path());
+                    String stamp = Checkpoints.stamp(t.path());
                     if (s.checkpoints().beforeChange(turn(), t.path(), t.display())) {
                         saved.add(t.path());
                     }
