@@ -117,9 +117,20 @@ public final class SmokeGitServer implements AutoCloseable {
         return "https://" + HOST + ":" + server.getAddress().getPort() + "/repo.git";
     }
 
+    /** When set, every request fails with this text, which git prints as {@code remote:} lines. */
+    public volatile String failure;
+
     private void cgi(HttpExchange x) throws IOException {
         try (x) {
             byte[] body = x.getRequestBody().readAllBytes();
+            String refused = failure;
+            if (refused != null) {
+                byte[] b = refused.getBytes(StandardCharsets.UTF_8);
+                x.getResponseHeaders().add("Content-Type", "text/plain; charset=utf-8");
+                x.sendResponseHeaders(500, b.length);
+                x.getResponseBody().write(b);
+                return;
+            }
             ProcessBuilder pb = new ProcessBuilder(git.toString(), "http-backend");
             Map<String, String> env = pb.environment();
             String query = x.getRequestURI().getRawQuery();
