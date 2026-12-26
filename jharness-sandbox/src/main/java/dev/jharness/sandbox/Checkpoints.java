@@ -922,7 +922,14 @@ public final class Checkpoints {
      * unless {@code force}.
      */
     public synchronized Restore restore(int keepThrough, boolean force) {
-        readTheRest();
+        try {
+            readTheRest();
+        } catch (UncheckedIOException e) {
+            throw new IllegalStateException(
+                    "Nothing was undone: the list of saved files can't be written. The turns are kept; run the same"
+                            + " command again.",
+                    e);
+        }
         return restoreChecked(keepThrough, force);
     }
 
@@ -957,6 +964,7 @@ public final class Checkpoints {
                 gitOps.add(op);
             }
         }));
+        String reading = "a file of these turns";
         try {
             List<String> conflicts = new ArrayList<>();
             List<Blocked> blocked = new ArrayList<>();
@@ -970,6 +978,7 @@ public final class Checkpoints {
             firstOf.forEach((p, e) -> targets.put(p, e.before()));
             OthersText others = new OthersText(steps.tailMap(keepThrough, false), targets);
             for (Entry e : firstOf.values()) {
+                reading = e.display();
                 Path p = e.path();
                 // A file whose first text wasn't saved isn't written, but the undo drops the later copies of it.
                 if (e.tooLarge() && !others.saved(p)) {
@@ -1024,6 +1033,7 @@ public final class Checkpoints {
             }
             for (Entry e : firstOf.values()) {
                 if (e.blob() != null && !already.contains(e.path())) {
+                    reading = e.display();
                     // A copy that can't be read stops the undo here, before anything is written.
                     blob(e);
                 }
@@ -1034,10 +1044,17 @@ public final class Checkpoints {
             List<String> notes = new ArrayList<>();
             List<String> again = new ArrayList<>();
             List<String> overwrote = new ArrayList<>();
-            // What goes away goes first, over all turns: on a disk that ignores case it may be what an old name leads
-            // to.
+            // What comes back goes first, so that a moved file is never in neither place. Only a name that goes away in
+            // another spelling goes before it: on a disk that ignores case, it may be what the old name leads to.
+            Set<String> leaving = new java.util.HashSet<>();
+            firstOf.values().stream().filter(e -> !e.existed()).forEach(e -> leaving.add(key(e)));
             List<Entry> inOrder = new ArrayList<>(firstOf.values());
-            inOrder.sort(java.util.Comparator.comparing(Entry::existed));
+            inOrder.sort(java.util.Comparator.comparingInt(e -> !e.existed() ? 1 : leaving.contains(key(e)) ? 2 : 0));
+            // The texts that couldn't go back, and whether the disk refused one; then what may hold them stays.
+            Set<String> missing = new java.util.HashSet<>();
+            boolean refused = false;
+            Set<String> staying = new java.util.HashSet<>();
+            List<String> held = new ArrayList<>();
             for (Entry e : inOrder) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
@@ -1049,6 +1066,13 @@ public final class Checkpoints {
                     if (conflicts.contains(e.display())) {
                         overwrote.add(e.display());
                     }
+                    continue;
+                }
+                if (!e.existed()
+                        ? refused || missing.contains(lastOf.get(e.path()).left())
+                        : staying.contains(key(e))) {
+                    staying.add(key(e));
+                    held.add(e.display());
                     continue;
                 }
                 // Written or removed only as a plain file, through folders opened without following a
@@ -1073,6 +1097,7 @@ public final class Checkpoints {
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
                     // H2: left as it is, for whatever reason (forced or a swap after its check): the turns stay too.
                     again.add(e.display());
+                    missing.add(e.before());
                     // I1: what is in the way now: the user's to move, or a race a rerun can get past.
                     Blocked b = blocker(e);
                     if (b != null) {
@@ -1080,7 +1105,24 @@ public final class Checkpoints {
                     } else {
                         notes.add(why(e, x) + "; it was left as it is.");
                     }
+                } catch (IOException x) {
+                    // Such as a folder that can't be written. The other files go back, and the turns stay.
+                    again.add(e.display());
+                    refused = true;
+                    notes.add(e.display() + " couldn't be put back ("
+                            + (x instanceof java.nio.file.AccessDeniedException
+                                    ? "permission denied"
+                                    : "the disk refused it")
+                            + "); "
+                            + (PlainFiles.exists(e.path())
+                                    ? "it was left as it is."
+                                    : "it isn't there now, and its saved copy is kept."));
                 }
+            }
+            if (!held.isEmpty()) {
+                notes.add("Left as " + (held.size() == 1 ? "it is" : "they are") + " until the other files are back: "
+                        + String.join(", ", held) + ".");
+                again.addAll(held);
             }
             // Named in the order the turns changed them.
             List<String> names = firstOf.values().stream().map(Entry::display).toList();
@@ -1118,9 +1160,18 @@ public final class Checkpoints {
             }
             bus.publish(origin.get(), "checkpoint.restored", ev);
             return new Restore(again.isEmpty(), restored, conflicts, skipped, gitOps, undone, notes, again, blocked);
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot restore checkpoint", e);
+        } catch (IOException | UncheckedIOException e) {
+            // Only before the first file is written: from then on each file's own failure is told in the result.
+            throw new IllegalStateException(
+                    "Nothing was undone: " + reading
+                            + ", or its saved copy, can't be read. The turns are kept; when it can"
+                            + " be read again, run the same command again.",
+                    e);
         }
+    }
+
+    private static String key(Entry e) {
+        return Spelling.key(e.path().toString());
     }
 
     /**
@@ -1200,44 +1251,73 @@ public final class Checkpoints {
         throw new IllegalStateException("entry not found");
     }
 
-    /** The changes made in a turn, as unified diffs of saved versus current content. */
+    /**
+     * The changes made in a turn, as unified diffs of saved versus current content. A file that can't be shown as a diff has a
+     * line that says why, and never keeps the others from being shown: the session goes on, and with it {@code /undo}.
+     */
     public synchronized String diff(int turn) {
         Map<Path, Entry> t = turns.get(turn);
         if (t == null) {
             return "";
         }
         StringBuilder sb = new StringBuilder();
-        try {
-            for (Entry e : t.values()) {
-                String before = e.blob() == null
-                        ? null
-                        : Files.readString(
-                                root.resolve(Integer.toString(turn))
-                                        .resolve("blobs")
-                                        .resolve(e.blob()),
-                                StandardCharsets.UTF_8);
-                if (e.tooLarge()) {
-                    sb.append(e.display()).append(": over 10 MB, no diff\n");
-                    continue;
-                }
-                if (e.hidden()) {
-                    sb.append(e.display()).append(": on the deny list, no diff\n");
-                    continue;
-                }
-                String after;
-                try {
-                    byte[] now = PlainFiles.read(workspace, e.path());
-                    after = now == null ? null : new String(now, StandardCharsets.UTF_8);
-                } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
-                    sb.append(e.display()).append(": not a plain file any more, no diff\n");
-                    continue;
-                }
-                sb.append(Diffs.unified(e.display(), before, after));
-            }
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
+        for (Entry e : t.values()) {
+            sb.append(diff(turn, e));
         }
         return sb.toString();
+    }
+
+    private String diff(int turn, Entry e) {
+        if (e.tooLarge()) {
+            return e.display() + ": over 10 MB, no diff\n";
+        }
+        if (e.hidden()) {
+            return e.display() + ": on the deny list, no diff\n";
+        }
+        byte[] before;
+        try {
+            before = e.blob() == null
+                    ? null
+                    : Files.readAllBytes(root.resolve(Integer.toString(turn))
+                            .resolve("blobs")
+                            .resolve(e.blob()));
+        } catch (IOException x) {
+            return e.display() + ": its saved copy can't be read, no diff\n";
+        }
+        byte[] after;
+        try {
+            if (tooLarge(e.path())) {
+                return e.display() + ": over 10 MB now, no diff\n";
+            }
+            after = PlainFiles.read(workspace, e.path());
+        } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
+            return e.display() + ": not a plain file any more, or in a folder that can't be read, no diff\n";
+        } catch (IOException x) {
+            return e.display() + ": can't be read now, no diff\n";
+        }
+        if (java.util.Arrays.equals(before, after)) {
+            return ""; // the same bytes again, or a file made and gone in this turn
+        }
+        try {
+            return Diffs.unified(e.display(), text(before), text(after));
+        } catch (java.nio.charset.CharacterCodingException x) {
+            String what = after == null ? "deleted, " : before == null ? "new, " : "";
+            return e.display() + ": " + what + "not UTF-8 text, no diff\n";
+        }
+    }
+
+    private static boolean tooLarge(Path p) throws IOException {
+        return Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS) && Files.size(p) > MAX_BYTES;
+    }
+
+    /** The file's text; null for no file. */
+    private static String text(byte[] b) throws java.nio.charset.CharacterCodingException {
+        return b == null
+                ? null
+                : StandardCharsets.UTF_8
+                        .newDecoder()
+                        .decode(java.nio.ByteBuffer.wrap(b))
+                        .toString();
     }
 
     static JsonNode manifest(Path root, int turn) throws IOException {

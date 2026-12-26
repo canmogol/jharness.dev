@@ -127,8 +127,12 @@ final class CommandRouter {
             }
             case "/undo" -> {
                 if (!tui.commands.busy(session, "/undo")) {
-                    tui.raw.println(
-                            CommandStyle.restore(tui.styler, session.loop().undo(line.contains("--force"))));
+                    try {
+                        tui.raw.println(
+                                CommandStyle.restore(tui.styler, session.loop().undo(line.contains("--force"))));
+                    } catch (IllegalStateException e) {
+                        tui.raw.println(tui.styler.error(TerminalSafe.escape(String.valueOf(e.getMessage()))));
+                    }
                 }
             }
             case "/rewind" -> {
@@ -143,8 +147,8 @@ final class CommandRouter {
                     try {
                         tui.raw.println(CommandStyle.restore(
                                 tui.styler, session.loop().rewind(Integer.parseInt(a[1]), line.contains("--force"))));
-                    } catch (IllegalArgumentException e) {
-                        tui.raw.println(tui.styler.error(String.valueOf(e.getMessage())));
+                    } catch (IllegalArgumentException | IllegalStateException e) {
+                        tui.raw.println(tui.styler.error(TerminalSafe.escape(String.valueOf(e.getMessage()))));
                     }
                 }
             }

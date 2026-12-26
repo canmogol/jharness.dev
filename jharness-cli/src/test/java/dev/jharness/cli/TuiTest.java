@@ -773,6 +773,46 @@ class TuiTest {
         assertFalse(screen().contains("\u001b[2J"), "a dumb terminal keeps its screen: " + screen());
     }
 
+    /** /diff, /undo and /rewind name a file they can't show or put back, and the session goes on. */
+    @Test
+    void aFileThatCantBeShownOrPutBackNeverEndsTheSession() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("wsimg"));
+        Files.write(ws.resolve("logo.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xff});
+        Files.writeString(ws.resolve("a.txt"), "old\n");
+        Path home = tmp.resolve("homeimg");
+        Tui tui = new Tui(terminal("go\n/diff\n/undo\n/undo --force\n/rewind 0\n/model\n/exit\n"), null);
+        try (Session session = replaySession(
+                home,
+                ws,
+                "{\"permissions\": {\"mode\": \"auto\"}}",
+                tui,
+                "```js\napi.deleteFile('logo.png'); api.writeFile('a.txt', 'new\\n')\n```",
+                "Done.")) {
+            session.bus().subscribe(e -> {
+                if (e.type().equals("turn.completed")) {
+                    // The copies go: what was saved can't be read back.
+                    try (var w = Files.walk(home.resolve(".jharness/checkpoints"))) {
+                        for (Path p :
+                                w.filter(p -> p.getParent().endsWith("blobs")).toList()) {
+                            if (Files.size(p) == 4) {
+                                Files.delete(p);
+                            }
+                        }
+                    } catch (java.io.IOException x) {
+                        throw new java.io.UncheckedIOException(x);
+                    }
+                }
+            });
+            tui.run(session);
+        }
+        String sc = screen().replaceAll("\\s+", " ");
+        assertTrue(sc.contains("logo.png: deleted, not UTF-8 text, no diff"), sc);
+        assertTrue(sc.contains("a.txt: its saved copy can't be read, no diff"), sc);
+        assertEquals(3, sc.split("Nothing was undone: a.txt, or its saved copy, can't be read", -1).length - 1, sc);
+        assertTrue(sc.contains("No model profiles in settings.json."), "the session went on: " + sc);
+        assertEquals("new\n", Files.readString(ws.resolve("a.txt")));
+    }
+
     /** Spec 027 AC-06, AC-08: /agents, /agents NAME, /stop, and /undo waiting for a running background subagent. */
     @Test
     void agentsAndStopCommands() throws Exception {
