@@ -376,7 +376,13 @@ public final class HostApi {
             java.util.Set<java.nio.file.attribute.PosixFilePermission> perms)
             throws IOException {
         if (s.checkpoints() != null) {
-            s.checkpoints().beforeChange(turn(), p, rel);
+            try {
+                s.checkpoints().beforeChange(turn(), p, rel);
+            } catch (java.io.UncheckedIOException e) {
+                throw e.getCause() instanceof PlainFiles.NotPlain n
+                        ? new IllegalArgumentException(n.told(rel, "written"))
+                        : e;
+            }
         }
         save(p, rel, bytes, perms);
         if (s.checkpoints() != null) {
@@ -392,8 +398,7 @@ public final class HostApi {
         try {
             PlainFiles.save(s.workspace().root(), p, bytes, perms);
         } catch (PlainFiles.NotPlain e) {
-            throw new IllegalArgumentException(
-                    rel + " changed after it was checked (" + e.getMessage() + "); nothing was written");
+            throw new IllegalArgumentException(e.told(rel, "written"));
         }
     }
 
@@ -422,9 +427,9 @@ public final class HostApi {
             if (first) {
                 cp.forget(turn(), dst);
             }
-            if (x instanceof PlainFiles.NotPlain) {
-                throw new IllegalArgumentException(
-                        relTo + " changed after it was checked (" + x.getMessage() + "); nothing was moved");
+            if (x instanceof PlainFiles.NotPlain p) {
+                // Of a folder that can't be read, the file that wasn't made there is the new one.
+                throw new IllegalArgumentException(p.told(relTo, p instanceof PlainFiles.Closed ? "written" : "moved"));
             }
             throw x;
         }
@@ -850,8 +855,7 @@ public final class HostApi {
                     try {
                         moved = PlainFiles.keep(s.workspace().root(), src);
                     } catch (PlainFiles.NotPlain e) {
-                        throw new IllegalArgumentException(
-                                relFrom + " changed after it was checked (" + e.getMessage() + "); nothing was moved");
+                        throw new IllegalArgumentException(e.told(relFrom, "moved"));
                     }
                     if (moved == null) {
                         throw new IllegalArgumentException("no such file: " + relFrom);
@@ -1075,21 +1079,32 @@ public final class HostApi {
         remove(p, rel, null);
     }
 
+    private static IllegalArgumentException notDeleted(PlainFiles.NotPlain e, String rel, boolean hidden) {
+        if (!hidden) {
+            return new IllegalArgumentException(e.told(rel, "deleted"));
+        }
+        return new IllegalArgumentException(
+                e instanceof PlainFiles.Closed
+                        ? "a file on the deny list wasn't deleted, as its folder can't be read"
+                        : "a file on the deny list changed after it was checked; it was not deleted");
+    }
+
     /** As above, for a file already copied to {@code movedTo} (null when it is only deleted). */
     private void remove(Path p, String rel, Path movedTo) throws IOException {
         // A file the policy hides is never named. A deny-listed one in a build folder isn't hidden (spec 217, D-251).
         boolean hidden = s.files().hidden(rel);
         if (s.checkpoints() != null) {
-            s.checkpoints().beforeChange(turn(), p, rel, hidden);
+            try {
+                s.checkpoints().beforeChange(turn(), p, rel, hidden);
+            } catch (java.io.UncheckedIOException e) {
+                throw e.getCause() instanceof PlainFiles.NotPlain n ? notDeleted(n, rel, hidden) : e;
+            }
         }
         // Through the folders from the workspace root, none followed if it is a link.
         try {
             PlainFiles.remove(s.workspace().root(), p);
         } catch (PlainFiles.NotPlain e) {
-            throw new IllegalArgumentException(
-                    hidden
-                            ? "a file on the deny list changed after it was checked; it was not deleted"
-                            : rel + " changed after it was checked (" + e.getMessage() + "); nothing was deleted");
+            throw notDeleted(e, rel, hidden);
         }
         if (s.checkpoints() != null) {
             if (movedTo != null) {

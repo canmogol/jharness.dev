@@ -45,11 +45,8 @@ public final class CheckedFiles {
         }
         try {
             return PlainFiles.openForReading(root, file);
-        } catch (PlainFiles.Closed e) {
-            throw new IllegalArgumentException(shown + " wasn't read, as " + e.getMessage());
         } catch (PlainFiles.NotPlain e) {
-            throw new IllegalArgumentException(
-                    shown + " changed after it was checked (" + e.getMessage() + "); nothing was read");
+            throw new IllegalArgumentException(e.told(shown, "read"));
         }
     }
 }

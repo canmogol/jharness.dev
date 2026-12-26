@@ -3,8 +3,12 @@ package dev.jharness.process;
 import dev.jharness.events.RealPath;
 import dev.jharness.security.DenyList;
 import dev.jharness.security.LinkedFiles;
+import dev.jharness.security.Spelling;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -242,7 +246,14 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
                     at = to.isAbsolute() ? to.getRoot() : at;
                 } catch (NoSuchFileException e) {
                     return Optional.empty();
+                } catch (AccessDeniedException e) {
+                    closed = true;
                 } catch (IOException e) {
+                    // A folder that can be listed says whether it has the name, whatever went wrong. It has none that
+                    // the system refuses as a name, such as one that is too long.
+                    if (lacks(at, name)) {
+                        return Optional.empty();
+                    }
                     closed = true;
                 }
             }
@@ -269,11 +280,26 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
                             + " that no background process (/processes) is changing it");
         }
 
+        /** Whether the folder can be listed whole and has no entry of this name, in any spelling. */
+        private static boolean lacks(Path folder, Path name) {
+            String key = Spelling.key(name.toString());
+            try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder)) {
+                for (Path e : entries) {
+                    if (Spelling.key(String.valueOf(e.getFileName())).equals(key)) {
+                        return false;
+                    }
+                }
+                return true;
+            } catch (IOException | DirectoryIteratorException e) {
+                return false;
+            }
+        }
+
         /**
          * The folder {@code at}, or when that was closed meanwhile the nearest above it that can be seen; empty when it is gone
          * or a file, which has no files in it.
          */
-        private static Optional<Path> lastSeen(Path at) {
+        static Optional<Path> lastSeen(Path at) {
             for (Path up = at; up != null; up = up.getParent()) {
                 try {
                     return Files.readAttributes(up, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)

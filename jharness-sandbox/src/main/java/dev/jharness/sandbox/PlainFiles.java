@@ -53,6 +53,16 @@ final class PlainFiles {
         NotPlain(String message) {
             super(message);
         }
+
+        /**
+         * What the agent or the user is told.
+         *
+         * @param file the file as messages name it
+         * @param done what was to be done with it: {@code read}, {@code written}
+         */
+        String told(String file, String done) {
+            return file + " changed after it was checked (" + getMessage() + "); nothing was " + done;
+        }
     }
 
     /** A folder on the way that can't be opened for reading, though it may be entered: each one is opened. */
@@ -61,6 +71,11 @@ final class PlainFiles {
 
         Closed(Path folder) {
             super("the folder " + folder + " can't be read");
+        }
+
+        @Override
+        String told(String file, String done) {
+            return file + " wasn't " + done + ", as " + getMessage();
         }
     }
 

@@ -33,19 +33,22 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T016 The agreement test's second round has only the list to go by (AC-05)
 - [x] T017 A folder that can't be read is named as that, by `api.readFile` too (AC-07)
 - [x] T018 A test for an instruction file that links into a mounted folder: refused, as before (AC-08)
+- [x] T019 A listed link to a name that can't be leads nowhere, rather than to a closed folder (AC-02)
+- [x] T020 Writes, moves and deletes name a folder that can't be read, with and without checkpoints (AC-07)
+- [x] T021 D-248's "Not covered" row (AC-11)
 
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T002, T003 |
-| AC-02 | T004, T014, T015 |
+| AC-02 | T004, T014, T015, T019 |
 | AC-03 | T005 |
 | AC-04 | T003, T004, T013 |
 | AC-05 | T001, T006, T014, T016 |
 | AC-06 | T009 |
-| AC-07 | T007, T008, T017 |
+| AC-07 | T007, T008, T017, T020 |
 | AC-08 | T007, T008, T018 |
 | AC-09 | T010, T014 |
 | AC-10 | T011, T014 |
-| AC-11 | T012 |
+| AC-11 | T012, T021 |

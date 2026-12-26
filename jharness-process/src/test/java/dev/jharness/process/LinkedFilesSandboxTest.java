@@ -16,6 +16,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -151,6 +152,73 @@ class LinkedFilesSandboxTest {
             assertEquals(List.of(gen), hidden());
         } finally {
             closed(gen, false);
+        }
+    }
+
+    /** A name the system takes for no file at all leads nowhere, in the workspace's top folder and below; nothing is closed. */
+    @Test
+    void aLinkToANameThatCantBe() throws Exception {
+        String tooLong = "n".repeat(300);
+        for (String l : List.of("top", "cfg/below")) {
+            for (String to : List.of(tooLong, tooLong + "/a.txt", "./" + tooLong)) {
+                Path link = ws.resolve(l);
+                Files.createSymbolicLink(link, Path.of(to));
+                linked.add(link);
+                assertEquals(List.of(), hidden(), l + " to " + to.length());
+                Files.delete(link);
+            }
+        }
+        Files.createSymbolicLink(ws.resolve("top"), Path.of(tooLong));
+        assertEquals("PLAIN\nend\n", sh(runner(), "cat plain.txt"));
+    }
+
+    /**
+     * An entry that stands there, though the system won't tell of it by its path (here one too long as a whole), isn't gone:
+     * its folder is hidden.
+     */
+    @Test
+    void anEntryThatIsListedButCantBeLookedAt() throws Exception {
+        assumeTrue(
+                System.getProperty("os.name").equals("Linux"), "makes a path of 5,000 characters with a Linux shell");
+        String name = "d".repeat(200);
+        try {
+            host("i=0; while [ $i -lt 25 ]; do mkdir " + name + "; cd " + name + "; i=$((i+1)); done; echo x > a.txt");
+            Path deep = ws;
+            Path last = ws;
+            for (int i = 0; i < 25; i++) {
+                deep = deep.resolve(name);
+                last = deep.toString().length() < 4096 ? deep : last;
+            }
+            linked.add(deep.resolve("a.txt"));
+            assertEquals(List.of(last), hidden());
+        } finally {
+            host("rm -rf " + name);
+        }
+    }
+
+    private void host(String code) throws Exception {
+        Process p = new ProcessBuilder("/bin/sh", "-c", code)
+                .directory(ws.toFile())
+                .redirectErrorStream(true)
+                .start();
+        String said = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, p.waitFor(), said);
+    }
+
+    /** Folders further up that were closed since: the nearest that can still be seen. */
+    @Test
+    void theLastFolderThatCanBeSeen() throws Exception {
+        Path deep = Files.createDirectories(ws.resolve("a/b/c/d"));
+        Files.writeString(deep.resolve("f.txt"), "x");
+        Path b = ws.resolve("a/b");
+        assertEquals(Optional.of(deep), WorkspaceHides.Walk.lastSeen(deep));
+        assertEquals(Optional.empty(), WorkspaceHides.Walk.lastSeen(deep.resolve("f.txt")));
+        assertEquals(Optional.empty(), WorkspaceHides.Walk.lastSeen(deep.resolve("gone")));
+        closed(b, true);
+        try {
+            assertEquals(Optional.of(b), WorkspaceHides.Walk.lastSeen(deep));
+        } finally {
+            closed(b, false);
         }
     }
 
