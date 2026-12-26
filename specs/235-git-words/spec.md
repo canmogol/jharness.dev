@@ -1,6 +1,6 @@
 # Spec 235 — Git's words
 
-Status: Draft · Phase: After 0.0.5 · Created: 2026-12-26
+Status: In review · Phase: After 0.0.5 · Created: 2026-12-26
 
 ## Summary
 

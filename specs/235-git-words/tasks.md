@@ -20,7 +20,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T010 Probes in the canary leak test, run red against the old check (AC-11)
 - [x] T011 User guide, threat model, `docs/testing/`, roadmap (AC-01 to AC-11)
-- [ ] T012 Full verify and the static checks on Linux (AC-01 to AC-11)
+- [x] T012 Full verify and the static checks on Linux (AC-01 to AC-11)
 - [ ] T013 CI green
 
 ## Traceability

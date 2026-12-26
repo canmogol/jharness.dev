@@ -1,6 +1,6 @@
 # Plan 235 — Git's words
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-26
+Spec: `spec.md` · Status: In review · Created: 2026-12-26
 
 ## Approach
 
@@ -71,8 +71,8 @@ Why not a class of its own: the check needs the repository's top and the workspa
 
 ## Checks
 
-- [ ] The affected tests after each fix
-- [ ] Full verify and the static checks on Linux
+- [x] The affected tests after each fix
+- [x] Full verify and the static checks on Linux
 - [ ] CI green, Linux and macOS
 
 ## Risks
