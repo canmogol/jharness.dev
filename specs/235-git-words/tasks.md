@@ -23,18 +23,28 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T012 Full verify and the static checks on Linux (AC-01 to AC-11)
 - [ ] T013 CI green
 
+## Group 4 — Review findings
+- [x] T014 Tests first, run red: pull requests of a remote that is a hidden folder, through the question too; a call without a policy says less (AC-09, AC-11)
+- [x] T015 Tests first, run red: long ordinary text whole; the file policy looks up only what is there, compared with looking at every step (AC-08, AC-12)
+- [x] T016 Tests first, run red: names of very many parts, counted by the part (AC-07)
+- [x] T017 Tests first, run red: names next to any punctuation, denied paths behind `a/` and in links (AC-03)
+- [x] T018 Tests first, run red: the request's own branch (AC-08)
+- [x] T019 Tests first, run red: lines that grow past the limit (AC-06); a row for an address that only begins like the remote's (AC-08)
+- [ ] T020 Full verify and the static checks on Linux (AC-01 to AC-12)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T007, T008 |
 | AC-02 | T005, T006 |
-| AC-03 | T001, T004 |
+| AC-03 | T001, T004, T017 |
 | AC-04 | T001, T004 |
 | AC-05 | T001, T004, T009 |
-| AC-06 | T005, T006 |
-| AC-07 | T003, T004 |
-| AC-08 | T002, T004, T008 |
-| AC-09 | T009 |
+| AC-06 | T005, T006, T019 |
+| AC-07 | T003, T004, T016 |
+| AC-08 | T002, T004, T008, T015, T018, T019 |
+| AC-09 | T009, T014 |
 | AC-10 | T006 |
-| AC-11 | T010 |
+| AC-11 | T010, T014 |
+| AC-12 | T015 |
