@@ -199,14 +199,21 @@ class HiddenFilesAgreementTest {
         assertEquals(String.join("\n", expected), String.join("\n", answers(files, policy)));
     }
 
+    /** Those links, but for {@code store/current}, whose own name isn't denied. */
+    private static final List<String> LINKS =
+            List.of("certs/prod.key", "certs/t.key", "cfg/id_rsa_x", "folder.pem", "vault/readme");
+
     /**
-     * With those files on the session's list no place shows them: what the searches still find by themselves, the filter of
+     * With those files on the session's list, and the links gone, no place shows them: what the searches still find by themselves, the filter of
      * the results drops. Every other answer is as before.
      */
     @Test
     void withTheLinkedFilesOnTheListAllAgree() throws Exception {
         LinkedFiles linked = new LinkedFiles();
         LED_TO.forEach(p -> linked.add(root.resolve(p)));
+        for (String l : LINKS) {
+            Files.delete(root.resolve(l));
+        }
         FilePolicy files = new FilePolicy(new Workspace(root), List.of(), DENY, home, linked);
         ChildSandbox.Policy policy = ChildSandbox.Policy.forSession(
                         root, Files.createDirectories(tmp.resolve("t")), home, DENY)

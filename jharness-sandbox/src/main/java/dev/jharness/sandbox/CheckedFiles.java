@@ -25,7 +25,7 @@ public final class CheckedFiles {
     /**
      * The first {@code max} bytes of a file.
      *
-     * @throws IllegalArgumentException when it isn't the file checked any more; the message is for the user or the agent
+     * @throws IllegalArgumentException when it isn't the file checked any more, or a folder on the way can't be read; the message is for the user or the agent
      */
     public static Start read(FilePolicy files, FilePolicy.Target file, int max) throws IOException {
         try (SeekableByteChannel ch = open(files, file.path(), file.mounted(), file.display())) {
@@ -45,6 +45,8 @@ public final class CheckedFiles {
         }
         try {
             return PlainFiles.openForReading(root, file);
+        } catch (PlainFiles.Closed e) {
+            throw new IllegalArgumentException(shown + " wasn't read, as " + e.getMessage());
         } catch (PlainFiles.NotPlain e) {
             throw new IllegalArgumentException(
                     shown + " changed after it was checked (" + e.getMessage() + "); nothing was read");

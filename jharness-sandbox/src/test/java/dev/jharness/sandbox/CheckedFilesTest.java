@@ -7,6 +7,7 @@ import dev.jharness.security.Workspace;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,22 @@ class CheckedFilesTest {
             assertEquals("OUTSIDE", Files.readString(in.path()));
             refused(top);
             refused(in);
+        }
+    }
+
+    /** A folder that may be entered but not read: nothing changed, and the message says what is wrong. */
+    @Test
+    void aFolderThatCantBeRead() throws Exception {
+        for (String root : List.of("", mount + "/")) {
+            Path in = ws.resolve(root).resolve("in");
+            Files.setPosixFilePermissions(in, PosixFilePermissions.fromString("--x------"));
+            try {
+                FilePolicy.Target t = files.read(root + "in/a.txt");
+                var e = assertThrows(IllegalArgumentException.class, () -> CheckedFiles.read(files, t, 100));
+                assertEquals(t.display() + " wasn't read, as the folder " + in + " can't be read", e.getMessage());
+            } finally {
+                Files.setPosixFilePermissions(in, PosixFilePermissions.fromString("rwx------"));
+            }
         }
     }
 

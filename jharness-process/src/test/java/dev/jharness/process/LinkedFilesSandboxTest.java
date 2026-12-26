@@ -12,6 +12,7 @@ import dev.jharness.security.Workspace;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -98,6 +99,73 @@ class LinkedFilesSandboxTest {
         linked.add(ws.resolve("now"));
         assertEquals(List.of(ws.resolve("cfg/dev.txt"), ws.resolve("plain.txt")), hidden());
         assertEquals(hidden(), hidden("cfg/dev.txt"), "only the deny list's own files can be given back");
+    }
+
+    private void closed(Path folder, boolean close) throws Exception {
+        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString(close ? "---------" : "rwx------"));
+    }
+
+    /** What can't be looked at isn't gone: the nearest folder that can be is hidden whole, wherever it is. */
+    @Test
+    void aFolderThatCantBeOpened() throws Exception {
+        ProcessRunner runner = runner();
+        for (String top : List.of("target", "app/node_modules", ".git", "plain")) {
+            Path gen = Files.createDirectories(ws.resolve(top).resolve("gen"));
+            Path deep = Files.createDirectories(gen.resolve("deep"));
+            Files.writeString(deep.resolve("a.txt"), "LISTED\n");
+            Files.writeString(gen.resolve("gone.txt"), "x");
+            linked.add(deep.resolve("a.txt"));
+            linked.add(gen.resolve("gone.txt"));
+            Files.delete(gen.resolve("gone.txt"));
+            String open = "chmod 700 " + top + " " + top + "/gen " + top + "/gen/deep 2>/dev/null; cat " + top
+                    + "/gen/deep/a.txt 2>/dev/null";
+            assertTrue(hidden().contains(deep.resolve("a.txt")), top);
+            for (Path folder : List.of(deep, gen, gen.getParent())) {
+                closed(folder, true);
+                try {
+                    assertTrue(hidden().contains(folder), top + ": " + hidden());
+                    assertEquals("end\n", sh(runner, open), folder.toString());
+                } finally {
+                    closed(folder, false);
+                }
+            }
+            assertEquals("LISTED\n", Files.readString(deep.resolve("a.txt")));
+        }
+    }
+
+    /** The same for a link on the list that leads into such a folder; one that leads nowhere hides nothing. */
+    @Test
+    void aLinkIntoAFolderThatCantBeOpened() throws Exception {
+        Path gen = Files.createDirectories(ws.resolve("target/gen"));
+        Files.writeString(gen.resolve("a.txt"), "x");
+        Files.createSymbolicLink(ws.resolve("now"), Path.of("cfg/../target/gen/a.txt"));
+        Files.createSymbolicLink(ws.resolve("nowhere"), Path.of("cfg/none/a.txt"));
+        Files.createSymbolicLink(ws.resolve("round"), Path.of("round"));
+        Files.createSymbolicLink(ws.resolve("through"), Path.of("plain.txt/a.txt"));
+        for (String l : List.of("now", "nowhere", "round", "through")) {
+            linked.add(ws.resolve(l));
+        }
+        assertEquals(List.of(gen.resolve("a.txt")), hidden());
+        closed(gen, true);
+        try {
+            assertEquals(List.of(gen), hidden());
+        } finally {
+            closed(gen, false);
+        }
+    }
+
+    /** With no folder left to hide but the workspace itself, nothing runs. */
+    @Test
+    void aWorkspaceThatIsClosedAfterItWasListed() throws Exception {
+        linked.add(ws.resolve("plain.txt"));
+        var walk = new WorkspaceHides.Walk(policy, List.of(), List.of(), List.of());
+        Files.walkFileTree(ws, walk);
+        closed(ws, true);
+        try {
+            assertThrows(OperationException.class, walk::result);
+        } finally {
+            closed(ws, false);
+        }
     }
 
     /** git add of a folder leaves the file out and counts it, as a deny-listed one. */

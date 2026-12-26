@@ -5,6 +5,7 @@ import dev.jharness.security.Workspace;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -46,11 +47,20 @@ final class PlainFiles {
             "this system can't write a file without following links or blocking (no non-blocking open), so api.code doesn't apply edits here";
 
     /** A path that isn't plain any more: a folder became a link, a file or a FIFO, or a new file appeared. */
-    static final class NotPlain extends IOException {
+    static class NotPlain extends IOException {
         private static final long serialVersionUID = 1L;
 
         NotPlain(String message) {
             super(message);
+        }
+    }
+
+    /** A folder on the way that can't be opened for reading, though it may be entered: each one is opened. */
+    static final class Closed extends NotPlain {
+        private static final long serialVersionUID = 1L;
+
+        Closed(Path folder) {
+            super("the folder " + folder + " can't be read");
         }
     }
 
@@ -532,7 +542,7 @@ final class PlainFiles {
         boolean create = !exists(file);
         if (!create && !Files.isWritable(file)) {
             // The rename would replace a file its mode keeps from being written, as Files.write never did.
-            throw new java.nio.file.AccessDeniedException(file.toString(), null, "the file isn't writable");
+            throw new AccessDeniedException(file.toString(), null, "the file isn't writable");
         }
         restore(root, file, data, create, perms);
     }
@@ -667,6 +677,8 @@ final class PlainFiles {
                     next = made(dir, parent, name, lexical, () -> at.accept("mkdir"));
                 } catch (NotPlain e) {
                     throw e;
+                } catch (AccessDeniedException e) {
+                    throw new Closed(lexical);
                 } catch (IOException e) {
                     throw new NotPlain(lexical + " isn't a plain folder: " + e.getMessage());
                 }

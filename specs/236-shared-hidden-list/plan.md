@@ -48,13 +48,14 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 | The sandbox's policy is copied (`real`, `withReadable`) and loses the list | Each copy hands it on; a test asks after `detect` |
 | The list holds the workspace or a folder above it, and so blinds the agent or stops processes | The walk skips such a path. Nothing else adds to the list |
 | A listed link in a chain is changed to lead elsewhere | Its own name is on the list and is asked about as given; the new target is on it after the next walk (spec 237) |
-| A listed file is gone, or in a folder that can't be read | Gone: nothing to hide. A folder that can't be read is hidden whole by the walk, as now |
+| A listed file is gone, or in a folder that can't be opened | Only what is known to be gone has nothing to hide. The walk doesn't look into build folders and `.git`, so each listed path is looked up by itself, from the top and through its links; where it can't be looked at, the last folder that can be seen is hidden whole. If that were the workspace or a folder above it, nothing runs. Links the walk finds are treated as before |
 | More than 2,000 hidden paths | The list's paths count like others, and the run is refused as now |
 | A tool's `reads` names a listed file | As for the target of a denied link: a path that `files.deny` names as written and `reads` gives back wins |
 | macOS shows a folder at two paths | Everything on the list and every path asked about goes through `RealPath`; the check for the workspace asks for both names |
 | Another spelling on a disk that ignores case | Names compare by `Spelling.key`. On Linux a second file whose name differs only in case is then hidden from the agent too, as for the home's hidden files |
 | `AGENTS.md` is a link | The policy resolves it first, and the file it leads to is opened. Only a link that appears after the check is refused |
-| An instruction file lies in a folder that may be entered but not listed | It could be read by path; opening folder by folder needs to read each one. It is refused with a warning, as `api.readFile` does |
+| An instruction file lies in a folder that may be entered but not listed | It could be read by path; opening folder by folder needs to read each one. It is refused, as by `api.readFile`, with a message that names the folder |
+| `AGENTS.md` is a link to a file in a mounted folder, and the session's policy knows the mounts | Refused as before: an instruction file is asked for by its path in the workspace, and a link out of the workspace is refused wherever it leads |
 | The session's policy keeps what the disk said for a second, where the one made for each read asked anew | Only for homes shown at another path; the real path is asked for each time |
 | A FIFO is swapped in, and the read never ends | The open doesn't block (spec 203) |
 | The file grows between its size and its read | The size is taken from the open file, and no more than the limit is read |

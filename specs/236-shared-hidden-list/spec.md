@@ -23,7 +23,7 @@ The ground for D-257 (a deny-listed link and the file it leads to count as one),
 
 | ID | Story | From |
 | --- | --- | --- |
-| — | When a file is hidden, it is hidden from everything the agent uses, by one rule | D-257 |
+| — | When a file is hidden, my agent's calls and the processes it starts give one answer about it | D-257 |
 | — | When my settings ask for something JHarness refuses, I learn what and why, and can still work | D-115 |
 
 ## Design
@@ -31,12 +31,13 @@ The ground for D-257 (a deny-listed link and the file it leads to count as one),
 | Piece | What it does |
 | --- | --- |
 | The list | `LinkedFiles`: real paths; a folder counts with everything in it. Names compare in any spelling, as those of the home's hidden files do. Made with the session, never saved. Subagents, hooks, commands and plugins use the session's file policy, so they share it |
+| Who asks it | The file policy (calls by name, results, folders to delete), and with it whatever asks the policy: searches, events, git output, instruction files, `@` mentions; and the sandbox's walk for processes. What asks the deny list by itself does so as before: the libraries of skills, agents, commands and functions, and the check of a tool's folder. That is for spec 237 |
 | The agent's calls | A path is refused when, as given or where it really is, it is on the list. The message says that it is hidden, not by which link |
 | Results | Listings, searches, events, git output and `@` mentions leave such a file out, as they ask the policy already |
 | Folders | A folder that holds such a file can't be deleted. `api.git` `add` of it leaves the file out and counts it, as for a deny-listed file |
-| Processes | What is on the list is hidden from a process as the target of a deny-listed link is today, whether the link is still there or not. A path on it that is gone is left out |
-| Instruction files | The link rules stay: an `AGENTS.md` that is a link to `CLAUDE.md` in the workspace is read, once; one that leads to a file the policy hides, or out of the workspace, is refused. The file it leads to is what is checked and opened |
-| A file that changes between the check and the read | An instruction file is refused with a warning, a mention is left out with the reason; nothing of it is read |
+| Processes | What is on the list is hidden from a process as the target of a deny-listed link is today, whether the link is still there or not. A path on it that is gone is left out; when that can't be told, the last folder on the way that can be seen is hidden |
+| Instruction files | The link rules stay: an `AGENTS.md` that is a link to `CLAUDE.md` in the workspace is read, once; one that leads to a file the policy hides, or out of the workspace, into a mounted folder too, is refused. The file it leads to is what is checked and opened |
+| A file that changes between the check and the read | An instruction file is refused with a warning, a mention is left out with the reason; nothing of it is read. When a folder on the way can't be read, the message says that instead |
 | A link to the workspace or above | It hides nothing from processes, wherever it stands and by either path macOS shows a folder at. The link itself stays denied, by its name |
 | Mounts in the settings | The home is the session's and the user's own. It counts by its real path, through links, and when the disk says that it is the same folder. The other mounts of the list are mounted. Other folders that `/mount` refuses (`~/.jharness`, credential folders, folders in the workspace) are no error in the settings, as before: what is hidden there stays hidden. The settings file isn't changed; `/unmount` takes the entry out |
 | Events | No new type: the notice is a `session.log_notice`, which the terminal, the browser and `-p` show |
@@ -46,7 +47,7 @@ The ground for D-257 (a deny-listed link and the file it leads to count as one),
 | ID | Criterion |
 | --- | --- |
 | AC-01 | A path on the list, or in a folder on it, is refused by every call that names it (read, write, stage, delete, move), as given, through a link and in another spelling; listings, both searches, git output and `@` mentions leave it out; `deleteFolder` of a folder that holds it is refused |
-| AC-02 | A process sees a file on the list as it sees a deny-listed one, also when no link leads to it any more; a listed path that doesn't exist stops nothing |
+| AC-02 | A process sees a file on the list as it sees a deny-listed one, also when no link leads to it any more; a listed path that doesn't exist stops nothing, and one that can't be looked at stays hidden |
 | AC-03 | A session has one list: its file policy, its subagents and its sandbox hold the same one, and another session has another |
 | AC-04 | With an empty list every answer is as before: the existing tests of the deny list, the build folders, the races and the canary pass with their assertions unchanged |
 | AC-05 | One test asks the calls, the result filter, a real process, `rg`, the Java search and git about one set of files, and fails when two places differ without a reason written in it; with the linked files on the list, only the differences made on purpose are left |

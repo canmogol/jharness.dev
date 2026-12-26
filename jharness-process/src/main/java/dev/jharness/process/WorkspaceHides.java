@@ -12,8 +12,12 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -188,10 +192,101 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
          * even when it can't be checked again, since a child may have just made its folder unreadable (spec 210).
          */
         private boolean hidesNothing(Path real) {
-            return !Files.exists(real)
-                    || real.startsWith(ChildSandbox.TMP) && !real.startsWith(ws) && !real.startsWith(tmp)
-                    // By both paths macOS shows a folder at.
-                    || RealPath.names(ws).stream().anyMatch(w -> w.startsWith(real));
+            return !Files.exists(real) || unseen(real) || holdsWorkspace(real);
+        }
+
+        /** In the host's {@code /tmp}, of which the child sees only its own folders. */
+        private boolean unseen(Path real) {
+            return real.startsWith(ChildSandbox.TMP) && !real.startsWith(ws) && !real.startsWith(tmp);
+        }
+
+        /** By both paths macOS shows a folder at. */
+        private boolean holdsWorkspace(Path real) {
+            return RealPath.names(ws).stream().anyMatch(w -> w.startsWith(real));
+        }
+
+        /** The most links followed for one path; one that needs more leads nowhere. */
+        private static final int MAX_LINKS = 40;
+
+        /**
+         * What to hide for a path of the session's list: what stands there now, where its links lead; empty when it is known
+         * to be gone, or has nothing to hide. The walk doesn't look into every folder, so one on the way may be closed: what
+         * can't be looked at isn't gone, and the last folder that can be seen is hidden whole.
+         */
+        private Optional<Path> now(Path listed) {
+            Deque<Path> rest = new ArrayDeque<>();
+            listed.forEach(rest::add);
+            Path at = listed.getRoot();
+            int links = 0;
+            boolean closed = false;
+            while (!closed && !rest.isEmpty()) {
+                Path name = rest.pop();
+                if (name.toString().equals("..")) {
+                    at = at.getParent() == null ? at : at.getParent();
+                    continue;
+                }
+                Path next = at.resolve(name).normalize();
+                try {
+                    if (!Files.readAttributes(next, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+                            .isSymbolicLink()) {
+                        at = next;
+                        continue;
+                    }
+                    if (++links > MAX_LINKS) {
+                        return Optional.empty();
+                    }
+                    Path to = Files.readSymbolicLink(next);
+                    List<Path> names = new ArrayList<>();
+                    to.forEach(names::add);
+                    names.reversed().forEach(rest::push);
+                    at = to.isAbsolute() ? to.getRoot() : at;
+                } catch (NoSuchFileException e) {
+                    return Optional.empty();
+                } catch (IOException e) {
+                    closed = true;
+                }
+            }
+            if (closed) {
+                Optional<Path> seen = lastSeen(at);
+                if (seen.isEmpty()) {
+                    return seen;
+                }
+                at = seen.get();
+            }
+            Path real = ChildSandbox.realOrAbsolute(at);
+            if (unseen(real)) {
+                return Optional.empty();
+            }
+            if (!holdsWorkspace(real)) {
+                return Optional.of(real);
+            }
+            if (!closed) {
+                return Optional.empty();
+            }
+            throw new OperationException(
+                    "cannot look into " + real + " for files that are hidden from processes, and the"
+                            + " OS sandbox can't hide the workspace itself, so nothing runs. Check that the folder can be read, and"
+                            + " that no background process (/processes) is changing it");
+        }
+
+        /**
+         * The folder {@code at}, or when that was closed meanwhile the nearest above it that can be seen; empty when it is gone
+         * or a file, which has no files in it.
+         */
+        private static Optional<Path> lastSeen(Path at) {
+            for (Path up = at; up != null; up = up.getParent()) {
+                try {
+                    return Files.readAttributes(up, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+                                    .isDirectory()
+                            ? Optional.of(up)
+                            : Optional.empty();
+                } catch (NoSuchFileException e) {
+                    return Optional.empty();
+                } catch (IOException e) {
+                    // Further up.
+                }
+            }
+            return Optional.of(at);
         }
 
         /**
@@ -303,10 +398,7 @@ record WorkspaceHides(List<Path> hide, List<Path> readOnly) {
                 }
             }
             for (Path x : known.paths()) {
-                Path real = ChildSandbox.realOrAbsolute(x);
-                if (!hidesNothing(real)) {
-                    linked.add(real);
-                }
+                now(x).ifPresent(linked::add);
             }
             for (Path x : linked) {
                 if (!atOrUnder(x, named) && !atOrUnder(x, hide)) {

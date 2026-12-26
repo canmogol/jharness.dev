@@ -28,18 +28,24 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 Full verify and the static checks on Linux (AC-01 to AC-11)
 - [ ] T014 CI green; the Mac checks in `plan.md` (AC-02, AC-05, AC-09, AC-10)
 
+## Group 6 — Review findings
+- [x] T015 A listed path that can't be looked at counts as there (AC-02)
+- [x] T016 The agreement test's second round has only the list to go by (AC-05)
+- [x] T017 A folder that can't be read is named as that, by `api.readFile` too (AC-07)
+- [x] T018 A test for an instruction file that links into a mounted folder: refused, as before (AC-08)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T002, T003 |
-| AC-02 | T004, T014 |
+| AC-02 | T004, T014, T015 |
 | AC-03 | T005 |
 | AC-04 | T003, T004, T013 |
-| AC-05 | T001, T006, T014 |
+| AC-05 | T001, T006, T014, T016 |
 | AC-06 | T009 |
-| AC-07 | T007, T008 |
-| AC-08 | T007, T008 |
+| AC-07 | T007, T008, T017 |
+| AC-08 | T007, T008, T018 |
 | AC-09 | T010, T014 |
 | AC-10 | T011, T014 |
 | AC-11 | T012 |
