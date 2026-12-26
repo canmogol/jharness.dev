@@ -653,6 +653,17 @@ class GitOutputFilterTest {
         }
         String out = said(" ! [remote rejected] main -> main (.env is forbidden)\n");
         assertTrue(out.startsWith(" ! [remote rejected] main -> main (") && !out.contains(".env"), out);
+        for (String line : List.of(
+                " * [new branch]      .env -> origin/x",
+                " * [new branch]      x -> conf/.env",
+                " * [new branch]      see .env",
+                "branch '.env' set up to track 'origin/x'.")) {
+            out = wide("/ws", "")
+                    .remote("https://git.test/a", null, true)
+                    .withoutHiddenNames(failed(line + "\n"))
+                    .output();
+            assertEquals(STANDS + "\n", out, "no ref: " + line);
+        }
         out = said("error: refs/heads/../../.env is odd\nerror: x/refs/heads/a.key is odd\n");
         assertEquals(("error: " + STANDS + "\n").repeat(2), out);
     }

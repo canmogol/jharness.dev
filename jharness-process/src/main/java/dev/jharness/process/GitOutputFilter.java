@@ -567,17 +567,13 @@ final class GitOutputFilter {
             "^(?:\\[.+ [0-9a-f]{4,64}\\] |HEAD is now at |Previous HEAD position was |On branch |Switched to |Already on "
                     + "|Your branch |Reset branch |branch '|Fast-forwarded |  [0-9a-f]{4,64} ).*$");
 
-    /** The name of a branch or tag, as git takes one: no part of it starts with a full stop. */
-    private static final String REF_NAME = "(?!\\.|[^ ]*/\\.)[^ ]+";
-
-    /** What fetch and push say of one ref. It names branches and tags, but the reason in brackets can be the server's. */
+    /** How fetch and push begin what they say of one ref: {@code  * [new branch]}, {@code  + 1a2b3c4...5d6e7f8}. */
     private static final java.util.regex.Pattern REF_LINE = java.util.regex.Pattern.compile(
-            "^ (?:[*+!t=-] \\[[^\\]]{1,40}\\]|[ +] [0-9a-f]{4,64}\\.{2,3}[0-9a-f]{4,64}|\\* (?:branch|tag)(?= ))" + " +"
-                    + REF_NAME + "(?: +-> +" + REF_NAME + ")?(?: +\\((.*)\\))?$");
+            "^ (?:[*+!t=-] \\[[^\\]]{1,40}\\]|[ +] [0-9a-f]{4,64}\\.{2,3}[0-9a-f]{4,64}|\\* (?:branch|tag)) ");
 
     /** What a push that sets the upstream says. */
     private static final java.util.regex.Pattern TRACKS =
-            java.util.regex.Pattern.compile("^branch '" + REF_NAME + "' set up to track '" + REF_NAME + "'\\.$");
+            java.util.regex.Pattern.compile("^branch '([^ ]+)' set up to track '([^ ]+)'\\.$");
 
     /** A file git lists under "would be overwritten by checkout:", or in the status a commit of nothing prints. */
     private static final java.util.regex.Pattern LISTED_LINE = java.util.regex.Pattern.compile("^\t(.+)$");
@@ -622,13 +618,14 @@ final class GitOutputFilter {
             return null;
         }
         if (forms) {
-            java.util.regex.Matcher ref = REF_LINE.matcher(line);
-            if (ref.matches()) {
-                return ref.group(1) == null || !mentions(withoutRefs(withoutAddress(ref.group(1))), checks)
+            int reason = reasonAfterRefs(line);
+            if (reason >= 0) {
+                return !mentions(withoutRefs(withoutAddress(line.substring(reason))), checks)
                         ? line
-                        : line.substring(0, ref.start(1)) + "a reason about a file " + GitWorkFiles.HIDDEN + ")";
+                        : line.substring(0, reason) + "(a reason about a file " + GitWorkFiles.HIDDEN + ")";
             }
-            if (servers && TRACKS.matcher(line).matches()) {
+            java.util.regex.Matcher tracks = TRACKS.matcher(line);
+            if (servers && tracks.matches() && isRef(tracks.group(1)) && isRef(tracks.group(2))) {
                 return line;
             }
             for (java.util.regex.Pattern p : servers ? List.<java.util.regex.Pattern>of() : FILE_LINES) {
@@ -648,6 +645,39 @@ final class GitOutputFilter {
         }
         java.util.regex.Matcher label = LABEL.matcher(line);
         return (label.find() ? label.group() + " " : "") + GitWorkFiles.HIDDEN_LINE;
+    }
+
+    /**
+     * Where the reason in brackets starts in what fetch and push say of one ref, or the line's end without one; -1 for
+     * another line. The line names branches and tags, but the reason can be the server's.
+     */
+    private static int reasonAfterRefs(String line) {
+        java.util.regex.Matcher m = REF_LINE.matcher(line);
+        if (!m.lookingAt()) {
+            return -1;
+        }
+        int from = m.end();
+        while (from < line.length() && line.charAt(from) == ' ') {
+            from++;
+        }
+        int bracket = line.endsWith(")") ? line.indexOf(" (", from) : -1;
+        int reason = bracket < 0 ? line.length() : bracket + 1;
+        String refs = line.substring(from, reason).strip();
+        int arrow = refs.indexOf(" -> ");
+        boolean known = arrow < 0
+                ? isRef(refs)
+                : isRef(refs.substring(0, arrow).strip())
+                        && isRef(refs.substring(arrow + 4).strip());
+        return known ? reason : -1;
+    }
+
+    /** Whether git takes this for the name of a branch or tag: no part of it starts with a full stop. */
+    private static boolean isRef(String name) {
+        return !name.isEmpty()
+                && name.indexOf(' ') < 0
+                && !name.startsWith(".")
+                && !name.contains("/.")
+                && !name.contains("..");
     }
 
     /** Whether the text consists of what stands for lines that aren't shown. */
@@ -702,9 +732,7 @@ final class GitOutputFilter {
         int from = 0;
         while (m.find()) {
             String ref = m.group();
-            if ((m.start() == 0 || startsAfter(line.charAt(m.start() - 1)))
-                    && !ref.contains("..")
-                    && !ref.contains("/.")) {
+            if ((m.start() == 0 || startsAfter(line.charAt(m.start() - 1))) && isRef(ref)) {
                 b.append(line, from, m.start()).append(' ');
                 from = m.end();
             }
