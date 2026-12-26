@@ -1,6 +1,6 @@
 # Spec 234 — Fixes from the 0.0.5 release test
 
-Status: In progress · Phase: After 0.0.5 · Created: 2026-12-26
+Status: Done · Phase: After 0.0.5 · Created: 2026-12-26
 
 ## Summary
 

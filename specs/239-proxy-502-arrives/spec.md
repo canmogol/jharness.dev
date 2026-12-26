@@ -1,6 +1,6 @@
 # Spec 239 — The egress proxy's 502 always arrives
 
-Status: In progress · Phase: After 0.0.5 · Created: 2026-12-26
+Status: Done · Phase: After 0.0.5 · Created: 2026-12-26
 
 ## Summary
 

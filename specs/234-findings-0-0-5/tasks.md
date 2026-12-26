@@ -28,7 +28,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 5 — Docs and checks
 - [x] T014 User guide, `docs/testing`, roadmap (AC-12)
 - [x] T015 Full verify and the static checks on Linux (AC-01 to AC-12); one failure, `SessionChaosTest.refusedConnection`, is in code this spec doesn't touch and didn't come again in 150 runs
-- [ ] T016 CI green; the Mac checks in `plan.md` (AC-04, AC-09, AC-13)
+- [x] T016 CI green; the Mac checks in `plan.md` (AC-04, AC-09, AC-13)
 
 ## Group 6 — Review findings
 - [x] T017 The rename in one step taken out again (AC-10)
