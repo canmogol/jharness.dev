@@ -14,7 +14,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T004 `docs/testing/README.md`, roadmap (AC-07)
 - [x] T005 `SessionChaosTest` repeated under load, before and after (AC-07)
-- [ ] T006 Full verify and the static checks on Linux (AC-01 to AC-07)
+- [x] T006 Full verify and the static checks on Linux (AC-01 to AC-07)
 - [ ] T007 CI green
 
 ## Traceability

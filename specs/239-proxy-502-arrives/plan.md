@@ -47,7 +47,7 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 
 - [x] The cause shown with the JDK's `HttpClient`, 500 requests to a closed port for each size of body: before, 1 failed at 60 KB and 8 at 1 MB, 7 of them with "header parser received no bytes"; after, none
 - [x] `SessionChaosTest.refusedConnection` repeated under load (6 JVMs at a time next to 12 busy loops on 8 cores): before, 17 of 1,800 runs lost the answer, 15 of them with "header parser received no bytes"; after, 0 of 1,800
-- [ ] Full verify and the static checks on Linux
+- [x] Full verify and the static checks on Linux: 3,049 tests. `LspConnectionTest.errorsTimeoutsAndTheEnd` failed in the first run and passed in the second; it is a fault of its own fake ("Write end dead", a piped stream whose writing thread had ended), not of this change
 
 ## Risks
 
