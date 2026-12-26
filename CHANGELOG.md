@@ -1,6 +1,23 @@
 # Changelog
 
-<!-- last-commit: 5a8204fc3da4f8eddc1688652fb303d05b50431c -->
+<!-- last-commit: 88098ffb3c2f83dc9c7960ee478945ead8ac6ca5 -->
+
+## 2026-12-26 · 234 Fixes from the 0.0.5 release test
+
+- Fix: on macOS, `/undo` or `/rewind` could delete a file whose name the agent had changed only in its letter case, by two moves or by deleting it and creating it anew. Now the old name, text and permission bits come back. v0.0.5 has this fault; its release notes say where the copies are.
+- `/undo` and `/rewind` first remove what goes away and then write files back, over all undone turns. On a disk that ignores letter case they can stop with a conflict where the file's text changed too; `--force` goes on.
+- The error of a `moveFile` that changes only the letter case says how to do it: two moves, through another name.
+- Esc during a git `switch`, `pull` or `restore` says what git left, to you, to the agent and in `/diff`. Before, it said `No files changed.` A git call that finished before Esc is named too.
+- Esc works sooner while a large `restore` saves its copies or right after git has ended; it could take 16 to 24 seconds.
+- Fix: a glob in `files.deny` or `languageServers.NAME.files` that isn't valid, or a NUL character in `files.mounts`, is named with its settings file and key, exit code 2. It was a crash report.
+- The hint after a build that needed a hidden file says that such files read as empty on Linux and are refused on macOS.
+- `install.sh` says that the attestation couldn't be checked when `gh` can't start its verifier. It said that it doesn't verify. Nothing is installed, as before.
+- Events: `api.call` can have `git`, and `turn.completed` can have `gitMayHaveChangedFiles`; its `filesChanged` counts restored files too.
+
+## 2026-12-26 · 239 The egress proxy's 502 always arrives
+
+- Fix: when your model server isn't running, JHarness always says so. Now and then it said `header parser received no bytes`, because the egress proxy closed the connection before the client had sent its whole request.
+- The same holds for the proxy's other refusals, such as a denied or failed tunnel.
 
 ## 2026-12-26 · v0.0.5
 

@@ -1,6 +1,6 @@
 # Plan 234 — Fixes from the 0.0.5 release test
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-26
+Spec: `spec.md` · Status: Done · Created: 2026-12-26
 
 ## Approach
 
@@ -66,8 +66,8 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 ## Checks
 
 - [x] Tests of the touched modules, then the full verify and the static checks on Linux
-- [ ] CI green, Linux and macOS
-- [ ] On a Mac: `LetterCaseTest`, Esc during a switch, the build hint
+- [x] CI green, Linux and macOS
+- [x] On a Mac: `LetterCaseTest`, Esc during a switch, the build hint
 
 ## Risks
 

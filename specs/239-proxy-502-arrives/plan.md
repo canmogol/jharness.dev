@@ -1,6 +1,6 @@
 # Plan 239 — The egress proxy's 502 always arrives
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-26
+Spec: `spec.md` · Status: Done · Created: 2026-12-26
 
 ## Approach
 
