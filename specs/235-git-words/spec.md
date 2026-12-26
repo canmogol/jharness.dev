@@ -1,0 +1,66 @@
+# Spec 235 — Git's words
+
+Status: Draft · Phase: After 0.0.5 · Created: 2026-12-26
+
+## Summary
+
+What git prints reaches the model in the results of `api.git` and in its refusals. Each such text is checked for the names of files that are hidden from the agent, but by several rules that differ, and not for every operation. One check now covers all of it. Ordinary messages stay as git wrote them, so that the model can act on them.
+
+| Case | Now | After |
+| --- | --- | --- |
+| `clone`, `fetch` and `push` | Their output is shown as it is, a server's messages too | Checked as the output of `pull` is; for `clone` also from the new folder |
+| A failed `status`, `diff` or `show` | A rule of its own; one line about a hidden file drops the whole message | The same check as everywhere; only that line is replaced |
+| `add` and `restore` | A path check of their own | The same check |
+| A name with spaces, git's escapes, both sides of a rename, a path that leaves a hidden folder again | Depends on the operation | Recognized in every operation |
+| Very long messages and names | Some are checked and shown whole | Cut to their limit first, then checked, in bounded time and memory |
+
+## Roadmap items
+
+- One check for the names of hidden files in everything git prints, for `clone`, `fetch` and `push` too
+
+## User stories
+
+| ID | Story | From |
+| --- | --- | --- |
+| — | My hidden files stay hidden, their names too | Spec 220 |
+| — | When git refuses something, the agent sees why and can go on | Spec 232 |
+
+## Design
+
+| Piece | What it does |
+| --- | --- |
+| One check | One function decides whether a line of git's names a hidden file. The results of all operations, refusals and failed lookups go through it |
+| Which files | The file policy decides, as for file calls. A name counts from the repository's top, from the workspace, as an absolute path, and for `clone` from the new folder |
+| Folders on the way | A path is hidden when a folder it passes through is, also one that `..` leaves again |
+| Names in git's own folder | `.git/config` and lock files are named as before. A path in `.git/modules/NAME` or `.git/worktrees/NAME` is checked by NAME, also in JHarness's own line about a lock file that was left |
+| What isn't a file name | The address of the remote the call uses, branches and tags, a commit's subject, and a plain word in a server's sentence |
+| A line that names a hidden file | `(a line about a file hidden from the agent)`, after git's `fatal:`, `error:`, `warning:`, `hint:` or `remote:`. Lines that only list a changed file are left out, as before |
+| Limits | A result shows the last `timeouts.outputChars` characters, a refusal the last 30,000. Text is cut first and only what is left is checked. What can't be checked within the bounds isn't shown, and its lines are counted |
+| `status`, `diff`, `show` that succeed; `log`; `branch` | Unchanged |
+
+## Acceptance criteria
+
+| ID | Criterion |
+| --- | --- |
+| AC-01 | The output of `clone`, `fetch`, `push` and `pull`, whether they succeed or fail, names no hidden file, in git's own lines and in a server's; for `clone` also one hidden only by its place in the new folder |
+| AC-02 | A failed `status`, `diff`, `show`, `log`, `branch`, `add`, `restore`, `commit` or `switch` names no hidden file; the lines that name none are shown |
+| AC-03 | A name is recognized with spaces in it, in single or double quotes, with git's escapes, on both sides of a rename, before a line's carriage return, in color codes, brackets or backticks, and at the end of a sentence |
+| AC-04 | A path that passes through a hidden folder and leaves it with `..` counts as naming that folder; a path through visible folders doesn't |
+| AC-05 | Messages about `.git/modules/NAME` and `.git/worktrees/NAME`, and the line about a lock file that was left, name no hidden NAME; `.git/config`, `.git/index.lock` and a visible NAME are shown |
+| AC-06 | No result is longer than `timeouts.outputChars` and no refusal repeats more than 30,000 characters of git's words, with JHarness's own lines on top; a line that is cut isn't shown |
+| AC-07 | A name or line of any length ends no call with a stack overflow; checking 150,000 characters of the worst text found takes a few seconds at most, and never more than the call's time |
+| AC-08 | Shown as git wrote them, also when a deny-listed name is a word in the remote's address, in a branch or in a server's sentence: a rejected push, a failed sign-in with its hint, a merge conflict, an unknown branch or repository, a new or updated branch |
+| AC-09 | A refusal about a remote whose address is a path names no hidden folder |
+| AC-10 | One check is left: the rule of failed runs and the second path check are gone |
+| AC-11 | The canary leak test has a probe for the output of `clone`, `fetch` and `push` and for a failed read |
+
+## Out of scope
+
+- Files hidden only through a link, and letter case on Linux: the file-hiding redesign.
+- Names that exist only in git's history.
+- The events of git's processes (D-250), which are for the user.
+- What a git host's API says about pull requests.
+
+## Dependencies and assumptions
+
+- No new dependency. Builds on specs 216, 227, 229, 232 and 233 and D-250.
