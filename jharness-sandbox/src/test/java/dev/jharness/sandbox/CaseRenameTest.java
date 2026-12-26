@@ -1,6 +1,7 @@
 package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import dev.jharness.events.Origin;
 import dev.jharness.security.Decision;
@@ -153,6 +154,136 @@ class CaseRenameTest {
         Files.writeString(root.resolve("Price.js"), "mine\n");
         assertFalse(cp.restore(0, false).done());
         assertEquals("mine\n", Files.readString(root.resolve("Price.js")));
+    }
+
+    /** A new spelling by someone else; Java's own move takes the two names for one file and does nothing. */
+    private void spell(String from, String to) throws Exception {
+        Files.move(root.resolve(from), root.resolve("between.tmp"));
+        Files.move(root.resolve("between.tmp"), root.resolve(to));
+    }
+
+    /** /undo stops at the spelling that is there now, names it, and with --force gives the file its old name. */
+    private void stopsThenForced(int keep, String is, String was, String text) throws Exception {
+        Checkpoints.Restore r = cp.restore(keep, false);
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of(was), r.conflicts());
+        assertTrue(r.message().contains(was + " is now spelled " + is + "."), r.message());
+        assertFalse(r.message().contains("run the same command again"), r.message());
+        assertEquals(List.of(is), names("."));
+        r = cp.restore(keep, true);
+        assertTrue(r.done(), r.message());
+        assertEquals(List.of(was), names("."));
+        assertEquals(text, Files.readString(root.resolve(was)));
+    }
+
+    @Test
+    void aSpellingTheUserGaveItLaterStopsTheUndo() throws Exception {
+        js("api.moveFile('price.js', 'Price.js')");
+        spell("Price.js", "PRICE.js");
+        stopsThenForced(0, "PRICE.js", "price.js", "text\n");
+        assertEquals(
+                "rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(root.resolve("price.js"))));
+    }
+
+    /** A restore by the old name, or of the folder, gives the file its name in git's index again. */
+    @Test
+    void theSpellingOfGitsIndexStopsTheUndo() throws Exception {
+        for (String path : List.of(".", "price.js")) {
+            turn = 1;
+            useDisk(cp.oneEntry());
+            git("add", "price.js");
+            git("commit", "-q", "--allow-empty", "-m", "price");
+            js("api.moveFile('price.js', 'Price.js')");
+            turn = 2;
+            js("api.writeFile('Price.js', 'edited\\n')");
+            if (ignoresCase) {
+                js("api.git({op: 'restore', paths: ['" + path + "']})");
+            } else {
+                Path p = root.resolve("Price.js");
+                Map<Path, String> before = Map.of(p, cp.stamp(p));
+                assertFalse(cp.beforeChange(2, p, "Price.js"));
+                Files.delete(p);
+                Files.writeString(root.resolve("price.js"), "text\n");
+                assertEquals(List.of("Price.js"), cp.settle(2, before, List.of()));
+            }
+            assertEquals(List.of("price.js"), names("."));
+            stopsThenForced(1, "price.js", "Price.js", "text\n");
+            Checkpoints.Restore r = cp.restore(0, false);
+            assertTrue(r.done(), r.message());
+            assertEquals(List.of("price.js"), names("."));
+        }
+    }
+
+    /** Both turns at once: the old name is there already, with git's text. */
+    @Test
+    void undoingBothTurnsAfterGitsSpelling() throws Exception {
+        js("api.moveFile('price.js', 'Price.js')");
+        Path p = root.resolve("Price.js");
+        Map<Path, String> before = Map.of(p, cp.stamp(p));
+        turn = 2;
+        cp.beforeChange(2, p, "Price.js");
+        Files.delete(p);
+        Files.writeString(root.resolve("price.js"), "text\n");
+        cp.settle(2, before, List.of(p));
+        assertTrue(cp.restore(0, true).done());
+        assertEquals(List.of("price.js"), names("."));
+        assertEquals("text\n", Files.readString(root.resolve("price.js")));
+    }
+
+    /** What has the name in another spelling and isn't a plain file is the user's to move away. */
+    @Test
+    void aLinkInAnotherSpellingIsNamed() throws Exception {
+        js("api.moveFile('price.js', 'Price.js')");
+        Files.delete(root.resolve("Price.js"));
+        Files.createSymbolicLink(root.resolve("PRICE.js"), root.resolve("src/App.java"));
+        for (boolean force : new boolean[] {false, true}) {
+            Checkpoints.Restore r = cp.restore(0, force);
+            assertFalse(r.done());
+            assertTrue(r.message().contains("move away the link now at PRICE.js"), r.message());
+        }
+        Files.delete(root.resolve("PRICE.js"));
+        assertTrue(cp.restore(0, true).done());
+        assertEquals(List.of("price.js"), names("."));
+    }
+
+    /** git knows the file by its index's name only, and says so. */
+    @Test
+    void gitsOwnWordsReachTheAgentForTheNewName() throws Exception {
+        git("add", "price.js");
+        git("commit", "-q", "-m", "price");
+        js("api.moveFile('price.js', 'Price.js')");
+        RunResult r = run(PermissionGate.allowAll(), "api.git({op: 'restore', paths: ['Price.js']})");
+        assertEquals("ok", r.status(), r.error());
+        assertTrue(
+                r.value().contains("pathspec 'Price.js' did not match any file(s) known to git")
+                        && r.value().contains("Nothing was restored."),
+                r.value());
+        assertEquals(List.of("Price.js"), names("."));
+    }
+
+    private void git(String... args) throws Exception {
+        List<String> cmd = new ArrayList<>(List.of("git"));
+        cmd.addAll(List.of(args));
+        Process p = new ProcessBuilder(cmd)
+                .directory(root.toFile())
+                .redirectErrorStream(true)
+                .start();
+        String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, p.waitFor(), out);
+    }
+
+    /** Where the two names aren't one entry any more once the question is answered, a rename would replace the other file. */
+    @Test
+    void anotherFileAtTheNewNameSurvives() throws Exception {
+        assumeFalse(ignoresCase, "two such files can't be on this disk");
+        Files.writeString(root.resolve("Price.js"), "another\n");
+        int[] asked = {0};
+        useDisk((a, b) -> asked[0]++ == 0);
+        assertTrue(refused("api.moveFile('price.js', 'Price.js')").contains("nothing was moved"));
+        assertEquals(2, asked[0]);
+        assertEquals("another\n", Files.readString(root.resolve("Price.js")));
+        assertEquals("text\n", Files.readString(root.resolve("price.js")));
+        assertEquals(List.of(), cp.turns());
     }
 
     @Test

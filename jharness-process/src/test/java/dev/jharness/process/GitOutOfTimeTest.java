@@ -310,18 +310,97 @@ class GitOutOfTimeTest {
         assertEquals("mine\n", Files.readString(ws.resolve("z.slow")));
     }
 
-    /** An interrupt that is there already keeps git from starting. */
-    @Test
-    void anInterruptedCallStartsNoGit() throws Exception {
-        sh("branch", "-q", "-f", "up", "origin/up");
-        Files.createFile(reached);
-        GitOperations.Left l = stopped(git(Executables.resolve("git", ws).orElseThrow()), PLAIN, reached);
-        // The interrupt comes at any time here; what is said must fit what is there.
-        boolean there = sh("symbolic-ref", "HEAD").equals("refs/heads/up");
-        assertEquals(there, l.user().contains("so the switch was made"), l.user());
-        if (l.user().isEmpty()) {
-            assertEquals("", sh("status", "--porcelain", "-uno"));
+    /**
+     * Runs a call with an undo of its own on a runner whose thread is interrupted at a fixed point: at the event
+     * {@code when} of the first command that holds {@code of}, its start or, with its answer read, its end.
+     */
+    private Interrupted interruptedAt(
+            String when,
+            String of,
+            String json,
+            GitOperations.Undo undo,
+            List<List<String>> started,
+            List<GitOperations.Left> left) {
+        EventBus bus = new EventBus("s-point");
+        boolean[] at = {false, false};
+        bus.subscribe(e -> {
+            // On the thread that runs git.
+            if (e.type().equals("process.started")) {
+                List<String> args = new ArrayList<>();
+                e.body().get("args").forEach(x -> args.add(x.asText()));
+                started.add(args);
+                at[0] |= (" " + String.join(" ", args) + " ").contains(" " + of + " ");
+            }
+            if (e.type().equals(when) && at[0] && !at[1]) {
+                at[1] = true;
+                Thread.currentThread().interrupt();
+            }
+        });
+        GitOperations g = new GitOperations(
+                new ProcessRunner(bus, () -> Origin.main(1), 30_000, TestSandboxes.in(ws)),
+                Executables.resolve("git", ws).orElseThrow(),
+                new Workspace(ws),
+                Duration.ofSeconds(60));
+        try {
+            return assertThrows(
+                    Interrupted.class, () -> g.run(Json.parseObject(json), p -> false, undo, left::add), json);
+        } finally {
+            assertTrue(at[1], json + " never ran " + of);
+            assertTrue(Thread.interrupted(), "the thread stays interrupted: " + json);
         }
+    }
+
+    /** An interrupt between the last lookup and git's start keeps git from starting. */
+    @Test
+    void anInterruptBeforeGitStartsKeepsItFromStarting() throws Exception {
+        sh("branch", "-q", "-f", "up", "origin/up");
+        List<List<String>> started = new ArrayList<>();
+        List<GitOperations.Left> left = new ArrayList<>();
+        interruptedAt("process.completed", "^filter\\.", PLAIN, null, started, left);
+        assertTrue(started.stream().noneMatch(a -> a.contains("switch")), started.toString());
+        assertEquals("ref: refs/heads/work\n", Files.readString(ws.resolve(".git/HEAD")));
+        assertEquals(List.of(new GitOperations.Left("switch", true, false, "", "Nothing was changed.")), left);
+    }
+
+    /** A stop stays one when noting what git left fails too. */
+    @Test
+    void aFailureAfterAStopDoesntHideIt() throws Exception {
+        Files.writeString(ws.resolve("a.txt"), "mine\n");
+        List<GitOperations.Left> left = new ArrayList<>();
+        Interrupted e = interruptedAt(
+                "process.started",
+                "restore",
+                "{\"op\":\"restore\",\"paths\":[\"a.txt\"]}",
+                new GitOperations.Undo() {
+                    @Override
+                    public int maxFiles() {
+                        return 10;
+                    }
+
+                    @Override
+                    public long maxBytes() {
+                        return 1000;
+                    }
+
+                    @Override
+                    public boolean changedSince(String file) {
+                        return false;
+                    }
+
+                    @Override
+                    public void save(List<String> files) {
+                        // Nothing to save here.
+                    }
+
+                    @Override
+                    public int settle() {
+                        throw new java.io.UncheckedIOException(new java.io.IOException("disk full"));
+                    }
+                },
+                new ArrayList<>(),
+                left);
+        assertEquals(1, e.getSuppressed().length);
+        assertTrue(left.getFirst().stopped() && left.getFirst().files(), left.toString());
     }
 
     /** What a call that ended by itself may have changed. */

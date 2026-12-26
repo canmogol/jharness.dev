@@ -425,6 +425,15 @@ public final class Checkpoints {
         return !respelled.contains(p) || CaseRename.listed(p);
     }
 
+    /**
+     * What has the place of a respelled file under a spelling that none of {@code known} has: the user, or git, gave it that
+     * one after the agent's rename. Null when nothing has.
+     */
+    private Path spelledOtherwise(Path p, Set<Path> known) {
+        Path other = respelled.contains(p) ? CaseRename.inPlaceOf(p, oneEntry) : null;
+        return other == null || known.contains(other) ? null : other;
+    }
+
     /** Both names of a file that is about to get another letter case; from here on each counts as spelled only. */
     synchronized void respelled(Path from, Path to) {
         respelled.add(from);
@@ -524,7 +533,14 @@ public final class Checkpoints {
                             .put("tooLarge", large));
             return true;
         } catch (IOException e) {
-            if (copy != null && !t.containsKey(file)) {
+            // The caller changes nothing now, so the turn has nothing of this file to undo.
+            t.remove(file);
+            steps(turn).removeIf(s -> file.equals(s.path));
+            if (t.isEmpty()) {
+                turns.remove(turn);
+                steps.remove(turn);
+            }
+            if (copy != null) {
                 delete(copy);
             }
             throw new UncheckedIOException("cannot save checkpoint for " + display, e);
@@ -974,6 +990,9 @@ public final class Checkpoints {
             List<String> inCopies = new ArrayList<>();
             List<String> gone = new ArrayList<>();
             boolean asLeft = true;
+            // Files that another spelling keeps from coming back, and that spelling.
+            Map<Path, Path> otherwise = new java.util.HashMap<>();
+            List<String> spelled = new ArrayList<>();
             Map<Path, String> targets = new java.util.HashMap<>();
             firstOf.forEach((p, e) -> targets.put(p, e.before()));
             OthersText others = new OthersText(steps.tailMap(keepThrough, false), targets);
@@ -1001,6 +1020,14 @@ public final class Checkpoints {
                 } else {
                     conflict = !now.equals(left) || others.heldBy(p) || others.onlyInCopy(p) || others.bitsChanged(p);
                 }
+                Path other = e.existed() ? spelledOtherwise(p, firstOf.keySet()) : null;
+                if (other != null) {
+                    conflict = true;
+                    otherwise.put(p, other);
+                    if (!e.hidden()) {
+                        spelled.add(e.display() + " is now spelled " + other.getFileName() + ".");
+                    }
+                }
                 if (!conflict && others.gone(p)) {
                     gone.add(e.display());
                 }
@@ -1009,7 +1036,7 @@ public final class Checkpoints {
                     if (others.undoMayBring(p)) {
                         inCopies.add(e.display());
                     }
-                    Blocked b = blocker(e);
+                    Blocked b = blocker(e, other);
                     if (b != null) {
                         blocked.add(b);
                     }
@@ -1017,10 +1044,11 @@ public final class Checkpoints {
             }
             if (!conflicts.isEmpty() && !force) {
                 // Another file that changed since makes the next /undo stop too.
-                List<String> hint = inCopies.isEmpty() || !asLeft
-                        ? List.of()
-                        : List.of("Someone else's text in " + String.join(", ", inCopies)
-                                + " was saved by a later turn: /undo, one turn at a time, may bring that text back.");
+                List<String> hint = new ArrayList<>(spelled);
+                if (!inCopies.isEmpty() && asLeft) {
+                    hint.add("Someone else's text in " + String.join(", ", inCopies)
+                            + " was saved by a later turn: /undo, one turn at a time, may bring that text back.");
+                }
                 return new Restore(false, List.of(), conflicts, List.of(), gitOps, undone, hint, List.of(), blocked);
             }
             for (Entry e : firstOf.values()) {
@@ -1054,6 +1082,11 @@ public final class Checkpoints {
                 // Written or removed only as a plain file, through folders opened without following a
                 // link. A4: a file with a second name is replaced under this name only, which never writes the others.
                 try {
+                    Path other = otherwise.get(e.path());
+                    if (other != null) {
+                        // Under its old name again, it is replaced like any other file that changed.
+                        PlainFiles.respell(workspace, other, e.path(), oneEntry);
+                    }
                     boolean there = PlainFiles.exists(e.path()) && there(e.path());
                     if (!e.existed()) {
                         if (there) {
@@ -1073,7 +1106,7 @@ public final class Checkpoints {
                     // H2: left as it is, for whatever reason (forced or a swap after its check): the turns stay too.
                     again.add(e.display());
                     // I1: what is in the way now: the user's to move, or a race a rerun can get past.
-                    Blocked b = blocker(e);
+                    Blocked b = blocker(e, spelledOtherwise(e.path(), firstOf.keySet()));
                     if (b != null) {
                         blocked.add(b);
                     } else {
@@ -1121,8 +1154,10 @@ public final class Checkpoints {
      * non-folder at a folder on its way; a folder, a link or another non-file at its name; or a setuid or setgid bit on a
      * file to be replaced. Null when nothing is in the way (a race, or an open that didn't finish), so a rerun may finish.
      * Read by path without following a link, only to word the message.
+     *
+     * @param other what has the file's place under another spelling, or null
      */
-    private Blocked blocker(Entry e) {
+    private Blocked blocker(Entry e, Path other) {
         Path p = e.path();
         if (!p.startsWith(workspace) || p.equals(workspace)) {
             return null;
@@ -1132,7 +1167,12 @@ public final class Checkpoints {
         for (int i = 0; i < rel.getNameCount(); i++) {
             at = at.resolve(rel.getName(i));
             boolean last = i == rel.getNameCount() - 1;
-            String shown = last ? e.display() : workspace.relativize(at).toString();
+            if (last && other != null) {
+                at = other;
+            }
+            String shown = last && (other == null || e.hidden())
+                    ? e.display()
+                    : workspace.relativize(at).toString();
             java.nio.file.attribute.BasicFileAttributes a;
             try {
                 a = Files.readAttributes(

@@ -96,6 +96,9 @@ final class GitClosing {
     private Path folder;
     private String folderShown;
     private String note = "";
+    /** Whether a pull's fetch was started, which moves the remote's branches as they come. */
+    private boolean fetching;
+
     private java.util.function.Supplier<String> stands;
     /** For a restore whose files were saved: how many differ from their copies, or -1; of how many; how many had none. */
     private int changed = -1;
@@ -164,6 +167,12 @@ final class GitClosing {
         begun = true;
     }
 
+    /** A pull goes to the remote, before it merges anything. */
+    void fetches() {
+        Interrupted.check("git " + op);
+        fetching = true;
+    }
+
     /** What to say of a call that is stopped from here on, whether or not its next step has begun. */
     void standsAs(java.util.function.Supplier<String> what) {
         stands = what;
@@ -225,6 +234,8 @@ final class GitClosing {
         return new GitOperations.Left(op, true, begun && changesFiles(), user, agent);
     }
 
+    private static final String ONLY_FETCHED = "Nothing was merged; the fetch may have updated the remote's branches.";
+
     private static final java.util.Set<String> CHANGING =
             java.util.Set.of("switch", "pull", "restore", "add", "commit", "push", "clone");
 
@@ -232,6 +243,8 @@ final class GitClosing {
         StringBuilder b = new StringBuilder();
         if (begun) {
             b.append(state());
+        } else if (fetching) {
+            b.append(ONLY_FETCHED);
         }
         if (stands != null) {
             b.append(b.isEmpty() ? "" : " ").append(stands.get());
@@ -398,7 +411,7 @@ final class GitClosing {
     private String state() {
         return switch (op) {
             case "switch" -> writes ? moved("the switch was made") : "";
-            case "pull" -> writes ? moved("the pull is done") : "Nothing was merged.";
+            case "pull" -> writes ? moved("the pull is done") : ONLY_FETCHED;
             case "commit" -> {
                 if (before == null) {
                     yield "";

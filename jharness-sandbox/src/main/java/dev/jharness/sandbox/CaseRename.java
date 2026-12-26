@@ -60,6 +60,31 @@ final class CaseRename {
         return a.isRegularFile() ? a.fileKey() : null;
     }
 
+    /**
+     * The entry that has the place of {@code p} under another spelling, as its folder lists it: a file, a link or a folder.
+     * Null when the folder lists {@code p} itself, or nothing stands in its way.
+     */
+    static Path inPlaceOf(Path p, BiPredicate<Path, Path> oneEntry) {
+        Path folder = p.getParent();
+        Path name = p.getFileName();
+        if (folder == null || name == null || listed(p)) {
+            return null;
+        }
+        try (var entries = Files.newDirectoryStream(folder)) {
+            for (Path e : entries) {
+                String other = String.valueOf(e.getFileName());
+                Path at = p.resolveSibling(other);
+                if (Spelling.same(other, name.toString())
+                        && (oneEntry.test(at, p) || Files.exists(p, LinkOption.NOFOLLOW_LINKS))) {
+                    return at;
+                }
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            return null;
+        }
+        return null;
+    }
+
     /** Whether the folder lists this very name, in this letter case. */
     static boolean listed(Path p) {
         Path folder = p.getParent();

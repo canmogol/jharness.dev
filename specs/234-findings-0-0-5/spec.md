@@ -41,7 +41,9 @@ The findings of the 0.0.5 release test that are left (`findings/v0.0.5.md`), and
 | A stop before git began to change files | No files changed, and the notice says just that |
 | Saving copies | Esc is looked for before each file. The copies of an interrupted save are dropped, and git doesn't start |
 | After git has ended | Files whose inode, size and times are as they were when they were saved are unchanged and aren't read again. The hashes of the others are taken after Esc only when `/undo` or a later change needs them; a file that changed until then counts as changed by someone else |
-| Case renames | When both names lead to one entry of the folder, spelled as one of them, and differ in more than Unicode normalization, the file is renamed. Both names, and the new one at its real place, pass the file policy. `/undo` takes the new name away first, then brings the old one back |
+| A `pull` that is stopped in its fetch, or after it | Nothing was merged, but the text says that the fetch may have updated the remote's branches |
+| A failure after a stop | It never hides the stop: the turn is told as a stopped one, and the failure goes with it |
+| Case renames | When both names lead to one entry of the folder, spelled as one of them, and differ in more than Unicode normalization, the file is renamed. Both names, and the new one at its real place, pass the file policy. `/undo` takes the new name away first, then brings the old one back. When the file has yet another spelling by then (the user's, or that of git's index after a `restore`), `/undo` stops and names it; `--force` gives the file its old name and text |
 | Events | No new type; `api.call` gets the optional `git` object |
 
 ## Acceptance criteria
@@ -54,10 +56,10 @@ The findings of the 0.0.5 release test that are left (`findings/v0.0.5.md`), and
 | AC-04 | Esc during `switch`, `pull` or `restore` says what git left in the notice, in `turn.completed` and in the agent's conversation, in the main agent and in a subagent |
 | AC-05 | "No files changed." is said only when neither the agent's file calls nor its git calls may have changed any; a git call that finished before Esc is named |
 | AC-06 | `/diff`, in the terminal and the browser, says when git may have changed files it doesn't show |
-| AC-07 | Esc while copies are saved ends the turn after the file being saved; nothing is restored, no copy or entry of that call stays, and copies from earlier in the turn stay |
+| AC-07 | Esc while copies are saved ends the turn after the file being saved; nothing is restored, no copy or entry of that call stays, not even when saving fails, and copies from earlier in the turn stay |
 | AC-08 | Esc after git has begun a `restore` ends the turn without reading the files again; `/undo` brings back every file git changed, and refuses one that changed after |
 | AC-09 | The build hint says that hidden files read as empty on Linux and that they are refused on macOS |
-| AC-10 | A rename that changes only the letter case works on a disk that ignores case, `/undo` brings the old name back, and the file policy is asked about both names; a link or a second name of the file is still refused |
+| AC-10 | A rename that changes only the letter case works on a disk that ignores case, `/undo` brings the old name back or names the spelling that keeps it from doing so, and the file policy is asked about both names; a link or a second name of the file is still refused |
 | AC-11 | `install.sh` says that the attestation couldn't be checked when `gh` can't start its verifier or get its trust data, and installs nothing; for any other failure the message stays |
 | AC-12 | The user guide says the above. `api.d.ts` stays as it is: it is part of the system prompt, which has a size limit |
 

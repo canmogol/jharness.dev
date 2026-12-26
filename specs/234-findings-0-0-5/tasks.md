@@ -30,6 +30,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T015 Full verify and the static checks on Linux (AC-01 to AC-12); one failure, `SessionChaosTest.refusedConnection`, is in code this spec doesn't touch and didn't come again in 150 runs
 - [ ] T016 CI green; the Mac checks in `plan.md` (AC-04, AC-09, AC-10)
 
+## Group 6 — Review findings
+- [x] T017 `/undo` after another spelling of a renamed file (AC-10)
+- [x] T018 Tests for the stamp's times, the interrupt right before git's start and the question right before a rename (AC-04, AC-08, AC-10)
+- [x] T019 Nothing of a failed save stays, and no failure hides a stop (AC-04, AC-07)
+- [x] T020 What a stopped `pull` may have fetched (AC-04)
+
 ## Measured (T010)
 
 400 files of 3 MB, all changed, `restore` of the workspace, on the same Linux machine:
@@ -46,12 +52,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T001, T002 |
 | AC-02 | T002 |
 | AC-03 | T003 |
-| AC-04 | T004, T005, T006, T016 |
+| AC-04 | T004, T005, T006, T016, T018, T019, T020 |
 | AC-05 | T004, T006 |
 | AC-06 | T007 |
-| AC-07 | T008, T009, T010 |
-| AC-08 | T008, T009, T010 |
+| AC-07 | T008, T009, T010, T019 |
+| AC-08 | T008, T009, T010, T018 |
 | AC-09 | T011, T016 |
-| AC-10 | T012, T016 |
+| AC-10 | T012, T016, T017, T018 |
 | AC-11 | T013 |
 | AC-12 | T014 |

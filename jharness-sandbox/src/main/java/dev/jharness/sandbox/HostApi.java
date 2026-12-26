@@ -1264,7 +1264,12 @@ public final class HostApi {
                 }
             } catch (RuntimeException e) {
                 // git doesn't start without every copy, so none is needed.
-                s.checkpoints().unchanged(turn(), files.keySet(), saved);
+                try {
+                    s.checkpoints().unchanged(turn(), files.keySet(), saved);
+                } catch (RuntimeException x) {
+                    // Why the save ended counts, above all that the user stopped it.
+                    e.addSuppressed(x);
+                }
                 throw e;
             }
         }

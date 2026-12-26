@@ -135,6 +135,39 @@ class GitFileSafetyTest {
         return cp.restore(turn - 1, false);
     }
 
+    /** Spec 234: a restore stopped while it saves is a stopped one, though dropping its copies fails too. */
+    @Test
+    void aStopWhileSavingIsntHiddenByAnotherFailure() throws Exception {
+        write("a.md", "base\n");
+        write("b.md", "base\n");
+        commitAll();
+        write("a.md", "mine\n");
+        write("b.md", "mine\n");
+        List<JsonNode> calls = new ArrayList<>();
+        fx.bus.subscribe(e -> {
+            if (e.type().equals("checkpoint.saved")) {
+                // The list of the turn's copies can't be written or deleted from here on.
+                Path list =
+                        Checkpoints.rootFor(tmp.resolve("home"), root, "s-227").resolve("1/manifest.json");
+                try {
+                    Files.delete(list);
+                    Files.createDirectories(list.resolve("in the way"));
+                } catch (java.io.IOException x) {
+                    throw new java.io.UncheckedIOException(x);
+                }
+                Thread.currentThread().interrupt();
+            } else if (e.type().equals("api.call")) {
+                Thread.interrupted();
+                calls.add(e.body());
+            }
+        });
+        run(PermissionGate.allowAll(), "api.git({op: 'restore', paths: ['.']})");
+        assertEquals(1, calls.size());
+        assertTrue(calls.getFirst().path("git").path("stopped").asBoolean(), calls.toString());
+        assertEquals("mine\n", read("a.md"));
+        assertEquals("mine\n", read("b.md"));
+    }
+
     // ------------------------------------------------------------------ F-L01
 
     @Test

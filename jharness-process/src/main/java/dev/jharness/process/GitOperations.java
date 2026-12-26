@@ -1685,7 +1685,7 @@ public final class GitOperations {
         Duration t = CallTimeout.of(req, timeout, max);
         List<String> fetch = new ArrayList<>(List.of("fetch", "--no-recurse-submodules", remote(req)));
         ref(fetch, req);
-        ProcessResult f = runNetwork("pull", fetch, t, () -> {});
+        ProcessResult f = runNetwork("pull", fetch, t, closing::fetches);
         if (f.exitCode() != 0) {
             return f;
         }
@@ -2322,13 +2322,19 @@ public final class GitOperations {
                     t,
                     env,
                     closing);
-        } finally {
+        } catch (RuntimeException e) {
             if (saved) {
-                closing.restored(
-                        undo.settle(),
-                        kept.size(),
-                        s.links().size() + s.tooBig().size());
+                try {
+                    settled(undo, kept, s, closing);
+                } catch (RuntimeException x) {
+                    // Why the restore ended counts, above all that the user stopped it.
+                    e.addSuppressed(x);
+                }
             }
+            throw e;
+        }
+        if (saved) {
+            settled(undo, kept, s, closing);
         }
         return s.tooBig().isEmpty()
                 ? r
@@ -2336,6 +2342,11 @@ public final class GitOperations {
                         r,
                         "/undo can't bring back " + GitWorkFiles.names(s.tooBig()) + ": over " + (undo.maxBytes() >> 20)
                                 + " MB, so it wasn't saved.\n");
+    }
+
+    private static void settled(Undo undo, List<String> kept, GitWorkFiles.Selection s, GitClosing closing) {
+        closing.restored(
+                undo.settle(), kept.size(), s.links().size() + s.tooBig().size());
     }
 
     private static final ProcessResult DONE = new ProcessResult(0, "", false, "", false, false, 0);

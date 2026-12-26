@@ -697,7 +697,7 @@ allow localhost:8080
   | `clone` | Whether the folder is there: complete, without all its files (you run `git reset --hard` in it), or unfinished (you delete it) |
   | `fetch`, reads | That time ran out |
 
-  - **Esc.** A call you stop has no result, so the notice says to you, and the conversation to the agent, what the table says. Of a `restore` it counts the files that changed: `/undo` has their copies. Esc before git has begun changes nothing. While `restore` saves its copies, Esc ends it after the file being saved, and drops the copies.
+  - **Esc.** A call you stop has no result, so the notice says to you, and the conversation to the agent, what the table says. Of a `restore` it counts the files that changed: `/undo` has their copies. Esc before git has begun changes nothing; during a `pull`'s fetch nothing is merged, but the remote's branches (`origin/main`) may be updated. While `restore` saves its copies, Esc ends it after the file being saved, and drops the copies.
   - **Before git starts.** When JHarness runs out of time looking something up, such as the remote's URL, the call fails with "ran out of time" and changes nothing (a `pull` may have fetched by then).
   - **Other failures.** A `switch` or `pull` that fails once git has begun to change files says so in the same way.
   - **A lock that stays.** When a git write fails and `.git/index.lock` is there, the result names it. JHarness doesn't delete it, as it may belong to a git of yours. Once no git runs, you can.

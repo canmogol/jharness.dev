@@ -48,6 +48,7 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 | The lookups after a stop are interrupted too, or git hangs | The interrupt is put aside and restored; each lookup has 2 s; no answer reads as "couldn't be read", never as "nothing changed" |
 | git finished just before the stop | HEAD tells: "so the switch was made" |
 | Esc between the check and git's start | The interrupt is looked at right before the start; an interrupt after that counts as begun |
+| `pull` is stopped in its fetch | "Nothing was merged; the fetch may have updated the remote's branches." |
 | `switch` with `update` is stopped after it moved the branch | The text says where the branch is, as spec 232's does; a stopped call still moves nothing |
 | A linked worktree or a repository around or inside the workspace | git is asked in the workspace, as for every call |
 | The text names a hidden file | It holds counts, branches and commits; restored files passed the file policy |
@@ -58,6 +59,8 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 | The user edits a restored file before its hash is taken | Its stamp differs from the one taken when git ended, so it counts as changed by someone else and `/undo` stops at it |
 | A hard link or a link that looks like a case rename | Both names must be one entry, by the folder's own listing and the file's identity without following links |
 | The old name is found through the new one on a disk that ignores case, so `/undo` would write, then delete the file | A renamed file counts under its listed name only, and new names go before old ones come back |
+| The file gets a third spelling before `/undo`, by the user or by `git restore .` or `git restore OLDNAME`, which use the index's name | A conflict that names the spelling; `--force` renames it, then restores it. A link or folder there is named as the user's to move |
+| Writing the turn's list fails after a copy was saved, or dropping the copies fails after Esc | The entry and copy go; the first exception stays the one that counts |
 | The disk changes between the question and the rename | Asked again right before the rename; where the names aren't one entry any more, nothing is renamed |
 | A deny glob names only one of the two spellings | Both names, and the new one at its real place, pass the file policy |
 | `gh` prints a known text for a real failure | Only the start of its error line counts; everything else keeps the plain message, and nothing is installed either way |
