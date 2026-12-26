@@ -1,6 +1,15 @@
 # Changelog
 
-<!-- last-commit: 88098ffb3c2f83dc9c7960ee478945ead8ac6ca5 -->
+<!-- last-commit: 7a6c71aec470fe778db65b334f0c27fa7ff1876e -->
+
+## 2026-12-26 · v0.0.6
+
+- v0.0.6, a sixth preview, is released with everything below down to v0.0.5. `docs/releases/v0.0.6.md` lists what is fixed and the known limits. The macOS programs aren't signed yet.
+- Fix: `/diff`, and the browser's Last diff, no longer fail when a file of the turn isn't UTF-8 text, can't be read or has lost its saved copy. The file is named with the reason and the others are shown. Before, `/diff` ended JHarness, for example after the agent had deleted an image, and the turn could no longer be undone.
+- Fix: `/undo` and `/rewind` name a file that can't be read or written and keep the turn, and the session goes on. They ended it before, sometimes with the undo half done.
+- Fix: undoing a move puts the old file back before it removes the new one. When that fails, the new one stays.
+- Fix: the message for a broken `[...]` in a `files.deny` glob names a character inside the glob.
+- Its live eval solved 24 of 24 tasks with Claude Opus 5.6 and 24 of 24 with Claude Sonnet 5.6. The release test ran twice on clean Linux and macOS machines; `findings/v0.0.6.md` has its 17 findings.
 
 ## 2026-12-26 · 234 Fixes from the 0.0.5 release test
 
