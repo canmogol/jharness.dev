@@ -25,7 +25,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 5 — Docs and checks
 - [x] T012 User guide, threat model, `docs/testing`, roadmap (AC-11)
-- [ ] T013 Full verify and the static checks on Linux (AC-01 to AC-11)
+- [x] T013 Full verify and the static checks on Linux (AC-01 to AC-11)
 - [ ] T014 CI green; the Mac checks in `plan.md` (AC-02, AC-05, AC-09, AC-10)
 
 ## Traceability

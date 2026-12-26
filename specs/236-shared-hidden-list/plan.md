@@ -66,8 +66,8 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 
 ## Checks
 
-- [ ] Tests of the touched modules on Linux, then the full verify
-- [ ] `spotbugs`, unused code, formatting, testing docs
+- [x] Tests of the touched modules on Linux, then the full verify
+- [x] `spotbugs`, unused code, formatting, testing docs
 - [ ] CI green, Linux and macOS
 - [ ] On a Mac: the agreement test, a denied link to the workspace, a mount of the home by either path
 
