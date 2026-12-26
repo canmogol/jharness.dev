@@ -1,6 +1,11 @@
 # Changelog
 
-<!-- last-commit: 752c70af1a2e22913740ae9ca0fe951491bd1aae -->
+<!-- last-commit: 5a8204fc3da4f8eddc1688652fb303d05b50431c -->
+
+## 2026-12-26 · v0.0.5
+
+- v0.0.5, a fifth preview, is released with everything below down to v0.0.4. `docs/releases/v0.0.5.md` lists what's new, the security fixes and the known limits. The macOS programs aren't signed yet.
+- Its live eval solved 24 of 24 tasks with Claude Opus 5.6 and 24 of 24 with Claude Sonnet 5.6. The release test ran on clean Linux and macOS machines; `findings/v0.0.5.md` has its 13 findings.
 
 ## 2026-12-25 · 233 Hidden names in messages
 
