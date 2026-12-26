@@ -103,6 +103,8 @@ public final class EgressProxy implements AutoCloseable {
     private final Set<Closeable> upstreams = ConcurrentHashMap.newKeySet();
     /** Runs in {@link #close} between closing the upstream sockets and the clients'; tests order against it (spec 202). */
     volatile Runnable afterUpstreamsClosed = () -> {};
+    /** Runs right before a tunnel connects to its server; tests hold it there. */
+    volatile Runnable beforeTunnelConnects = () -> {};
     /** How long the client may pause inside its body; tests shorten it. */
     volatile int bodyTimeoutMs = HEAD_TIMEOUT_MS;
     /** How long a request's rest is read after the proxy's own answer; tests change it. */
@@ -491,6 +493,7 @@ public final class EgressProxy implements AutoCloseable {
         Socket up = track(new Socket(), upstreams);
         try (up) {
             try {
+                beforeTunnelConnects.run();
                 up.connect(new InetSocketAddress(ip, hp.port()), CONNECT_TIMEOUT_MS);
             } catch (IOException e) {
                 // Spec 185: only a failure to reach the host is the host's; the client's own failures below aren't

@@ -17,14 +17,19 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T006 Full verify and the static checks on Linux (AC-01 to AC-07)
 - [ ] T007 CI green
 
+## Group 4 — Review findings
+- [x] T008 A tunnel still connecting when the proxy closes gets no answer: a test for the guard, run red without it (AC-05, AC-06)
+- [x] T009 The limits a new proxy starts with are checked; run red with others (AC-05)
+- [x] T010 The answer arrives through the Unix socket too, run red on the old code; the plan says that its relay has no time limit (AC-01, AC-05)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T002 |
+| AC-01 | T001, T002, T010 |
 | AC-02 | T001, T002 |
 | AC-03 | T001, T002 |
 | AC-04 | T002, T003 |
-| AC-05 | T003 |
-| AC-06 | T003 |
+| AC-05 | T003, T008, T009, T010 |
+| AC-06 | T003, T008 |
 | AC-07 | T004, T005 |

@@ -184,6 +184,26 @@ class EgressProxyAnswerTest {
         send(s, "", LARGE);
     }
 
+    /** The Linux sandbox reaches the proxy through its Unix socket, whose relay must carry the answer and the rest too. */
+    @Test
+    void aFailedConnectionsAnswerArrivesThroughTheUnixSocket() throws Exception {
+        Path sock = tmp.resolve("proxy.sock");
+        proxy.serveUnix(sock);
+        int port = refusedPort();
+        try (var ch = java.nio.channels.SocketChannel.open(java.net.UnixDomainSocketAddress.of(sock))) {
+            byte[] head = post(port, SMALL + LARGE).getBytes(StandardCharsets.ISO_8859_1);
+            OutputStream out = java.nio.channels.Channels.newOutputStream(ch);
+            out.write(head);
+            out.write(new byte[SMALL]);
+            gate.countDown();
+            String r = new String(
+                    java.nio.channels.Channels.newInputStream(ch).readAllBytes(), StandardCharsets.ISO_8859_1);
+            assertWhole502(r, "cannot reach upstream.test:" + port + ": Connection refused");
+            out.write(new byte[LARGE]);
+        }
+        assertEquals(1, count("network.failed"));
+    }
+
     // The upstream fails while the body is on its way.
 
     @Test

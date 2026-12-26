@@ -38,14 +38,14 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-26
 | --- | --- |
 | The drain waits for bytes that were relayed already | It counts what was read, not what was declared; a test fails when more is asked for |
 | The client waits for the answer's end while the proxy waits for the client | The output is ended before the first read |
-| Clients hold connections open | The limits are the same 2 seconds and 16 MiB; no path is without them |
+| Clients hold connections open | The limits are the same 2 seconds and 16 MiB for every connection to the proxy itself. The relay behind its Unix socket has no time limit, as before: its pair of sockets stays until the client closes or sends again |
 | A `CONNECT` client that never closes | Holds its connection 2 seconds longer than before; one that closes on the answer, as `Connection: close` asks, isn't waited for |
 | The proxy closes during a drain | The client's socket is among those `close` cuts; the read ends |
 | A client that stalled for 30 seconds gets 2 more | Only to read, after its answer |
 
 ## Checks
 
-- [x] The cause shown with the JDK's `HttpClient`, 500 requests to a closed port for each size of body: before, 1 failed at 60 KB and 8 at 1 MB, 7 of them with "header parser received no bytes"; after, none
+- [x] The cause shown with the JDK's `HttpClient`, 500 requests to a closed port for each size of body: before, 1 failed at 60 KB and 8 at 1 MB, 8 of those 9 with "header parser received no bytes"; after, none
 - [x] `SessionChaosTest.refusedConnection` repeated under load (6 JVMs at a time next to 12 busy loops on 8 cores): before, 17 of 1,800 runs lost the answer, 15 of them with "header parser received no bytes"; after, 0 of 1,800
 - [x] Full verify and the static checks on Linux: 3,049 tests. `LspConnectionTest.errorsTimeoutsAndTheEnd` failed in the first run and passed in the second; it is a fault of its own fake ("Write end dead", a piped stream whose writing thread had ended), not of this change
 
