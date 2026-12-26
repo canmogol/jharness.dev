@@ -1200,44 +1200,65 @@ public final class Checkpoints {
         throw new IllegalStateException("entry not found");
     }
 
-    /** The changes made in a turn, as unified diffs of saved versus current content. */
+    /**
+     * The changes made in a turn, as unified diffs of saved versus current content. A file that can't be shown as a diff has a
+     * line that says why, and never keeps the others from being shown: the session goes on, and with it {@code /undo}.
+     */
     public synchronized String diff(int turn) {
         Map<Path, Entry> t = turns.get(turn);
         if (t == null) {
             return "";
         }
         StringBuilder sb = new StringBuilder();
-        try {
-            for (Entry e : t.values()) {
-                String before = e.blob() == null
-                        ? null
-                        : Files.readString(
-                                root.resolve(Integer.toString(turn))
-                                        .resolve("blobs")
-                                        .resolve(e.blob()),
-                                StandardCharsets.UTF_8);
-                if (e.tooLarge()) {
-                    sb.append(e.display()).append(": over 10 MB, no diff\n");
-                    continue;
-                }
-                if (e.hidden()) {
-                    sb.append(e.display()).append(": on the deny list, no diff\n");
-                    continue;
-                }
-                String after;
-                try {
-                    byte[] now = PlainFiles.read(workspace, e.path());
-                    after = now == null ? null : new String(now, StandardCharsets.UTF_8);
-                } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
-                    sb.append(e.display()).append(": not a plain file any more, no diff\n");
-                    continue;
-                }
-                sb.append(Diffs.unified(e.display(), before, after));
-            }
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
+        for (Entry e : t.values()) {
+            sb.append(diff(turn, e));
         }
         return sb.toString();
+    }
+
+    private String diff(int turn, Entry e) {
+        if (e.tooLarge()) {
+            return e.display() + ": over 10 MB, no diff\n";
+        }
+        if (e.hidden()) {
+            return e.display() + ": on the deny list, no diff\n";
+        }
+        byte[] before;
+        try {
+            before = e.blob() == null
+                    ? null
+                    : Files.readAllBytes(
+                            root.resolve(Integer.toString(turn)).resolve("blobs").resolve(e.blob()));
+        } catch (IOException x) {
+            return e.display() + ": its saved copy can't be read, no diff\n";
+        }
+        byte[] after;
+        try {
+            after = PlainFiles.read(workspace, e.path());
+        } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
+            return e.display() + ": not a plain file any more, no diff\n";
+        } catch (IOException x) {
+            return e.display() + ": can't be read now, no diff\n";
+        }
+        if (before != null && java.util.Arrays.equals(before, after)) {
+            return "";
+        }
+        try {
+            return Diffs.unified(e.display(), text(before), text(after));
+        } catch (java.nio.charset.CharacterCodingException x) {
+            String what = after == null ? "deleted, " : before == null ? "new, " : "";
+            return e.display() + ": " + what + "not UTF-8 text, no diff\n";
+        }
+    }
+
+    /** The file's text; null for no file. */
+    private static String text(byte[] b) throws java.nio.charset.CharacterCodingException {
+        return b == null
+                ? null
+                : StandardCharsets.UTF_8
+                        .newDecoder()
+                        .decode(java.nio.ByteBuffer.wrap(b))
+                        .toString();
     }
 
     static JsonNode manifest(Path root, int turn) throws IOException {

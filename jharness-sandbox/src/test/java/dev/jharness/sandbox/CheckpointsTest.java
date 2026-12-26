@@ -256,6 +256,54 @@ class CheckpointsTest {
         assertTrue(d.contains("-two") && d.contains("+TWO") && d.contains("a/a.txt"), d);
     }
 
+    /** An image or an old text file has no diff, and a file without one never ends {@code /diff} for the others. */
+    @Test
+    void aFileThatHasNoDiffIsNamedAndTheOthersAreShown() throws Exception {
+        byte[] image = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xff, (byte) 0xfe};
+        byte[] latin = {'c', 'a', 'f', (byte) 0xe9, '\n'};
+        for (String n : List.of("gone.png", "changed.png", "same.png")) {
+            Files.write(ws.resolve(n), image);
+        }
+        Files.write(ws.resolve("latin.txt"), latin);
+        Files.writeString(ws.resolve("lost.txt"), "text\n");
+        Files.writeString(ws.resolve("shut.txt"), "text\n");
+        for (String n : List.of("gone.png", "changed.png", "same.png", "latin.txt", "lost.txt", "new.png", "shut.txt")) {
+            cp.beforeChange(1, ws.resolve(n), n);
+        }
+        Files.delete(ws.resolve("gone.png"));
+        Files.write(ws.resolve("changed.png"), latin);
+        Files.writeString(ws.resolve("latin.txt"), "caf\u00e9\n");
+        Files.writeString(ws.resolve("lost.txt"), "other\n");
+        Files.write(ws.resolve("new.png"), image);
+        for (String n : List.of("gone.png", "changed.png", "same.png", "latin.txt", "lost.txt", "new.png", "shut.txt")) {
+            cp.afterChange(1, ws.resolve(n));
+        }
+        agentWrites(1, "z.txt", "last\n");
+        Files.delete(root.resolve("1/blobs").resolve(blobOf("lost.txt")));
+        Files.setPosixFilePermissions(ws.resolve("shut.txt"), java.util.Set.of());
+
+        String d = cp.diff(1);
+        assertTrue(d.contains("gone.png: deleted, not UTF-8 text, no diff\n"), d);
+        assertTrue(d.contains("changed.png: not UTF-8 text, no diff\n"), d);
+        assertTrue(d.contains("latin.txt: not UTF-8 text, no diff\n"), d);
+        assertTrue(d.contains("new.png: new, not UTF-8 text, no diff\n"), d);
+        assertTrue(d.contains("lost.txt: its saved copy can't be read, no diff\n"), d);
+        assertFalse(d.contains("same.png"), d);
+        assertTrue(d.contains("+last"), d);
+        if (!Files.isReadable(ws.resolve("shut.txt"))) { // root reads it anyway
+            assertTrue(d.contains("shut.txt: "), d);
+        }
+    }
+
+    private String blobOf(String name) throws Exception {
+        for (var f : Checkpoints.manifest(root, 1).get("files")) {
+            if (f.get("path").asText().equals(name)) {
+                return f.get("blob").asText();
+            }
+        }
+        throw new AssertionError(name);
+    }
+
     /**
      * Spec 180 re-review S1: a file the agent wrote, swapped for a link to an outside file with the same text, hashes as
      * a link, not as the outside file; /undo sees a conflict, and even forced never writes through the link.

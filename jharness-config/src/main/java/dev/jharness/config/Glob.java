@@ -293,7 +293,14 @@ public final class Glob {
             throw new PatternSyntaxException("Missing ']", glob, i - 1);
         }
         int flags = ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0;
-        add(new Step(Kind.CLASS, 0, 0, Pattern.compile(regex.append("]]").toString(), flags), List.of()));
+        Pattern in;
+        try {
+            in = Pattern.compile(regex.append("]]").toString(), flags);
+        } catch (PatternSyntaxException e) {
+            // Its position is one in the expression made here, not in the glob: the class's bracket is named instead.
+            throw new PatternSyntaxException(e.getDescription(), glob, from - 1);
+        }
+        add(new Step(Kind.CLASS, 0, 0, in, List.of()));
         return i;
     }
 
