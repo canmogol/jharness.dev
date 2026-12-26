@@ -128,12 +128,13 @@ failed in an earlier attempt and passed now: that list is the work. Spec 202's c
 | `LanguageServersTest.aServerThatNeverAnswersFailsItsStart` ("Failed to close extension context") | The failed start's restart was still running after close and made the cache folder in the deleted home | Close waits for a running start; a server stopped while starting kills its process (`LanguageServers`, `LspServer`) |
 | `ModelHelperTest.theStartingThreadLivesAsLongAsTheHelper`, `tellsHowLongAReviewWaitedForTheOneBefore` | The fake's `PipedInputStream` failed once the thread that wrote a request ended | The fake uses OS pipes |
 | `ModelHelperTest.tellsHowLongAReviewWaitedForTheLoad` and the other timing checks | Bounds came from the fake's sleeps (786 ms measured for 800) | Bounds come from the fake's timestamps and the order of requests |
+| `SessionChaosTest.refusedConnection` ("header parser received no bytes"; its first cause, a port another test could get, was fixed before spec 202) | The proxy answered 502 and closed while the client was still sending its body, which reset the connection | After each answer of its own the proxy reads what the client still sends (`EgressProxy`, spec 239) |
 | The differential sessions (spec 170) | See [differential-tests.md](differential-tests.md#timing-in-the-sessions-spec-202) | |
 
 A wait on time itself (a retry's back-off, a display gap, the Esc window) reads `HostClock`, and a test moves a
 simulated clock instead of sleeping (spec 183, [deterministic-sim.md](deterministic-sim.md)).
 
-Seen on CI and fixed before spec 202: `TuiEventLevelsTest.followAllShowsEveryAgentTagged`, `SessionChaosTest.refusedConnection`.
+Seen on CI and fixed before spec 202: `TuiEventLevelsTest.followAllShowsEveryAgentTagged`.
 Still open: the macOS benchmark's replayed turn (about 3.3× its baseline on some runners), the load test's typed-key
 echo bound on macOS, `TuiTest.followShowsABackgroundSubagentLive` (once on Linux, 2026-12-21: the
 `▸ [sub-1] done after 1 step` line missing on a dumb terminal), and the tests in spec 202's open questions.

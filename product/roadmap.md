@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-24
+Last updated: 2026-12-26
 
 ---
 
@@ -312,6 +312,7 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - [x] Messages of git operations and the events of searches no longer name a hidden file, and a deny glob with many choices or stars can't hold up a start (F-35) (spec 233)
 - [ ] The 0.0.4 findings: the smaller findings of the 0.0.4 release test that `findings/v0.0.4.md` marks as `later` (after 0.0.4)
 - [x] The 0.0.5 findings: a `files.deny` pattern that isn't valid is named with its file and key, exit code 2, instead of a crash; Esc during a git `switch`, `pull` or `restore` says what it left, as running out of time does; Esc works sooner while a large `restore` saves its copies; the hint after a failed build says on macOS that hidden files are refused, not empty; `/undo` on macOS no longer loses a file whose name got another letter case (`findings/v0.0.5.md`; after 0.0.5) (spec 234)
+- [x] The egress proxy's own answers always reach the client, also while it is still sending its request, so a model server that isn't running is always named as that (`SessionChaosTest.refusedConnection` under load) (spec 239)
 - [ ] JHarness tells the user when a process changed a repository's hooks or settings (user, 2026-12-23; D-261, F-29; after 0.0.4)
 - [ ] An Enter typed before the first prompt is ready sends the message instead of adding a new line to it; v0.0.3 does it too (found by the 0.0.4 manual checks, 2026-12-22; the terminal check `checks` failed once on it; after 0.0.4)
 - [ ] Rootless containers on Linux: Podman through `ProcessRunner`, `podman unshare` as an Article IV exception, the user-namespace step in spec 201's helper, typed `api` operations (pull, build, run, ps, logs, stop) with events, memory, CPU and PID limits, refused in LXC/Incus (D-232, after the current queue)

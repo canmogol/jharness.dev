@@ -8,7 +8,7 @@ Fault-injection tests make each outside party fail the way real ones do and chec
 | --- | --- | --- |
 | Model server | `ModelChaosTest`, `SessionChaosTest` (`jharness-testkit`), `TuiChaosTest` (`jharness-cli`) | `ChaosServer` |
 | MCP server | `McpChaosTest` (`jharness-testkit`) | pipes, `ChaosServer` |
-| Egress proxy | `EgressProxyChaosTest` (`jharness-net`) | a socket upstream |
+| Egress proxy | `EgressProxyChaosTest`, `EgressProxyAnswerTest` (`jharness-net`) | a socket upstream; a client still sending its body |
 | Processes | `ProcessChaosTest` (`jharness-process`) | shell fixtures in the OS sandbox |
 | Files | `SessionLogChaosTest` (`jharness-events`), `FileChaosTest` (`jharness-agent`) | a failing stream, `chmod`, blocked paths |
 | Subagents | `SubagentChaosTest` (`jharness-agent`) | a provider that throws, one that hangs |

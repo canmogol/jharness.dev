@@ -597,6 +597,45 @@ class EgressProxyTest {
         assertEquals(before, events.size(), "nothing logged after close: " + events.subList(before, events.size()));
     }
 
+    /** The same for a tunnel that is still connecting: its connect fails because of the close, which is no answer. */
+    @Test
+    void closingNeverAnswersATunnelThatIsStillConnecting() throws Exception {
+        start("allow upstream.test", true, null);
+        CountDownLatch connecting = new CountDownLatch(1);
+        CountDownLatch cut = new CountDownLatch(1);
+        proxy.beforeTunnelConnects = () -> {
+            connecting.countDown();
+            try {
+                assertTrue(cut.await(30, TimeUnit.SECONDS), "the proxy closed the upstream sockets");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Socket c = client();
+        c.getOutputStream()
+                .write(("CONNECT upstream.test:443 HTTP/1.1\r\n" + auth() + "\r\n")
+                        .getBytes(StandardCharsets.US_ASCII));
+        assertTrue(connecting.await(10, TimeUnit.SECONDS), "the tunnel is about to connect");
+        assertEquals(2, proxy.openConnections(), "the client's connection and the upstream one");
+        proxy.afterUpstreamsClosed = () -> {
+            cut.countDown();
+            Await.until("the tunnel to handle its cut upstream", () -> proxy.openConnections() <= 1);
+        };
+        proxy.close();
+        proxy.afterUpstreamsClosed = () -> {};
+        assertEquals(-1, c.getInputStream().read(), "the client's connection only ended");
+        Await.until("the connection's thread to end", () -> proxy.openConnections() == 0);
+        assertFalse(types().contains("network.failed"), types().toString());
+    }
+
+    /** Tests change these two on their own proxy; every other proxy has the real limits. */
+    @Test
+    void aProxyStartsWithTheRealLimits() throws Exception {
+        start("", true, null);
+        assertEquals(30_000, proxy.bodyTimeoutMs);
+        assertEquals(TimeUnit.SECONDS.toNanos(2), proxy.drainNanos);
+    }
+
     /** Spec 185 (review F4): a body shorter than its Content-Length is the client's fault, not the host's. */
     @Test
     void aClientsShortBodyIsNotTheHostsFailure() throws Exception {
