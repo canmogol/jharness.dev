@@ -458,7 +458,7 @@ declare const api: {
   /** Deletes one file in the workspace. Needs approval like writeFile; /undo brings it back. Not for folders. */
   deleteFile(path: string | { path: string }): DeleteFileResultJson;
   /**
-   * Moves or renames one file; the target must not exist, but may be the file's own name in another letter case. Needs approval like writing both paths; /undo brings both back.
+   * Moves or renames one file; the target must not exist. Needs approval like writing both paths; /undo brings both back.
    * Also moveFile({from, to}).
    */
   moveFile(from: string | { from: string; to: string }, to?: string): MoveResultJson;

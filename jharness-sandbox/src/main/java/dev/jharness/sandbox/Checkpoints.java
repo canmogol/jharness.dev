@@ -275,6 +275,13 @@ public final class Checkpoints {
     private final TreeMap<Integer, Set<String>> git = new TreeMap<>();
     private int blobs;
 
+    private final java.util.function.BiPredicate<Path, Path> oneEntry;
+
+    /** Whether two names in a folder are one entry of it on this disk. */
+    java.util.function.BiPredicate<Path, Path> oneEntry() {
+        return oneEntry;
+    }
+
     /** Names the agent gave a file by changing only their letter case, and the names before: one file on some disks. */
     private final Set<Path> respelled = new java.util.HashSet<>();
 
@@ -291,6 +298,17 @@ public final class Checkpoints {
     private static final String CHANGED_SINCE = "changed since";
 
     public Checkpoints(Path root, Path workspace, EventBus bus, Supplier<Origin> origin) {
+        this(root, workspace, bus, origin, CaseRename::oneEntry);
+    }
+
+    /** @param oneEntry whether the disk takes two names in a folder for one entry; tests answer for a disk that ignores case */
+    Checkpoints(
+            Path root,
+            Path workspace,
+            EventBus bus,
+            Supplier<Origin> origin,
+            java.util.function.BiPredicate<Path, Path> oneEntry) {
+        this.oneEntry = oneEntry;
         this.root = root;
         this.workspace = workspace;
         this.bus = bus;

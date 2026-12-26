@@ -26,7 +26,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 [P] `install.sh` and its check (AC-11)
 
 ## Group 5 — Docs and checks
-- [ ] T014 User guide, `docs/api.md`, `docs/testing`, roadmap (AC-12)
+- [x] T014 User guide, `docs/testing`, roadmap (AC-12)
 - [ ] T015 Full verify and the static checks on Linux (AC-01 to AC-12)
 - [ ] T016 CI green; the Mac checks in `plan.md` (AC-04, AC-09, AC-10)
 

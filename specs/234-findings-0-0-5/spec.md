@@ -59,7 +59,7 @@ The findings of the 0.0.5 release test that are left (`findings/v0.0.5.md`), and
 | AC-09 | The build hint says that hidden files read as empty on Linux and that they are refused on macOS |
 | AC-10 | A rename that changes only the letter case works on a disk that ignores case, `/undo` brings the old name back, and the file policy is asked about both names; a link or a second name of the file is still refused |
 | AC-11 | `install.sh` says that the attestation couldn't be checked when `gh` can't start its verifier or get its trust data, and installs nothing; for any other failure the message stays |
-| AC-12 | The user guide and `docs/api.md` say the above |
+| AC-12 | The user guide says the above. `api.d.ts` stays as it is: it is part of the system prompt, which has a size limit |
 
 ## What remains
 

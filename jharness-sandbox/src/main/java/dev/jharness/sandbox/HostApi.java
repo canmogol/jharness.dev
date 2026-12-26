@@ -423,6 +423,10 @@ public final class HostApi {
                         Json.object().put("path", rel).put("diff", diff));
     }
 
+    private java.util.function.BiPredicate<Path, Path> oneEntry() {
+        return s.checkpoints() == null ? CaseRename::oneEntry : s.checkpoints().oneEntry();
+    }
+
     /** Gives the file its name in another letter case, by one rename; for {@code /undo} it is a move like any other. */
     private void respell(Path src, String relFrom, Path dst, String relTo, String diff) throws IOException {
         Checkpoints cp = s.checkpoints();
@@ -434,7 +438,7 @@ public final class HostApi {
                 first = cp.beforeChange(turn(), dst, relTo);
                 cp.beforeChange(turn(), src, relFrom, s.files().hidden(relFrom));
             }
-            PlainFiles.respell(s.workspace().root(), src, dst);
+            PlainFiles.respell(s.workspace().root(), src, dst, oneEntry());
         } catch (IOException | RuntimeException x) {
             if (cp != null) {
                 if (first) {
@@ -868,7 +872,7 @@ public final class HostApi {
             if (!Files.isRegularFile(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new IllegalArgumentException("no such file: " + relFrom);
             }
-            Path spelled = CaseRename.target(s.workspace(), src, to);
+            Path spelled = CaseRename.target(s.workspace(), src, to, oneEntry());
             respells = spelled != null;
             if (respells) {
                 // The new name at its real place too, as it may have been given through a link.

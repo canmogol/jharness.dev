@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Spec 234: {@code api.moveFile} gives a file its own name in another letter case. On a disk that ignores case (macOS) this
- * is that disk's own behaviour; on another one {@link CaseRename#testing} takes two spellings for one entry, as such a disk
+ * is that disk's own behaviour; on another one the test takes two spellings for one entry, as such a disk
  * does, and the rest is real.
  */
 class CaseRenameTest {
@@ -41,23 +41,32 @@ class CaseRenameTest {
         fx = new Fixture(tmp);
         root = fx.ws.root();
         policy = new FilePolicy(fx.ws, List.of(), List.of("Secret.js", "src/Hidden.js"), tmp.resolve("home"));
-        cp = new Checkpoints(
-                Checkpoints.rootFor(tmp.resolve("home"), root, "s-234"), root, fx.bus, () -> Origin.main(turn));
         iso = Fixture.isolate(Fixture.profile(Map.of()), fx.bus);
         ignoresCase = Files.exists(root.resolve("SRC/app.JAVA"));
-        if (!ignoresCase) {
-            CaseRename.testing = (a, b) -> Files.isRegularFile(a)
-                    && Spelling.same(a.getFileName().toString(), b.getFileName().toString())
-                    && CaseRename.listed(a)
-                    && !CaseRename.listed(b);
-        }
+        useDisk(
+                ignoresCase
+                        ? CaseRename::oneEntry
+                        : (a, b) -> Files.isRegularFile(a)
+                                && Spelling.same(
+                                        a.getFileName().toString(),
+                                        b.getFileName().toString())
+                                && CaseRename.listed(a)
+                                && !CaseRename.listed(b));
         Files.writeString(root.resolve("price.js"), "text\n");
         Files.setPosixFilePermissions(root.resolve("price.js"), PosixFilePermissions.fromString("rwx------"));
     }
 
+    private void useDisk(java.util.function.BiPredicate<Path, Path> oneEntry) {
+        cp = new Checkpoints(
+                Checkpoints.rootFor(tmp.resolve("home"), root, "s-234"),
+                root,
+                fx.bus,
+                () -> Origin.main(turn),
+                oneEntry);
+    }
+
     @AfterEach
     void tearDown() {
-        CaseRename.testing = null;
         iso.close();
     }
 
@@ -181,7 +190,7 @@ class CaseRenameTest {
     /** Two names of one file that are entries of their own aren't one name in two spellings: by the disk's own answer. */
     @Test
     void linksAndSecondNamesAreRefusedAsBefore() throws Exception {
-        CaseRename.testing = null;
+        useDisk(CaseRename::oneEntry);
         Files.createSymbolicLink(root.resolve("link.js"), root.resolve("price.js"));
         assertTrue(refused("api.moveFile('price.js', 'link.js')").contains("same file"));
         assertTrue(refused("api.moveFile('price.js', 'price.js')").contains("same file"));
@@ -201,15 +210,13 @@ class CaseRenameTest {
     /** What isn't the same name in another letter case, though the disk would take both for one. */
     @Test
     void onlyTheLetterCaseCounts() throws Exception {
-        if (!ignoresCase) {
-            CaseRename.testing = (a, b) -> true;
-        }
+        java.util.function.BiPredicate<Path, Path> disk = (a, b) -> true;
         Path file = root.resolve("caf\u00e9.js");
         Files.writeString(file, "x\n");
         Path real = file.toRealPath();
-        assertNull(CaseRename.target(fx.ws, real, "cafe\u0301.js"), "another normalization");
-        assertNull(CaseRename.target(fx.ws, real, "cafe.js"));
-        assertNull(CaseRename.target(fx.ws, real, "src/CAF\u00c9.js"), "another folder");
-        assertNotNull(CaseRename.target(fx.ws, real, "./src/../CAF\u00c9.js"));
+        assertNull(CaseRename.target(fx.ws, real, "cafe\u0301.js", disk), "another normalization");
+        assertNull(CaseRename.target(fx.ws, real, "cafe.js", disk));
+        assertNull(CaseRename.target(fx.ws, real, "src/CAF\u00c9.js", disk), "another folder");
+        assertNotNull(CaseRename.target(fx.ws, real, "./src/../CAF\u00c9.js", disk));
     }
 }

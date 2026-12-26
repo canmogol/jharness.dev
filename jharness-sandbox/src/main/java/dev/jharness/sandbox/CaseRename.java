@@ -19,16 +19,14 @@ final class CaseRename {
 
     private CaseRename() {}
 
-    /** For tests, on a disk that tells case apart; null to ask the disk. */
-    static volatile BiPredicate<Path, Path> testing;
-
     /**
      * The path the file gets when {@code to}, as given, is its own name in another letter case; null when it is anything
      * else, the same name in another Unicode normalization too.
      *
      * @param file the file's real path, with its name as the folder lists it
+     * @param oneEntry whether two names in one folder are one entry of it: {@link #oneEntry}, or a test's
      */
-    static Path target(Workspace ws, Path file, String to) {
+    static Path target(Workspace ws, Path file, String to, BiPredicate<Path, Path> oneEntry) {
         Path given = ws.root().resolve(to).normalize();
         Path name = given.getFileName();
         Path was = file.getFileName();
@@ -44,15 +42,11 @@ final class CaseRename {
             return null;
         }
         Path spelled = file.resolveSibling(name);
-        return oneEntry(file, spelled) ? spelled : null;
+        return oneEntry.test(file, spelled) ? spelled : null;
     }
 
     /** Whether both names, in one folder, are one entry of it, listed as the first. */
     static boolean oneEntry(Path listed, Path other) {
-        BiPredicate<Path, Path> t = testing;
-        if (t != null) {
-            return t.test(listed, other);
-        }
         try {
             Object key = key(listed);
             return key != null && key.equals(key(other)) && listed(listed) && !listed(other);

@@ -614,7 +614,8 @@ final class PlainFiles {
      */
     // As in delete: the very object decides who closes the folder stream.
     @SuppressWarnings("ReferenceEquality")
-    static void respell(Path root, Path from, Path to) throws IOException {
+    static void respell(Path root, Path from, Path to, java.util.function.BiPredicate<Path, Path> oneEntry)
+            throws IOException {
         List<Path> parts = parts(root, from);
         try (NonBlockingFolder top = top(root)) {
             NonBlockingFolder dir = folder(top, root, parts, false, PlainFiles::noHook);
@@ -622,7 +623,7 @@ final class PlainFiles {
                 Path name = parts.getLast();
                 Object key = plainFile(dir, name, from, true).fileKey();
                 // Asked last: where the two names aren't one, a rename would replace the other file.
-                if (!CaseRename.oneEntry(from, to)) {
+                if (!oneEntry.test(from, to)) {
                     throw new NotPlain(from + " and " + to + " aren't one file any more");
                 }
                 dir.rename(name, to.getFileName());
