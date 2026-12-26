@@ -8,8 +8,9 @@ import dev.jharness.testing.Await;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.PipedInputStream;
-import java.io.PipedOutputStream;
+import java.io.OutputStream;
+import java.nio.channels.Channels;
+import java.nio.channels.Pipe;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -22,28 +23,36 @@ import org.junit.jupiter.api.Test;
 /** Spec 166, AC-01: Content-Length framing, requests and their answers, the server's requests, timeouts and the end. */
 class LspConnectionTest {
 
-    PipedOutputStream toClient;
-    PipedInputStream fromClient;
+    /**
+     * The fake server's ends of two OS pipes, as a real server has them. A {@code PipedInputStream} fails a read once the
+     * thread that last wrote to it has ended ("Write end dead"), and here the server's thread often ends first.
+     */
+    OutputStream toClient;
+
+    InputStream fromClient;
     LspConnection c;
     final List<String> notes = new CopyOnWriteArrayList<>();
     final List<String> closed = new CopyOnWriteArrayList<>();
+    /** Runs on the connection's reader thread, which reads on only after it. */
+    volatile Runnable onNotification = () -> {};
 
     @BeforeEach
     void setUp() throws IOException {
-        toClient = new PipedOutputStream();
-        PipedInputStream clientIn = new PipedInputStream(toClient, 1 << 16);
-        PipedOutputStream clientOut = new PipedOutputStream();
-        fromClient = new PipedInputStream(clientOut, 1 << 16);
+        Pipe toC = Pipe.open();
+        Pipe fromC = Pipe.open();
+        toClient = Channels.newOutputStream(toC.sink());
+        fromClient = Channels.newInputStream(fromC.source());
         var folders = Json.array();
         folders.addObject().put("uri", Path.of("/w").toUri().toString()).put("name", "w");
         c = new LspConnection(
-                clientIn,
-                clientOut,
+                Channels.newInputStream(toC.source()),
+                Channels.newOutputStream(fromC.sink()),
                 "test",
                 new LspConnection.Listener() {
                     @Override
                     public void notification(String method, JsonNode params) {
                         notes.add(method + " " + Json.write(params));
+                        onNotification.run();
                     }
 
                     @Override
@@ -58,6 +67,7 @@ class LspConnectionTest {
     void tearDown() throws IOException {
         c.close();
         toClient.close();
+        fromClient.close();
     }
 
     private static InputStream in(String s) {
@@ -159,6 +169,32 @@ class LspConnectionTest {
         assertTrue(refused.get("result").get("failureReason").asText().contains("api.code"));
         serverSends("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"workspace/executeCommand\",\"params\":{}}");
         assertEquals(-32601, serverReads().get("error").get("code").asInt(), "other requests are refused");
+    }
+
+    /** A server's output stays open when the thread that wrote to it ends; the reader comes back to it only after that. */
+    @Test
+    void theConnectionOutlivesTheThreadThatWroteLast() throws Exception {
+        Thread first = Thread.ofPlatform().unstarted(() -> {
+            try {
+                serverSends("{\"jsonrpc\":\"2.0\",\"method\":\"one\",\"params\":{}}");
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        onNotification = () -> {
+            try {
+                first.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        first.start();
+        Await.until("the first notification", () -> !notes.isEmpty());
+        first.join();
+        serverSends("{\"jsonrpc\":\"2.0\",\"method\":\"two\",\"params\":{}}");
+        Await.until("the second notification or the end", () -> notes.size() == 2 || !closed.isEmpty());
+        assertEquals(List.of(), closed);
+        assertEquals(List.of("one {}", "two {}"), notes);
     }
 
     @Test
