@@ -259,8 +259,7 @@ class GitWordsTest {
             String all = text + "fatal: at last\n";
             String out = assertTimeout(Duration.ofSeconds(60), () -> said(counted, all));
             assertTrue(out.endsWith("fatal: at last\n"), out);
-            assertEquals(
-                    !text.contains("d/".repeat(NameChecks.MAX_DEPTH)), !out.contains(STANDS), out.substring(0, 200));
+            assertEquals(!text.contains("d/".repeat(NameChecks.MAX_DEPTH)), !out.contains(STANDS), out);
             assertTrue(there.get() <= NameChecks.MAX_PARTS, there + " parts on the disk");
             assertTrue(byName.get() <= NameChecks.MAX_TRIES, byName + " parts by name");
         }
