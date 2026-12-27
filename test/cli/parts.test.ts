@@ -584,8 +584,9 @@ describe("ReviewerStatusTest", () => {
     l.add("reviewer.helper.stopped", { reason: "the session ended" });
     expect(l.lines[0]).toBe(head + "stopped");
     const without = (missing: string): string => new Log().ready("local", null, { missing }).lines[0]!;
-    expect(without("jharness-model-helper is not installed next to jharness")).toBe(head +
-      "can't run: jharness-model-helper is not installed next to jharness");
+    expect(without("Laya can't run: others can change /opt/bin/jharness")).toBe(head + "can't run: others can change /opt/bin/jharness");
+    // As the log of an earlier version has it.
+    expect(without("jharness-model-helper is not installed next to jharness")).toBe(head + "can't run: jharness-model-helper is not installed next to jharness");
     expect(without("Laya is not downloaded (run jharness models pull laya)")).toBe(head + "not downloaded (run jharness models pull laya)");
   });
   test("countsStartAgainAtEachStart", () => {

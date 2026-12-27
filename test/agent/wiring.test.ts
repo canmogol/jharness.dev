@@ -16,8 +16,9 @@ import type { Fields } from "../../src/events/json.ts";
 import { decide } from "../../src/net/networkrules.ts";
 import { parse as address } from "../../src/net/address.ts";
 import { folderOf, LAYA, ModelStore } from "../../src/net/modelstore.ts";
-import { Executable, MODEL_HELPER, resolve as program } from "../../src/process/executables.ts";
+import { Executable, resolve as program } from "../../src/process/executables.ts";
 import * as Tools from "../../src/process/tooldefinitions.ts";
+import { FLAG, WEIGHTS } from "../../src/reviewer/mode.ts";
 import { allow, allowAll, deny, type Answer, type PermissionGate } from "../../src/security/permissions.ts";
 import { mkfifo } from "../support/files.ts";
 import { commitFile, repository, sh as git } from "../support/git.ts";
@@ -137,20 +138,33 @@ describe("ReviewerSessionTest", () => {
     expect(reviewerKey(settingsOf(settings, "t"), secrets(home, () => " key "))).toBe("key");
   });
 
+  // Spec 244, AC-11: whoever has a server's reviewer needs no weights and no program for them.
+  test("aServersReviewerStartsAndLooksForNothingOnThisMachine", async () => {
+    using r = new Reviewer();
+    const s = await open({ settings: r.settings("auto"), prompter: new Asking("deny").prompter, replies: [js("api.writeFile('a.txt', 'hello'); 'ok'"), "done"],
+      modelHelper: () => { throw new Error("nobody may ask for the local program"); } });
+    await s.turn("Write hello to a.txt");
+    await s.close();
+    expect(r.reviewed).toHaveLength(1);
+    expect(s.of("reviewer.ready")[0], "nothing of it is missed").not.toHaveProperty("missing");
+    expect(s.of("process.started").filter(e => e["executable"] === "jharness")).toEqual([]);
+    expect(s.events.filter(e => e.type.startsWith("reviewer.helper"))).toEqual([]);
+  });
+
   /** Spec 075: a script that speaks the helper's protocol. */
   const helper = (tmp: string, answer: number): Executable => {
-    const h = file(join(tmp, "bin", MODEL_HELPER), `#!/bin/sh
-echo '{"event":"load","status":"ok","model":"laya-q8_0","kernel":"rust fake","loadMs":3}'
+    const h = file(join(tmp, "bin/jharness"), `#!/bin/sh
+echo '{"event":"load","status":"ok","model":"laya-q8_0","kernel":"fake","loadMs":3}'
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\\([0-9]*\\).*/\\1/p')
   echo "{\\"id\\":$id,\\"answers\\":{\\"fits\\":{\\"noul\\":${answer}}},\\"ms\\":1}"
 done
 `);
     chmodSync(h, 0o755);
-    return new Executable(MODEL_HELPER, h);
+    return new Executable("jharness", h);
   };
   const local = async (answer: Answer, code: string, o: { sure?: number; weights?: boolean; helper?: boolean; before?: (p: Places) => void } = {}): Promise<[Opened, Asking]> => {
-    const ask = new Asking(answer), tmp = temp(), exe = o.helper === false ? null : helper(tmp, o.sure ?? 0.9);
+    const ask = new Asking(answer), tmp = temp(), exe = o.helper === false ? "others can change /opt/bin/jharness" : helper(tmp, o.sure ?? 0.9);
     const s = await open({ ...at(tmp), settings: '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": true, "model": "local"}}', prompter: ask.prompter, modelHelper: () => exe,
       replies: [js(code), "done"], before: p => {
         // Of Laya's size, so that the store counts it as downloaded.
@@ -169,7 +183,7 @@ done
     await s.close();
     const types = s.events.map(e => e.type);
     for (const t of ["reviewer.helper.started", "review.verdict", "reviewer.helper.stopped"]) expect(types).toContain(t);
-    expect(s.of("process.started").find(e => e["executable"] === MODEL_HELPER)).toMatchObject({ network: false, args: expect.arrayContaining(["serve"]) });
+    expect(s.of("process.started").find(e => e["executable"] === "jharness")).toMatchObject({ network: false, args: [FLAG, WEIGHTS, expect.stringMatching(/laya-q8_0\.gguf$/)] });
     expect(types.filter(t => t.startsWith("network.")), "nothing goes out").toEqual([]);
   });
   test("theLocalReviewerDeniesALowScore", async () => {
@@ -196,11 +210,10 @@ done
     expect(s.of("review.failed")).toMatchObject([{ error: "Laya is not downloaded (run jharness models pull laya)" }]);
     expect(s.events.filter(e => e.type.startsWith("reviewer.helper")), "nothing to start").toEqual([]);
   });
-  test("withoutTheHelperEveryReviewAsks", async () => {
+  test("withoutAProgramForItEveryReviewAsks", async () => {
     const [opened, ask] = await local("deny", WRITE, { helper: false });
     await using s = opened;
-    expect(s.session.reviewerLine).toBe("Action reviewer: jharness-model-helper is not installed next to jharness (reinstall JHarness, or build it and copy it there: see " +
-      "the README), so every review asks you");
+    expect(s.session.reviewerLine).toBe("Action reviewer: Laya can't run: others can change /opt/bin/jharness, so every review asks you");
     expect(ask.ops).toHaveLength(1);
   });
 });

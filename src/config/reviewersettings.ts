@@ -2,7 +2,7 @@
 // reviews each state-changing operation and may only tighten the decision. Only the user's own settings may set it: a project
 // could point it at its own server or turn it off.
 //
-// "model": "local" (spec 075) runs Laya in jharness-model-helper on this machine: no url or apiKeyEnv, and defaults of its
+// "model": "local" (spec 075) runs Laya on this machine, in a process of jharness itself: no url or apiKeyEnv, and defaults of its
 // own, measured on 146 cases (spec 076, docs/local-reviewer.md).
 import { isBlank } from "../events/paths.ts";
 import { fail, sorted, strip } from "./check.ts";

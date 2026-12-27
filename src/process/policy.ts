@@ -102,11 +102,6 @@ export interface Grants {
    */
   readonly loopback: boolean;
   /**
-   * Whether the child may open POSIX named semaphores; on macOS only the model helper gets this, since a native image's signal
-   * dispatcher needs one there (spec 075, D-108). Linux ignores it.
-   */
-  readonly semaphores: boolean;
-  /**
    * A port the child serves on that the user's computer may connect to (spec 093, D-126), or 0. On macOS the child may listen
    * on it; on Linux the bridge connects `serveSocket` to it inside the sandbox.
    */
@@ -120,8 +115,8 @@ export interface Grants {
   readonly userTemp: boolean;
   /**
    * The child gets no workspace (spec 153, D-189): it can't write it, and can't read it either unless something it runs or
-   * opens lies inside it. For the model helper, which reads its requests on stdin and needs only its weights, its kernel cache
-   * and its temp folder.
+   * opens lies inside it. For the model helper, which reads its requests on stdin and needs only its weights and its
+   * temp folder.
    */
   readonly noWorkspace: boolean;
   readonly reads: Reads;
@@ -134,7 +129,7 @@ export const bridged = (g: Grants): boolean => g.network || g.serves !== 0 || g.
 /** Grants of these alone. */
 export function grants(some: Partial<Grants> = {}): Grants {
   const g: Grants = {
-    writable: [], network: false, loopback: false, semaphores: false, serves: 0, serveSocket: null, userTemp: false, noWorkspace: false,
+    writable: [], network: false, loopback: false, serves: 0, serveSocket: null, userTemp: false, noWorkspace: false,
     reads: NO_READS, confined: NOT_CONFINED, checked: null, ...some,
   };
   if (g.loopback && !g.network) throw new RangeError("loopback needs network");

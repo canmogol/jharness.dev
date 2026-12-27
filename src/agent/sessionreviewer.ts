@@ -1,4 +1,4 @@
-// The action reviewer of a session (specs 038 and 075, D-031): a server, or Laya in jharness-model-helper on this machine.
+// The action reviewer of a session (specs 038 and 075, D-031): a server, or Laya in a process of jharness itself on this machine.
 import { basename } from "node:path";
 import { isLocal, type ReviewerSettings } from "../config/reviewersettings.ts";
 import type { Settings } from "../config/settings.ts";
@@ -8,10 +8,10 @@ import type { BodyLog } from "../events/bodylog.ts";
 import type { EventBus, Origin } from "../events/bus.ts";
 import type { DecisionReviewer } from "../net/decisionreviewer.ts";
 import { localReviewer } from "../net/localreviewer.ts";
-import { folderOf, kernelCache, LAYA, ModelStore } from "../net/modelstore.ts";
+import { folderOf, LAYA, ModelStore } from "../net/modelstore.ts";
 import { isLocal as isLocalHost } from "../net/networkrules.ts";
 import { systemOneReviewer } from "../net/systemonereviewer.ts";
-import { MODEL_HELPER, modelHelper, type Executable } from "../process/executables.ts";
+import { reviewerProgram, type Executable } from "../process/executables.ts";
 import { modelHelperOf, type ModelHelper } from "../process/modelhelper.ts";
 import type { ProcessRunner } from "../process/runner.ts";
 import type { Places } from "./extensionfiles.ts";
@@ -20,7 +20,7 @@ export interface Reviewing {
   readonly reviewer: DecisionReviewer;
   /** The local reviewer's model process, or null. */
   readonly helper: ModelHelper | null;
-  /** Why the local reviewer can't run (no weights, no helper), or null. */
+  /** Why the local reviewer can't run (no weights, or no program that may run them), or null. */
   readonly missing: string | null;
 }
 interface Options {
@@ -30,19 +30,19 @@ interface Options {
   readonly bodies: BodyLog;
   readonly bus: EventBus;
   readonly origin: () => Origin;
-  /** Finds jharness-model-helper; tests point it at one of their own, as the running program there is Bun. */
-  readonly locate?: ((workspace: string) => Executable | null) | undefined;
+  /** Finds the program that runs the model, or says why there is none; tests give one of their own, as the running program there is Bun. */
+  readonly locate?: ((workspace: string) => Executable | string) | undefined;
 }
 /** The reviewer that the settings name. The local one's model starts to load at once, so that the load overlaps the session's start. */
 export function reviewing({ home, workspace }: Pick<Places, "home" | "workspace">, { settings, key, runner, bodies, bus, origin,
-  locate = modelHelper }: Options): Reviewing {
+  locate = reviewerProgram }: Options): Reviewing {
   const r = settings.reviewer, name = basename(workspace) || workspace, local = isLocal(r);
   let helper: ModelHelper | null = null, missing: string | null = null, reviewer: DecisionReviewer;
   if (local) {
     const store = new ModelStore(folderOf(home)), exe = locate(workspace);
     if (!store.present(LAYA)) missing = "Laya is not downloaded (run jharness models pull laya)";
-    else if (exe === null) missing = MODEL_HELPER + " is not installed next to jharness (reinstall JHarness, or build it and copy it there: see the README)";
-    else helper = modelHelperOf(runner, exe, { weights: store.path(LAYA), kernelCache: kernelCache(home), cwd: store.folder }, bus, origin);
+    else if (typeof exe === "string") missing = "Laya can't run: " + exe;
+    else helper = modelHelperOf(runner, exe, store.path(LAYA), bus, origin);
     reviewer = localReviewer(r, {
       ask: async (line, timeout, waited) => { if (helper === null) throw new Error(missing!); return helper.ask(line, timeout, waited); },
       // Spec 153: the text that fits about 3 s here, from the helper's calibration.

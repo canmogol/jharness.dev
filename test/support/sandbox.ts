@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { EventBus, type Event, type Origin } from "../../src/events/bus.ts";
 import { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { Executable } from "../../src/process/executables.ts";
-import { grants, sessionPolicy, type Policy } from "../../src/process/policy.ts";
+import { sessionPolicy, type Policy } from "../../src/process/policy.ts";
 import { ProcessRunner, type ProcessResult, type RunOptions } from "../../src/process/runner.ts";
 import { dir, file, goesAfterTheTest, temp } from "./help.ts";
 
@@ -70,8 +70,6 @@ export async function failure(call: () => unknown): Promise<Error> {
   catch (e) { return e as Error; }
   throw new Error("the call did not fail");
 }
-/** What the model helper gets: its kernel cache, and no workspace. */
-export const helperGrants = (kernels: string) => grants({ writable: [kernels], semaphores: true, noWorkspace: true });
 /** A command on the host, for fixtures. */
 export async function host(cwd: string, ...argv: string[]): Promise<string> {
   const p = Bun.spawn(argv, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent" } });

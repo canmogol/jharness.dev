@@ -413,10 +413,11 @@ describe("ModelsCommandTest", () => {
     expect(c.out).not.toContain("This adds to");
   });
   test("removesADownloadedModel", async () => {
-    const c = new Sub(), at = file(join(folderOf(c.home), LAYA.file), "");
+    const c = new Sub(), at = file(join(folderOf(c.home), LAYA.file), ""), kernels = join(folderOf(c.home), "kernels");
+    file(join(kernels, "0.5.24/libkernel.so"), "what the Java helper unpacked");
     expect(await models(c, ["models", "remove", "laya"])).toBe(0);
     expect(c.out).toContain("Removed laya.");
-    expect(existsSync(at)).toBe(false);
+    expect([at, kernels].filter(p => existsSync(p))).toEqual([]);
     expect(await models(c, ["models", "remove", "laya"])).toBe(0);
     expect(c.out).toContain("laya is not downloaded.");
   });

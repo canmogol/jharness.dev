@@ -103,7 +103,8 @@ export interface SessionOptions {
   readonly clock?: HostClock;
   readonly env?: Lookup;
   readonly engine?: EngineOptions;
-  readonly modelHelper?: (workspace: string) => Executable | null;
+  /** For tests: another program for the local reviewer's model, or why there is none. */
+  readonly modelHelper?: (workspace: string) => Executable | string;
 }
 
 /** Opens a session. When it fails, or is broken off through its Opening, nothing of it is left. */

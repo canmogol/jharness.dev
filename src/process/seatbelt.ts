@@ -117,9 +117,6 @@ export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRo
   // Spec 093, D-126: the server may listen on its one port and accept connections there. Seatbelt can't tell a loopback address
   // from all addresses, so a server listening on all of them is reachable from the network too.
   if (g.serves !== 0) s += `(allow network-bind (local ip "localhost:${g.serves}"))\n(allow network-inbound (local ip "localhost:${g.serves}"))\n`;
-  // Spec 075: the model helper's native image opens a named semaphore for its signal dispatcher (macOS has no unnamed ones).
-  // Nothing else: no network, no extra files.
-  if (g.semaphores) s += "(allow ipc-posix-sem)\n";
   // D-050, Article V exception for Gradle: its client and daemon talk over loopback TCP and it uses loopback UDP for lock
   // contention. Seatbelt can't limit this to Gradle's own sockets, so the build can reach any local service; outside hosts stay
   // blocked.
