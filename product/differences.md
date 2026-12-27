@@ -1,6 +1,6 @@
 # Where the port differs from JHarness 0.0.6
 
-Every difference a user, a model or a script could notice, with its reason. One that isn't here is a bug.
+JHarness 0.0.6 was the last version in Java. This is the record of every difference that a user, a model or a script could notice when the TypeScript version took over, with its reason. **It is closed** (27 December 2026, D-310): a later change is a spec, and is in the changelog.
 
 | Area | 0.0.6 | Here | Why |
 | --- | --- | --- | --- |

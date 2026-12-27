@@ -335,3 +335,6 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [ ] Nightly and weekly runs: soak, load, Linux against macOS, live evals
 - [ ] An alert when a new Bun version is out, and Dependabot for the actions and development packages
 - [ ] Speed: benchmarks with limits, and a small turn that doesn't take twice as long as in 0.0.6
+- [ ] The file rules agree everywhere: a home, a folder above it or `/` in `files.mounts` is refused as `/mount` refuses it; deny-listed links that lead upwards or to system folders don't stop processes; an unreadable folder is named as that; a test that all places agree on what is hidden (from spec 236)
+- [ ] A deny-listed link and the file it leads to are one (D-257; specs 236 and 237 as planned for Java, in one)
+- [ ] One check for every word of git's that may name a hidden file, with the word tables of spec 235's tests

@@ -2,14 +2,14 @@
 
 The rules every feature must follow. A feature's `plan.md` must pass the constitution check below before tasks are written. Changing an article needs a new entry in `decisions.md` that says why.
 
-Version 2.0 · Ratified 2026-11-16 · Amended 2026-12-25 (Articles I, II, III, V, VI, IX, X, XI and the check: TypeScript on Bun, D-300 to D-304), 2026-12-14 (Article IV: language servers, D-202), 2026-12-05 (Article V: servers the user can open, D-126), 2026-12-01 (Articles I and IV: the local reviewer's model helper, D-108), 2026-11-24 (Articles IV and V: tool definition files, D-066), 2026-11-20 (Article V: Gradle loopback on macOS, D-050), 2026-11-17 (Article VII: reviewer only tightens, D-031; Article III: JS-only hooks, D-022, and configurable limit values, D-003; Article IV: stdio MCP servers, D-023, and `rg`, D-027)
+Version 2.1 · Ratified 2026-11-16 · Amended 2026-12-27 (Article XI, its check and the gates: spec before code again, D-310), 2026-12-25 (Articles I, II, III, V, VI, IX, X, XI and the check: TypeScript on Bun, D-300 to D-304), 2026-12-14 (Article IV: language servers, D-202), 2026-12-05 (Article V: servers the user can open, D-126), 2026-12-01 (Articles I and IV: the local reviewer's model helper, D-108), 2026-11-24 (Articles IV and V: tool definition files, D-066), 2026-11-20 (Article V: Gradle loopback on macOS, D-050), 2026-11-17 (Article VII: reviewer only tightens, D-031; Article III: JS-only hooks, D-022, and configurable limit values, D-003; Article IV: stdio MCP servers, D-023, and `rg`, D-027)
 
 ---
 
 ## Articles
 
 ### I. One program and its engine
-JHarness ships as two programs side by side: `jharness`, the host, and `jharness-engine`, which only runs agent code. The host starts one engine process for each run of agent code, locked by the operating system before the code arrives, and ends it with the run. The only other child processes are the host's typed tool operations (Article IV). One exception: `jharness-model-helper`, the original one from 0.0.4, may lie beside them and runs only for the optional local reviewer, as a child process with no network ([D-108](decisions.md#d-108--local-reviewer-laya-in-a-shipped-helper-binary)).
+JHarness ships as two programs side by side: `jharness`, the host, and `jharness-engine`, which only runs agent code. The host starts one engine process for each run of agent code, locked by the operating system before the code arrives, and ends it with the run. The only other child processes are the host's typed tool operations (Article IV). One exception: `jharness-model-helper`, the last Java version's own, may lie beside them and runs only for the optional local reviewer, as a child process with no network ([D-108](decisions.md#d-108--local-reviewer-laya-in-a-shipped-helper-binary)).
 *Source: D-001, D-002, D-108, D-300, D-301*
 
 ### II. The host owns every side effect
@@ -53,9 +53,9 @@ The programs are TypeScript in strict mode, built with `bun build --compile` for
 ### X. Security is tested, not assumed
 Every security rule (Articles III, IV, V, VII) has automated tests, on the built programs too, on all three systems. Every security bug found becomes a regression test before it is fixed.
 
-### XI. The original is the spec
-Until the port is done, the specification is JHarness 0.0.6 itself, the last Java version (tag `v0.0.6`; it was `v0.0.4` until 27 December 2026): its code, tests, contracts, evals and documents. A part is ported tests first and then compared with the original on random and recorded input. A difference is a bug here unless `product/differences.md` lists it with a reason. No new features before the port is released.
-*Source: D-304*
+### XI. Spec before code
+No production code without a spec in `specs/NNN-feature/` that has acceptance criteria, a plan that passes the constitution check, and tasks linked to those criteria. Spikes are allowed, but their code is thrown away or rewritten under a spec. What JHarness 0.0.6, the last Java version, did is right until a spec changes it; the port's intended differences from it are in `product/differences.md`, which is closed.
+*Source: D-026, D-310*
 
 ---
 
@@ -75,10 +75,10 @@ Copy this into each feature's `plan.md` and answer every line.
 | VIII | Does every new action emit an event? | |
 | IX | Does it add a package at run time, or text turned into code in the host? | |
 | X | Are the security rules it touches covered by tests? | |
-| XI | Does it behave as 0.0.6 does, or is the difference listed? | |
+| XI | Does every task trace to an acceptance criterion? | |
 
 ## Quality gates (every pull request)
 
 - `bun check` and all tests pass; the hostile and escape suites pass on the built programs when the engine changed.
-- The comparison with the original passes for the parts that changed.
+- The comparison with 0.0.6 (`compare/`) passes for the parts that changed, or the spec names the difference.
 - No `fetch`, socket, `Bun.spawn` or `node:child_process` outside their owning modules (`test/architecture.test.ts`).

@@ -1,6 +1,6 @@
 # Architecture
 
-| Folder | Original module | Holds | May import |
+| Folder | Java module | Holds | May import |
 | --- | --- | --- | --- |
 | `src/engine` | the isolate half of `jharness-sandbox` | Starting, locking, watching and stopping the engine; `worker/` is the engine's own program | `events` |
 | `src/events` | `jharness-events` | Events, bus, session log, body log, real paths, clock, JSON, safe file opening | nothing |
@@ -16,7 +16,7 @@
 | `src/web` | `jharness-web` | Browser view | `events` |
 | `src/cli` | `jharness-cli` | Command line, terminal UI | everything |
 
-`assets/` holds what the programs embed (system prompt, `api.d.ts`, themes, the browser page). `compare/` runs the original's Java classes next to ours. `third_party/jharness` is the original, fetched by `scripts/setup.sh` and never changed.
+`assets/` holds what the programs embed (system prompt, `api.d.ts`, themes, the browser page). `compare/` asks 0.0.6's Java classes the same questions as ours. `third_party/jharness` is 0.0.6, the last Java version, fetched from this repository's tag by `scripts/setup.sh` and never changed.
 
 ## One thread
 

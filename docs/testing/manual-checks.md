@@ -216,13 +216,45 @@ scripts/tui-tmux-check.py bin/here/jharness --only events
 
 `--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `plugin-reload`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`, `hook-from-rule`, `events`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
-## The website and the demo videos
+## The website in browsers
 
-jharness.dev and its videos (specs 207, 208 and 219) are in the original's repository, with their checks.
+Spec 207, D-236; spec 219, D-254. The jharness.dev page in `website/` has no build: serve the folder (`python3 -m http.server --directory website`), since `404.html` and the Copy buttons need a real address. CI's `website check` keeps its facts, links, CSP, preview tags and size in step; it can't see the layout. Check the page by hand after any change under `website/` and before each release, never in CI:
+
+1. Open it in Chrome, Firefox and Safari (or Playwright's Chromium, Firefox and WebKit), with the system set to light and then to dark.
+2. At 360, 768 and 1440 px wide: nothing runs off the side; "How a step runs" stacks its lanes below 1000 px and from 1000 px draws them as one diagram whose wires meet (the loop, the fork to the sandbox and the proxy, the binary's dotted box); below 900 px the menu is its own row with GitHub and the toggle on the first, and under 640 px the header scrolls away; at 1440 px no install command is cut off; the themes leave no empty cell and no cut name; on a phone every link and button outside running text is at least 44 px tall.
+3. The first paint is in the system's theme; the sun or moon button switches it, its label says which way, and a reload keeps the choice. Each menu link scrolls to its section (instantly with reduced motion on). Copy says "Copied" and the clipboard holds the README's install command; each Install block's Copy holds its commands without the comment line. `/404.html` shows the not-found page in the same theme. Play each demo video and drag its scrubber to the middle: it seeks, also from a server that ignores Range requests (`python3 -m http.server` does, like the host), since `site.js` plays it from a fetched `blob:`.
+4. Tab through the page: every link and button shows its focus.
+5. The browser's console has no error, and its network panel shows no request to another host.
+
+## The demo videos
+
+Spec 208, D-237, D-238. The two videos on jharness.dev (`website/media/demo-tui.*` and `demo-web.*`) show the same task in the terminal UI and in the Web UI. Remake them on request and before a release whose UI changed, never in CI: a take calls Claude and costs money.
+
+1. Have JHarness (or a build of it as `JHARNESS`), ffmpeg, ttyd, tmux, Node and Playwright with Chromium (see [Setup](#setup)). VHS is downloaded once by `scripts/demo/tools.sh`, pinned by SHA-256; nothing else is downloaded.
+2. Put the key in the shell's environment only, and run:
+
+   ```
+   ANTHROPIC_API_KEY=… scripts/demo/make.sh            # both takes
+   ANTHROPIC_API_KEY=… scripts/demo/make.sh web        # one take
+   ```
+
+   Each take starts from a fresh copy of `scripts/demo/project/` in `/tmp/jharness-demo/shop` with a fresh `HOME`, which `clean-env.sh` also passes to JHarness as `--home` (the binary ignores `HOME`), so a take never touches your own `~/.jharness`; scratch files go to `~/.cache/jharness-demo/`.
+3. A take whose end check fails (the question answered yes, the test passing, the file back after the undo, no stray tool markup, no key in the log) is thrown away and tried again, at most 3 times. The output names each reason and each take's cost.
+4. Watch both videos before committing them: the question, the passing test, the diff and the undo show and read well, and nothing private is on screen. Then `python3 -I scripts/website-check.py .` and the browser check above.
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `DEMO_MODEL` | `claude-opus-5-5` (D-241) | The model. `claude-sonnet-5-5` also works once its stray `<invoke name="js">` markup is handled (roadmap); until then its takes fail the end check |
+| `DEMO_PRICE` | known for Sonnet 5.5 and Opus 5.5 | The price `jharness usage` reports the cost with |
+| `DEMO_CRF` | `40,30` | VP9 and H.264 quality; raise it when `make.sh` says a take is over 1.5 MB |
+| `DEMO_FPS` | `15` | Frames per second of the output |
+| `DEMO_POSTER_QUALITY` | `70` | The WebP poster; lower it when a poster is over 60 KB |
+
+Cost: about $0.01 to $0.07 a take, depending on the model and the steps it takes; with Opus 5.5 the two kept takes cost $0.07 and $0.02 (2026-12-18). A full run with retries stays well under a dollar.
 
 ## Ubuntu's npm through the proxy
 
-Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's credentials; on Linux the sandbox's bridge adds them. `test/process/bridge.test.ts` sends what Ubuntu 24.04's npm 9.2.0 sent, byte for byte, and `test/process/network.test.ts` runs the npm that is installed. The original's script that fetches Ubuntu's npm isn't here; on a machine with it, run both files.
+Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's credentials; on Linux the sandbox's bridge adds them. `test/process/bridge.test.ts` sends what Ubuntu 24.04's npm 9.2.0 sent, byte for byte, and `test/process/network.test.ts` runs the npm that is installed. On a machine with Ubuntu's npm, run both files.
 
 ## Results
 

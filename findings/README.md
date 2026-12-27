@@ -5,7 +5,7 @@ files; nobody files them as issues.
 
 | File | From |
 | --- | --- |
-| `vX.Y.Z.md`, `vX.Y.Z-preview.N.md` | The release test of [docs/testing/release-test.md](../docs/testing/release-test.md), one per candidate |
+| `vX.Y.Z.md`, `vX.Y.Z-SNAPSHOT-N.md`, `vX.Y.Z-preview.N.md` | The release test of [docs/testing/release-test.md](../docs/testing/release-test.md), one per candidate |
 | `analysis-YYYY-MM-DD.md` | An external analysis of the code (a tool or a person), one per report; see [An analysis file](#an-analysis-file) |
 
 ## A release test file
