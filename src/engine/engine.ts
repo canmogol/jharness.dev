@@ -141,11 +141,13 @@ function filterFile(): number {
   // The variable may name the folder of a session that has ended, or of the system outside a container.
   try { w = openSync(path, "wx+", 0o600); }
   catch (e) { if (own === null || own === undefined) throw e; w = openSync(path = join("/tmp", name), "wx+", 0o600); }
-  // On a full disk the writing throws, and every start would leave a file.
   try {
-    writeSync(w, outer());
-    return openSync(path, "r");
-  } finally { closeSync(w); unlinkSync(path); }
+    // At a place of its own, which leaves the descriptor at the start, where bubblewrap reads.
+    const filter = outer();
+    if (writeSync(w, filter, 0, filter.length, 0) !== filter.length) throw new Error("no room for the system call filter in " + path);
+    return w;
+  } catch (e) { closeSync(w); throw e; }
+  finally { unlinkSync(path); }
 }
 
 const MAC = process.platform === "darwin";
