@@ -41,8 +41,10 @@ for t in linux-amd64 linux-aarch64 macos-aarch64; do
 }
 EOF
   echo notices > "$work/pkg/jharness-$t/THIRD-PARTY-NOTICES.md"
-  mkdir -p "$work/pkg/jharness-$t/third-party-licenses"
-  echo text > "$work/pkg/jharness-$t/third-party-licenses/MIT.txt"
+  mkdir -p "$work/pkg/jharness-$t/third-party-licenses/bun" "$work/pkg/jharness-$t/third-party-licenses/org.slf4j/slf4j-api"
+  echo text > "$work/pkg/jharness-$t/third-party-licenses/GFTC.txt"
+  echo "all works" > "$work/pkg/jharness-$t/third-party-licenses/bun/works.txt"
+  echo "deeper" > "$work/pkg/jharness-$t/third-party-licenses/org.slf4j/slf4j-api/LICENSE.txt"
   tar -C "$work/pkg" -czf "$dist/jharness-$t.tar.gz" "jharness-$t"
 done
 (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
@@ -90,16 +92,28 @@ echo "$args" | grep -q -- "--repo canmogol/jharness.dev --signer-workflow canmog
 echo "$args" | grep -q -- "--source-ref refs/tags/v9.9.9" || fail "gh wasn't asked for a build from the archive's own tag: $args"
 
 # Spec 199: the notices go to share/doc/jharness beside the install folder, or to JHARNESS_DOC_DIR.
-for f in LICENSE THIRD-PARTY-NOTICES.md third-party-licenses/MIT.txt; do
-  [ -f "$work/share/doc/jharness/$f" ] || fail "$f wasn't installed beside the binary's folder"
-done
+# doc_whole FOLDER: everything of the archive's notices is there, folders in them too, also over an earlier install.
+doc_whole() {
+  (cd "$work/pkg/jharness-linux-amd64" && find LICENSE THIRD-PARTY-NOTICES.md third-party-licenses -type f) > "$work/texts"
+  [ "$(wc -l < "$work/texts")" -eq 5 ] || fail "the stand-in archive has other notices than expected"
+  while IFS= read -r f; do
+    cmp -s "$work/pkg/jharness-linux-amd64/$f" "$1/$f" || fail "$f wasn't installed in $1"
+  done < "$work/texts"
+}
+doc_whole "$work/share/doc/jharness"
 echo "$out" | grep -q "The license and third-party notices are in $work/share/doc/jharness" \
   || fail "no line saying where the notices are: $out"
 export JHARNESS_DOC_DIR="$work/docs"
 install pass "$work/gh"
 unset JHARNESS_DOC_DIR
-[ -f "$work/docs/THIRD-PARTY-NOTICES.md" ] && [ -f "$work/docs/third-party-licenses/MIT.txt" ] \
-  || fail "JHARNESS_DOC_DIR didn't get the notices"
+doc_whole "$work/docs"
+rm "$work/docs/third-party-licenses/bun/works.txt"
+echo old > "$work/docs/third-party-licenses/GFTC.txt"
+export JHARNESS_DOC_DIR="$work/docs"
+install pass "$work/gh"
+unset JHARNESS_DOC_DIR
+doc_whole "$work/docs"
+[ ! -e "$work/docs/third-party-licenses/third-party-licenses" ] || fail "a second install put the texts into a folder in the first one's"
 
 # A doc folder that can't be written (a file in its place, a read-only parent) doesn't stop the install:
 # the binaries are in place and reported, and a warning names the folder.
