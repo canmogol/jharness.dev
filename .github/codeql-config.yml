@@ -1,0 +1,10 @@
+# What CodeQL reads (codeql.yml): the programs, what they embed, the scripts, the page and the workflows' own actions. Not the
+# tests, the comparisons with 0.0.6 and the evaluation tasks: they hold attacks, broken input and code made from text on
+# purpose, and none of it ships. In the first run 77 of 84 alerts were there.
+name: jharness
+paths:
+  - src
+  - assets
+  - scripts
+  - website
+  - .github

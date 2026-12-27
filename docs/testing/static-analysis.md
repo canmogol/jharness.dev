@@ -7,7 +7,7 @@ What is checked without running the program (spec 102, D-135). The index of ever
 | `bun check` | CI `lint` job; every `./build.sh` | A type error in `src/`, `test/` or `compare/`. `tsconfig.json` is strict: unchecked index access, unused locals and imports, missing `override` and fall-through in a `switch` are errors |
 | `ArchitectureTest` (`test/architecture.test.ts`) | with the tests, every target | A process, HTTP client, socket, native call or evaluated code outside the files that may; a shell named; TLS checks turned off; the environment or `$HOME` read elsewhere; a folder that imports one above it; the engine's program importing the host's; a package at run time |
 | `WorkflowSafetyTest` (`test/release.test.ts`) | with the tests, every target | A workflow without `permissions:`, `pull_request_target`, a `github.*` expression inside a `run:` block, a secret named by another step than the two that may, a checkout that leaves its token, a setup that goes on with a Bun of another checksum |
-| CodeQL `security-extended` | `codeql.yml` | A new alert on a pull request, for TypeScript and JavaScript |
+| CodeQL `security-extended` | `codeql.yml` | A new alert on a pull request, in the TypeScript and JavaScript that ships or that CI runs (`.github/codeql-config.yml`): not in tests and comparisons, which hold attacks on purpose |
 | shellcheck (`-S warning`) | CI `lint` job | `scripts/*.sh`, `scripts/demo/*.sh`, `build.sh` |
 | actionlint, with shellcheck on `run:` blocks | CI `lint` job | `.github/workflows/` |
 | ruff (`ruff.toml`) | CI `lint` job | `scripts/*.py`, `scripts/demo/*.py` |
