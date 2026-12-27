@@ -82,7 +82,7 @@ describe("BenchTest", () => {
 
 describe("WorkflowSafetyTest", () => {
   const FOLDER = join(ROOT, ".github"), files = (readdirSync(FOLDER, { recursive: true }) as string[]).filter(f =>
-    /(^workflows\/[^/]+|(^|\/)action)\.ya?ml$/.test(f)), read = (f: string): string => readFileSync(join(FOLDER, f), "utf8");
+    /(^workflows\/[^/]+|(^|\/)action)\.ya?ml$/.test(f)).sort(), read = (f: string): string => readFileSync(join(FOLDER, f), "utf8");
   /** The expressions inside `run:` blocks: what the shell sees pasted in. */
   function pasted(yaml: string): string[] {
     const lines = yaml.split("\n"), out: string[] = [];
