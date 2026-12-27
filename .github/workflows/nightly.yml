@@ -1,5 +1,5 @@
 # The slow checks, once a night and by hand: a long session watched for leaks, a session under load, and the same recorded
-# sessions on Linux and macOS (spec 103, D-136). Fuzzing and mutation tests come back with specs of their own.
+# sessions on Linux and macOS (spec 103, D-136), and all of the local reviewer's stored cases. Fuzzing and mutation tests come back with specs of their own.
 name: nightly
 
 on:
@@ -200,5 +200,57 @@ jobs:
             ${{ runner.temp }}/load/result.json
             ${{ runner.temp }}/load/summary.md
             ${{ runner.temp }}/load/transcript.txt
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # Spec 244, D-311: all 184 stored cases of the local reviewer on each system: the scores must be those that its thresholds
+  # were chosen from, to 1e-6. Two to six minutes, depending on the runner, and the weights (449 MB) come from the cache that
+  # CI fills, or through the program's own proxy.
+  reviewer:
+    name: reviewer (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+          - target: macos-aarch64
+            runner: macos-26
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/host-setup
+
+      - name: Programs
+        run: ./build.sh
+
+      - name: Laya weights
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/laya/.cache/jharness/models/laya-q8_0.gguf
+          key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
+
+      - name: All stored reviewer cases
+        run: |
+          home=$RUNNER_TEMP/laya
+          mkdir -p "$home/.jharness"
+          bin/here/jharness --home "$home" models pull laya --yes
+          python3 -I scripts/reviewer-cases.py bin/here/jharness "$home/.cache/jharness/models/laya-q8_0.gguf" \
+            --json "$RUNNER_TEMP/reviewer-cases.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reviewer-cases-${{ matrix.target }}
+          path: ${{ runner.temp }}/reviewer-cases.json
           retention-days: 30
           if-no-files-found: ignore

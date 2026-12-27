@@ -9,12 +9,13 @@ cd "$(dirname "$0")/.."
 Z=0.17.1; n=zig-$(uname -m | sed 's/arm64/aarch64/')-$(uname -s | sed 's/Darwin/macos/; s/Linux/linux/')-$Z
 sha() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
 if [ ! -x "tools/$n/zig" ]; then
+  file=tools/dl/$n.tar.xz
   mkdir -p tools/dl
-  curl -fsSL --retry 3 -o "tools/dl/$n.tar.xz" "https://ziglang.org/download/$Z/$n.tar.xz"
+  # CI keeps the archive in its cache; it is checked all the same.
+  [ -f "$file" ] || curl -fsSL --retry 3 -o "$file" "https://ziglang.org/download/$Z/$n.tar.xz"
   want=$(awk -v n="$n.tar.xz" '$2 == n { print $1 }' scripts/zig.sha256)
-  [ -n "$want" ] && [ "$want" = "$(sha "tools/dl/$n.tar.xz")" ] || { rm -f "tools/dl/$n.tar.xz"; echo "$n.tar.xz has the wrong checksum" >&2; exit 1; }
-  tar -C tools -xJf "tools/dl/$n.tar.xz"
-  rm "tools/dl/$n.tar.xz"
+  [ -n "$want" ] && [ "$want" = "$(sha "$file")" ] || { rm -f "$file"; echo "$n.tar.xz has the wrong checksum" >&2; exit 1; }
+  tar -C tools -xJf "$file"
 fi
 mkdir -p work/kernel
 export ZIG_GLOBAL_CACHE_DIR=$PWD/work/kernel/cache ZIG_LOCAL_CACHE_DIR=$PWD/work/kernel/cache

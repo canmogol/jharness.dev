@@ -165,8 +165,11 @@ jobs:
           JHARNESS_VERSION=0.0.6 sh old-install.sh
           test "$("$RUNNER_TEMP/bin/jharness" --version)" = "jharness 0.0.6"
           test ! -e "$RUNNER_TEMP/bin/jharness-engine"
+          test -x "$RUNNER_TEMP/bin/jharness-model-helper"
           JHARNESS_DOWNLOAD_BASE="file://$PWD/files" JHARNESS_VERSION="$VERSION" sh files/install.sh
           ls -l "$RUNNER_TEMP/bin"
+          # The local reviewer's old program, which nothing uses any more, is known by its checksum.
+          test ! -e "$RUNNER_TEMP/bin/jharness-model-helper"
           test "$("$RUNNER_TEMP/bin/jharness" --version)" = "jharness $VERSION"
           scripts/smoke.sh "$RUNNER_TEMP/bin"
 

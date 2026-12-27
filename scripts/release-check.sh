@@ -1,18 +1,15 @@
 #!/bin/sh
 # Checks the release scripts against the programs that ./build.sh made (spec 062): package.sh, install.sh from a file:// folder (with a
 # good and a tampered checksum), the installed programs, and the Homebrew formula.
-# With HELPER (spec 075), the archive and the install also carry jharness-model-helper, and it must run.
-# Usage: scripts/release-check.sh FOLDER TARGET [HELPER]      FOLDER such as bin/here
+# Usage: scripts/release-check.sh FOLDER TARGET      FOLDER such as bin/here
 set -eu
 bin=$(cd "$1" && pwd)
 target=$2
-helper=""
-[ $# -ge 3 ] && helper=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 dist="$work/dist"
-"$root/scripts/package.sh" "$bin" "$target" "$dist" $helper >/dev/null
+"$root/scripts/package.sh" "$bin" "$target" "$dist" >/dev/null
 # Spec 198: the archive carries the license and the third-party notices (the themes' MIT notices).
 # Spec 199: and the license texts and the libraries' own license files, every one THIRD-PARTY-NOTICES.md links to.
 links=$(grep -o '(third-party-licenses/[^)]*)' "$root/THIRD-PARTY-NOTICES.md" | tr -d '()' | sort -u)
@@ -56,15 +53,12 @@ if echo "$o" | grep -q "comes first on your PATH"; then
   echo "release-check: a warning though the installed jharness comes first: $o" >&2
   exit 1
 fi
-if [ -n "$helper" ]; then
-  # Installed next to jharness; without weights it reports a load error as its first line and exits 2.
-  [ -x "$work/bin/jharness-model-helper" ] || { echo "release-check: the model helper wasn't installed" >&2; exit 1; }
-  set +e
-  line=$("$work/bin/jharness-model-helper" serve --weights "$work/none.gguf" --kernel-cache "$work/kernels" 2>/dev/null </dev/null | head -1)
-  set -e
-  echo "$line" | grep -q '"status":"error"' && echo "$line" | grep -q "no weights" \
-    || { echo "release-check: the model helper doesn't run: $line" >&2; exit 1; }
-fi
+# What the local reviewer runs is in it (spec 244): without weights it reports a load error as its first line and exits 2.
+status=0
+line=$("$work/bin/jharness" __reviewer --weights "$work/none.gguf" 2>/dev/null </dev/null) || status=$?
+[ "$status" = 2 ] && echo "$line" | grep -q '^{"event":"load","status":"error","error":"no weights at ' \
+  || { echo "release-check: the local reviewer's process doesn't run (exit code $status): $line" >&2; exit 1; }
+[ "$(ls -A "$work/bin" | tr '\n' ' ')" = "jharness jharness-engine " ] || { echo "release-check: more was installed than two programs: $(ls -A "$work/bin")" >&2; exit 1; }
 
 # A tampered archive is refused and nothing is installed.
 cp "$dist/SHA256SUMS" "$work/good"

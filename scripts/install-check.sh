@@ -64,6 +64,7 @@ EOF
 chmod 755 "$work/gh"
 
 n=0
+script="$root/scripts/install.sh"
 # install MODE GH [ARGS...]: runs install.sh into a new folder; sets $out, $err, $bin and $status.
 install() {
   n=$((n + 1))
@@ -73,7 +74,7 @@ install() {
   shift 2
   status=0
   GH_MODE=$mode GH_ARGS="$work/args$n" JHARNESS_GH=$gh JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$bin" \
-    sh "$root/scripts/install.sh" "$@" > "$work/out" 2> "$work/err" || status=$?
+    sh "$script" "$@" > "$work/out" 2> "$work/err" || status=$?
   out=$(cat "$work/out")
   err=$(cat "$work/err")
   args=$(cat "$work/args$n" 2>/dev/null || true)
@@ -148,7 +149,7 @@ for v in 0.4.2 1.5.0 9.9.9-preview.1; do
 done
 
 # A folder in a program's place: mv would put the program into it.
-for p in jharness jharness-engine jharness-model-helper; do
+for p in jharness jharness-engine; do
   mkdir -p "$work/bin$((n + 1))/$p"
   install pass "$work/gh"
   [ "$status" != 0 ] || fail "a folder named $p didn't stop the install"
@@ -255,7 +256,8 @@ echo "$err" | grep -q "doesn't match SHA256SUMS" || fail "no checksum message: $
 [ -z "$args" ] || fail "gh was asked about a tampered archive"
 cp "$work/good" "$dist/SHA256SUMS"
 
-# Over the Java version, which was one program and its helper: both are replaced and the engine comes with them.
+# Over the Java version, which was one program and the local reviewer's helper: jharness is replaced, the engine comes with it, and the helper goes, as nothing
+# uses it any more (spec 244). It goes only when its checksum is that of one we released, so the stand-in for it is added to the installer's list here.
 old_install() {
   bin="$work/bin$((n + 1))"
   mkdir -p "$bin"
@@ -263,6 +265,37 @@ old_install() {
   echo old helper > "$bin/jharness-model-helper"
   chmod 755 "$bin/jharness" "$bin/jharness-model-helper"
 }
+echo old helper > "$work/helper"
+ours=$( (sha256sum "$work/helper" 2>/dev/null || shasum -a 256 "$work/helper") | cut -d' ' -f1)
+sed "s/^[0-9a-f]\{64\} 0\.0\.6 linux-amd64\$/$ours 0.0.6 linux-amd64/" "$root/scripts/install.sh" > "$work/install.sh"
+[ "$(grep -c "^$ours 0.0.6 " "$work/install.sh")" = 1 ] && [ "$(grep -Ec '^[0-9a-f]{64} 0\.0\.[2-6] (linux-amd64|linux-aarch64|macos-aarch64)$' "$root/scripts/install.sh")" = 15 ] \
+  || fail "install.sh's list of the helpers we released isn't as expected"
+script="$work/install.sh"
+old_install
+install pass "$work/gh"
+installed || fail "an update of 0.0.6 didn't install: $err"
+[ "$("$bin/jharness")" = "jharness 9.9.9" ] || fail "an update of 0.0.6 left the old program"
+[ "$(ls -A "$bin" | tr '\n' ' ')" = "jharness jharness-engine " ] || fail "an update left $(ls -A "$bin")"
+echo "$out" | grep -qF "Removed $bin/jharness-model-helper, which came with JHarness 0.0.6 (its checksum says so)" || fail "no line about the helper that was removed: $out"
+# One of another content, a link and a folder aren't ours, and stay.
+for what in other link folder; do
+  old_install
+  rm "$bin/jharness-model-helper"
+  case $what in
+    other) echo "somebody's own" > "$bin/jharness-model-helper" ;;
+    link) ln -s "$work/helper" "$bin/jharness-model-helper" ;;
+    folder) mkdir "$bin/jharness-model-helper" ;;
+  esac
+  install pass "$work/gh"
+  installed || fail "an update beside a helper that isn't ours ($what) didn't install: $err"
+  [ -e "$bin/jharness-model-helper" ] && [ -e "$work/helper" ] || fail "a helper that isn't ours ($what) was removed"
+  echo "$out" | grep -qF "Note: JHarness doesn't use $bin/jharness-model-helper any more. It was left there" || fail "no line about the helper that was left ($what): $out"
+done
+# A first install says nothing of it.
+install pass "$work/gh"
+case "$out$err" in *model-helper*) fail "a first install speaks of the helper: $out" ;; esac
+
+# An archive of 0.0.7 still has the helper, which its jharness needs: it is put in place, and none is removed.
 for t in linux-amd64 linux-aarch64 macos-aarch64; do
   echo new helper > "$work/pkg/jharness-$t/jharness-model-helper"
   tar -C "$work/pkg" -czf "$dist/jharness-$t.tar.gz" "jharness-$t"
@@ -270,8 +303,8 @@ done
 (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
 old_install
 install pass "$work/gh"
-installed || fail "an update of 0.0.6 didn't install: $err"
-[ "$("$bin/jharness")" = "jharness 9.9.9" ] && [ "$(cat "$bin/jharness-model-helper")" = "new helper" ] || fail "an update of 0.0.6 left an old program"
+installed || fail "an archive with a helper didn't install: $err"
+[ "$(cat "$bin/jharness-model-helper")" = "new helper" ] || fail "an archive's own helper wasn't put in place"
 [ "$(ls -A "$bin" | tr '\n' ' ')" = "jharness jharness-engine jharness-model-helper " ] || fail "an update left $(ls -A "$bin")"
 
 # An update that breaks off halfway puts back what was there; a first install leaves nothing.

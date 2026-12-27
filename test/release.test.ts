@@ -42,27 +42,38 @@ test("the version is set and read in package.json, and a tag must match it and h
   file(join(at, "docs/releases/v9.3.0-SNAPSHOT.md"), "Notes.");
   expect(sh("release-version.sh", "v9.3.0-SNAPSHOT").out, "what lies between releases isn't one").toContain("isn't vX.Y.Z");
 });
-test("the bill of materials names the pinned Bun and the model helper, and nothing else, as there is nothing else", () => {
+test("the bill of materials names the pinned Bun, and nothing else, as there is nothing else", () => {
   expect(pkg).not.toHaveProperty("dependencies");
   const at = join(temp(), "s.json"), bun = /^B=([0-9.]+);/m.exec(text("scripts/setup.sh"))![1]!;
   for (const t of ["linux-amd64", "linux-aarch64", "macos-aarch64"]) {
     const { code, out } = ran(["python3", "-I", "scripts/sbom.py", "write", t]), s = JSON.parse(out) as { components: { name: string; version: string;
       hashes: { content: string }[] }[] };
     expect(code).toBe(0);
-    expect(s.components.map(c => [c.name, c.version])).toEqual([["bun", bun], ["jharness-model-helper", "0.0.6"]]);
-    expect(out).toContain(new RegExp(`^([0-9a-f]{64})  jharness-${t}\\.tar\\.gz$`, "m").exec(text("scripts/model-helper.sha256"))![1]!);
+    expect(s.components.map(c => [c.name, c.version])).toEqual([["bun", bun]]);
     expect(text("scripts/bun.sha256")).toContain(s.components[0]!.hashes[0]!.content);
     expect(ran(["python3", "-I", "scripts/sbom.py", "check", file(at, out)]).code).toBe(0);
     expect(ran(["python3", "-I", "scripts/sbom.py", "check", file(at, out.replace(bun, "0.0.1"))]).code).toBe(1);
   }
   expect(bun).toBe(Bun.version);
 });
-test("the model helper comes only from an archive with the right checksum", () => {
-  const at = temp(), out = join(at, "out");
-  file(join(at, "jharness-linux-amd64.tar.gz"), "another archive");
-  const { code } = ran(["env", `JHARNESS_HELPER_BASE=file://${at}`, "sh", "scripts/model-helper.sh", "linux-amd64", out]);
-  expect(code).toBe(1);
-  expect(readdirSync(out)).toEqual([]);
+test("nothing builds, fetches or packs a third program", () => {
+  const at = temp(), bin = join(at, "bin");
+  for (const p of ["jharness", "jharness-engine", "jharness-model-helper"]) file(join(bin, p), "a program");
+  expect(ran(["sh", "scripts/package.sh", bin, "linux-amd64", join(at, "out")]).code).toBe(0);
+  const held = ran(["tar", "-tzf", join(at, "out/jharness-linux-amd64.tar.gz")]).out.split("\n").filter(f => /^[^/]+\/jharness[^/]*$/.test(f));
+  expect(held.sort()).toEqual(["jharness-linux-amd64/jharness", "jharness-linux-amd64/jharness-engine"]);
+  // Only the installer knows its name still, to place an old archive's and to take ours away, and what tests that.
+  const files = ran(["git", "grep", "-l", "model-helper", "--", "scripts", "src", "build.sh", ".github", "website"]).out.split("\n").filter(Boolean);
+  expect(files.filter(f => existsSync(join(ROOT, f)))).toEqual([".github/workflows/release.yml", "scripts/build-jharness.sh", "scripts/install-check.sh", "scripts/install.sh"]);
+});
+test("the local reviewer's module is built by a compiler with a checksum", () => {
+  const at = temp(), other = join(at, "bin"), script = file(join(at, "scripts/kernel-check.sh"), text("scripts/kernel-check.sh"));
+  file(join(at, "scripts/zig.sha256"), text("scripts/zig.sha256"));
+  for (const [name, body] of [["curl", 'while [ $# -gt 1 ]; do [ "$1" = -o ] && echo other > "$2"; shift; done'], ["tar", `touch "${at}/unpacked"`]])
+    Bun.spawnSync(["chmod", "+x", file(join(other, name!), `#!/bin/sh\n${body}\n`)]);
+  const r = Bun.spawnSync(["bash", script], { env: { PATH: `${other}:${env.PATH}` } });
+  expect([r.exitCode, r.stderr.toString()]).toEqual([1, expect.stringContaining("has the wrong checksum")]);
+  expect(existsSync(join(at, "unpacked"))).toBe(false);
 });
 test("the notices name the pinned Bun and every theme, and link to files that are there", () => {
   const n = text("THIRD-PARTY-NOTICES.md");

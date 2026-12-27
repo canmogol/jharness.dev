@@ -290,14 +290,14 @@ describe("ToolDefinitionTest", () => {
     expect(t.errors.get("holds")).toContain("holds ~/.config/gh, which the MCP server files may write");
     expect(t.errors.get("server")).toContain("lies in ~/.config/gh");
     expect([...t.tools.keys()]).toEqual(["around", "cache", "fine"]);
-    // The model helper's kernel cache, and a path reached through a link in the home.
-    reads("kernels", "~/.cache/jharness/models/kernels/k.so");
+    // The language servers' caches, and a path reached through a link in the home.
+    reads("caches", "~/.cache/jharness/lsp/x/k.json");
     link(home + "/.conf-link", dir(home, "real-conf"));
     reads("linked", "~/.conf-link/later/x.yml");
     file(home + "/real-conf/s.xml");
     reads("stowed", "~/.conf-link/s.xml");
     const k = await load();
-    expect(k.errors.get("kernels")).toContain("which the model helper may write");
+    expect(k.errors.get("caches")).toContain("which the language servers' caches may write");
     expect(k.errors.get("linked")).toContain("passes through a link in your home");
     expect(k.errors.has("stowed")).toBeFalse();
     // A writable folder that doesn't exist yet, spelled through a link in the home, is compared where it will be.
