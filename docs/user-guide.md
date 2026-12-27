@@ -30,7 +30,7 @@ On Linux (x86-64, ARM64) or an Apple silicon Mac:
 curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
 ```
 
-It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness`, `jharness-engine` and `jharness-model-helper` (the local reviewer's model process) in `~/.local/bin`, with no sudo; keep them together. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license and the third-party notices go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
+It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness`, `jharness-engine` and `jharness-model-helper` (the local reviewer's model process) in `~/.local/bin`, with no sudo; keep them together: `jharness` alone can't run the agent's code, and says so at the start. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license, the third-party notices and their license texts go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
 
 **This guide describes 0.0.7 and later.** Until 0.0.7 is out, the command installs 0.0.6, whose guide is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.6/docs/user-guide.md).
 
@@ -912,6 +912,8 @@ jharness -p "fix the build" --max-cost 2                       # stop once it ha
 | Symptom | Cause and fix |
 | --- | --- |
 | "The agent can't run any code here", "bubblewrap is not installed", "has no --clearenv" or "needs unprivileged user namespaces" | Install bubblewrap, 0.5 or later; on Ubuntu 24.04 also add the AppArmor profile under [Install](#install) |
+| "jharness-engine is missing in …" | `jharness` was copied alone, or an installer of 0.0.6 or earlier put it there. Copy `jharness-engine` from the same archive beside it, or run the command under [Install](#install) |
+| "jharness-engine in … is version …, and this jharness is version …" | JHarness was updated while it ran: start it again (`jharness --resume` goes on with the session). Otherwise the two programs are from different releases: install again |
 | On Linux a tool fails with "No such file or directory" for a folder that exists, and the log shows `process.unlisted` | The folder isn't in the process's root ([What a process sees](#build-tools)): add it to `processes.readable` in `~/.jharness/settings.json` |
 | With Ollama the agent ignores its instructions or doesn't know its tools; the status line shows more than 100% of a small window | Ollama loads a model with 4,096 tokens unless told otherwise, and cuts longer prompts without a word. JHarness needs about 10,000 before your first message. Start Ollama with a larger context, such as `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`; `contextWindow` in JHarness's settings doesn't change what Ollama loads |
 | Start-up stops with a settings error | Unknown keys and bad values stop start-up; the message names the file, key and allowed values. Check against the [settings reference](#settings-reference) |

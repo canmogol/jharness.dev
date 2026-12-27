@@ -9,6 +9,7 @@ import type { FileSink, Subprocess } from "bun";
 import * as Environment from "../events/environment.ts";
 import type { Fields } from "../events/json.ts";
 import * as Kin from "../events/kin.ts";
+import { VERSION } from "../events/version.ts";
 import { usage } from "./mac.ts";
 import { outer } from "./seccomp.ts";
 import { frame, Kind, MAX_DONE, MAX_FRAME, MAX_RESULT, MAX_SMALL, MB, texts, type Done, type Job } from "./wire.ts";
@@ -84,16 +85,34 @@ export interface Options {
   env?: Record<string, string>;
   /** For tests, which run in Bun itself: the engine's program. */
   program?: string;
+  /** For tests: another version than this program's own. */
+  version?: string;
 }
 
 /** What one run gets: the block, and what is defined before it. */
 export interface Block extends Partial<Pick<Job, "functions" | "helpers" | "skillHelpers">> { code: string }
 
-/** The worker's program: beside this one, or this one itself with a flag. */
+const NAME = "jharness-engine", INSTALL = "curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh";
+/** Read at the start: when an update has replaced this program, Linux names the old file, which is gone. */
+const OWN = process.execPath;
+
+/** The worker's program: the one beside this one, and no other. */
 export function program(): string[] {
-  const own = realpathSync(process.execPath);
-  const beside = join(dirname(own), "jharness-engine");
-  return existsSync(beside) ? [beside] : [own, "--engine-worker"];
+  return [join(dirname(realpathSync(OWN)), NAME)];
+}
+
+/** Why no engine can start when this program is alone in its folder, or null. From source there is none beside Bun, and the tests name one. */
+export function lacksEngine(): string | null {
+  const [path] = program();
+  return !Bun.main.startsWith("/$bunfs/") || existsSync(path!) ? null
+    : `${NAME} is missing in ${dirname(path!)}. JHarness is two programs, jharness and ${NAME}, which must lie side by side. This installs both: ${INSTALL}`;
+}
+
+/** What to tell the user of an engine that isn't this program's version. `said` comes from that engine: only a version is shown of it. */
+export function otherVersion(said: string, own: string, path: string): string {
+  const its = /^\d[\w.-]{0,40}$/.test(said) ? `is version ${said}` : "doesn't say its version";
+  return `${NAME} in ${dirname(path)} ${its}, and this jharness is version ${own}. They may not fit each other. If JHarness was updated while it ran, start it again;`
+    + ` otherwise install both again: ${INSTALL}`;
 }
 
 /** The shared libraries this process itself was loaded with; the worker is made by the same Bun and needs the same. */
@@ -159,6 +178,8 @@ class Worker {
   /** With bubblewrap's two processes, for measuring. */
   pids: number[] = [];
   idleMB = 0;
+  /** What to tell the user when the engine is another version's, once it is ready. */
+  mismatch: string | null = null;
   readonly ready: Promise<void>;
 
   constructor(l: Limits, o: Options) {
@@ -196,16 +217,17 @@ class Worker {
     Kin.started(this.proc.pid, this.proc.exited);
     this.#in = this.proc.stdin;
     this.#out = this.proc.stdout.getReader();
-    this.ready = this.#start(o, scoped ? env : null);
+    this.ready = this.#start(o, scoped ? env : null, prog[0]!);
     this.ready.catch(() => {});
   }
 
   /** @param env what systemd was asked with, or null when it wasn't */
-  async #start(o: Options, env: Record<string, string> | null): Promise<void> {
+  async #start(o: Options, env: Record<string, string> | null, path: string): Promise<void> {
     const late = setTimeout(() => this.#force(), o.startMs ?? 15_000);
     try {
-      const f = await this.read();
-      if (!f || f.kind !== Kind.Ready || (!o.bare && f.text !== "locked")) throw new Error("the engine's process did not start");
+      const f = await this.read(), [, state, version] = /^(locked|not locked)(?: (.*))?$/s.exec(f?.text ?? "") ?? [], own = o.version ?? VERSION;
+      if (f?.kind !== Kind.Ready || (!o.bare && state !== "locked")) throw new Error("the engine's process did not start");
+      if (version !== own) this.mismatch = otherVersion(version ?? "", own, path);
       // bubblewrap stays as the parent, and its child is process 1 of the sandbox; the worker is that one's only child.
       this.pids = o.bare || MAC ? [this.proc.pid] : [this.proc.pid, ...below(this.proc.pid)];
       if (this.pids.length !== (o.bare || MAC ? 1 : 3)) throw new Error("the engine's process was not found");
@@ -344,6 +366,8 @@ export class Engine {
     catch { return null; }
   }
   #noticed = false;
+  /** Whether the engine's other version was named. */
+  #told = false;
   /** Says once that the hard memory limit is missing. */
   #notice(): void {
     if (this.#noticed || MAC || scopes || this.#o.bare || this.#o.cgroup === "none") return;
@@ -418,6 +442,10 @@ export class Engine {
         else x?.kill();
       }
       this.#notice();
+      if (w?.mismatch && !this.#told) {
+        this.#told = true;
+        this.#o.onNotice?.(w.mismatch);
+      }
       if (!w && !why) r.unstarted = true;
       if (!w && !why && this.#o.without) throw new Error("agent code can't run here: " + this.#o.without);
       if (!w && !why) throw new Error(MAC || Bun.which("bwrap", { PATH: "/usr/bin:/bin" }) ? "the engine's process did not start"
