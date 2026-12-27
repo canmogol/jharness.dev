@@ -6,9 +6,6 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { Engine, PROFILES, type Host, type Options } from "./engine.ts";
 import { MB } from "./wire.ts";
-import { worker } from "./worker/worker.ts";
-
-if (process.argv[2] === "--engine-worker") worker(process.argv[3] ?? "");
 
 const { values: f, positionals } = parseArgs({
   args: process.argv.slice(2), allowPositionals: true,

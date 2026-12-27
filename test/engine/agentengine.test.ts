@@ -187,7 +187,7 @@ describe("the host's side", () => {
     expect(running().filter(p => !before.has(p))).toEqual([]);
   }, 30_000);
   test("a process that never says it is ready is given up", async () => {
-    const e = new Engine(PROFILES.main, { program: "/usr/bin/cat", bare: true, startMs: 300 }), t0 = performance.now();
+    const e = new Engine(PROFILES.main, { program: Bun.which("cat")!, bare: true, startMs: 300 }), t0 = performance.now();
     expect(await e.run("1", files)).toMatchObject({ status: "failed", error: "the engine's process did not start" });
     expect(performance.now() - t0).toBeLessThan(3000);
     e.close();
