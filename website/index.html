@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-N1/GzOwfJABXYpcz4RSxpC+CL2dpa45n/8v0S/NQRdY='; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>JHarness — a sandboxed terminal coding agent</title>
-<meta name="description" content="JHarness is an open-source terminal coding agent in one native binary. The model acts only by writing JavaScript, and that code runs in a sandbox.">
+<meta name="description" content="JHarness is an open-source terminal coding agent. The model acts only by writing JavaScript, and that code runs in a sandbox.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://jharness.dev/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="JHarness">
 <meta property="og:title" content="JHarness — a sandboxed terminal coding agent">
-<meta property="og:description" content="An open-source terminal coding agent in one native binary. No shell: the model acts only by writing JavaScript against one typed api, in a sandbox.">
+<meta property="og:description" content="An open-source terminal coding agent. No shell: the model acts only by writing JavaScript against one typed api, in a sandbox.">
 <meta property="og:url" content="https://jharness.dev/">
 <meta property="og:image" content="https://jharness.dev/og.png">
 <meta property="og:image:type" content="image/png">
@@ -55,8 +55,8 @@
 
 <section class="hero" aria-labelledby="hero-title">
 <h1 id="hero-title">A coding agent that can't touch what you didn't allow.</h1>
-<p class="sub"><b>No shell. One typed <code>api</code>.</b> One native binary for your terminal: the model acts only by writing JavaScript, and that code runs in a sandbox.</p>
-<p class="status">Open source (<a href="https://github.com/canmogol/jharness.dev/blob/master/LICENSE">MIT</a>) · v0.0.6 preview · Linux and macOS</p>
+<p class="sub"><b>No shell. One typed <code>api</code>.</b> For your terminal, with no runtime to install: the model acts only by writing JavaScript, and that code runs in a sandbox.</p>
+<p class="status">Open source (<a href="https://github.com/canmogol/jharness.dev/blob/master/LICENSE">MIT</a>) · v0.0.7 preview · Linux and macOS</p>
 <div class="actions">
 <div class="cmd mono">
 <span class="prompt" aria-hidden="true">$</span>
@@ -92,10 +92,10 @@
 <h2 id="features-title">What you get</h2>
 <p class="lead">Built for engineers who want the agent's speed without handing it the machine.</p>
 <ul class="tiles">
-<li><span class="num mono">01</span><h3>One native binary</h3><p>Compiled ahead of time with <a href="https://www.graalvm.org/latest/reference-manual/native-image/">GraalVM Native Image</a>. No JVM, Node or Python to install.</p></li>
-<li><span class="num mono">02</span><h3>Code in a sandbox</h3><p>The model acts only by writing JavaScript, run in <a href="https://www.graalvm.org/latest/security-guide/sandboxing/">GraalJS sandboxed isolates</a>. Only strings and JSON cross the boundary.</p></li>
+<li><span class="num mono">01</span><h3>No runtime to install</h3><p>Written in TypeScript and compiled into native programs with <a href="https://bun.com/">Bun</a>. No JVM, Node or Python needed.</p></li>
+<li><span class="num mono">02</span><h3>Code in a sandbox</h3><p>The model acts only by writing JavaScript, run in a locked process of its own: no files, no network, no other programs. Only text crosses the boundary.</p></li>
 <li><span class="num mono">03</span><h3>Tools in an OS sandbox</h3><p>git, Maven, Gradle, npm and Cargo run under <a href="https://github.com/containers/bubblewrap">bubblewrap</a> on Linux and Seatbelt (<code>sandbox-exec</code>) on macOS.</p></li>
-<li><span class="num mono">04</span><h3>Built-in egress proxy</h3><p>Part of the binary: no extra install, no separate process. Every request goes through it and your <code>network.rules</code>.</p></li>
+<li><span class="num mono">04</span><h3>Built-in egress proxy</h3><p>Part of JHarness: no extra install, no separate process. Every request goes through it and your <code>network.rules</code>.</p></li>
 <li><span class="num mono">05</span><h3>Asks before it acts</h3><p>Four modes: <code>ask</code>, <code>accept-edits</code>, <code>plan</code>, <code>auto</code>. Saved rules; <code>/undo</code> and <code>/rewind</code> put files back.</p></li>
 <li><span class="num mono">06</span><h3>System One reviewer</h3><p>An optional second model checks each action against your request: <a href="https://huggingface.co/ggml-org/Laya-GGUF">Laya</a> on your machine, or Jev hosted.</p></li>
 <li><span class="num mono">07</span><h3>Language servers</h3><p>Diagnostics after edits; rename, organize imports and quick-fixes through <code>api.code</code>.</p></li>
@@ -121,11 +121,11 @@
 <p class="note n-1">The turn ends; any checks you set run first.</p>
 </div>
 <div class="binary">
-<p class="binary-label">enforced by the jharness binary</p>
+<p class="binary-label">enforced by JHarness</p>
 <div class="lane lane-2">
 <h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg>Run</h3>
-<div class="cell in out"><p class="node"><b>GraalJS isolate</b><span>runs it</span></p></div>
-<p class="note wide"><a href="https://www.graalvm.org/latest/security-guide/sandboxing/">Untrusted policy</a>, a fresh context per run, one thread, CPU and memory limits. No host access.</p>
+<div class="cell in out"><p class="node"><b>locked process</b><span>runs it</span></p></div>
+<p class="note wide">A new process for each run, shut in by <a href="https://github.com/containers/bubblewrap">bubblewrap</a> and seccomp on Linux and Seatbelt on macOS, with CPU and memory limits.</p>
 </div>
 <div class="lane lane-3">
 <h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18M14 12h1"/></svg>Call</h3>

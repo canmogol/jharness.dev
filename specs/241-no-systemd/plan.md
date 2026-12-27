@@ -1,6 +1,6 @@
 # Plan 241 — Agent code runs on Linux without systemd
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-27
+Spec: `spec.md` · Status: Done · Created: 2026-12-27
 
 ## Constitution check
 

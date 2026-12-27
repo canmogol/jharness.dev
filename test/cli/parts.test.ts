@@ -18,6 +18,7 @@ import { STATUS_ITEMS } from "../../src/config/uisettings.ts";
 import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { main } from "../../src/events/bus.ts";
+import { words } from "../../src/events/pieces.ts";
 import { logged, open, TEST_ENGINE } from "../agent/opened.ts";
 import { cleanUp, dir, file, mode, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
@@ -490,7 +491,7 @@ describe("ReviewerStatusTest", () => {
       this.add("review.failed", { api: "editFile", kind: "write", error, outcome, durationMs, inputChars, ...waitedMs > 0 && { waitedMs } });
     }
     get status(): ReviewerStatus { return this.events.reduce<ReviewerStatus>((s, e) => s.after(e), new ReviewerStatus()); }
-    get lines(): string[] { return this.status.lines(); }
+    get lines(): string[] { return this.status.lines().map(words); }
   }
   const LATE = "no answer within 10000 ms";
   test("offWithoutAReadyEvent", () => { expect(new Log().lines).toEqual(["The action reviewer is off."]); });

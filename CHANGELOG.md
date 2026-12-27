@@ -1,6 +1,26 @@
 # Changelog
 
-<!-- last-commit: 5ed508d18b6a7ffe976d41ff2bf5207f9ad5e6ab -->
+<!-- last-commit: 5858591674123b89df463cb62000388bd383f0b2 -->
+
+## 2026-12-27 · v0.0.7
+
+- v0.0.7, the first release on Bun, is released with everything below down to v0.0.6. `docs/releases/v0.0.7.md` says what to know before upgrading and lists the known limits. The macOS programs aren't signed yet.
+- 0.0.6 and earlier have security faults that this version doesn't have; `product/differences.md` names them. Please upgrade.
+- Its live eval solved 24 of 24 tasks with Claude Opus 5.6 and 24 of 24 with Claude Sonnet 5.6. The release test ran on clean Linux x86-64, Linux ARM64 and macOS machines and had no high finding; `findings/v0.0.7.md` has its 21 findings.
+
+## 2026-12-27 · 243 Colors in the rest of the slash commands
+
+- `/checks`, `/lsp`, `/network`, `/plugins`, `/processes`, `/reviewer` and `/view` use the theme's colors: what is on, running or passed, what is off or asked, and what failed or is refused show at a glance. The words stay the same, and `NO_COLOR` turns the colors off.
+- `/network` dims the lines that decide nothing, such as the `allow` lines of a project you don't trust.
+
+## 2026-12-27 · 242 Licence texts, and a word about a missing engine
+
+- The archives carry the licence texts and notices of all that the programs contain, and the steps to build JHarness with a changed copy of its LGPL parts.
+- When `jharness-engine` is missing beside `jharness`, can't be run or is another version's, JHarness says so, and how to install both. When JHarness is updated or removed while it runs, it says to start it again.
+
+## 2026-12-27 · 241 Agent code runs on Linux without systemd
+
+- On Linux systems without `systemd-run`, or with a session folder that is gone, the agent's code runs without the hard memory limit, and JHarness says so once. Before, it didn't run at all.
 
 ## 2026-12-27 · 240 JHarness goes on in TypeScript on Bun
 

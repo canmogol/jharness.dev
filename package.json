@@ -1,6 +1,6 @@
 {
   "name": "jharness",
-  "version": "0.0.7-SNAPSHOT",
+  "version": "0.1.0-SNAPSHOT",
   "private": true,
   "type": "module",
   "license": "MIT",

@@ -25,6 +25,7 @@ import { SYSTEM, within, type HostClock } from "../events/clock.ts";
 import type { HostType } from "../events/eventtypes.ts";
 import type { Fields } from "../events/json.ts";
 import { Mutex } from "../events/mutex.ts";
+import type { Line } from "../events/pieces.ts";
 import type { SessionLog } from "../events/sessionlog.ts";
 import { inSlices } from "../events/slices.ts";
 import type { ApiServices } from "../host/apiservices.ts";
@@ -378,7 +379,7 @@ export class Session implements SessionParts {
   }
   get processes(): Started[] { return this.builds.started(); }
   /** Spec 164: the configured checks and their last results, or null when none are set. */
-  describeChecks(): string[] | null { return this.loop.checks?.describe() ?? null; }
+  describeChecks(): Line[] | null { return this.loop.checks?.describe() ?? null; }
   /** /checks on|off for this session; false when none are set. */
   checksOn(on: boolean): boolean {
     this.loop.checks?.turn(on, "user");
