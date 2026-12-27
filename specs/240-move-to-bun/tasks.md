@@ -5,10 +5,10 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-27
 Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
 
 ## Group 1 — Before the move
-- [ ] T001 The user's yes to this spec, D-310 and Q-1 to Q-3
+- [x] T001 The user's yes to this spec, D-310 and Q-1 to Q-3
 - [ ] T002 The nine fixes from preview 3's release test merged in `bun-jharness`, green on all systems (AC-05)
 - [ ] T003 [P] What the port lacks of specs 235 and 236, written down for new specs
-- [ ] T004 [P] The port's history searched for secrets and large files
+- [x] T004 [P] The port's history searched for secrets and large files: only made-up keys in tests; the largest file is 0.8 MB
 
 ## Group 2 — The code
 - [ ] T005 Branch `java`; its workflows start by hand only (AC-03)

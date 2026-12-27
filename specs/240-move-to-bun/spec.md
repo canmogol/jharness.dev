@@ -1,6 +1,6 @@
 # Spec 240 — JHarness goes on in TypeScript on Bun, in this repository
 
-Status: Draft, waits for the user · Phase: Bun · Created: 2026-12-27
+Status: Approved by the user on 2026-12-27 · Phase: Bun · Created: 2026-12-27
 
 ## Summary
 
@@ -70,7 +70,7 @@ In this order; the numbers are given when each starts.
 
 | Spec | What |
 | --- | --- |
-| First Bun release | As the user decides in Q-1; it also ends two serious faults of 0.0.6 |
+| First Bun release | 0.0.7. It also ends two serious faults of 0.0.6 |
 | Containers | The agent's sandbox where Linux namespaces aren't to be had, such as a Kubernetes pod |
 | CI on all systems | Tests in parallel parts on Linux x86-64, Linux ARM64 and macOS for each pull request with code |
 | Code checks | Formatter, linter, a check for promises nobody awaits, unused code, an architecture test that can't be fooled, CodeQL |
@@ -81,11 +81,11 @@ In this order; the numbers are given when each starts.
 
 Then the features of the roadmap.
 
-## Questions for the user
+## Questions, answered by the user on 2026-12-27
 
-| ID | Question | Recommendation |
+| ID | Question | Answer |
 | --- | --- | --- |
-| Q-1 | Which version is the first release here? The port's previews were called 0.1.0-preview.1 to 3 | **0.0.7.** It becomes the latest release, so installers, Homebrew and the website move on from 0.0.6 and its faults. A preview wouldn't be offered to anyone. 0.1.0 stays for the first version that isn't a preview |
+| Q-1 | Which version is the first release here? | 0.0.7. It becomes the latest release, so installers, Homebrew and the website move on from 0.0.6 and its faults. 0.1.0 stays for the first version that isn't a preview |
 | Q-2 | May the pull requests #396 and #397 be closed when the move is merged? | Yes. Their branches stay |
-| Q-3 | May `canmogol/bun-jharness` be archived afterwards? | Yes. Its releases stay downloadable; archiving can be undone |
+| Q-3 | May `canmogol/bun-jharness` be archived afterwards? | Yes. Its releases stay downloadable |
 | Q-4 | Is D-310 right as it is written? | Yes |

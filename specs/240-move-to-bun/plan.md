@@ -1,6 +1,6 @@
 # Plan 240 — JHarness goes on in TypeScript on Bun, in this repository
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-27
+Spec: `spec.md` · Status: Approved · Created: 2026-12-27
 
 ## Approach
 
@@ -24,7 +24,7 @@ By the port's constitution (version 2.0), which this spec brings here.
 | VIII Events | Unchanged | Yes |
 | IX Bun alone | No package at run time | Yes |
 | X Tested | The port's tests move with it and run on all three systems | Yes |
-| XI | Changes with D-310: from "the original is the spec" back to "no code without a spec" | With the user's yes |
+| XI | Changes with D-310: from "the original is the spec" back to "no code without a spec" | Yes: the user confirmed D-310 |
 
 ## Steps
 
