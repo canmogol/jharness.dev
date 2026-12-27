@@ -1636,7 +1636,7 @@ zeroize 1.8.2, a Rust crate
 
 ====================================================================================================
 zlib-ng
-    https://github.com/zlib-ng/zlib-ng/blob/34be9f8f209e524af03f738234848ec054074bad/LICENSE.md
+    https://github.com/zlib-ng/zlib-ng/blob/b9483588809b703783b1ebea6b42dcd89a542cb2/LICENSE.md
 ====================================================================================================
 
 (C) 1995-2024 Jean-loup Gailly and Mark Adler
@@ -4721,7 +4721,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
 ajv
-    https://github.com/ajv-validator/ajv/blob/0a97759c7cb72a879bcaf6ea14e42af91db475cd/LICENSE
+    https://github.com/ajv-validator/ajv/blob/c78d7b25a75c3d1481354bd1184e0646ca0701cb/LICENSE
 ====================================================================================================
 
 The MIT License (MIT)
@@ -8421,7 +8421,7 @@ The externally maintained libraries used by Node.js are:
 
 ====================================================================================================
 oxlint, oxc_formatter
-    https://github.com/oxc-project/oxc/blob/e39ec05e7b753fdb070a134853aa3670da43fa0a/LICENSE
+    https://github.com/oxc-project/oxc/blob/78c61d44548f7787a8c18eb5592d9e21ed70110b/LICENSE
 ====================================================================================================
 
 MIT License
@@ -10965,9 +10965,9 @@ string_decoder
 string_decoder
     npm string_decoder 1.1.1, LICENSE
 readable-stream, which a polyfill needs
-    npm readable-stream 2.3.8, LICENSE
-readable-stream, which a polyfill needs
     npm readable-stream 3.6.2, LICENSE
+readable-stream, which a polyfill needs
+    npm readable-stream 2.3.8, LICENSE
 readable-stream, which a polyfill needs
     npm readable-stream 4.7.0, LICENSE
 ====================================================================================================
@@ -11538,22 +11538,37 @@ SOFTWARE.
 
 ====================================================================================================
 brorand, which a polyfill needs
-    https://github.com/indutny/brorand/blob/ddc4f9344287769d7e2c2ea987d26bbeec5456b4/package.json
-des.js, which a polyfill needs
-    https://github.com/indutny/des.js/blob/78b64c2ead71740e99a42124274b84f8a41abbdf/package.json
+    https://github.com/indutny/brorand/blob/ddc4f9344287769d7e2c2ea987d26bbeec5456b4/README.md
 elliptic, which a polyfill needs
-    https://github.com/indutny/elliptic/blob/9b77436a59cc35eccf4ffb848259c8762a492ee7/package.json
+    https://github.com/indutny/elliptic/blob/9b77436a59cc35eccf4ffb848259c8762a492ee7/README.md
 hash.js, which a polyfill needs
-    https://github.com/indutny/hash.js/blob/fcd35edcc4e30145be4b7a737477ad54e83afc25/package.json
-hmac-drbg, which a polyfill needs
-    https://github.com/indutny/hmac-drbg/blob/2592375270a7a689d3752a6ba7235a47eb234d15/package.json
+    https://github.com/indutny/hash.js/blob/fcd35edcc4e30145be4b7a737477ad54e83afc25/README.md
 miller-rabin, which a polyfill needs
-    https://github.com/indutny/miller-rabin/blob/bda17a34d3b33a84a0dbb120ff7f662adea05c01/package.json
-minimalistic-crypto-utils, which a polyfill needs
-    https://github.com/indutny/minimalistic-crypto-utils/blob/f4f2b13a3ac78d8ee6991994bae89ec93304d225/package.json
+    https://github.com/indutny/miller-rabin/blob/bda17a34d3b33a84a0dbb120ff7f662adea05c01/README.md
 ====================================================================================================
 
-The package has no license text. Its package.json says: license MIT, author Fedor Indutny <fedor@indutny.com>.
+This software is licensed under the MIT License.
+
+Copyright Fedor Indutny, 2014.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
 browserify-aes, which a polyfill needs
@@ -11950,6 +11965,34 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ====================================================================================================
+des.js, which a polyfill needs
+    https://github.com/indutny/des.js/blob/78b64c2ead71740e99a42124274b84f8a41abbdf/README.md
+====================================================================================================
+
+This software is licensed under the MIT License.
+
+Copyright Fedor Indutny, 2015.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+====================================================================================================
 diffie-hellman, which a polyfill needs
     npm diffie-hellman 5.0.3, LICENSE
 public-encrypt, which a polyfill needs
@@ -12209,9 +12252,9 @@ SOFTWARE.
 
 ====================================================================================================
 hash-base, which a polyfill needs
-    npm hash-base 3.0.5, LICENSE
-hash-base, which a polyfill needs
     npm hash-base 3.1.2, LICENSE
+hash-base, which a polyfill needs
+    npm hash-base 3.0.5, LICENSE
 md5.js, which a polyfill needs
     npm md5.js 1.3.5, LICENSE
 ====================================================================================================
@@ -12266,6 +12309,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+====================================================================================================
+hmac-drbg, which a polyfill needs
+    https://github.com/indutny/hmac-drbg/blob/2592375270a7a689d3752a6ba7235a47eb234d15/README.md
+minimalistic-crypto-utils, which a polyfill needs
+    https://github.com/indutny/minimalistic-crypto-utils/blob/f4f2b13a3ac78d8ee6991994bae89ec93304d225/README.md
+====================================================================================================
+
+This software is licensed under the MIT License.
+
+Copyright Fedor Indutny, 2017.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
 ieee754, which a polyfill needs
@@ -12343,9 +12416,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
 isarray, which a polyfill needs
-    npm isarray 2.0.5, LICENSE
-isarray, which a polyfill needs
     https://github.com/juliangruber/isarray/blob/5e92fd31ebca7c347c67ae85ee995509bf3db939/LICENSE
+isarray, which a polyfill needs
+    npm isarray 2.0.5, LICENSE
 ====================================================================================================
 
 MIT License

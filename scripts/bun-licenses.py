@@ -74,6 +74,11 @@ def from_github(work, repo, commit=None, folder=""):
     if repo in IN_SOURCE:
         source = decoded(git("cat-file", "blob", f"{sha}:{IN_SOURCE[repo]}", cwd=at))
         return [(link + IN_SOURCE[repo], re.sub(r"^ ?\* ?", "", source[source.index("/*") + 2:source.index("*/")].lstrip("\n"), flags=re.M).rstrip() + "\n")]
+    for readme in ("README.md", "readme.md"):
+        if git("ls-tree", "--name-only", sha, readme, cwd=at):
+            text = re.split(r"^#+ *licen[sc]e.*\n", decoded(git("cat-file", "blob", f"{sha}:{readme}", cwd=at)), flags=re.M | re.I)[-1]
+            if "Permission is hereby granted" in text:
+                return [(link + readme, re.split(r"^(?:#|\[\w+\]: )", text, maxsplit=1, flags=re.M)[0].strip("\n") + "\n")]
     return [(link + "package.json", said_only(json.loads(git("cat-file", "blob", f"{sha}:package.json", cwd=at))))]
 
 
