@@ -1,5 +1,5 @@
 The notices in the source files of Bun 1.5.0, https://github.com/oven-sh/bun/tree/bun-v1.5.0: each license once, after the copyright lines
-of the files that have it. Some are WebKit's, Node.js's or others' files that Bun changed.
+of the files that have it. Some are WebKit's, Node.js's or others' files that Bun changed. SQLite, which is there too, is in the public domain.
 
 ----------------------------------------------------------------------------------------------------
 Copyright (C) 1999-2001 Harri Porten (porten@kde.org)
@@ -138,10 +138,10 @@ Copyright Node.js contributors. All rights reserved.
 Copyright OpenJS Foundation and other contributors, <www.openjsf.org>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to
-deal in the Software without restriction, including without limitation the
-rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
-sell copies of the Software, and to permit persons to whom the Software is
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in
@@ -151,9 +151,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
-IN THE SOFTWARE.
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
 Copyright (C) 2010, 2012 Google Inc. All rights reserved.
@@ -189,25 +189,6 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------------------------------
-Copyright (C) 2023 Igalia S.L.
-Copyright (C) 2024 Apple Inc. All rights reserved.
-
-This library is free software; you can redistribute it and/or
-modify it under the terms of the GNU Lesser General Public
-License as published by the Free Software Foundation; either
-version 2,1 of the License, or (at your option) any later version.
-
-This library is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-Library General Public License for more details.
-
-You should have received a copy of the GNU Library General Public License
-along with this library; see the file COPYING.LIB.  If not, write to
-the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
-Boston, MA 02110-1301, USA.
-
-----------------------------------------------------------------------------------------------------
 Copyright Node.js contributors. All rights reserved.
 copyright header. The maintainers of this package will not assert copyright
 
@@ -234,6 +215,114 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+Copyright (C) 2023 Igalia S.L.
+Copyright (C) 2024 Apple Inc. All rights reserved.
+
+This library is free software; you can redistribute it and/or
+modify it under the terms of the GNU Lesser General Public
+License as published by the Free Software Foundation; either
+version 2,1 of the License, or (at your option) any later version.
+
+This library is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+Library General Public License for more details.
+
+You should have received a copy of the GNU Library General Public License
+along with this library; see the file COPYING.LIB.  If not, write to
+the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
+Boston, MA 02110-1301, USA.
+
+----------------------------------------------------------------------------------------------------
+Copyright (C) 2006 Samuel Weinig "sam.weinig@gmail.com"
+Copyright (C) 2006-2021 Apple Inc. All rights reserved.
+
+This library is free software; you can redistribute it and/or
+modify it under the terms of the GNU Library General Public
+License as published by the Free Software Foundation; either
+version 2 of the License, or (at your option) any later version.
+
+This library is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+Library General Public License for more details.
+
+You should have received a copy of the GNU Library General Public License
+along with this library; see the file COPYING.LIB.  If not, write to
+the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
+Boston, MA 02110-1301, USA.
+
+----------------------------------------------------------------------------------------------------
+Copyright (C) 1987, 1988, 1992, 1994, 1995 Free Software Foundation, Inc.
+
+Parts of this code are (c) 2002 Fabrice Bellard
+
+This file is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the
+Free Software Foundation; either version 2, or (at your option) any
+later version.
+
+In addition to the permissions in the GNU General Public License, the
+Free Software Foundation gives you unlimited permission to link the
+compiled version of this file into combinations with other programs,
+and to distribute those combinations without any restriction coming
+from the use of this file.  (The General Public License restrictions
+do apply in other respects; for example, they cover modification of
+the file, and distribution when not linked into a combine
+executable.)
+
+This file is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; see the file COPYING.  If not, write to
+the Free Software Foundation, 59 Temple Place - Suite 330,
+Boston, MA 02111-1307, USA.
+
+----------------------------------------------------------------------------------------------------
+Copyright (c) 2009 Thomas Robinson <280north.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the 'Software'), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+Copyright Joyent, Inc. and other Node contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
 
 ----------------------------------------------------------------------------------------------------
 Copyright (c) 2011 The OpenSSL Project.  All rights reserved.
@@ -307,98 +396,13 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------------------------------
-Copyright (C) 2006-2021 Apple Inc. All rights reserved.
+Copyright (c) 2015-2020 Zig Contributors
 
-This library is free software; you can redistribute it and/or
-modify it under the terms of the GNU Library General Public
-License as published by the Free Software Foundation; either
-version 2 of the License, or (at your option) any later version.
-
-This library is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-Library General Public License for more details.
-
-You should have received a copy of the GNU Library General Public License
-along with this library; see the file COPYING.LIB.  If not, write to
-the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
-Boston, MA 02110-1301, USA.
-
-----------------------------------------------------------------------------------------------------
-Copyright Joyent, Inc. and other Node contributors.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to permit
-persons to whom the Software is furnished to do so, subject to the
-following conditions:
-
-The above copyright notice and this permission notice shall be included
-in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
-OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
-NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
-DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
-OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
-
-----------------------------------------------------------------------------------------------------
-Copyright (c) 2009 Thomas Robinson <280north.com>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the 'Software'), to
-deal in the Software without restriction, including without limitation the
-rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
-sell copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
-ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-----------------------------------------------------------------------------------------------------
-Copyright (c) Meta Platforms, Inc. and affiliates.
-
-This source code is licensed under the MIT license found in the
-LICENSE file in the root directory of this source tree.
-
-----------------------------------------------------------------------------------------------------
-Copyright (C) 1987, 1988, 1992, 1994, 1995 Free Software Foundation, Inc.
-
-Parts of this code are (c) 2002 Fabrice Bellard
-
-This file is free software; you can redistribute it and/or modify it
-under the terms of the GNU General Public License as published by the
-Free Software Foundation; either version 2, or (at your option) any
-later version.
-
-In addition to the permissions in the GNU General Public License, the
-Free Software Foundation gives you unlimited permission to link the
-compiled version of this file into combinations with other programs,
-and to distribute those combinations without any restriction coming
-from the use of this file.  (The General Public License restrictions
-do apply in other respects; for example, they cover modification of
-the file, and distribution when not linked into a combine
-executable.)
-
-This file is distributed in the hope that it will be useful, but
-WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program; see the file COPYING.  If not, write to
-the Free Software Foundation, 59 Temple Place - Suite 330,
-Boston, MA 02111-1307, USA.
+That code contains the following license and copyright notice:
+  SPDX-License-Identifier: MIT
+  This file is part of [zig](https://ziglang.org/), which is MIT licensed.
+  The MIT license requires this copyright notice to be included in all copies
+  and substantial portions of the software.
 
 ----------------------------------------------------------------------------------------------------
 Copyright (c) 2021 kprotty
@@ -425,41 +429,70 @@ That code is covered by the following copyright and license notice:
   SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Copyright (c) 2015-2020 Zig Contributors
+Copyright (c) Meta Platforms, Inc. and affiliates.
 
-That code contains the following license and copyright notice:
-  SPDX-License-Identifier: MIT
-  This file is part of [zig](https://ziglang.org/), which is MIT licensed.
-  The MIT license requires this copyright notice to be included in all copies
-  and substantial portions of the software.
+This source code is licensed under the MIT license found in the
+LICENSE file in the root directory of this source tree.
 
 ----------------------------------------------------------------------------------------------------
 
 
-(https://github.com/microsoft/typescript-go, Copyright Microsoft Corporation, Apache License 2.0). Comments cite the
-upstream function each piece of code corresponds to.
+A port of [github-slugger](https://github.com/Flet/github-slugger) 2.0.0 (Copyright Dan Flettre, ISC License), which
+computes the `id` that GitHub gives a heading.
 
 ----------------------------------------------------------------------------------------------------
 
 
-`tsc/internal/diagnostics/diagnostics_generated.go` of TypeScript 7.1 (Copyright Microsoft Corporation, Apache
-License 2.0) and isn't edited by hand. Release builds embed it compressed and inflate it when the first message is
-looked up.
+acorn — Copyright (C) 2012-2022 by various contributors (see AUTHORS)
+MIT License. https://github.com/acornjs/acorn
 
-TypeScript 7.1.1 has no 1021 any more. Its line stays: a compile build reports it for an index signature without a
-type in a class (`check_type_member_early_errors`), which Bun's transpiler doesn't parse.
+The minified dist uses ES5 `function Foo(){} Foo.prototype.x = ...`; JSC
+does not auto-materialize `.prototype` on builtin `function` declarations
+(only that — nested `function`/`class` in builtins are constructible), so
+evaluate via vm.Script under full JS semantics. Lazy: deferred to first
+property access so `require('node:repl')` stays cheap.
+prettier-ignore
 
 ----------------------------------------------------------------------------------------------------
 
 
-It's a recursive descent parser structured like TypeScript's own (parser.go of typescript-go, Copyright Microsoft
-Corporation, Apache License 2.0). Comments cite the function each piece of code corresponds to. It looks ahead and
-parses speculatively in the same places as that parser, so both resolve every ambiguity the same way.
+acorn-walk — Copyright (C) 2012-2022 by various contributors (see AUTHORS)
+MIT License. https://github.com/acornjs/acorn
 
-It's compiled twice. The first instance only parses valid code. It has no error recovery, reports no errors, and
-rejects any text it can't vouch for ([`Rejection`]). The second ([`Options::recovers`], [`Options::jsdoc`])
-continues after an error the way TypeScript's parser does and reports the same errors. [`summarize`] and its
-siblings try the first instance and fall back to the second for text the first rejected.
+See internal/repl/acorn.ts for the vm.Script rationale. Lazy-loaded.
+prettier-ignore
+
+----------------------------------------------------------------------------------------------------
+
+
+Caught throws: https://github.com/oxc-project/oxc (Copyright VoidZero Inc. and contributors, MIT License).
+
+----------------------------------------------------------------------------------------------------
+
+
+* Copyright (C) 1998 - 2014, Daniel Stenberg, <daniel@haxx.se>, et al.
+*
+* This software is licensed as described in the file COPYING, which
+* you should have received as part of this distribution. The terms
+* are also available at http://curl.haxx.se/docs/copyright.html.
+*
+* You may opt to use, copy, modify, merge, publish, distribute and/or sell
+* copies of the Software, and permit persons to whom the Software is
+* furnished to do so, under the terms of the COPYING file.
+*
+* This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+* KIND, either express or implied.
+*
+***************************************************************************
+This Perl script creates a fresh ca-bundle.crt file for use with libcurl.
+It downloads certdata.txt from Mozilla's source tree (see URL below),
+then parses certdata.txt and extracts CA Root Certificates into PEM format.
+These are then processed with the OpenSSL commandline tool to produce the
+final ca-bundle.crt file.
+The script is based on the parse-certs script written by Roland Krikava.
+This Perl script works on almost any platform since its only external
+dependency is the OpenSSL commandline tool for optional text listing.
+Hacked by Guenter Knauf.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -497,46 +530,37 @@ licensed under the Apache License, Version 2.0.
 ----------------------------------------------------------------------------------------------------
 
 
-jsdiff is Copyright (c) 2009-2015, Kevin Decker <kpdecker@gmail.com>,
-licensed under the BSD 3-Clause License.
-
-----------------------------------------------------------------------------------------------------
-
-
-acorn-walk — Copyright (C) 2012-2022 by various contributors (see AUTHORS)
-MIT License. https://github.com/acornjs/acorn
-
-See internal/repl/acorn.ts for the vm.Script rationale. Lazy-loaded.
-prettier-ignore
-
-----------------------------------------------------------------------------------------------------
-
-
-acorn — Copyright (C) 2012-2022 by various contributors (see AUTHORS)
-MIT License. https://github.com/acornjs/acorn
-
-The minified dist uses ES5 `function Foo(){} Foo.prototype.x = ...`; JSC
-does not auto-materialize `.prototype` on builtin `function` declarations
-(only that — nested `function`/`class` in builtins are constructible), so
-evaluate via vm.Script under full JS semantics. Lazy: deferred to first
-property access so `require('node:repl')` stays cheap.
-prettier-ignore
-
-----------------------------------------------------------------------------------------------------
-
-
-Caught throws: https://github.com/oxc-project/oxc (Copyright VoidZero Inc. and contributors, MIT License).
-
-----------------------------------------------------------------------------------------------------
-
-
-What may throw: https://github.com/oxc-project/oxc (Copyright VoidZero Inc. and contributors, MIT License).
-
-----------------------------------------------------------------------------------------------------
-
-
 ESLint's rules. Each is a port of the rule of the same name in https://github.com/eslint/eslint (Copyright OpenJS
 Foundation and other contributors, MIT License), with the same options, messages and report locations.
+
+----------------------------------------------------------------------------------------------------
+
+
+- https://github.com/eslint/json (Copyright Nicholas C. Zakas, Apache License 2.0)
+
+The tokens come from Bun's JSON5 parser ([`bun_parsers::json5::SourceTokens`]), which reads all three languages, and
+`parse.rs` builds the tree from them. A file is rejected if its language's spec rejects it. The error messages are
+Bun's own.
+
+----------------------------------------------------------------------------------------------------
+
+
+- https://github.com/eslint/markdown (Copyright OpenJS Foundation and other contributors, MIT License)
+
+The plugin parses with micromark. Bun parses with its own parser, `bun_md`, and `bun_format::markdown` builds the
+tree from its output. It's the same tree that `bun fmt` prints. See `document.rs`. Where micromark deviates from the
+CommonMark and GFM specs, the tree follows the specs.
+
+----------------------------------------------------------------------------------------------------
+
+
+(https://github.com/microsoft/typescript-go, Copyright Microsoft Corporation, Apache License 2.0). Comments cite the
+upstream function each piece of code corresponds to.
+
+----------------------------------------------------------------------------------------------------
+
+
+https://github.com/oxc-project/oxc (Copyright VoidZero Inc. and contributors, MIT License)
 
 ----------------------------------------------------------------------------------------------------
 
@@ -551,12 +575,6 @@ Foundation and other contributors, MIT License), with the same options, messages
 
 
 - https://github.com/oxc-project/oxc (Copyright VoidZero Inc. and contributors, MIT License)
-- which are ports of https://github.com/sindresorhus/eslint-plugin-unicorn (Copyright Sindre Sorhus, MIT License)
-
-----------------------------------------------------------------------------------------------------
-
-
-- https://github.com/oxc-project/oxc (Copyright VoidZero Inc. and contributors, MIT License)
 - which are ports of https://github.com/jest-community/eslint-plugin-jest (Copyright Jonathan Kim, MIT License) and
   https://github.com/vitest-dev/eslint-plugin-vitest (Copyright Verite Mugabo, MIT License)
 
@@ -566,31 +584,8 @@ config.
 ----------------------------------------------------------------------------------------------------
 
 
-- https://github.com/eslint/json (Copyright Nicholas C. Zakas, Apache License 2.0)
-
-The tokens come from Bun's JSON5 parser ([`bun_parsers::json5::SourceTokens`]), which reads all three languages, and
-`parse.rs` builds the tree from them. A file is rejected if its language's spec rejects it. The error messages are
-Bun's own.
-
-----------------------------------------------------------------------------------------------------
-
-
-https://github.com/oxc-project/oxc (Copyright VoidZero Inc. and contributors, MIT License)
-
-----------------------------------------------------------------------------------------------------
-
-
-- https://github.com/eslint/markdown (Copyright OpenJS Foundation and other contributors, MIT License)
-
-The plugin parses with micromark. Bun parses with its own parser, `bun_md`, and `bun_format::markdown` builds the
-tree from its output. It's the same tree that `bun fmt` prints. See `document.rs`. Where micromark deviates from the
-CommonMark and GFM specs, the tree follows the specs.
-
-----------------------------------------------------------------------------------------------------
-
-
-A port of [github-slugger](https://github.com/Flet/github-slugger) 2.0.0 (Copyright Dan Flettre, ISC License), which
-computes the `id` that GitHub gives a heading.
+- https://github.com/oxc-project/oxc (Copyright VoidZero Inc. and contributors, MIT License)
+- which are ports of https://github.com/sindresorhus/eslint-plugin-unicorn (Copyright Sindre Sorhus, MIT License)
 
 ----------------------------------------------------------------------------------------------------
 
@@ -603,6 +598,24 @@ computes the `id` that GitHub gives a heading.
 
 https://github.com/typescript-eslint/typescript-eslint (Copyright typescript-eslint and other contributors, MIT
 License), with the same options, the same messages and the same report locations.
+
+----------------------------------------------------------------------------------------------------
+
+
+It's a recursive descent parser structured like TypeScript's own (parser.go of typescript-go, Copyright Microsoft
+Corporation, Apache License 2.0). Comments cite the function each piece of code corresponds to. It looks ahead and
+parses speculatively in the same places as that parser, so both resolve every ambiguity the same way.
+
+It's compiled twice. The first instance only parses valid code. It has no error recovery, reports no errors, and
+rejects any text it can't vouch for ([`Rejection`]). The second ([`Options::recovers`], [`Options::jsdoc`])
+continues after an error the way TypeScript's parser does and reports the same errors. [`summarize`] and its
+siblings try the first instance and fall back to the second for text the first rejected.
+
+----------------------------------------------------------------------------------------------------
+
+
+jsdiff is Copyright (c) 2009-2015, Kevin Decker <kpdecker@gmail.com>,
+licensed under the BSD 3-Clause License.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -620,26 +633,14 @@ Also the `bun` plugin's rules, which are Bun's own.
 ----------------------------------------------------------------------------------------------------
 
 
-* Copyright (C) 1998 - 2014, Daniel Stenberg, <daniel@haxx.se>, et al.
-*
-* This software is licensed as described in the file COPYING, which
-* you should have received as part of this distribution. The terms
-* are also available at http://curl.haxx.se/docs/copyright.html.
-*
-* You may opt to use, copy, modify, merge, publish, distribute and/or sell
-* copies of the Software, and permit persons to whom the Software is
-* furnished to do so, under the terms of the COPYING file.
-*
-* This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
-* KIND, either express or implied.
-*
-***************************************************************************
-This Perl script creates a fresh ca-bundle.crt file for use with libcurl.
-It downloads certdata.txt from Mozilla's source tree (see URL below),
-then parses certdata.txt and extracts CA Root Certificates into PEM format.
-These are then processed with the OpenSSL commandline tool to produce the
-final ca-bundle.crt file.
-The script is based on the parse-certs script written by Roland Krikava.
-This Perl script works on almost any platform since its only external
-dependency is the OpenSSL commandline tool for optional text listing.
-Hacked by Guenter Knauf.
+`tsc/internal/diagnostics/diagnostics_generated.go` of TypeScript 7.1 (Copyright Microsoft Corporation, Apache
+License 2.0) and isn't edited by hand. Release builds embed it compressed and inflate it when the first message is
+looked up.
+
+TypeScript 7.1.1 has no 1021 any more. Its line stays: a compile build reports it for an index signature without a
+type in a class (`check_type_member_early_errors`), which Bun's transpiler doesn't parse.
+
+----------------------------------------------------------------------------------------------------
+
+
+What may throw: https://github.com/oxc-project/oxc (Copyright VoidZero Inc. and contributors, MIT License).

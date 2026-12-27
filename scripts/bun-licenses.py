@@ -3,7 +3,8 @@
 
 Bun's LICENSE.md names what is in it, mostly without the texts. This follows it: each work's own license files, at the commit or version Bun
 pins, or at the newest one where Bun names none; then what LICENSE.md leaves out, which is the packages that its polyfills need, the Rust
-crates that Bun's Cargo.lock pins and Rust's standard library; and the notices at the top of the source files of Bun and of WebKit's engine.
+crates that Bun's Cargo.lock pins, Rust's standard library and the works that only a remark in Bun's source names (REMARKED); and the
+notices in the source files of Bun and of WebKit's engine.
 
   python3 -I scripts/bun-licenses.py write WORK   fetches it all into the new folder WORK (0.5 GB) and writes third-party-licenses/bun/ anew
 
@@ -11,6 +12,7 @@ Run it after a change of the version in scripts/setup.sh, read the difference, a
 third-party-licenses/bun/RELINK.md, which are written by hand. test/release.test.ts fails until the folder is the pinned version's.
 """
 import concurrent.futures
+import hashlib
 import io
 import json
 import os
@@ -32,6 +34,27 @@ FOLDERS = {"unicode-org/icu": "icu4c", "llvm/llvm-project": "libcxxabi", "acornj
 IN_SOURCE = {"h2o/picohttpparser": "picohttpparser.h"}
 # zstd is under the BSD license or the GPL, whichever one takes; this is the GPL.
 OTHER_CHOICE = {"facebook/zstd/COPYING"}
+# Works that only a remark in Bun's or WebKit's source names: (work, where its license is, the file, what it says). A remark that is gone stops the script.
+REMARKED = [
+    ("Lightning CSS", "github parcel-bundler/lightningcss", "bun/src/css/README.md", "Lightning CSS"),
+    ("Servo", "github servo/servo", "bun/src/css/README.md", "servo/servo"),
+    ("ws", "npm ws 8.22.0", "bun/src/js/thirdparty/ws.ts", "ws 8.22.0 (MIT)"),
+    ("Yarn's package extensions", "npm @yarnpkg/extensions", "bun/src/install/yarn_berry/builtin_extensions.rs", "@yarnpkg/extensions"),
+    ("md4c", "github mity/md4c", "bun/src/md/unicode.rs", "direct port of md4c"),
+    ("minimatch, in Node.js", "npm minimatch", "bun/src/js/internal/fs/glob.ts", "deps/minimatch/index.js"),
+    ("brace-expansion, in Node.js's minimatch", "npm brace-expansion", "bun/src/js/internal/fs/glob.ts", "brace-expansion"),
+    ("balanced-match, in Node.js's minimatch", "npm balanced-match", "bun/src/js/internal/fs/glob.ts", "balanced-match"),
+    ("node-inspect-extracted", "github hildjj/node-inspect-extracted", "bun/src/js/internal/util/README.md", "node-inspect-extracted"),
+    ("SonicBoom", "npm sonic-boom", "bun/src/js/internal/streams/fast-utf8-stream.ts", "SonicBoom"),
+    ("end-of-stream", "npm end-of-stream", "bun/src/js/internal/streams/end-of-stream.ts", "mafintosh/end-of-stream"),
+    ("pump", "npm pump", "bun/src/js/internal/streams/pipeline.ts", "mafintosh/pump"),
+    ("ci-info", "npm ci-info 4.0.0", "bun/src/bun_core/ci_info.rs", "ci-info@4.0.0"),
+    ("vitest", "github vitest-dev/vitest", "bun/src/js/internal/test/environment.ts", "vitest-dev/vitest"),
+    ("Vite", "github vitejs/vite", "bun/src/css/targets.rs", "vitejs/vite"),
+    ("Python, whose TimSort WebKit's follows", "github python/cpython", "webkit/Source/JavaScriptCore/runtime/StableSort.h", "Python's TimSort"),
+]
+# What the texts that are there were taken from: for the same Bun a second run takes them from there again, however far a work has gone on since.
+BEFORE = {}
 RULE = "=" * 100 + "\n"
 
 
@@ -57,7 +80,7 @@ def from_github(work, repo, commit=None, folder=""):
     at = os.path.join(work, "repos", repo.replace("/", "+"))
     if not os.path.isdir(at):
         git("init", "-q", at)
-        git("fetch", "-q", "--depth", "1", "--filter=tree:0", f"https://github.com/{repo}", commit or TAGS.get(repo, "HEAD"), cwd=at)
+        git("fetch", "-q", "--depth", "1", "--filter=tree:0", f"https://github.com/{repo}", commit or TAGS.get(repo) or BEFORE.get(repo, "HEAD"), cwd=at)
         git("remote", "add", "origin", f"https://github.com/{repo}", cwd=at)
         git("config", "remote.origin.promisor", "true", cwd=at)
         git("config", "remote.origin.partialclonefilter", "tree:0", cwd=at)
@@ -106,7 +129,7 @@ def packed(data, where):
 
 def from_npm(work, name, version=None):
     about = json.loads(get(f"https://registry.npmjs.org/{name.replace('/', '%2f')}"))
-    version = version or about["dist-tags"]["latest"]
+    version = version or BEFORE.get(f"npm {name}") or about["dist-tags"]["latest"]
     found, manifest = packed(get(about["versions"][version]["dist"]["tarball"]), f"npm {name} {version}")
     if not found:
         repo = manifest.get("repository") or {}
@@ -156,45 +179,55 @@ def crates(bun, lolhtml):
     return {k: v for k, v in seen.items() if v}
 
 
-C_COMMENT = re.compile(r"/\*(.*?)\*/|((?:[ \t]*//[^\n]*\n)+)", re.S)
-HASH_COMMENT = re.compile(r"()((?:[ \t]*#[^\n]*\n)+)")
-# How the usual licenses end; what a file's comment says after that is about its code.
+C_COMMENT = re.compile(r"/\*(.*?)\*/|((?:^[ \t]*//[^\n]*\n)+)", re.S | re.M)
+HASH_COMMENT = re.compile(r"()((?:^[ \t]*#[^\n]*\n)+)", re.M)
+# How the usual licenses end; what a comment says after that is about the code.
 END = re.compile(r"SUCH\s+DAMAGE\.|IN\s+THE\s+SOFTWARE\.|DEALINGS\s+IN\s+THE\s+SOFTWARE\.|02110-1301,?\s+USA\.?|02111-1307,?\s+USA\.?|limitations\s+under\s+the\s+License\.")
+HOLDER = re.compile(r"\s*(portions |parts |all )?(copyright\b|\(c\) ?\d)", re.I)
+
+
+def notice(comment):
+    """The copyright lines and the license of a comment, or None when it has no license."""
+    whole = " ".join(comment)
+    if not re.search(r"copyright", whole, re.I) or not re.search(r"redistribut|permission|licen[sc]e", whole, re.I):
+        return None
+    # SQLite's files give up the copyright; a script that writes a notice into other files has it in pieces.
+    if re.search(r"disclaims copyright|\\n\"|\"\);", whole):
+        return None
+    comment = comment[next(i for i, x in enumerate(comment) if re.search(r"copyright|\(c\)", x, re.I)):]
+    holders, body, listed = [], [], False
+    for x in comment:
+        # "Copyright:" and then a line for each year and name.
+        if listed and re.match(r"\s*(19|20)\d\d\b", x):
+            holders.append("Copyright " + x.strip())
+        elif listed := re.fullmatch(r"\s*copyright:?\s*", x, re.I) is not None:
+            pass
+        elif HOLDER.match(x) and not re.search(r"copyright (notice|holder|owner|and related)", x, re.I):
+            holders.append(x.strip())
+        else:
+            body.append(x)
+    text = "\n".join(body).strip("\n")
+    ends = [e.end() for e in END.finditer(text)]
+    return holders, text[:ends[-1]] if ends else text
 
 
 def notices(folder, places):
-    """The notices at the top of source files: each license once, with every copyright line that stands over it, in order."""
+    """The notices anywhere in source files, as a function taken from elsewhere has its own: each license once, after every copyright line that stands over it."""
     by_text = {}
     for place in places:
         for at, dirs, files in os.walk(os.path.join(folder, place)):
-            dirs[:] = [d for d in dirs if d not in ("tests", "test", "testRegExp", "benchmarks")]
+            dirs[:] = sorted(d for d in dirs if d not in ("tests", "test", "testRegExp", "benchmarks"))
             for name in sorted(files):
-                if not re.search(r"\.(c|cc|cpp|h|hpp|m|mm|js|ts|rs|zig|asm|S|in|rb|py|pl|y|lut\.h|table)$", name):
+                if not re.search(r"\.(c|cc|cpp|h|hpp|m|mm|js|ts|rs|zig|asm|S|in|rb|py|pl|y|table)$", name):
                     continue
                 with open(os.path.join(at, name), "rb") as f:
-                    text = decoded(f.read(40_000)).lstrip()
-                # A file may say two licenses in two comments after each other.
-                comment = HASH_COMMENT if re.search(r"\.(in|rb|py|pl)$", name) else C_COMMENT
-                while m := comment.match(text):
-                    text = text[m.end():].lstrip()
-                    lines = [re.sub(r"^\s*(\*+|//[/!]?|#+)? ?", "", x).rstrip() for x in (m[1] or m[2]).split("\n")]
-                    whole = " ".join(lines)
-                    if not re.search(r"copyright", whole, re.I) or not re.search(r"redistribut|permission|licen[sc]e", whole, re.I):
-                        continue
-                    first = next(i for i, x in enumerate(lines) if re.search(r"copyright|\(c\)", x, re.I))
-                    lines = lines[first:]
-                    holders = [x.strip() for x in lines if re.match(r"\s*(portions |parts |all )?(copyright\b|\(c\) ?\d)", x, re.I) and not re.search(r"copyright (notice|holder|owner)", x, re.I)]
-                    body = "\n".join(x for x in lines if x.strip() not in holders).strip("\n")
-                    ends = [e.end() for e in END.finditer(body)]
-                    body = body[:ends[-1]] if ends else body
-                    key = re.sub(r"\W+", " ", body).strip().lower()
-                    if key:
-                        entry = by_text.setdefault(key, (body, {}))
-                        entry[1].update(dict.fromkeys(holders))
-    out = []
-    for body, holders in sorted(by_text.values(), key=lambda e: -len(e[1])):
-        out.append("\n".join(sorted(holders)) + "\n\n" + re.sub(r"\n{3,}", "\n\n", body) + "\n")
-    return out
+                    text = decoded(f.read())
+                for m in (HASH_COMMENT if re.search(r"\.(in|rb|py|pl)$", name) else C_COMMENT).finditer(text):
+                    found = notice([re.sub(r"^\s*(\*+|//[/!]?|#+)? ?", "", x).rstrip() for x in (m[1] or m[2] or "").split("\n")])
+                    if found and (key := re.sub(r"\W+", " ", found[1]).strip().lower()):
+                        by_text.setdefault(key, (found[1], set()))[1].update(found[0])
+    return ["\n".join(sorted(holders)) + "\n\n" + re.sub(r"\n{3,}", "\n\n", body) + "\n"
+            for _, (body, holders) in sorted(by_text.items(), key=lambda e: (-len(e[1][1]), e[0]))]
 
 
 def main(argv):
@@ -204,6 +237,12 @@ def main(argv):
     work = os.path.abspath(argv[1])
     with open(os.path.join(ROOT, "scripts", "setup.sh"), encoding="utf-8") as f:
         version = re.search(r"^B=([0-9.]+);", f.read(), re.M)[1]
+    if os.path.exists(os.path.join(OUT, "works.txt")):
+        with open(os.path.join(OUT, "works.txt"), encoding="utf-8") as f:
+            texts = f.read()
+        if f" in Bun {version} " in texts[:300]:
+            BEFORE.update(re.findall(r"^    https://github\.com/([\w.-]+/[\w.-]+)/blob/([0-9a-f]{40})/", texts, re.M))
+            BEFORE.update((f"{kind} {name}", v) for kind, name, v in re.findall(r"^    (npm|crate) (\S+) (\S+), ", texts, re.M))
     bun, webkit = os.path.join(work, "bun"), os.path.join(work, "webkit")
     if os.path.exists(bun):
         raise SystemExit(f"bun-licenses: {bun} is there already")
@@ -230,7 +269,7 @@ def main(argv):
     with open(os.path.join(bun, "src/node-fallbacks/bun.lock"), encoding="utf-8") as f:
         fallbacks = {(m[1], m[2]) for m in re.finditer(r'^    "[^"]+": \["((?:@[^/"]+/)?[^@"]+)@([^"]+)"', f.read(), re.M)}
     fixed = {}
-    for n, v in fallbacks:
+    for n, v in sorted(fallbacks):
         fixed.setdefault(n, []).append(v)
 
     jobs, forks = [], {"cloudflare/lol-html": "oven-sh/lol-html", "tinycc/tinycc": "oven-sh/tinycc"}
@@ -248,12 +287,18 @@ def main(argv):
                 jobs.append((shown, lambda n=g[1], v=v: from_npm(work, n, v)[1], f"npm {g[1]} {v}"))
         elif g := re.match(r"https://crates\.io/crates/(.+)", url):
             def crate(n=g[1]):
-                v = json.loads(get(f"https://crates.io/api/v1/crates/{n}"))["crate"]["max_stable_version"]
+                v = BEFORE.get(f"crate {n}") or json.loads(get(f"https://crates.io/api/v1/crates/{n}"))["crate"]["max_stable_version"]
                 return packed(get(f"https://static.crates.io/crates/{n}/{n}-{v}.crate"), f"crate {n} {v}")[0]
             jobs.append((shown, crate, f"crate {g[1]}"))
     for n, versions in sorted(fixed.items()):
         for v in versions:
             jobs.append((f"{n}, which a polyfill needs", lambda n=n, v=v: from_npm(work, n, v)[1], f"npm {n} {v}"))
+    for name, place, path, words in REMARKED:
+        with open(os.path.join(work, path), encoding="utf-8") as f:
+            if words not in f.read():
+                raise SystemExit(f"bun-licenses: {path} no longer says {words!r}; look at REMARKED")
+        kind, what, version_of = (place + " ").split(" ")[:3]
+        jobs.append((name, (lambda r=what: from_github(work, r)) if kind == "github" else lambda n=what, v=version_of: from_npm(work, n, v or None)[1], place))
     jobs.append(("rust-argon2", lambda: from_github(work, "sru-systems/rust-argon2", pins["sru-systems/rust-argon2"]), "sru-systems/rust-argon2"))
     jobs.append(("Rust's standard library", lambda: from_github(work, "rust-lang/rust"), "rust-lang/rust"))
     # One name may be linked twice, and two names may share a repository.
@@ -285,7 +330,7 @@ def main(argv):
     for name, found in works:
         for where, text in found:
             texts.setdefault(plain(text), (text, []))[1].append(f"{name}\n    {where}")
-    head = (f"The license texts of the works in Bun {version} that its LICENSE.md, beside this file, names, and of the packages and Rust crates they and Bun need.\n"
+    head = (f"The license texts of the works in Bun {version} that its LICENSE.md, beside this file, names, of the packages and Rust crates they and Bun need, and of those\nthat only Bun's source files name.\n"
             "scripts/bun-licenses.py fetched them, unchanged, from the places named. A text that several works have is here once, under all their names.\n")
     write("works.txt", head + "".join(f"\n{RULE}" + "\n".join(names) + f"\n{RULE}\n{text}" for text, names in texts.values()))
     write("LICENSE.md", said)
@@ -303,12 +348,16 @@ def main(argv):
           + f"\n{RULE}From the source files: each license once, after the copyright lines of the files that have it\n{RULE}"
           + f"\n{'-' * 100}\n".join([""] + notices(webkit, ["Source/JavaScriptCore", "Source/WTF", "Source/bmalloc"])))
     write("source-files.txt", f"The notices in the source files of Bun {version}, https://github.com/oven-sh/bun/tree/bun-v{version}: each license once, after the copyright lines\n"
-          "of the files that have it. Some are WebKit's, Node.js's or others' files that Bun changed.\n"
+          "of the files that have it. Some are WebKit's, Node.js's or others' files that Bun changed. SQLite, which is there too, is in the public domain.\n"
           + f"\n{'-' * 100}\n".join([""] + notices(bun, ["src", "packages/bun-usockets", "packages/bun-uws"])))
     with open(os.path.join(webkit, "Source/WebCore/LICENSE-LGPL-2"), "rb") as f:
         write("LGPL-2.0.txt", decoded(f.read()))
     write("LGPL-2.1.txt", next(t for w, t in from_github(work, "oven-sh/tinycc") if w.endswith("/COPYING")))
-    write("VERSION", f"Bun {version}\nWebKit {kit}\nTinyCC {pins['oven-sh/tinycc']}\n")
+    sums = ""
+    for name in ("LGPL-2.0.txt", "LGPL-2.1.txt", "LICENSE.md", "source-files.txt", "webkit.txt", "works.txt"):
+        with open(os.path.join(OUT, name), "rb") as f:
+            sums += f"{hashlib.sha256(f.read()).hexdigest()}  {name}\n"
+    write("VERSION", f"Bun {version}\nWebKit {kit}\nTinyCC {pins['oven-sh/tinycc']}\n\nThe files that scripts/bun-licenses.py wrote, by their SHA-256:\n{sums}")
     print(f"bun-licenses: {len(works)} works, {len(texts)} texts")
     return 0
 

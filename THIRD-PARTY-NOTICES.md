@@ -15,7 +15,7 @@ Both programs are JHarness's own source, compiled into Bun by `bun build --compi
 | Files of others in Bun's own source | 1.5.0 | [The notices of the files](third-party-licenses/bun/source-files.txt) |
 
 - **The LGPL libraries.** JHarness uses JavaScriptCore and TinyCC, which are covered by the GNU Lesser General Public License. [RELINK.md](third-party-licenses/bun/RELINK.md) says where their source is, and how to build JHarness with a changed copy.
-- **Files under the Mozilla Public License 2.0.** The Rust crates `cssparser`, `dtoa-short` and `selectors`, a few files of WebKit's, and the list of root certificates from Mozilla that Bun holds. Their source is at crates.io, in the repository above and in Bun's.
+- **Files under the Mozilla Public License 2.0.** Bun's CSS code, which derives from Lightning CSS and Servo; the parser of values that Bun took from `postcss-values-parser`; the Rust crates `cssparser`, `dtoa-short` and `selectors`; a few files of WebKit's; and the list of root certificates from Mozilla. The source of the parts in Bun and WebKit is in their repositories above, that of the crates at crates.io.
 - **Independent JPEG Group.** Bun's JPEG code is based in part on the work of the Independent JPEG Group.
 
 [VERSION](third-party-licenses/bun/VERSION) names the commits. `scripts/bun-licenses.py` in JHarness's source collected these texts.

@@ -105,8 +105,20 @@ describe("the notices", () => {
   test("the texts are those of the pinned Bun: after a change, scripts/bun-licenses.py and a look at what is new", () => {
     expect(text("third-party-licenses/bun/VERSION")).toStartWith(`Bun ${pinned}\n`);
     for (const f of ["works.txt", "webkit.txt", "source-files.txt"]) expect(text("third-party-licenses/bun/" + f).slice(0, 400), f).toContain(`Bun ${pinned}`);
-    for (const l of text("third-party-licenses/bun/VERSION").trim().split("\n").slice(1)) expect(text("third-party-licenses/bun/RELINK.md"), l).toContain(l.split(" ")[1]!);
+    for (const l of text("third-party-licenses/bun/VERSION").split("\n\n")[0]!.split("\n").slice(1)) expect(text("third-party-licenses/bun/RELINK.md"), l).toContain(l.split(" ")[1]!);
     expect(text("third-party-licenses/bun/RELINK.md")).toContain(`bun-v${pinned}`);
+  });
+  test("the texts for Bun are as the script wrote them", () => {
+    const sums = [...text("third-party-licenses/bun/VERSION").matchAll(/^([0-9a-f]{64})  (\S+)$/gm)].map(m => [m[2]!, m[1]!]), at = join(LICENSES, "bun");
+    expect(sums.map(s => s[0]!)).toEqual(readdirSync(at).filter(f => f !== "VERSION" && f !== "RELINK.md").sort());
+    expect(Object.fromEntries(sums.map(([f]) => [f, new Bun.CryptoHasher("sha256").update(readFileSync(join(at, f!))).digest("hex")]))).toEqual(Object.fromEntries(sums));
+  });
+  // A function that a file took from elsewhere has its notice in the middle, and some works only a remark names.
+  test("works that Bun's list leaves out are there too", () => {
+    const works = text("third-party-licenses/bun/works.txt"), files = text("third-party-licenses/bun/webkit.txt");
+    for (const w of ["Lightning CSS", "Servo", "ws", "Yarn's package extensions", "md4c", "minimatch, in Node.js", "SonicBoom"]) expect(works, w).toMatch(new RegExp(`^${w}\\n    `, "m"));
+    for (const s of ["Developed at SunSoft", "Copyright (C) 2004 by Sun Microsystems", "IDIAP Research Institute nor the names"]) expect(files, s).toContain(s);
+    for (const w of ["Lightning CSS", "Servo", "`postcss-values-parser`", "`cssparser`", "`dtoa-short`", "`selectors`"]) expect(/^- \*\*Files under the Mozilla.*$/m.exec(n)![0], w).toContain(w);
   });
   test("each work that Bun's own list names has its text", () => {
     const works = text("third-party-licenses/bun/works.txt"), list = text("third-party-licenses/bun/LICENSE.md"),
