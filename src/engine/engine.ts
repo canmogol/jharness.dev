@@ -80,6 +80,8 @@ export interface Options {
   startMs?: number;
   /** For tests and measurements only. */
   cgroup?: "scope" | "none";
+  /** Another program than systemd-run, for a test of a system without it. */
+  scopeProgram?: string;
   bare?: boolean;
   owned?: boolean;
   env?: Record<string, string>;
@@ -173,13 +175,18 @@ const MAX_THREADS = 64;
 
 /** The outer filter in an unlinked file: bubblewrap reads it from a descriptor. */
 function filterFile(): number {
-  const path = join(Environment.get("XDG_RUNTIME_DIR") ?? "/tmp", `jharness-${process.pid}-${crypto.randomUUID()}.bpf`);
-  const w = openSync(path, "wx+", 0o600);
-  writeSync(w, outer());
-  const r = openSync(path, "r");
-  closeSync(w);
-  unlinkSync(path);
-  return r;
+  const name = `jharness-${process.pid}-${crypto.randomUUID()}.bpf`, own = Environment.get("XDG_RUNTIME_DIR");
+  let path = join(own ?? "/tmp", name), w: number;
+  // The variable may name the folder of a session that has ended, or of the system outside a container.
+  try { w = openSync(path, "wx+", 0o600); }
+  catch (e) { if (own === null || own === undefined) throw e; w = openSync(path = join("/tmp", name), "wx+", 0o600); }
+  try {
+    // At a place of its own, which leaves the descriptor at the start, where bubblewrap reads.
+    const filter = outer();
+    if (writeSync(w, filter, 0, filter.length, 0) !== filter.length) throw new Error("no room for the system call filter in " + path);
+    return w;
+  } catch (e) { closeSync(w); throw e; }
+  finally { unlinkSync(path); }
 }
 
 const TICK = 10; // ms per clock tick in /proc/PID/stat; USER_HZ is 100 on x86-64 and ARM64
@@ -209,8 +216,9 @@ class Worker {
     };
     this.#maxOutput = 3 * l.output + MAX_SMALL;
     this.#maxErrors = 3 * l.errors + MAX_SMALL;
-    const prog = o.program ? [realpathSync(o.program)] : program(), cpu = o.reuse ? "" : "cpu=" + (Math.ceil(l.cpuMs / 1000) + 5);
-    const direct = o.bare || MAC, scoped = !direct && o.cgroup !== "none" && scopes;
+    const systemd = o.scopeProgram ?? "systemd-run", prog = o.program ? [realpathSync(o.program)] : program(), cpu = o.reuse ? "" : "cpu=" + (Math.ceil(l.cpuMs / 1000) + 5);
+    const direct = o.bare || MAC;
+    let scoped = !direct && o.cgroup !== "none" && scopes;
     // systemd-run needs the user's bus; the worker itself gets nothing of this environment.
     const env: Record<string, string> = direct ? jsc : { PATH: "/usr/bin:/bin" };
     if (!direct) for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) {
@@ -227,11 +235,21 @@ class Worker {
         argv = ["bwrap", ...Kin.marked, ...sandbox(), "--seccomp", "3", "--ro-bind", prog[0]!, "/engine"];
         for (const [k, v] of Object.entries(jsc)) argv.push("--setenv", k, v);
         argv.push("--", "/engine", ...prog.slice(1), cpu);
-        if (scoped) argv = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", `MemoryMax=${l.memory}`, "-p", "MemorySwapMax=0",
-          "-p", `TasksMax=${MAX_THREADS}`, "-p", "OOMPolicy=continue", "--", ...argv];
       }
       Kin.starting();
-      this.proc = Bun.spawn(argv, { stdio: ["pipe", "pipe", "ignore", ...filter < 0 ? [] : [filter]] as ["pipe", "pipe", "ignore"], env, cwd: "/" });
+      const start = (a: string[]): Subprocess<"pipe", "pipe", "ignore"> =>
+        Bun.spawn(a, { stdio: ["pipe", "pipe", "ignore", ...filter < 0 ? [] : [filter]] as ["pipe", "pipe", "ignore"], env, cwd: "/" });
+      if (scoped) {
+        const scope = [systemd, "--user", "--scope", "--quiet", "--collect", "-p", `MemoryMax=${l.memory}`, "-p", "MemorySwapMax=0",
+          "-p", `TasksMax=${MAX_THREADS}`, "-p", "OOMPolicy=continue", "--"];
+        // Where the program is missing or broken, starting it throws, and nothing runs yet that could fail and be asked about.
+        try { this.proc = start([...scope, ...argv]); }
+        catch (e) {
+          if (!["ENOENT", "EACCES", "ENOEXEC"].includes((e as { code?: string }).code ?? "")) throw e;
+          scopes = scoped = false;
+        }
+      }
+      this.proc ??= start(argv);
     } finally { if (filter >= 0) closeSync(filter); }
     Kin.started(this.proc.pid, this.proc.exited);
     this.#in = this.proc.stdin;
