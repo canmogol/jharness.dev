@@ -208,6 +208,14 @@ Run `jharness` in a project folder (or `--cwd DIR`). [What JHarness can do](../a
 - **Copying.** `/copy` puts the last reply's Markdown on the clipboard, `/copy 3` code block 3, and `/copy code` the last code block. Numbers count for the whole session; the last 200 blocks are kept, at most 1 MB together. It uses OSC 52, which reaches your own clipboard over SSH too. iTerm2 (allow clipboard access in its settings), WezTerm, kitty, Ghostty, Alacritty, foot and Windows Terminal accept it; xterm needs `allowWindowOps`, and tmux `set -g set-clipboard on`.
 - **Colors.** `NO_COLOR=1` turns them off. `/theme` picks a color theme; see [Themes](#themes).
 - **Command colors.** The slash commands' answers use the theme's roles (spec 195): titles and labels (`Commands:`, `Mode:`) in the heading color; names and current values (a `/help` row's command, the profile, the mode) in the code color; notes and "nothing to do" dim; what was done (`Cleared …`, `Undid turn 1.`, `Stopped sub-1.`) in the step color; what wasn't (a usage line, `sub-1 isn't running`, a command that waits for the turn) in the warning color; failures in the error color. `/diff` is colored as a turn's diffs. `/context` shows the token count in the warning color once it reaches the point where automatic compaction starts for the window (`compactAt`), whether compaction is on or off. With `NO_COLOR` or a dumb terminal the text is the same, without color.
+- **States in the commands' answers.** `/checks`, `/lsp`, `/network`, `/plugins`, `/processes`, `/reviewer` and `/view` use the same roles (spec 243):
+
+  | Color | What has it |
+  | --- | --- |
+  | step | what is on, ready or running; a check that passed; `allow`; a plugin's call that was ok |
+  | dim | what is off or stopped on purpose, starting or loading; `exited (0)`; `not run yet`; `none` and a count of 0; an `allow` line of a project you don't trust, as it doesn't count |
+  | warning | `ask`; a program that isn't on PATH; checks or language servers off for this session; a plugin that waits for you; what anyone with the control link of `/view` can do |
+  | error | a check that failed; `deny`; another exit code than 0; a language server off after crashes; a plugin that failed and its refused calls; refused and failed reviews |
 
 Shift+Enter works in terminals that report it (xterm's `modifyOtherKeys`, or CSI u). Where it sends a plain Enter, map it to Alt+Enter (`ESC` then `CR`):
 

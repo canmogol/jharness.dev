@@ -38,9 +38,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-27
 
 ## Checks
 
-- [ ] `bun check`, `./build.sh`
-- [ ] The affected test files
-- [ ] The seven commands in tmux, dark and light theme, and their words against the build from `master`
+- [x] `bun check`, `./build.sh`
+- [x] The affected test files
+- [x] The seven commands in tmux, dark and light theme, and their words against the build from `master`
 - [ ] CI green
 
 ## Risks
