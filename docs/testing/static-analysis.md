@@ -57,13 +57,19 @@ check and license allowlist have nothing to check here. What is fetched is check
 | The model helper, by `scripts/model-helper.sh` | The SHA-256 of 0.0.6's archives in `scripts/model-helper.sha256` |
 | 0.0.6's source, for the comparisons | Its commit, in `scripts/setup.sh` |
 
-To move to another Bun: the version in `scripts/setup.sh`, its checksums in `scripts/bun.sha256`, `@types/bun` in `package.json` and
-the version in `THIRD-PARTY-NOTICES.md`; then every test on every system, as limits and the lock of the engine rest on how Bun
+To move to another Bun: the version in `scripts/setup.sh`, its checksums in `scripts/bun.sha256`, `@types/bun` in `package.json`,
+the version in `THIRD-PARTY-NOTICES.md`, and its licenses; then every test on every system, as limits and the lock of the engine rest on how Bun
 behaves. Nobody is told of a new Bun yet (planned).
+
+The licenses of what is in Bun: `python3 -I scripts/bun-licenses.py write work/licenses` fetches the license files of each work that Bun's
+LICENSE.md and lock files name, and the notices of its source files, into `third-party-licenses/bun/` (a minute, half a GB in `work/`).
+Read the difference: a library under a new license may ask for something else than its text. Then bring `RELINK.md` there and Bun's
+table in `THIRD-PARTY-NOTICES.md` up to date by hand. `test/release.test.ts` fails until the texts are the pinned version's.
 
 `scripts/sbom.py` writes the bill of materials of each archive from these files, and `THIRD-PARTY-NOTICES.md` is written by hand (spec 199,
 D-230): Bun and what it holds, the themes and the model helper, with the license texts in `third-party-licenses/`.
-`test/release.test.ts` checks that both name the pinned Bun, that every theme is credited and that the links lead somewhere.
+`test/release.test.ts` checks that both name the pinned Bun, that every theme and every work whose code was followed is credited, that each
+component has its texts, that the archive holds each of them, and that none is a template to fill in.
 
 ## Builds aren't reproducible
 

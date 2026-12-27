@@ -1,7 +1,7 @@
 // What a release is made of: the installer against a stand-in release and a stand-in gh, the notices, the bill of materials, the version, and the workflows.
 // The archives of the real programs are checked by scripts/release-check.sh, by hand.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import pkg from "../package.json";
 import { bench } from "./support/bench.ts";
@@ -64,11 +64,79 @@ test("the model helper comes only from an archive with the right checksum", () =
   expect(code).toBe(1);
   expect(readdirSync(out)).toEqual([]);
 });
-test("the notices name the pinned Bun and every theme, and link to files that are there", () => {
-  const n = text("THIRD-PARTY-NOTICES.md");
-  expect(n).toContain(`| ${Bun.version} |`);
-  for (const [, f] of n.matchAll(/\((third-party-licenses\/[^)]+)\)/g)) expect(f!.endsWith("/") || existsSync(join(ROOT, f!)), f!).toBe(true);
-  for (const f of readdirSync(join(ROOT, "assets/themes"))) expect(n, f).toContain("`" + f.replace(".json", "") + "`");
+describe("the notices", () => {
+  const n = text("THIRD-PARTY-NOTICES.md"), LICENSES = join(ROOT, "third-party-licenses"),
+    texts = (readdirSync(LICENSES, { recursive: true }) as string[]).filter(f => statSync(join(LICENSES, f)).isFile()).sort(),
+    named = [...n.matchAll(/\((third-party-licenses\/[^)#]+)\)/g)].map(m => m[1]!), pinned = /^B=([0-9.]+);/m.exec(text("scripts/setup.sh"))![1]!;
+  test("they name the pinned Bun, every theme, and texts that are there", () => {
+    expect(n).toContain(`| ${Bun.version} |`);
+    for (const f of named) expect(existsSync(join(ROOT, f)), f).toBe(true);
+    for (const f of readdirSync(join(ROOT, "assets/themes"))) expect(n, f).toContain("`" + f.replace(".json", "") + "`");
+  });
+  test("every text there is named", () => { expect(texts.filter(f => !named.includes("third-party-licenses/" + f))).toEqual([]); });
+  test("the archive holds each of them", () => {
+    const at = temp(), bin = join(at, "bin");
+    for (const p of ["jharness", "jharness-engine"]) file(join(bin, p), "a program");
+    expect(ran(["sh", "scripts/package.sh", bin, "linux-amd64", join(at, "out")]).code).toBe(0);
+    const held = ran(["tar", "-tzf", join(at, "out/jharness-linux-amd64.tar.gz")]).out.split("\n");
+    expect(named.length).toBeGreaterThan(20);
+    for (const f of ["THIRD-PARTY-NOTICES.md", "LICENSE", ...named]) expect(held).toContain("jharness-linux-amd64/" + f);
+  });
+  // A copyright line to fill in says nobody's name. The appendix of a license says how to use it; what is in works.txt and the model helper's files is as their
+  // authors have it.
+  const TEMPLATE = /copyright (\(c\) )?[<[{](year|yyyy|owner|copyright holders|fullname)/i,
+    template = (t: string): boolean => TEMPLATE.test(t.replace(/^ +Copyright (\[yyyy\] \[name of copyright owner\]|\(C\) <year>  <name of author>)$/gm, ""));
+  test("no text is a template", () => {
+    for (const t of ["MIT License\n\nCopyright (c) <year> <copyright holders>\n", "Copyright (c) <year> <owner>.\n", "Copyright (c) [year] [copyright holders]\n"]) expect(template(t), t).toBe(true);
+    for (const f of texts.filter(f => f !== "bun/works.txt" && !f.endsWith("rust-dependencies.txt"))) expect(template(readFileSync(join(LICENSES, f), "utf8")), f).toBe(false);
+    for (const f of texts) expect(statSync(join(LICENSES, f)).size, f).toBeGreaterThan(50);
+  });
+  test("each component of the bill of materials has its part", () => {
+    for (const t of ["linux-amd64", "linux-aarch64", "macos-aarch64"]) {
+      const { components } = JSON.parse(ran(["python3", "-I", "scripts/sbom.py", "write", t]).out) as { components: { name: string; version: string }[] };
+      for (const c of components) {
+        const part = n.split(/^## /m).find(p => p.toLowerCase().startsWith(c.name === "bun" ? "bun" : "the model helper"));
+        expect(part, c.name).toContain(c.version);
+        expect(part, c.name).toMatch(/\(third-party-licenses\//);
+      }
+      expect(components.map(c => c.name)).toEqual(["bun", "jharness-model-helper"]);
+    }
+  });
+  test("the texts are those of the pinned Bun: after a change, scripts/bun-licenses.py and a look at what is new", () => {
+    expect(text("third-party-licenses/bun/VERSION")).toStartWith(`Bun ${pinned}\n`);
+    for (const f of ["works.txt", "webkit.txt", "source-files.txt"]) expect(text("third-party-licenses/bun/" + f).slice(0, 400), f).toContain(`Bun ${pinned}`);
+    for (const l of text("third-party-licenses/bun/VERSION").split("\n\n")[0]!.split("\n").slice(1)) expect(text("third-party-licenses/bun/RELINK.md"), l).toContain(l.split(" ")[1]!);
+    expect(text("third-party-licenses/bun/RELINK.md")).toContain(`bun-v${pinned}`);
+  });
+  test("the texts for Bun are as the script wrote them", () => {
+    const sums = [...text("third-party-licenses/bun/VERSION").matchAll(/^([0-9a-f]{64})  (\S+)$/gm)].map(m => [m[2]!, m[1]!]), at = join(LICENSES, "bun");
+    expect(sums.map(s => s[0]!)).toEqual(readdirSync(at).filter(f => f !== "VERSION" && f !== "RELINK.md").sort());
+    expect(Object.fromEntries(sums.map(([f]) => [f, new Bun.CryptoHasher("sha256").update(readFileSync(join(at, f!))).digest("hex")]))).toEqual(Object.fromEntries(sums));
+  });
+  // A function that a file took from elsewhere has its notice in the middle, and some works only a remark names.
+  test("works that Bun's list leaves out are there too", () => {
+    const works = text("third-party-licenses/bun/works.txt"), files = text("third-party-licenses/bun/webkit.txt");
+    for (const w of ["Lightning CSS", "Servo", "ws", "Yarn's package extensions", "md4c", "minimatch, in Node.js", "SonicBoom", "zhp"]) expect(works, w).toMatch(new RegExp(`^${w}\\n    `, "m"));
+    for (const s of ["Developed at SunSoft", "Copyright (C) 2004 by Sun Microsystems", "IDIAP Research Institute nor the names",
+      "The Abseil Authors", "The fast_float authors", "Research In Motion"]) expect(files, s).toContain(s);
+    expect(text("third-party-licenses/bun/source-files.txt")).toMatch(/Copyright \(C\) 1996-2016 Free Software Foundation[^]{0,200}permitted\s+provided the copyright notice and this notice are preserved/);
+    for (const w of ["Lightning CSS", "Servo", "`postcss-values-parser`", "`cssparser`", "`dtoa-short`", "`selectors`"]) expect(/^- \*\*Files under the Mozilla.*$/m.exec(n)![0], w).toContain(w);
+  });
+  test("each work that Bun's own list names has its text", () => {
+    const works = text("third-party-licenses/bun/works.txt"), list = text("third-party-licenses/bun/LICENSE.md"),
+      heads = [...works.matchAll(/^={100}\n([^=][^]*?)\n={100}$/gm)].map(m => m[1]!.split("\n").filter(l => !l.startsWith(" "))).flat().join(", ").split(", "),
+      rows = [...list.matchAll(/\[([^\]]*)\]\(https:\/\/(?:github\.com\/[^/)]+\/|npmjs\.com|crates\.io|boringssl)[^)]*\)/g)].map(m => m[1]!.replaceAll("`", ""));
+    expect(rows.length).toBeGreaterThan(100);
+    // Links to a license or to a source are no works of their own.
+    expect(rows.filter(r => !heads.includes(r) && !r.split(", ").every(x => heads.includes(x)) && !/^(MIT|license here|several licenses|BSD 3-Clause)/.test(r))).toEqual([]);
+  });
+  test("whose code or tables were taken over is named", () => {
+    for (const [f, work] of [["src/cli/width.ts", "JLine"], ["src/host/diffs.ts", "java-diff-utils"], ["src/net/html.ts", "jsoup"], ["src/cli/options.ts", "picocli"]] as const) {
+      expect(text(f), f).toContain(work);
+      expect(n).toContain("`" + f + "`");
+      expect(n).toMatch(new RegExp(`^\\| ${work}[ ,].*third-party-licenses/`, "m"));
+    }
+  });
 });
 
 describe("BenchTest", () => {

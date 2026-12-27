@@ -9,6 +9,7 @@ import realmText from "./realm.js" with { type: "text" };
 import shimText from "./shim.txt" with { type: "text" };
 import fnText from "./fn.txt" with { type: "text" };
 import { frame, Kind, MAX_FRAME, MAX_RESULT, type Done, type Job } from "../wire.ts";
+import { VERSION } from "../../events/version.ts";
 import { lock } from "./lock.ts";
 
 const IN = 0, OUT = 1;
@@ -166,7 +167,8 @@ export function worker(options: string): never {
   new Intl.DateTimeFormat("en-US").format(0);
   prepared = fresh();
   const locked = options.includes("nolock") ? "not locked" : lock(Number(/cpu=(\d+)/.exec(options)?.[1] ?? 0));
-  send(Kind.Ready, locked);
+  // With its version: the program that started it may be another one's.
+  send(Kind.Ready, `${locked} ${VERSION}`);
   for (;;) {
     const job = JSON.parse(receive(Kind.Job)) as Job;
     const d = run(job);

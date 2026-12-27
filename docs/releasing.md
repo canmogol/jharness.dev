@@ -53,7 +53,9 @@ What a trial can't show: the attestation, the page of the release, and the push 
 | `install.sh` | The installer, the same as `scripts/install.sh` at the tag |
 | `THIRD-PARTY-NOTICES.md` | The notices, the same as in the archives |
 
-Names carry no version, so `releases/latest/download/NAME` always gives the newest release. `jharness` needs `jharness-engine` beside it.
+Names carry no version, so `releases/latest/download/NAME` always gives the newest release. `jharness` needs `jharness-engine` beside it, of the same version.
+
+The license texts are in the repository, in `third-party-licenses/`, and each archive has them all. For another Bun, `python3 -I scripts/bun-licenses.py write work/licenses` writes `third-party-licenses/bun/` anew ([static-analysis.md](testing/static-analysis.md#what-the-programs-are-made-of)).
 
 `jharness-model-helper`, which the local reviewer needs, is JHarness 0.0.6's own program, the last Java version's, unchanged: `scripts/model-helper.sh` takes it from that release's archive, by the checksum in `scripts/model-helper.sha256`.
 

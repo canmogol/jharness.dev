@@ -8,7 +8,7 @@ import { linkNotice } from "../config/projectfolder.ts";
 import { load as loadSecrets, type Lookup } from "../config/secrets.ts";
 import { projectFile, type Settings } from "../config/settings.ts";
 import * as Themes from "../config/themes.ts";
-import type { Options as EngineOptions } from "../engine/engine.ts";
+import { lacksEngine, type Options as EngineOptions } from "../engine/engine.ts";
 import { BodyLog } from "../events/bodylog.ts";
 import { EventBus, newSessionId, type Event, type Origin } from "../events/bus.ts";
 import { instant, SYSTEM, type HostClock } from "../events/clock.ts";
@@ -200,7 +200,8 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   publish("sandbox.os", { mechanism: sandbox.mechanism, available: sandbox.available, tmp: sandbox.policy.tmp, ...!sandbox.available &&
     { reason: sandbox.reason } });
   // The engine's processes start through bubblewrap too: without it no turn can do anything, and each would cost its price.
-  const without = engineOptions.without ?? (sandbox.mechanism !== "bubblewrap" ? null : await opening.during(sandbox.available ? sandbox.engineLacks() : noEngine()));
+  const without = engineOptions.without ?? (engineOptions.program === undefined ? lacksEngine() : null)
+    ?? (sandbox.mechanism !== "bubblewrap" ? null : await opening.during(sandbox.available ? sandbox.engineLacks() : noEngine()));
   if (without !== null) notice("The agent can't run any code here, so it can't do its work: " + without);
   // Spec 201: it can't bind by descriptor.
   const binds = await sandbox.descriptorBindNotice();
