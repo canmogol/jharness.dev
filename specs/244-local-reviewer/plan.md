@@ -69,12 +69,12 @@ The module uses WebAssembly's 128-bit SIMD, atomics and bulk memory. Bun's engin
 | | The Java helper | `jharness __reviewer` |
 | --- | --- | --- |
 | The 184 stored cases | the yardstick | largest difference 0, no other decision |
-| Review, median and p95, 12 cases twice in turns | 2,172 ms, 2,723 ms | 632 ms, 718 ms |
-| Load, with a warm-up answer | 1.9 s | 0.7 to 0.8 s |
-| Resident | 475 MB | 107 MB |
+| Review, median and p95, 12 cases twice in turns | 2,192 ms, 2,572 ms | 575 ms, 723 ms |
+| Load, with a warm-up answer | 1.8 to 1.9 s | 0.7 s |
+| Resident | 493 MB | 105 MB |
 | Request text that fits 3 s, by the calibration in the sandbox | 200 characters, the floor | 913 to 987 |
 
-All 184 cases in a row take 2 min 25 s there, median 771 ms, with 122 MB resident at the end. A request of about 1,070 tokens takes 11.7 s and 143 MB, one of about 2,000 takes 24 s and 165 MB.
+All 184 cases in a row take two minutes there, median 614 ms, p95 844 ms. Over 160 of them the memory went up and down between 98 and 120 MB. A request of about 1,070 tokens takes 11.7 s and 143 MB, one of about 2,000 takes 24 s and 165 MB.
 
 ## Whose work it follows
 

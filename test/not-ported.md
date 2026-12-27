@@ -28,6 +28,7 @@
 | `StatusAreaTest.jlineAloneLeavesTheUnchangedRowBlankWhenTheAreaGrows` | It shows a mistake of JLine's, which isn't here |
 | `TuiReaderTest.whenNotReadingRefusesWhileReading` | Rows are drawn by the one thread, while the prompt reads or not |
 | `TuiDictationTest.escWhileTheRowsAreBeingDrawnNeverBlocksThePrompt` | There are no locks: the rows are drawn and Esc is taken by the one thread, one after the other |
+| `ExecutablesTest.theModelHelperComesOnlyFromNextToJharness`, `ReviewerSessionTest.withoutTheHelperEveryReviewAsks`, `ChildSandboxTest.semaphoresOnlyForTheModelHelper` | There is no such program any more (D-311): `theReviewersProgramIsTheRunningJharnessOnly`, `withoutAProgramForItEveryReviewAsks` and `noChildGetsSemaphores` took their places |
 | `HelperTest.theCaseSetsUseRealActions`, `HelperTest.layaRanksFittingActionsAboveMisfits` | The cases are the original's, with the scores it gave them; `scripts/reviewer-cases.py` holds the built program to those scores |
 | `ArchitectureTest.testsSleepOnlyWithAReason`, `ArchitectureTest.theSleepRuleCatchesASleepWithoutAReason` | A rule for Java's tests, whose sleeps held a thread; tests here wait with `until`, or for a time that they are about |
 | `ModelContractTest.theChaosPassRepliesFitTheContract` | `scripts/chaos-check.py` writes its replies itself, and no test here reads them; the chaos tests in `test/` use the checked ones |

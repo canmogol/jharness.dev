@@ -23,10 +23,10 @@ const STRING = 8, ARRAY = 9;
 /** The bytes that a value of each type has at least. */
 const SIZES = [1, 1, 2, 2, 4, 4, 4, 1, 8, 0, 8, 8, 8];
 
-/** Fills `into` from the file at `at`; false when the file ends before. */
-export function readFully(fd: number, into: Uint8Array, at: number): boolean {
-  for (let have = 0; have < into.length;) {
-    const n = readSync(fd, into, have, into.length - have, at + have);
+/** Reads `length` bytes of the file at `at` to their place in `into`; false when the file ends before. */
+export function readFully(fd: number, into: Uint8Array, at: number, place = 0, length = into.length): boolean {
+  for (let have = 0; have < length;) {
+    const n = readSync(fd, into, place + have, length - have, at + have);
     if (n === 0) return false;
     have += n;
   }

@@ -132,7 +132,7 @@ function run(t: Tree, bound: string[]): void {
       at("home/me/" + x))),
       workspace: some(3, times(5, () => GLOB(t))), deniedFiles: chance(8) },
     confined: { args: argv.filter(() => chance(4)), env: Object.keys(env).filter(() => chance(4)) },
-    writable, network, loopback: network && chance(4), semaphores: false, serveSocket: chance(5) ? at("serve-1/s") : null, userTemp: chance(4),
+    writable, network, loopback: network && chance(4), semaphores: chance(8) && false, serveSocket: chance(5) ? at("serve-1/s") : null, userTemp: chance(4),
       temp: g.of([at("tmpdir/T"), t.top, "/", at("gone"), at("home/me/ws")]),
     noWorkspace, route, caller: g.of(["main", "plugin-x", "Sub Agent/1"]), argv, env, cwd: g.of([workspace, workspace, at("sdk"), t.top]),
     sockets: { folders: some(1, [at("run")]), bound: some(6, [...bound, at("gone.sock")]) }, files: times(20, any),

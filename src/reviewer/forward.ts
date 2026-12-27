@@ -41,7 +41,8 @@ export class Station {
   /** Rows `from` to `to`, at most ROWS, of a matrix in the file times the rounded numbers of each token. */
   multiply(out: number, { at, rows, columns }: Matrix, from: number, to: number, tokens: number): void {
     const { rows: read, unpacked } = this.plan.rooms[this.id]!, size = rowBytes(columns);
-    if (!readFully(this.fd, this.bytes.subarray(read, read + (to - from) * size), at + from * size)) throw new Error(SHORTER);
+    // Straight into the shared memory: a view for each piece would be ten thousand objects a request.
+    if (!readFully(this.fd, this.bytes, at + from * size, read, (to - from) * size)) throw new Error(SHORTER);
     this.kernel.multiply(out + from * 4, rows, read, to - from, columns / BLOCK, this.plan.steps, this.plan.scales, tokens, unpacked);
   }
 }
