@@ -27,18 +27,14 @@ JHarness is a terminal coding agent: two programs, `jharness` and the engine bes
 On Linux (x86-64, ARM64) or an Apple silicon Mac:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/canmogol/bun-jharness/master/scripts/install.sh | sh
+curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
 ```
 
-**Until the first full release this finds nothing to install:** a preview has to be named, as in `JHARNESS_VERSION=0.1.0-preview.3` (see [the releases](https://github.com/canmogol/bun-jharness/releases) for what there is), or [build it from source](../README.md#build).
+It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness`, `jharness-engine` and `jharness-model-helper` (the local reviewer's model process) in `~/.local/bin`, with no sudo; keep them together. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license and the third-party notices go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/canmogol/bun-jharness/master/scripts/install.sh | JHARNESS_VERSION=0.1.0-preview.3 sh
-```
+**From 0.0.6 or earlier,** which were Java programs, the same command updates in place. Your settings, tools and sessions in `~/.jharness` stay as they are; [what differs](../product/differences.md) is listed.
 
-It downloads the release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness` and `jharness-engine` in `~/.local/bin`, with no sudo; keep the two together. `JHARNESS_INSTALL_DIR` names another folder. The license and the third-party notices go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
-
-The checksums come from the same release, so they only show the download is whole. The build attestation shows that this repository's release workflow built the archive, from `master`. When you name a version, the archive must also say that it is that version. `install.sh` checks the attestation with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
+The checksums come from the same release, so they only show the download is whole. The build attestation shows that this repository's release workflow built the archive (from the tag, when you name a version). `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
 
 | `gh` | What `install.sh` does |
 | --- | --- |
@@ -47,12 +43,16 @@ The checksums come from the same release, so they only show the download is whol
 | Any, with `--require-attestation` or `JHARNESS_ATTESTATION=require` | Installs nothing unless the attestation passes |
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/canmogol/bun-jharness/master/scripts/install.sh | sh -s -- --require-attestation
+curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh -s -- --require-attestation
 ```
 
-Any release file can be checked by hand: `gh attestation verify FILE --repo canmogol/bun-jharness --signer-workflow canmogol/bun-jharness/.github/workflows/release.yml --source-ref refs/heads/master`. macOS binaries aren't signed or notarized yet.
+With Homebrew:
 
-There is no Homebrew tap for this program yet; `canmogol/jharness/jharness` there is JHarness's earlier Java version. It has the same command and the same `~/.jharness`, so install only one of them on your `PATH`.
+```bash
+brew install canmogol/jharness/jharness
+```
+
+Homebrew checks the archive against the SHA-256 in the formula, but a changed tap would change both. To check the attestation of what Homebrew downloaded: `gh attestation verify "$(brew --cache jharness)" --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml`. Any release file can be checked the same way. macOS binaries aren't signed or notarized yet.
 
 Every process JHarness starts (git, `rg`, Maven, Gradle, npm, Go, MCP servers) runs in an OS sandbox: Seatbelt on macOS (built in), bubblewrap 0.5 or later on Linux (`sudo apt install bubblewrap`). Without bubblewrap on Linux neither the agent's code nor any process runs. The hard limit on the agent code's memory needs Linux with a systemd user session. Without it JHarness watches the memory itself; on Linux it says so, and on macOS there is never a hard limit. `rg` (ripgrep) is used when installed; without it JHarness searches by itself. What the sandbox hides is under [Build tools](#build-tools).
 

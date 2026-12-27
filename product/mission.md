@@ -1,10 +1,10 @@
 # JHarness — Mission
 
-Last updated: 2026-11-18
+Last updated: 2026-12-27
 
 ## Pitch
 
-JHarness is a free, open-source terminal coding agent, in the spirit of Claude Code, that ships as one native executable and runs every line of agent-written code inside a sandbox, so developers get a capable agent that can run fully on their own machine without handing it the keys to that machine.
+JHarness is a free, open-source terminal coding agent, in the spirit of Claude Code, that ships as native programs with nothing else to install and runs every line of agent-written code inside a sandbox, so developers get a capable agent that can run fully on their own machine without handing it the keys to that machine.
 
 ## The problem
 
@@ -24,8 +24,8 @@ JHarness is a free, open-source terminal coding agent, in the spirit of Claude C
 
 ## The solution
 
-- **One binary.** A Java host compiled with GraalVM Native Image. Nothing else to install.
-- **The model acts only by writing JavaScript.** Each JS block runs in a GraalJS polyglot isolate with its own heap, CPU and memory limits, and no access to anything except a small `api`.
+- **Two programs side by side.** `jharness` and the engine that runs the agent's code, compiled with Bun. Nothing else to install but bubblewrap on Linux.
+- **The model acts only by writing JavaScript.** Each JS block runs in a process of its own, locked by the operating system, with CPU and memory limits and no access to anything except a small `api`.
 - **The host owns every side effect.** Files, network, git, Maven, Gradle and npm are reached only through typed, permission-checked host operations. There is no shell for the agent.
 - **Local or hosted models.** Local models through Ollama or llama.cpp, Claude, and any OpenAI-compatible server. In-process local models (ModelJars) come after v0.1 (D-035).
 - **Everything is an event.** A JSON event log drives the UI, hooks, audit and session resume.
@@ -37,12 +37,12 @@ JHarness is a free, open-source terminal coding agent, in the spirit of Claude C
 | Model gets a shell | Model gets a sandboxed JS `api`; no shell |
 | Many tool calls, one per action | One JS block can do many operations at once |
 | Local models need a separate server and tool-call support | Local models run in-process; a code block is all the model must produce |
-| Built on Node or Python runtimes | Single native binary; first-class Maven and Gradle support |
+| Built on Node or Python runtimes | Native programs with no runtime to install; first-class Maven and Gradle support |
 | Network access is all or nothing | Per-domain and per-IP allow and deny rules, enforced by one proxy for every client and tool |
 
 ## Principles
 
-The binding rules are in `constitution.md`. In short: one binary; the host owns every side effect; agent code is untrusted and has no shell; all traffic goes through the host proxy; safe by default; events are the source of truth.
+The binding rules are in `constitution.md`. In short: one program and its engine; the host owns every side effect; agent code is untrusted and has no shell; all traffic goes through the host proxy; safe by default; events are the source of truth.
 
 ## Scope for v0.1
 

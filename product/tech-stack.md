@@ -1,6 +1,6 @@
 # JHarness — Tech Stack
 
-What the port is made of. The original's stack (Java 25, GraalVM, GraalJS, JLine, Jackson) is in [its own repository](https://github.com/canmogol/jharness.dev/blob/v0.0.6/product/tech-stack.md). Reasons for the main choices are in [decisions.md](decisions.md), D-300 on; which folder holds what is in [architecture.md](architecture.md). Settings with their defaults and ranges are in the [user guide](../docs/user-guide.md).
+What JHarness is made of. The Java version's stack (Java 25, GraalVM, GraalJS, JLine, Jackson) is [at tag v0.0.6](https://github.com/canmogol/jharness.dev/blob/v0.0.6/product/tech-stack.md). Reasons for the main choices are in [decisions.md](decisions.md), D-300 on; which folder holds what is in [architecture.md](architecture.md). Settings with their defaults and ranges are in the [user guide](../docs/user-guide.md).
 
 Last updated: 2026-12-27
 
@@ -30,11 +30,11 @@ Last updated: 2026-12-27
 | System calls | `bun:ffi` (`src/events/libc.ts`, the engine's lock, sound) | Files opened by descriptor, no link followed, nothing waited for |
 | Storage | JSONL session logs, JSON settings under `~/.jharness/` | No database |
 | Local reviewer model | `jharness-model-helper` | 0.0.6's own program, unchanged (D-108) |
-| Tests | `bun test`; `compare/` runs the original's classes on the same input (D-304) | Python scripts for hostile code, terminals and whole programs |
+| Tests | `bun test`; `compare/` runs 0.0.6's Java classes on the same input (D-304) | Python scripts for hostile code, terminals and whole programs |
 
 ## Limits for agent code
 
-Each can be changed in the `sandbox` section of `settings.json` (D-003). The names are the original's.
+Each can be changed in the `sandbox` section of `settings.json` (D-003). The names are those of the Java version, so that settings stay valid (D-306).
 
 | Setting | Main agent | Subagent | Plugin |
 | --- | --- | --- | --- |
@@ -65,5 +65,5 @@ Each can be changed in the `sandbox` section of `settings.json` (D-003). The nam
 | --- | --- |
 | Targets | Linux x86-64, Linux ARM64, macOS on Apple silicon (D-303) |
 | CI | GitHub Actions |
-| Distribution | GitHub releases with checksums, attestations and an SBOM; `scripts/install.sh`; a Homebrew formula can be made with `scripts/homebrew-formula.sh` |
+| Distribution | GitHub releases with checksums, attestations and an SBOM; `scripts/install.sh`; the Homebrew tap `canmogol/jharness` |
 | License | MIT; notices in `THIRD-PARTY-NOTICES.md` |
