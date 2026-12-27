@@ -69,19 +69,19 @@ chmod +x "$work/bin/gh"
 f=$work/fx
 mkdir -p "$f"
 wd=$(job "macOS runner watchdog" ubuntu-24.04 in_progress - "GitHub Actions 1")
-jobs "$f/queued.json" "$wd" "$(job "build (macos-aarch64) / JVM tests" macos-26 queued - -)" "$(job "build (macos-aarch64) / native smoke" macos-26 queued - -)"
-jobs "$f/one-started.json" "$wd" "$(job "build (macos-aarch64) / JVM tests" macos-26 queued - -)" "$(job "build (macos-aarch64) / native smoke" macos-26 in_progress - "GitHub Actions 2")"
-jobs "$f/unplaced-done.json" "$wd" "$(job "build (macos-aarch64) / JVM tests" macos-26 completed cancelled -)"
+jobs "$f/queued.json" "$wd" "$(job "build (macos-aarch64) / tests (1)" macos-26 queued - -)" "$(job "build (macos-aarch64) / programs" macos-26 queued - -)"
+jobs "$f/one-started.json" "$wd" "$(job "build (macos-aarch64) / tests (1)" macos-26 queued - -)" "$(job "build (macos-aarch64) / programs" macos-26 in_progress - "GitHub Actions 2")"
+jobs "$f/unplaced-done.json" "$wd" "$(job "build (macos-aarch64) / tests (1)" macos-26 completed cancelled -)"
 jobs "$f/busy.json" "$(job a macos-26 in_progress - r1)" "$(job b macos-26 in_progress - r2)" "$(job c macos-26 in_progress - r3)" \
   "$(job d macos-26 in_progress - r4)" "$(job e macos-26 in_progress - r5)" "$(job linux ubuntu-24.04 in_progress - r6)"
 jobs "$f/idle.json" "$(job a macos-26 in_progress - r1)" "$(job linux ubuntu-24.04 in_progress - r6)"
 jobs "$f/all-cancelled.json" "$(job wd ubuntu-24.04 completed cancelled "GitHub Actions 1")" \
-  "$(job "build (macos-aarch64) / JVM tests" macos-26 completed cancelled -)" "$(job "build (macos-aarch64) / native smoke" macos-26 completed cancelled -)"
+  "$(job "build (macos-aarch64) / tests (1)" macos-26 completed cancelled -)" "$(job "build (macos-aarch64) / programs" macos-26 completed cancelled -)"
 jobs "$f/some-unplaced.json" "$(job "build (macos-aarch64) / macos-aarch64" ubuntu-24.04 completed failure "GitHub Actions 1")" \
-  "$(job "build (macos-aarch64) / JVM tests" macos-26 completed success r1)" "$(job "build (macos-aarch64) / native smoke" macos-26 completed cancelled -)"
-jobs "$f/real-failure.json" "$(job "build (macos-aarch64) / JVM tests" macos-26 completed failure r1)" \
-  "$(job "build (macos-aarch64) / native smoke" macos-26 completed cancelled -)"
-jobs "$f/all-ran.json" "$(job "build (macos-aarch64) / JVM tests" macos-26 completed cancelled r1)"
+  "$(job "build (macos-aarch64) / tests (1)" macos-26 completed success r1)" "$(job "build (macos-aarch64) / programs" macos-26 completed cancelled -)"
+jobs "$f/real-failure.json" "$(job "build (macos-aarch64) / tests (1)" macos-26 completed failure r1)" \
+  "$(job "build (macos-aarch64) / programs" macos-26 completed cancelled -)"
+jobs "$f/all-ran.json" "$(job "build (macos-aarch64) / tests (1)" macos-26 completed cancelled r1)"
 echo '{"workflow_runs": [{"id": 7}]}' > "$f/runs.json"
 echo '{"workflow_runs": [{"id": 42}, {"id": 8}]}' > "$f/queued-runs.json"
 

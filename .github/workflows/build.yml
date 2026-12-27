@@ -1,0 +1,284 @@
+# Spec 116, D-149: one target's tests, programs and checks, called by ci.yml (Linux), ci-macos.yml (macOS) and release.yml,
+# so the macOS run can be cancelled on its own when no runner is free.
+# Spec 138, D-173: parallel jobs: the tests in parts, and the programs with every check on them. The job named after the
+# target needs them all and fails when any did, so the check "build (TARGET) / TARGET" stands for the whole target.
+name: build
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: linux-amd64, linux-aarch64 or macos-aarch64
+        required: true
+        type: string
+      runner:
+        description: the runner label
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # Bun shares the files under test/ out by the time each took (scripts/test-times.json) and takes one it has no time for as
+  # well, so a new file runs without being named here; the last job checks that every file ran.
+  tests:
+    name: tests (${{ matrix.part }})
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    # Spec 202: actions: read lets a job run again read its earlier attempts' test reports (the flaky test report).
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    env:
+      PART: ${{ matrix.part }}
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/host-setup
+        with:
+          build-tools: "true"
+
+      # Some tests start the built program.
+      - name: Programs
+        run: ./build.sh
+
+      - name: Tests
+        run: |
+          . ./env.sh
+          mkdir -p "$RUNNER_TEMP/reports"
+          bun test ./test --shard="$PART/4" --timings=scripts/test-times.json \
+            --reporter=junit --reporter-outfile="$RUNNER_TEMP/reports/TEST-$PART.xml"
+
+      # Spec 118: the tests of real tools skip when a tool is missing; name each skip, so a skipped security check is seen.
+      - name: Skipped tests
+        if: always()
+        run: python3 -I scripts/test-files.py skipped "$RUNNER_TEMP/reports" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Spec 118: the pnpm cases again with pnpm 12, which reads other settings than pnpm 10 (pnpm_config_, pmOnFail).
+      # Spec 185, D-221: the npm cases again with Ubuntu 24.04's own npm 9.2.0, which sends no proxy credentials, so the Linux
+      # bridge must add them (release test 3's F-01).
+      - name: pnpm 12 and Ubuntu npm 9 cases
+        if: runner.os == 'Linux' && matrix.part == 1
+        run: |
+          . ./env.sh
+          again() { # the tool's folder, its name
+            PATH="$1:$PATH" bun test ./test/process/buildtools.test.ts -t " $2" 2>&1 | tee "$RUNNER_TEMP/again.txt"
+            grep -Eq '^ [1-9][0-9]* pass$' "$RUNNER_TEMP/again.txt" || { echo "::error::no $2 case ran"; exit 1; }
+            if grep -Eq '^ [1-9][0-9]* skip$' "$RUNNER_TEMP/again.txt"; then echo "::error::a $2 case was skipped"; exit 1; fi
+          }
+          again "$HOME/pnpm12/bin" pnpm
+          scripts/npm9-proxy-check.sh "$HOME/npm9" --setup
+          again "$HOME/npm9/bin" npm
+
+      # Spec 202: tests are never retried, so a test that fails and then passes in one run does so when a job is run
+      # again. Each attempt keeps its reports; a later attempt names each test that failed before and passes now.
+      - name: Test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ inputs.target }}-${{ matrix.part }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Earlier attempts' test reports
+        if: always() && github.run_attempt != '1'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-reports-${{ inputs.target }}-${{ matrix.part }}-attempt-*
+          path: ${{ runner.temp }}/earlier-tests
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+
+      - name: Tests that failed, then passed
+        if: always() && github.run_attempt != '1'
+        run: |
+          python3 -I scripts/flaky-report.py report --earlier "$RUNNER_TEMP/earlier-tests" --now "$RUNNER_TEMP/reports" \
+            --target "$TARGET" --attempt "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+
+  # The programs a user gets, and everything that is checked on them rather than on the source.
+  programs:
+    name: programs
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/host-setup
+
+      - name: Programs
+        run: |
+          ./build.sh
+          ls -lL bin/here/
+
+      # Spec 158, D-194: start-up to first output, a replayed turn's time and peak memory, an engine's start and one run in it,
+      # on a quiet runner before the checks below. Measured only: the program on Bun has no baselines or limits of its own yet.
+      - name: Benchmarks
+        run: |
+          . ./env.sh
+          python3 -I scripts/perf-bench.py measure-cli bin/here/jharness --out "perf-cli-$TARGET.json"
+          python3 -I scripts/perf-bench.py measure-isolates test/support/bench.ts --out "perf-isolates-$TARGET.json"
+          python3 -I scripts/perf-bench.py compare --report-only --baseline "scripts/perf-baselines/$TARGET.json" \
+            "perf-cli-$TARGET.json" "perf-isolates-$TARGET.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf-${{ inputs.target }}
+          path: perf-*.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Smoke
+        run: scripts/smoke.sh bin/here
+
+      # Spec 051: each task's check fails on the untouched repo and passes with its recorded solution.
+      # Spec 214: eval.py's cap with this program's --max-cost and its priced replies.
+      - name: Evals, replayed
+        run: |
+          python3 scripts/eval.py bin/here/jharness --replay
+          JHARNESS_BIN="$PWD/bin/here/jharness" python3 -I scripts/live-eval-test.py RealBinary
+
+      - name: Limits and escape attempts on the built engine
+        run: |
+          . ./env.sh
+          python3 test/engine/hostile.py --quick
+          python3 test/engine/escape.py | tail -40
+          if [ "$RUNNER_OS" = Linux ]; then python3 test/engine/hostile.py --quick --no-cgroup; fi
+
+      - name: What a hostile project folder does to the program
+        run: |
+          . ./env.sh
+          python3 test/engine/project-attack.py
+
+      # The P3 gate (docs/testing/p3-gate.md): the shipped custom agent and hook work in the built program.
+      - name: P3 gate
+        run: scripts/p3-gate.sh bin/here/jharness
+
+      # The terminal UI through a pseudo-terminal: approval prompt, step, reply, /help, Ctrl-D.
+      - name: TUI pseudo-terminal check
+        run: python3 -I scripts/tui-pty-check.py bin/here/jharness
+
+      # Spec 163: model servers that fail at the socket (resets, stalls, garbage, floods, refusals).
+      - name: Chaos check
+        run: python3 -I scripts/chaos-check.py bin/here/jharness
+
+      # Spec 170, D-206: recorded sessions of every kind twice through the built program; the normalised event streams must
+      # match, so that what the nightly compares across Linux and macOS says something about the systems.
+      - name: Recorded sessions, twice the same
+        run: |
+          python3 -I scripts/differential.py run --binary bin/here/jharness --out "$RUNNER_TEMP/differential/a"
+          python3 -I scripts/differential.py run --binary bin/here/jharness --out "$RUNNER_TEMP/differential/b"
+          python3 -I scripts/differential.py compare --pair repeat "$RUNNER_TEMP/differential/a/stream.jsonl" \
+            "$RUNNER_TEMP/differential/b/stream.jsonl" --names first,second --summary "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: differential-${{ inputs.target }}
+          path: |
+            ${{ runner.temp }}/differential/*/stream.jsonl
+            ${{ runner.temp }}/differential/*/run.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # The local reviewer's helper (spec 075), by the checksum of the archive it comes from.
+      - name: Model helper
+        run: echo "HELPER=$(scripts/model-helper.sh "$TARGET" "$RUNNER_TEMP/helper")" >> "$GITHUB_ENV"
+
+      # Laya's weights (449 MB), kept by their checksum; without them the next step pulls them through the proxy.
+      - name: Laya weights
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/laya/.cache/jharness/models/laya-q8_0.gguf
+          key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
+
+      # jharness models pull goes through the program's egress proxy and checks the SHA-256. Then a session with
+      # "model": "local" starts the helper next to jharness, in the sandbox with no network, and reviews a write with it.
+      - name: Local reviewer
+        run: |
+          home=$RUNNER_TEMP/laya
+          mkdir -p "$home/bin" "$home/.jharness" "$home/ws"
+          bin/here/jharness --home "$home" models pull laya --yes
+          bin/here/jharness --home "$home" models | tee models.txt
+          grep -Eq "^laya +449 MB +Apache-2.0 +downloaded" models.txt
+          cp bin/here/jharness bin/here/jharness-engine "$HELPER" "$home/bin/"
+          printf '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": true, "model": "local", "timeoutMs": 60000}}' > "$home/.jharness/settings.json"
+          printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"notes.txt\", \"hello\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Tried."}' > "$home/local.jsonl"
+          "$home/bin/jharness" --home "$home" --cwd "$home/ws" --replay "$home/local.jsonl" -p "Write hello to notes.txt"
+          log=$home/local-log.jsonl
+          "$home/bin/jharness" log --home "$home" --cwd "$home/ws" last --json > "$log"
+          grep '"type":"process.started"' "$log" | grep '"executable":"jharness-model-helper"' | grep '"network":false' > /dev/null
+          grep '"type":"reviewer.helper.started"' "$log" | grep '"kernel":"rust' > /dev/null
+          grep '"type":"review.verdict"' "$log" | tee /dev/stderr | grep '"api":"writeFile"' > /dev/null
+          grep -q '"type":"reviewer.helper.stopped"' "$log"
+
+      # The release scripts (spec 062): package, install from a local folder with a good and a bad checksum, formula.
+      - name: Release scripts
+        run: scripts/release-check.sh bin/here "$TARGET" "$HELPER"
+
+      # Spec 104: the archive a release or its candidate is made of, exactly as this run built and checked it.
+      - name: Candidate archive
+        run: |
+          scripts/package.sh bin/here "$TARGET" candidate "$HELPER"
+          tar -xzOf "candidate/jharness-$TARGET.tar.gz" "jharness-$TARGET/sbom.cdx.json" > "$RUNNER_TEMP/sbom.json"
+          python3 -I scripts/sbom.py check "$RUNNER_TEMP/sbom.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ inputs.target }}
+          path: candidate/jharness-${{ inputs.target }}.tar.gz
+          retention-days: 14
+          if-no-files-found: error
+
+  # Spec 138: the check named after the target. It needs every part and fails when any part didn't succeed.
+  result:
+    name: ${{ inputs.target }}
+    needs: [tests, programs]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          test "$(echo "$RESULTS" | jq '[.[] | select(.result != "success")] | length')" = 0
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # With the run's id: after "Re-run failed jobs" the parts that passed have their reports in an earlier attempt.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-reports-${{ inputs.target }}-*
+          path: ${{ runner.temp }}/reports
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+
+      - name: Every test file ran
+        run: python3 -I scripts/test-files.py ran "$RUNNER_TEMP/reports"

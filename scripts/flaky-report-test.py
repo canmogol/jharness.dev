@@ -23,23 +23,20 @@ def write(path, text):
         f.write(text)
 
 
-def report(cases):
-    """A TEST-*.xml with cases {name: outcome}; outcome passed, failed, error, skipped or flaky."""
-    body = []
-    for name, outcome in cases.items():
-        inner = {"passed": "", "failed": "<failure message=\"x\"/>", "error": "<error message=\"x\"/>",
-                 "skipped": "<skipped/>", "flaky": "<flakyFailure message=\"x\"/>"}[outcome]
-        body.append(f'  <testcase classname="dev.jharness.process.X" name="{name}">{inner}</testcase>')
-    return '<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="dev.jharness.process.X">\n' + "\n".join(body) + "\n</testsuite>\n"
+def report(cases, file="test/x.test.ts"):
+    """A JUnit report as Bun writes it, with cases {name: outcome}; outcome passed, failed or skipped."""
+    inner = {"passed": "", "failed": "<failure type=\"AssertionError\" />", "skipped": "<skipped />"}
+    body = "\n".join(f'<testcase name="{n}" classname="XTest" file="{file}">{inner[o]}</testcase>' for n, o in cases.items())
+    return (f'<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="bun test"><testsuite name="{file}" file="{file}">'
+            f'<testsuite name="XTest" file="{file}">\n{body}\n</testsuite></testsuite></testsuites>\n')
 
 
-def attempt(root, n, cases):
-    write(os.path.join(root, "earlier", f"test-reports-linux-amd64-attempt-{n}", "jharness-process", "target", "surefire-reports",
-                       "TEST-dev.jharness.process.X.xml"), report(cases))
+def attempt(root, n, cases, **more):
+    write(os.path.join(root, "earlier", f"test-reports-linux-amd64-1-attempt-{n}", "TEST-1.xml"), report(cases, **more))
 
 
-def now(root, cases):
-    write(os.path.join(root, "now", "jharness-process", "target", "surefire-reports", "TEST-dev.jharness.process.X.xml"), report(cases))
+def now(root, cases, **more):
+    write(os.path.join(root, "now", "TEST-1.xml"), report(cases, **more))
 
 
 def check(label, ok, detail=""):
@@ -51,24 +48,22 @@ def check(label, ok, detail=""):
 
 def main():
     with tempfile.TemporaryDirectory() as d:
-        attempt(d, 1, {"flips": "failed", "erred": "error", "stays": "failed", "fine": "passed", "gone": "failed"})
+        attempt(d, 1, {"flips": "failed", "stays": "failed", "fine": "passed", "gone": "failed", "skips": "failed"})
         attempt(d, 3, {"flips": "passed"})  # this attempt's own upload, which the download also brings
-        now(d, {"flips": "passed", "erred": "passed", "stays": "failed", "fine": "passed", "skips": "skipped"})
+        now(d, {"flips": "passed", "stays": "failed", "fine": "passed", "skips": "skipped"})
         code, out, err = run("report", "--earlier", os.path.join(d, "earlier"), "--now", os.path.join(d, "now"),
                              "--target", "linux-amd64", "--attempt", "3")
         check("report exits 0", code == 0, err)
-        check("a failure that passes now is listed", "| `X.flips` | 1 | failed | passed |" in out, out)
-        check("an error that passes now is listed", "| `X.erred` | 1 | error | passed |" in out, out)
-        check("one still failing isn't", "X.stays" not in out, out)
-        check("one not run now isn't", "X.gone" not in out, out)
-        check("this attempt's own reports aren't an earlier attempt", "attempt 3" not in out.split("|")[0], out)
-        check("each gets a warning", err.count("::warning title=Flaky test (linux-amd64)::") == 2, err)
+        check("a failure that passes now is listed", "| test/x.test.ts: XTest > flips | 1 |" in out, out)
+        for name in ("stays", "fine", "gone", "skips"):
+            check(f"{name} isn't listed", f"> {name}" not in out, out)
+        check("each gets a warning", err.count("::warning title=Flaky test (linux-amd64)::") == 1, err)
 
     with tempfile.TemporaryDirectory() as d:
-        attempt(d, 1, {"a": "failed"})
-        now(d, {"a": "failed"})
+        attempt(d, 1, {"same name": "failed"}, file="test/a.test.ts")
+        now(d, {"same name": "passed"}, file="test/b.test.ts")
         code, out, _ = run("report", "--earlier", os.path.join(d, "earlier"), "--now", os.path.join(d, "now"), "--attempt", "2")
-        check("nothing to list says so", code == 0 and "None: no test that failed in attempt 1 passed" in out, out)
+        check("a test of the same name in another file is another test", code == 0 and "None: no test that failed in attempt 1 passed" in out, out)
 
     with tempfile.TemporaryDirectory() as d:
         now(d, {"a": "passed"})
@@ -76,26 +71,21 @@ def main():
         check("a first attempt has nothing to compare", code == 0 and "No earlier attempt" in out, out)
 
     with tempfile.TemporaryDirectory() as d:
-        now(d, {"a": "flaky"})
-        code, out, _ = run("report", "--earlier", os.path.join(d, "missing"), "--now", os.path.join(d, "now"))
-        check("Surefire's own reruns are named", "`X.a`: flakyFailure" in out, out)
-
-    with tempfile.TemporaryDirectory() as d:
-        write(os.path.join(d, "pom.xml"), "<project/>\n")
-        write(os.path.join(d, ".github", "workflows", "ci.yml"), "run: mvn test\n")
+        write(os.path.join(d, ".github", "workflows", "ci.yml"), "run: bun test ./test\n")
+        write(os.path.join(d, "test", "a.test.ts"), 'on("model.retry", { attempt: 2 });\n')
+        write(os.path.join(d, "package.json"), "{}\n")
         code, _, err = run("no-retries", d)
-        check("no-retries passes when nothing names reruns", code == 0, err)
-        cases = [
-            ("jharness-x/pom.xml", "  <rerunFailingTestsCount>2</rerunFailingTestsCount>\n"),
-            ("a/b/pom.xml", "<rerunFailingTestsCount>\n  3\n</rerunFailingTestsCount>\n"),
-            ("a/b/pom.xml", "<rerunFailingTestsCount>${n}</rerunFailingTestsCount>\n"),
-            ("pom.xml", "<rerunFailingTestsCount>0</rerunFailingTestsCount>\n"),
-            (".mvn/maven.config", "-Dsurefire.rerunFailingTestsCount=+1\n"),
-            (".github/workflows/ci.yml", "run: mvn test -Dsurefire.rerunFailingTestsCount=3\n"),
-            (".github/maven-settings.xml", "<surefire.rerunFailingTestsCount>2</surefire.rerunFailingTestsCount>\n"),
-            (".github/actions/host-setup/action.yml", "  MAVEN_OPTS: -Dsurefire.rerunFailingTestsCount=2\n"),
-        ]
-        for rel, text in cases:
+        check("no-retries passes when nothing asks for a rerun", code == 0, err)
+        for rel, text in [
+            (".github/workflows/ci.yml", "run: bun test --retry=2 ./test\n"),
+            (".github/workflows/ci.yml", "run: bun test --rerun-each 3 ./test\n"),
+            (".github/actions/x/action.yml", "  run: bun test --retry 2\n"),
+            ("scripts/x.sh", "bun test --retry=1\n"),
+            ("package.json", '{"scripts": {"test": "bun test --retry=1"}}\n'),
+            ("bunfig.toml", "retry = 3\n"),
+            ("test/a.test.ts", 'test("a", () => {}, { retry: 3 });\n'),
+            ("test/a.test.ts", 'test("a", () => {}, { repeats: 3 });\n'),
+        ]:
             path = os.path.join(d, *rel.split("/"))
             kept = None
             if os.path.exists(path):
@@ -108,12 +98,9 @@ def main():
                 os.remove(path)
             else:
                 write(path, kept)
-        write(os.path.join(d, "target", "pom.xml"), "<rerunFailingTestsCount>3</rerunFailingTestsCount>\n")
-        code, _, err = run("no-retries", d)
-        check("no-retries skips build output", code == 0, err)
 
     code, _, err = run("no-retries", os.path.dirname(HERE))
-    check("this repository names no reruns", code == 0, err)
+    check("this repository has no reruns", code == 0, err)
 
 
 if __name__ == "__main__":

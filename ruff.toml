@@ -10,3 +10,7 @@ ignore = [
     "FURB167", # re flag names
     "ISC004",  # implicit string concatenation in a collection
 ]
+
+# The short scripts that compare with JHarness 0.0.6: run by hand, they open a file and leave it to the end of the program.
+[lint.per-file-ignores]
+"scripts/{exit-codes,hostile-jharness,jh,quiet,test-map}.py" = ["SIM115", "PLW1510", "BLE001"]

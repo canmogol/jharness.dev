@@ -1,0 +1,154 @@
+# What a runner needs before JHarness's tests and programs run on it, in one place for every job (spec 138, D-173):
+# the OS sandbox, a systemd user session for the engine's limits, ripgrep, and tools that only their owner can change.
+name: host-setup
+description: bubblewrap with user namespaces, a systemd user session, ripgrep, the build tools of the tests, and Bun by its checksum
+
+inputs:
+  build-tools:
+    description: Go, pnpm 10 and 12, Yarn, uv, pytest (and Rust on macOS), which the tests of real build tools run (spec 118)
+    default: "false"
+  bun:
+    description: Bun and the development packages (scripts/setup.sh)
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    # rg backs api.grep and api.listFiles (D-027); without it the leak tests can't show that a search names nothing hidden.
+    # ALSA's settings let the dictation tests read a file as the microphone.
+    - name: ripgrep, bubblewrap and ALSA
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q ripgrep bubblewrap libasound2t64 libasound2-data
+        rg --version | head -1
+
+    - name: ripgrep
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      run: |
+        command -v rg || brew install --quiet ripgrep
+        rg --version | head -1
+
+    # The engine and every child process run in an OS sandbox (D-048): Seatbelt ships with macOS; Linux needs bubblewrap
+    # and unprivileged user namespaces, which Ubuntu 24.04 restricts through AppArmor.
+    - name: User namespaces for bubblewrap
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
+          echo "bwrap refused; allowing unprivileged user namespaces"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true
+        fi
+
+    # The engine's memory and task limits come from a cgroup of the user's systemd, which a runner has only while someone
+    # is logged in, unless the user lingers.
+    - name: A systemd user session for the engine's limits
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo loginctl enable-linger "$USER"
+        dir=/run/user/$(id -u)
+        for _ in $(seq 100); do [ -S "$dir/bus" ] && break; sleep 0.1; done
+        XDG_RUNTIME_DIR=$dir systemd-run --user --scope --quiet -p MemoryMax=64M true
+        echo "XDG_RUNTIME_DIR=$dir" >> "$GITHUB_ENV"
+
+    # More build tools (spec 118): the tests run the real pnpm, Yarn, uv and pytest; the image has pip and Cargo.
+    # Installed before the write bit is taken off the npm folders below.
+    - name: pnpm, Yarn, uv and pytest
+      if: inputs.build-tools == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        npm install -g --ignore-scripts pnpm@10.34.9 yarn@1.22.22
+        # pnpm 12 too, for a second run of the pnpm cases: its native binary, unpacked (no install script), with node beside it.
+        arch=$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64)
+        mkdir -p "$HOME/pnpm12/bin" "$RUNNER_TEMP/pnpm12"
+        (cd "$RUNNER_TEMP/pnpm12" && npm pack "@pnpm/exe.linux-$arch@12.26.0" --silent && tar -xzf ./*.tgz)
+        install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/pnpm12/bin/pnpm"
+        ln -s "$(readlink -f "$(command -v node)")" "$HOME/pnpm12/bin/node"
+        "$HOME/pnpm12/bin/pnpm" --version
+        # Into the home, as a user's own pipx puts them: the image points pipx at /opt, whose folders JHarness may
+        # refuse as writable by others (spec 015), which skipped the uv and pytest cases.
+        export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
+        pipx install uv==0.13.13
+        pipx install pytest==9.2.0
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    # The same tools on macOS (spec 118): Homebrew's node and Yarn share /opt/homebrew/bin, so Yarn finds node beside it;
+    # pnpm 12.26.0 is pinned; uv and pytest go into the home as on Linux; Cargo through rustup's stable toolchain in ~/.cargo.
+    - name: pnpm, Yarn, uv, pytest and Rust (macOS)
+      if: inputs.build-tools == 'true' && runner.os == 'macOS'
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      run: |
+        brew install node yarn
+        # pnpm pinned like Linux's, not Homebrew's moving one: the native binary, unpacked (no install script), with node beside it.
+        mkdir -p "$HOME/.local/pnpm/bin" "$RUNNER_TEMP/pnpm12"
+        (cd "$RUNNER_TEMP/pnpm12" && npm pack @pnpm/exe.darwin-arm64@12.26.0 --silent && tar -xzf ./*.tgz)
+        install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/.local/pnpm/bin/pnpm"
+        ln -s "$(readlink -f "$(command -v node)")" "$HOME/.local/pnpm/bin/node"
+        echo "$HOME/.local/pnpm/bin" >> "$GITHUB_PATH"
+        export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
+        command -v pipx || brew install pipx
+        pipx install uv==0.13.13
+        pipx install pytest==9.2.0
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        # The runner image ships rustup; no install script is downloaded and run.
+        if ! command -v rustup; then
+          echo "::error::rustup is missing from the macOS runner image"
+          exit 1
+        fi
+        rustup toolchain install stable --profile minimal
+        rustup default stable
+        echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+    - if: inputs.build-tools == 'true'
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: "1.27.4"
+        cache: false
+
+    # The runner images leave these writable by everyone, and JHarness starts no program that others can change (spec 015):
+    # without this the attacks through a build script and the tests of real tools would be skipped.
+    - name: Tools only their owner can change
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then
+          sudo chmod -R o-w /usr/local/bin /usr/local/lib/node_modules
+          for t in mvn gradle; do
+            sudo chmod -R o-w "$(dirname "$(dirname "$(readlink -f "$(command -v "$t")")")")"
+          done
+        fi
+        if command -v go > /dev/null; then chmod -R o-w "$RUNNER_TOOL_CACHE" || sudo chmod -R o-w "$RUNNER_TOOL_CACHE"; fi
+        for t in npm node mvn gradle rg; do
+          f=$(readlink -f "$(command -v "$t")") || continue
+          sudo chmod go-w "$f" "$(dirname "$f")"
+        done
+
+    # A tool that is missing would only skip its tests. On macOS the image decides whether Maven and Gradle are there.
+    - name: Every build tool is there
+      if: inputs.build-tools == 'true'
+      shell: bash
+      run: |
+        for t in npm node mvn gradle go gofmt pnpm yarn uv pytest pip3 cargo; do
+          if ! p=$(command -v "$t"); then
+            [ "$RUNNER_OS" = macOS ] || { echo "::error::$t is missing, so its tests would be skipped"; exit 1; }
+            echo "::warning::$t is missing, so its tests are skipped"
+            continue
+          fi
+          ls -ld "$(dirname "$p")" "$(readlink -f "$p")"
+        done
+
+    # Bun by its checksum, the packages by bun.lock, the original's source by its commit.
+    - name: Bun
+      if: inputs.bun == 'true'
+      shell: bash
+      run: scripts/setup.sh

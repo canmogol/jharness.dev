@@ -5,9 +5,9 @@ Fails, naming the difference, when:
 - a `#id` link has no element with that id, or the menu lacks one of its sections;
 - the install command on the page differs from the README's (its Install section's `curl ... install.sh` line);
 - the themes differ from the built-in ones: `default` first, then each theme file in
-  jharness-config/src/main/resources/dev/jharness/config/themes/, with its background, heading, keyword, string and
+  assets/themes/, with its background, heading, keyword, string and
   function colors (the default theme has no file: its colors are the Web UI's light default, the first `:root` of
-  jharness-web's app.css); the "N themes" heading counts them;
+  assets/web/app.css); the "N themes" heading counts them;
 - the page's words on the build attestation drift: #install-verify must be exactly VERIFY_TEXT; the Install block must
   hold SCRIPT_COMMENT, REQUIRE_COMMENT and the README's command with ` -s -- --require-attestation`; any other text
   or attribute that mentions the attestation fails; and README.md's Install section must still say README_WORDS
@@ -47,8 +47,8 @@ import sys
 from html.parser import HTMLParser
 
 SITE = "website"
-THEMES = "jharness-config/src/main/resources/dev/jharness/config/themes"
-APP_CSS = "jharness-web/src/main/resources/dev/jharness/web/app.css"
+THEMES = "assets/themes"
+APP_CSS = "assets/web/app.css"
 APP_VARS = {"background": "--bg", "heading": "--fg", "keyword": "--tok-keyword", "string": "--tok-string",
             "function": "--tok-function"}
 REQUIRE = " -s -- --require-attestation"
