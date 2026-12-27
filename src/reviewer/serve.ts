@@ -111,7 +111,8 @@ export async function run(args: readonly string[]): Promise<number> {
     await say({ event: "load", status: "error", error: (e as Error).message });
     return NOT_LOADED;
   }
-  await say({ event: "load", status: "ok", model: NAME, kernel: KERNEL, threads: o.threads, loadMs: since(from), rssMb: Math.round(process.memoryUsage.rss() / 1_048_576) });
+  await say({ event: "load", status: "ok", model: NAME, kernel: KERNEL, threads: o.threads, loadMs: since(from),
+    rssMb: Math.round(process.memoryUsage.rss() / 1_048_576) });
   for await (const line of lines(process.stdin)) {
     if (line?.trim() === "") continue;
     await say(await answer(model, line));

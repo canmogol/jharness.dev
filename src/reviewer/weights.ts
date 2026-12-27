@@ -60,8 +60,9 @@ export class Weights {
 
   #number(name: string, least: number, most: number, whole = true): number {
     const v = this.#gguf.settings.get(name);
+    if (v === undefined) throw new BadWeights("the weights file doesn't say its " + name);
     if (typeof v !== "number" || !(v >= least && v <= most) || whole && !Number.isInteger(v))
-      throw new BadWeights(v === undefined ? `the weights file doesn't say its ${name}` : `the weights file has a ${name} the reviewer can't use: ${String(v)}`);
+      throw new BadWeights(`the weights file has a ${name} the reviewer can't use: ${String(v)}`);
     return v;
   }
   /** A list of texts or numbers from the header. */

@@ -29,7 +29,7 @@ Last updated: 2026-12-27
 | Search | `rg` through the process runner; `src/process/walksearch.ts` when it isn't installed | `--pre`, `--search-zip` and `--follow` never (D-027) |
 | System calls | `bun:ffi` (`src/events/libc.ts`, the engine's lock, sound) | Files opened by descriptor, no link followed, nothing waited for |
 | Storage | JSONL session logs, JSON settings under `~/.jharness/` | No database |
-| Local reviewer model | `jharness-model-helper` | 0.0.6's own program, unchanged (D-108) |
+| Local reviewer model | `src/reviewer`, a mode of `jharness` | Laya's forward pass in TypeScript over Workers; its matrix products in a WebAssembly SIMD module, C built by Zig 0.17.1 during development and checked in (D-311) |
 | Tests | `bun test`; `compare/` runs 0.0.6's Java classes on the same input (D-304) | Python scripts for hostile code, terminals and whole programs |
 
 ## Limits for agent code

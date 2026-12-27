@@ -93,10 +93,12 @@ export function resolve(name: string, workspace: string | null, pathEnv = Enviro
  *
  * @param binary the running jharness, or null when this process isn't one
  */
-export function reviewerProgram(workspace: string, binary: string | null = P.fileName(process.execPath) === JHARNESS ? process.execPath : null): Executable | string {
+export function reviewerProgram(workspace: string, binary: string | null = P.fileName(process.execPath) === JHARNESS ? process.execPath : null,
+): Executable | string {
   if (binary === null) return "JHarness runs from its source, and only the built program can run the model (./build.sh makes it)";
   const file = place(binary);
-  if (file === null || !isPlainFile(file) || !isExecutable(file)) return `${binary} isn't there any more; JHarness was updated or removed while it ran, so start it again`;
+  if (file === null || !isPlainFile(file) || !isExecutable(file))
+    return `${binary} isn't there any more; JHarness was updated or removed while it ran, so start it again`;
   if (P.startsWith(file, RealPath.orAbsolute(workspace))) return `${file} is in the project folder, from which JHarness starts no program of its own`;
   if (othersCanWrite(file) || othersCanWrite(P.parent(file)!)) return `others can change ${file} or its folder (chmod o-w takes that from them)`;
   return new Executable(JHARNESS, file);

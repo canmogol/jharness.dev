@@ -101,7 +101,8 @@ EXPORT(multiply) void multiply(float *restrict out, int stride, const uint8_t *w
         // sum += both scales * products, rounded once, as a fused multiply-add does: in doubles the product is exact.
         v128_t both = wasm_f32x4_mul(load(row_scales + b * 4), wasm_v128_load32_splat(scale + b));
         v128_t low = wasm_f64x2_add(wasm_f64x2_mul(low_doubles(both), wasm_f64x2_convert_low_i32x4(products)), low_doubles(sum));
-        v128_t high = wasm_f64x2_add(wasm_f64x2_mul(low_doubles(high_half(both)), wasm_f64x2_convert_low_i32x4(high_half(products))), low_doubles(high_half(sum)));
+        v128_t high = wasm_f64x2_add(wasm_f64x2_mul(low_doubles(high_half(both)), wasm_f64x2_convert_low_i32x4(high_half(products))),
+          low_doubles(high_half(sum)));
         sum = wasm_i64x2_shuffle(wasm_f32x4_demote_f64x2_zero(low), wasm_f32x4_demote_f64x2_zero(high), 0, 2);
       }
       wasm_v128_store(out + t * stride + r, sum);

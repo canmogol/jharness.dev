@@ -59,7 +59,9 @@ export interface Plan {
   readonly outputScale: Address;
   readonly types: Address;
   /** What makes a token's numbers a score: normalize, multiply, GELU, and the sum of what is left times `out`. */
-  readonly scorer: { readonly scale: Address; readonly bias: Address; readonly dense: Matrix; readonly denseBias: Address; readonly out: Address; readonly outBias: Address };
+  readonly scorer: {
+    readonly scale: Address; readonly bias: Address; readonly dense: Matrix; readonly denseBias: Address; readonly out: Address; readonly outBias: Address;
+  };
   readonly control: Address;
   /** For each token: its position and its option, then its place among the rotations of far and near blocks. */
   readonly positions: Address;
@@ -90,7 +92,8 @@ export function layOut(weights: Weights, rooms: number): { readonly plan: Plan; 
     return at;
   };
   const blocks = between.map((b, i): Block => {
-    const encoder = i < encoders, name = `blk.${i}.`, up = encoder ? 2 * b : b, bias = (of: string, count: number): Address => encoder ? 0 : vector(`${name}${of}.bias`, count);
+    const encoder = i < encoders, name = `blk.${i}.`, up = encoder ? 2 * b : b;
+    const bias = (of: string, count: number): Address => encoder ? 0 : vector(`${name}${of}.bias`, count);
     return {
       encoder, far: i % shape.every === 0, between: b,
       // The first block has none: the embeddings were normalized just before.
@@ -107,14 +110,17 @@ export function layOut(weights: Weights, rooms: number): { readonly plan: Plan; 
     shape, blocks, embedding: weights.matrix("token_embd.weight", shape.vocabulary, dim), embeddingScale: vector("token_embd_norm.weight", dim),
     outputScale: vector("output_norm.weight", dim), types: vector("token_types.weight", 3 * dim),
     scorer: {
-      scale: vector("cls.norm.weight", dim), bias: vector("cls.norm.bias", dim), dense: weights.matrix("cls.weight", dim, dim), denseBias: vector("cls.bias", dim),
+      scale: vector("cls.norm.weight", dim), bias: vector("cls.norm.bias", dim),
+      dense: weights.matrix("cls.weight", dim, dim), denseBias: vector("cls.bias", dim),
       out: vector("cls.output.weight", dim), outBias: vector("cls.output.bias", 1),
     },
     control: room(64), positions: numbers(1), options: numbers(1),
     rotations: { farCosines: numbers(half), farSines: numbers(half), nearCosines: numbers(half), nearSines: numbers(half) },
-    hidden: numbers(dim), steps: room(T * widest * 2), scales: numbers(widest / BLOCK), wide: numbers(Math.max(...blocks.flatMap(b => [b.qkv.rows, b.up.rows]))), narrow: numbers(dim),
+    hidden: numbers(dim), steps: room(T * widest * 2), scales: numbers(widest / BLOCK),
+    wide: numbers(Math.max(...blocks.flatMap(b => [b.qkv.rows, b.up.rows]))), narrow: numbers(dim),
     rooms: Array.from({ length: rooms }, (): Room => ({
-      stack: room(STACK) + STACK, rows: room(ROWS * rowBytes(widest)), unpacked: room(4 * widest * 2 + 4 * widest / BLOCK * 4), line: room(widest * 4), weights: numbers(1), seen: room(T),
+      stack: room(STACK) + STACK, rows: room(ROWS * rowBytes(widest)), unpacked: room(4 * widest * 2 + 4 * widest / BLOCK * 4),
+      line: room(widest * 4), weights: numbers(1), seen: room(T),
     })),
   };
   const pages = Math.ceil(next / PAGE);

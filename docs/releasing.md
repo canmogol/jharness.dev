@@ -47,7 +47,7 @@ What a trial can't show: the attestation, the page of the release, and the push 
 
 | File | What |
 | --- | --- |
-| `jharness-linux-amd64.tar.gz`, `jharness-linux-aarch64.tar.gz`, `jharness-macos-aarch64.tar.gz` | `jharness-TARGET/{jharness, jharness-engine, jharness-model-helper, sbom.cdx.json, LICENSE, THIRD-PARTY-NOTICES.md, third-party-licenses/, README.md}` |
+| `jharness-linux-amd64.tar.gz`, `jharness-linux-aarch64.tar.gz`, `jharness-macos-aarch64.tar.gz` | `jharness-TARGET/{jharness, jharness-engine, sbom.cdx.json, LICENSE, THIRD-PARTY-NOTICES.md, third-party-licenses/, README.md}` |
 | `sbom-TARGET.cdx.json` | Each archive's bill of materials (CycloneDX), the same as in it |
 | `SHA256SUMS` | `sha256sum` lines for the three archives |
 | `install.sh` | The installer, the same as `scripts/install.sh` at the tag |
@@ -57,7 +57,7 @@ Names carry no version, so `releases/latest/download/NAME` always gives the newe
 
 The license texts are in the repository, in `third-party-licenses/`, and each archive has them all. For another Bun, `python3 -I scripts/bun-licenses.py write work/licenses` writes `third-party-licenses/bun/` anew ([static-analysis.md](testing/static-analysis.md#what-the-programs-are-made-of)).
 
-`jharness-model-helper`, which the local reviewer needs, is JHarness 0.0.6's own program, the last Java version's, unchanged: `scripts/model-helper.sh` takes it from that release's archive, by the checksum in `scripts/model-helper.sha256`.
+0.0.7 and earlier had a third program, `jharness-model-helper`. `scripts/install.sh` lists the SHA-256 of each one that a release had, and an update removes a file beside `jharness` only when it is one of them. The installer still places it from an archive that has it, so `JHARNESS_VERSION=0.0.7` works.
 
 ## Checking a download
 
@@ -73,4 +73,4 @@ The attestation shows that the file was built by this repository's release workf
 
 ## Trying the scripts
 
-`scripts/release-check.sh bin/here TARGET $(scripts/model-helper.sh TARGET work/helper)` packs the programs that `./build.sh` made and installs them from a `file://` folder. It also checks that a tampered checksum is refused and that the formula names the three archives. CI runs it on every target. `scripts/install-check.sh` runs `install.sh` against a stand-in `gh` and checks each attestation outcome, an update of 0.0.6 and one that breaks off; the lint job runs it.
+`scripts/release-check.sh bin/here TARGET` packs the programs that `./build.sh` made and installs them from a `file://` folder. It also checks that a tampered checksum is refused and that the formula names the three archives. CI runs it on every target. `scripts/install-check.sh` runs `install.sh` against a stand-in `gh` and checks each attestation outcome, an update of 0.0.6 and one that breaks off; the lint job runs it.

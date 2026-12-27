@@ -1,5 +1,5 @@
-// The local reviewer's model process, the model helper (spec 075, D-311): jharness itself in a mode of its own (reviewer/serve.ts), started through the runner in
-// the OS sandbox with no network, no project folder and nothing to write to but the session's temp folder.
+// The local reviewer's model process, the model helper (spec 075, D-311): jharness itself in a mode of its own (reviewer/serve.ts), started through the runner
+// in the OS sandbox with no network, no project folder and nothing to write to but the session's temp folder.
 //
 // `start` loads it in the background, so the load overlaps the session's start. A review that comes while it loads waits for the load (up to LOAD_WAIT);
 // its own timeout then bounds the answer. Requests go one at a time, each with an id that the helper echoes, so an answer that arrives after its review gave up

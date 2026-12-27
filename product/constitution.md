@@ -2,15 +2,15 @@
 
 The rules every feature must follow. A feature's `plan.md` must pass the constitution check below before tasks are written. Changing an article needs a new entry in `decisions.md` that says why.
 
-Version 2.1 · Ratified 2026-11-16 · Amended 2026-12-27 (Article XI, its check and the gates: spec before code again, D-310), 2026-12-25 (Articles I, II, III, V, VI, IX, X, XI and the check: TypeScript on Bun, D-300 to D-304), 2026-12-14 (Article IV: language servers, D-202), 2026-12-05 (Article V: servers the user can open, D-126), 2026-12-01 (Articles I and IV: the local reviewer's model helper, D-108), 2026-11-24 (Articles IV and V: tool definition files, D-066), 2026-11-20 (Article V: Gradle loopback on macOS, D-050), 2026-11-17 (Article VII: reviewer only tightens, D-031; Article III: JS-only hooks, D-022, and configurable limit values, D-003; Article IV: stdio MCP servers, D-023, and `rg`, D-027)
+Version 2.2 · Ratified 2026-11-16 · Amended 2026-12-27 (Articles I, IV, IX and the check: the local reviewer as a mode of `jharness`, D-311; Article XI, its check and the gates: spec before code again, D-310), 2026-12-25 (Articles I, II, III, V, VI, IX, X, XI and the check: TypeScript on Bun, D-300 to D-304), 2026-12-14 (Article IV: language servers, D-202), 2026-12-05 (Article V: servers the user can open, D-126), 2026-12-01 (Articles I and IV: the local reviewer's model helper, D-108), 2026-11-24 (Articles IV and V: tool definition files, D-066), 2026-11-20 (Article V: Gradle loopback on macOS, D-050), 2026-11-17 (Article VII: reviewer only tightens, D-031; Article III: JS-only hooks, D-022, and configurable limit values, D-003; Article IV: stdio MCP servers, D-023, and `rg`, D-027)
 
 ---
 
 ## Articles
 
 ### I. One program and its engine
-JHarness ships as two programs side by side: `jharness`, the host, and `jharness-engine`, which only runs agent code. The host starts one engine process for each run of agent code, locked by the operating system before the code arrives, and ends it with the run. The only other child processes are the host's typed tool operations (Article IV). One exception: `jharness-model-helper`, the last Java version's own, may lie beside them and runs only for the optional local reviewer, as a child process with no network ([D-108](decisions.md#d-108--local-reviewer-laya-in-a-shipped-helper-binary)).
-*Source: D-001, D-002, D-108, D-300, D-301*
+JHarness ships as two programs side by side: `jharness`, the host, and `jharness-engine`, which only runs agent code. The host starts one engine process for each run of agent code, locked by the operating system before the code arrives, and ends it with the run. The only other child processes are the host's typed tool operations and `jharness` itself in a mode of its own (Article IV).
+*Source: D-001, D-002, D-300, D-301, D-311*
 
 ### II. The host owns every side effect
 Files, network, processes, model calls and secrets are handled only by host code. Agent JavaScript reaches them only through the `api` facade, and every `api` call goes through permissions.
@@ -27,8 +27,8 @@ Agent code needs bubblewrap on Linux and, for the hard memory limit, a systemd u
 *Source: D-003, D-004, D-022, D-301, D-302*
 
 ### IV. No shell
-Agent code cannot start processes. The host starts processes only through `ProcessRunner`: typed git and `rg` operations, typed operations from tool definition files (Maven, Gradle, npm and any tool the user or a trusted project defines), stdio MCP servers from the user's own configuration, language servers from the user's own `languageServers` settings or the shipped ones, only in a trusted project, in the OS sandbox with no network unless the user's entry allows it through the proxy and with memory and CPU-time limits from configuration ([D-202](decisions.md#d-202--language-server-diagnostics-after-edits)), and `jharness-model-helper` from the folder of the running `jharness` binary. A tool definition maps typed, pattern-checked fields to fixed arguments; it never passes free-form arguments, and it may not name a shell or a command runner as its executable. Every process gets an argv list: never `sh -c`, never a command string built by concatenation, never an executable from inside the workspace except a wrapper that a definition in the user's own folder names, in a trusted project.
-*Source: D-008, D-009, D-023, D-027, D-066, D-108, D-202*
+Agent code cannot start processes. The host starts processes only through `ProcessRunner`: typed git and `rg` operations, typed operations from tool definition files (Maven, Gradle, npm and any tool the user or a trusted project defines), stdio MCP servers from the user's own configuration, language servers from the user's own `languageServers` settings or the shipped ones, only in a trusted project, in the OS sandbox with no network unless the user's entry allows it through the proxy and with memory and CPU-time limits from configuration ([D-202](decisions.md#d-202--language-server-diagnostics-after-edits)), and the running `jharness` itself in the mode that runs the optional local reviewer's model, in the OS sandbox with no network and no project folder ([D-311](decisions.md#d-311--the-local-reviewer-is-a-mode-of-jharness)). A tool definition maps typed, pattern-checked fields to fixed arguments; it never passes free-form arguments, and it may not name a shell or a command runner as its executable. Every process gets an argv list: never `sh -c`, never a command string built by concatenation, never an executable from inside the workspace except a wrapper that a definition in the user's own folder names, in a trusted project.
+*Source: D-008, D-009, D-023, D-027, D-066, D-202, D-311*
 
 ### V. All network traffic goes through the host proxy
 Every outbound connection, from the host's own HTTP client and from every command-line tool, goes through the host egress proxy and its rules files. No code may build an HTTP client or open a socket that skips it. Build tools run in an OS sandbox that only allows the proxy port. One exception: on macOS, a tool whose definition sets `loopback` (the shipped Gradle definition, for Gradle's daemon) may also use any loopback port, which also lets it accept connections from the LAN ([D-050](decisions.md#d-050--gradle-on-macos-uses-loopback)). Only definitions in the user's own folder may set it. Connections may also come *in*: an operation whose definition in the user's own folder sets `serves`, running in the background, may accept connections on that one port from the user's computer (on Linux through a forward that listens on loopback only; on macOS, where Seatbelt can't tell loopback from all addresses, the LAN may reach it too). Its outbound traffic still goes only to the proxy ([D-126](decisions.md#d-126--dev-servers-the-user-can-open)).
@@ -47,8 +47,8 @@ Everything that happens is a JSON event with a host-stamped envelope, appended t
 *Source: D-006*
 
 ### IX. Bun alone
-The programs are TypeScript in strict mode, built with `bun build --compile` for Linux x86-64, Linux ARM64 and macOS on Apple silicon, all from one machine. They have no npm package at run time: use what Bun brings, or write a small client of our own. Development packages are pinned. The Bun version is pinned with its checksum, and a new one is adopted only after the hostile, escape and platform tests pass with it on all three systems. The host is built so that it can't turn text into code and reads neither `.env` nor `bunfig.toml`.
-*Source: D-021, D-300, D-303*
+The programs are TypeScript in strict mode, built with `bun build --compile` for Linux x86-64, Linux ARM64 and macOS on Apple silicon, all from one machine. They have no npm package at run time: use what Bun brings, or write a small client of our own. Development packages are pinned. One part isn't TypeScript: the local reviewer's WebAssembly module, C built by a compiler that is pinned by its checksum and used only in development; the built file is checked in, and CI builds it again and compares the bytes. The Bun version is pinned with its checksum, and a new one is adopted only after the hostile, escape and platform tests pass with it on all three systems. The host is built so that it can't turn text into code and reads neither `.env` nor `bunfig.toml`.
+*Source: D-021, D-300, D-303, D-311*
 
 ### X. Security is tested, not assumed
 Every security rule (Articles III, IV, V, VII) has automated tests, on the built programs too, on all three systems. Every security bug found becomes a regression test before it is fixed.
@@ -73,7 +73,7 @@ Copy this into each feature's `plan.md` and answer every line.
 | VI | Does it pass anything but strings or JSON between host and engine? | |
 | VII | Does it change approvals, trust or secret handling? | |
 | VIII | Does every new action emit an event? | |
-| IX | Does it add a package at run time, or text turned into code in the host? | |
+| IX | Does it add a package at run time, text turned into code in the host, or a built file that CI doesn't build again and compare? | |
 | X | Are the security rules it touches covered by tests? | |
 | XI | Does every task trace to an acceptance criterion? | |
 

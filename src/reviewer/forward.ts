@@ -16,6 +16,7 @@ export interface Job {
   /** How many of the model's blocks to go through; tests look at what comes out of each. */
   readonly blocks: number;
 }
+export const SHORTER = "the weights file is shorter than when it was loaded";
 /** Thrown in a thread when another one failed. */
 export class Stopped extends Error {}
 
@@ -27,17 +28,20 @@ export class Station {
   readonly kernel: Kernel;
   readonly line: number;
   protected readonly bytes: Uint8Array;
-  constructor(protected readonly plan: Plan, protected readonly id: number, protected readonly fd: number, memory: WebAssembly.Memory, module: WebAssembly.Module) {
+  constructor(protected readonly plan: Plan, protected readonly id: number, protected readonly fd: number, memory: WebAssembly.Memory,
+    module: WebAssembly.Module) {
     this.bytes = new Uint8Array(memory.buffer);
     this.kernel = instance(module, memory, plan.rooms[id]!.stack);
     this.line = plan.rooms[id]!.line;
   }
   /** Rounds the numbers of token `t` for the next product. */
-  round(x: number, t: number, count: number): void { this.kernel.quantize(x, this.plan.steps + t * count * 2, this.plan.scales + t * count / BLOCK * 4, count); }
+  round(x: number, t: number, count: number): void {
+    this.kernel.quantize(x, this.plan.steps + t * count * 2, this.plan.scales + t * count / BLOCK * 4, count);
+  }
   /** Rows `from` to `to`, at most ROWS, of a matrix in the file times the rounded numbers of each token. */
   multiply(out: number, { at, rows, columns }: Matrix, from: number, to: number, tokens: number): void {
     const { rows: read, unpacked } = this.plan.rooms[this.id]!, size = rowBytes(columns);
-    if (!readFully(this.fd, this.bytes.subarray(read, read + (to - from) * size), at + from * size)) throw new Error("the weights file is shorter than when it was loaded");
+    if (!readFully(this.fd, this.bytes.subarray(read, read + (to - from) * size), at + from * size)) throw new Error(SHORTER);
     this.kernel.multiply(out + from * 4, rows, read, to - from, columns / BLOCK, this.plan.steps, this.plan.scales, tokens, unpacked);
   }
 }
@@ -94,7 +98,8 @@ export class Thread extends Station {
     }
   }
   #attention(b: Block, tokens: number): void {
-    const { shape: { dim, heads, width, epsilon }, rotations: r, hidden, wide, narrow } = this.plan, { kernel, line } = this, { weights, seen } = this.plan.rooms[this.id]!, bytes = dim * 4;
+    const { shape: { dim, heads, width, epsilon }, rotations: r, hidden, wide, narrow } = this.plan, { kernel, line } = this, bytes = dim * 4;
+    const { weights, seen } = this.plan.rooms[this.id]!;
     this.#each(tokens, 4, t => {
       const x = hidden + t * bytes;
       if (b.attentionScale !== 0) kernel.normalize(line, x, b.attentionScale, b.attentionBias, dim, epsilon);
@@ -138,7 +143,8 @@ export class Thread extends Station {
   }
   /** Which tokens this one may read: in the encoder not another option's, and in most blocks only the near ones. */
   #look(b: Block, t: number, tokens: number): void {
-    const { window } = this.plan.shape, { seen } = this.plan.rooms[this.id]!, positions = this.#positions, options = this.#options, position = positions[t]!, option = options[t]!;
+    const { window } = this.plan.shape, { seen } = this.plan.rooms[this.id]!, positions = this.#positions, options = this.#options;
+    const position = positions[t]!, option = options[t]!;
     if (!b.encoder) { this.bytes.fill(1, seen, seen + tokens); return; }
     for (let j = 0; j < tokens; j++) {
       const other = options[j]!, apart = option !== 0 && other !== 0 && option !== other;

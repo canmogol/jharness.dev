@@ -4,10 +4,11 @@
 | --- | --- | --- | --- |
 | `src/engine` | the isolate half of `jharness-sandbox` | Starting, locking, watching and stopping the engine; `worker/` is the engine's own program | `events` |
 | `src/events` | `jharness-events` | Events, bus, session log, body log, real paths, clock, JSON, safe file opening | nothing |
+| `src/reviewer` | `jharness-model-helper` | The local reviewer's model: a process of its own, `jharness __reviewer` (D-311). It reads its input and the weights and nothing else | `events` |
 | `src/config` | `jharness-config` | Settings, profiles, themes, secrets | `events` |
 | `src/security` | `jharness-security` | File policy, permissions, trust | `config`, `events` |
 | `src/net` | `jharness-net` | Egress proxy, rules, HTTP, forges, reviewers | `security`, `config`, `events` |
-| `src/process` | `jharness-process` | Child sandbox, process runner, git, build tools, search | `net` and below |
+| `src/process` | `jharness-process` | Child sandbox, process runner, git, build tools, search | `net` and below; of `reviewer` only the mode's name and arguments (`mode.ts`) |
 | `src/llm` | `jharness-llm` | Model providers, replay and recording | `net`, `config`, `events` |
 | `src/mcp` | `jharness-mcp` | MCP client | `process` and below |
 | `src/lsp` | `jharness-lsp` | Language servers, code edits | `process` and below |
@@ -20,7 +21,7 @@
 
 ## One thread
 
-The host has one thread for everything. What blocked a thread in Java is a promise here:
+The host has one thread for everything. Only the local reviewer's model, in its own process, computes in several (`src/reviewer/crew.ts`). What blocked a thread in Java is a promise here:
 
 - What Java kept per thread (`Caller`, `Unattended`) follows a chain of calls through `AsyncLocalStorage`.
 - `synchronized` around code that awaits becomes `Mutex` (`src/events/mutex.ts`); around code that doesn't, nothing.

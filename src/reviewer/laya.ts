@@ -1,7 +1,7 @@
 // Laya, the local reviewer's model: how likely is it that a statement holds, given a state? The model is a ModernBERT that reads the question, its two
 // options and the state at once (prompt.ts), goes through them in many threads (forward.ts), and gives a score at each option.
 import { Crew } from "./crew.ts";
-import { Station } from "./forward.ts";
+import { SHORTER, Station } from "./forward.ts";
 import { readFully } from "./gguf.ts";
 import { compile } from "./kernel.ts";
 import { layOut, MAX_TOKENS, ROWS, type Plan } from "./plan.ts";
@@ -74,8 +74,9 @@ export class Laya {
 
   /** The numbers that token `t` starts with: its row of the vocabulary's matrix, normalized. */
   #embed(id: number, t: number): void {
-    const { embedding, embeddingScale, hidden, shape: { dim, epsilon } } = this.#plan, size = rowBytes(dim), row = Buffer.allocUnsafe(size), at = hidden + t * dim * 4;
-    if (!readFully(this.#weights.fd, row, embedding.at + id * size)) throw new Error("the weights file is shorter than when it was loaded");
+    const { embedding, embeddingScale, hidden, shape: { dim, epsilon } } = this.#plan, size = rowBytes(dim), at = hidden + t * dim * 4;
+    const row = Buffer.allocUnsafe(size);
+    if (!readFully(this.#weights.fd, row, embedding.at + id * size)) throw new Error(SHORTER);
     for (let b = 0; b < dim / BLOCK; b++) {
       const scale = half(row.readUInt16LE(b * BLOCK_BYTES));
       for (let i = 0; i < BLOCK; i++) this.#numbers[at / 4 + b * BLOCK + i] = scale * row.readInt8(b * BLOCK_BYTES + 2 + i);
@@ -109,5 +110,6 @@ export class Laya {
 /** A number in half precision. */
 function half(h: number): number {
   const exponent = h >> 10 & 31, fraction = h & 1023, sign = h >> 15 ? -1 : 1;
-  return exponent === 0 ? sign * fraction * 2 ** -24 : exponent === 31 ? sign * (fraction === 0 ? Infinity : NaN) : sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
+  if (exponent === 31) return fraction === 0 ? sign * Infinity : NaN;
+  return exponent === 0 ? sign * fraction * 2 ** -24 : sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
 }
