@@ -90,27 +90,27 @@ describe("the notices", () => {
     for (const p of ["jharness", "jharness-engine"]) file(join(bin, p), "a program");
     expect(ran(["sh", "scripts/package.sh", bin, "linux-amd64", join(at, "out")]).code).toBe(0);
     const held = ran(["tar", "-tzf", join(at, "out/jharness-linux-amd64.tar.gz")]).out.split("\n");
-    expect(named.length).toBeGreaterThan(20);
+    expect(named.length).toBeGreaterThan(10);
     for (const f of ["THIRD-PARTY-NOTICES.md", "LICENSE", ...named]) expect(held).toContain("jharness-linux-amd64/" + f);
   });
-  // A copyright line to fill in says nobody's name. The appendix of a license says how to use it; what is in works.txt and the model helper's files is as their
+  // A copyright line to fill in says nobody's name. The appendix of a license says how to use it; what is in works.txt is as its
   // authors have it.
   const TEMPLATE = /copyright (\(c\) )?[<[{](year|yyyy|owner|copyright holders|fullname)/i,
     template = (t: string): boolean => TEMPLATE.test(t.replace(/^ +Copyright (\[yyyy\] \[name of copyright owner\]|\(C\) <year>  <name of author>)$/gm, ""));
   test("no text is a template", () => {
     for (const t of ["MIT License\n\nCopyright (c) <year> <copyright holders>\n", "Copyright (c) <year> <owner>.\n", "Copyright (c) [year] [copyright holders]\n"]) expect(template(t), t).toBe(true);
-    for (const f of texts.filter(f => f !== "bun/works.txt" && !f.endsWith("rust-dependencies.txt"))) expect(template(readFileSync(join(LICENSES, f), "utf8")), f).toBe(false);
+    for (const f of texts.filter(f => f !== "bun/works.txt")) expect(template(readFileSync(join(LICENSES, f), "utf8")), f).toBe(false);
     for (const f of texts) expect(statSync(join(LICENSES, f)).size, f).toBeGreaterThan(50);
   });
   test("each component of the bill of materials has its part", () => {
     for (const t of ["linux-amd64", "linux-aarch64", "macos-aarch64"]) {
       const { components } = JSON.parse(ran(["python3", "-I", "scripts/sbom.py", "write", t]).out) as { components: { name: string; version: string }[] };
       for (const c of components) {
-        const part = n.split(/^## /m).find(p => p.toLowerCase().startsWith(c.name === "bun" ? "bun" : "the model helper"));
+        const part = n.split(/^## /m).find(p => p.toLowerCase().startsWith(c.name));
         expect(part, c.name).toContain(c.version);
         expect(part, c.name).toMatch(/\(third-party-licenses\//);
       }
-      expect(components.map(c => c.name)).toEqual(["bun", "jharness-model-helper"]);
+      expect(components.map(c => c.name)).toEqual(["bun"]);
     }
   });
   test("the texts are those of the pinned Bun: after a change, scripts/bun-licenses.py and a look at what is new", () => {
@@ -142,7 +142,8 @@ describe("the notices", () => {
     expect(rows.filter(r => !heads.includes(r) && !r.split(", ").every(x => heads.includes(x)) && !/^(MIT|license here|several licenses|BSD 3-Clause)/.test(r))).toEqual([]);
   });
   test("whose code or tables were taken over is named", () => {
-    for (const [f, work] of [["src/cli/width.ts", "JLine"], ["src/host/diffs.ts", "java-diff-utils"], ["src/net/html.ts", "jsoup"], ["src/cli/options.ts", "picocli"]] as const) {
+    for (const [f, work] of [["src/cli/width.ts", "JLine"], ["src/host/diffs.ts", "java-diff-utils"], ["src/net/html.ts", "jsoup"], ["src/cli/options.ts", "picocli"],
+      ["src/reviewer/kernel.c", "ModelJars"], ["src/reviewer/kernel.c", "ggml"], ["src/reviewer/prompt.ts", "Laya"]] as const) {
       expect(text(f), f).toContain(work);
       expect(n).toContain("`" + f + "`");
       expect(n).toMatch(new RegExp(`^\\| ${work}[ ,].*third-party-licenses/`, "m"));

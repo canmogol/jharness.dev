@@ -129,7 +129,7 @@ EXPORT(add) void add(float *out, const float *x, int count) {
   for (int i = 0; i < count; i += 4) wasm_v128_store(out + i, wasm_f32x4_add(load(out + i), load(x + i)));
 }
 
-// e^x for x up to 0, right to about a double's last bit: x is n * ln 2 + r, with ln 2 in two parts, and e^r is its series.
+// e^x for x up to 0, right to about a double's last bit: x is n * ln 2 + r, with ln 2 in two parts, its first 32 bits and the rest, and e^r is its series.
 static inline double exponential(double x) {
   if (x < -700) return 0;
   double n = __builtin_rint(x * 1.4426950408889634), r = (x - n * 6.93147180369123816490e-01) - n * 1.90821492927058770002e-10;

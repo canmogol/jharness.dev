@@ -41,10 +41,10 @@ for t in linux-amd64 linux-aarch64 macos-aarch64; do
 }
 EOF
   echo notices > "$work/pkg/jharness-$t/THIRD-PARTY-NOTICES.md"
-  mkdir -p "$work/pkg/jharness-$t/third-party-licenses/bun" "$work/pkg/jharness-$t/third-party-licenses/org.slf4j/slf4j-api"
-  echo text > "$work/pkg/jharness-$t/third-party-licenses/GFTC.txt"
+  mkdir -p "$work/pkg/jharness-$t/third-party-licenses/bun" "$work/pkg/jharness-$t/third-party-licenses/org.jsoup/jsoup"
+  echo text > "$work/pkg/jharness-$t/third-party-licenses/Apache-2.0.txt"
   echo "all works" > "$work/pkg/jharness-$t/third-party-licenses/bun/works.txt"
-  echo "deeper" > "$work/pkg/jharness-$t/third-party-licenses/org.slf4j/slf4j-api/LICENSE.txt"
+  echo "deeper" > "$work/pkg/jharness-$t/third-party-licenses/org.jsoup/jsoup/LICENSE.txt"
   tar -C "$work/pkg" -czf "$dist/jharness-$t.tar.gz" "jharness-$t"
 done
 (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
@@ -109,7 +109,7 @@ install pass "$work/gh"
 unset JHARNESS_DOC_DIR
 doc_whole "$work/docs"
 rm "$work/docs/third-party-licenses/bun/works.txt"
-echo old > "$work/docs/third-party-licenses/GFTC.txt"
+echo old > "$work/docs/third-party-licenses/Apache-2.0.txt"
 export JHARNESS_DOC_DIR="$work/docs"
 install pass "$work/gh"
 unset JHARNESS_DOC_DIR
