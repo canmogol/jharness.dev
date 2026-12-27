@@ -61,15 +61,19 @@ describe("jharness without its engine", () => {
       [() => { copyFileSync(ENGINE, engine); chmodSync(engine, 0o644); }, "isn't executable"],
       [() => writeFileSync(engine, "<html>404</html>", { mode: 0o755 }), "isn't a program for this system"],
       [() => writeFileSync(engine, "", { mode: 0o755 }), "isn't a program for this system"],
+      [() => symlinkSync(engine, engine), "can't be reached (ELOOP)"],
+      // Nobody keeps root out of a folder.
+      ...process.getuid!() === 0 ? [] : [[() => { mkdirSync(join(at, "closed"), { mode: 0 }); symlinkSync(join(at, "closed/engine"), engine); }, "can't be reached (EACCES)"] as [() => void, string]],
     ];
     for (const [make, what] of wrong) {
       make();
       const { code, err } = run(alone);
-      rmSync(engine, { recursive: true });
+      rmSync(engine, { recursive: true, force: true });
       expect(code, what).toBe(1);
       expect(err.split("\n")[0]).toStartWith(`jharness: The agent can't run any code here, so it can't do its work: ${engine} ${what}.`);
       expect(err.split("\n")[0]).toEndWith(INSTALL);
     }
+    if (process.getuid!() !== 0) chmodSync(join(at, "closed"), 0o700); // so that it can be removed
   });
 });
 

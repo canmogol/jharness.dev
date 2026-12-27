@@ -116,8 +116,10 @@ describe("the notices", () => {
   // A function that a file took from elsewhere has its notice in the middle, and some works only a remark names.
   test("works that Bun's list leaves out are there too", () => {
     const works = text("third-party-licenses/bun/works.txt"), files = text("third-party-licenses/bun/webkit.txt");
-    for (const w of ["Lightning CSS", "Servo", "ws", "Yarn's package extensions", "md4c", "minimatch, in Node.js", "SonicBoom"]) expect(works, w).toMatch(new RegExp(`^${w}\\n    `, "m"));
-    for (const s of ["Developed at SunSoft", "Copyright (C) 2004 by Sun Microsystems", "IDIAP Research Institute nor the names"]) expect(files, s).toContain(s);
+    for (const w of ["Lightning CSS", "Servo", "ws", "Yarn's package extensions", "md4c", "minimatch, in Node.js", "SonicBoom", "zhp"]) expect(works, w).toMatch(new RegExp(`^${w}\\n    `, "m"));
+    for (const s of ["Developed at SunSoft", "Copyright (C) 2004 by Sun Microsystems", "IDIAP Research Institute nor the names",
+      "The Abseil Authors", "The fast_float authors", "Research In Motion"]) expect(files, s).toContain(s);
+    expect(text("third-party-licenses/bun/source-files.txt")).toMatch(/Copyright \(C\) 1996-2016 Free Software Foundation[^]{0,200}permitted\s+provided the copyright notice and this notice are preserved/);
     for (const w of ["Lightning CSS", "Servo", "`postcss-values-parser`", "`cssparser`", "`dtoa-short`", "`selectors`"]) expect(/^- \*\*Files under the Mozilla.*$/m.exec(n)![0], w).toContain(w);
   });
   test("each work that Bun's own list names has its text", () => {

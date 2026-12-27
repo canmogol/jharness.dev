@@ -49,6 +49,7 @@ REMARKED = [
     ("end-of-stream", "npm end-of-stream", "bun/src/js/internal/streams/end-of-stream.ts", "mafintosh/end-of-stream"),
     ("pump", "npm pump", "bun/src/js/internal/streams/pipeline.ts", "mafintosh/pump"),
     ("ci-info", "npm ci-info 4.0.0", "bun/src/bun_core/ci_info.rs", "ci-info@4.0.0"),
+    ("zhp", "github frmdstryr/zhp", "bun/src/websocket/frame.rs", "frmdstryr/zhp"),
     ("vitest", "github vitest-dev/vitest", "bun/src/js/internal/test/environment.ts", "vitest-dev/vitest"),
     ("Vite", "github vitejs/vite", "bun/src/css/targets.rs", "vitejs/vite"),
     ("Python, whose TimSort WebKit's follows", "github python/cpython", "webkit/Source/JavaScriptCore/runtime/StableSort.h", "Python's TimSort"),
@@ -189,10 +190,10 @@ HOLDER = re.compile(r"\s*(portions |parts |all )?(copyright\b|\(c\) ?\d)", re.I)
 def notice(comment):
     """The copyright lines and the license of a comment, or None when it has no license."""
     whole = " ".join(comment)
-    if not re.search(r"copyright", whole, re.I) or not re.search(r"redistribut|permission|licen[sc]e", whole, re.I):
+    if not re.search(r"copyright", whole, re.I) or not re.search(r"redistribut|permission|are permitted|licen[sc]e", whole, re.I):
         return None
     # SQLite's files give up the copyright; a script that writes a notice into other files has it in pieces.
-    if re.search(r"disclaims copyright|\\n\"|\"\);", whole):
+    if re.search(r"disclaims copyright|\\n\"|dataLogLn\(", whole):
         return None
     comment = comment[next(i for i, x in enumerate(comment) if re.search(r"copyright|\(c\)", x, re.I)):]
     holders, body, listed = [], [], False

@@ -107,7 +107,9 @@ const again = (folder: string): string => /\/Cellar\/jharness\//.test(folder + "
 /** What is wrong with the engine's file, or null when it looks right. @param ran whether an engine was there when the session began */
 export function fault(path: string, ran: boolean): string | null {
   const folder = dirname(path), wrong = (what: string): string => `${path} ${what}. This installs both programs again: ${again(folder)}`;
-  const s = statSync(path, { throwIfNoEntry: false });
+  let s;
+  try { s = statSync(path, { throwIfNoEntry: false }); }
+  catch (e) { return wrong(`can't be reached (${(e as NodeJS.ErrnoException).code})`); } // a link that loops, or leads into a closed folder
   if (!s) return ran ? `${NAME} isn't in ${folder} any more: JHarness was updated or removed while it ran. Start it again; jharness --resume goes on with the session`
     : `${NAME} is missing in ${folder}. JHarness is two programs, jharness and ${NAME}, which must lie side by side. This installs both: ${again(folder)}`;
   if (!s.isFile()) return wrong(s.isDirectory() ? "is a folder, not a program" : "isn't a program");
