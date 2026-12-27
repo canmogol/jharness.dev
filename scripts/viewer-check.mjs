@@ -1392,7 +1392,7 @@ async function checkTarget(pw, name, url, out, timeout) {
     const hint = () => page.evaluate(() => document.getElementById("message").placeholder);
     const keys = "(?:⌘|Ctrl)\\+Enter";
     const shots = [];
-    for (const [value, want] of [["sub-1", "Message " + label.replace(/[()]/g, "\\$&") + " \\(" + keys + " sends\\)"],
+    for (const [value, want] of [["sub-1", "Message " + label.replace(/[\\()]/g, "\\$&") + " \\(" + keys + " sends\\)"],
       ["sub-2", "Message sub-2 \\(" + keys + " sends\\)"], ["main", "Message the main agent \\(" + keys + " sends\\)"]]) {
       await page.selectOption("#to", value);
       const h = await hint();

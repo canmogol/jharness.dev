@@ -7,9 +7,9 @@ name: ci-macos
 on:
   push:
     branches: [master]
-    paths-ignore: ["spike/**", "**/*.md", ".github/workflows/spike.yml"]
+    paths: ["**", "!**/*.md", "assets/**"]
   pull_request:
-    paths-ignore: ["spike/**", "**/*.md", ".github/workflows/spike.yml"]
+    paths: ["**", "!**/*.md", "assets/**"]
   workflow_dispatch:
 
 permissions:
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     name: build (macos-aarch64)
-    # Spec 202: the JVM tests job reads its earlier attempts' test reports.
+    # Spec 202: the tests jobs read their earlier attempts' reports.
     permissions:
       contents: read
       actions: read
@@ -42,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: scripts/macos-watchdog.sh
           sparse-checkout-cone-mode: false
 

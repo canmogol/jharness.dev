@@ -5,7 +5,7 @@
   JHARNESS_BIN=path/to/jharness python3 -I scripts/live-eval-test.py RealBinary   # the cap with the real binary
 
 A fake jharness (a Python script written here) stands in for the binary: no model, no key and no network are used.
-RealBinary drives a real jharness with recorded replies; CI runs it on the native binary of every target.
+RealBinary drives a real jharness with recorded replies; CI runs it on the built program of every target.
 """
 import base64
 import importlib.util

@@ -45,7 +45,7 @@ By the port's constitution (version 2.0), which this spec brings here.
 | Modules | `jharness-*/` (13), `pom.xml`, `.mvn/`, `spike/` |
 | `config/` | All five: Checkstyle, dependency-check, SpotBugs, unused code, license allowlist |
 | `.github/` | `actions/host-setup`, `actions/maven-metadata-guard`, `maven-settings.xml`, `workflows/build.yml`, `dependencies.yml`, `spike.yml` |
-| `scripts/` | `UnusedCode*.java`, `coverage-*`, `dependency-check-summary.py`, `maven-*`, `mutation-summary.py`, `npm9-proxy-check.sh`, `release-build-check*`, `reproducible-check*`, `runner-memory.sh`, `sandbox-skips.py`, `sbom-check*`, `spotbugs-summary.py`, `sync-guide.py`, `test-gates-test.py`, `third-party-notices*`, `helper-cases.py`, `helper-case-sets.sh` |
+| `scripts/` | `UnusedCode*.java`, `coverage-*`, `dependency-check-summary.py`, `maven-*`, `mutation-summary.py`, `perf-baselines/` (Java's numbers), `release-build-check*`, `reproducible-check*`, `runner-memory.sh`, `sandbox-skips.py`, `sbom-check*`, `spotbugs-summary.py`, `sync-guide.py`, `test-gates-test.py`, `third-party-notices*`, `helper-cases.py`, `helper-case-sets.sh` |
 | `third-party-licenses/` | Those of the Java libraries that the archives no longer hold. The helper's stay, as it is still shipped |
 | Root | `plan.md`, `user-stories.md` (the port has it in `product/`, the same text) |
 

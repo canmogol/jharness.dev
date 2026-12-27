@@ -1,23 +1,15 @@
-# Spec 102, D-135: weekly version updates for the Maven build and the workflows' actions.
-# Amended 2026-12-07: a major upgrade comes in its own pull request, and the GraalVM and JLine libraries each move
-# together in theirs, so one upgrade that breaks the build doesn't hold back or hide the others.
+# Spec 102, D-135: weekly version updates for the workflows' actions and the development packages (the programs hold none).
+# Amended 2026-12-07: a major upgrade comes in its own pull request, so one that breaks the build doesn't hold back the others.
+# Bun itself, which the programs are built from, is pinned in scripts/setup.sh and scripts/bun.sha256; Dependabot doesn't see it.
 version: 2
 updates:
-  - package-ecosystem: maven
+  # package.json and bun.lock. @types/bun follows Bun's own version, so its update waits for Bun's.
+  - package-ecosystem: bun
     directory: /
     schedule:
       interval: weekly
-    # D-140: JHarness stays on GraalVM's long-term 25.0 line; 25.1 and later are short-lived Innovation releases.
-    ignore:
-      - dependency-name: "org.graalvm*"
-        versions: [">= 25.1"]
     groups:
-      # A dependency goes to the first group it matches.
-      graalvm:
-        patterns: ["org.graalvm*"]
-      jline:
-        patterns: ["org.jline*"]
-      maven:
+      development:
         patterns: ["*"]
         update-types: ["minor", "patch"]
   # Spec 156, D-192: every action is pinned to a commit SHA with its release as a comment; Dependabot moves both.

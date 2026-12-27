@@ -30,4 +30,5 @@ for name, js in CASES.items():
     except Exception as e:
         out[name] = {"status": "no result", "error": repr(e)[:200], "ms": round((time.monotonic() - t) * 1000)}
     print(name, out[name], flush=True)
-json.dump(out, open(jh.ROOT + "/results/hostile-jharness.json", "w"), indent=1)
+os.makedirs(jh.ROOT + "/work/results", exist_ok=True)
+json.dump(out, open(jh.ROOT + "/work/results/hostile-jharness.json", "w"), indent=1)

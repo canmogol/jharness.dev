@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Chaos pass for the native jharness binary (spec 163): model servers that fail at the socket.
+"""Chaos pass for the built jharness program (spec 163): model servers that fail at the socket.
 
 Usage: chaos-check.py <jharness-binary>
 
 Starts a local server on 127.0.0.1 that answers each model request with the next fault, points a model
 profile at it and runs `jharness -p` once per case. Each case must end within its bound, exit with the
 expected code, name the failure on stderr, and leave a session log whose every line is a JSON event with
-each turn.started paired with a turn.completed. The JVM tests (`*ChaosTest`) cover the same faults in detail;
-this pass checks them in the binary, where the HTTP client, sockets and timers are native code.
+each turn.started paired with a turn.completed. The tests (`*ChaosTest`) cover the same faults in detail;
+this pass checks them in the binary, as a user has it.
 Prints one "chaos <case> pass|fail" line per case and exits 1 if any case fails.
 """
 import glob

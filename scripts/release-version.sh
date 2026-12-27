@@ -14,7 +14,7 @@ if [ "$1" = --current ]; then
   exit 0
 fi
 tag=$1
-echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?$' || { echo "release-version.sh: tag $tag isn't vX.Y.Z or vX.Y.Z-preview.N" >&2; exit 1; }
+echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "release-version.sh: tag $tag isn't vX.Y.Z" >&2; exit 1; }
 [ "${tag#v}" = "$current" ] || { echo "release-version.sh: tag $tag doesn't match package.json's version $current (scripts/set-version.sh ${tag#v})" >&2; exit 1; }
 [ -s "$root/docs/releases/$tag.md" ] || { echo "release-version.sh: docs/releases/$tag.md, the release notes, is missing" >&2; exit 1; }
 echo "$current"

@@ -2,10 +2,10 @@
 # Installs jharness from a GitHub release and checks its SHA-256 first (spec 062), then its build attestation with
 # gh when gh is installed and logged in (spec 178).
 #
-#   curl -fsSL https://raw.githubusercontent.com/canmogol/bun-jharness/master/scripts/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/canmogol/bun-jharness/master/scripts/install.sh | sh -s -- --require-attestation
+#   curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh -s -- --require-attestation
 #
-# JHARNESS_VERSION      a version such as 0.1.0 or 0.1.0-preview.1 (default: the latest release, never a preview)
+# JHARNESS_VERSION      a version such as 0.1.0 (default: the latest release)
 # JHARNESS_INSTALL_DIR  where the programs go (default: ~/.local/bin; no sudo needed)
 # JHARNESS_DOC_DIR      where the license and third-party notices go (default: share/doc/jharness beside the
 #                       install folder, so ~/.local/share/doc/jharness)
@@ -15,7 +15,7 @@
 # JHARNESS_GH           the gh command (default: gh)
 set -eu
 
-repo=canmogol/bun-jharness
+repo=canmogol/jharness.dev
 version=${JHARNESS_VERSION:-latest}
 dir=${JHARNESS_INSTALL_DIR:-$HOME/.local/bin}
 doc=${JHARNESS_DOC_DIR:-$(dirname "$dir")/share/doc/jharness}
@@ -67,10 +67,21 @@ else
 fi
 
 tmp=$(mktemp -d)
-# What isn't in place yet goes too, however this ends.
+programs="jharness-engine jharness"
+placing=no
+# What isn't in place yet goes too, however this ends; an end halfway through placing them puts back what was there.
 clean() {
   rm -rf "$tmp"
-  rm -f "$dir/.jharness.$$.new" "$dir/.jharness-engine.$$.new" "$dir/.jharness-model-helper.$$.new"
+  for p in jharness-engine jharness jharness-model-helper; do
+    if [ "$placing" = yes ]; then
+      if [ -e "$dir/.$p.$$.old" ]; then
+        mv -f "$dir/.$p.$$.old" "$dir/$p" || true
+      elif [ ! -e "$dir/.$p.$$.new" ]; then
+        case " $programs " in *" $p "*) rm -f "$dir/$p" ;; esac
+      fi
+    fi
+    rm -f "$dir/.$p.$$.new" "$dir/.$p.$$.old"
+  done
 }
 trap clean EXIT
 trap 'exit 130' INT
@@ -93,11 +104,20 @@ else
 fi
 [ "$got" = "$want" ] || die "$file doesn't match SHA256SUMS (got $got, expected $want); nothing was installed"
 
+# The version that the archive says it is, from its bill of materials: what was asked for is compared with it, and the
+# attestation must be one for that version's tag. So an older release of ours can't take the place of the one that was named.
+holds=$(tar -xzOf "$tmp/$file" "jharness-$target/sbom.cdx.json" 2>/dev/null |
+  awk -F'"' '$2 == "name" { mine = $4 == "jharness" } $2 == "version" && mine { print $4; exit }' || true)
+case "$holds" in
+  '' | *[!0-9A-Za-z.-]*) die "$file doesn't say which version it holds; nothing was installed (0.0.6 and earlier need the install.sh of their own release, run with JHARNESS_VERSION set to that version)" ;;
+esac
+[ "$version" = latest ] || [ "$holds" = "${version#v}" ] || die "$file holds version $holds, not ${version#v}; nothing was installed"
+
 # SHA256SUMS comes from the same release, so it only proves the download is whole. The attestation proves this
 # repository's release workflow built the archive (spec 178, D-214). gh exits 4 when it isn't logged in.
 workflow="$repo/.github/workflows/release.yml"
-# It is run by hand on master, before there is a tag.
-ref=refs/heads/master
+# A pushed tag starts it.
+ref=refs/tags/v$holds
 by_hand="gh attestation verify $file --repo $repo --signer-workflow $workflow --source-ref $ref"
 not_checked() {
   [ "$attestation" = require ] && die "$1, so the build attestation can't be checked; nothing was installed"
@@ -126,29 +146,27 @@ else
 fi
 
 tar -C "$tmp" -xzf "$tmp/$file"
-# The attestation is as good for an older release of ours: what was asked for is compared with what the archive says it is.
-if [ "$version" != latest ]; then
-  holds=$(awk -F'"' '$2 == "name" { mine = $4 == "jharness" } $2 == "version" && mine { print $4; exit }' "$tmp/jharness-$target/sbom.cdx.json" 2>/dev/null || true)
-  [ "$holds" = "${version#v}" ] || die "$file holds version ${holds:-unknown}, not ${version#v}; nothing was installed"
-fi
 # mv would put a program into a folder of its name.
 for p in jharness-engine jharness jharness-model-helper; do
   [ ! -d "$dir/$p" ] || die "$dir/$p is a folder; nothing was installed"
 done
 mkdir -p "$dir"
-# jharness looks for its engine next to itself. Both are there before either takes its place, so that they always fit.
-for p in jharness-engine jharness; do
+# jharness looks for its engine, and for the local reviewer's model process (spec 075), next to itself. All are there before
+# one takes its place, and what they replace is kept until all are in place, so that the programs always fit each other.
+[ ! -f "$tmp/jharness-$target/jharness-model-helper" ] || programs="$programs jharness-model-helper"
+for p in $programs; do
   [ -f "$tmp/jharness-$target/$p" ] || die "$file has no $p; nothing was installed"
   cp "$tmp/jharness-$target/$p" "$dir/.$p.$$.new"
   chmod 755 "$dir/.$p.$$.new"
 done
-for p in jharness-engine jharness; do mv -f "$dir/.$p.$$.new" "$dir/$p"; done
-# The local reviewer's model process (spec 075) goes next to jharness, which looks for it there.
-if [ -f "$tmp/jharness-$target/jharness-model-helper" ]; then
-  cp "$tmp/jharness-$target/jharness-model-helper" "$dir/.jharness-model-helper.$$.new"
-  chmod 755 "$dir/.jharness-model-helper.$$.new"
-  mv -f "$dir/.jharness-model-helper.$$.new" "$dir/jharness-model-helper"
-fi
+for p in $programs; do
+  [ ! -e "$dir/$p" ] || ln "$dir/$p" "$dir/.$p.$$.old" 2>/dev/null || cp -p "$dir/$p" "$dir/.$p.$$.old"
+done
+placing=yes
+for p in $programs; do
+  mv -f "$dir/.$p.$$.new" "$dir/$p" || die "couldn't put $p into $dir; what was there before is back"
+done
+placing=no
 
 # Spec 199: the license and the third-party notices go with the binaries; the libraries' licenses ask for them.
 # The binaries are already in place, so a doc folder that can't be written warns and the install carries on.

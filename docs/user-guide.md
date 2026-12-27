@@ -32,9 +32,11 @@ curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/ins
 
 It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness`, `jharness-engine` and `jharness-model-helper` (the local reviewer's model process) in `~/.local/bin`, with no sudo; keep them together. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license and the third-party notices go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
 
+**This guide describes 0.0.7 and later.** Until 0.0.7 is out, the command installs 0.0.6, whose guide is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.6/docs/user-guide.md).
+
 **From 0.0.6 or earlier,** which were Java programs, the same command updates in place. Your settings, tools and sessions in `~/.jharness` stay as they are; [what differs](../product/differences.md) is listed.
 
-The checksums come from the same release, so they only show the download is whole. The build attestation shows that this repository's release workflow built the archive (from the tag, when you name a version). `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
+The checksums come from the same release, so they only show the download is whole. The build attestation shows that this repository's release workflow built the archive, from the tag of the version it holds. `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
 
 | `gh` | What `install.sh` does |
 | --- | --- |

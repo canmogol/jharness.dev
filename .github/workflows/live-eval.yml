@@ -220,7 +220,8 @@ jobs:
           ref: ${{ needs.candidate.outputs.commit }}
           persist-credentials: false
 
-      - name: Binary
+      # The archive has jharness and jharness-engine, which must lie side by side, as it was built and checked.
+      - name: Programs
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -228,15 +229,15 @@ jobs:
         run: |
           gh run download "$RUN" --name candidate-linux-amd64 --dir "$RUNNER_TEMP/candidate"
           tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/candidate/jharness-linux-amd64.tar.gz"
-          "$RUNNER_TEMP/jharness-linux-amd64/jharness" --version
 
-      # bubblewrap for the agent's builds and the MCP server, and the AppArmor switch Ubuntu 24.04 needs for it.
-      - name: Sandbox
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap ripgrep
-          if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
+      # bubblewrap for the engine, the agent's builds and the MCP server, and a systemd user session for the engine's limits.
+      - uses: ./.github/actions/host-setup
+        with:
+          bun: "false"
+
+      # Agent code must run here before a model is paid: without the sandbox or the engine every turn would cost and do nothing.
+      - name: Smoke, without the key
+        run: scripts/smoke.sh "$RUNNER_TEMP/jharness-linux-amd64"
 
       # The only step with the key: jharness sessions, 300 seconds a task at most, no task started that can't end
       # before the step's own limit. live-eval.py searches all it wrote for the key, in any common encoding, before

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Exit codes of the drop-in next to JHarness's, a signal in the middle of a run included. Writes results/exit-codes.json."""
+"""Exit codes of the built program next to JHarness 0.0.6's (scripts/build-jharness.sh), a signal in the middle of a run included.
+
+Writes work/results/exit-codes.json. By hand, on Linux."""
 import json, os, signal, subprocess, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 js = lambda s: json.dumps({"reply": "```js\n" + s + "\n```"})
@@ -12,7 +14,7 @@ CASES = [
 rows = []
 for name, replay, flags, extra in CASES:
     r = {"case": name}
-    for prog, path in (("bun", "bin/bun-jharness"), ("jharness", "tools/jharness/jharness")):
+    for prog, path in (("bun", "bin/here/jharness"), ("jharness", "tools/jharness/jharness")):
         with tempfile.TemporaryDirectory() as t:
             os.makedirs(t + "/h/.jharness", mode=0o700); os.makedirs(t + "/w"); open(t + "/r", "w").write("\n".join(replay) + "\n")
             if extra == "settings": open(t + "/h/.jharness/settings.json", "w").write("{nope")
@@ -25,14 +27,14 @@ for name, replay, flags, extra in CASES:
 # A host that is killed can't stop its worker: the kernel must (bubblewrap's --die-with-parent).
 with tempfile.TemporaryDirectory() as t:
     os.makedirs(t + "/h"); os.makedirs(t + "/w"); open(t + "/r", "w").write(js("while (true) {}") + "\n")
-    p = subprocess.Popen([ROOT + "/bin/bun-jharness", "--home", t + "/h", "--cwd", t + "/w", "--replay", t + "/r", "-p", "x"])
+    p = subprocess.Popen([ROOT + "/bin/here/jharness", "--home", t + "/h", "--cwd", t + "/w", "--replay", t + "/r", "-p", "x"])
     time.sleep(1.5)
     def tree(pid): return [c for t in os.listdir(f"/proc/{pid}/task") for k in open(f"/proc/{pid}/task/{t}/children").read().split() for c in [int(k), *tree(int(k))]]
     kids = tree(p.pid); p.kill(); p.wait(); time.sleep(0.5)
     left = [k for k in kids if os.path.exists(f"/proc/{k}")]
     rows.append({"case": "SIGKILL of the host", "processes": len(kids), "left after 0.5 s": len(left), "same": not left}); print(rows[-1])
 # A host that hangs can't stop its worker either: the kernel does, 5 s of CPU time after the limit.
-p = subprocess.Popen([ROOT + "/bin/jsbox", "--cpu", "2", "-"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
+p = subprocess.Popen([ROOT + "/bin/here/jsbox", "--cpu", "2", "-"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
 p.stdin.write("while (true) {}"); p.stdin.close(); time.sleep(1)
 kids = tree(p.pid); p.send_signal(signal.SIGSTOP); t0 = time.monotonic()
 def alive(k):
@@ -43,4 +45,5 @@ while running() and time.monotonic() - t0 < 30: time.sleep(0.05)
 rows.append({"case": "a host that hangs (SIGSTOP), CPU limit 2 s", "processes": len(kids), "left": len(running()), "ended after s": round(time.monotonic() - t0, 1), "same": not running()}); print(rows[-1])
 p.send_signal(signal.SIGCONT); p.kill(); p.wait()
 print(sum(r["same"] for r in rows), "of", len(rows), "cases as in JHarness")
-json.dump(rows, open(ROOT + "/results/exit-codes.json", "w"), indent=1)
+os.makedirs(ROOT + "/work/results", exist_ok=True)
+json.dump(rows, open(ROOT + "/work/results/exit-codes.json", "w"), indent=1)

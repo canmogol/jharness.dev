@@ -5202,7 +5202,7 @@ None. P0 can start.
 
 # Decisions of the Bun port
 
-D-001 to D-265 above are the original's, as 0.0.6 has them. The website of D-236, D-237, D-238, D-241 and D-254 is in the original's repository, not here. They hold unless one below says otherwise; where they speak of Java, GraalVM, isolates or Native Image, read them through D-300 to D-303.
+D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one below says otherwise; where they speak of Java, GraalVM, isolates or Native Image, read them through D-300 to D-303.
 
 ## D-300 · TypeScript on Bun instead of Java on GraalVM
 **2026-12-25, owner.** JHarness is ported whole, at the state of 0.0.4, in this repository. The original isn't developed meanwhile. Its only user is the owner, so nothing has to be migrated in steps. Changes D-001, D-021 and D-140. Background: `docs/spike/REPORT.md` and `docs/spike/PORTING.md`.
@@ -5265,4 +5265,4 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. The website of D-236
 - *Staying in the port's own repository:* the specs, decisions, website, releases, tap, branch rules and live evals are here.
 - *Copying the code without its history:* the reasons for many lines are in its commits.
 
-**Changes:** D-001, D-002, D-021 and D-140 no longer hold (D-300, D-301); D-304 and D-305 end with the move. D-095, D-137, D-186, D-215, D-224 and D-252 (releases, merging, reviews, live evals) hold on.
+**Changes:** D-001, D-002, D-021 and D-140 no longer hold (D-300, D-301); D-304 and D-305 end with the move. What these decided for Java's tools is gone with them or comes back with a spec of its own: D-136, D-218 and D-225 (coverage floors, mutation tests, formatter, unused code, the gate for skipped sandbox tests), D-141 and D-196 (dependency-check, SpotBugs, Checkstyle), D-214 and D-223 (Maven's pins, reproducible jars, requests to Maven Central; the installer's attestation check holds on), D-230 (notices written from the Maven build). `docs/testing/README.md` says what became of each check. D-095, D-137, D-186, D-215, D-224 and D-252 (releases, merging, reviews, live evals) hold on.
