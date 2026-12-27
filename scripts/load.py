@@ -5,7 +5,7 @@ Usage:
   load.py run BINARY [--rounds N] [--running N] [--extra N] [--tools N] [--plugins N] [--out DIR]
   load.py analyze DIR
 
-`run` starts the native binary's TUI in a pseudo-terminal, as scripts/soak.py does, against a local model server
+`run` starts the TUI in a pseudo-terminal, as scripts/soak.py does, against a local model server
 that plays recorded replies chosen by a marker in each request (`[[load:ID]]`), so subagents running at once each
 get their own replies whatever order their calls arrive in. The session has an MCP server with --tools extra tools
 (default 500) and --plugins plugins (default 5) that follow every event. It runs, in order:
@@ -409,6 +409,7 @@ class Events:
         self.pos = 0
         self.partial = b""
         self.lines = 0
+        self.tmp = None
         self.main_started = 0
         self.main_completed = 0
         self.main_turns = []
@@ -452,7 +453,9 @@ class Events:
         if len(raw) > self.max_line:
             self.max_line, self.max_line_type = len(raw), t
         self.types[t] = self.types.get(t, 0) + 1
-        if t == "turn.started" and agent == "main":
+        if t == "sandbox.os" and self.tmp is None:
+            self.tmp = os.path.dirname(e.get("tmp", "")) or None
+        elif t == "turn.started" and agent == "main":
             self.main_started += 1
             self.main_turns.append([ts(e), None])
         elif t == "turn.completed" and agent == "main":
@@ -600,7 +603,7 @@ def setup(out, args, http_port):
     os.makedirs(os.path.join(ws, "load", "sub"))
     os.makedirs(os.path.join(ws, "mcp"))
     mcp = os.path.join(ws, "mcp", "fake_mcp_server.py")
-    shutil.copyfile(os.path.join(os.path.dirname(HERE), "jharness-agent", "src", "test", "resources", "fake_mcp_server.py"), mcp)
+    shutil.copyfile(os.path.join(os.path.dirname(HERE), "test", "mcp", "fake_mcp_server.py"), mcp)
     settings = {
         "model": "load",
         "models": {"load": {"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:1/v1", "model": "m",
@@ -732,7 +735,7 @@ class Run:
         kids = soak.descendants(self.pid, table)
         for k in kids:
             self.seen[k] = table[k][1]
-        s = {"t": round(time.time() - self.start, 2), "phase": self.phase, **soak.process_stats(self.pid), "children": len(kids)}
+        s = {"t": round(time.time() - self.start, 2), "phase": self.phase, **soak.process_stats(self.pid), "engines_kb": soak.engines_kb(kids), "children": len(kids)}
         self.samples.append(s)
         with open(os.path.join(self.out, "samples.jsonl"), "a") as f:
             f.write(json.dumps(s) + "\n")
@@ -908,9 +911,9 @@ class Run:
         with open(settings_file, "w") as f:
             json.dump(settings, f)
         jtmp = tempfile.mkdtemp(prefix="jhload-")
-        argv = [binary, f"-Djava.io.tmpdir={jtmp}", "--home", home, "--cwd", ws, "--mode", "auto"]
+        argv = [binary, "--home", home, "--cwd", ws, "--mode", "auto"]
         # macOS checks a new binary the first time it runs (about 5 s); run it once so startup_s times JHarness only.
-        subprocess.run([binary, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=False)
+        subprocess.run([binary, "--home", home, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=False)
         self.start = time.time()
         self.pid, fd = pty.fork()
         if self.pid == 0:
@@ -989,10 +992,7 @@ class Run:
         self.log.poll()
         table = soak.proc_table()
         self.result["leftover_processes"] = sorted(p for p, st in self.seen.items() if p in table and table[p][1] == st)
-        left = []
-        for root, dirs, files in os.walk(jtmp):
-            left += [os.path.relpath(os.path.join(root, n), jtmp) for n in dirs + files]
-        self.result["leftover_tmp"] = sorted(left)[:50]
+        self.result["leftover_tmp"] = soak.temp_left(jtmp, self.log.tmp)
         self.result.update({
             "sub_http_hits": Hits.count, "model_errors": self.log.model_errors, "model_retries": self.log.model_retries, "errors": (self.log.errors + self.model.errors)[:20],
             "plugins": {"ran": self.log.plugins_ran, "failed": self.log.plugins_failed[:10], "off": self.log.plugins_off[:10],
