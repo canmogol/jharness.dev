@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The local reviewer's stored cases, on a built jharness (spec 244): python3 -I scripts/reviewer-cases.py BIN WEIGHTS [--every N] [--json OUT]
 
-test/reviewer/cases.json has 184 actions, each with the score that JHarness 0.0.6's Java program gave it, from which the reviewer's thresholds
-were chosen (docs/local-reviewer.md). BIN's own model process gets each as a session sends it. Fails when a score differs by more than
+test/reviewer/cases.json has 184 actions, each with the score that JHarness 0.0.6's Java program gave it. The reviewer's thresholds were measured
+on 146 of them (D-109) and its summaries of git and MCP calls on the other 38 (D-153; docs/local-reviewer.md). BIN's own model process gets each as a session sends it. Fails when a score differs by more than
 1e-6 or falls on another side of a threshold.
 
 --every N   only every Nth case

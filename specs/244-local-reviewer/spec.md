@@ -30,7 +30,7 @@ The local action reviewer runs the Laya model in `jharness-model-helper`, the la
 
 ### The mode
 
-- `jharness __reviewer --weights FILE [--threads N]` speaks today's protocol: one load line, then one answer line for each request line, with the request's `id`. It answers one warm-up question before it says that it is ready, and ends when its input does.
+- `jharness __reviewer --weights FILE [--threads N]` speaks today's protocol: one load line, then one answer line for each request line, with the request's `id`. It answers one warm-up question before it says that it is ready, whose right answer is known, and ends when its input does.
 - JHarness starts it as it started the helper: through the process runner, in the OS sandbox, without network and without the project folder. It needs no folder to write to any more, and no semaphores on macOS.
 - It is always the file of the running `jharness`. The rules of D-108 stay: not from inside the project folder, and not when others can write the file or its folder. Nothing chooses another one: no setting, no variable, no option.
 - Started by hand, in a terminal or with other arguments, it says that it is a part of JHarness, how to turn the local reviewer on, and ends with exit code 2.
@@ -46,11 +46,11 @@ The local action reviewer runs the Laya model in `jharness-model-helper`, the la
 
 | Case | What happens |
 | --- | --- |
-| No weights, another model, a damaged or a cut file | A load line with `"status": "error"` and the reason, exit code 2 |
+| No weights, another model, a damaged or a cut file, or one whose answer to the first question isn't the one that the pinned weights give | A load line with `"status": "error"` and the reason, exit code 2 |
 | The file gets shorter or can't be read while it runs | The request gets an error line; the next one tries again |
 | A thread fails | The same |
 | A thread is gone | The request gets an error line, and the process ends with exit code 1; JHarness starts it once more at the next review |
-| JHarness is gone | Its input ends or its output breaks: it ends, at the latest after the review it is at |
+| JHarness is gone | Its input ends, and so does it, in the middle of a review too |
 | A review is cancelled, or late | As today: the answer carries its `id` and isn't taken for another's; after a timeout JHarness starts the process anew |
 | The processor or the engine can't run the module | A load line with the error. In practice `jharness` itself doesn't start there: see `plan.md` |
 

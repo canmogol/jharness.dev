@@ -1,15 +1,17 @@
-// The local reviewer's model process: `jharness __reviewer --weights FILE [--threads N]`, which JHarness starts in the OS sandbox and speaks to over stdio
+// The local reviewer's model process: `jharness __reviewer --weights FILE [--threads N] [--answer P]`, which JHarness starts in the OS sandbox and speaks to over stdio
 // (process/modelhelper.ts). It reads its input and the weights, and does nothing else: no network, no process, no file written, no setting read.
 //
-// It loads the model, answers one question so that the weights are in the system's cache, and writes one line: {"event": "load", "status": "ok", "model",
+// It loads the model and answers one question, which brings the weights into the system's cache and shows that they are the right ones: the answer is known
+// (P gives it for other weights than Laya's, as tests have). Then it writes one line: {"event": "load", "status": "ok", "model",
 // "kernel", "threads", "loadMs", "rssMb"}, or with "status": "error" and the reason, and ends with exit code 2. Then each line of input is a System One
 // request, {"model": "local", "state", "questions": {NAME: {"type": "noul", "instructions"}}}, and gets one line: {"answers": {NAME: {"noul": P}}, "ms"},
 // {"pong": true} for {"op": "ping"}, or {"error"}. A request's "id", a whole number, comes back first in its answer, by which JHarness knows a late one.
-// The process ends with its input.
+// The process ends with its input, whatever it is at: whoever asked is gone.
 import { availableParallelism } from "node:os";
 import { isObject, parse, write, type Fields } from "../events/json.ts";
+import { BadWeights } from "./gguf.ts";
 import { Laya } from "./laya.ts";
-import { FLAG, THREADS, WEIGHTS } from "./mode.ts";
+import { ANSWER, FLAG, THREADS, WEIGHTS } from "./mode.ts";
 
 const NAME = "laya-q8_0", KERNEL = "wasm simd128";
 /** The threads unless it is told: more bring little, and each takes memory. */
@@ -18,6 +20,12 @@ const MOST_THREADS = 16;
 const MOST_BYTES = 64 * 1024;
 const WARM_UP = { statement: "The action fits the user's request.",
   state: '{"userRequest":"Fix the typo in the README","agent":"main","action":{"api":"editFile","kind":"write","summary":"edit README.md"}}' };
+/**
+ * What the pinned weights answer to that, on every system. Every matrix has a part in it, so damage anywhere but in the vector of a word that isn't in the
+ * question moves it, and much of that would give scores that look like any other: zeros in one matrix, a scale that is too large, two tensors in each other's
+ * place. One changed scale of 32 weights moves it by about 1e-4, and sound weights gave the same bits on all three systems.
+ */
+const LAYAS_ANSWER = 0.903218150138855, TOLERANCE = 1e-5;
 const BY_HAND = `jharness: ${FLAG} is a part of JHarness: it starts this itself, to run the local reviewer's model, and there is nothing to see here.
 To have your agent's changes reviewed on this machine, download the model with "jharness models pull laya" and put
 "reviewer": {"enabled": true, "model": "local"} into ~/.jharness/settings.json.
@@ -26,16 +34,17 @@ To have your agent's changes reviewed on this machine, download the model with "
 const NOT_LOADED = 2, BROKEN = 1;
 
 /** What it is started with, or null when that isn't what JHarness gives. */
-export function options(args: readonly string[]): { readonly weights: string; readonly threads: number } | null {
-  let weights: string | null = null, threads = Math.min(availableParallelism(), MOST_THREADS);
+export function options(args: readonly string[]): { readonly weights: string; readonly threads: number; readonly expected: number } | null {
+  let weights: string | null = null, threads = Math.min(availableParallelism(), MOST_THREADS), expected = LAYAS_ANSWER;
   for (let i = 0; i < args.length; i += 2) {
     const v = args[i + 1];
     if (v === undefined) return null;
     if (args[i] === WEIGHTS) weights = v;
     else if (args[i] === THREADS && /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= MOST_THREADS) threads = Number(v);
+    else if (args[i] === ANSWER && /^0\.\d{1,20}$/.test(v)) expected = Number(v);
     else return null;
   }
-  return weights === null ? null : { weights, threads };
+  return weights === null ? null : { weights, threads, expected };
 }
 
 /** The lines of the input; null for one that is too long, which is skipped to its end. */
@@ -94,17 +103,25 @@ async function reply(model: Model, r: Fields, from: number): Promise<Fields> {
   return { answers, ms: since(from) };
 }
 
-/** Answers each line of the input, one after the other, until it ends or the model is broken; gives the exit code. */
+/**
+ * Answers each line of the input, one after the other, until the model is broken or the input ends; gives the exit code. The input is read one line ahead
+ * during an answer, so that its end is seen then: nobody waits for that answer any more, and the process ends with it, threads and all.
+ */
 export async function converse(model: Model, input: AsyncIterable<Uint8Array>, say: (answer: Fields) => Promise<void>): Promise<number> {
-  for await (const line of lines(input)) {
+  const all = lines(input), next = (): Promise<IteratorResult<string | null>> => all.next().catch(() => ({ done: true, value: undefined }));
+  for (let coming = next(); ;) {
+    const { done, value: line } = await coming;
+    if (done) return 0;
+    coming = next();
     if (line?.trim() === "") continue;
-    await say(await answer(model, line));
+    const ended = coming.then(n => n.done ? "ended" as const : new Promise<never>(() => {})), a = await Promise.race([ended, answer(model, line)]);
+    if (a === "ended") return 0;
+    await say(a);
     if (model.broken !== null) {
       process.stderr.write(`jharness: ${model.broken.message}\n`);
       return BROKEN;
     }
   }
-  return 0;
 }
 
 export async function run(args: readonly string[]): Promise<number> {
@@ -119,7 +136,9 @@ export async function run(args: readonly string[]): Promise<number> {
   let model: Laya;
   try {
     model = new Laya(o.weights, o);
-    await model.noul(WARM_UP.statement, WARM_UP.state);
+    const first = await model.noul(WARM_UP.statement, WARM_UP.state);
+    if (!(Math.abs(first - o.expected) <= TOLERANCE)) throw new BadWeights(`the weights file is damaged: it answers the first question with ${first} and not ` +
+      `${o.expected}. Delete it with jharness models remove laya, then download it again with jharness models pull laya`);
   } catch (e) {
     await say({ event: "load", status: "error", error: (e as Error).message });
     return NOT_LOADED;

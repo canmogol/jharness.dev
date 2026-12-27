@@ -3,6 +3,6 @@
 
 /** The argument that makes this program the reviewer's model process. */
 export const FLAG = "__reviewer";
-export const WEIGHTS = "--weights", THREADS = "--threads";
+export const WEIGHTS = "--weights", THREADS = "--threads", ANSWER = "--answer";
 /** What JHarness starts it with. */
 export const modeArgs = (weights: string): string[] => [FLAG, WEIGHTS, weights];

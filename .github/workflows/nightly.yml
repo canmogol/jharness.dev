@@ -203,8 +203,8 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-  # Spec 244, D-311: all 184 stored cases of the local reviewer on each system: the scores must be those that its thresholds
-  # were chosen from, to 1e-6. Two to six minutes, depending on the runner, and the weights (449 MB) come from the cache that
+  # Spec 244, D-311: all 184 stored cases of the local reviewer on each system: the scores must be those of 0.0.6, whose
+  # thresholds were measured on 146 of them (D-109), to 1e-6. Two to six minutes, depending on the runner, and the weights (449 MB) come from the cache that
   # CI fills, or through the program's own proxy.
   reviewer:
     name: reviewer (${{ matrix.target }})

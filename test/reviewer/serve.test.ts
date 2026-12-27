@@ -4,10 +4,10 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, type Fields } from "../../src/events/json.ts";
-import { FLAG, modeArgs, THREADS, WEIGHTS } from "../../src/reviewer/mode.ts";
+import { ANSWER, FLAG, modeArgs, THREADS, WEIGHTS } from "../../src/reviewer/mode.ts";
 import { answer, converse, lines, options, type Model } from "../../src/reviewer/serve.ts";
 import { cleanUp, temp } from "../support/help.ts";
-import { SMALL } from "./small.ts";
+import { ANSWER as RIGHT, gguf, made, SMALL } from "./small.ts";
 
 setDefaultTimeout(30_000);
 afterEach(cleanUp);
@@ -19,9 +19,11 @@ describe("HelperTest", () => {
   const said = (line: string | null, sure?: number): Promise<Fields> => answer(fake(sure), line);
   test("parsesItsCommandLine", () => {
     expect(modeArgs("/m/laya.gguf")).toEqual([FLAG, WEIGHTS, "/m/laya.gguf"]);
-    expect(options([WEIGHTS, "/m/laya.gguf", THREADS, "4"])).toEqual({ weights: "/m/laya.gguf", threads: 4 });
+    expect(options([WEIGHTS, "/m/laya.gguf", THREADS, "4"])).toEqual({ weights: "/m/laya.gguf", threads: 4, expected: 0.903218150138855 });
+    expect(options([WEIGHTS, "w", ANSWER, RIGHT])!.expected).toBe(Number(RIGHT));
     expect(options(modeArgs("w").slice(1))!.threads).toBeWithin(1, 17);
-    for (const bad of [[], [WEIGHTS], ["serve", WEIGHTS, "w"], [WEIGHTS, "w", "--model", "qwen"], ...["0", "17", "x", "-1", "1e1", ""].map(n => [WEIGHTS, "w", THREADS, n]), [WEIGHTS, "w", THREADS], ["--help", "x"]])
+    for (const bad of [[], [WEIGHTS], ["serve", WEIGHTS, "w"], [WEIGHTS, "w", "--model", "qwen"], ...["0", "17", "x", "-1", "1e1", ""].map(n => [WEIGHTS, "w", THREADS, n]), [WEIGHTS, "w", THREADS], ["--help", "x"],
+      ...["1", "x", "", "NaN", "-0.5", "0.5e9"].map(n => [WEIGHTS, "w", ANSWER, n])])
       expect(options(bad), bad.join(" ")).toBeNull();
   });
   test("answersNoulQuestions", async () => {
@@ -57,6 +59,12 @@ describe("HelperTest", () => {
     expect(await converse(model, input, a => { said.push(a); return Promise.resolve(); })).toBe(1);
     expect(said).toEqual([{ pong: true }, { id: 4, error: "a thread of the model is gone: it ended", ms: expect.any(Number) }]);
   });
+  // Nobody waits for the answer any more.
+  test("endsWithItsInputInTheMiddleOfAnAnswer", async () => {
+    const said: Fields[] = [], input = (async function* () { yield Buffer.from(request("{}") + "\n"); await Bun.sleep(30); })();
+    expect(await converse({ broken: null, noul: () => new Promise<number>(() => {}) }, input, a => { said.push(a); return Promise.resolve(); })).toBe(0);
+    expect(said).toEqual([]);
+  });
   test("readsLinesHoweverTheyCome", async () => {
     const all = async (chunks: readonly Uint8Array[]): Promise<(string | null)[]> => Array.fromAsync(lines((async function* () { yield* chunks; })()));
     const text = Buffer.from('{"a":"é日"}\n\n{"b":1}\nlast');
@@ -71,6 +79,7 @@ describe("HelperTest", () => {
 describe("the process", () => {
   const MAIN = join(import.meta.dir, "../../src/cli/main.ts"), command = (...args: string[]): string[] => [process.execPath, "--no-env-file", MAIN, FLAG, ...args];
   const start = (...args: string[]) => Bun.spawn(command(...args), { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: {}, cwd: temp() });
+  const small = (...args: string[]) => start(WEIGHTS, SMALL, ANSWER, RIGHT, ...args);
   const run = async (input: string, ...args: string[]): Promise<{ code: number; out: Fields[]; err: string }> => {
     const p = start(...args);
     p.stdin.write(input);
@@ -79,8 +88,10 @@ describe("the process", () => {
     return { code, err, out: out.split("\n").filter(Boolean).map(l => parse(l) as Fields) };
   };
   test("goesOnAfterABadLine", async () => {
-    const { code, out, err } = await run(`${request("{}", '"id":1,')}\n\nnot json\n{"op":"ping"}\n${request("{}", '"id":2,')}\n`, WEIGHTS, SMALL, THREADS, "2");
-    expect([code, err]).toEqual([0, ""]);
+    const p = small(THREADS, "2"), out: Fields[] = [];
+    p.stdin.write(`${request("{}", '"id":1,')}\n\nnot json\n{"op":"ping"}\n${request("{}", '"id":2,')}\n`);
+    for await (const line of lines(p.stdout)) if (out.push(parse(line!) as Fields) === 5) await p.stdin.end();
+    expect([await p.exited, await new Response(p.stderr).text()]).toEqual([0, ""]);
     expect(out[0]).toEqual({ event: "load", status: "ok", model: "laya-q8_0", kernel: "wasm simd128", threads: 2, loadMs: expect.any(Number), rssMb: expect.any(Number) });
     expect(out[0]!["rssMb"]).toBeWithin(10, 400);
     expect(out.slice(1)).toEqual([{ id: 1, answers: { fits: { noul: expect.any(Number) } }, ms: expect.any(Number) }, { error: "the line is not JSON" }, { pong: true },
@@ -98,7 +109,7 @@ describe("the process", () => {
     expect(p.stdout.toString()).toStartWith('{"event":"load","status":"error","error":"this system can\'t run the reviewer\'s WebAssembly module (it needs 128-bit SIMD): ');
   });
   test("a file that gets shorter fails a review, not the process", async () => {
-    const path = join(temp(), "w.gguf"), p = (writeFileSync(path, readFileSync(SMALL)), start(WEIGHTS, path, THREADS, "3")), out = p.stdout.getReader();
+    const path = join(temp(), "w.gguf"), p = (writeFileSync(path, readFileSync(SMALL)), start(WEIGHTS, path, ANSWER, RIGHT, THREADS, "3")), out = p.stdout.getReader();
     const next = async (): Promise<Fields> => parse(Buffer.from((await out.read()).value!).toString()) as Fields;
     expect(await next()).toMatchObject({ status: "ok" });
     truncateSync(path, 40_000);
@@ -111,15 +122,42 @@ describe("the process", () => {
     expect(await p.exited).toBe(0);
   });
   test("ends when nobody writes to it or reads from it any more", async () => {
-    const p = start(WEIGHTS, SMALL);
+    const p = small();
     await p.stdin.end();
     expect(await p.exited).toBe(0);
-    const q = start(WEIGHTS, SMALL), out = q.stdout.getReader();
+    const q = small(), out = q.stdout.getReader();
     await out.read();
     await out.cancel();
     q.stdin.write(request("{}") + "\n");
     await q.stdin.flush();
     expect(await q.exited).toBe(0);
+  });
+  test("ends soon when its input does, in the middle of a review too", async () => {
+    const p = small(THREADS, "1"), out = p.stdout.getReader(), from = performance.now();
+    await out.read();
+    const load = performance.now() - from;
+    // Far longer than the load: 40 questions with about 1,900 tokens each, answered one after the other.
+    p.stdin.write(JSON.stringify({ state: "~".repeat(1750), questions: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`q${i}`, { type: "noul", instructions: FITS }])) }) + "\n");
+    await Bun.sleep(100);
+    const end = performance.now();
+    await p.stdin.end();
+    expect(await p.exited).toBe(0);
+    expect(performance.now() - end, `the load took ${load} ms`).toBeLessThan(2000);
+    expect((await out.read()).done, "it said nothing more").toBe(true);
+  });
+  test("weights that answer the first question wrong are damaged, however sound they look", async () => {
+    const small = made(), wrong = (f: (m: ReturnType<typeof made>) => void): string => { const m = made(), p = join(temp(), "wrong.gguf"); f(m); writeFileSync(p, gguf(m)); return p; };
+    const put = (name: string, f: (b: Buffer) => void) => (m: typeof small): void => { const part = m.parts.get(name)!, b = Buffer.from(part.bytes); f(b); m.parts.set(name, { ...part, bytes: b }); };
+    const swap = (a: string, b: string) => (m: typeof small): void => { const [x, y] = [m.parts.get(a)!, m.parts.get(b)!]; m.parts.set(a, y); m.parts.set(b, x); };
+    for (const [what, f] of [["a scale of zero", put("blk.1.ffn_down.weight", b => { b.writeUInt16LE(0, 34); })], ["a negative scale", put("blk.1.ffn_down.weight", b => { b[35]! ^= 0x80; })],
+      ["a huge scale", put("blk.3.attn_qkv.weight", b => { b.writeUInt16LE(0x7bff, 34); })], ["a matrix of zeros", put("blk.2.attn_output.weight", b => { b.fill(0); })],
+      ["a scale vector of zeros", put("blk.2.ffn_norm.weight", b => { b.fill(0); })], ["two matrices swapped", swap("blk.0.attn_output.weight", "blk.1.attn_output.weight")],
+      ["two vectors swapped", swap("blk.1.ffn_norm.weight", "blk.2.ffn_norm.weight")]] as const) {
+      const { code, out } = await run("", WEIGHTS, wrong(f), ANSWER, RIGHT);
+      expect([code, out], what).toEqual([2, [{ event: "load", status: "error", error: expect.stringMatching(/^the weights file is damaged: it answers the first question with |^the model gave no number/) }]]);
+    }
+    // Whole weights of another model aren't Laya's.
+    expect((await run("", WEIGHTS, SMALL)).out).toMatchObject([{ status: "error", error: expect.stringContaining("and not 0.903218150138855") }]);
   });
   test("by hand it says what it is, politely", async () => {
     for (const args of [[], ["--help", "x"], [WEIGHTS]]) {
@@ -128,8 +166,17 @@ describe("the process", () => {
       expect(err).toStartWith("jharness: __reviewer is a part of JHarness: ");
       expect(err).toContain("jharness models pull laya");
     }
-    // In a terminal with the right arguments too.
-    const p = Bun.spawnSync(["/usr/bin/python3", "-I", "-c", "import pty, sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", ...command(WEIGHTS, SMALL)], { env: {}, stdin: "ignore" });
+    // In a terminal with the right arguments too. macOS ends the reading with nothing, Linux with an error.
+    const terminal = `import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0: os.execv(sys.argv[1], sys.argv[1:])
+while True:
+    try: b = os.read(fd, 4096)
+    except OSError: break
+    if not b: break
+    os.write(1, b)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))`;
+    const p = Bun.spawnSync(["/usr/bin/python3", "-I", "-c", terminal, ...command(WEIGHTS, SMALL)], { env: {}, stdin: "ignore", timeout: 20_000 });
     expect(p.stdout.toString()).toContain("jharness: __reviewer is a part of JHarness: ");
     expect(p.exitCode).toBe(2);
   });

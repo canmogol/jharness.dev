@@ -1,4 +1,4 @@
-// The heavy loops of the local reviewer's model (forward.ts calls them), as a WebAssembly module: scripts/kernel.sh builds kernel.wasm from this file.
+// The heavy loops of the local reviewer's model (forward.ts calls them), as a WebAssembly module: scripts/kernel-check.sh builds kernel.wasm from this file.
 //
 // No library, no allocation, no state: the caller gives every address, and each thread has a stack of its own. Only WebAssembly's plain SIMD is used, whose
 // results are defined to the bit; the relaxed instructions may differ from one processor to the next. The order of the additions and each rounding are those
@@ -48,9 +48,10 @@ static uint16_t to_half(float f) {
 EXPORT(quantize) void quantize(const float *x, int16_t *steps, float *scales, int count) {
   for (int b = 0; b < count / BLOCK; b++, x += BLOCK, steps += BLOCK) {
     v128_t m = wasm_f32x4_splat(0);
-    for (int i = 0; i < BLOCK; i += 4) m = wasm_f32x4_pmax(m, wasm_f32x4_abs(load(x + i)));
-    m = wasm_f32x4_pmax(m, wasm_i32x4_shuffle(m, m, 2, 3, 0, 1));
-    m = wasm_f32x4_pmax(m, wasm_i32x4_shuffle(m, m, 1, 0, 3, 2));
+    // `max` and not the faster `pmax`, which passes over what is no number: that would go on as zeros, and the model's answer would look like one.
+    for (int i = 0; i < BLOCK; i += 4) m = wasm_f32x4_max(m, wasm_f32x4_abs(load(x + i)));
+    m = wasm_f32x4_max(m, wasm_i32x4_shuffle(m, m, 2, 3, 0, 1));
+    m = wasm_f32x4_max(m, wasm_i32x4_shuffle(m, m, 1, 0, 3, 2));
     float largest = wasm_f32x4_extract_lane(m, 0);
     scales[b] = from_half(to_half(largest / 127.0f));
     v128_t inverse = wasm_f32x4_splat(largest != 0 ? 127.0f / largest : 0);
@@ -119,7 +120,9 @@ EXPORT(normalize) void normalize(float *out, const float *x, const float *scale,
     float d = x[i] - mean;
     squares += d * d;
   }
-  const v128_t mean4 = wasm_f32x4_splat(mean), factor = wasm_f32x4_splat(1.0f / __builtin_sqrtf(squares / count + epsilon));
+  // Squares past the largest number would make the factor zero, and with it every number of the token: no number is what that is.
+  const float variance = squares <= 3.40282347e38f ? squares / count : __builtin_nanf("");
+  const v128_t mean4 = wasm_f32x4_splat(mean), factor = wasm_f32x4_splat(1.0f / __builtin_sqrtf(variance + epsilon));
   for (int i = 0; i < count; i += 4) {
     v128_t y = wasm_f32x4_mul(wasm_f32x4_mul(wasm_f32x4_sub(load(x + i), mean4), factor), load(scale + i));
     wasm_v128_store(out + i, bias ? wasm_f32x4_add(y, load(bias + i)) : y);

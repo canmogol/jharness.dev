@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { Gen } from "../support/gen.ts";
 
 export const SMALL = join(import.meta.dir, "small.gguf");
+/** What it answers to the first question of reviewer/serve.ts. */
+export const ANSWER = "0.5171340703964233";
 export const DIM = 32, HEADS = 2, BETWEEN = [64, 32, 64, 96, 64], ENCODERS = 3;
 const F32 = 0, Q8 = 8, BF16 = 30, U32 = 4, FLOAT = 6, BOOL = 7, STRING = 8, ARRAY = 9;
 

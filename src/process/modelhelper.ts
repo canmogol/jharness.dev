@@ -88,7 +88,7 @@ async function cancellable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
 export const HELPER_GRANTS = grants({ noWorkspace: true });
 
 /** @param weights Laya's file, as `jharness models pull laya` wrote it, or a link to it */
-export const modelHelperOf = (runner: ProcessRunner, exe: Executable, weights: string, bus: EventBus, origin: () => Origin): ModelHelper => new ModelHelper({
+export const modelHelperOf = (runner: Pick<ProcessRunner, "start">, exe: Executable, weights: string, bus: EventBus, origin: () => Origin): ModelHelper => new ModelHelper({
   bus, origin, args: modeArgs(weights), launch: args => runner.start(exe, args, "/", { grants: HELPER_GRANTS }),
 });
 

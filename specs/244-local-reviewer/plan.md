@@ -39,7 +39,7 @@ Against version 2.2, which D-311 decided and this spec writes down.
 
 ### Threads
 
-- As many Workers as the machine has processors, at most 16. The main thread computes nothing long, so it sees the end of a Worker and of its input at any time.
+- As many Workers as the machine has processors, at most 16. While they compute, the main thread waits, so it sees the end of a Worker and of its input then. Only the text's way to tokens is its own work: a few milliseconds for a request of JHarness's, up to 3 s for a line of the longest kind that is one single word.
 - A forward pass is a row of phases. The threads take small pieces of each phase, and the last one to finish opens the next phase.
 - A thread that fails sets a mark in the shared memory and wakes the others, which all leave. A Worker that ends does the same through the main thread.
 
@@ -56,7 +56,7 @@ The module uses WebAssembly's 128-bit SIMD, atomics and bulk memory. Bun's engin
 | Case | Answer |
 | --- | --- |
 | Another Bun computes something else, or slower | The stored cases run in each build, all of them nightly |
-| The weights are changed after their checksum was checked at the download | As before: the size is checked at the start, the header and all sizes when it loads. Changed numbers inside give other scores, and whoever can write there is the user |
+| The weights are changed after their checksum was checked at the download | As before: the size is checked at the start, the header, all sizes and the answer to a first question when it loads (below) |
 | Zig's download is gone or changed | The checksum stops the check in CI; the checked-in module still builds JHarness |
 | A machine with many processors | 16 threads at most, so the memory stays bounded |
 | `jharness` is replaced while a session runs | Its file is pinned when the session starts, and a changed one isn't started; the message says to start JHarness again |
@@ -75,6 +75,29 @@ The module uses WebAssembly's 128-bit SIMD, atomics and bulk memory. Bun's engin
 | Request text that fits 3 s, by the calibration in the sandbox | 200 characters, the floor | 913 to 987 |
 
 All 184 cases in a row take two minutes there, median 614 ms, p95 844 ms. Over 160 of them the memory went up and down between 98 and 120 MB. A request of about 1,070 tokens takes 11.7 s and 143 MB, one of about 2,000 takes 24 s and 165 MB.
+
+On the other two systems, with the module as it was before the check of damaged weights (all 184 cases, largest difference 0; the sandbox's tests pass on both; the module built on the Mac has the same bytes):
+
+| | macOS, M1 | Linux ARM64 |
+| --- | --- | --- |
+| Review, median | 512 ms | 525 ms |
+| Load | 716 ms | 536 ms |
+| Resident | 136 MB | 98 MB |
+
+## Damaged weights that still give an answer
+
+The file has the right size and a sound header, and the numbers in it are wrong. What the first question's answer, 0.9032, moved by on the real weights:
+
+| Damage | Moves it by |
+| --- | --- |
+| The scale of one block of 32 weights: zero or negative, 24 tries | 3e-5 to 2.5e-3 in 19; under 2e-6 in five, four of them in the last block |
+| The same, as large as half precision goes, 12 tries | 0.40, to 0.5, in eleven; 1e-3 in one |
+| One bit of one weight, 12 tries | 1e-5 to 7e-4; 0 in two, in the last block |
+| Zeros in a whole matrix; block 4's matrix in block 3; zeros in a small vector | 0.03 to 0.39; 0.07; 1e-3 |
+
+So the process compares that answer with the known one at each load, to 1e-5. Sound weights gave the same bits on all three systems. A sine that a system's library rounds to another single would move it by 1e-4 or more; the libraries differ in the last bit of a double at most, which reaches the single about once in 10^8.
+
+A checksum of the whole file at each load would find all of it, for 1.4 s more on this server; it isn't taken, as what the answer misses moves scores by less than anyone could see, but for the vector of a single word.
 
 ## Whose work it follows
 

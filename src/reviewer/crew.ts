@@ -1,5 +1,5 @@
-// The threads that compute: Workers, all at the same request. The main thread only starts them and hears of their end, so it is always there for the input and
-// for what goes wrong. A thread that fails makes the others leave too, and the next request may go well. One that is gone can't be waited for, nor replaced
+// The threads that compute: Workers, all at the same request. The main thread only starts them and hears of their end, so while they compute it is there for the
+// input and for what goes wrong. A thread that fails makes the others leave too, and the next request may go well. One that is gone can't be waited for, nor replaced
 // within a pass that needs all of them: the crew is broken then.
 import { Worker } from "node:worker_threads";
 import { reset, stop, type Job } from "./forward.ts";

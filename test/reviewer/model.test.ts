@@ -64,9 +64,20 @@ describe("the module", () => {
     const plain = Plain.blocksOf(all);
     expect(Array.from(new Int16Array(memory.buffer, B, all.length))).toEqual(plain.flatMap(b => b.steps.map(s => s + 0)));
     expect(got(C, plain.length)).toEqual(plain.map(b => b.scale));
-    // The scale of numbers this large is infinite in half precision, so the model's answer is none; laya.ts says so.
-    k.quantize(put(A, large), B, C, 32);
-    expect(got(C, 1)).toEqual([Infinity]);
+    // Neither numbers too large for a scale in half precision nor one that is no number may turn into zeros, with which the model would go on to a plausible
+    // answer: the scale is infinite then, which makes every sum it comes into no number.
+    for (const bad of [large, [...some(31), NaN], [NaN, ...some(31)], [...some(17), Infinity, ...some(14)]]) {
+      k.quantize(put(A, bad), B, C, 32);
+      expect(got(C, 1)).toEqual([Infinity]);
+    }
+  });
+  test("normalizes, and has no number for a token whose squares are too large", () => {
+    const x = some(32), scale = some(32, 1), bias = some(32, 1);
+    k.normalize(C, put(A, x), put(B, scale), put(B + 256, bias), 32, 1e-5);
+    expect(got(C, 32)).toEqual(Plain.normalized(x, scale, bias, 1e-5));
+    // The factor would be 0, all numbers of the token with it, and every answer 0.5.
+    k.normalize(C, put(A, some(32, 1e25)), B, 0, 32, 1e-5);
+    expect(got(C, 32).every(Number.isNaN)).toBe(true);
   });
   test("GELU and ReLU, zero and far numbers too", () => {
     const x = [0, -0, 1e-20, -1e-20, 40, -40, 1e10, -1e10, ...some(56, 8)];
@@ -141,8 +152,19 @@ await import("SRC/worker.ts");`);
     writeFileSync(path, gguf(m));
     return path;
   };
+  /** With another scale, in half precision, for one block of a matrix. */
+  const scaled = (name: string, block: number, scale: number): string => {
+    const m = made(), path = join(temp(), "scaled.gguf"), b = Buffer.from(m.parts.get(name)!.bytes);
+    b.writeUInt16LE(scale, block * 34);
+    m.parts.set(name, { ...m.parts.get(name)!, bytes: b });
+    writeFileSync(path, gguf(m));
+    return path;
+  };
   test("weights that give no number are an error", async () => {
     expect(await failure(laya(changed("cls.output.weight", new Uint16Array(32).fill(0x7f7f))).noul(QUESTION, STATE))).toBe("the model gave no number; its weights file may be damaged");
+    // A scale of one block of 32 weights, in an encoder's matrix: the token that it reaches first has no number, and all others by the end.
+    for (const scale of [0x7e00, 0x7c00, 0xfc00]) for (const name of ["blk.1.ffn_down.weight", "blk.0.attn_qkv.weight", "blk.4.attn_output.weight"])
+      expect(await failure(laya(scaled(name, 5, scale)).noul(QUESTION, STATE)), `${name} ${scale}`).toBe("the model gave no number; its weights file may be damaged");
     expect(() => laya(changed("blk.2.ffn_norm.weight", new Float32Array(32).fill(NaN)))).toThrow("the weights file is damaged: blk.2.ffn_norm.weight has something that is no number");
   });
 });

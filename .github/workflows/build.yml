@@ -228,7 +228,7 @@ jobs:
           grep '"type":"review.verdict"' "$log" | tee /dev/stderr | grep '"api":"writeFile"' > /dev/null
           grep -q '"type":"reviewer.helper.stopped"' "$log"
 
-      # Spec 244: the scores that the thresholds were chosen from, on this system: every 23rd of the 184 stored cases, some
+      # Spec 244: the scores that the reviewer's thresholds rest on, on this system: every 23rd of the 184 stored cases, some
       # seconds; the nightly run has them all. And the ids that its texts have in the real vocabulary.
       - name: Stored reviewer cases
         run: |

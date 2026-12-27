@@ -10,7 +10,8 @@ import { lastLines, ModelHelper, modelHelperOf, signalName, STDERR_CHARS, type H
 import { OperationException } from "../../src/process/operationexception.ts";
 import { ProcessRunner } from "../../src/process/runner.ts";
 import { CEILING, expectedMs, FLOOR, LONG_CHARS, reviewBudget, SHORT_CHARS, TARGET_MS, UNCALIBRATED } from "../../src/process/reviewbudget.ts";
-import { SMALL } from "../reviewer/small.ts";
+import { ANSWER } from "../../src/reviewer/mode.ts";
+import { ANSWER as RIGHT, SMALL } from "../reviewer/small.ts";
 import { cleanUp, dir } from "../support/help.ts";
 import { box, failure, main, policyOf, PYTHON, sandbox, until } from "../support/sandbox.ts";
 
@@ -341,7 +342,10 @@ os._exit(137)`);
   const built = async (path = "laya-q8_0.gguf"): Promise<{ h: ModelHelper; weights: string }> => {
     const b = box(), weights = `${dir(b.base, "models")}/laya-q8_0.gguf`;
     writeFileSync(weights, readFileSync(SMALL));
-    return { h: made(modelHelperOf(new ProcessRunner(bus, () => main, 30_000, await sandbox(policyOf(b))), new Executable("jharness", BUILT), P.resolve(P.parent(weights)!, path), bus, () => main)), weights };
+    const real = new ProcessRunner(bus, () => main, 30_000, await sandbox(policyOf(b)));
+    // JHarness never says what the first answer must be: the program knows Laya's. These weights have another.
+    const runner = { start: (...[exe, args, ...more]: Parameters<ProcessRunner["start"]>) => real.start(exe, [...args, ANSWER, RIGHT], ...more) };
+    return { h: made(modelHelperOf(runner, new Executable("jharness", BUILT), P.resolve(P.parent(weights)!, path), bus, () => main)), weights };
   };
   test("the built program runs the model in the sandbox, without network, project or a folder of its own", async () => {
     const { h, weights } = await built();
@@ -349,7 +353,7 @@ os._exit(137)`);
     expect(await ask(h)).toMatchObject({ id: expect.any(Number), answers: { fits: { noul: expect.any(Number) } } });
     await until("the calibration", () => bodies("calibrated").length > 0);
     expect(bodies("started")).toMatchObject([{ model: "laya-q8_0", kernel: "wasm simd128" }]);
-    expect(events.find(e => e.type === "process.started")!.body).toMatchObject({ executable: "jharness", network: false, loopback: false, args: ["__reviewer", "--weights", weights] });
+    expect(events.find(e => e.type === "process.started")!.body).toMatchObject({ executable: "jharness", network: false, loopback: false, args: ["__reviewer", "--weights", weights, ANSWER, RIGHT] });
     await h.close();
     expect(events.filter(e => e.type === "process.started"), "and starts nothing").toHaveLength(1);
     expect(types().at(-1)).toBe("stopped");
