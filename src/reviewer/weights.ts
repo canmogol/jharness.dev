@@ -3,7 +3,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync } from "node:fs";
 import * as F from "../events/files.ts";
-import { code } from "../events/safefs.ts";
 import { BadWeights, BF16, F32, Q8_0, readFully, readHeader, type Gguf, type Tensor } from "./gguf.ts";
 
 /** Q8_0 keeps 32 numbers in 34 bytes: a scale in half precision, and a signed byte for each. */
@@ -59,7 +58,7 @@ export class Weights {
     let fd: number;
     // Without waiting, should a pipe lie there: what it is gets asked of the open file, which nobody can put another in place of.
     try { fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK); }
-    catch (e) { throw new BadWeights(code(e) === "ENOENT" ? "no weights at " + path : `cannot open the weights at ${path}: ${F.reason(e)}`); }
+    catch (e) { throw new BadWeights((e as { code?: string }).code === "ENOENT" ? "no weights at " + path : `cannot open the weights at ${path}: ${F.reason(e)}`); }
     if (!fstatSync(fd).isFile()) {
       closeSync(fd);
       throw new BadWeights("no weights at " + path);
