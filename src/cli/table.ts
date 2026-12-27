@@ -12,13 +12,17 @@ export function textTable(...rows: readonly (readonly string[])[]): string[] {
   return cells.map(r => r.map((c, i) => i < r.length - 1 ? c + " ".repeat(wide[i]! - length(c) + 2) : c).join("").trimEnd());
 }
 
+/** Colors a cell's text, which is safe to print; its words must stay. */
+export type Paint = (text: string, column: number, row: number) => string | null;
+
 /** The least a table's second column, a description, is cut to, and the others. */
 const MIN_DESCRIPTION = 20, MIN_OTHER = 12;
 /**
  * A Markdown table one column narrower than the window: the description is cut, or widened, so that the table fits it; the others are cut only when that isn't
- * enough. The first column is in the color `first`, unless it is null.
+ * enough. The first column is in the color `first`, unless it is null; `paint` gives another cell its colors, once it is cut and padded, or null.
  */
-export function table(headers: readonly string[], rows: readonly (readonly string[])[], width: number, first: string | null): string[] {
+export function table(headers: readonly string[], rows: readonly (readonly string[])[], width: number, first: string | null,
+  paint: Paint = () => null): string[] {
   const cell = (s: string | undefined): string => escape(oneLine(strip(s ?? ""))).replaceAll("|", "\\|"),
     cells = [headers.map(cell), ...rows.map(r => headers.map((_, i) => cell(r[i])))];
   const w = headers.map((_, i) => Math.max(3, ...cells.map(r => r[i]!.length))), room = Math.max(40, width) - 1;
@@ -28,9 +32,9 @@ export function table(headers: readonly string[], rows: readonly (readonly strin
   if (w.length > 1) cut(1, MIN_DESCRIPTION);
   for (let i = w.length - 1; i >= 0; i--) if (i !== 1) cut(i, MIN_OTHER);
   if (over < 0 && w.length > 1) w[1]! -= over;
-  const line = (r: readonly string[], colored: boolean): string => "|" + r.map((c, i) => {
+  const line = (r: readonly string[], row: number): string => "|" + r.map((c, i) => {
     const t = (c.length <= w[i]! ? c : c.slice(0, Math.max(0, w[i]! - 1)) + "…").padEnd(w[i]!);
-    return ` ${colored && i === 0 && first !== null ? first + t + RESET : t} |`;
+    return ` ${row < 0 ? t : i === 0 && first !== null ? first + t + RESET : paint(t, i, row) ?? t} |`;
   }).join("");
-  return [line(cells[0]!, false), "|" + w.map(x => ` ${"-".repeat(x)} |`).join(""), ...cells.slice(1).map(r => line(r, true))];
+  return [line(cells[0]!, -1), "|" + w.map(x => ` ${"-".repeat(x)} |`).join(""), ...cells.slice(1).map(line)];
 }

@@ -19,8 +19,9 @@ import * as Themes from "../config/themes.ts";
 import { EVENT_LEVELS } from "../config/uisettings.ts";
 import type { Fields } from "../events/json.ts";
 import { isBlank, strip } from "../events/paths.ts";
+import { counted, list, type Line, type Piece } from "../events/pieces.ts";
 import { asText, at } from "../net/jsonfields.ts";
-import { BUILT_IN_DENY, line as ruleLine, type RulesFile } from "../net/networkrules.ts";
+import { BUILT_IN_DENY, line as ruleLine, type Action, type RulesFile } from "../net/networkrules.ts";
 import * as RulesEditor from "../net/ruleseditor.ts";
 import { url } from "../process/buildoperations.ts";
 import * as Style from "./commandstyle.ts";
@@ -31,7 +32,7 @@ import { eachEvent } from "./logevents.ts";
 import { LogFormat } from "./logformat.ts";
 import { ReviewerStatus } from "./reviewerstatus.ts";
 import { KEPT_BLOCKS } from "./styler.ts";
-import { table } from "./table.ts";
+import { table, type Paint } from "./table.ts";
 import { foregroundRunning, running } from "./talking.ts";
 import { escape } from "./terminalsafe.ts";
 import { bodiesLine, count, cut, type Tui } from "./tui.ts";
@@ -90,6 +91,10 @@ export function folderInstructionsInfo(f: FolderInstructions | null, agent: stri
     (all.length === 0 ? "none yet; a subfolder's AGENTS.md and JHARNESS.md (the bare names in \"instructions\") load once when the agent first works in it"
     : `${all.map(l => l.path).join(", ")} · ${grouped(f.used(agent))} of ${grouped(TOTAL_CHARS)} chars`);
 }
+/** What a network rule does, in its role. */
+const ACTION: Readonly<Record<Action, "step" | "warning" | "error">> = { allow: "step", ask: "warning", deny: "error" };
+/** What became of a plugin's call. */
+const outcome = (status: string): Piece => status === "ok" ? ["step", status] : ["error", "denied", "blocked"].includes(status) ? ["error", status] : status;
 const lowContrast = (t: Theme): string => t.textContrast < AA ? ` · text ${t.textContrast.toFixed(1)}:1 on its background, under WCAG AA's 4.5:1` : "";
 
 export class Commands {
@@ -97,9 +102,14 @@ export class Commands {
   /** One line of plain text. */
   #one(text: string): void { this.tui.print(escape(text)); }
   #error(text: string): void { this.tui.error(escape(text)); }
-  #table(headers: readonly string[], rows: readonly (readonly string[])[]): void {
+  #step(text: string): void { this.tui.step(escape(text)); }
+  #warn(text: string): void { this.tui.warn(escape(text)); }
+  /** One line, each piece in its role. */
+  #line(...line: Line): void { this.tui.print(Style.pieces(this.tui.styler, line)); }
+  /** @param tones colors a cell but the first column's, from its text after it was cut to the column */
+  #table(headers: readonly string[], rows: readonly (readonly string[])[], tones?: Paint): void {
     const { terminal: { columns }, styler } = this.tui;
-    this.tui.print(table(headers, rows, columns > 1 ? columns : 100, styler.tableColor).join("\n"));
+    this.tui.print(table(headers, rows, columns > 1 ? columns : 100, styler.tableColor, tones).join("\n"));
   }
 
   /** Runs a command; false to quit. */
@@ -183,11 +193,11 @@ export class Commands {
       case "/reviewer": await this.#reviewer(s); break;
       case "/checks": this.#checks(s, arg); break;
       case "/lsp":
-        if (arg === "") for (const l of s.lsp.describe()) this.#one(l);
-        else if (arg !== "on" && arg !== "off") tui.say("Usage: /lsp [on|off]");
+        if (arg === "") for (const l of s.lsp.describe()) this.#line(...l);
+        else if (arg !== "on" && arg !== "off") tui.warn("Usage: /lsp [on|off]");
         else {
           await s.lsp.turn(arg === "on", "user");
-          tui.say(arg === "on" ? "Language servers are on; each starts when the agent edits a file it checks."
+          tui.step(arg === "on" ? "Language servers are on; each starts when the agent edits a file it checks."
             : "Language servers are off for this session; /lsp on turns them on again.");
         }
         break;
@@ -320,19 +330,20 @@ export class Commands {
   async #reviewer(s: Session): Promise<void> {
     const { tui } = this;
     if (s.reviewerLine === null) {
-      tui.say('The action reviewer is off. Turn it on in ~/.jharness/settings.json, such as "reviewer": {"enabled": true, "model": "local"} (user guide: ' +
+      tui.dim('The action reviewer is off. Turn it on in ~/.jharness/settings.json, such as "reviewer": {"enabled": true, "model": "local"} (user guide: ' +
         'MCP servers and the reviewer).');
       return;
     }
     let status = new ReviewerStatus();
     try { await eachEvent(s.logPath, e => { status = status.after(e); }); } catch (e) { this.#error("Can't read the session log: " + message(e)); return; }
-    for (const l of status.lines()) this.#one(l);
+    for (const l of status.lines()) this.#line(...l);
   }
   #checks(s: Session, arg: string): void {
     const { tui } = this;
-    if (arg === "") { const all = s.describeChecks(); if (all === null) tui.say(NO_CHECKS); else for (const l of all) this.#one(l); }
-    else if (arg !== "on" && arg !== "off") tui.say("Usage: /checks [on|off]");
-    else tui.say(!s.checksOn(arg === "on") ? NO_CHECKS : arg === "on" ? "Checks are on." : "Checks are off for this session; /checks on starts them again.");
+    if (arg === "") { const all = s.describeChecks(); if (all === null) tui.dim(NO_CHECKS); else for (const l of all) this.#line(...l); }
+    else if (arg !== "on" && arg !== "off") tui.warn("Usage: /checks [on|off]");
+    else if (!s.checksOn(arg === "on")) tui.dim(NO_CHECKS);
+    else tui.step(arg === "on" ? "Checks are on." : "Checks are off for this session; /checks on starts them again.");
   }
 
   // ---- What the session may reach
@@ -343,21 +354,23 @@ export class Commands {
       targets = a.slice(1).filter(x => x !== "--project");
     switch (sub) {
       case "list": {
+        const none: Piece[] = [["dim", "none"]];
         this.#rules("General rules", general, "");
         this.#rules("Project rules", project, trusted ? "" : link(project.path) !== null ? " (is a link: only deny lines and a stricter default count)" :
           " (project not trusted: only deny lines count)");
         const allowed = [...proxy.sessionAllows];
-        this.#one("Model endpoints, allowed automatically: " + (automatic.map(r => ruleLine(r).slice("allow ".length)).join(", ") || "none"));
-        this.#one("Built-in denies (unless an allow names the address): " + BUILT_IN_DENY.join(", "));
-        this.#one("Allowed for this session: " + (allowed.join(", ") || "none"));
+        this.#line(["heading", "Model endpoints, allowed automatically:"], " ",
+          ...automatic.length > 0 ? list(automatic.map(r => ruleLine(r).slice("allow ".length))) : none);
+        this.#line(["heading", "Built-in denies (unless an allow names the address):"], " ", ...list(BUILT_IN_DENY));
+        this.#line(["heading", "Allowed for this session:"], " ", ...allowed.length > 0 ? list(allowed) : none);
         break;
       }
-      case "reload": try { proxy.reload(); tui.say("Network rules reloaded."); } catch (e) { tui.error(message(e)); } break;
+      case "reload": try { proxy.reload(); tui.step("Network rules reloaded."); } catch (e) { tui.error(message(e)); } break;
       case "allow": case "deny": case "remove": {
         const [target] = targets;
-        if (target === undefined || targets.length > 1) { tui.say(`Usage: /network ${sub} HOST|*.SUFFIX|IP|CIDR[:PORT] [--project]`); break; }
+        if (target === undefined || targets.length > 1) { tui.warn(`Usage: /network ${sub} HOST|*.SUFFIX|IP|CIDR[:PORT] [--project]`); break; }
         if (own && !trusted && link(project.path) === null) {
-          tui.say("This project isn't trusted, so its rules file can't be edited with --project; edit the general file instead.");
+          tui.error("This project isn't trusted, so its rules file can't be edited with --project; edit the general file instead.");
           break;
         }
         const file = own ? project.path : general.path;
@@ -365,20 +378,25 @@ export class Commands {
           if (own) RulesEditor.refuseLink(file);
           if (sub === "remove") {
             const n = RulesEditor.remove(file, target);
-            this.#one(n === 0 ? `No rule names ${target} in ${file}.` : `Removed ${n} line(s) from ${file}.`);
-          } else this.#one(`Added "${RulesEditor.add(file, sub, target)}" to ${file}.`);
+            if (n === 0) this.#warn(`No rule names ${target} in ${file}.`); else this.#step(`Removed ${n} line(s) from ${file}.`);
+          } else this.#step(`Added "${RulesEditor.add(file, sub, target)}" to ${file}.`);
           proxy.reload();
         } catch (e) { tui.error((e as { code?: unknown }).code === undefined ? message(e) : `cannot write ${file}: ${message(e)}`); }
         break;
       }
-      default: tui.say("Usage: /network [list|allow X|deny X|remove X|reload] [--project]");
+      default: tui.warn("Usage: /network [list|allow X|deny X|remove X|reload] [--project]");
     }
   }
   #rules(title: string, { path, defaultAction, rules }: RulesFile, note: string): void {
-    this.#one(`${title}: ${path}${note}`);
-    if (defaultAction !== null) this.tui.say("  default " + defaultAction);
-    if (rules.length === 0 && defaultAction === null) this.tui.say("  (none)");
-    for (const r of rules) this.#one("  " + ruleLine(r));
+    this.#line(["heading", title + ":"], " " + path, ["warning", note]);
+    // An allow line of a project that isn't trusted doesn't count, so it doesn't look like one that does.
+    const counts = (a: Action): boolean => note === "" || a !== "allow";
+    if (defaultAction !== null) this.#line("  default ", [counts(defaultAction) ? ACTION[defaultAction] : "dim", defaultAction]);
+    if (rules.length === 0 && defaultAction === null) this.#line("  ", ["dim", "(none)"]);
+    for (const r of rules) {
+      const l = ruleLine(r), { length } = r.action;
+      if (counts(r.action)) this.#line("  ", [ACTION[r.action], r.action], " ", ["code", l.slice(length + 1)]); else this.#line("  ", ["dim", l]);
+    }
   }
   async #mount(s: Session, arg: string): Promise<void> {
     const { tui } = this, { mounts } = s;
@@ -400,18 +418,22 @@ export class Commands {
   async #processes(s: Session, arg: string): Promise<void> {
     const { tui } = this, [sub, id] = split(arg);
     if (sub === "stop") {
-      if (id === "") tui.say("Usage: /processes stop ID|all");
+      if (id === "") tui.warn("Usage: /processes stop ID|all");
       else if (id === "all") { const gone = await s.builds.stopAll();
-        tui.say(gone.length === 0 ? "No background process is running." : `Stopped ${gone.join(", ")}.`); }
-      else try { await s.builds.stopProcess(id); this.#one(`Stopped ${id}.`); } catch (e) { this.#one("/processes: " + message(e)); }
+        if (gone.length === 0) tui.dim("No background process is running."); else tui.step(`Stopped ${gone.join(", ")}.`); }
+      else try { await s.builds.stopProcess(id); this.#step(`Stopped ${id}.`); } catch (e) { this.#error("/processes: " + message(e)); }
       return;
     }
-    if (arg !== "") { tui.say("Usage: /processes [stop ID|all]"); return; }
-    if (s.processes.length === 0) { tui.say("No background processes. The agent starts one with api.tool(NAME, {op, background: true})."); return; }
-    this.#table(["Id", "Command", "Agent", "Status", "Time"], s.processes.map(({ id, summary, agent, process: p }) => {
+    if (arg !== "") { tui.warn("Usage: /processes [stop ID|all]"); return; }
+    if (s.processes.length === 0) { tui.dim("No background processes. The agent starts one with api.tool(NAME, {op, background: true})."); return; }
+    const { styler: st } = tui, now = s.processes;
+    this.#table(["Id", "Command", "Agent", "Status", "Time"], now.map(({ id, summary, agent, process: p }) => {
       const status = p.alive ? "running" : p.stopped ? "stopped" : `exited (${p.exitCode})`;
       return [id, summary + (p.alive && p.serves ? " · " + url(p.serves) : ""), agent, status, duration(p.durationMs)];
-    }));
+    }), (text, column, row) => {
+      const { alive, stopped, exitCode } = now[row]!.process;
+      return column !== 3 ? null : alive ? st.step(text) : stopped || exitCode === 0 ? st.dim(text) : st.error(text);
+    });
   }
 
   // ---- Extensions
@@ -527,58 +549,65 @@ export class Commands {
       if (first === "reload" && second === undefined) {
         const did = await reloadPlugins(s, "terminal"), n = s.plugins!.list().length;
         this.#did(did);
-        this.#one(did.length === 0 ? `Plugins: nothing changed since they loaded; ${n} ${n === 1 ? "runs" : "run"}.` :
-          `${n} ${n === 1 ? "plugin runs" : "plugins run"} now${n === 0 ? "" : ": " + names()}.`);
+        if (did.length === 0) tui.dim(`Plugins: nothing changed since they loaded; ${n} ${n === 1 ? "runs" : "run"}.`);
+        else this.#step(`${n} ${n === 1 ? "plugin runs" : "plugins run"} now${n === 0 ? "" : ": " + names()}.`);
         return;
       }
       if (first === "off" || first === "on") {
-        if (second === undefined || more.length > 0) { tui.say("Usage: /plugins off|on NAME"); return; }
+        if (second === undefined || more.length > 0) { tui.warn("Usage: /plugins off|on NAME"); return; }
         if (s.plugins === null) throw new Error(`no plugin ${second}`);
         s.plugins.toggle(second, first === "on", "terminal");
-        this.#one(`Plugin ${second} is ${first}.`);
-      } else if (more.length > 0) tui.say("Usage: /plugins [NAME [ACTION]] | off|on NAME | reload");
+        this.#step(`Plugin ${second} is ${first}.`);
+      } else if (more.length > 0) tui.warn("Usage: /plugins [NAME [ACTION]] | off|on NAME | reload");
       else if (second !== undefined) {
         if (s.plugins === null) throw new Error(`no plugin ${first}`);
         const text = s.plugins.pick(first, second, "terminal");
-        if (text === null) { this.#one(`Plugin ${first} runs ${second}.`); return; }
+        if (text === null) { this.#step(`Plugin ${first} runs ${second}.`); return; }
         tui.fillInput(text);
-        tui.say("The action's text is in your input: edit it, send it with Enter, or clear it.");
+        tui.step("The action's text is in your input: edit it, send it with Enter, or clear it.");
       } else {
         const p = all.find(p => p.name === first), why = p ? null : await pluginNotLoaded(s, first);
         if (p) { this.#plugin(p); this.#notes((await extensionChanges(s, "plugins")).filter(c => c.name === first)); }
         else if (why !== null) this.#error(why);
-        else this.#one(`No plugin ${first}.${all.length === 0 ? "" : ` Known: ${names()}.`}`);
+        else this.#error(`No plugin ${first}.${all.length === 0 ? "" : ` Known: ${names()}.`}`);
       }
-    } catch (e) { if (!(e instanceof Error)) throw e; this.#one(message(e)); }
+    } catch (e) { if (!(e instanceof Error)) throw e; this.#error(message(e)); }
   }
   async #pluginList(s: Session, all: readonly PluginInfo[]): Promise<void> {
-    const notes = await extensionChanges(s, "plugins"), errors = [...s.plugins?.errors ?? []];
-    if (all.length === 0) this.#one(s.pluginsOff !== null ? `No plugins: ${s.pluginsOff}.` : notes.length > 0 || errors.length > 0 ? "No plugins loaded."
+    const { styler: st } = this.tui, notes = await extensionChanges(s, "plugins"), errors = [...s.plugins?.errors ?? []];
+    if (all.length === 0) this.tui.dim(s.pluginsOff !== null ? `No plugins: ${s.pluginsOff}.` : notes.length > 0 || errors.length > 0 ? "No plugins loaded."
       : "No plugins. Add .jharness/plugins/NAME/ or ~/.jharness/plugins/NAME/ with plugin.json and plugin.js, then /plugins reload.");
     else this.#table(["Plugin", "Where", "Status", "Tools", "Runs", "Calls ok/asked/refused"],
       all.map(p => [p.name, p.scope, p.status + (p.waiting === "" ? "" : ", asking"), p.tools.join(", ") || "none",
-      String(p.runs), `${p.allowed}/${p.asked}/${p.refused}`]));
+      String(p.runs), `${p.allowed}/${p.asked}/${p.refused}`]), (text, column, row) => {
+        if (column === 2) return Style.pieces(st, [all[row]!.waiting === "" ? this.#status(all[row]!, text) : ["warning", text]]);
+        const [, ok, asked, refused, rest = ""] = column === 5 && /^(\d+)\/(\d+)\/(\d+)( *)$/.exec(text) || [];
+        return ok === undefined ? null : Style.pieces(st,
+          [counted(Number(ok), "step"), "/", counted(Number(asked), "warning"), "/", counted(Number(refused), "error"), rest]);
+      });
     for (const p of all) {
-      if (p.waiting !== "") this.#error(`  ${p.name} is waiting for you: ${p.waiting} (/answer plugin-${p.name})`);
-      if (p.actions.length > 0) this.#one(`  ${p.name} actions: ${p.actions.map(a => asText(at(a, "id"))).join(", ")}`);
-      for (const c of p.calls.slice(-5)) this.#one(`  ${p.name} called ${this.#call(c)}`);
+      if (p.waiting !== "") this.#warn(`  ${p.name} is waiting for you: ${p.waiting} (/answer plugin-${p.name})`);
+      if (p.actions.length > 0) this.#line("  ", ["code", p.name], " actions: ", ...list(p.actions.map(a => asText(at(a, "id")))));
+      for (const c of p.calls.slice(-5)) this.#line("  ", ["code", p.name], " called ", ...this.#call(c));
     }
     for (const [f, why] of errors) this.#error(`  ${f}: ${why}`);
     this.#notes(notes);
   }
-  #call(c: unknown): string { return `${asText(at(c, "api"))} ${asText(at(c, "summary"))} → ${asText(at(c, "status"))}`; }
+  #call(c: unknown): Line { return [`${asText(at(c, "api"))} ${asText(at(c, "summary"))} → `, outcome(asText(at(c, "status")))]; }
+  /** @param text the status, or a cell of it */
+  #status({ status }: PluginInfo, text = status): Piece { return [status === "on" ? "step" : status === "failed" ? "error" : "dim", text]; }
   #plugin(p: PluginInfo): void {
-    const { tui } = this, { styler: st } = tui;
-    tui.print(st.heading(escape(p.name)) + st.dim(escape(` · ${p.status} · ${p.scope} · ${p.description}`)));
+    this.#line(["heading", p.name], ["dim", " · "], this.#status(p), ["dim", ` · ${p.scope} · ${p.description}`]);
     if (p.line !== "") this.#one("  " + p.line);
     for (const r of p.rows) this.#one("    " + asText(at(r, "text")));
     if (p.error !== "") this.#error("  last error: " + p.error);
-    if (p.waiting !== "") this.#error(`  waiting for you: ${p.waiting} (/answer plugin-${p.name})`);
-    for (const a of p.actions) this.#one(
-      `  /plugins ${p.name} ${asText(at(a, "id"))}   ${asText(at(a, "label"))}${at(a, "kind") === "send" ? " (fills your input)" : ""}`);
-    this.#one(`  api: ${p.tools.join(", ") || "none"}; events: ${p.events.join(", ")}`);
-    if (p.calls.length > 0) tui.say("  recent calls:");
-    for (const c of p.calls) this.#one("    " + this.#call(c));
+    if (p.waiting !== "") this.#warn(`  waiting for you: ${p.waiting} (/answer plugin-${p.name})`);
+    for (const a of p.actions) this.#line("  ", ["code", `/plugins ${p.name} ${asText(at(a, "id"))}`], "   " + asText(at(a, "label")),
+      ["dim", at(a, "kind") === "send" ? " (fills your input)" : ""]);
+    this.#line("  ", ["heading", "api:"], " ", ...p.tools.length > 0 ? list(p.tools) : [["dim", "none"]] as const, "; ", ["heading", "events:"], " ",
+      ...list(p.events));
+    if (p.calls.length > 0) this.#line("  ", ["heading", "recent calls:"]);
+    for (const c of p.calls) this.#line("    ", ...this.#call(c));
   }
 
   // ---- Agents
@@ -648,7 +677,7 @@ export class Commands {
   async #view(s: Session): Promise<void> {
     const { tui } = this, { port } = s.settings.web;
     if (tui.viewer === null) {
-      if (!tui.extras.viewer) { tui.say("The browser view isn't in this version yet."); return; }
+      if (!tui.extras.viewer) { tui.warn("The browser view isn't in this version yet."); return; }
       try { tui.viewer = await tui.extras.viewer(tui, s, tui.live); }
       catch (e) {
         this.#error((e as { code?: string }).code === "EADDRINUSE" ?
@@ -657,19 +686,25 @@ export class Commands {
         return;
       }
     }
-    const v = tui.viewer, say = (t: string): void => tui.say(t);
-    say("Watch:   " + v.url);
-    if (v.controlUrl === null) { say("Read-only, on this machine only; it stops when you quit."); return; }
-    say("Control: " + v.controlUrl);
-    if (v.remote === null) { say("On this machine only; it stops when you quit. Anyone with the control link can approve what the agent does."); return; }
+    const v = tui.viewer, labeled = (label: string, link: string, gap = " "): void => this.#line(["heading", label], gap, ["code", link]);
+    labeled("Watch:", v.url, "   ");
+    if (v.controlUrl === null) { tui.dim("Read-only, on this machine only; it stops when you quit."); return; }
+    labeled("Control:", v.controlUrl);
+    if (v.remote === null) {
+      this.#line(["dim", "On this machine only; it stops when you quit."], " ", ["warning", "Anyone with the control link can approve what the agent does."]);
+      return;
+    }
     // Spec 100: the same through Tailscale Serve, and a code that a phone scans, once.
-    say(`Remote watch:   ${v.remote.url}\nRemote control: ${v.remote.controlUrl}`);
+    labeled("Remote watch:", v.remote.url, "   ");
+    labeled("Remote control:", v.remote.controlUrl);
     const { url: pair, code } = v.pair(tui.styler.color);
-    say("Pair a phone or another computer (once, within 10 minutes; /view makes a new code): " + pair);
+    this.#line(["heading", "Pair a phone or another computer"], ["dim", " (once, within 10 minutes; /view makes a new code)"], ["heading", ":"], " ",
+      ["code", pair]);
     tui.raw(code);
-    say(`Tailscale serves it once you run, on this machine:\n  tailscale serve --bg --set-path ${v.remote.path} http://127.0.0.1:${v.port}`);
-    if (port === 0) say("The port changes each run: set web.port in .jharness/settings.json so that mapping keeps working.");
-    say("Only your tailnet reaches it, and it stops when you quit. Anyone with the control link or a paired browser can approve what the agent does.");
+    this.#line("Tailscale serves it once you run, on this machine:");
+    this.#line("  ", ["code", `tailscale serve --bg --set-path ${v.remote.path} http://127.0.0.1:${v.port}`]);
+    if (port === 0) tui.dim("The port changes each run: set web.port in .jharness/settings.json so that mapping keeps working.");
+    this.#line(["dim", "Only your tailnet reaches it, and it stops when you quit."], " ",
+      ["warning", "Anyone with the control link or a paired browser can approve what the agent does."]);
   }
 }
-

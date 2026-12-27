@@ -13,6 +13,7 @@ import { reviewerKey } from "../../src/agent/sessionnetwork.ts";
 import { load as secrets } from "../../src/config/secrets.ts";
 import { userName } from "../../src/events/files.ts";
 import type { Fields } from "../../src/events/json.ts";
+import { words } from "../../src/events/pieces.ts";
 import { decide } from "../../src/net/networkrules.ts";
 import { parse as address } from "../../src/net/address.ts";
 import { folderOf, LAYA, ModelStore } from "../../src/net/modelstore.ts";
@@ -502,7 +503,7 @@ describe("ChecksTest", () => {
   test("checksOffForTheSessionRunNothing", async () => {
     await using s = await checked('{"afterEdit": [{"tool": "gitv", "op": "version"}], "beforeDone": [{"tool": "gitv", "op": "bad"}]}', [EDIT, "done"]);
     expect(s.session.checksOn(false)).toBeTrue();
-    expect(s.session.describeChecks()![0]).toStartWith("Checks are off for this session");
+    expect(words(s.session.describeChecks()![0]!)).toStartWith("Checks are off for this session");
     await s.turn("go");
     expect(s.of("check.started")).toEqual([]);
     expect(s.replay.requests).toHaveLength(2);
@@ -510,9 +511,9 @@ describe("ChecksTest", () => {
   });
   test("describeListsTheChecksAndTheirLastResults", async () => {
     await using s = await checked('{"afterEdit": [{"tool": "gitv", "op": "version", "paths": ["*.txt"]}], "beforeDone": [{"tool": "gitv", "op": "bad"}], "maxContinues": 0}', [EDIT, "done"]);
-    expect(s.session.describeChecks()).toContain("  gitv version (*.txt) · not run yet");
+    expect(s.session.describeChecks()!.map(words)).toContain("  gitv version (*.txt) · not run yet");
     await s.turn("go");
-    const d = s.session.describeChecks()!;
+    const d = s.session.describeChecks()!.map(words);
     expect(d[0]).toStartWith("Checks are on");
     expect(d.some(l => l.startsWith("  gitv version (*.txt) · passed in "))).toBeTrue();
     expect(d.some(l => l.startsWith("  gitv bad · failed in ") && l.includes(": fatal:"))).toBeTrue();
