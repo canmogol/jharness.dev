@@ -1,6 +1,7 @@
 // The colors of /checks, /lsp, /network, /plugins, /processes, /reviewer and /view (spec 243): each state in its role, in every form of each command; the same
 // words and line breaks without color; and nothing from outside that can take a state's color.
 import { afterEach, describe, expect, test } from "bun:test";
+import { symlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginInfo, SessionPlugins } from "../../src/agent/sessionparts.ts";
 import { pieces } from "../../src/cli/commandstyle.ts";
@@ -12,7 +13,7 @@ import * as Themes from "../../src/config/themes.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { words, type Line } from "../../src/events/pieces.ts";
 import { js, type Setup } from "../agent/opened.ts";
-import { cleanUp, file } from "../support/help.ts";
+import { cleanUp, dir, file } from "../support/help.ts";
 import { Ui, type Key, type UiOptions } from "./ui.ts";
 
 afterEach(cleanUp);
@@ -64,6 +65,10 @@ describe("/checks", () => {
       warning: ["off for this session", USAGE + "/checks [on|off]"], dim: [" (*.txt)", "not run yet"] });
     painted(sc, { step: ["Checks are off for this session; /checks on starts them again."] });
   });
+  test("one that couldn't run", async () => {
+    const sc = await run(["go", "/checks"], { ...tools, replies: EDITS, more: { checks: { beforeDone: [{ tool: "nosuch", op: "x" }], maxContinues: 0 } } });
+    expect(shown(sc)).toContain(shown(`  ${C.code}nosuch x${RESET} · ${C.error}error${RESET}${C.dim} in `));
+  });
   test("none set", async () => {
     const sc = await run(["/checks", "/checks on"]);
     expect(shown(sc).split(shown(C.dim + "No checks are set. ")).length - 1).toBe(2);
@@ -82,8 +87,10 @@ describe("/lsp", () => {
         "Language servers are off for this session; /lsp on turns them on again."] });
   });
   test("an untrusted project", async () => {
-    painted(await run(["/lsp"], { trusted: false, more: servers() }),
-      { warning: ["Language servers don't start in an untrusted project: they may run its code. Trust the project to use them."] });
+    painted(await run(["/lsp", "/lsp on", "/lsp off"], { trusted: false, more: servers() }),
+      { warning: ["Language servers don't start in an untrusted project: they may run its code. Trust the project to use them.",
+        "Language servers are on; each starts when the agent edits a file it checks."],
+      step: ["Language servers are off for this session; /lsp on turns them on again."] });
   });
 });
 
@@ -94,13 +101,12 @@ describe("/network", () => {
       if (project !== "") file(join(root, ".jharness/network.rules"), project);
     };
   test("what is allowed, denied and asked", async () => {
-    const sc = await run(["/network"], { trusted: true, before: withRules(RULES, "default deny\nallow p.example.com\n") });
+    const sc = await run(["/network"], { trusted: true, before: withRules(RULES, "allow p.example.com\n") });
     painted(sc, { heading: ["General rules:", "Project rules:", "Model endpoints, allowed automatically:",
       "Built-in denies (unless an allow names the address):", "Allowed for this session:"],
       step: ["allow"], error: ["deny"], warning: ["ask"], code: ["good.example.com:443", "*.ads.example.com", "10.0.0.0/8", "p.example.com", "127.0.0.0/8"],
       dim: ["none"] });
     expect(shown(sc)).toContain(shown(`  ${C.step}allow${RESET} ${C.code}p.example.com${RESET}`));
-    expect(shown(sc)).toContain(shown(`  default ${C.error}deny${RESET}`));
   });
   test("lines of a project that isn't trusted don't look as if they counted", async () => {
     const sc = await run(["/network", "/network allow x.org --project"], { trusted: false, before: withRules("default allow\n",
@@ -109,6 +115,25 @@ describe("/network", () => {
       "This project isn't trusted, so its rules file can't be edited with --project; edit the general file instead."], code: ["q.example.com"] });
     expect(shown(sc)).toContain(shown(`  default ${C.step}allow${RESET}`));
   });
+  /** `/network`'s default lines, the general file's first: whether each is dim or has its action's color. */
+  const defaults = async (how: How): Promise<string[]> => [...(await run(["/network"], how)).matchAll(/^  (.*)default (.*)$/gm)]
+    .map(([, before = "", after = ""]) => (before === C.dim ? "dim" : (["step", "warning", "error"] as const).find(r => after.startsWith(C[r]))) + " " +
+      withoutColors(after));
+  test("a default line that decides nothing is dim", async () => {
+    const of = (general: string, project: string, how: How = {}): Promise<string[]> => defaults({ trusted: true, ...how, before: withRules(general, project) }),
+      linked = (project: string): Promise<string[]> => defaults({ trusted: true, before: ({ home, root }) => {
+        file(join(home, ".jharness/network.rules"), "default ask\n");
+        file(join(root, "shared.rules"), project);
+        symlinkSync("../shared.rules", join(dir(root, ".jharness"), "network.rules"));
+      } });
+    expect(await of("default allow\n", "default deny\n"), "the trusted project's").toEqual(["dim allow", "error deny"]);
+    expect(await of("default allow\n", "default deny\n", { trusted: false }), "the user's").toEqual(["step allow", "dim deny"]);
+    expect(await of("default allow\n", "default ask\n", { trusted: false })).toEqual(["step allow", "dim ask"]);
+    expect(await of("default ask\n", "allow p.example.com\n"), "a project without one").toEqual(["warning ask"]);
+    expect(await linked("default deny\n"), "a stricter one behind a link counts").toEqual(["dim ask", "error deny"]);
+    expect(await linked("default allow\n"), "a looser one doesn't").toEqual(["warning ask", "dim allow"]);
+    expect(await of("default allow\n", "default deny\n", { more: { offline: true } }), "offline none does").toEqual(["dim allow", "dim deny"]);
+  }, 30_000);
   test("the changes, and what they refuse", async () => {
     const sc = await run(["/network", "/network allow a.example.com", "/network deny b.example.com", "/network remove a.example.com",
       "/network remove no.example.com", "/network allow bad!", "/network allow", "/network reload", "/network frob"], { trusted: true });

@@ -213,7 +213,7 @@ Run `jharness` in a project folder (or `--cwd DIR`). [What JHarness can do](../a
   | Color | What has it |
   | --- | --- |
   | step | what is on, ready or running; a check that passed; `allow`; a plugin's call that was ok |
-  | dim | what is off or stopped on purpose, starting or loading; `exited (0)`; `not run yet`; `none` and a count of 0; an `allow` line of a project you don't trust, as it doesn't count |
+  | dim | what is off or stopped on purpose, starting or loading; `exited (0)`; `not run yet`; `none` and a count of 0; a line of `/network` that decides nothing, such as an `allow` of a project you don't trust or a `default` that another file's replaces |
   | warning | `ask`; a program that isn't on PATH; checks or language servers off for this session; a plugin that waits for you; what anyone with the control link of `/view` can do |
   | error | a check that failed; `deny`; another exit code than 0; a language server off after crashes; a plugin that failed and its refused calls; refused and failed reviews |
 

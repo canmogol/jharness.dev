@@ -171,6 +171,13 @@ export function isLocal(host: string): boolean {
 
 /** Whether `a` lets less through than `b`: deny before ask before allow. */
 const stricter = (a: Action, b: Action): boolean => a !== b && (a === "deny" || b === "allow");
+/** Whether a file's lines with this action count: all but those of a project that isn't trusted, of which only deny lines do. */
+export const linesCount = (r: NetworkRules, file: RulesFile, action: Action): boolean => file !== r.project || r.trusted || action === "deny";
+/** The file whose default line decides where no rule matches; null when offline, where none does. */
+export function defaultFrom(r: NetworkRules): RulesFile | null {
+  const own = r.project.defaultAction, users = r.general.defaultAction;
+  return r.offline ? null : own !== null && (r.trusted || r.stricterDefault && stricter(own, users ?? "ask")) ? r.project : r.general;
+}
 
 /**
  * Decides one connection (AC-02). The built-in denies hold unless an allow names the host or address exactly. The project's file
@@ -178,7 +185,7 @@ const stricter = (a: Action, b: Action): boolean => a !== b && (a === "deny" || 
  * Within a file deny beats allow. Where nothing matches, the default decides (the project's when trusted), else ask.
  */
 export function decide(r: NetworkRules, host: string, port: number, ip: A.Address): Decision {
-  const project = (action: Action, explicit = false): Rule | undefined => r.trusted || action === "deny"
+  const project = (action: Action, explicit = false): Rule | undefined => linesCount(r, r.project, action)
     ? firstMatch(r.project.rules, action, host, port, ip, explicit) : undefined;
   const general = (action: Action, explicit = false): Rule | undefined => firstMatch(r.automatic ?? [], action, host, port, ip, explicit)
     ?? firstMatch(r.general.rules, action, host, port, ip, explicit);
@@ -191,9 +198,8 @@ export function decide(r: NetworkRules, host: string, port: number, ip: A.Addres
     return { action: "deny", reason: `built-in deny of internal addresses (${A.text(ip)})` };
   const decided = project("allow") ?? generalDeny ?? general("allow");
   if (decided) return by(decided);
-  if (r.offline) return { action: "deny", reason: "offline mode: no allow rule matches " + host };
-  const own = r.project.defaultAction, users = r.general.defaultAction;
-  const file = own !== null && (r.trusted || r.stricterDefault && stricter(own, users ?? "ask")) ? r.project : r.general;
+  const file = defaultFrom(r);
+  if (file === null) return { action: "deny", reason: "offline mode: no allow rule matches " + host };
   return file.defaultAction === null ? { action: "ask", reason: "no rule matched" }
     : { action: file.defaultAction, reason: `default ${file.defaultAction} (${file.path})` };
 }

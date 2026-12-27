@@ -1,0 +1,19 @@
+Watch:   http://127.0.0.1:5123/?t=w
+Control: http://127.0.0.1:5123/?t=c
+On this machine only; it stops when you quit. Anyone with the control link can approve what the agent does.
+---
+Watch:   http://127.0.0.1:5123/?t=w
+Read-only, on this machine only; it stops when you quit.
+---
+Watch:   http://127.0.0.1:5123/?t=w
+Control: http://127.0.0.1:5123/?t=c
+Remote watch:   https://box.example/j/?t=w
+Remote control: https://box.example/j/?t=c
+Pair a phone or another computer (once, within 10 minutes; /view makes a new code): https://box.example/j/?p=p
+[code]
+Tailscale serves it once you run, on this machine:
+  tailscale serve --bg --set-path /j http://127.0.0.1:5123
+The port changes each run: set web.port in .jharness/settings.json so that mapping keeps working.
+Only your tailnet reaches it, and it stops when you quit. Anyone with the control link or a paired browser can approve what the agent does.
+---
+The browser view isn't in this version yet.

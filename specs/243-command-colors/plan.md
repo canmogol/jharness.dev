@@ -8,6 +8,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-27
 - `LanguageServers.describe`, `Checks.describe` and `ReviewerStatus.lines` give pieces instead of strings. Their words don't change.
 - `commandstyle.ts` paints pieces (`pieces`), each escaped by itself, which gives the same text as escaping the whole line. `Commands` builds the lines of `/network`, `/plugins`, `/processes` and `/view` from pieces too.
 - `table` takes a function that paints a cell once it is cut and padded, so widths can't change.
+- `networkrules.ts` says which of its lines count (`linesCount`, `defaultFrom`); `decide` and `/network` both ask it.
 - `AboveWriter` wraps colored lines by their visible width already (spec 186).
 
 ## Constitution check
@@ -33,7 +34,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-27
 | Pieces | `src/events/pieces.ts`, `src/cli/commandstyle.ts` |
 | Lines | `src/agent/checks.ts`, `src/lsp/languageservers.ts`, `src/cli/reviewerstatus.ts`, `src/cli/commands.ts` |
 | Cells | `src/cli/table.ts` |
-| Tests | `test/cli/commandcolors.test.ts`; the tests and the comparison that read the described lines take their words |
+| Tests | `test/cli/commandcolors.test.ts`; `test/cli/commandwords.test.ts` with golden files written by the code from before this spec; the tests and the comparison that read the described lines take their words |
 | Docs | `docs/user-guide.md`, `product/architecture.md`, `product/roadmap.md` |
 
 ## Checks

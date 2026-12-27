@@ -21,7 +21,7 @@ import type { Fields } from "../events/json.ts";
 import { isBlank, strip } from "../events/paths.ts";
 import { counted, list, type Line, type Piece } from "../events/pieces.ts";
 import { asText, at } from "../net/jsonfields.ts";
-import { BUILT_IN_DENY, line as ruleLine, type Action, type RulesFile } from "../net/networkrules.ts";
+import { BUILT_IN_DENY, defaultFrom, line as ruleLine, linesCount, type Action, type NetworkRules, type RulesFile } from "../net/networkrules.ts";
 import * as RulesEditor from "../net/ruleseditor.ts";
 import { url } from "../process/buildoperations.ts";
 import * as Style from "./commandstyle.ts";
@@ -197,8 +197,9 @@ export class Commands {
         else if (arg !== "on" && arg !== "off") tui.warn("Usage: /lsp [on|off]");
         else {
           await s.lsp.turn(arg === "on", "user");
-          tui.step(arg === "on" ? "Language servers are on; each starts when the agent edits a file it checks."
-            : "Language servers are off for this session; /lsp on turns them on again.");
+          // In a project that isn't trusted none starts, so there it is no success.
+          if (arg === "on") tui[s.trusted ? "step" : "warn"]("Language servers are on; each starts when the agent edits a file it checks.");
+          else tui.step("Language servers are off for this session; /lsp on turns them on again.");
         }
         break;
       default: if (!await this.#own(s, cmd, arg)) tui.say(`Unknown command ${escape(cmd)}. Type /help for the commands.`);
@@ -355,9 +356,9 @@ export class Commands {
     switch (sub) {
       case "list": {
         const none: Piece[] = [["dim", "none"]];
-        this.#rules("General rules", general, "");
-        this.#rules("Project rules", project, trusted ? "" : link(project.path) !== null ? " (is a link: only deny lines and a stricter default count)" :
-          " (project not trusted: only deny lines count)");
+        this.#rules("General rules", proxy.rules, general, "");
+        this.#rules("Project rules", proxy.rules, project, trusted ? "" : link(project.path) !== null ?
+          " (is a link: only deny lines and a stricter default count)" : " (project not trusted: only deny lines count)");
         const allowed = [...proxy.sessionAllows];
         this.#line(["heading", "Model endpoints, allowed automatically:"], " ",
           ...automatic.length > 0 ? list(automatic.map(r => ruleLine(r).slice("allow ".length))) : none);
@@ -387,15 +388,17 @@ export class Commands {
       default: tui.warn("Usage: /network [list|allow X|deny X|remove X|reload] [--project]");
     }
   }
-  #rules(title: string, { path, defaultAction, rules }: RulesFile, note: string): void {
+  /** One file's lines; those that decide nothing are dim. */
+  #rules(title: string, all: NetworkRules, file: RulesFile, note: string): void {
+    const { path, defaultAction, rules } = file;
     this.#line(["heading", title + ":"], " " + path, ["warning", note]);
-    // An allow line of a project that isn't trusted doesn't count, so it doesn't look like one that does.
-    const counts = (a: Action): boolean => note === "" || a !== "allow";
-    if (defaultAction !== null) this.#line("  default ", [counts(defaultAction) ? ACTION[defaultAction] : "dim", defaultAction]);
+    if (defaultAction !== null) this.#line(...defaultFrom(all) === file ? ["  default ", [ACTION[defaultAction], defaultAction]] as const
+      : ["  ", ["dim", "default " + defaultAction]] as const);
     if (rules.length === 0 && defaultAction === null) this.#line("  ", ["dim", "(none)"]);
     for (const r of rules) {
       const l = ruleLine(r), { length } = r.action;
-      if (counts(r.action)) this.#line("  ", [ACTION[r.action], r.action], " ", ["code", l.slice(length + 1)]); else this.#line("  ", ["dim", l]);
+      this.#line("  ", ...linesCount(all, file, r.action)
+        ? [[ACTION[r.action], r.action], " ", ["code", l.slice(length + 1)]] as const : [["dim", l]] as const);
     }
   }
   async #mount(s: Session, arg: string): Promise<void> {

@@ -1,0 +1,17 @@
+No background processes. The agent starts one with api.tool(NAME, {op, background: true}).
+---
+| Id  | Command                                                          | Agent | Status  | Time |
+| --- | ---------------------------------------------------------------- | ----- | ------- | ---- |
+| p1  | nap run                                                          | main  | running | 0s   |
+---
+
+▸ p1 (sleep) stopped
+Stopped p1.
+---
+/processes: no background process p9 (known: p1)
+---
+No background process is running.
+---
+Usage: /processes [stop ID|all]
+---
+Usage: /processes stop ID|all
