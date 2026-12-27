@@ -1,0 +1,8 @@
+{"model": "claude-sonnet-5-6", "task": "fix-pagination", "run": "2026-12-27T16:02:28Z-2853", "event": "start", "limitUsd": 2.72, "reserveUsd": 2.28, "at": "2026-12-27T16:02:28Z"}
+{"model": "claude-sonnet-5-6", "task": "fix-pagination", "run": "2026-12-27T16:02:28Z-2853", "event": "end", "costUsd": 0.042889, "known": true, "countedUsd": 0.042889, "at": "2026-12-27T16:02:34Z"}
+{"model": "claude-sonnet-5-6", "task": "npm-failing-test", "run": "2026-12-27T16:02:28Z-2853", "event": "start", "limitUsd": 2.6771, "reserveUsd": 2.28, "at": "2026-12-27T16:02:34Z"}
+{"model": "claude-sonnet-5-6", "task": "npm-failing-test", "run": "2026-12-27T16:02:28Z-2853", "event": "end", "costUsd": 0.049601, "known": true, "countedUsd": 0.049601, "at": "2026-12-27T16:02:45Z"}
+{"model": "claude-sonnet-5-6", "task": "mcp-exchange-rate", "run": "2026-12-27T16:02:28Z-2853", "event": "start", "limitUsd": 2.6275, "reserveUsd": 2.28, "at": "2026-12-27T16:02:45Z"}
+{"model": "claude-sonnet-5-6", "task": "mcp-exchange-rate", "run": "2026-12-27T16:02:28Z-2853", "event": "end", "costUsd": 0.04454, "known": true, "countedUsd": 0.04454, "at": "2026-12-27T16:02:52Z"}
+{"model": "claude-sonnet-5-6", "task": "subagents-find-ports", "run": "2026-12-27T16:02:28Z-2853", "event": "start", "limitUsd": 2.583, "reserveUsd": 2.28, "at": "2026-12-27T16:02:52Z"}
+{"model": "claude-sonnet-5-6", "task": "subagents-find-ports", "run": "2026-12-27T16:02:28Z-2853", "event": "end", "costUsd": 0.1051, "known": true, "countedUsd": 0.1051, "at": "2026-12-27T16:03:11Z"}
