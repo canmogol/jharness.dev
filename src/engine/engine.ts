@@ -79,6 +79,8 @@ export interface Options {
   startMs?: number;
   /** For tests and measurements only. */
   cgroup?: "scope" | "none";
+  /** Another program than systemd-run, for a test of a system without it. */
+  scopeProgram?: string;
   bare?: boolean;
   owned?: boolean;
   env?: Record<string, string>;
@@ -123,6 +125,10 @@ function sandbox(): string[] {
 
 /** Whether systemd makes scopes for this user: true until one failed and a plain try failed too. */
 let scopes = true;
+/** Where bubblewrap and systemd-run are looked for, whatever the user's PATH says. */
+const FOLDERS = "/usr/bin:/bin";
+/** Without the program there are no scopes either, and starting it would throw before there is anything to fall back from. */
+const makesScopes = (program: string): boolean => scopes &&= Bun.which(program, { PATH: FOLDERS }) !== null;
 /** Tried after a start failed, as asking every time would cost more than it finds. */
 async function askForScope(env: Record<string, string>): Promise<void> {
   try { scopes = await Bun.spawn(["systemd-run", "--user", "--scope", "--quiet", "--collect", "--", "true"], { env, stdio: ["ignore", "ignore", "ignore"], timeout: 5000 }).exited === 0; }
@@ -169,10 +175,10 @@ class Worker {
     };
     this.#maxOutput = 3 * l.output + MAX_SMALL;
     this.#maxErrors = 3 * l.errors + MAX_SMALL;
-    const prog = o.program ? [realpathSync(o.program)] : program(), cpu = o.reuse ? "" : "cpu=" + (Math.ceil(l.cpuMs / 1000) + 5);
-    const direct = o.bare || MAC, scoped = !direct && o.cgroup !== "none" && scopes;
+    const systemd = o.scopeProgram ?? "systemd-run", prog = o.program ? [realpathSync(o.program)] : program(), cpu = o.reuse ? "" : "cpu=" + (Math.ceil(l.cpuMs / 1000) + 5);
+    const direct = o.bare || MAC, scoped = !direct && o.cgroup !== "none" && makesScopes(systemd);
     // systemd-run needs the user's bus; the worker itself gets nothing of this environment.
-    const env: Record<string, string> = direct ? jsc : { PATH: "/usr/bin:/bin" };
+    const env: Record<string, string> = direct ? jsc : { PATH: FOLDERS };
     if (!direct) for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) {
       const v = Environment.get(k);
       if (v) env[k] = v;
@@ -187,7 +193,7 @@ class Worker {
         argv = ["bwrap", ...Kin.marked, ...sandbox(), "--seccomp", "3", "--ro-bind", prog[0]!, "/engine"];
         for (const [k, v] of Object.entries(jsc)) argv.push("--setenv", k, v);
         argv.push("--", "/engine", ...prog.slice(1), cpu);
-        if (scoped) argv = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", `MemoryMax=${l.memory}`, "-p", "MemorySwapMax=0",
+        if (scoped) argv = [systemd, "--user", "--scope", "--quiet", "--collect", "-p", `MemoryMax=${l.memory}`, "-p", "MemorySwapMax=0",
           "-p", `TasksMax=${MAX_THREADS}`, "-p", "OOMPolicy=continue", "--", ...argv];
       }
       Kin.starting();

@@ -67,6 +67,16 @@ describe.if(LINUX)("a running engine", () => {
     if (!group.endsWith(".scope") || group === /^0::(.*)$/m.exec(of(process.pid, "cgroup"))![1]) return;
     expect([limit("memory.max"), limit("memory.swap.max"), limit("pids.max")]).toEqual([String(PROFILES.main.memory), "0", "64"]);
   });
+  test("runs where systemd-run is missing, and says once what is missing", async () => {
+    // In a host of its own: what it finds out about systemd holds for the whole program.
+    const host = Bun.spawn([process.execPath, "-e", `
+      const { Engine, PROFILES } = await import(${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")}), notices = [];
+      const e = new Engine(PROFILES.main, { program: ${JSON.stringify(ENGINE)}, scopeProgram: "no-systemd-run", onNotice: n => { notices.push(n); } });
+      const runs = [await e.run("1 + 1", () => "{}"), await e.run("2 + 2", () => "{}")];
+      e.close();
+      console.log(JSON.stringify([runs.map(r => [r.status, r.value]), notices.length]));`], { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "inherit" });
+    expect(JSON.parse(await new Response(host.stdout).text())).toEqual([[["ok", "2"], ["ok", "4"]], 1]);
+  });
   // Nobody is left to stop it then, and a script that is busy doesn't notice.
   test("ends when the host is killed", async () => {
     const host = Bun.spawn([process.execPath, "-e", `
