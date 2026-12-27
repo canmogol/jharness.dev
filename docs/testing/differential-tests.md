@@ -1,15 +1,17 @@
 # Differential tests
 
-The same input through two implementations; the outputs must match (spec 170, D-206).
+The same input twice; the outputs must match (spec 170, D-206). The Java version compared its JVM build with the native
+binary; there is one kind of build now.
 
 | Test | Compares | Where |
 | --- | --- | --- |
-| JVM vs native | The JVM build and the native binary, on the same recorded sessions | `build.yml`'s `native jharness` job, every target, every PR |
-| Linux vs macOS | The native binary's stream on linux-amd64 and macos-aarch64 | `nightly.yml`, jobs `soak` and `differential-os` |
-| Old session logs | Logs written by earlier releases, read by today's `jharness log` and viewer, against golden files | `SessionLogGoldenTest` in jharness-cli (JVM tests) |
+| Twice the same | Two runs of the built program on the same recorded sessions | `build.yml`'s `programs` job, every target, every pull request |
+| Linux vs macOS | The built program's stream on linux-amd64 and macos-aarch64 | `nightly.yml`, jobs `soak` and `differential-os` |
+| Old session logs | Logs written by earlier releases, read by today's `jharness log` and viewer, against golden files | `SessionLogGoldenTest` in `test/cli/subcommands.test.ts` |
+| With 0.0.6 | 0.0.6's own classes or program and ours, on random input | by hand, [below](#comparison-with-006) |
 
-A difference between the JVM and native runs is usually a Native Image gap: a class reached only by reflection, a
-resource left out of the image, a charset or a URL handler. Those show only when the code path runs.
+"Twice the same" finds what a run leaves to chance: the order of events, a time or an id that isn't normalised. Without it a
+difference between two systems would say nothing.
 
 ## What the sessions do
 
@@ -44,16 +46,16 @@ Before it's written:
 | --- | --- |
 | Event `id`, `ts` | dropped |
 | Session ids | `<S1>`, `<S2>`, … in order of appearance, also inside text |
-| This run's folders, the session folder's name, `jharness-NNN` temporary folders | `<OUT>`, `<JTMP>`, `<DIR>`, `jharness-<N>` |
+| This run's folders, the session folder's name, the session's temporary folder (`jharness-` and six characters) | `<OUT>`, `<JTMP>`, `<DIR>`, `jharness-<N>` |
 | The local server's port | `<PORT>` |
 | Commit hashes | `<HASH>` |
 | `durationMs` and other `*Ms` fields, `pid`, `port` | `<N>` |
 | `rg --json` timings, what a sandbox limit measured | `<N>` (the limit itself stays) |
 | On screen text (stdout, `jharness log`): times, dates, durations | `<HH:MM>`, `<DATE>`, `<DUR>` |
 
-Each agent's events keep their order; agents (subagents, plugins) run on their own threads, so their interleaving
-isn't compared. In the TUI run each turn's events are compared as a set: its status line, branch watch and input
-threads all log as `main`.
+Each agent's events keep their order. Agents (subagents, plugins) run side by side, so how their events interleave isn't
+compared. In the TUI run each turn's events are compared as a set: its status line, branch watch and input all log as
+`main`.
 
 ## Expected differences
 
@@ -66,7 +68,7 @@ threads all log as `main`.
 | `match` | a regular expression the event's JSON must contain |
 | `agent`, `run` | only this agent's or run's events |
 | `field` | the field to mask (dotted for nested), or `*` to drop the event |
-| `pairs` | `runtime` (JVM vs native), `os` (Linux vs macOS), `repeat` (the same build twice) |
+| `pairs` | `os` (Linux vs macOS), `repeat` (the same build twice) |
 | `reason` | why it differs; required |
 
 An entry is for a difference that is right: a sandbox backend's name, a tool's folder, a race the product allows. A bug
@@ -74,7 +76,7 @@ gets fixed, with a regression test first.
 
 ## Timing in the sessions (spec 202)
 
-The sessions wait on events, never on time, so a fast build and a slow one log the same events:
+The sessions wait on events, never on time, so a fast machine and a slow one log the same events. Found in the Java version:
 
 | Was flaky | Cause | Now |
 | --- | --- | --- |
@@ -85,51 +87,80 @@ The sessions wait on events, never on time, so a fast build and a slow one log t
 
 ## Run it locally
 
-1. Build the binary: `mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests`.
-2. JVM vs native: `python3 -I scripts/differential.py jvm-vs-native jharness-cli/target/jharness --out /tmp/jh-diff`
-   (the class path comes from Maven; `--deps-file FILE` takes a saved one). Exit code 0 is a match.
-3. One build: `python3 -I scripts/differential.py run --binary jharness-cli/target/jharness --out /tmp/jh-a`, or
-   `--jvm CLASSPATH`. `--no-tui` skips the TUI run.
-4. Two streams: `python3 -I scripts/differential.py compare /tmp/jh-a/stream.jsonl /tmp/jh-b/stream.jsonl --pair repeat`.
-5. Before adding a scenario, run the same binary twice and compare with `--pair repeat`: anything that differs needs a
-   normalising rule or an allow-list entry first.
+1. Build the programs: `./build.sh`.
+2. One run: `python3 -I scripts/differential.py run --binary bin/here/jharness --out work/diff-a` (about 15 seconds; the folder
+   must be new or empty). `--no-tui` skips the TUI run.
+3. The same again with `--out work/diff-b`.
+4. `python3 -I scripts/differential.py compare work/diff-a/stream.jsonl work/diff-b/stream.jsonl --pair repeat`. Exit code 0 is a
+   match.
+5. Before adding a scenario, do the same: anything that differs needs a normalising rule or an allow-list entry first.
 
-Keep the binary outside `/tmp` on Linux: the OS sandbox gives children a private `/tmp`, so the MCP server's proxy
-bridge (the binary itself) isn't found there.
+Keep the checkout outside `/tmp` on Linux: the OS sandbox gives children a private `/tmp`, so the MCP server's proxy
+bridge (the program itself) isn't found there.
 
 ## Read a difference
 
 ```
-First difference: run files, agent main, event 21 (api.call).
-- `folders`: JVM "<missing>", native ["notes"]
+First difference: run files, agent main, event 1 (sandbox.os).
+- `tmp`: A "/tmp/jharness-nTDnsA/tmp", B "/tmp/jharness-Ok5Cto/tmp"
 ```
 
 1. The run is the scenario; the agent and position point at the record in both `stream.jsonl` files (the
    `differential-TARGET` artifact in CI, `differential-stream-TARGET` in the nightly).
-2. Read the session logs in `DIR/bin/` and `DIR/jvm/` (homes `home*/.jharness/sessions/`) for the raw events.
-3. A field missing or empty on the native side, a `ClassNotFoundException`, a missing resource or a charset error is a
-   native-image gap: add the reachability metadata (`META-INF/native-image/…/reachability-metadata.json`) or the build
-   argument, with a test.
-4. A time or id that differs between two runs of one build is a normalising gap: fix `Normaliser` in
-   `scripts/differential.py` and add a case to `scripts/differential-test.py`.
+2. Read the session logs under `--out` (homes `home*/.jharness/sessions/`) for the raw events.
+3. A time, id or random name that differs between two runs of one build, as in the example, is a normalising gap: fix
+   `Normaliser` in `scripts/differential.py` and add a case to `scripts/differential-test.py`.
+4. An event that comes only at times, or in another order, is a fault of the program or of the scenario. Find which.
 
 ## Old session logs
 
-`jharness-cli/src/test/resources/dev/jharness/cli/session-logs/` holds a log written by each earlier release (0.0.1,
-0.0.2, 0.0.3), one by the current code (`v0.1.0-dev`), and `edge.jsonl` by hand (escape codes, markup, a future event
+`test/cli/golden/session-logs/` holds a log written by each of the releases 0.0.1, 0.0.2 and 0.0.3, one by the Java code
+after them (`v0.1.0-dev`), and `edge.jsonl` by hand (escape codes, markup, a future event
 type, a line that isn't JSON, a missing envelope, a torn last line). `SessionLogGoldenTest` reads each through:
 
 | Reader | Golden file |
 | --- | --- |
 | `jharness log FILE` | `NAME.log.txt` (and `edge.full.txt` for `--full`) |
-| the viewer: `LogTail` into an `EventFeed`, then `index.html` and its scripts in GraalJS on a stand-in page (`viewer-dom.js`) | `NAME.viewer.txt`: the page's element tree, with classes and text |
+| the viewer: the log's events, then `index.html` and its scripts on a stand-in page (`test/cli/golden/viewer-dom.js`) | `NAME.viewer.txt`: the page's element tree, with classes and text |
 
 When a reader changes on purpose:
 
-1. `mvn -B -ntp -pl jharness-cli -am test -Dtest=SessionLogGoldenTest -Dsurefire.failIfNoSpecifiedTests=false -Djharness.golden.update=true`.
+1. `JHARNESS_GOLDEN_UPDATE=1 bun test ./test/cli/subcommands.test.ts -t SessionLogGoldenTest`.
 2. Review the golden files' diff: an old log must still read sensibly.
 3. Commit them with the change.
 
 To add a release's log: `python3 -I scripts/differential.py fixture --binary PATH/TO/jharness --out
-jharness-cli/src/test/resources/dev/jharness/cli/session-logs/vX.Y.Z.jsonl` (`--mode bypass` for 0.0.1), add its name
+test/cli/golden/session-logs/vX.Y.Z.jsonl`, add its name
 to the test's list, and write its goldens as above.
+
+## Comparison with 0.0.6
+
+`compare/` asks 0.0.6, the last Java version, and this one the same random questions, and shows where the answers differ. It
+was how the port was checked (D-304). Now it is for a change that touches what a part covers and shouldn't alter behaviour;
+the specs say what is right, and what they changed on purpose since the move differs (D-310).
+
+| Part | Asks about |
+| --- | --- |
+| `events` | Text, JSON, events, their levels, the browser view |
+| `config` | Settings, themes, prices, units, credentials, secrets |
+| `security` | Globs, the deny list, permissions and rules |
+| `net` | Addresses, network rules, URLs, pages, git hosts' answers, reviews |
+| `process` | Sandbox arguments, git, patterns, tool definitions, searches, git calls that run out of time |
+| `llm`, `mcplsp` | Requests, streams and errors of models; messages and sessions of MCP and language servers |
+| `host`, `api` | Diffs, reads, charsets, checkpoints; whole sessions of `api` calls with `/undo` |
+| `agent`, `subagents` | Code blocks, definitions, plans, prompts; sessions with subagents and plugins |
+| `session`, `commands`, `tui`, `hidden` | The whole programs: runs without a terminal, subcommands, the line editor and screens, what is told of hidden files |
+
+1. `scripts/setup.sh` fetches 0.0.6's source into `third_party/jharness`. Most parts need a JDK 25 and the Java libraries that
+   building 0.0.6 puts into `~/.m2`; some need 0.0.6's program, which `scripts/build-jharness.sh` builds. The head of each
+   `run.sh` says which.
+2. `scripts/capped.sh compare/security/run.sh work/compare-security 7 1`: a folder for the answers, a seed and a size. `security`
+   takes three minutes.
+3. Read each difference. `product/differences.md` has those that were meant when the port ended. `security` always shows a
+   few names with letters that Bun's newer Unicode version folds and Java's doesn't.
+4. **Prove that the comparison can fail** before you trust a zero: plant a mistake and see it reported. Several parts have some ready
+   (`PLANT=NAME`, `JH_PLANT=1`).
+
+0.0.6 with `--replay` reads the keys in the real home whatever `--home` says. So a comparison of whole programs uses a made-up
+home and models on 127.0.0.1 only, and refuses a case that names anything else (`test/cli/compareguard.test.ts` checks that
+for `compare/tui`).
