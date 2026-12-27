@@ -1,6 +1,6 @@
 # Spec 240 — JHarness goes on in TypeScript on Bun, in this repository
 
-Status: In progress; approved by the user on 2026-12-27 · Phase: Bun · Created: 2026-12-27
+Status: Done; approved by the user on 2026-12-27 · Phase: Bun · Created: 2026-12-27
 
 ## Summary
 
