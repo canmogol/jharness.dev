@@ -2,10 +2,18 @@
 // dim; something done as a step; something not done, a usage line and a nearly full context as a warning; a failure as an error.
 import { grouped } from "../agent/javatext.ts";
 import { threshold, thresholdReason, windowThreshold, type ContextUsage } from "../agent/agentloop.ts";
+import type { Line } from "../events/pieces.ts";
 import { message, type Restore } from "../host/checkpoints.ts";
 import type { Styler } from "./styler.ts";
+import { escape } from "./terminalsafe.ts";
 import { helpRow } from "./wrap.ts";
 
+/** One line, each piece in its role and made safe by itself, so that it stays one line whatever is in it. */
+export const pieces = (s: Styler, line: Line): string => line.map(p => {
+  if (typeof p === "string") return escape(p);
+  const [role, text] = p;
+  return s[role === "warning" ? "warn" : role](escape(text));
+}).join("");
 /** One line of /help: a title, a row, or the rest of one, which is further in and stays as it is. */
 export function helpLine(s: Styler, line: string): string {
   if (line === "") return line;

@@ -3,7 +3,7 @@
 | Folder | Java module | Holds | May import |
 | --- | --- | --- | --- |
 | `src/engine` | the isolate half of `jharness-sandbox` | Starting, locking, watching and stopping the engine; `worker/` is the engine's own program | `events` |
-| `src/events` | `jharness-events` | Events, bus, session log, body log, real paths, clock, JSON, safe file opening | nothing |
+| `src/events` | `jharness-events` | Events, bus, session log, body log, real paths, clock, JSON, safe file opening, lines in colored pieces | nothing |
 | `src/reviewer` | `jharness-model-helper` | The local reviewer's model: a process of its own, `jharness __reviewer` (D-311). It reads its input and the weights and nothing else | `events` |
 | `src/config` | `jharness-config` | Settings, profiles, themes, secrets | `events` |
 | `src/security` | `jharness-security` | File policy, permissions, trust | `config`, `events` |

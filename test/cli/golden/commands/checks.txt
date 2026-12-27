@@ -1,0 +1,24 @@
+Checks are on; subagents leave them to the main agent; a failing beforeDone makes the agent go on up to 0 times a turn.
+After a step that changed files (checks.afterEdit):
+  good run (*.txt) · not run yet
+Before the turn ends (checks.beforeDone):
+  bad run · not run yet
+  nosuch run · not run yet
+---
+Checks are on; subagents leave them to the main agent; a failing beforeDone makes the agent go on up to 0 times a turn.
+After a step that changed files (checks.afterEdit):
+  good run (*.txt) · passed in TIME
+Before the turn ends (checks.beforeDone):
+  bad run · failed in TIME
+  nosuch run · error in TIME: no tool "nosuch" (tools: bad, good, nap; api.tools() lists them)
+---
+Checks are off for this session (/checks on starts them again); subagents leave them to the main agent; a failing beforeDone makes the agent go on up to 0 times a turn.
+After a step that changed files (checks.afterEdit):
+  good run (*.txt) · passed in TIME
+Before the turn ends (checks.beforeDone):
+  bad run · failed in TIME
+  nosuch run · error in TIME: no tool "nosuch" (tools: bad, good, nap; api.tools() lists them)
+---
+No checks are set. Add "checks" to ~/.jharness/settings.json, such as "checks": {"beforeDone": [{"tool": "maven", "op": "test"}]} (user guide: Checks).
+---
+Usage: /checks [on|off]

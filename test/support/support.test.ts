@@ -7,6 +7,7 @@ import { ChaosServer, json, REFUSED_FROM, REFUSED_TO, refusedUrl, sse as stream 
 import { mcp, sse } from "./contracts.ts";
 import * as Golden from "./golden.ts";
 import { dir, file, link, temp } from "./help.ts";
+import { longestWait } from "./holds.ts";
 import { until } from "./until.ts";
 
 describe("GoldenTest", () => {
@@ -84,4 +85,16 @@ test("the MCP contract knows its messages", () => {
   expect(mcp.requireFromServer(result, "tools/list")).toBe(result);
   expect(() => mcp.requireFromServer({ jsonrpc: "2.0", id: 1, result: { tools: 1 } }, "tools/list")).toThrow("breaks contracts/mcp: result ");
   expect(mcp.errors({ jsonrpc: "1.0", id: 1, error: {} }, null)).not.toEqual([]);
+});
+
+describe("longestWait", () => {
+  const spin = (ms: number): void => { for (const end = performance.now() + ms; performance.now() < end;); };
+  test("names what holds the thread, by computing or by a call that blocks", async () => {
+    expect((await longestWait(async () => { await Bun.sleep(20); spin(300); await Bun.sleep(20); })).longest).toBeGreaterThan(150);
+    expect((await longestWait(async () => { await Bun.sleep(20); Bun.sleepSync(1200); await Bun.sleep(20); })).longest).toBeGreaterThan(1000);
+  });
+  test("doesn't count a wait for a processor", async () => {
+    // A blocking sleep looks the same from here: time goes by, and the program uses none of it.
+    expect((await longestWait(async () => { await Bun.sleep(20); Bun.sleepSync(400); await Bun.sleep(20); })).longest).toBeLessThan(100);
+  });
 });

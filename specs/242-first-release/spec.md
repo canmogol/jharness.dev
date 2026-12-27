@@ -1,6 +1,6 @@
 # Spec 242 — What the first release on Bun still needs
 
-Status: In progress · Phase: Bun · Created: 2026-12-27
+Status: Done · Phase: Bun · Created: 2026-12-27
 
 ## Summary
 

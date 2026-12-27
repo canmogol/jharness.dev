@@ -1,7 +1,7 @@
 // What may answer a question, and what may not: keys from before it, a paste, a terminal that lost it, an input that ended; and that names can't pretend to be
 // part of the screen.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Speaker } from "../../src/cli/abovewriter.ts";
 import { help, helpLine, profile } from "../../src/cli/commandstyle.ts";
@@ -141,10 +141,12 @@ describe("a question on a terminal that stopped reading", () => {
 
 describe("a paste and an ended input", () => {
   test("a paste that pauses for long across a question doesn't answer it", async () => {
-    const u: Ui = new Ui({ keys: ["go\r", () => u.tui.busy, "\x1b[200~first line\r", () => u.tui.prompter.holding, wait(1100), "y\rlast line\x1b[201~",
+    // The question comes once the paste has begun, however slow the machine is: the agent's code waits for this file.
+    const pasting = (): boolean => { writeFileSync(join(u.opened.root, "pasting"), ""); return true; };
+    const u: Ui = new Ui({ keys: ["go\r", () => u.tui.busy, "\x1b[200~first line\r", pasting, () => u.tui.prompter.holding, wait(1100), "y\rlast line\x1b[201~",
       () => u.plain.includes("[y] once"), wait(100), "n\r", () => u.plain.includes("Not written."), wait(200),
       () => u.tui.reader.buffer.text === "first line\ny\nlast line", "\x15\x0b\x15\x0b\x15\x0b\x03", wait(50), "/exit\r"] });
-    await u.run({ settings: '{"permissions": {"mode": "ask"}}', replies: [js("const t = Date.now(); while (Date.now() - t < 300) {}\n" +
+    await u.run({ settings: '{"permissions": {"mode": "ask"}}', replies: [js("while (!JSON.parse(api.stat('pasting')).exists) {}\n" +
       "try { api.writeFile('b.txt', 'new') } catch (e) { 'no' }"), "Not written."] });
     expect(existsSync(join(u.opened.root, "b.txt"))).toBe(false);
   }, 20_000);

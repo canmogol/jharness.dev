@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync, rmSync, symlinkSync } from "node:f
 import { join } from "node:path";
 import { MINUTE } from "../../src/config/units.ts";
 import { parseExact, write } from "../../src/events/json.ts";
+import { words } from "../../src/events/pieces.ts";
 import { Failed, type Project } from "../../src/lsp/codeedits.ts";
 import { diagnostic, GET_MISSING, missesFromMaven, type Diagnostic } from "../../src/lsp/diagnostics.ts";
 import { HEAD, overLimit, type LanguageServers } from "../../src/lsp/languageservers.ts";
@@ -38,19 +39,23 @@ describe("LanguageServersTest", () => {
     expect(k.of("process.started"), "no network by default").toMatchObject([{ executable: "python3", network: false }]);
     expect(k.of("lsp.started")).toHaveLength(1);
     expect(k.of("lsp.diagnostics")).toMatchObject([{ errors: 1, warnings: 1, outcome: "settled", step: 1, files: 1, shown: 2, late: false }]);
+    expect(l.describe().flat(), "errors come first in a report, then warnings").toEqual(expect.arrayContaining([["error", "1 error"], ["warning", "1 warning"],
+      ["error", "- src/a.fake:2:4: error: found ERROR … [fake 7]"], ["warning", "- src/a.fake:3:1: warning: found WARN … [fake 7]"]]));
     // A second step changes the file in the same server, now clean.
     expect(await k.step(l, 2, "src/a.fake", "fine\n")).toContain("- fake (python3): no errors or warnings in src/a.fake");
     expect(k.of("lsp.started"), "still the same server").toHaveLength(1);
     // A step that edits nothing it checks adds nothing.
     expect(await k.step(l, 3, "notes.txt", "x")).toBe("");
     expect(await k.step(l, 4)).toBe("");
-    expect(l.describe().join("\n")).toContain("fake (python3): running in ., 1 file open");
+    expect(l.describe().map(words).join("\n")).toContain("fake (python3): running in ., 1 file open");
+    // What /lsp colors (spec 243): the state, and a count above 0.
+    expect(l.describe()).toContainEqual(["  ", ["code", "fake (python3)"], ": ", "", ["step", "running"], " in ., 1 file open"]);
     // A deleted file is closed in the server, and there is nothing to wait for.
     rmSync(join(k.ws, "src/a.fake"));
     l.beginStep("main");
     k.changed("src/a.fake", undefined, { deleted: true });
     expect(await timed(async () => expect(await l.afterStep({ agent: "main", turn: 1 }, 5)).toBe(""))).toBeLessThan(5000);
-    await until("the close", () => l.describe().join("\n").includes("fake (python3): running in ., 0 files open"));
+    await until("the close", () => l.describe().map(words).join("\n").includes("fake (python3): running in ., 0 files open"));
   });
 
   // A publication for a version of a file that was closed since arrives late; it is dropped, so the reopened file (from version 1 again)
@@ -118,7 +123,8 @@ describe("LanguageServersTest", () => {
     expect(await k.step(l, 2, "a.fake", "y\n")).toContain("- fake (python3): off for this session: it stopped twice; last: ");
     expect(await k.step(l, 3, "a.fake", "z\n"), "said once").toBe("");
     expect(k.of("process.started"), "started twice, never a third time").toHaveLength(2);
-    expect(l.describe().join("\n")).toContain("off for this session: it stopped twice");
+    expect(l.describe().map(words).join("\n")).toContain("off for this session: it stopped twice");
+    expect(l.describe().flat()).toContainEqual(["error", expect.stringContaining("off for this session: it stopped twice")]);
   });
 
   test("aServerThatNeverAnswersFailsItsStart", async () => {
@@ -172,7 +178,7 @@ describe("LanguageServersTest", () => {
     expect(l.processes).toEqual([]);
     expect(await processesWith(k.script)).toEqual([]);
     expect(await k.step(l, 2, "a.fake", "ERROR\n")).toBe("");
-    expect(l.describe()[0]).toContain("off for this session");
+    expect(words(l.describe()[0]!)).toContain("off for this session");
     await l.turn(true, "user");
     expect(await k.step(l, 3, "a.fake", "ERROR\n")).toContain("1 error");
     expect(k.of("lsp.toggled")).toEqual([{ on: false, by: "user" }, { on: true, by: "user" }]);
@@ -227,7 +233,7 @@ describe("LanguageServersTest", () => {
     const l = k.servers({}, [], false);
     expect(await k.step(l, 1, "a.fake", "ERROR\n")).toBe("");
     expect(k.of("process.started")).toEqual([]);
-    expect(l.describe()[0]).toContain("untrusted project");
+    expect(words(l.describe()[0]!)).toContain("untrusted project");
     expect(l.any).toBeFalse();
   });
 

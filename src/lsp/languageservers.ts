@@ -14,6 +14,7 @@ import * as F from "../events/files.ts";
 import { glob } from "../events/glob.ts";
 import { Mutex } from "../events/mutex.ts";
 import * as P from "../events/paths.ts";
+import { counted, type Line, type Piece } from "../events/pieces.ts";
 import { Breath, inSlices } from "../events/slices.ts";
 import { Cancel } from "../process/cancel.ts";
 import { resolve, type Executable } from "../process/executables.ts";
@@ -436,18 +437,24 @@ export class LanguageServers {
   // ---- /lsp ----
 
   /** `/lsp`: each server, its state, and its last diagnostics. */
-  describe(): string[] {
-    const out = [!this.#o.trusted ? "Language servers don't start in an untrusted project: they may run its code. Trust the project to use them."
-      : !this.#on ? "Language servers are off for this session; /lsp on turns them on."
-        : "Language servers (languageServers in settings; /lsp off turns them off for this session):"];
+  describe(): Line[] {
+    const title: Piece = ["heading", "Language servers"], out: Line[] = [!this.#o.trusted
+      ? [["warning", "Language servers don't start in an untrusted project: they may run its code. Trust the project to use them."]]
+      : !this.#on ? [title, " are ", ["warning", "off for this session"], ["dim", "; /lsp on turns them on."]]
+        : [title, ["dim", " (languageServers in settings; /lsp off turns them off for this session)"], ["heading", ":"]]];
     for (const { server: s, unavailable } of this.#configs.values()) {
       const mine = [...this.#running.values()].filter(x => x.name === s.name), off = this.#disabled.get(s.name), last = this.#lastStop.get(s.name),
         r = this.#last.get(s.name);
-      out.push(`  ${label(s)}: ${unavailable ?? (off !== undefined ? "off for this session: " + off : mine.length > 0
-        ? mine.map(x => `${x.state === "ready" ? "running" : x.state} in ${this.shown(x.root)}, ${count(x.openFiles, "file")} open`).join("; ")
-        : `starts when the agent edits ${s.files.join(", ")}${last === undefined ? "" : ` (last stop: ${last})`}`)}`);
-      if (r) out.push(`    last diagnostics at ${r.at}: ${count(r.errors, "error")}, ${count(r.warnings, "warning")} in ${count(r.files, "file")}`,
-        ...r.lines.slice(0, 10).map(l => "    " + P.strip(l)));
+      const state: readonly Piece[] = unavailable !== null ? [[s.enabled ? "warning" : "dim", unavailable]]
+        : off !== undefined ? [["error", "off for this session: " + off]]
+        : mine.length > 0 ? mine.flatMap((x, i): Piece[] => [i === 0 ? "" : "; ", x.state === "ready" ? ["step", "running"]
+          : [x.state === "starting" ? "dim" : "warning", x.state], ` in ${this.shown(x.root)}, ${count(x.openFiles, "file")} open`])
+        : [["dim", `starts when the agent edits ${s.files.join(", ")}${last === undefined ? "" : ` (last stop: ${last})`}`]];
+      out.push(["  ", ["code", label(s)], ": ", ...state]);
+      // The errors come first in a report's lines.
+      if (r) out.push([["dim", `    last diagnostics at ${r.at}: `], counted(r.errors, "error", count(r.errors, "error")), ["dim", ", "],
+        counted(r.warnings, "warning", count(r.warnings, "warning")), ["dim", ` in ${count(r.files, "file")}`]],
+        ...r.lines.slice(0, 10).map((l, i): Line => ["    ", [i < r.errors ? "error" : "warning", P.strip(l)]]));
     }
     return out;
   }

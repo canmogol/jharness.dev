@@ -32,7 +32,7 @@ curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/ins
 
 It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness` and `jharness-engine` in `~/.local/bin`, with no sudo; keep them together: `jharness` alone can't run the agent's code, and says so at the start. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license, the third-party notices and their license texts go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
 
-**This guide describes 0.0.7 and later.** 0.0.7 and earlier had a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it. Until 0.0.7 is out, the command installs 0.0.6, whose guide is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.6/docs/user-guide.md).
+**This guide describes the version after 0.0.7.** 0.0.7 and earlier have a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it. The guide of the released version is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.7/docs/user-guide.md).
 
 **From 0.0.6 or earlier,** which were Java programs, the same command updates in place. Your settings, tools and sessions in `~/.jharness` stay as they are; [what differs](../product/differences.md) is listed.
 
@@ -208,6 +208,14 @@ Run `jharness` in a project folder (or `--cwd DIR`). [What JHarness can do](../a
 - **Copying.** `/copy` puts the last reply's Markdown on the clipboard, `/copy 3` code block 3, and `/copy code` the last code block. Numbers count for the whole session; the last 200 blocks are kept, at most 1 MB together. It uses OSC 52, which reaches your own clipboard over SSH too. iTerm2 (allow clipboard access in its settings), WezTerm, kitty, Ghostty, Alacritty, foot and Windows Terminal accept it; xterm needs `allowWindowOps`, and tmux `set -g set-clipboard on`.
 - **Colors.** `NO_COLOR=1` turns them off. `/theme` picks a color theme; see [Themes](#themes).
 - **Command colors.** The slash commands' answers use the theme's roles (spec 195): titles and labels (`Commands:`, `Mode:`) in the heading color; names and current values (a `/help` row's command, the profile, the mode) in the code color; notes and "nothing to do" dim; what was done (`Cleared …`, `Undid turn 1.`, `Stopped sub-1.`) in the step color; what wasn't (a usage line, `sub-1 isn't running`, a command that waits for the turn) in the warning color; failures in the error color. `/diff` is colored as a turn's diffs. `/context` shows the token count in the warning color once it reaches the point where automatic compaction starts for the window (`compactAt`), whether compaction is on or off. With `NO_COLOR` or a dumb terminal the text is the same, without color.
+- **States in the commands' answers.** `/checks`, `/lsp`, `/network`, `/plugins`, `/processes`, `/reviewer` and `/view` use the same roles (spec 243):
+
+  | Color | What has it |
+  | --- | --- |
+  | step | what is on, ready or running; a check that passed; `allow`; a plugin's call that was ok |
+  | dim | what is off or stopped on purpose, starting or loading; `exited (0)`; `not run yet`; `none` and a count of 0; a line of `/network` that decides nothing, such as an `allow` of a project you don't trust or a `default` that another file's replaces |
+  | warning | `ask`; a program that isn't on PATH; checks or language servers off for this session; a plugin that waits for you; what anyone with the control link of `/view` can do |
+  | error | a check that failed; `deny`; another exit code than 0; a language server off after crashes; a plugin that failed and its refused calls; refused and failed reviews |
 
 Shift+Enter works in terminals that report it (xterm's `modifyOtherKeys`, or CSI u). Where it sends a plain Enter, map it to Alt+Enter (`ESC` then `CR`):
 
