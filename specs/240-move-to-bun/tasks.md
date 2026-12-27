@@ -20,7 +20,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T009 `ci.yml` and `ci-macos.yml`: tests on all systems, our lint steps (AC-05, AC-06)
 - [x] T010 [P] The scripts that stay, with their own tests (AC-06)
 - [x] T011 [P] Release workflow, installer, Homebrew formula; a trial without publishing (AC-07, AC-09)
-- [ ] T012 [P] Live eval and nightly; a trial against a stand-in before the merge, with a cheap selection of tasks right after it (AC-08)
+- [x] T012 [P] Live eval and nightly; a trial against a stand-in before the merge, with a cheap selection of tasks right after it (AC-08): run 52134216603, Sonnet 5.6, 4 of 4 tasks (one with a build, one with MCP, one with subagents), $0.24
 
 ## Group 4 — Documents
 - [x] T013 Constitution 2.1, CLAUDE.md, README, SECURITY.md, CONTRIBUTING.md, guide (AC-10)
@@ -30,4 +30,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 5 — Proof
 - [x] T016 All systems green; a home of 0.0.6 opened (AC-05, AC-11)
 - [x] T017 Independent review, findings fixed
-- [ ] T018 After the merge: #396 and #397 closed, `bun-jharness` pointed here and archived
+- [x] T018 After the merge: #396 and #397 closed, `bun-jharness` pointed here and archived

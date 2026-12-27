@@ -326,11 +326,11 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 
 JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open and speak of Java are read again when their turn comes.
 
-- [ ] JHarness on Bun moves into this repository: the port's code with its history, the Java code to branch `java`, every check that doesn't depend on the language kept (spec 240)
+- [x] JHarness on Bun moves into this repository: the port's code with its history, the Java code to branch `java`, every check that doesn't depend on the language kept (spec 240)
 - [ ] The first release on Bun, tested like the others, with an installer and a Homebrew formula that update 0.0.6
 - [ ] JHarness works in containers and Kubernetes pods with its full sandbox: a seccomp and an AppArmor profile that let bubblewrap start in a pod under the `restricted` standard, a container image, limits that respect the pod's memory. The guide documents as a requirement what an administrator installs on each node, how to check it, and what JHarness says where it is missing (user, 2026-12-27: the nodes are under our control for now)
 - [ ] JHarness in containers without those profiles: agent code locked by Landlock and system call filters alone, then processes too, and plain words about what is weaker there. Only if clusters whose nodes we don't control come up; it changes Articles III and IV (user, 2026-12-27)
-- [ ] CI runs the tests on Linux x86-64, Linux ARM64 and macOS for each pull request with code, in parallel parts
+- [x] CI runs the tests on Linux x86-64, Linux ARM64 and macOS for each pull request with code, in parallel parts (came with spec 240)
 - [ ] Code checks for TypeScript: formatter, linter, promises nobody awaits, unused code, an architecture test that can't be fooled, the fields that the browser page reads checked against the events' contract again, CodeQL
 - [ ] Test strength: coverage floors, nightly fuzzing, mutation tests for the security code, and a gate for tests that are skipped where they should run (D-225)
 - [ ] Nightly and weekly runs: soak, load, Linux against macOS, live evals; bounds measured with the Bun programs, engines included
