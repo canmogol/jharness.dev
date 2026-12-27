@@ -28,6 +28,6 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T015 [P] `specs/README.md`, roadmap, `product/differences.md` closed
 
 ## Group 5 — Proof
-- [ ] T016 All systems green; a home of 0.0.6 opened (AC-05, AC-11)
-- [ ] T017 Independent review, findings fixed
+- [x] T016 All systems green; a home of 0.0.6 opened (AC-05, AC-11)
+- [x] T017 Independent review, findings fixed
 - [ ] T018 After the merge: #396 and #397 closed, `bun-jharness` pointed here and archived

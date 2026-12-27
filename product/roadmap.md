@@ -195,7 +195,7 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - Possibly: an api that returns objects instead of JSON strings, so calls chain without `JSON.parse` (D-005, D-112)
 - [x] Richer summaries for the reviewer: paths for `git add` and `restore`, the commit message and the whole MCP input, each measured on new cases; edit diffs measured and left out (D-110, D-153, spec 119; `docs/local-reviewer.md`)
 - Possibly: a GPU kernel for the local reviewer (Metal on macOS, CUDA or Vulkan on Linux), if a slower CPU misses the timeout; ModelJars 0.1.81 has none (D-108, spec 075 plan)
-- Drop the model helper's two native substitutions once ModelJars can choose the Rust kernel's arena and vectors-core reads CPU counts with `sysctlbyname` (D-107, D-108)
+- (No longer planned: the Java helper is to be replaced, see "JHarness on Bun") Drop the model helper's two native substitutions once ModelJars can choose the Rust kernel's arena and vectors-core reads CPU counts with `sysctlbyname` (D-107, D-108)
 - Test memory protection keys on a Linux machine that has them; make `auto` the default if it works (D-036)
 - IDE integration
 - [x] Web companion UI for a running session: prompts and approval answers from the browser; phone and tablet access with real authentication and TLS (D-053; done by D-130, D-131, D-132, D-133 and D-154)
@@ -336,6 +336,7 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [ ] Nightly and weekly runs: soak, load, Linux against macOS, live evals; bounds measured with the Bun programs, engines included
 - [ ] An alert when a new Bun version is out, and Dependabot for the actions and development packages
 - [ ] Speed: benchmarks with limits, and a small turn that doesn't take twice as long as in 0.0.6
+- [ ] The local reviewer without a Java program: a study of what can run the Laya model in place of 0.0.6's `jharness-model-helper`, measured on the same 146 cases, then its replacement; whoever doesn't use the reviewer shouldn't have to download it (user, 2026-12-27)
 - [ ] The file rules agree everywhere: a home, a folder above it or `/` in `files.mounts` is refused as `/mount` refuses it; deny-listed links that lead upwards or to system folders don't stop processes; an unreadable folder is named as that; a test that all places agree on what is hidden (from spec 236)
 - [ ] A deny-listed link and the file it leads to are one (D-257; specs 236 and 237 as planned for Java, in one)
 - [ ] One check for every word of git's that may name a hidden file, with the word tables of spec 235's tests
