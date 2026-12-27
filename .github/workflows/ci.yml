@@ -144,7 +144,7 @@ jobs:
 
   # Spec 181, D-217: TLC checks the TLA+ model of the session flow (tla/SessionFlow.tla) and that the flow before the
   # spec's two Esc fixes still breaks its properties. scripts/tlc-check.sh downloads the pinned tla2tools.jar and checks
-  # its SHA-256 on every run; the jar is cached by that version. The runner's own Java runs TLC. About a minute.
+  # its SHA-256 on every run; the jar is cached by that checksum. The runner's own Java runs TLC. About a minute.
   tla:
     name: TLA+ model
     runs-on: ubuntu-24.04
@@ -157,14 +157,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: tla2tools.jar version
+      - name: tla2tools.jar's checksum
         id: tla
-        run: echo "version=$(sed -n 's/^TLA_VERSION=//p' scripts/tlc-check.sh)" >> "$GITHUB_OUTPUT"
+        run: echo "sha256=$(sed -n 's/^TLA_SHA256=//p' scripts/tlc-check.sh)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/jharness-tla
-          key: tla2tools-${{ steps.tla.outputs.version }}
+          key: tla2tools-${{ steps.tla.outputs.sha256 }}
 
       - name: TLC
         run: |
