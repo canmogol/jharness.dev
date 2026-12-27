@@ -1,0 +1,34 @@
+| Plugin | Where                             | Status     | Tools | Runs | Calls ok/asked/refused |
+| ------ | --------------------------------- | ---------- | ----- | ---- | ---------------------- |
+| note   | user                              | on, asking | git   | 3    | 2/1/0                  |
+| quiet  | user                              | off        | none  | 3    | 2/1/0                  |
+  note is waiting for you: git push (/answer plugin-note)
+  note actions: ask, redo
+  note called git git status → ok
+---
+note · on · user · notes
+  ready
+    one
+  last error: boom
+  waiting for you: git push (/answer plugin-note)
+  /plugins note ask   Ask (fills your input)
+  /plugins note redo   Redo
+  api: git; events: turn.completed, file.changed
+  recent calls:
+    git git status → ok
+---
+quiet · off · user · notes
+  ready
+    one
+  last error: boom
+  api: none; events: turn.completed, file.changed
+---
+No plugin nope. Known: note, quiet.
+---
+Plugin note is off.
+---
+Plugin note runs redo.
+---
+Usage: /plugins off|on NAME
+---
+No plugins: plugins are off for this session (--no-plugins, or a -p run).

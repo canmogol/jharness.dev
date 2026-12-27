@@ -7,6 +7,7 @@ import type { Event, EventBus, Origin } from "../events/bus.ts";
 import { glob } from "../events/glob.ts";
 import { parseInSlices, write } from "../events/json.ts";
 import * as P from "../events/paths.ts";
+import type { Line } from "../events/pieces.ts";
 import { Breath, inSlices } from "../events/slices.ts";
 import { asInt, asText, at } from "../net/jsonfields.ts";
 import { cut, due, grouped, lines, WS } from "./javatext.ts";
@@ -143,17 +144,17 @@ export class Checks {
   }
 
   /** For /checks: each configured check, when it runs, and its last result. */
-  describe(): string[] {
+  describe(): Line[] {
     const { afterEdit, beforeDone, subagents, maxContinues } = this.settings;
-    const section = (head: string, list: readonly Check[], when: When): string[] => list.length === 0 ? [] : [head, ...list.map(c => {
+    const section = (head: string, list: readonly Check[], when: When): Line[] => list.length === 0 ? [] : [[["heading", head]], ...list.map((c): Line => {
       const r = this.#last.get(`${when}\0${c.label}`), paths = when === "afterEdit" && c.paths.length > 0 ? ` (${c.paths.join(", ")})` : "";
-      const last = r && `${r.outcome} in ${seconds(r.durationMs)} at ${clock(r.at)}${r.summary === "" ? "" : ": " + r.summary}`;
-      return `  ${c.label}${paths} · ${last ?? "not run yet"}`;
+      return ["  ", ["code", c.label], ["dim", paths], " · ", ...r ? [[r.outcome === "passed" ? "step" : "error", r.outcome],
+        ["dim", ` in ${seconds(r.durationMs)} at ${clock(r.at)}`], r.summary === "" ? "" : ": " + r.summary] as const : [["dim", "not run yet"]] as const];
     })];
     return [
-      `Checks are ${this.#on ? "on" : "off for this session (/checks on starts them again)"}; subagents ` +
-        `${subagents ? "run them too" : "leave them to the main agent"}; a failing beforeDone `
-        + `makes the agent go on up to ${maxContinues} times a turn.`,
+      [["heading", "Checks"], " are ", this.#on ? ["step", "on"] : ["warning", "off for this session"], ["dim", (this.#on ? "" :
+        " (/checks on starts them again)") + `; subagents ${subagents ? "run them too" : "leave them to the main agent"}; a failing beforeDone ` +
+        `makes the agent go on up to ${maxContinues} times a turn.`]],
       ...section("After a step that changed files (checks.afterEdit):", afterEdit, "afterEdit"),
         ...section("Before the turn ends (checks.beforeDone):", beforeDone, "beforeDone"),
     ];

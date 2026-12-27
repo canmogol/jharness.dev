@@ -29,6 +29,7 @@ import { describe as describeTool } from "../../src/process/tooldefinition.ts";
 import { defaults } from "../../src/process/tooldefinitions.ts";
 import type { HostType } from "../../src/events/eventtypes.ts";
 import type { Fields } from "../../src/events/json.ts";
+import { words } from "../../src/events/pieces.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import { allow, Caller, deny, PermissionEngine, Unattended, type Answer, type PermissionGate } from "../../src/security/permissions.ts";
@@ -481,18 +482,18 @@ describe("ChecksTest", () => {
   test("checks that are off run nothing", async () => {
     const { c, bus, events } = checks({ afterEdit: [check("a")], beforeDone: [check("a")] });
     c.turn(false, "user");
-    expect(c.describe()[0]).toStartWith("Checks are off for this session");
+    expect(words(c.describe()[0]!)).toStartWith("Checks are off for this session");
     change(bus, "main", "a.txt");
     expect([await c.afterStep(who, 1, async () => ran(0), no), (await c.beforeDone(who, async () => ran(0), true, 0, no)).ran]).toEqual(["", false]);
     expect(events).toEqual(["checks.toggled", "file.changed"]);
   });
   test("describe lists the checks and their last results", async () => {
     const { c, bus } = checks({ afterEdit: [check("gitv version", { paths: ["*.txt"] })], beforeDone: [check("gitv bad")] });
-    expect(c.describe()).toContain("  gitv version (*.txt) · not run yet");
+    expect(c.describe().map(words)).toContain("  gitv version (*.txt) · not run yet");
     change(bus, "main", "a.txt");
     await c.afterStep(who, 1, async () => ran(0), no);
     await c.beforeDone(who, async () => ran(1, "fatal: x"), false, 0, no);
-    const d = c.describe();
+    const d = c.describe().map(words);
     expect(d[0]).toBe("Checks are on; subagents leave them to the main agent; a failing beforeDone makes the agent go on up to 2 times a turn.");
     expect(d[2]).toMatch(/^  gitv version \(\*\.txt\) · passed in 1\.3 s at \d\d:\d\d(:\d\d)?$/);
     expect(d[4]).toMatch(/^  gitv bad · failed in 1\.3 s at \d\d:\d\d(:\d\d)?: fatal: x$/);

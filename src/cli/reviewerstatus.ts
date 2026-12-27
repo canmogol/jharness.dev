@@ -1,6 +1,7 @@
 // What /reviewer prints (spec 143, D-178): what the action reviewer is and how its reviews went since the session started, from the log's events alone.
 import { MAX_TIMEOUT_MS } from "../config/reviewersettings.ts";
 import type { Fields } from "../events/json.ts";
+import { counted, type Line, type Piece } from "../events/pieces.ts";
 import { grouped } from "../agent/javatext.ts";
 import { asBool, asCount, asText, at } from "../net/jsonfields.ts";
 
@@ -86,29 +87,32 @@ export class ReviewerStatus {
     return n === 0 ? -1 : n % 2 === 1 ? d[half]! : Math.trunc((d[half - 1]! + d[half]!) / 2);
   }
 
-  lines(): string[] {
+  lines(): Line[] {
     const r = this.#ready;
-    if (r === null) return ["The action reviewer is off."];
-    const timeout = number(r["timeoutMs"]), out = [`Action reviewer: ${this.#which(r)}`,
-      `  ${thresholds(r)} · rule checks ${asBool(r["checks"], true) ? "on" : "off"}`,
-      `  timeoutMs ${timeout} · onError ${asText(r["onError"], "ask")}`];
-    if (this.#helper !== null && this.#helper !== "missing") out.push("  Input: " + this.#input());
-    if (this.#lastStop !== null && this.#helper === "ready") out.push(`  Last stop: ${this.#lastStop}; it started again`);
-    if (this.#restarts > 0) out.push(`  Restarted ${this.#restarts} ${plural(this.#restarts, "time")} after a review timed out`);
+    if (r === null) return [[["dim", "The action reviewer is off."]]];
+    const timeout = number(r["timeoutMs"]), out: Line[] = [[["heading", "Action reviewer:"], " ", ...this.#which(r)],
+      ["  ", ...thresholds(r), " · rule checks ", asBool(r["checks"], true) ? ["step", "on"] : ["dim", "off"]],
+      ["  timeoutMs ", ["code", String(timeout)], " · onError ", ["code", asText(r["onError"], "ask")]]];
+    if (this.#helper !== null && this.#helper !== "missing") out.push(["  ", ["heading", "Input:"], " " + this.#input()]);
+    if (this.#lastStop !== null && this.#helper === "ready") out.push(["  ", ["heading", "Last stop:"], " ", ["warning", this.#lastStop],
+      ["dim", "; it started again"]]);
+    if (this.#restarts > 0) out.push(["  ", ["warning", `Restarted ${this.#restarts} ${plural(this.#restarts, "time")} after a review timed out`]]);
     const extras = (this.#checks > 0 ? ` · ${this.#checks} ${plural(this.#checks, "rule check")}` : "") +
       (this.#skipped > 0 ? ` · ${this.#skipped} skipped` : "");
-    out.push(this.#reviews === 0 ? "Reviews: none yet" + extras
-      : `Reviews: ${this.#reviews} (${this.#allowed} allowed, ${this.#asked} asked, ${this.#refused} refused) · ` +
-        `${this.#failed} failed${this.#failedOutcome()}${extras}`);
-    if (this.#durations.length > 0 || this.#timedOut > 0) out.push("  Time: " + [
+    out.push([["heading", "Reviews:"], " ", ...this.#reviews === 0 ? [["dim", "none yet"]] as const
+      : [`${this.#reviews} (`, counted(this.#allowed, "step", `${this.#allowed} allowed`), ", ", counted(this.#asked, "warning", `${this.#asked} asked`), ", ",
+        counted(this.#refused, "error", `${this.#refused} refused`), ") · ",
+        counted(this.#failed, "error", `${this.#failed} failed${this.#failedOutcome()}`)], ["dim", extras]]);
+    if (this.#durations.length > 0 || this.#timedOut > 0) out.push(["  ", ["heading", "Time:"], " " + [
       ...this.#durations.length > 0 ?
       [`median ${seconds(this.medianMs)}, slowest ${seconds(this.#slowest)}${this.#slowestChars < 0 ? "" : ` (${grouped(this.#slowestChars)} characters)`}`] :
       [],
       ...this.#timedOut > 0 ? [`${this.#timedOut} timed out at ${seconds(timeout)}`] : [],
-      ...this.#longestWait > 0 ? [`waited up to ${seconds(this.#longestWait)} for the model to load or an earlier review`] : []].join(" · "));
-    if (this.#lastError !== null) out.push("  Last failure: " + this.#lastError);
+      ...this.#longestWait > 0 ? [`waited up to ${seconds(this.#longestWait)} for the model to load or an earlier review`] : []].join(" · ")]);
+    if (this.#lastError !== null) out.push(["  ", ["heading", "Last failure:"], " ", ["error", this.#lastError]]);
     const hint = this.hint();
-    return [...out, ...hint === null ? [] : [hint], "Details: jharness log last --type review. --type reviewer."];
+    if (hint !== null) out.push([["warning", hint]]);
+    return [...out, [["heading", "Details:"], " ", ["code", "jharness log last --type review. --type reviewer."]]];
   }
   /** What the failures did, as onError said. */
   #failedOutcome(): string {
@@ -129,19 +133,19 @@ export class ReviewerStatus {
       : `${n} characters of request per review, the least; a review takes longer than ${target} here even so${short === null ? "" : ` (a short one takes ` +
         `${short})`}`;
   }
-  #which(r: Fields): string {
-    const missing = asText(r["missing"]);
+  #which(r: Fields): Piece[] {
+    const missing = asText(r["missing"]), laya: Piece[] = [["code", "Laya on this machine"], ", "];
     switch (this.#helper) {
-      case null: return `${asText(r["model"])} at ${asText(r["url"])}`;
-      case "missing": return "Laya on this machine, " + (missing.startsWith("Laya is not downloaded") ? "not downloaded (run jharness models pull laya)" :
-        "can't run: " + missing);
+      case null: return [["code", asText(r["model"])], " at " + asText(r["url"])];
+      case "missing": return missing.startsWith("Laya is not downloaded") ?
+        [...laya, ["warning", "not downloaded"], " (run ", ["code", "jharness models pull laya"], ")"] : [...laya, ["error", "can't run: " + missing]];
       case "ready": {
         const ms = number(this.#started["loadMs"], -1), mb = number(this.#started["rssMb"], -1);
         const how = [...ms >= 0 ? ["loaded in " + seconds(ms)] : [], ...mb >= 0 ? [grouped(mb) + " MB"] : []];
-        return "Laya on this machine, ready" + (how.length > 0 ? ` (${how.join(", ")})` : "");
+        return [...laya, ["step", "ready"], ["dim", how.length > 0 ? ` (${how.join(", ")})` : ""]];
       }
-      case "failed": return "Laya on this machine, failed: " + this.#helperError;
-      default: return "Laya on this machine, " + this.#helper;
+      case "failed": return [...laya, ["error", "failed: " + this.#helperError]];
+      default: return [...laya, [this.#helper === "loading" ? "dim" : "warning", this.#helper]];
     }
   }
   /** A line for when many reviews fail, or most time out; else null. */
@@ -159,9 +163,9 @@ export class ReviewerStatus {
   }
 }
 /** asks below 0.60 (0.15 for build, write), denies below 0.02 */
-function thresholds(r: Fields): string {
-  const by = new Map<number, string[]>(), two = (v: unknown): string => number(v).toFixed(2);
+function thresholds(r: Fields): Piece[] {
+  const by = new Map<number, string[]>(), two = (v: unknown): Piece => ["code", number(v).toFixed(2)];
   for (const [kind, v] of Object.entries((at(r, "askBelowByKind") ?? {}) as Fields)) by.set(number(v), [...by.get(number(v)) ?? [], kind]);
-  const kinds = [...by].sort(([a], [b]) => a - b).map(([v, all]) => `${two(v)} for ${all.sort().join(", ")}`).join("; ");
-  return `asks below ${two(r["askBelow"])}${kinds === "" ? "" : ` (${kinds})`}, denies below ${two(r["denyBelow"])}`;
+  const kinds = [...by].sort(([a], [b]) => a - b).flatMap(([v, all], i): Piece[] => [i === 0 ? " (" : "; ", two(v), ` for ${all.sort().join(", ")}`]);
+  return ["asks below ", two(r["askBelow"]), ...kinds, `${kinds.length === 0 ? "" : ")"}, denies below `, two(r["denyBelow"])];
 }

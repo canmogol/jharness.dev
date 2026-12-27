@@ -1,0 +1,34 @@
+General rules: /home/.jharness/network.rules
+  default ask
+  allow good.example.com:443
+  deny *.ads.example.com
+Project rules: /ws/.jharness/network.rules (project not trusted: only deny lines count)
+  default deny
+  allow p.example.com
+Model endpoints, allowed automatically: none
+Built-in denies (unless an allow names the address): 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, 0.0.0.0/8, ::1/128, ::/128, fc00::/7, fe80::/10
+Allowed for this session: none
+---
+Added "allow a.example.com" to /home/.jharness/network.rules.
+---
+Removed 1 line(s) from /home/.jharness/network.rules.
+---
+No rule names a.example.com in /home/.jharness/network.rules.
+---
+bad host "bad!"
+---
+This project isn't trusted, so its rules file can't be edited with --project; edit the general file instead.
+---
+Network rules reloaded.
+---
+Usage: /network [list|allow X|deny X|remove X|reload] [--project]
+---
+Usage: /network deny HOST|*.SUFFIX|IP|CIDR[:PORT] [--project]
+---
+General rules: /home/.jharness/network.rules
+  (none)
+Project rules: /ws/.jharness/network.rules
+  (none)
+Model endpoints, allowed automatically: none
+Built-in denies (unless an allow names the address): 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, 0.0.0.0/8, ::1/128, ::/128, fc00::/7, fe80::/10
+Allowed for this session: none

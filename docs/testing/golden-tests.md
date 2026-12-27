@@ -9,6 +9,7 @@ variable and the diff is reviewed.
 | `EventStreamGoldenTest` (spec 182) | `test/agent/scenarios.test.ts` | the JSON event stream of three scripted runs: a file copy with a todo list, a JS error, an answer with no code | `test/agent/golden-events/NAME.jsonl` |
 | `TuiFramesGoldenTest` (spec 182) | `test/cli/tuilive.test.ts` | the TUI's 80-column screen when ready, while asking to write a file, after the turn, after `/help` | `test/cli/golden/frames/NAME.txt` |
 | `SessionLogGoldenTest` (spec 170) | `test/cli/subcommands.test.ts` | how earlier releases' session logs read in `jharness log` and the browser view | `test/cli/golden/session-logs/` |
+| none (spec 243) | `test/cli/commandwords.test.ts` | the words, order and spaces of `/checks`, `/lsp`, `/network`, `/plugins`, `/processes`, `/reviewer` and `/view` without color | `test/cli/golden/commands/NAME.txt` |
 
 ## Run and update
 
