@@ -1,12 +1,14 @@
 // A model of Laya's kind with made-up weights, small enough to be checked in: test/reviewer/small.gguf is what `bun test/reviewer/small.ts write` gives. Its
 // scores mean nothing, but each part of the computation has its share in them: near and far blocks, a gate, biases, both kinds of number.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ANSWER, SHA256 } from "../../src/reviewer/mode.ts";
 import { Gen } from "../support/gen.ts";
 
 export const SMALL = join(import.meta.dir, "small.gguf");
-/** What it answers to the first question of reviewer/serve.ts. */
-export const ANSWER = "0.5171340703964233";
+export const sum = (b: Uint8Array): string => new Bun.CryptoHasher("sha256").update(b).digest("hex");
+/** What it answers to the first question of reviewer/serve.ts, and the options that say what these weights are, as they aren't Laya's. */
+export const RIGHT = "0.5171340703964233", KNOWN = (b: Uint8Array = readFileSync(SMALL)): string[] => [ANSWER, RIGHT, SHA256, sum(b)];
 export const DIM = 32, HEADS = 2, BETWEEN = [64, 32, 64, 96, 64], ENCODERS = 3;
 const F32 = 0, Q8 = 8, BF16 = 30, U32 = 4, FLOAT = 6, BOOL = 7, STRING = 8, ARRAY = 9;
 

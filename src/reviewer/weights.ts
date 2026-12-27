@@ -1,5 +1,6 @@
 // The model in its file: ModernBERT with the decision blocks and the scorer of Laya. Everything that the computation relies on is checked here, once: which
 // model it is, each size, and that each tensor lies whole within the file. What is read later is only the matrices' rows.
+import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, statSync } from "node:fs";
 import * as F from "../events/files.ts";
 import { BadWeights, BF16, F32, Q8_0, readFully, readHeader, type Gguf, type Tensor } from "./gguf.ts";
@@ -36,12 +37,19 @@ export interface Matrix { readonly at: number; readonly rows: number; readonly c
 
 /** The limits keep a damaged header from asking for all of the memory. */
 const MOST_BLOCKS = 128, MOST_NUMBERS = 16_384;
+/** So much is hashed at a time: a few milliseconds' work, after which the thread sees to what came meanwhile. */
+const SLICE = 1 << 20;
+/** What a write to the open file changes, whoever makes it. Moving or deleting the file changes neither, nor what is read through it. */
+const stamp = (fd: number): string => { const s = fstatSync(fd, { bigint: true }); return `${s.size} ${s.mtimeNs}`; };
 
 export class Weights {
   readonly #gguf: Gguf;
   readonly #size: number;
   readonly shape: Shape;
+  /** The file as it was before anything of it was read. */
+  readonly #stamp: string;
   private constructor(readonly fd: number) {
+    this.#stamp = stamp(fd);
     this.#size = fstatSync(fd).size;
     this.#gguf = readHeader(fd, this.#size);
     this.shape = this.#shape();
@@ -57,6 +65,19 @@ export class Weights {
     catch (e) { closeSync(fd); throw e; }
   }
   close(): void { closeSync(this.fd); }
+  /** Whether nothing was written to the file since it was opened. */
+  get unchanged(): boolean { return stamp(this.fd) === this.#stamp; }
+  /** The SHA-256 of the whole open file, which is the one that all else is read from. Other work goes on between its pieces. */
+  async sha256(): Promise<string> {
+    const hash = createHash("sha256"), slice = Buffer.allocUnsafe(SLICE);
+    for (let at = 0; at < this.#size; at += SLICE) {
+      const part = slice.subarray(0, Math.min(SLICE, this.#size - at));
+      if (!readFully(this.fd, part, at)) throw new BadWeights("the weights file got shorter while it was read");
+      hash.update(part);
+      await new Promise(setImmediate);
+    }
+    return hash.digest("hex");
+  }
 
   #number(name: string, least: number, most: number, whole = true): number {
     const v = this.#gguf.settings.get(name);

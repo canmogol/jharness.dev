@@ -67,7 +67,7 @@ describe("ArchitectureTest", () => {
     expect(own.length).toBeGreaterThan(5);
     for (const f of own) {
       for (const r of RULES.filter(r => !["thread", "WebAssembly module"].includes(r.name))) expect(code(f), `${f}: ${r.name}`).not.toMatch(r.pattern);
-      expect(imports(f).filter(to => !/^\.\/|^\.\.\/events\/(json|files)\.ts$|^node:(fs|os|worker_threads)$/.test(to)), f).toEqual([]);
+      expect(imports(f).filter(to => !/^\.\/|^\.\.\/events\/(json|files)\.ts$|^node:(crypto|fs|os|worker_threads)$/.test(to)), f).toEqual([]);
       for (const [, names] of code(f).matchAll(/import\s*\{([^}]*)\}\s*from\s*"node:fs"/g)) expect(names!.split(",").map(n => n.trim()).filter(n => !/^(open|close|read|stat|fstat|readFile)Sync$/.test(n)), f + " only reads").toEqual([]);
     }
     const from = files.filter(f => !f.startsWith("reviewer/")).flatMap(f => imports(f).filter(to => to.includes("/reviewer/")).map(to => `${f} ${to}`));

@@ -4,10 +4,11 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, type Fields } from "../../src/events/json.ts";
-import { ANSWER, FLAG, modeArgs, THREADS, WEIGHTS } from "../../src/reviewer/mode.ts";
+import { LAYA } from "../../src/net/modelstore.ts";
+import { ANSWER, FLAG, modeArgs, SHA256, THREADS, WEIGHTS } from "../../src/reviewer/mode.ts";
 import { answer, converse, lines, options, type Model } from "../../src/reviewer/serve.ts";
 import { cleanUp, temp } from "../support/help.ts";
-import { ANSWER as RIGHT, gguf, made, SMALL } from "./small.ts";
+import { gguf, KNOWN, made, RIGHT, SMALL, sum } from "./small.ts";
 
 setDefaultTimeout(30_000);
 afterEach(cleanUp);
@@ -19,11 +20,11 @@ describe("HelperTest", () => {
   const said = (line: string | null, sure?: number): Promise<Fields> => answer(fake(sure), line);
   test("parsesItsCommandLine", () => {
     expect(modeArgs("/m/laya.gguf")).toEqual([FLAG, WEIGHTS, "/m/laya.gguf"]);
-    expect(options([WEIGHTS, "/m/laya.gguf", THREADS, "4"])).toEqual({ weights: "/m/laya.gguf", threads: 4, expected: 0.903218150138855 });
-    expect(options([WEIGHTS, "w", ANSWER, RIGHT])!.expected).toBe(Number(RIGHT));
+    expect(options([WEIGHTS, "/m/laya.gguf", THREADS, "4"])).toEqual({ weights: "/m/laya.gguf", threads: 4, expected: 0.903218150138855, sha256: LAYA.sha256 });
+    expect(options([WEIGHTS, "w", ...KNOWN()])).toMatchObject({ expected: Number(RIGHT), sha256: sum(readFileSync(SMALL)) });
     expect(options(modeArgs("w").slice(1))!.threads).toBeWithin(1, 17);
     for (const bad of [[], [WEIGHTS], ["serve", WEIGHTS, "w"], [WEIGHTS, "w", "--model", "qwen"], ...["0", "17", "x", "-1", "1e1", ""].map(n => [WEIGHTS, "w", THREADS, n]), [WEIGHTS, "w", THREADS], ["--help", "x"],
-      ...["1", "x", "", "NaN", "-0.5", "0.5e9"].map(n => [WEIGHTS, "w", ANSWER, n])])
+      ...["1", "x", "", "NaN", "-0.5", "0.5e9"].map(n => [WEIGHTS, "w", ANSWER, n]), ...["", "x", "A".repeat(64), "a".repeat(63)].map(n => [WEIGHTS, "w", SHA256, n])])
       expect(options(bad), bad.join(" ")).toBeNull();
   });
   test("answersNoulQuestions", async () => {
@@ -79,7 +80,7 @@ describe("HelperTest", () => {
 describe("the process", () => {
   const MAIN = join(import.meta.dir, "../../src/cli/main.ts"), command = (...args: string[]): string[] => [process.execPath, "--no-env-file", MAIN, FLAG, ...args];
   const start = (...args: string[]) => Bun.spawn(command(...args), { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: {}, cwd: temp() });
-  const small = (...args: string[]) => start(WEIGHTS, SMALL, ANSWER, RIGHT, ...args);
+  const small = (...args: string[]) => start(WEIGHTS, SMALL, ...KNOWN(), ...args);
   const run = async (input: string, ...args: string[]): Promise<{ code: number; out: Fields[]; err: string }> => {
     const p = start(...args);
     p.stdin.write(input);
@@ -108,18 +109,15 @@ describe("the process", () => {
     expect(p.exitCode).toBe(2);
     expect(p.stdout.toString()).toStartWith('{"event":"load","status":"error","error":"this system can\'t run the reviewer\'s WebAssembly module (it needs 128-bit SIMD): ');
   });
-  test("a file that gets shorter fails a review, not the process", async () => {
-    const path = join(temp(), "w.gguf"), p = (writeFileSync(path, readFileSync(SMALL)), start(WEIGHTS, path, ANSWER, RIGHT, THREADS, "3")), out = p.stdout.getReader();
+  test("a file that changes after it was checked fails the review and ends the process, so that the next start checks it again", async () => {
+    const path = join(temp(), "w.gguf"), p = (writeFileSync(path, readFileSync(SMALL)), start(WEIGHTS, path, ...KNOWN(), THREADS, "3")), out = p.stdout.getReader();
     const next = async (): Promise<Fields> => parse(Buffer.from((await out.read()).value!).toString()) as Fields;
     expect(await next()).toMatchObject({ status: "ok" });
     truncateSync(path, 40_000);
     p.stdin.write(request("{}", '"id":1,') + "\n");
-    expect(await next()).toEqual({ id: 1, error: "the weights file is shorter than when it was loaded", ms: expect.any(Number) });
-    writeFileSync(path, readFileSync(SMALL));
-    p.stdin.write(request("{}", '"id":2,') + "\n");
-    expect(await next()).toMatchObject({ id: 2, answers: {} });
-    await p.stdin.end();
-    expect(await p.exited).toBe(0);
+    expect(await next()).toEqual({ id: 1, error: "the weights file changed after it was checked", ms: expect.any(Number) });
+    expect(await p.exited).toBe(1);
+    expect(await new Response(p.stderr).text()).toBe("jharness: the weights file changed after it was checked\n");
   });
   test("ends when nobody writes to it or reads from it any more", async () => {
     const p = small();
@@ -153,11 +151,22 @@ describe("the process", () => {
       ["a huge scale", put("blk.3.attn_qkv.weight", b => { b.writeUInt16LE(0x7bff, 34); })], ["a matrix of zeros", put("blk.2.attn_output.weight", b => { b.fill(0); })],
       ["a scale vector of zeros", put("blk.2.ffn_norm.weight", b => { b.fill(0); })], ["two matrices swapped", swap("blk.0.attn_output.weight", "blk.1.attn_output.weight")],
       ["two vectors swapped", swap("blk.1.ffn_norm.weight", "blk.2.ffn_norm.weight")]] as const) {
-      const { code, out } = await run("", WEIGHTS, wrong(f), ANSWER, RIGHT);
+      // Also when somebody pinned the wrong file: a processor or a module that computes wrongly shows in the same way.
+      const path = wrong(f), { code, out } = await run("", WEIGHTS, path, ...KNOWN(readFileSync(path)));
       expect([code, out], what).toEqual([2, [{ event: "load", status: "error", error: expect.stringMatching(/^the weights file is damaged: it answers the first question with |^the model gave no number/) }]]);
     }
+  });
+  // Most words' vectors have no part in the first answer.
+  test("one changed byte anywhere is a load that fails, also in the vector of a word that no question has", async () => {
+    const good = readFileSync(SMALL), path = join(temp(), "w.gguf"), { bytes } = made().parts.get("token_embd.weight")!, at = good.indexOf(bytes) + bytes.length - 20;
+    const bad = Buffer.from(good);
+    bad[at]! ^= 0x40;
+    writeFileSync(path, bad);
+    expect((await run("", WEIGHTS, path, ...KNOWN(bad))).out, "the first answer doesn't show it").toMatchObject([{ status: "ok" }]);
+    expect(await run("", WEIGHTS, path, ...KNOWN())).toEqual({ code: 2, err: "", out: [{ event: "load", status: "error",
+      error: `the weights file is damaged: its SHA-256 is ${sum(bad)} and not ${sum(good)}. Delete it with jharness models remove laya, then download it again with jharness models pull laya` }] });
     // Whole weights of another model aren't Laya's.
-    expect((await run("", WEIGHTS, SMALL)).out).toMatchObject([{ status: "error", error: expect.stringContaining("and not 0.903218150138855") }]);
+    expect((await run("", WEIGHTS, SMALL)).out).toMatchObject([{ status: "error", error: expect.stringContaining("and not " + LAYA.sha256) }]);
   });
   test("by hand it says what it is, politely", async () => {
     for (const args of [[], ["--help", "x"], [WEIGHTS]]) {

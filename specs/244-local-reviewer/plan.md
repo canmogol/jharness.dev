@@ -56,7 +56,7 @@ The module uses WebAssembly's 128-bit SIMD, atomics and bulk memory. Bun's engin
 | Case | Answer |
 | --- | --- |
 | Another Bun computes something else, or slower | The stored cases run in each build, all of them nightly |
-| The weights are changed after their checksum was checked at the download | As before: the size is checked at the start, the header, all sizes and the answer to a first question when it loads (below) |
+| The weights are changed after their checksum was checked at the download | As before: the size is checked at the start; the checksum again, the header and the answer to a first question at each load; and a write after that is noticed (below) |
 | Zig's download is gone or changed | The checksum stops the check in CI; the checked-in module still builds JHarness |
 | A machine with many processors | 16 threads at most, so the memory stays bounded |
 | `jharness` is replaced while a session runs | Its file is pinned when the session starts, and a changed one isn't started; the message says to start JHarness again |
@@ -70,7 +70,7 @@ The module uses WebAssembly's 128-bit SIMD, atomics and bulk memory. Bun's engin
 | --- | --- | --- |
 | The 184 stored cases | the yardstick | largest difference 0, no other decision |
 | Review, median and p95, 12 cases twice in turns | 2,192 ms, 2,572 ms | 575 ms, 723 ms |
-| Load, with a warm-up answer | 1.8 to 1.9 s | 0.7 s |
+| Load, with a warm-up answer | 1.8 to 1.9 s | 0.7 s; 1.5 to 1.6 s with the checksum of the file (below), 1.9 s when it isn't in the cache |
 | Resident | 493 MB | 105 MB |
 | Request text that fits 3 s, by the calibration in the sandbox | 200 characters, the floor | 913 to 987 |
 
@@ -95,9 +95,11 @@ The file has the right size and a sound header, and the numbers in it are wrong.
 | One bit of one weight, 12 tries | 1e-5 to 7e-4; 0 in two, in the last block |
 | Zeros in a whole matrix; block 4's matrix in block 3; zeros in a small vector | 0.03 to 0.39; 0.07; 1e-3 |
 
-So the process compares that answer with the known one at each load, to 1e-5. Sound weights gave the same bits on all three systems. A sine that a system's library rounds to another single would move it by 1e-4 or more; the libraries differ in the last bit of a double at most, which reaches the single about once in 10^8.
+The first answer doesn't see the vectors of words that aren't in its question, which are 12% of the file: 1 MB of zeros there changed 5 of the 184 outcomes, one from asked to kept. So each load computes the SHA-256 of the whole file, beside the rest of the loading, and is ready only when it is the pinned one. It is read through the same open file as the weights, so a file that is put in its place isn't the one that is checked, nor one that is used.
 
-A checksum of the whole file at each load would find all of it, for 1.4 s more on this server; it isn't taken, as what the answer misses moves scores by less than anyone could see, but for the vector of a single word.
+The first answer is compared too, to 1e-5: it shows a processor or a module that computes wrongly. Sound weights gave the same bits on all three systems. A sine that a system's library rounds to another single would move it by 1e-4 or more; the libraries differ in the last bit of a double at most, which reaches the single about once in 10^8.
+
+The weights are read row by row for each request, so the file's size and time of change are looked at after each pass, before the answer is given. A write since the file was opened gives an error in place of the answer and ends the process; the next start checks the file again. Moving or deleting the file changes nothing, as the open one stays. What isn't noticed: a write that sets the time back, and a disk or memory that gives other bytes later without a write.
 
 ## Whose work it follows
 

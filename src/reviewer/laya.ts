@@ -28,6 +28,7 @@ export class Laya {
   /** The memory that the threads share. */
   readonly #numbers: Float32Array;
   readonly #whole: Int32Array;
+  #changed: Error | null = null;
 
   constructor(path: string, { threads, entry }: Options) {
     const weights = this.#weights = Weights.open(path);
@@ -44,14 +45,27 @@ export class Laya {
     } catch (e) { weights.close(); throw e; }
   }
   /** Why it can answer nothing any more, or null. */
-  get broken(): Error | null { return this.#crew.broken; }
+  get broken(): Error | null { return this.#changed ?? this.#crew.broken; }
+  /** The checksum of the weights that it computes with. */
+  sha256(): Promise<string> { return this.#weights.sha256(); }
   async close(): Promise<void> {
     await this.#crew.close();
     this.#weights.close();
   }
 
-  /** The probability that the statement holds. One question at a time. */
+  /**
+   * The probability that the statement holds. One question at a time. The weights are read from their file during the pass, so the file is looked at after it:
+   * an answer is given only when nothing was written to the file since it was opened.
+   */
   async noul(statement: string, state: string): Promise<number> {
+    const [answer] = await Promise.allSettled([this.#noul(statement, state)]);
+    if (!this.#weights.unchanged) this.#changed = new Error("the weights file changed after it was checked");
+    // Instead of the answer, or of what the change made fail.
+    if (this.#changed !== null) throw this.#changed;
+    if (answer.status === "rejected") throw answer.reason;
+    return answer.value;
+  }
+  async #noul(statement: string, state: string): Promise<number> {
     const p = this.#prompts.of(statement, state);
     await this.pass(p);
     const { temperature } = this.#plan.shape, [no, yes] = p.markers.map(m => f32(this.#score(m) / f32(temperature))) as [number, number];

@@ -1,7 +1,7 @@
 // The local reviewer's model on small made-up weights: each layer against a plain implementation, the answers against the Java helper's, and what happens when
 // a thread or the file fails. The real model's scores are checked by scripts/reviewer-cases.py on the built program.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { compile, instance, STACK } from "../../src/reviewer/kernel.ts";
 import { Laya, type Options } from "../../src/reviewer/laya.ts";
@@ -12,7 +12,7 @@ import { Weights } from "../../src/reviewer/weights.ts";
 import { Gen } from "../support/gen.ts";
 import { cleanUp, temp } from "../support/help.ts";
 import * as Plain from "./plain.ts";
-import { gguf, made, SMALL } from "./small.ts";
+import { gguf, made, SMALL, sum } from "./small.ts";
 
 setDefaultTimeout(30_000);
 const open: Laya[] = [];
@@ -108,14 +108,23 @@ describe("a request", () => {
 
 describe("when something fails", () => {
   const copy = (): string => { const p = join(temp(), "weights.gguf"); writeFileSync(p, readFileSync(SMALL)); return p; };
-  test("a file that gets shorter fails a request, and the next one works when it is whole again", async () => {
+  test("a file that changes while it is used fails every request from then on", async () => {
     const path = copy(), l = laya(path, { threads: 3 });
     expect(await l.noul(QUESTION, STATE)).toBe(0.50232994556427);
-    truncateSync(path, 40_000);
-    for (let i = 0; i < 3; i++) expect(await failure(l.noul(QUESTION, STATE))).toBe("the weights file is shorter than when it was loaded");
-    writeFileSync(path, readFileSync(SMALL));
+    // Moved or deleted, the open file is still the one that was checked.
+    renameSync(path, path + ".old");
+    writeFileSync(path, "another file");
     expect(await l.noul(QUESTION, STATE)).toBe(0.50232994556427);
-    expect(l.broken).toBeNull();
+    rmSync(path + ".old");
+    expect(await l.noul(QUESTION, STATE)).toBe(0.50232994556427);
+    for (const change of [(p: string) => { truncateSync(p, 40_000); }, (p: string) => { const fd = openSync(p, "r+"); writeSync(fd, "x", 50_000); closeSync(fd); }]) {
+      const path = copy(), l = laya(path, { threads: 3 });
+      expect(await l.sha256()).toBe(sum(readFileSync(SMALL)));
+      await Bun.sleep(20);
+      change(path);
+      for (let i = 0; i < 2; i++) expect(await failure(l.noul(QUESTION, STATE))).toBe("the weights file changed after it was checked");
+      expect(l.broken?.message).toBe("the weights file changed after it was checked");
+    }
   });
   const worker = (code: string): string => { const p = join(temp(), "worker.ts"); writeFileSync(p, code.replaceAll("SRC", join(import.meta.dir, "../../src/reviewer"))); return p; };
   /** Threads as the real ones, but in the second pass number 1 does something else, long before the others come to where they wait for it. */

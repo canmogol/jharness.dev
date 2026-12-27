@@ -46,9 +46,9 @@ The local action reviewer runs the Laya model in `jharness-model-helper`, the la
 
 | Case | What happens |
 | --- | --- |
-| No weights, another model, a damaged or a cut file, or one whose answer to the first question isn't the one that the pinned weights give | A load line with `"status": "error"` and the reason, exit code 2 |
-| The file gets shorter or can't be read while it runs | The request gets an error line; the next one tries again |
-| A thread fails | The same |
+| No weights, another model, a damaged or a cut file: another SHA-256 than the pinned one, or another answer to the first question | A load line with `"status": "error"` and the reason, exit code 2 |
+| Something is written to the file while it runs | The request gets an error line, and the process ends with exit code 1; JHarness starts it once more at the next review, which checks the file again |
+| A thread fails, or the file can't be read | The request gets an error line; the next one tries again |
 | A thread is gone | The request gets an error line, and the process ends with exit code 1; JHarness starts it once more at the next review |
 | JHarness is gone | Its input ends, and so does it, in the middle of a review too |
 | A review is cancelled, or late | As today: the answer carries its `id` and isn't taken for another's; after a timeout JHarness starts the process anew |

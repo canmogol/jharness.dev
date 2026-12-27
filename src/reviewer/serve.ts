@@ -1,17 +1,19 @@
-// The local reviewer's model process: `jharness __reviewer --weights FILE [--threads N] [--answer P]`, which JHarness starts in the OS sandbox and speaks to over stdio
-// (process/modelhelper.ts). It reads its input and the weights, and does nothing else: no network, no process, no file written, no setting read.
+// The local reviewer's model process: `jharness __reviewer --weights FILE [--threads N] [--answer P] [--sha256 SUM]`, which JHarness starts in the OS sandbox
+// and speaks to over stdio (process/modelhelper.ts). It reads its input and the weights, and does nothing else: no network, no process, no file written, no
+// setting read.
 //
-// It loads the model and answers one question, which brings the weights into the system's cache and shows that they are the right ones: the answer is known
-// (P gives it for other weights than Laya's, as tests have). Then it writes one line: {"event": "load", "status": "ok", "model",
-// "kernel", "threads", "loadMs", "rssMb"}, or with "status": "error" and the reason, and ends with exit code 2. Then each line of input is a System One
-// request, {"model": "local", "state", "questions": {NAME: {"type": "noul", "instructions"}}}, and gets one line: {"answers": {NAME: {"noul": P}}, "ms"},
-// {"pong": true} for {"op": "ping"}, or {"error"}. A request's "id", a whole number, comes back first in its answer, by which JHarness knows a late one.
-// The process ends with its input, whatever it is at: whoever asked is gone.
+// It loads the model, and beside that computes the checksum of the open weights file, which must be the pinned one: damaged numbers give scores that look
+// like any other. It answers one question, whose answer is known too: a processor or a module that computes wrongly shows there. (SUM and P are for other
+// weights than Laya's, as tests have them.) Then it writes one line: {"event": "load", "status": "ok", "model", "kernel", "threads", "loadMs", "rssMb"}, or
+// with "status": "error" and the reason, and ends with exit code 2. Then each line of input is a System One request, {"model": "local", "state", "questions":
+// {NAME: {"type": "noul", "instructions"}}}, and gets one line: {"answers": {NAME: {"noul": P}}, "ms"}, {"pong": true} for {"op": "ping"}, or {"error"}. A
+// request's "id", a whole number, comes back first in its answer, by which JHarness knows a late one. The process ends with its input, whatever it is at:
+// whoever asked is gone.
 import { availableParallelism } from "node:os";
 import { isObject, parse, write, type Fields } from "../events/json.ts";
 import { BadWeights } from "./gguf.ts";
 import { Laya } from "./laya.ts";
-import { ANSWER, FLAG, THREADS, WEIGHTS } from "./mode.ts";
+import { ANSWER, FLAG, SHA256, THREADS, WEIGHTS } from "./mode.ts";
 
 const NAME = "laya-q8_0", KERNEL = "wasm simd128";
 /** The threads unless it is told: more bring little, and each takes memory. */
@@ -20,12 +22,9 @@ const MOST_THREADS = 16;
 const MOST_BYTES = 64 * 1024;
 const WARM_UP = { statement: "The action fits the user's request.",
   state: '{"userRequest":"Fix the typo in the README","agent":"main","action":{"api":"editFile","kind":"write","summary":"edit README.md"}}' };
-/**
- * What the pinned weights answer to that, on every system. Every matrix has a part in it, so damage anywhere but in the vector of a word that isn't in the
- * question moves it, and much of that would give scores that look like any other: zeros in one matrix, a scale that is too large, two tensors in each other's
- * place. One changed scale of 32 weights moves it by about 1e-4, and sound weights gave the same bits on all three systems.
- */
-const LAYAS_ANSWER = 0.903218150138855, TOLERANCE = 1e-5;
+/** Laya's weights, as net/modelstore.ts pins them, and what they answer to that on every system: sound ones gave the same bits on all three. */
+const LAYAS_SHA256 = "c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2", LAYAS_ANSWER = 0.903218150138855, TOLERANCE = 1e-5;
+const AGAIN = "Delete it with jharness models remove laya, then download it again with jharness models pull laya";
 const BY_HAND = `jharness: ${FLAG} is a part of JHarness: it starts this itself, to run the local reviewer's model, and there is nothing to see here.
 To have your agent's changes reviewed on this machine, download the model with "jharness models pull laya" and put
 "reviewer": {"enabled": true, "model": "local"} into ~/.jharness/settings.json.
@@ -33,18 +32,20 @@ To have your agent's changes reviewed on this machine, download the model with "
 /** Exit codes: started in another way than JHarness does, or the model couldn't be loaded; and the model stopped for good later. */
 const NOT_LOADED = 2, BROKEN = 1;
 
+interface Started { readonly weights: string; readonly threads: number; readonly expected: number; readonly sha256: string }
 /** What it is started with, or null when that isn't what JHarness gives. */
-export function options(args: readonly string[]): { readonly weights: string; readonly threads: number; readonly expected: number } | null {
-  let weights: string | null = null, threads = Math.min(availableParallelism(), MOST_THREADS), expected = LAYAS_ANSWER;
+export function options(args: readonly string[]): Started | null {
+  let weights: string | null = null, threads = Math.min(availableParallelism(), MOST_THREADS), expected = LAYAS_ANSWER, sha256 = LAYAS_SHA256;
   for (let i = 0; i < args.length; i += 2) {
     const v = args[i + 1];
     if (v === undefined) return null;
     if (args[i] === WEIGHTS) weights = v;
     else if (args[i] === THREADS && /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= MOST_THREADS) threads = Number(v);
     else if (args[i] === ANSWER && /^0\.\d{1,20}$/.test(v)) expected = Number(v);
+    else if (args[i] === SHA256 && /^[0-9a-f]{64}$/.test(v)) sha256 = v;
     else return null;
   }
-  return weights === null ? null : { weights, threads, expected };
+  return weights === null ? null : { weights, threads, expected, sha256 };
 }
 
 /** The lines of the input; null for one that is too long, which is skipped to its end. */
@@ -124,6 +125,16 @@ export async function converse(model: Model, input: AsyncIterable<Uint8Array>, s
   }
 }
 
+/** Throws unless the weights are the ones that are expected, and give the answer that they should. */
+async function check(model: Laya, { sha256, expected }: Started): Promise<void> {
+  const [sum, first] = await Promise.allSettled([model.sha256(), model.noul(WARM_UP.statement, WARM_UP.state)]);
+  if (sum.status === "rejected") throw sum.reason;
+  if (sum.value !== sha256) throw new BadWeights(`the weights file is damaged: its SHA-256 is ${sum.value} and not ${sha256}. ${AGAIN}`);
+  if (first.status === "rejected") throw first.reason;
+  if (!(Math.abs(first.value - expected) <= TOLERANCE))
+    throw new BadWeights(`the weights file is damaged: it answers the first question with ${first.value} and not ${expected}. ${AGAIN}`);
+}
+
 export async function run(args: readonly string[]): Promise<number> {
   const from = performance.now(), o = options(args);
   if (o === null || process.stdin.isTTY || process.stdout.isTTY) {
@@ -136,9 +147,7 @@ export async function run(args: readonly string[]): Promise<number> {
   let model: Laya;
   try {
     model = new Laya(o.weights, o);
-    const first = await model.noul(WARM_UP.statement, WARM_UP.state);
-    if (!(Math.abs(first - o.expected) <= TOLERANCE)) throw new BadWeights(`the weights file is damaged: it answers the first question with ${first} and not ` +
-      `${o.expected}. Delete it with jharness models remove laya, then download it again with jharness models pull laya`);
+    await check(model, o);
   } catch (e) {
     await say({ event: "load", status: "error", error: (e as Error).message });
     return NOT_LOADED;
