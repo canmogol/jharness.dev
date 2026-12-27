@@ -330,9 +330,9 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [ ] The first release on Bun, tested like the others, with an installer and a Homebrew formula that update 0.0.6
 - [ ] JHarness works in containers, Kubernetes pods among them: a sandbox for agent code and processes where Linux namespaces aren't to be had, and plain words about what is weaker there (user, 2026-12-27)
 - [ ] CI runs the tests on Linux x86-64, Linux ARM64 and macOS for each pull request with code, in parallel parts
-- [ ] Code checks for TypeScript: formatter, linter, promises nobody awaits, unused code, an architecture test that can't be fooled, CodeQL
+- [ ] Code checks for TypeScript: formatter, linter, promises nobody awaits, unused code, an architecture test that can't be fooled, the fields that the browser page reads checked against the events' contract again, CodeQL
 - [ ] Test strength: coverage floors, nightly fuzzing, mutation tests for the security code
-- [ ] Nightly and weekly runs: soak, load, Linux against macOS, live evals
+- [ ] Nightly and weekly runs: soak, load, Linux against macOS, live evals; bounds measured with the Bun programs, engines included
 - [ ] An alert when a new Bun version is out, and Dependabot for the actions and development packages
 - [ ] Speed: benchmarks with limits, and a small turn that doesn't take twice as long as in 0.0.6
 - [ ] The file rules agree everywhere: a home, a folder above it or `/` in `files.mounts` is refused as `/mount` refuses it; deny-listed links that lead upwards or to system folders don't stop processes; an unreadable folder is named as that; a test that all places agree on what is hidden (from spec 236)

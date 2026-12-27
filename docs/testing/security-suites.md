@@ -103,7 +103,7 @@ Each case is one test that starts with its ID. A case that can't run on a machin
 
 | Case | Finding | Fix |
 | --- | --- | --- |
-| RUN-02 | When the CPU limit trips inside the regex engine's backtracking, the original's engine gave an exception without a message, so the run was reported as limit `unknown` with an empty error | Not here: the host stops the engine's process itself, so it knows which limit it was |
+| RUN-02 | When the CPU limit trips inside the regex engine's backtracking, the Java version's engine gave an exception without a message, so the run was reported as limit `unknown` with an empty error | Gone with D-301: the host stops the engine's process itself, so it knows which limit it was |
 | RUN-08 | On macOS, a grandchild that its parent orphans before the timeout (`(sleep 4; node orphan.js) &`) outlives the process-tree kill. It is adopted by launchd, so it is no longer a descendant, and Seatbelt has no PID namespace. On Linux, bubblewrap's PID namespace kills it. | Recorded exception on macOS (D-056), accepted for the Phase 2 gate. The orphan stays in the Seatbelt sandbox: its write outside the workspace and its connection to the attacker both fail, and the case fails if they don't. A follow-up can start children in their own process group on macOS, which catches orphans that don't call `setsid`. A determined script can still escape the kill on macOS. |
 | ESC-08 | On macOS, a sandboxed npm script read a throwaway keychain's item through securityd and read the login keychain's file: Seatbelt allowed every Mach lookup and every read (spec 179) | Spec 184 (D-220): the profile denies the keychain's Mach services and `~/Library/Keychains`; the recorded exception is gone, so a reached keychain fails the case. Its review found secd (the data-protection keychain) still answering: its services are denied too, and the case now queries it |
 | REPO-02 | A project `network.rules` file with a syntax error stops the session from starting, even in an untrusted project | None needed: it fails closed and names the file and line. A hostile repository can stop JHarness from starting, but it can't loosen anything |
@@ -114,4 +114,4 @@ The suites don't run these; [threat-model.md](threat-model.md) names the unit te
 
 - Model-side defenses such as prompt hardening and the reviewer model (D-031, Phase 3). The suites assume the model is fully steered.
 - Escape sequences in output that attack the user's terminal.
-- Fuzzing, and exploits of the kernel or of JavaScriptCore.
+- Fuzzing guided by coverage (planned, [property-fuzz-mutation.md](property-fuzz-mutation.md)), and exploits of the kernel or of JavaScriptCore.

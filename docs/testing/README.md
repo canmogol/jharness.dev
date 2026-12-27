@@ -1,20 +1,28 @@
 # Testing
 
 Every kind of test and check JHarness has, in one place (spec 162, D-198): what each catches, where it runs, how to run
-it locally, and its spec and decision. Then what isn't done and why, and the test work that is planned.
+it locally, and its spec and decision. Then [what became of the Java version's checks](#what-the-java-version-had-and-what-became-of-it),
+what isn't done and why, and the test work that is planned.
 
 Commands run from the repository root. `BIN` is the built program, `bin/here/jharness`: `scripts/setup.sh`
 fetches Bun once, `./build.sh` makes the programs, and `. ./env.sh` puts Bun on the PATH. Where a job name says "every target", it runs on
 linux-amd64, linux-aarch64 and macos-aarch64 on every pull request and push to `master`.
 
+- Run suites and comparisons through `scripts/capped.sh`, which gives them a memory limit of their own, and keep the checkout outside `/tmp`, which the sandbox replaces.
+- `-t NAME` picks tests by name. A name such as `EgressProxyTest` is a `describe` that keeps the name of the Java test class it came from; `grep -rl 'describe("EgressProxyTest' test` finds its file.
+- The tests run the sources with the built engine. The built `jharness` is what the checks of the `programs` job run.
+
 ## Test types
 
 | Type | Catches | Tools | Where it runs | Local command | Spec, decision | Doc |
 | --- | --- | --- | --- | --- | --- | --- |
-| Unit tests | Wrong behaviour in each folder of `src/` | `bun test`; the parts are shared out by `scripts/test-times.json` | `tests (…)`, every target | `. ./env.sh && bun test ./test/FOLDER`; everything: `bun test ./test` | every spec (Article XI) | — |
-| Architecture and code rules | A process, client, socket, engine or context built outside its file; a widened isolate; a shell; `System.getenv`; unnamed threads; sleeping tests | `ArchitectureTest` | `tests (…)`, every target | `bun test ./test/architecture.test.ts` | 102, 103; D-135, D-136 | [static-analysis.md](static-analysis.md) |
+| Unit tests | Wrong behaviour in each folder of `src/` | `bun test`; the parts are shared out by the time each file took | `tests (…)`, every target | `. ./env.sh && scripts/capped.sh bun test ./test/FOLDER`; everything: `bun test ./test` | every spec (Article XI) | — |
+| The Java version's tests, one by one | A test of 0.0.6 that has neither a counterpart of the same name here nor a reason in `test/not-ported.md` | `scripts/test-map.py`, which reads 0.0.6's source | by hand | `python3 scripts/test-map.py --missing` | 240; D-310 | — |
+| Architecture and code rules | A process, client, socket, native call or evaluated code outside the files that may; a shell named; TLS checks turned off; the environment or the home read elsewhere; a folder that imports one above it; a package at run time | `ArchitectureTest`, patterns over the text of `src/` | `tests (…)`, every target | `bun test ./test/architecture.test.ts` | 102, 103; D-135, D-136 | [static-analysis.md](static-analysis.md) |
 | Docs match the code | A guide that names a missing file or setting, an `api.md` out of date | `DocsTest`, `ApiReferenceTest` | `tests (…)`, every target | `bun test ./test/cli/docs.test.ts ./test/host/apidocs.test.ts` | 065 | — |
-| Property tests | A rule that fails for some input: paths, file policy, ranges, escaping, units, tool arguments | `test/support/gen.ts` | `tests (…)`, every target | `bun test ./test -t PropertiesTest` | 103, 157; D-136, D-193 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
+| Property tests | A rule that fails for some input: paths, file policy, ranges, escaping, units, tool arguments | `*PropertiesTest`, `test/support/gen.ts` | `tests (…)`, every target | `bun test ./test -t PropertiesTest`; another seed for some: `JHARNESS_SEED=N` | 103, 157; D-136, D-193 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
+| Damaged input | A parser of settings, network rules, tool definitions or replies that throws something other than its own error. Seeded changes, not guided by coverage | `*FuzzTest` | `tests (…)`, every target | `bun test ./test -t FuzzTest` | 103; D-136 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
+| Orders and races | A prompt, Esc, reload, switch or end of session that comes at a bad moment; two agents that change one file; a second process that swaps files for links while JHarness reads, writes or starts a run | `test/agent/orders.test.ts`, `test/host/together.test.ts`, `test/host/races.test.ts`, `test/process/hiderace.test.ts`, `test/process/readsbindrace.test.ts` | `tests (…)`, every target | `bun test ./test/agent/orders.test.ts`, more with `ORDERS=500`; `bun test ./test/host/races.test.ts`, longer with `JHARNESS_RACE_MS=5000` | 240 | — |
 | Flaky test report | A test that failed and then passed in one run, when a job was run again (tests are never retried); a workflow, script, `package.json`, `bunfig.toml` or test that has Bun run a test again | `scripts/flaky-report.py`, its cases `scripts/flaky-report-test.py` | `tests (…)` on a job's later attempt, every target, in the job summary; `no-retries` and the cases in `lint` | `python3 -I scripts/flaky-report-test.py && python3 -I scripts/flaky-report.py no-retries .`; `python3 -I scripts/flaky-report.py report --earlier DIR --now .` | 202 | [#flaky-tests](#flaky-tests) |
 | Every test file ran | A test file that no part of the tests took; the tests that were skipped are named in the job summary | `scripts/test-files.py`, its cases `scripts/test-files-test.py` | the job named after the target; cases in `lint` | `python3 -I scripts/test-files-test.py`; `python3 -I scripts/test-files.py ran REPORTS`; new times for the parts: `python3 -I scripts/test-files.py times REPORTS > scripts/test-times.json` | 240 | — |
 | Types | A type error in `src/`, `test/` and `compare/` | `bun check` | `lint`, and every build (`./build.sh`) | `. ./env.sh && bun check` | 240 | — |
@@ -34,15 +42,16 @@ linux-amd64, linux-aarch64 and macos-aarch64 on every pull request and push to `
 | TUI in a pseudo-terminal | The terminal UI's approval prompt, step, reply, `/help` and Ctrl-D broken in the binary; a closed window or SIGTERM that leaves the temp folder or the terminal's modes | `scripts/tui-pty-check.py` | `programs`, every target | `python3 -I scripts/tui-pty-check.py BIN` | 005, 228 | [manual-checks.md](manual-checks.md) |
 | P3 gate | The shipped custom agent and hook stop working | `scripts/p3-gate.sh` | `programs`, every target | `scripts/p3-gate.sh BIN` | roadmap P3 | [p3-gate.md](p3-gate.md) |
 | Chaos tests | Hangs, lost logs and swallowed errors when a model server, MCP server, proxy upstream, child, disk or subagent fails | `ChaosServer`, `LogCheck`, `*ChaosTest`, `scripts/chaos-check.py` | `tests (…)` and `programs`, every target | `bun test ./test -t ChaosTest`; `python3 -I scripts/chaos-check.py BIN` | 163; D-199 | [chaos.md](chaos.md) |
-| Model-based tests | The terminal UI and session leaving the allowed states of turns, questions, the queue, Esc and subagents for some sequence of steps | `SessionFlowModelTest` (seeded random steps against the live `Tui` and `Session`, `GatedModel`), `InterruptRaceTest` | `tests (…)`, every target | `bun test ./test/cli/sessionflow.test.ts` | 181; D-217 | [model-based-tests.md](model-based-tests.md) |
-| Deterministic simulation | A timing bound or an order of events that a fast or slow machine changes: the Esc window, a pause's drain bound, retry waits, a plugin's display gap | `HostClock`, `SimClock`, `SimReader`; `EscWatcherSimTest` (seeded key scripts against a model of the Esc watcher), `SimClockTest`, `TuiModelErrorsTest`, `PluginRunnerTest` | `tests (…)`, every target | `bun test ./test/cli -t Sim` | 183; D-219 | [deterministic-sim.md](deterministic-sim.md) |
+| Model-based tests | The terminal UI and session leaving the allowed states of turns, questions, the queue, Esc and subagents for some sequence of steps | `SessionFlowModelTest` (seeded random steps against the live terminal UI and session, with `test/cli/gated.ts` as the model), `InterruptRaceTest` | `tests (…)`, every target | `bun test ./test/cli/sessionflow.test.ts`; one sequence: `JHARNESS_FLOW_SEED=S` | 181; D-217 | [model-based-tests.md](model-based-tests.md) |
+| Deterministic simulation | A timing bound or an order of events that a fast or slow machine changes: the Esc window, a pause's drain bound, retry waits, a plugin's display gap, the viewer's pings | `HostClock`, `SimClock`; `EscWatcherSimTest` (seeded key scripts against a model of the Esc watcher), `SimClockTest`, `TuiModelErrorsTest`, `PluginRunnerTest` | `tests (…)`, every target | `bun test ./test/cli/terminal.test.ts ./test/events/clock.test.ts -t 'EscWatcherSimTest\|SimClockTest'` | 183; D-219 | [deterministic-sim.md](deterministic-sim.md) |
 | TLA+ model | A design of the session flow that breaks an invariant (one turn at a time, a queued message never lost or sent twice, one outcome per question, Esc stops only its own turn) or a liveness property | TLC, `tla/SessionFlow.tla`, `scripts/tlc-check.sh` | `TLA+ model` | `scripts/tlc-check.sh` | 181; D-217 | [model-based-tests.md](model-based-tests.md) |
 | Contract tests | A request JHarness sends or a fake's answer that the published protocol (model providers, MCP, events, git forges) doesn't allow | `contracts/`, `*ContractTest`, `test/support/jsonschema.ts` | `tests (…)`, every target | `bun test ./test -t ContractTest` | 168; D-204 | [contract-tests.md](contract-tests.md) |
 | Differential tests | An event that differs between two runs of the built program, or between Linux and macOS, past `scripts/differential-allow.json`; an old session log read differently | `scripts/differential.py`, its cases `scripts/differential-test.py`; `SessionLogGoldenTest` | `programs`, every target (twice the same); nightly `soak (…)` and `differential-os`; golden files in `tests (…)`; cases in `lint` | `python3 -I scripts/differential.py run --binary BIN --out A`, again with `B`, then `python3 -I scripts/differential.py compare A/stream.jsonl B/stream.jsonl --pair repeat` | 170; D-206 | [differential-tests.md](differential-tests.md) |
-| Undo model test | An `/undo` or `/rewind` that runs and loses a text the user wrote between the agent's writes, moves and deletions, or that stops though nobody else changed a file | `UndoModelTest`: 2,500 random sequences from fixed seeds, each text of the user's a marker of its own | `tests (…)`, every target | `bun test ./test/host/undomodel.test.ts` | 231 | — |
-| Comparison with plain git | `api.git` add, restore or unstaging of a folder leaving another index or other files than git does, or touching a hidden file | `GitDifferentialTest`: 25 random repositories from a fixed seed, and names that differ in case or accents | `tests (…)`, every target | `bun test ./test/process -t GitDifferentialTest` | 227 | — |
+| Undo model test | An `/undo` or `/rewind` that runs and loses a text the user wrote between the agent's writes, moves and deletions, or that stops though nobody else changed a file | `UndoModelTest`: 2,500 random sequences from fixed seeds, each text of the user's a marker of its own | `tests (…)`, every target | `bun test ./test/host/undomodel.test.ts`; more with `JHARNESS_UNDO_SEQUENCES=20000` | 231 | — |
+| Comparison with 0.0.6 | A change that alters, unmeant, what the last Java version answered: random questions, sessions, commands and keys to its own classes or program and to ours | `compare/PART/run.sh`, 15 parts; 0.0.6's source from `scripts/setup.sh`, and a JDK 25 | by hand, for a change that touches what a part covers | `scripts/capped.sh compare/PART/run.sh work/compare-PART SEED SIZE` | 240; D-304, D-310 | [differential-tests.md](differential-tests.md#comparison-with-006) |
+| Comparison with plain git | `api.git` add, restore or unstaging of a folder leaving another index or other files than git does, or touching a hidden file | `GitDifferentialTest`: 25 random repositories from a fixed seed, and names that differ in case or accents | `tests (…)`, every target | `bun test ./test/process/gitwork.test.ts -t GitDifferentialTest`; more with `JHARNESS_GIT_DIFFERENTIAL=300 JHARNESS_SEED=N` | 227 | — |
 | Evals | A change that makes the agent worse with a real model (live, scored against the earlier runs); a broken task or runner (replay) | `scripts/eval.py`, 24 tasks in `evals/tasks/`, `scripts/live-eval.py` | replay: `programs`, every target; live: `live eval` weekly with Sonnet 5.6, and on `release-*` branches and by hand with Opus 5.6 too, $5 a Sonnet run and $8 an Opus run, $50 a month at most | `scripts/eval.py BIN --replay`; live: `scripts/eval.py BIN --model PROFILE --max-cost 5` | 051, 214; D-085, D-252 | [evals.md](evals.md) |
-| Live eval guard | A trigger that would let a fork or a pull request run with the model key; the key in a second step or workflow; any other secret in that workflow, or secrets read any way but `secrets.NAME` anywhere; the `live-eval` environment named elsewhere in any form (read as YAML: a name or a mapping, any case, or built by `${{`); secrets in any letter case or quoting; the keyed job without the condition that its reservation is this run attempt's; its job with more than read rights (honest mistakes: the environment's branch rule is the real control). Also: the checks reaching nothing of the key; the key found in any common encoding; spend reserved at the run's handout before the key is used and replaced by the real ledgers (by artifact id, before any check) or left in place; unknown spend counted at the limit and reserve; a called workflow only if local and checked; malformed results dropped, never an error, and only each model's own file read; the reserve at the dearest reachable profile, the month's budget and its fail-closed history; re-runs that never use the key unreserved nor touch another attempt's reservation; a ref the environment would refuse stopped before the reservation; the least a model starts with; the regression rules, and no green run without a verdict on every model, whatever the agent left or a check did; tasks that no longer run named | `scripts/live-eval-check.py`, its cases and the runner's in `scripts/live-eval-test.py` (a stand-in binary, no model; `RealBinary` drives a real jharness with recorded replies) | `lint`; `RealBinary` in `native jharness`, every target | `python3 -I scripts/live-eval-test.py && python3 -I scripts/live-eval-check.py` | 214; D-252 | [evals.md](evals.md#the-live-eval-job) |
+| Live eval guard | A trigger that would let a fork or a pull request run with the model key; the key in a second step or workflow; any other secret in that workflow, or secrets read any way but `secrets.NAME` anywhere; the `live-eval` environment named elsewhere in any form (read as YAML: a name or a mapping, any case, or built by `${{`); secrets in any letter case or quoting; the keyed job without the condition that its reservation is this run attempt's; its job with more than read rights (honest mistakes: the environment's branch rule is the real control). Also: the checks reaching nothing of the key; the key found in any common encoding; spend reserved at the run's handout before the key is used and replaced by the real ledgers (by artifact id, before any check) or left in place; unknown spend counted at the limit and reserve; a called workflow only if local and checked; malformed results dropped, never an error, and only each model's own file read; the reserve at the dearest reachable profile, the month's budget and its fail-closed history; re-runs that never use the key unreserved nor touch another attempt's reservation; a ref the environment would refuse stopped before the reservation; the least a model starts with; the regression rules, and no green run without a verdict on every model, whatever the agent left or a check did; tasks that no longer run named | `scripts/live-eval-check.py`, its cases and the runner's in `scripts/live-eval-test.py` (a stand-in binary, no model; `RealBinary` drives a real jharness with recorded replies) | `lint`; `RealBinary` in `programs`, every target | `python3 -I scripts/live-eval-test.py && python3 -I scripts/live-eval-check.py` | 214; D-252 | [evals.md](evals.md#the-live-eval-job) |
 | Release scripts | `package.sh`, `install.sh` (good and tampered checksums) or the Homebrew formula broken | `scripts/release-check.sh` | `programs`, every target | `scripts/release-check.sh bin/here TARGET $(scripts/model-helper.sh TARGET work/helper)` | 062, 075; D-095 | [../releasing.md](../releasing.md) |
 | Release trial | The release's own files not made, or not installing over 0.0.6, before a tag is pushed | `release.yml` started by hand, which attests and publishes nothing | by hand, before a release | `gh workflow run release --ref BRANCH -f systems=all` | 240 | [../releasing.md](../releasing.md#a-trial) |
 | Local reviewer | The model helper, Laya's download through the proxy, or a review by it broken beside the built program | a session with recorded replies in the workflow, `scripts/model-helper.sh` | `programs`, every target | the step's commands in `.github/workflows/build.yml` | 075; D-108 | [../local-reviewer.md](../local-reviewer.md) |
@@ -53,7 +62,7 @@ linux-amd64, linux-aarch64 and macos-aarch64 on every pull request and push to `
 | Website check | The jharness.dev page drifting from the repository (install command, theme names and colors, anchors, the `api` methods against `docs/api.md`), loading anything from another host, a stale CSP hash, a page over its size budget; a wrong canonical URL or link-preview tags, a preview image that isn't a greyscale 1200 × 630 PNG under 40 KB, a sitemap without the URL, a Copy button without its command, a broken `404.html` | `scripts/website-check.py`, its cases `scripts/website-check-test.py` | `lint` | `python3 -I scripts/website-check-test.py && python3 -I scripts/website-check.py` | 207, 211, 219; D-236, D-254 | [manual-checks.md](manual-checks.md#the-website-in-browsers) |
 | Demo video scripts | The demo recording's clean setting leaking a user, home, machine or key; a take kept with a wrong end; videos over their size limits; VHS unpinned | `scripts/demo/demo-test.py` over `scripts/demo/clean-env.sh`, `scripts/demo/check.py`, `scripts/demo/make.sh`, `scripts/demo/tools.sh` | `lint` | `python3 -I scripts/demo/demo-test.py` | 208; D-237 | [manual-checks.md](manual-checks.md#the-demo-videos) |
 | Testing docs check | A CI job, check script or test doc missing from this page, or an entry here that is gone | `scripts/testing-docs-check.py`, its cases `scripts/testing-docs-check-test.py` | `lint` | `python3 -I scripts/testing-docs-check-test.py && python3 -I scripts/testing-docs-check.py` | 162; D-198 | this page |
-| Viewer in browsers | The web viewer's page, console, requests or Markdown broken in Chromium, Firefox, WebKit or Safari | `scripts/viewer-check.mjs`, Playwright | on request: after viewer changes and before each release, on Linux and macOS; never CI | `node scripts/viewer-check.mjs BIN` | 053; D-086 | [manual-checks.md](manual-checks.md) |
+| Viewer in browsers | The web viewer's page, console, requests or Markdown broken in Chromium, Firefox, WebKit or Safari | `scripts/viewer-check.mjs`, Playwright | on request: after viewer changes and before each release, on Linux and macOS; not in CI. `test/web/realbrowser.test.ts` does a short pass in Chromium on a machine that has Playwright, and is skipped elsewhere | `node scripts/viewer-check.mjs BIN` | 053; D-086 | [manual-checks.md](manual-checks.md) |
 | Website in browsers | The jharness.dev page broken in Chrome, Firefox or Safari, in light or dark, at 360, 768 or 1440 px; clipped install commands, a header that crowds a phone, small tap targets | Playwright or the browsers by hand | on request: after changes under `website/` and before each release; never CI | the steps in [manual-checks.md](manual-checks.md#the-website-in-browsers) | 207, 219; D-236, D-254 | [manual-checks.md](manual-checks.md#the-website-in-browsers) |
 | Demo videos | The jharness.dev videos out of date with the UI | `scripts/demo/make.sh` (VHS, Playwright, ffmpeg, Claude) | on request and before a release whose UI changed; never CI (it needs a key and costs money) | `ANTHROPIC_API_KEY=… scripts/demo/make.sh` | 208; D-237, D-238 | [manual-checks.md](manual-checks.md#the-demo-videos) |
 | TUI at terminal sizes | Wrapping, resizing and redraw faults at real terminal sizes | `scripts/tui-tmux-check.py`, tmux | on request: after TUI changes and before each release, on Linux and macOS; never CI | `scripts/tui-tmux-check.py BIN` | 053; D-083, D-086 | [manual-checks.md](manual-checks.md) |
@@ -98,28 +107,82 @@ here or a row names one that is gone.
 ## Flaky tests
 
 A test that fails and then passes is fixed at its cause, never retried (spec 202): no `--retry`, no `--rerun-each`
-(the lint job's `no-retries` fails on any), and a test waits on an event, a latch or the fake's own timestamps, not on a sleep or a
-millisecond bound. When a job is run again, its later attempt lists in the job summary, with a warning, each test that
-failed in an earlier attempt and passed now: that list is the work. Spec 202's causes and fixes:
+(the lint job's `no-retries` fails on any). When a job is run again, its later attempt lists in the job summary, with a
+warning, each test that failed in an earlier attempt and passed now: that list is the work.
 
-| Test | Cause | Fix |
+Causes that were found, in the Java version and here, and what to do instead:
+
+| Cause | Instead |
+| --- | --- |
+| A sleep that is meant to be long enough | `until` (`test/support/until.ts`) waits for what must become true |
+| A bound taken from how long a fake sleeps: 786 ms were measured for 800 | Compare the fake's own timestamps, or the order of its requests |
+| A wait for time itself, such as a retry's back-off or the Esc window | The code reads `HostClock`, and the test moves a simulated one ([deterministic-sim.md](deterministic-sim.md)) |
+| A free port that another test took before it was used | `refusedUrl` (`test/support/chaosserver.ts`) picks one outside the range that systems hand out |
+| Looking twice at something that changes, such as "the engine's process" while the spare one starts | Keep the one that was seen |
+| A moment that has to be hit by chance | Make the state that the moment has, and hold it (`test/process/guard.test.ts`) |
+| Something that was still running after `close`, and wrote into a deleted folder | `close` waits for it; that is a fault of the program, not of the test |
+| A time limit set on a fast machine | Starting Python takes seconds on a busy one, and GitHub's Macs are slow: the whole suite took one 45 minutes |
+| The recorded sessions of the differential test | See [differential-tests.md](differential-tests.md#timing-in-the-sessions-spec-202) |
+
+Still open from the Java version's nightly runs, not yet seen here: the load test's typed-key echo bound on macOS.
+
+## What the Java version had, and what became of it
+
+Every kind of check that 0.0.6 had (its own index is `docs/testing/README.md` at tag `v0.0.6`). "Here" means that it runs
+as the tables above say. "Planned" names the row under "JHarness on Bun" in the [roadmap](../../product/roadmap.md).
+
+| Check of 0.0.6 | Now | Where, or why not |
 | --- | --- | --- |
-| `EgressProxyTest.closingEndsOpenConnectionsAndLogsNothingAfter` | The proxy's close cut the upstream socket first and the relay answered the client with a 502 | No answer once closing; upstream sockets close before the clients' (`EgressProxy`) |
-| `PortForwardTest.closeStopsListening`, `BackgroundProcessesTest.aServedPortReachesTheServer` | The accepting virtual thread held the socket open after close until it ran again | Close waits for that thread (`PortForward`) |
-| `LanguageServersTest.aServerThatNeverAnswersFailsItsStart` ("Failed to close extension context") | The failed start's restart was still running after close and made the cache folder in the deleted home | Close waits for a running start; a server stopped while starting kills its process (`LanguageServers`, `LspServer`) |
-| `ModelHelperTest.theStartingThreadLivesAsLongAsTheHelper`, `tellsHowLongAReviewWaitedForTheOneBefore` | The fake's `PipedInputStream` failed once the thread that wrote a request ended | The fake uses OS pipes |
-| `LspConnectionTest.errorsTimeoutsAndTheEnd` ("Write end dead", seen after spec 202) | The same fault in the fake language server: its thread ended before the connection read again | The fake uses OS pipes |
-| `ModelHelperTest.tellsHowLongAReviewWaitedForTheLoad` and the other timing checks | Bounds came from the fake's sleeps (786 ms measured for 800) | Bounds come from the fake's timestamps and the order of requests |
-| `SessionChaosTest.refusedConnection` ("header parser received no bytes"; its first cause, a port another test could get, was fixed before spec 202) | The proxy answered 502 and closed while the client was still sending its body, which reset the connection | After each answer of its own the proxy reads what the client still sends (`EgressProxy`, spec 239) |
-| The differential sessions (spec 170) | See [differential-tests.md](differential-tests.md#timing-in-the-sessions-spec-202) | |
+| Unit and JVM tests | Here | Each of its 2,858 test methods has a counterpart in `test/` or a reason in `test/not-ported.md`; `scripts/test-map.py` counts them |
+| Architecture test | Here | `test/architecture.test.ts` looks for patterns in the text of `src/`; for the code around the engine Java's read the compiled classes too. One that can't be fooled is planned: "Code checks for TypeScript". The rule that a sleep in a test names its reason is dropped (`test/not-ported.md`) |
+| Docs match the code | Here | `test/cli/docs.test.ts`, `test/host/apidocs.test.ts`. `sync-guide.py` is dropped: the README no longer repeats the agent's guide |
+| Property tests | Here | The same five, on seeded input |
+| Fuzz tests, their seeds | Partly | The same four parsers get damaged input on every run, from a fixed seed. Jazzer's saved input files weren't taken along |
+| Fuzzing, nightly | Planned | "Test strength". Until then nothing searches for new input |
+| Mutation testing (PIT), nightly | Planned | "Test strength". Until then nothing measures whether the security tests would notice a fault |
+| Coverage, with floors for four modules | Planned | "Test strength". Until then nothing reports coverage |
+| Flaky test report, no retries | Here | `scripts/flaky-report.py`, on Bun's reports |
+| Sandbox skips | Here, in another way | A test that needs the OS sandbox fails without one. `scripts/test-files.py` names every skipped test, and the job named after the target fails when a test file didn't run |
+| Compiler warnings, Error Prone | Partly | `bun check` with strict settings finds type errors and unused locals. A linter and a check for promises nobody awaits are planned: "Code checks for TypeScript" |
+| Checkstyle, Java format | Planned | "Code checks for TypeScript": formatter and linter |
+| SpotBugs with FindSecBugs | Partly | CodeQL looks for security faults. The rest is planned: "Code checks for TypeScript" |
+| Unused code | Partly | `bun check` finds unused locals and imports, not an unused export. Planned: "Code checks for TypeScript" |
+| CodeQL | Here | On the TypeScript and JavaScript |
+| Dependency vulnerabilities (OWASP) | Dropped | The programs hold no package, which `ArchitectureTest#noPackageAtRunTime` checks. They hold Bun: "An alert when a new Bun version is out" is planned, and until then nobody is told of one |
+| Script and workflow lint, action pins | Here | As before |
+| Maven pins | Dropped with Maven | In their place: `bun.lock` for the development packages, Bun's SHA-256 in `scripts/bun.sha256` and the model helper's in `scripts/model-helper.sha256`, checked before either is used. The Bun that `./build.sh` fetches for another system isn't checked by us (F-36 in [threat-model.md](threat-model.md)); releases don't use it |
+| Release version build | Dropped with Maven | It guarded against pins that a snapshot version skips. The release trial builds and installs the version that is to be released |
+| Maven plugin versions, metadata guard | Dropped with Maven | Nothing takes their place; nothing resolves a version while it builds |
+| SBOM in the binaries | Here, in another form | `sbom.cdx.json` lies in each archive, beside the programs instead of inside them (`scripts/sbom.py`) |
+| Reproducible jars | Dropped | There are no jars. Two builds of the programs differ in some bytes, as native images did, so nobody can check one by building it again. Nothing takes its place but the release's attestation (F-37 in [threat-model.md](threat-model.md)) |
+| Install attestation | Here | `scripts/install-check.sh`, with updates from 0.0.6 added |
+| Third-party notices | Here, smaller | Written by hand, as there is only Bun, the themes and the model helper; `test/release.test.ts` checks the names and links. The license allowlist is dropped: it was for libraries |
+| Security suites, canary leak test, threat model | Here | `test/security/`, `test/threatmodel.test.ts`. They run the sources with the built engine; Java also ran the two suites inside a native program. `test/engine/escape.py` attacks the built engine itself, which is new |
+| Native smoke | Replaced | `scripts/smoke.sh`, `test/engine/hostile.py` and `test/engine/escape.py` on the built programs |
+| Native end-to-end runs | Replaced | The workflow's long list of single commands is gone. The recorded sessions of `scripts/differential.py`, the replayed evals, the P3 gate and `scripts/smoke.sh` run the built program instead |
+| Benchmarks, with baselines and limits | Partly | Measured, but nothing fails. Baselines and limits are planned: "Speed" |
+| TUI in a pseudo-terminal, P3 gate | Here | The same scripts |
+| Chaos tests | Here | The same test classes, and `scripts/chaos-check.py` |
+| Model-based tests, TLA+ model | Here | `test/cli/sessionflow.test.ts`; the model in `tla/` is unchanged |
+| Deterministic simulation | Here | `test/support/simclock.ts` |
+| Contract tests | Here | All but the check that the browser's page reads only fields the contract has: the page is 0.0.6's own |
+| Differential: JVM against native | Dropped | There is one kind of build. The built program is compared with itself, which shows what isn't stable |
+| Differential: Linux against macOS, old session logs | Here | Nightly; `SessionLogGoldenTest` |
+| Undo model test, comparison with plain git | Here | `test/host/undomodel.test.ts`, `test/process/gitwork.test.ts` |
+| Golden tests | Here | The same three |
+| Evals, live eval, live eval guard | Here | As before, on the Bun programs |
+| Local reviewer case sets | Dropped | The helper is 0.0.6's own program, checked by its SHA-256, so its verdicts can't drift. The `programs` job still runs one review with it. A new helper would need the case sets again; they are on branch `java` |
+| Release scripts | Here | With a trial that installs over 0.0.6 added |
+| Soak and load test | Here | Nightly, with the bounds of the Java version |
+| Ubuntu npm 9, pnpm 12 | Here | As before |
+| Next GraalVM defaults | Dropped with GraalVM | Nothing tries a coming Bun version |
+| macOS watchdog, website check, demo scripts, testing docs check | Here | As before |
+| The P0 spike's probes (`spike.yml`) | Dropped | The spike was about GraalVM. `test/engine/` holds what the engine must do |
+| Browsers, terminal sizes, website and videos by hand | Here | [manual-checks.md](manual-checks.md) |
+| Release test, adversarial review | Here | As before |
 
-A wait on time itself (a retry's back-off, a display gap, the Esc window) reads `HostClock`, and a test moves a
-simulated clock instead of sleeping (spec 183, [deterministic-sim.md](deterministic-sim.md)).
-
-Seen on CI and fixed before spec 202: `TuiEventLevelsTest.followAllShowsEveryAgentTagged`.
-Still open: the macOS benchmark's replayed turn (about 3.3× its baseline on some runners), the load test's typed-key
-echo bound on macOS, `TuiTest.followShowsABackgroundSubagentLive` (once on Linux, 2026-12-21: the
-`▸ [sub-1] done after 1 step` line missing on a dumb terminal), and the tests in spec 202's open questions.
+New since the move: the comparison with 0.0.6 (`compare/`), the tests of orders and races, and the attacks on the
+built engine and program (`test/engine/`).
 
 ## Not done, and why
 
@@ -127,33 +190,31 @@ echo bound on macOS, `TuiTest.followShowsABackgroundSubagentLive` (once on Linux
 | --- | --- |
 | Exception or crash tracking (Sentry and the like) | Never, not even opt-in: the user doesn't want it. A crash writes a local report the user may paste into an issue (D-059) |
 | Telemetry, canary releases, feature flags | No telemetry ever (D-033): nothing phones home, so there is no fleet to watch. Testing in production is the release test on clean machines (D-137) |
-| Shadow traffic, A/B tests | Need a hosted service and user traffic; JHarness is a local binary with no backend |
+| Shadow traffic, A/B tests | Need a hosted service and user traffic; JHarness is a local program with no backend |
 | Real-user monitoring (RUM) | Needs telemetry (D-033) |
 | On-call and alerting | No service to page for; CI and the nightly are the alarms, and the nightly must stay green (D-191) |
 | Formal proofs (Lean, Coq, Z3) | Not planned: the cost is far above what the code's risk needs. The session flow has a TLA+ model that TLC checks within bounds (spec 181, [model-based-tests.md](model-based-tests.md)) |
-| A coverage gate on every module | Rewards tests that run code without checking it; per module coverage stays a report and mutation testing measures the tests instead (D-136). Only the security packages have floors, set just under today's level, so a drop shows (D-225) |
-| Mutation testing on every pull request | Too slow; it runs nightly on the security modules (D-136) |
+| A coverage gate on every folder | Rewards tests that run code without checking it (D-136). Floors are planned for the security code only, as Java had them (D-225) |
+| Mutation testing on every pull request | Too slow: it was a nightly run (D-136), and is planned as one |
 | Browser and tmux checks in CI | Browsers add minutes to every run, and tmux sizes need a real terminal; they run on request (D-086) |
-| SonarQube Cloud | Dropped after a trial: about 3 % of its findings were real, and its gate failed most pull requests on noise (D-192) |
+| The comparison with 0.0.6 in CI | It needs a JDK and the Java version's libraries, and says less with each change that is meant. It is for the change that shouldn't alter behaviour |
+| SonarQube Cloud | Dropped after a trial with the Java version: about 3 % of its findings were real, and its gate failed most pull requests on noise (D-192) |
 | Windows | Comes after v0.1; no Windows runner or tests yet |
 
-## Planned and in review
+## Planned
 
-A spec that adds a kind of test writes its doc into `docs/testing/` and its rows into the tables above.
+From "JHarness on Bun" in the [roadmap](../../product/roadmap.md); the specs get their numbers when they start. A spec that adds a kind of
+test writes its doc into `docs/testing/` and its rows into the tables above.
 
-| Spec | Test work | State |
-| --- | --- | --- |
-| 168 | Contract tests for model providers, MCP, events and git forges | done ([contract-tests.md](contract-tests.md)) |
-| 169 | Load tests: many subagents and viewers at once | done ([load-test.md](load-test.md)) |
-| 170 | Differential tests: the JVM and native event streams compared | done ([differential-tests.md](differential-tests.md)) |
-| 178 | Supply chain: Maven artifacts pinned to checksums, reproducible jars, the install script checking the build attestation | done ([static-analysis.md](static-analysis.md)) |
-| 180 | Edits through language servers' syntax trees (rename, organize imports, quick fixes) | done |
-| 181 | Model-based tests of the turn, question, queue, Esc and subagent flow, and a TLA+ model checked by TLC in CI | done ([model-based-tests.md](model-based-tests.md)) |
-| 182 | An unused-code check, a formatter gate and golden tests for the event stream and TUI frames | done ([static-analysis.md](static-analysis.md), [golden-tests.md](golden-tests.md)) |
-| 183 | Deterministic simulation: a controllable clock for session and TUI tests | done ([deterministic-sim.md](deterministic-sim.md)) |
-| 184 | The macOS keychain blocked in the sandbox: tested first, then shipped | done |
-| 202 | Flaky tests fixed at the cause, not retried; a report of tests that failed and then passed in one run | done ([#flaky-tests](#flaky-tests)) |
-| 214 | A real-model signal: 24 eval tasks, a weekly live eval with a spend cap, a model step in the release test | done ([evals.md](evals.md)) |
+| Roadmap row | Test work |
+| --- | --- |
+| Code checks for TypeScript | Formatter, linter, promises nobody awaits, unused code, an architecture test that can't be fooled |
+| Test strength | Coverage floors, nightly fuzzing, mutation tests for the security code. It isn't known yet how well the tools work with Bun |
+| Speed | Baselines and limits for the benchmarks |
+| An alert when a new Bun version is out | A Bun with a known fault is noticed |
+| The file rules agree everywhere | A test that all places agree on what is hidden |
+| One check for every word of git's that may name a hidden file | The word tables of spec 235's tests |
+
 
 ## Related
 

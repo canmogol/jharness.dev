@@ -1,103 +1,87 @@
 # Deterministic simulation: the host clock and the simulated clock
 
-Spec 183 (D-219) adds a clock that the host's timed waits read, so a test can make simulated time stand still and
-move it itself. A test on it runs the same way on every machine. A timing bound (the Esc window, a drain bound, a display
-gap) can be checked to the millisecond, which real time can't do.
+Spec 183 (D-219): the host's timed waits read a clock, so a test can make simulated time stand still and move it itself.
+A test on it runs the same way on every machine. A timing bound (the Esc window, a drain bound, a display gap) can be
+checked to the millisecond, which real time can't do.
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| `HostClock` | `jharness-events`, `dev.jharness.events` | `nanoTime`, `millis`, `sleep`, `waitOn(lock, nanos)`, `join(thread, ms)` |
-| `HostClock.SYSTEM` | the same | The real clock: the same `System`, `Thread` and `Object.wait` calls as before. The product always uses it |
-| `SimClock` | the events test jar, `dev.jharness.testing` | A simulated clock; time moves only when the test moves it |
-| `SimReader` | `jharness-cli` tests | A terminal reader whose read timeouts wait on a `SimClock` |
+| `HostClock` | `src/events/clock.ts` | `now()` in monotonic milliseconds, `millis()` for the wall clock, `after(ms, f)` for a timer |
+| `sleep`, `within`, `Bell` | the same | A wait that a signal can end; a bound on a promise; a wait for the next ring. Each takes a clock |
+| `SYSTEM` | the same | The real clock. The product always uses it |
+| `SimClock` | `test/support/simclock.ts` | A simulated clock; time moves only when the test moves it |
 
 ## What reads the clock
 
-| Code | Waits that read it | How a test passes a clock |
-| --- | --- | --- |
-| `EscWatcher` | The pause's 200 ms drain bound, the paused poll, close's join. Its reads' timeouts are the reader's, so with `SimReader` they are simulated too | The constructor's last argument |
-| `HttpProvider` | The retry back-off and a `retry-after` date | `Session.Access.clock(c)`, or `ModelProviders.create(…, clock)` |
-| `PluginRunner` | The one-a-second display gap and the runs' `minInterval` | `Session.Access.clock(c)` |
-| `WaitingLine`, `StatusState` | The seconds shown | `Session.Access.clock(c)`; `TuiScreen` wires them |
+| Code | Waits that read it | How a test passes a clock | Test on a `SimClock` |
+| --- | --- | --- | --- |
+| Keys and the Esc watcher (`src/cli/keys.ts`, `src/cli/escwatcher.ts`) | The 10 ms after an Esc, a pause's 200 ms drain bound | `new KeyInput(clock)`, `new EscWatcher(…, { clock })` | `EscWatcherSimTest` in `test/cli/terminal.test.ts` |
+| Model requests (`src/llm/httpprovider.ts`) | The retry back-off and a `retry-after` date | The session's `clock` | `TuiModelErrorsTest` in `test/cli/tuilive.test.ts` |
+| Plugins (`src/agent/pluginrun.ts`) | The one-a-second display gap and the runs' `minInterval` | The session's `clock` | `PluginRunnerTest` in `test/agent/plugins.test.ts` |
+| The browser view (`src/web/viewer.ts`) | The ping every 15 s, the cut of a stuck viewer, a pairing code's ten minutes | `clock` in its options | `test/web/viewer.test.ts` |
+| Dictation in the browser (`src/cli/browserdictation.ts`) | Audio that runs ahead, a recording nobody goes on with | The constructor | `BrowserDictationTest` in `test/cli/dictation.test.ts` |
+| Waiting line and status line | The seconds shown | A field, `clock`, which `src/cli/screen.ts` takes from the session | with `TuiModelErrorsTest`; `WaitingLineTest` sets a time of its own |
+| The event bus | Timestamps | The constructor | `test/events/bus.test.ts` |
 
 Everything else runs on real time (see [Still on real time](#still-on-real-time)).
 
 ## The simulated clock
 
-A thread that sleeps, waits on a lock or joins through the clock is *parked*. Its wait ends at its deadline, which comes
-only when the test moves time. It also ends on a notify, an interrupt or, for a join, the thread's end, as a real wait
-does.
+Everything runs on one thread here, so what was a thread in the Java version is a *task*: something that the test starts
+with `clock.task(name, body)`. It is *parked* while one of its waits is on the clock. A wait ends when the test moves time
+to its deadline, or when the code cancels it.
 
 | Call | What it does |
 | --- | --- |
-| `advance(d)` | Moves time by `d` and wakes every waiter whose deadline it reaches |
+| `advance(ms)` | Moves time and wakes every waiter whose deadline it reaches, earliest first |
 | `advanceToNext()` | Moves to the earliest deadline and wakes that waiter only. Waits that end at the same time wake one after the other, in the order they started |
-| `stepTo(t, quiet, threads…)` | Goes to `t` after the start one deadline at a time, letting the threads settle after each. A wait that ends exactly at `t` ends before what the test does next |
-| `runUntil(what, done, quiet, threads…)` | Whenever every thread has ended or is parked and `quiet` holds, moves to the next deadline; stops when `done` holds |
-| `awaitQuiet(quiet, threads…)` | Waits (real time, 30 s at most) until every thread has ended or is parked and `quiet` holds |
-| `isParked(t)`, `parked()`, `describe()` | Who waits, and for how long; `describe()` goes into failure messages |
-| `elapsed()`, `nanoTime()`, `millis()` | Time since the start; the wall clock starts at 2026-01-01T00:00:00Z |
+| `stepTo(ms, quiet, ...tasks)` | Goes to `ms` after the start one deadline at a time, letting the tasks settle after each. A wait that ends exactly then ends before what the test does next |
+| `runUntil(what, done, quiet, ...tasks)` | Whenever every task has ended or is parked and `quiet` holds, moves to the next deadline; stops when `done` holds |
+| `awaitQuiet(quiet, ...tasks)` | Waits (real time, 30 s at most) until every task has ended or is parked and `quiet` holds |
+| `isParked(task)`, `parked`, `describe()` | Who waits, and for how long; `describe()` goes into failure messages |
+| `elapsed`, `now()`, `millis()` | Time since the start; the wall clock starts at 2026-01-01T00:00:00Z |
 
-`quiet` says that nothing is on its way to a parked thread: for the Esc watcher, no key is typed and unread
-(`SimReader::settled`). The clock checks it before it checks the threads. A thread seen parked after that can't have a
-wake already on its way.
+`quiet` says that nothing is on its way to a parked task, such as a request that a real server is still answering.
 
 ## Writing a test
 
-1. Make a `SimClock` and pass it in: `Session.Access.prompter(p).clock(clock)`, or the component's constructor.
-2. Get the threads that wait on it (`EscWatcher.thread()`, `PluginRunner.threads()`), or run the call that waits on a
-   thread of the test's own (a pause, a close).
+1. Make a `SimClock` and pass it in: `clock` among the session's options, or the component's constructor.
+2. Start what waits on it as a task, or wait with `until` for `clock.parked` to be what you expect.
 3. Do each step, then move time: `stepTo` for events at set times, `advance` for "this much later", `runUntil` for
    "until this happens".
-4. Assert on what happened and when (`clock.elapsed()`). A step that never settles fails after 30 s and prints
+4. Assert on what happened and when (`clock.elapsed`). A step that never settles fails after 30 s and prints
    `describe()`.
 
-For example (`EscWatcherSimTest`):
+For example, as `EscWatcherSimTest` does:
 
-```java
-SimClock clock = new SimClock();
-SimReader in = new SimReader(clock);
-EscWatcher w = new EscWatcher(in, onEsc, handed::add, false, clock);
-clock.stepTo(Duration.ofMillis(0), in::settled, w.thread());
-in.type("\u001b");
-clock.stepTo(Duration.ofMillis(9), in::settled, w.thread());
-in.type("[A");                      // 9 ms after the Esc: an arrow, not an Esc
+```ts
+const clock = new SimClock(), input = new KeyInput(clock);
+const w = new EscWatcher(input, onEsc, keep, { clock });
+await clock.stepTo(0);
+input.type("\x1b");
+await clock.stepTo(9);
+input.type("[A");                   // 9 ms after the Esc: an arrow, not an Esc
 ```
 
 ## The seeded Esc watcher runs
 
-`EscWatcherSimTest.seededScriptsMatchTheModel` makes key scripts from seeds. A script holds text, control keys, lone
-Escs, arrows, SS3 keys, Alt keys and bracketed paste starts, with gaps of 0, 1, 5, 9, 10, 11, 50 and 150 ms. Some
-sequences are split around the 10 ms window. Each script runs against the real watcher on a simulated clock and against
-a model of it: which Escs act, at which millisecond, and which keys it keeps.
+`seededScriptsMatchTheModel` makes 120 key scripts from seeds. A script holds text, control keys, lone Escs, arrows, SS3
+keys, Alt keys and an overlong sequence, with gaps of 0, 1, 5, 9, 10, 11, 50 and 150 ms, some sequences split around the 10 ms
+window. Each script runs against the real watcher on a simulated clock and against a model of it: which Escs act, at which
+millisecond, and which keys it keeps. The fixed cases check the window exactly (9 ms is an arrow, 10 ms a lone Esc), that a
+pause against a key held down returns within its bound, and that an Esc after close acts only when asked to.
 
 ```sh
-mvn -B -ntp -pl jharness-cli -am test -Dtest=EscWatcherSimTest -Dsurefire.failIfNoSpecifiedTests=false
+bun test ./test/cli/terminal.test.ts -t EscWatcherSimTest       # other scripts: JHARNESS_SEED=N
 ```
 
-| Property | Default | What it sets |
-| --- | --- | --- |
-| `jharness.seed` | `Tries.DEFAULT_SEED` | The base seed |
-| `jharness.sim.runs` | 200 | Scripts per run, about 6 ms each |
-| `jharness.sim.seed` | none | Runs only this script: the seed a failure printed |
-
-The fixed cases check the window exactly (9 ms is an arrow, 10 ms a lone Esc). They also check that a pause against a
-key held down returns within its 200 ms bound plus one poll, that an Esc after close acts only for an answer's watcher,
-and that a lone Esc in a pause's drain doesn't act (spec 181's Q-1). The same script run 21 times gives the same result.
-
-## Converted tests
-
-| Test | Before | After |
-| --- | --- | --- |
-| `TuiModelErrorsTest` | Real back-off (0.5–1 s per retry) that the screen had to show in time; a 30 s sleeping server; `Keys.settled` grace waits; "cut short" meant under 20 s of real time | Retry waits end when the test moves time (exactly 2 s for two retries); the switch during a 30 s wait passes no time at all; a latch holds the slow server; waits for "turn ended and the prompt reads". 19.0 s → 5.7 s |
-| `PluginRunnerTest` | Two 1.1 s sleeps for the display gap | Time moves a gap at a time while the plugins wait; `aDisplayWithinTheGapIsShownWhenTheGapEnds` checks 999 ms (not shown) and 1000 ms (shown). 11.6 s → 6.9 s |
+A failure prints the seed, the script's number and its keys.
 
 ## Still on real time
 
 | Wait | Why |
 | --- | --- |
-| The TUI's polls for the prompt (`Tui.subagentFinished`, the `jharness-ask` loop, `CommandRouter`'s web answer) and `Keys.settled` | They wait for JLine's reader, not for time; next candidates (spec 183, Q-1) |
-| The waiting line's frame timer and the status line's redraw timer | `ScheduledExecutorService`s; they only animate. The seconds shown read the clock |
-| Subagents' providers, MCP and language server timeouts, `IdleWatch`, the sandbox's CPU and wall-clock limits | Not on the session paths spec 181 drives; the sandbox is its own area |
-| The event bus's timestamps | Not asserted on; `EventBus` already takes a `java.time.Clock` |
+| The frame timer of the waiting line and the redraw timer of the status line | They only animate. The seconds shown read the clock |
+| Subagents, MCP and language server timeouts, closing a session, the engine's CPU and wall-clock limits | They wait for other processes, which don't know the simulated time |
+| Races and orders (`test/host/races.test.ts`, `test/agent/orders.test.ts`) | They try many real orders on purpose |
 | `SessionFlowModelTest` | Its fake model answers only when the test says, so none of its waits is timed |
