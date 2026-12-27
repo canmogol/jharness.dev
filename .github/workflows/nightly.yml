@@ -1,6 +1,5 @@
-# Spec 103, D-136: the slow tests, once a night and by hand. Fuzzing runs each fuzz test for a few minutes and keeps
-# what it finds as an artifact; mutation testing measures how many planted bugs the security modules' tests catch.
-# Spec 160, D-196: SpotBugs left for ci.yml, where it is a gate on every pull request.
+# The slow checks, once a night and by hand: a long session watched for leaks, a session under load, and the same recorded
+# sessions on Linux and macOS (spec 103, D-136). Fuzzing and mutation tests come back with specs of their own.
 name: nightly
 
 on:
@@ -20,180 +19,8 @@ on:
 permissions:
   contents: read
 
-env:
-  MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
-
 jobs:
-  fuzz:
-    name: fuzz (${{ matrix.test }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { module: jharness-config, test: SettingsFuzzTest }
-          - { module: jharness-net, test: RulesFileFuzzTest }
-          - { module: jharness-process, test: ToolDefinitionFuzzTest }
-          - { module: jharness-agent, test: JsBlocksFuzzTest }
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # GraalVM, the Maven cache and mirror, and a first read of the build (spec 187: the host setup, as CI's jobs).
-      - uses: ./.github/actions/host-setup
-        with:
-          tools: "false"
-          go: "false"
-
-      - name: Build
-        run: mvn -B -ntp install -DskipTests -pl ${{ matrix.module }} -am
-
-      # JAZZER_FUZZ=1 turns the replay of the seeds into fuzzing, for the test's maxDuration.
-      - name: Fuzz
-        env:
-          JAZZER_FUZZ: "1"
-        run: mvn -B -ntp -pl ${{ matrix.module }} test -Dtest=${{ matrix.test }} -Dsurefire.failIfNoSpecifiedTests=false
-
-      # A finding is saved as a new input next to the seeds; copying it there makes it a regression test.
-      - name: Findings
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fuzz-${{ matrix.test }}
-          path: |
-            ${{ matrix.module }}/src/test/resources/**/*FuzzTestInputs/**
-            ${{ matrix.module }}/.cifuzz-corpus/**
-          retention-days: 30
-
-  mutation:
-    name: mutation
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # GraalVM, the Maven cache and mirror, and a first read of the build (spec 187: the host setup, as CI's jobs).
-      - uses: ./.github/actions/host-setup
-        with:
-          tools: "false"
-          go: "false"
-
-      - name: Install bubblewrap
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
-          if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-
-      - name: Build
-        run: mvn -B -ntp install -DskipTests
-
-      - name: Mutation testing
-        run: mvn -B -ntp -Pmutation -pl jharness-security,jharness-net,jharness-process org.pitest:pitest-maven:mutationCoverage
-
-      - name: Mutation summary
-        if: always()
-        run: python3 -I scripts/mutation-summary.py . >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Mutation reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mutation
-          path: "*/target/pit-reports/"
-          retention-days: 30
-
-  # Spec 108, D-143: the native images built with the defaults a later GraalVM will switch on (--future-defaults=all),
-  # then the smoke binary and a headless session. A report: it shows early what the next GraalVM would break, and never
-  # fails the run. Spec 155, D-191: the native steps carry on past a failure, so each outcome lands in the summary (and as
-  # a warning) and the job stays green; the host setup is CI's native smoke job's own (build.yml), Node.js included.
-  future-defaults:
-    name: native future defaults
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    continue-on-error: true
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # GraalVM, the Maven cache, rg, bubblewrap, npm made owner-writable and go: what the smoke binary's checks run.
-      - uses: ./.github/actions/host-setup
-
-      - name: Build
-        run: mvn -B -ntp install -DskipTests
-
-      - name: Native smoke binary
-        id: smoke-build
-        continue-on-error: true
-        env:
-          NATIVE_IMAGE_OPTIONS: --future-defaults=all
-        run: mvn -B -ntp -Pnative -pl jharness-testkit package -DskipTests
-
-      - name: Run native smoke
-        id: smoke-run
-        if: steps.smoke-build.outcome == 'success'
-        continue-on-error: true
-        run: ./jharness-testkit/target/jharness-smoke | tee smoke-future.jsonl
-
-      - name: Native jharness binary
-        id: cli-build
-        continue-on-error: true
-        env:
-          NATIVE_IMAGE_OPTIONS: --future-defaults=all
-        run: mvn -B -ntp -Pnative -pl jharness-cli package -DskipTests
-
-      - name: Run native jharness
-        id: cli-run
-        if: steps.cli-build.outcome == 'success'
-        continue-on-error: true
-        run: |
-          bin=jharness-cli/target/jharness
-          "$bin" --version
-          tmp=$(mktemp -d)
-          mkdir -p "$tmp/home" "$tmp/ws"
-          echo "hello from the workspace" > "$tmp/ws/a.txt"
-          printf '%s\n' '{"reply":"```js\napi.readFile(\"a.txt\")\n```"}' '{"reply":"The file says hello."}' > "$tmp/replay.jsonl"
-          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/replay.jsonl" -p "read a.txt" | tee "$tmp/out.txt"
-          grep -q "The file says hello." "$tmp/out.txt"
-          grep -q "\"type\":\"loop.result\".*\"status\":\"ok\"" "$tmp"/home/.jharness/sessions/*/*.jsonl
-
-      - name: Summary
-        if: always()
-        env:
-          SMOKE_BUILD: ${{ steps.smoke-build.outcome }}
-          SMOKE_RUN: ${{ steps.smoke-run.outcome }}
-          CLI_BUILD: ${{ steps.cli-build.outcome }}
-          CLI_RUN: ${{ steps.cli-run.outcome }}
-        run: |
-          {
-            echo "## Native images with --future-defaults=all (report only)"
-            echo
-            echo "| Step | Outcome |"
-            echo "| --- | --- |"
-            echo "| smoke binary build | $SMOKE_BUILD |"
-            echo "| smoke binary run | $SMOKE_RUN |"
-            echo "| jharness build | $CLI_BUILD |"
-            echo "| headless session | $CLI_RUN |"
-            if [ -f smoke-future.jsonl ] && grep -q '"status":"fail"' smoke-future.jsonl; then
-              echo
-              echo "Failed smoke checks:"
-              echo
-              grep '"status":"fail"' smoke-future.jsonl | sed 's/^/    /'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          for o in "smoke binary build=$SMOKE_BUILD" "smoke binary run=$SMOKE_RUN" "jharness build=$CLI_BUILD" "headless session=$CLI_RUN"; do
-            case "$o" in *=failure) echo "::warning title=future defaults::${o%=*} failed with --future-defaults=all" ;; esac
-          done
-
-  # Spec 159, D-195: one long TUI session of the native binary with recorded replies (scripts/soak.py), sampled for
+  # Spec 159, D-195: one long TUI session of the built program with recorded replies (scripts/soak.py), sampled for
   # memory, file descriptors, threads, child processes, session log and temporary files; it fails on sustained growth
   # in the second half of the run, a child process or temporary file left at exit, or a turn that failed. Five minutes
   # a night; a manual run takes soak-minutes. A scheduled run waits for a macOS runner (no watchdog: that's for PRs).
@@ -214,29 +41,22 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # GraalVM, the Maven cache, rg (api.grep) and bubblewrap (the MCP server's sandbox on Linux).
+      # With the build tools, so that both systems have the same ones: the streams say which are there.
       - uses: ./.github/actions/host-setup
         with:
-          go: "false"
+          build-tools: "true"
 
-      # Spec 138: on macOS, free the file cache before Native Image sizes its heap.
-      - name: Memory
-        if: runner.os == 'macOS'
-        run: |
-          scripts/runner-memory.sh
-          sudo mdutil -a -i off > /dev/null || true
-          sudo purge
-          scripts/runner-memory.sh
-
-      - name: Native jharness binary
-        id: native
-        run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
+      - name: Programs
+        id: programs
+        run: ./build.sh
 
       - name: Soak
         env:
           MINUTES: ${{ inputs.soak-minutes || 5 }}
-        run: python3 -I scripts/soak.py run jharness-cli/target/jharness --minutes "$MINUTES" --out "$RUNNER_TEMP/soak"
+        run: python3 -I scripts/soak.py run bin/here/jharness --minutes "$MINUTES" --out "$RUNNER_TEMP/soak"
 
       - name: Soak summary
         if: always()
@@ -244,7 +64,7 @@ jobs:
           if [ -f "$RUNNER_TEMP/soak/summary.md" ]; then
             cat "$RUNNER_TEMP/soak/summary.md" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "## Soak test (${{ matrix.target }}): no result (the binary didn't build or the run was stopped)" >> "$GITHUB_STEP_SUMMARY"
+            echo "## Soak test (${{ matrix.target }}): no result (the programs didn't build or the run was stopped)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Soak samples
@@ -263,16 +83,16 @@ jobs:
       # Spec 202: git runs with the user's global config, and the runner images differ there (macOS sets git-lfs's filter
       # driver globally); the filter check's output named it on macOS only. The streams compare JHarness, not the images.
       - name: Clear the runner's global git filters
-        if: always() && steps.native.outcome == 'success'
+        if: always() && steps.programs.outcome == 'success'
         run: |
           { git config --global --name-only --get-regexp '^filter\.' || true; } | sed 's/\.[^.]*$//' | sort -u | while read -r section; do
             git config --global --remove-section "$section"
           done
 
-      # Spec 170, D-206: this binary's normalised event stream of the differential sessions, for differential-os below.
+      # Spec 170, D-206: this system's normalised event stream of the differential sessions, for differential-os below.
       - name: Differential stream
-        if: always() && steps.native.outcome == 'success'
-        run: python3 -I scripts/differential.py run --binary jharness-cli/target/jharness --out "$RUNNER_TEMP/differential"
+        if: always() && steps.programs.outcome == 'success'
+        run: python3 -I scripts/differential.py run --binary bin/here/jharness --out "$RUNNER_TEMP/differential"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -284,7 +104,7 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-  # Spec 170, D-206: the native binary's normalised event streams on Linux and macOS must match, apart from the
+  # Spec 170, D-206: the built program's normalised event streams on Linux and macOS must match, apart from the
   # differences scripts/differential-allow.json lists for the pair "os", each with its reason.
   differential-os:
     name: differential (linux-amd64 vs macos-aarch64)
@@ -297,6 +117,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Spec 202: one download per stream, each into its own folder. With a pattern, a single matching artifact was
       # unpacked straight into the path, so a missing macOS stream was reported as a missing Linux one.
@@ -325,7 +147,7 @@ jobs:
           python3 -I scripts/differential.py compare --pair os "$dir/differential-stream-linux-amd64/stream.jsonl" \
             "$dir/differential-stream-macos-aarch64/stream.jsonl" --names linux,macos --summary "$GITHUB_STEP_SUMMARY"
 
-  # Spec 169, D-205: one native TUI session under load (scripts/load.py): 16 background subagents at once and 2 the
+  # Spec 169, D-205: one TUI session of the built program under load (scripts/load.py): 16 background subagents at once and 2 the
   # limit refuses, keys typed during each burst, large outputs (rg, git diff, a 20 MB file, 10 MB printed, a 2 MB
   # reply), 8 viewers on the event stream and a ninth refused, an MCP server with 500 tools and 5 plugins. It fails on a
   # measurement over its bound or a failed check. Three rounds each way a night; a manual run takes load-rounds.
@@ -346,28 +168,18 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # GraalVM, the Maven cache, rg (api.grep) and bubblewrap (the sandbox of git, rg and the MCP servers on Linux).
-      - uses: ./.github/actions/host-setup
         with:
-          go: "false"
+          persist-credentials: false
 
-      # Spec 138: on macOS, free the file cache before Native Image sizes its heap.
-      - name: Memory
-        if: runner.os == 'macOS'
-        run: |
-          scripts/runner-memory.sh
-          sudo mdutil -a -i off > /dev/null || true
-          sudo purge
-          scripts/runner-memory.sh
+      - uses: ./.github/actions/host-setup
 
-      - name: Native jharness binary
-        run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
+      - name: Programs
+        run: ./build.sh
 
       - name: Load
         env:
           ROUNDS: ${{ inputs.load-rounds || 3 }}
-        run: python3 -I scripts/load.py run jharness-cli/target/jharness --rounds "$ROUNDS" --out "$RUNNER_TEMP/load"
+        run: python3 -I scripts/load.py run bin/here/jharness --rounds "$ROUNDS" --out "$RUNNER_TEMP/load"
 
       - name: Load summary
         if: always()
@@ -375,7 +187,7 @@ jobs:
           if [ -f "$RUNNER_TEMP/load/summary.md" ]; then
             cat "$RUNNER_TEMP/load/summary.md" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "## Load test (${{ matrix.target }}): no result (the binary didn't build or the run was stopped)" >> "$GITHUB_STEP_SUMMARY"
+            echo "## Load test (${{ matrix.target }}): no result (the programs didn't build or the run was stopped)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Load results

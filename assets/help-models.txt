@@ -1,0 +1,15 @@
+Usage: jharness models [-hV] [--yes] [ACTION] [NAME]
+
+List, download or remove the local models.
+They are kept in ~/.cache/jharness/models/.
+
+Actions:
+  list         Each model, its size and license, and whether it is downloaded.
+                 The default.
+  pull NAME    Download the model, after asking; --yes skips the question.
+  remove NAME  Delete the model.
+
+Options:
+  -h, --help      Show this help message and exit.
+  -V, --version   Print version information and exit.
+      --yes       Download without asking.

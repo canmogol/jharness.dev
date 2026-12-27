@@ -1,0 +1,378 @@
+// Opening files folder by folder, without following a link and without ever waiting on a pipe: the original's NonBlockingFolder
+// (spec 203, D-229) and what it needs of Posix. Whatever touches a workspace file goes through a Folder.
+//
+// A Folder is an open descriptor, and everything is done to one name inside it, so swapping the path that led there changes
+// nothing. How a name inside an open folder is named depends on the system:
+//   Linux: /proc/self/fd/N/NAME, with node:fs. It leads into the open folder itself, for every call. The last name is never
+//     followed: opens have O_NOFOLLOW, and lstat, mkdir, rename, unlink and rmdir don't follow it.
+//   macOS: openat and its relatives, through src/events/libc.ts, as there is no /proc.
+import * as fs from "node:fs";
+import { onDisk, reason } from "./files.ts";
+import { linuxParts, macAt } from "./libc.ts";
+
+const MAC = process.platform === "darwin";
+
+/** The open flags of each system we build for (fcntl.h); those of Linux differ between its two processors. */
+export const FLAGS = {
+  "linux-x64": { WRONLY: 1, CREAT: 0o100, EXCL: 0o200, NOCTTY: 0o400, NONBLOCK: 0o4000, DIRECTORY: 0o200000, NOFOLLOW: 0o400000, CLOEXEC: 0o2000000 },
+  "linux-arm64": { WRONLY: 1, CREAT: 0o100, EXCL: 0o200, NOCTTY: 0o400, NONBLOCK: 0o4000, DIRECTORY: 0o40000, NOFOLLOW: 0o100000, CLOEXEC: 0o2000000 },
+  "darwin-arm64": { WRONLY: 1, CREAT: 0x200, EXCL: 0x800, NOCTTY: 0x20000, NONBLOCK: 4, DIRECTORY: 0x100000, NOFOLLOW: 0x100, CLOEXEC: 0x1000000 },
+} as const;
+const O = (() => {
+  const flags = FLAGS[`${process.platform}-${process.arch}` as keyof typeof FLAGS];
+  if (flags === undefined) throw new Error(`files can't be opened without blocking on ${process.platform} ${process.arch}`);
+  return flags;
+})();
+const ALWAYS = O.NONBLOCK | O.CLOEXEC | O.NOCTTY;
+const S_IFMT = 0o170000;
+const KINDS: Record<number, string> = {
+  0o100000: "a plain file", 0o040000: "a folder", 0o010000: "a FIFO", 0o020000: "a character device", 0o060000: "a block device", 0o140000: "a socket", 0o120000: "a link",
+};
+
+export const code = (e: unknown): string => (e as { code?: string } | null)?.code ?? "";
+
+/** A failure with the system's code, and the message the original gives for it. */
+export class FileError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+/** Refused without being read: what has the name isn't a plain file (a FIFO, a device, a socket, a folder or a link). */
+export class NotAFile extends FileError {
+  /** @param kind what it is instead, such as "a FIFO" */
+  constructor(name: string, readonly kind: string) { super("EFTYPE", `${name}: not a plain file (${kind}), refused without reading it`); }
+}
+/** What has the name isn't the file checked (another file swapped in meanwhile); refused without being read or changed. */
+export class NotTheFileChecked extends FileError {
+  constructor(name: string) { super("ESTALE", name + ": not the file checked (swapped meanwhile, or a name that isn't valid text here); refused"); }
+}
+
+/** What the disk says of a name or a descriptor. */
+export class Attributes {
+  /** @param key which file it is: its device and number there */
+  constructor(readonly key: string, readonly mode: number, readonly links: number, readonly size: number) {}
+  get kind(): string { return KINDS[this.mode & S_IFMT] ?? "not a plain file"; }
+  get isFile(): boolean { return (this.mode & S_IFMT) === 0o100000; }
+  get isFolder(): boolean { return (this.mode & S_IFMT) === 0o040000; }
+  get isLink(): boolean { return (this.mode & S_IFMT) === 0o120000; }
+  /** The permission bits, without setuid, setgid and the sticky bit. */
+  get permissions(): number { return this.mode & 0o777; }
+}
+type Raw = { dev: bigint; ino: bigint; mode: number | bigint; nlink: number | bigint; size: number | bigint };
+const attributesOf = (s: Raw): Attributes => new Attributes(`${BigInt.asUintN(MAC ? 32 : 64, s.dev)}:${BigInt.asUintN(64, s.ino)}`, Number(s.mode), Number(s.nlink), Number(s.size));
+/** What has an absolute path, its last name not followed. Only for what is said or compared: by the next call it may be another. */
+export const lookAt = (path: string): Attributes => attributesOf(fs.lstatSync(onDisk(path), { bigint: true }));
+const ofDescriptor = (fd: number): Attributes => attributesOf(fs.fstatSync(fd, { bigint: true }));
+
+/** A name as a folder's listing has it: text, or its bytes where they aren't valid text (Linux only). */
+type Name = string | Buffer;
+interface Calls {
+  open(dir: number, name: string, flags: number, mode?: number): number;
+  stat(dir: number, name: Name): Raw;
+  mkdir(dir: number, name: string, mode: number): void;
+  rename(dir: number, from: string, to: string): void;
+  remove(dir: number, name: Name, folder: boolean): void;
+  list(dir: number): Name[];
+}
+const inside = (dir: number, name: Name): Name => typeof name === "string" ? onDisk(`/proc/self/fd/${dir}/${name}`) : Buffer.concat([Buffer.from(`/proc/self/fd/${dir}/`), name]);
+const LINUX: Calls = {
+  open: (dir, name, flags, mode) => fs.openSync(inside(dir, name), flags, mode),
+  stat: (dir, name) => fs.lstatSync(inside(dir, name), { bigint: true }),
+  mkdir: (dir, name, mode) => fs.mkdirSync(inside(dir, name), mode),
+  // Where both are one entry, that gets the other spelling.
+  rename: (dir, from, to) => { const a = inside(dir, from), b = inside(dir, to); fs.renameSync(a, a === b ? `/proc/self/fd/${dir}/${to}` : b); },
+  remove: (dir, name, folder) => (folder ? fs.rmdirSync : fs.unlinkSync)(inside(dir, name)),
+  list: dir => fs.readdirSync(`/proc/self/fd/${dir}`, { encoding: "buffer" }).map(b => { const s = b.toString(); return Buffer.from(s).equals(b) ? s : b; }),
+};
+const at: Calls = MAC ? {
+  ...macAt as Omit<Calls, "list">,
+  // An own descriptor, as reading the list moves its place in it.
+  list: dir => macAt.list(macAt.open(dir, ".", O.DIRECTORY | ALWAYS)),
+} : LINUX;
+
+let shown = MAC;
+/**
+ * Refuses to go on where /proc/self/fd/N isn't what descriptor N is open on: without /proc, or with another one mounted there, every
+ * name would seem to be missing. Looked at once, for the first folder opened.
+ */
+function needProc(fd: number): void {
+  if (shown) return;
+  try { shown = attributesOf(fs.statSync(`/proc/self/fd/${fd}`, { bigint: true })).key === ofDescriptor(fd).key; }
+  catch { /* it isn't there */ }
+  if (!shown) throw new FileError("ENOSYS", "/proc doesn't show this program's open files, so no file can be opened safely; mount /proc");
+}
+
+let watch: (() => void) | null = null;
+/** For tests: runs right before each open of a name that was looked at, so that a test can swap something in there; null to stop. */
+export const watchOpens = (w: (() => void) | null): void => { watch = w; };
+
+/** The error for a failed call on `name`; `opening` one that is there, which says more about what is in the way. */
+function failed(name: string, e: unknown, opening = false): FileError {
+  const c = code(e);
+  if (c === "") throw e;
+  if (c === "ENOENT" || c === "EACCES" || c === "EEXIST") return new FileError(c, name);
+  if (opening && c === "EPERM") return new FileError("EACCES", name);
+  if (opening && c === "ELOOP") return new NotAFile(name, "a link");
+  if (opening && (c === "ENXIO" || c === "EOPNOTSUPP")) return new NotAFile(name, "a socket or a device");
+  return new FileError(c, `${name}: ${reason(e)}`);
+}
+const folderFailed = (name: string, e: unknown): FileError =>
+  code(e) === "ENOTDIR" || code(e) === "ELOOP" ? new FileError("ENOTDIR", name + " (not a folder any more)") : failed(name, e, true);
+function tried<T>(name: string, call: () => T): T {
+  try { return call(); }
+  catch (e) { throw failed(name, e); }
+}
+/** Gives `fd` to `check`, and closes it when that throws. */
+function checked<T>(fd: number, check: () => T): T {
+  try { return check(); }
+  catch (e) { fs.closeSync(fd); throw e; }
+}
+
+/** A plain file held open. */
+export class OpenFile implements Disposable {
+  #open = true;
+  constructor(readonly fd: number) {}
+  get size(): number { return this.attributes().size; }
+  attributes(): Attributes { return ofDescriptor(this.#still()); }
+  /** Up to `max` bytes from `at`; fewer only where the file ends. */
+  read(at: number, max: number): Buffer { return bytes(this.#still(), at, max); }
+  /** Writes all of it where the last write ended. */
+  write(data: Uint8Array): void { for (let at = 0; at < data.length;) at += fs.writeSync(this.#still(), data, at); }
+  #still(): number {
+    if (!this.#open) throw new FileError("ECLOSED", "closed");
+    return this.fd;
+  }
+  close(): void {
+    if (this.#open) fs.closeSync(this.fd);
+    this.#open = false;
+  }
+  [Symbol.dispose](): void { this.close(); }
+}
+
+/** A folder held open. Close it. */
+export class Folder implements Disposable {
+  #open = true;
+  private constructor(private readonly fd: number) {}
+
+  /** The folder at a path, which is followed if it is a link. */
+  static open(root: string): Folder {
+    if (!root.isWellFormed() || root.includes("\0")) throw new FileError("EINVAL", root + ": a path that isn't valid text here; refused");
+    let fd: number;
+    try { fd = fs.openSync(root, O.DIRECTORY | ALWAYS); }
+    catch (e) { throw folderFailed(root, e); }
+    return checked(fd, () => { needProc(fd); return new Folder(fd); });
+  }
+
+  /** The folder `name` in this one. Its type is read first, so that anything else there (a link, a file, a FIFO) is refused without an open. */
+  folder(name: string): Folder {
+    const a = this.attributes(name);
+    if (!a.isFolder) throw new FileError("ENOTDIR", `${name} (${a.isLink ? "a link" : "not a folder"})`);
+    watch?.();
+    let fd: number;
+    try { fd = at.open(this.fd, name, O.DIRECTORY | O.NOFOLLOW | ALWAYS); }
+    catch (e) { throw folderFailed(name, e); }
+    return checked(fd, () => {
+      if (ofDescriptor(fd).key !== a.key) throw new NotTheFileChecked(name);
+      return new Folder(fd);
+    });
+  }
+
+  /** The plain file `name`, for reading; refused before a byte is read when it isn't one, or isn't the file whose `key` the caller looked at. */
+  forReading(name: string, key: string | null): OpenFile { return new OpenFile(this.#file(name, 0, key)); }
+
+  /** Sets the permission bits of the plain file `name`, only when it is the file whose `key` the caller looked at. */
+  setPermissions(name: string, permissions: number, key: string | null): void {
+    let fd: number;
+    try { fd = this.#file(name, 0, key); }
+    catch (e) {
+      if (code(e) !== "EACCES") throw e;
+      // One that may be written but not read. It isn't cut: no O_TRUNC.
+      fd = this.#file(name, O.WRONLY, key);
+    }
+    try { tried(name, () => fs.fchmodSync(fd, permissions)); }
+    finally { fs.closeSync(fd); }
+  }
+
+  /** What has the name, a link not followed, or this folder itself; opens nothing. */
+  attributes(name?: string): Attributes {
+    if (name === undefined) return ofDescriptor(this.#still());
+    this.#one(name);
+    return tried(name, () => attributesOf(at.stat(this.fd, name)));
+  }
+
+  /** Every name in it, read at once; one that isn't valid text is given with U+FFFD in it, and opens nothing. */
+  names(): string[] { return this.listed().map(([name]) => name); }
+  /** The same, each with whether the name is valid text. */
+  listed(): [name: string, isText: boolean][] { return tried(".", () => at.list(this.#still())).map(n => [String(n), typeof n === "string"]); }
+  /** The same a part at a time, about a thousand, for a folder that may hold any number: its reader may stop or pause after each. */
+  *parts(): Generator<string[]> {
+    const own = tried(".", () => MAC ? macAt.open(this.#still(), ".", O.DIRECTORY | ALWAYS)
+      : fs.openSync(`/proc/self/fd/${this.#still()}`, O.DIRECTORY | ALWAYS));
+    try { yield* MAC ? macAt.parts(own) : linuxParts(own); }
+    catch (e) { throw failed(".", e); }
+  }
+
+  /** A new file, for writing; refused when anything has the name. The umask may narrow its `permissions`. */
+  createNew(name: string, permissions = 0o666): OpenFile {
+    this.#one(name);
+    return new OpenFile(tried(name, () => at.open(this.fd, name, O.WRONLY | O.CREAT | O.EXCL | O.NOFOLLOW | O.CLOEXEC, permissions)));
+  }
+  /** A new folder; refused when anything has the name. */
+  createFolder(name: string): void {
+    this.#one(name);
+    tried(name, () => at.mkdir(this.fd, name, 0o777));
+  }
+  /** Renames `from` to `to`, over what has that name; follows neither. */
+  rename(from: string, to: string): void {
+    this.#one(from);
+    this.#one(to);
+    tried(from, () => at.rename(this.fd, from, to));
+  }
+  /** Removes a name (not a folder's), a link itself. */
+  deleteFile(name: string): void {
+    this.#one(name);
+    tried(name, () => at.remove(this.fd, name, false));
+  }
+  /** Removes an empty folder, not following a link. */
+  deleteFolder(name: string): void {
+    this.#one(name);
+    tried(name, () => at.remove(this.fd, name, true));
+  }
+
+  close(): void {
+    if (this.#open) fs.closeSync(this.fd);
+    this.#open = false;
+  }
+  [Symbol.dispose](): void { this.close(); }
+
+  #still(): number {
+    if (!this.#open) throw new FileError("ECLOSED", "closed");
+    return this.fd;
+  }
+  /** Refuses all but one name in an open folder: a separator, "." and "..", and text that would name another file on the disk. */
+  #one(name: string): void {
+    this.#still();
+    if (name === "" || name === "." || name === ".." || /[/\0]/.test(name)) throw new FileError("EINVAL", name + ": not one name in the folder");
+    if (!name.isWellFormed()) throw new FileError("EINVAL", name + ": a name that isn't valid text here; refused");
+  }
+  /** Opens `name` without waiting and gives its descriptor only when it is the plain file with `key`. */
+  #file(name: string, how: number, key: string | null): number {
+    this.#one(name);
+    watch?.();
+    let fd: number;
+    try { fd = at.open(this.fd, name, how | O.NOFOLLOW | ALWAYS); }
+    catch (e) { throw failed(name, e, true); }
+    return checked(fd, () => {
+      const a = ofDescriptor(fd);
+      if (!a.isFile) throw new NotAFile(name, a.kind);
+      if (a.key !== key) throw new NotTheFileChecked(name);
+      return fd;
+    });
+  }
+
+  /** Removes `name` when it isn't a folder: whether it is gone. A folder is opened and returned, to be emptied first. */
+  #deleteOrEnter(name: Name): boolean | Folder {
+    try {
+      if (attributesOf(at.stat(this.fd, name)).isFolder) {
+        // A folder whose name isn't text can't be opened by it safely, so it stays.
+        if (typeof name !== "string") return false;
+        try { return this.folder(name); }
+        // Swapped since it was looked at: what has the name now is a link or a file, or stays.
+        catch (e) { if (code(e) !== "ENOTDIR" && !(e instanceof NotTheFileChecked)) throw e; }
+      }
+      at.remove(this.fd, name, false);
+      return true;
+    } catch (e) { return goneFor(e); }
+  }
+  /** Every name in it, read whole before the first is deleted, which some file systems' listings don't bear; null when it can't be read. */
+  #namesToDelete(): Name[] | null {
+    try {
+      // What a read-only folder of the user's holds (a Go module cache's) can't be deleted before.
+      if (!(this.attributes().mode & 0o200)) fs.fchmodSync(this.fd, 0o700);
+      return at.list(this.fd);
+    } catch (e) {
+      if (code(e) === "") throw e;
+      return null;
+    }
+  }
+  /**
+   * Removes the folder at an absolute path and all it holds, as far as it can; whether it is gone. Every folder is opened from the
+   * one above it, and every name is removed in the open folder that held it. So a process that swaps a folder for a link meanwhile
+   * sends nothing elsewhere: the link itself is removed. Pauses between names: run it with `inSlices`, or `atOnce` at the end.
+   */
+  static *deletingTree(root: string): Generator<void, boolean> {
+    const cut = root.lastIndexOf("/"), top = root.slice(cut + 1);
+    if (cut < 0 || top === "" || top === "." || top === "..") return false;
+    /** The folders being emptied, each in the one before it: a tree may be deeper than calls can nest. */
+    const open: { folder: Folder; name: string; names: Name[]; all: boolean }[] = [];
+    try {
+      open.push({ folder: Folder.open(root.slice(0, cut) || "/"), name: "", names: [top], all: true });
+      for (;;) {
+        yield;
+        const here = open.at(-1)!, name = here.names.pop();
+        if (name !== undefined) {
+          const got = here.folder.#deleteOrEnter(name);
+          if (got instanceof Folder) {
+            const names = got.#namesToDelete();
+            open.push({ folder: got, name: name as string, names: names ?? [], all: names !== null });
+          } else if (!got) here.all = false;
+          continue;
+        }
+        if (open.length === 1) return here.all;
+        open.pop();
+        here.folder.close();
+        const above = open.at(-1)!;
+        try {
+          if (here.all) at.remove(above.folder.fd, here.name, true);
+          else above.all = false;
+        } catch (e) { if (!goneFor(e)) above.all = false; }
+      }
+    } catch (e) {
+      if (code(e) === "") throw e;
+      return fs.lstatSync(root, { throwIfNoEntry: false }) === undefined;
+    } finally { for (const { folder } of open) folder.close(); }
+  }
+}
+/** Whether a failed delete says that the name is gone already. */
+function goneFor(e: unknown): boolean {
+  if (code(e) === "") throw e;
+  return code(e) === "ENOENT";
+}
+
+/** Up to `max` bytes from `at`. */
+export function bytes(fd: number, at: number, max: number): Buffer {
+  const b = Buffer.allocUnsafe(max);
+  let n = 0;
+  while (n < max) {
+    const got = fs.readSync(fd, b, n, max - n, at + n);
+    if (!got) break;
+    n += got;
+  }
+  return b.subarray(0, n);
+}
+
+/**
+ * A descriptor of the folder or file at an absolute path, for handing on, not for reading (O_PATH). Linux only. Opened from /
+ * one name at a time; a link on the way fails with ENOTDIR, and one at the end is opened itself. A folder, the last name too, is
+ * opened as one, so an automount point is mounted first.
+ */
+export function place(path: string): number {
+  const O_PATH = 0o10000000 | O.NOFOLLOW | O.CLOEXEC;
+  let fd = fs.openSync("/", O_PATH | O.DIRECTORY);
+  const names = path.split("/").slice(1);
+  try {
+    needProc(fd);
+    names.forEach((name, i) => {
+      let next: number;
+      try { next = LINUX.open(fd, name, O_PATH | O.DIRECTORY); }
+      catch (e) {
+        if (i < names.length - 1 || code(e) !== "ENOTDIR") throw e;
+        next = LINUX.open(fd, name, O_PATH);
+      }
+      fs.closeSync(fd);
+      fd = next;
+    });
+    return fd;
+  } catch (e) {
+    fs.closeSync(fd);
+    throw e;
+  }
+}

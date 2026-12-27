@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """CI performance benchmarks (spec 158, D-194): measure, compare with a checked-in baseline, update the baseline.
 
-  perf-bench.py measure-isolates SMOKE_BIN --out FILE [--runs N]   isolate creation and one isolate run
+  perf-bench.py measure-isolates BENCH --out FILE [--runs N]       an engine's start and one run in it (test/support/bench.ts)
   perf-bench.py measure-cli JHARNESS_BIN --out FILE [--runs N]     start-up and a replayed turn (time, peak RSS)
-  perf-bench.py compare --baseline FILE RESULTS...                 a Markdown table; exit 1 on a regression
+  perf-bench.py compare --baseline FILE [--report-only] RESULTS... a Markdown table; exit 1 on a regression
   perf-bench.py update --baseline FILE [--source TEXT] RESULTS...  write the results' medians as the baseline
 
 A metric fails when its median is over FACTOR times the baseline and more than its floor above it, or when it is
 at or over the product's hard limit (with or without a baseline). Medians, because CI runners are noisy.
+With --report-only a metric that fails is shown and the exit is 0: how CI runs it until the program on Bun has baselines
+and limits of its own.
 """
 import argparse
 import json
@@ -26,9 +28,9 @@ METRICS = {
     "startup_ms": ("Start-up to first output, `jharness --version`", "ms", 50, 2000),
     "turn_ms": ("Replayed one-step turn, start to exit", "ms", 250, None),
     "turn_rss_mb": ("Peak RSS of the replayed turn", "MB", 64, None),
-    "isolate_create_ms": ("Isolate creation", "ms", 25, 300),
-    "isolate_first_ms": ("First isolate in the process", "ms", 100, None),
-    "isolate_run_ms": ("One isolate run, fresh context, `api.readFile`", "ms", 25, None),
+    "isolate_create_ms": ("Engine start, up to the answer of an empty block", "ms", 25, 300),
+    "isolate_first_ms": ("First engine in the process", "ms", 100, None),
+    "isolate_run_ms": ("One run in an engine, fresh context, `api.readFile`", "ms", 25, None),
 }
 
 TIMEOUT_S = 120
@@ -69,7 +71,7 @@ def run_once(cmd, first_byte=False):
 def measure_cli(binary, runs):
     startup = []
     for _ in range(runs + 1):
-        seconds, out, _, _ = run_once([binary, "--version"], first_byte=True)
+        seconds, out, _, _ = run_once([binary, "--home", tempfile.gettempdir(), "--version"], first_byte=True)
         if not out.strip():
             raise SystemExit(f"{binary} --version printed nothing")
         startup.append(seconds * 1000)
@@ -193,6 +195,7 @@ def main(argv):
         m.add_argument("--runs", type=int, default=runs)
     c = sub.add_parser("compare")
     c.add_argument("--baseline", required=True)
+    c.add_argument("--report-only", action="store_true")
     c.add_argument("results", nargs="+")
     u = sub.add_parser("update")
     u.add_argument("--baseline", required=True)
@@ -215,7 +218,7 @@ def main(argv):
     if a.cmd == "compare":
         text, failed = compare(results, load_baseline(a.baseline), a.baseline)
         print(text)
-        return 1 if failed else 0
+        return 1 if failed and not a.report_only else 0
     update(results, a.baseline, a.source)
     print(f"wrote {a.baseline}")
     return 0

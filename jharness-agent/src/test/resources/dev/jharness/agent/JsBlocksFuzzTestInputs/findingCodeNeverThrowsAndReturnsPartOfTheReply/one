@@ -1,6 +1,0 @@
-I will read it.
-
-```js
-const t = api.readFile("a.txt");
-t.length
-```

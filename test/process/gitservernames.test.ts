@@ -1,0 +1,140 @@
+// Ours: hidden files' names in what git and the server say of a push, a fetch and a clone, and of files that are unstaged. The original shows them.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync } from "node:fs";
+import type { Fields } from "../../src/events/json.ts";
+import { boxOf, commitFile, gitIn, noTimeFor, ok, policyFor, repository, sh, stub } from "../support/git.ts";
+import { GitServer } from "../support/gitserver.ts";
+import { cleanUp, dir, file, temp } from "../support/help.ts";
+
+setDefaultTimeout(120_000);
+const HIDDEN = "a file hidden from the agent";
+
+describe("hidden names in what a git server says", () => {
+  let srv: GitServer, ws: string, home: string;
+  beforeEach(async () => {
+    [srv, home] = [await GitServer.open(), dir(temp(), "home")];
+    ws = srv.ws + "/r";
+    await ok(await srv.ops(), { op: "clone", url: srv.url(), dir: "r" });
+    sh(ws, "config", "user.email", "t@example.invalid");
+    sh(ws, "config", "user.name", "T");
+    // What git changes in a checkout is a folder of the workspace's own here.
+    commitFile(ws, "ok.txt", "x\n");
+  });
+  afterEach(() => { srv.close(); cleanUp(); });
+
+  /** What a push says to which the server's hook answers this, and refuses it. */
+  async function pushed(answer: string, ...deny: string[]): Promise<string> {
+    const hook = file(srv.root + "/repo.git/hooks/pre-receive", `#!/bin/sh\ncat > /dev/null\nprintf '%b' '${answer.replaceAll("'", "'\\''")}' >&2\nexit 1\n`);
+    chmodSync(hook, 0o755);
+    const r = await (await srv.ops(ws)).run({ op: "push" }, policyFor(ws, home, deny));
+    expect(r.exitCode).not.toBe(0);
+    expect(r.output).toBe(r.full);
+    expect(r.full, "that it was refused").toContain(" ! [remote rejected] main -> main (pre-receive hook declined)");
+    return r.full;
+  }
+  const BIG = " is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB";
+
+  test("a push that is refused says why, without the name", async () => {
+    for (const [name, ...deny] of [["ops/customer-list.csv", "ops/**"], ["ops/customer list.csv", "ops/**"], ["customer list is.csv", "customer*.csv"], ["l\\ncustomer.odd", "l*.odd"]] as const) {
+      const said = await pushed(`error: Trace: 0a1b\\nerror: See https://gh.io/lfs for more information.\\nerror: File ${name}${BIG}\\nerror: GH001: Large files detected.\\n`, ...deny);
+      expect(said, name).not.toMatch(/customer|ops|list|csv|odd/);
+      for (const line of ["error: See https://gh.io/lfs for more information.", `error: File (${HIDDEN})${BIG}`, "error: GH001: Large files detected."])
+        expect(said, name).toContain("remote: " + line);
+    }
+    // An ordinary file's name stays, and what is told in other words is still told of.
+    const said = await pushed(`error: File big.bin${BIG}\\nerror: GH013: Repository rule violations found.\\n  path: ops/customer-list.csv:3\\n`, "ops/**");
+    expect(said).toContain(`remote: error: File big.bin${BIG}`);
+    expect(said).toContain("GH013: Repository rule violations found.");
+    expect(said).toContain("(a line about a file hidden from the agent)");
+    expect(said).not.toContain("customer");
+  });
+  test("a name over several of a server's lines comes out in no part", async () => {
+    const said = await pushed("error: cannot take first\\ncustomer.odd\\nerror: ask the owner\\n", "first*.odd");
+    expect(said).not.toMatch(/first|customer/);
+    expect(said).toContain("remote: error: ask the owner");
+  });
+  test("a quoted name over several lines of a server's plain words comes out in no part", async () => {
+    const said = await pushed("file \"first\\ncustomer.odd\" is not allowed\\nask the owner, don't wait\\n", "first*.odd");
+    expect(said).not.toMatch(/first|customer/);
+    expect(said).toContain("remote: ask the owner, don't wait");
+  });
+  // The words that stand for a line are longer than some lines.
+  test("what is told in place of many lines is no longer than any output", async () => {
+    const g = await srv.ops(ws, { exe: stub(ws, "push", "i=0; while [ $i -lt 6000 ]; do echo \"remote: ops/$i\"; i=$((i+1)); done >&2; echo 'fatal: the end' >&2; exit 1") });
+    const r = await g.run({ op: "push" }, policyFor(ws, home, ["ops/**"]));
+    expect(r.output.length).toBeLessThanOrEqual(30_000);
+    expect(r).toMatchObject({ truncated: true });
+    expect(r.output).toEndWith("(a line about a file hidden from the agent)\nfatal: the end\n");
+    expect(r.output, "it starts with a line").toStartWith("(a line about");
+  });
+  // The agent and the user know them, and the link is what they need next.
+  test("a link to the pushed branch stays, whatever the branch and the repository are called", async () => {
+    sh(ws, "switch", "-q", "-c", "fix/id_rsa");
+    const at = "https://github.test/acme/keys.pem", g = await srv.ops(ws, { exe: stub(ws, "push", `printf 'remote: \\nremote: Create a pull request on GitHub by visiting:        \\nremote:      ${at}/pull/new/fix/id_rsa        \\nremote:      ${at}/blob/main/prod.key\\n' >&2`) });
+    sh(ws, "remote", "set-url", "origin", at + ".git");
+    const said = (await g.run({ op: "push" }, policyFor(ws, home))).full;
+    expect(said).toContain(`remote:      ${at}/pull/new/fix/id_rsa`);
+    expect(said, "another file's link").not.toContain("prod.key");
+  });
+  test("the reason for a refused branch names no hidden file", async () => {
+    const g = await srv.ops(ws, { exe: stub(ws, "push", "printf '%b' \"To https://x.example/r.git\\n ! [remote rejected] main -> main (ops/customer-list.csv is too large)\\n\" >&2; exit 1") });
+    const said = (await g.run({ op: "push" }, policyFor(ws, home, ["ops/**"]))).full;
+    expect(said).not.toContain("customer");
+    expect(said).toContain(`To https://x.example/r.git\n ! [remote rejected] main -> main (for a reason that names ${HIDDEN})\n`);
+  });
+  test("a server's own answer to a fetch or a clone names no hidden file", async () => {
+    srv.failure = "ops/customer-list.csv is missing\nask the owner\n";
+    for (const [g, at, req] of [[await srv.ops(ws), ws, { op: "fetch" }], [await srv.ops(), srv.ws, { op: "clone", url: srv.url(), dir: "c" }]] as const) {
+      const r = await g.run(req, policyFor(at, home, ["ops/**", "c/ops/**"]));
+      expect(r.exitCode).not.toBe(0);
+      expect(r.full).not.toContain("customer");
+      expect(r.full).toContain("remote: ask the owner");
+      expect(r.full, "which server").toContain(srv.url());
+    }
+  });
+
+  // Their names count from the new folder: a deny list may name one by its place in the workspace.
+  test("a clone whose files can't all be written names no hidden one", async () => {
+    const bare = srv.root + "/repo.git", blob = sh(ws, "hash-object", "-w", "ok.txt"), first = sh(ws, "rev-parse", "HEAD");
+    for (const [i, [name, hidden]] of ([["customer".repeat(40) + ".pem", true], ["keys/" + "customer".repeat(40), true], ["customer".repeat(40), false]] as const).entries()) {
+      sh(ws, "reset", "-q", first);
+      sh(ws, "update-index", "--add", "--cacheinfo", `100644,${blob},${name}`);
+      sh(ws, "commit", "-q", "-m", "a long name");
+      sh(ws, "push", "-q", "-f", bare, "main");
+      const r = await (await srv.ops()).run({ op: "clone", url: srv.url(), dir: "c" + i }, policyFor(srv.ws, home, [`c${i}/keys/**`]));
+      expect(r.exitCode, name).not.toBe(0);
+      if (hidden) expect(r.full, name).not.toContain("customer");
+      expect(r.full, name).toContain(hidden ? "(a line about a file hidden from the agent)" : `${name}': File name too long`);
+      for (const line of [`Cloning into 'c${i}'...`, "warning: Clone succeeded, but checkout failed."]) expect(r.full, name).toContain(line);
+    }
+  });
+  // A wrong token is told by git's words, whatever the list hides.
+  test("a refused token is still told", async () => {
+    const g = await srv.ops(ws, { tokens: { [srv.hostKey]: "wrong" } }), req: Fields = { op: "push" }, r = await g.run(req, policyFor(ws, home, ["**/repo*", "https*"]));
+    expect(r.full).toContain("'https://" + srv.hostKey);
+    expect((await g.credentialHint(req, r))?.refused).toBeTrue();
+  });
+});
+
+describe("hidden names when files are unstaged", () => {
+  afterEach(cleanUp);
+  // What JHarness says itself stays, also when git can't tell in time where the workspace is.
+  test("a refused add still says that nothing was staged", async () => {
+    const ws = repository(temp() + "/repo"), home = dir(temp(), "home");
+    commitFile(ws, "a.txt", "one\n");
+    const g = await gitIn(ws, { sandbox: await boxOf(ws, home), waiting: noTimeFor("rev-parse --show-toplevel --show-prefix") });
+    const r = await g.run({ op: "add", paths: ["nope"] }, policyFor(ws, home));
+    expect(r.full).toBe("fatal: pathspec 'nope' did not match any files\nNothing was staged.\n");
+  });
+  test("a failure names none", async () => {
+    const ws = repository(temp() + "/repo"), home = dir(temp(), "home");
+    commitFile(ws, "a.txt", "one\n");
+    file(ws + "/a.txt", "two\n");
+    sh(ws, "add", "a.txt");
+    const g = await gitIn(ws, { sandbox: await boxOf(ws, home), exe: stub(ws, "reset -q --", "echo 'error: unable to read ops/customer-list.csv' >&2; echo 'error: no more' >&2; exit 1") });
+    const r = await g.run({ op: "restore", staged: true, paths: ["a.txt"] }, policyFor(ws, home, ["ops/**"]));
+    expect(r.exitCode).toBe(1);
+    expect(r.full).not.toContain("customer");
+    expect(r.full).toContain("(a line about a file hidden from the agent)\nerror: no more\n");
+  });
+});

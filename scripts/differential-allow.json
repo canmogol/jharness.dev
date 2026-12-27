@@ -1,5 +1,5 @@
 {
- "comment": "Spec 170: what may differ between two differential runs after normalising. pairs: runtime (JVM vs native), os (Linux vs macOS), repeat (the same build twice). An entry masks field (dotted; * drops the event) of events of type (a trailing * is a prefix) that match where, agent and run. Every entry says why.",
+ "comment": "Spec 170: what may differ between two differential runs after normalising. pairs: os (Linux vs macOS), repeat (the same build twice). An entry masks field (dotted; * drops the event) of events of type (a trailing * is a prefix) that match where, agent and run. Every entry says why.",
  "entries": [
   {
    "type": "process.completed",
@@ -8,7 +8,6 @@
    },
    "field": "exitCode",
    "pairs": [
-    "runtime",
     "os",
     "repeat"
    ],
@@ -19,7 +18,6 @@
    "match": "process.completed  executable=python3 exitCode=",
    "field": "text",
    "pairs": [
-    "runtime",
     "os",
     "repeat"
    ],
@@ -95,6 +93,18 @@
     "os"
    ],
    "reason": "The sandbox's name, as jharness log prints it"
+  },
+  {
+   "type": "process.completed",
+   "where": {
+    "executable": "git"
+   },
+   "match": "local\\\\u0000core\\.repositoryformatversion",
+   "field": "output",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The names of all git settings: git init on macOS adds core.ignorecase and core.precomposeunicode, and each runner image has its own global settings"
   }
  ]
 }

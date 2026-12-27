@@ -1,14 +1,14 @@
-# Spec 102, D-135: CodeQL's security-extended queries on the Java code. build-mode none reads the sources without a
-# build, so it needs no GraalVM; findings appear under the repository's Security tab and on the pull request.
+# Spec 102, D-135: CodeQL's security-extended queries on the TypeScript and JavaScript, which it reads without
+# a build; findings appear under the repository's Security tab and on the pull request.
 name: codeql
 
 on:
   push:
     branches: [master]
-    paths-ignore: ["spike/**", "**/*.md"]
+    paths-ignore: ["**/*.md"]
   pull_request:
     branches: [master]
-    paths-ignore: ["spike/**", "**/*.md"]
+    paths-ignore: ["**/*.md"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   analyze:
-    name: codeql (java)
+    name: codeql (javascript)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -30,13 +30,16 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          languages: java-kotlin
+          languages: javascript-typescript
           build-mode: none
           queries: security-extended
+          config-file: ./.github/codeql-config.yml
 
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          category: /language:java-kotlin
+          category: /language:javascript-typescript

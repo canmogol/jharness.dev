@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Manual browser check of the web session viewer (spec 053, D-083). Not run in CI: browsers add minutes per run.
-// Run it after any change to the viewer (jharness-web) and before each release; docs/testing/manual-checks.md says how.
+// Run it after any change to the viewer (assets/web, src/web) and before each release; docs/testing/manual-checks.md says how.
 //
 // Usage:
 //   node scripts/viewer-check.mjs path/to/jharness                       # chromium, firefox, webkit
-//   node scripts/viewer-check.mjs path/to/jharness --browsers webkit,safari --out target/viewer-check
+//   node scripts/viewer-check.mjs path/to/jharness --browsers webkit,safari --out work/viewer-check
 //   node scripts/viewer-check.mjs path/to/jharness --browsers safari --safaridriver-url http://127.0.0.1:4444
 //
 // It records a session whose reply has Markdown (bold, a code block, a list, a table, a link), starts
@@ -151,7 +151,7 @@ function usage(msg) {
 }
 
 function parseArgs(argv) {
-  const a = { browsers: PLAYWRIGHT_BROWSERS, out: path.join(ROOT, "target", "viewer-check"), timeout: 20, only: null,
+  const a = { browsers: PLAYWRIGHT_BROWSERS, out: path.join(ROOT, "work", "viewer-check"), timeout: 20, only: null,
     safaridriverUrl: null };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
@@ -322,7 +322,8 @@ function judge(f) {
       + (f.detailsBox ? "on" : "off") + "; want some, none shown, at least 3 step lines, off");
   }
   // git's config query that finds nothing exits 1 with no output: not a failure to show.
-  for (const b of f.badShown) fails.push("a failure shown for a step that went fine: " + b);
+  // Said on a machine without a systemd user session, such as a container; it is meant to stand out.
+  for (const b of f.badShown) if (!b.includes("no systemd user session")) fails.push("a failure shown for a step that went fine: " + b);
   if (f.keyword !== "int rgb(23, 146, 153)") fails.push("the java block's keyword isn't highlighted in the theme's color (" + f.keyword + ")");
   for (const v of f.csp) fails.push("CSP violation: " + v);
   if (!/\/ws \(viewcheck\) · /.test(f.where)) fails.push("the header doesn't show the branch: " + JSON.stringify(f.where));
@@ -342,7 +343,7 @@ async function pickSetting(page, sel, value) {
 }
 
 // Spec 198: the theme files the picker's entries must match, and the four themes photographed.
-const THEME_DIR = path.join(ROOT, "jharness-config/src/main/resources/dev/jharness/config/themes");
+const THEME_DIR = path.join(ROOT, "assets/themes");
 const THEME_SHOTS = ["synthwave-84", "poimandres", "github-light", "gruvbox-material-light"];
 
 function rgb(hex) {
@@ -1391,7 +1392,7 @@ async function checkTarget(pw, name, url, out, timeout) {
     const hint = () => page.evaluate(() => document.getElementById("message").placeholder);
     const keys = "(?:⌘|Ctrl)\\+Enter";
     const shots = [];
-    for (const [value, want] of [["sub-1", "Message " + label.replace(/[()]/g, "\\$&") + " \\(" + keys + " sends\\)"],
+    for (const [value, want] of [["sub-1", "Message " + label.replace(/[\\()]/g, "\\$&") + " \\(" + keys + " sends\\)"],
       ["sub-2", "Message sub-2 \\(" + keys + " sends\\)"], ["main", "Message the main agent \\(" + keys + " sends\\)"]]) {
       await page.selectOption("#to", value);
       const h = await hint();

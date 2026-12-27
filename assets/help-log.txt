@@ -1,0 +1,28 @@
+Usage: jharness log [-hV] [--all] [--bodies] [--full] [--json] [--cwd=DIR]
+                    [--limit=N] [--source=SOURCE] [--agent=NAME]...
+                    [--type=PREFIX]... [SESSION]
+
+List this folder's sessions, or show one session's events.
+
+Arguments:
+      [SESSION]         The session to show: an id, a unique prefix of one,
+                          "last", or the path of a session's log file. Without
+                          it, the sessions are listed.
+
+Options:
+      --agent=NAME      Show only this agent's events (repeatable): main, or a
+                          subagent such as sub-1.
+      --all             List the sessions of every project.
+      --bodies          Show each logged model request and response under its
+                          event, from the session's body log (written with
+                          --log-model-bodies or a profile's "logBodies").
+      --cwd=DIR         Workspace folder (default: the current folder).
+      --full            Show whole event bodies instead of the main fields.
+  -h, --help            Show this help message and exit.
+      --json            Print the log lines as JSON, control characters escaped.
+      --limit=N         Sessions to list (default: 20).
+      --source=SOURCE   Show only events JHarness wrote (host) or the agent's
+                          code sent with api.emit (guest).
+      --type=PREFIX     Show only event types starting with PREFIX
+                          (repeatable), e.g. network. or model.error.
+  -V, --version         Print version information and exit.

@@ -1,3 +1,0 @@
-default deny
-allow 0.0.0.0/0
-allow ::/0

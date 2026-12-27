@@ -1,120 +1,73 @@
-# Spec 138, D-173: the host setup each build.yml job needs, in one place, so splitting the build into parallel jobs
-# doesn't copy it five times. The steps are the ones build.yml's single job ran before.
+# What a runner needs before JHarness's tests and programs run on it, in one place for every job (spec 138, D-173):
+# the OS sandbox, a systemd user session for the engine's limits, ripgrep, and tools that only their owner can change.
 name: host-setup
-description: GraalVM and Maven, and the tools the JVM tests and native checks run (rg, bubblewrap, npm, go, build tools)
+description: bubblewrap with user namespaces, a systemd user session, ripgrep, the build tools of the tests, and Bun by its checksum
 
 inputs:
-  maven:
-    description: GraalVM, the Maven cache and a first read of the build
-    default: "true"
-  read-build:
-    description: read the build once (scripts/maven-resolve.sh); the Maven pins job reads it itself (spec 178)
-    default: "true"
-  tools:
-    description: ripgrep, bubblewrap (Linux), npm and the Maven and Gradle installs made owner-writable (Linux)
-    default: "true"
-  go:
-    description: the Go tool, with the runner's tool cache made not writable by others
-    default: "true"
   build-tools:
-    description: pnpm 10 and 12, Yarn, uv, pytest (and node and Rust on macOS) for the real-tool JVM test cases (spec 118)
+    description: Go, pnpm 10 and 12, Yarn, uv, pytest (and Rust on macOS), which the tests of real build tools run (spec 118)
     default: "false"
-  save-maven-cache:
-    description: save the Maven cache at the end of the job when its key missed; one job per OS and architecture does (spec 187)
-    default: "false"
-
-outputs:
-  maven-cache-hit:
-    description: "true when the Maven cache was restored from its exact key"
-    value: ${{ steps.maven-cache.outputs.cache-hit || steps.maven-cache-restore.outputs.cache-hit }}
+  bun:
+    description: Bun and the development packages (scripts/setup.sh)
+    default: "true"
 
 runs:
   using: composite
   steps:
-    - if: inputs.maven == 'true'
-      uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
-      with:
-        java-version: "25"
-        distribution: graalvm
-        github-token: ${{ github.token }}
-
-    # Spec 108, D-143: the Maven cache with a fallback, then read the build, retrying Maven Central's 429s. Spec 187,
-    # D-223: one cache per OS and architecture, keyed on what decides the downloads (the pins, .mvn/maven.config, the CI
-    # settings), not the poms, so it stays until the pinned set changes. Only the job that resolves the union saves it
-    # (save-maven-cache: the Maven pins job on Linux x64, the JVM tests job elsewhere); every other job only restores,
-    # so a pull request that changes no pin writes no cache. A miss restores the last cache of the OS and architecture.
-    # The `s2` names what the savers load beyond the pins (s2: the reachability metadata zip); raise it when that
-    # changes, so the next run saves a new cache.
-    - name: Maven cache
-      id: maven-cache
-      if: inputs.maven == 'true' && inputs.save-maven-cache == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.m2/repository
-        key: maven-${{ runner.os }}-${{ runner.arch }}-s2-${{ hashFiles('.mvn/checksums/checksums.sha256', '.mvn/maven.config', '.github/maven-settings.xml') }}
-        restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
-
-    - name: Maven cache (restore only)
-      id: maven-cache-restore
-      if: inputs.maven == 'true' && inputs.save-maven-cache != 'true'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.m2/repository
-        key: maven-${{ runner.os }}-${{ runner.arch }}-s2-${{ hashFiles('.mvn/checksums/checksums.sha256', '.mvn/maven.config', '.github/maven-settings.xml') }}
-        restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
-
-    # Spec 187, D-223: Maven's metadata (maven-metadata.xml) isn't pinned, so no build may read it from a repository: a
-    # changed file could map a goal's prefix to another pinned plugin. This drops any the cache brought, and at the end
-    # of the job fails it if a build downloaded one (a goal by prefix, a version range).
-    - name: Maven metadata guard
-      if: inputs.maven == 'true'
-      uses: ./.github/actions/maven-metadata-guard
-
-    # Spec 187, D-223: Maven reads from Google's copy of Maven Central (as `central`) first and from Maven Central
-    # (`central-fallback`) when that fails; the SHA-256 pins make either safe. Installed as the runner's Maven global settings, so every mvn the job runs
-    # (scripts included) reads them. Not ~/.m2/settings.xml: JHarness's sandbox hides that file from the Maven its tests
-    # run (D-213), and Maven fails on the empty file it sees; those runs pass their own --global-settings instead.
-    - name: Maven mirror
-      if: inputs.maven == 'true'
+    # rg backs api.grep and api.listFiles (D-027); without it the leak tests can't show that a search names nothing hidden.
+    # ALSA's settings let the dictation tests read a file as the microphone.
+    - name: ripgrep, bubblewrap and ALSA
+      if: runner.os == 'Linux'
       shell: bash
       run: |
-        conf="$(mvn -v | sed -n 's/^Maven home: //p')/conf"
-        if [ -w "$conf" ]; then
-          cp .github/maven-settings.xml "$conf/settings.xml"
-        else
-          sudo cp .github/maven-settings.xml "$conf/settings.xml"
-        fi
-        echo "Maven global settings: $conf/settings.xml"
-
-    - name: Read the build
-      if: inputs.maven == 'true' && inputs.read-build == 'true'
-      shell: bash
-      run: scripts/maven-resolve.sh
-
-    # rg backs api.grep and api.listFiles (D-027); the Java fallback is tested without it.
-    - name: Install ripgrep
-      if: inputs.tools == 'true'
-      shell: bash
-      run: |
-        if [ "$RUNNER_OS" = "macOS" ]; then brew install ripgrep; else sudo apt-get update -q && sudo apt-get install -y -q ripgrep; fi
+        sudo apt-get update -q
+        sudo apt-get install -y -q ripgrep bubblewrap libasound2t64 libasound2-data
         rg --version | head -1
 
-    # Every child process runs in an OS sandbox (D-048): Seatbelt ships with macOS; Linux needs
-    # bubblewrap and unprivileged user namespaces, which Ubuntu 24.04 restricts through AppArmor.
-    - name: Install bubblewrap
-      if: inputs.tools == 'true' && runner.os == 'Linux'
+    - name: ripgrep
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      run: |
+        command -v rg || brew install --quiet ripgrep
+        rg --version | head -1
+
+    # macOS's own python3 is a door to Xcode's, which writes down where that is the first time it is asked. In the sandbox it
+    # may not, and says so on stderr, which the tests of a child's output then find. A machine in use has asked before.
+    - name: Xcode's python3, once outside the sandbox
+      if: runner.os == 'macOS'
+      shell: bash
+      run: /usr/bin/python3 --version
+
+    # The engine and every child process run in an OS sandbox (D-048): Seatbelt ships with macOS; Linux needs bubblewrap
+    # and unprivileged user namespaces, which Ubuntu 24.04 restricts through AppArmor.
+    - name: User namespaces for bubblewrap
+      if: runner.os == 'Linux'
       shell: bash
       run: |
-        sudo apt-get install -y -q bubblewrap
         if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
           echo "bwrap refused; allowing unprivileged user namespaces"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true
         fi
 
-    # More build tools (spec 118): the JVM tests run the real pnpm, Yarn, uv and pytest; the image has pip and Cargo.
-    # Installed before the next step takes the write bit off the npm folders.
-    - name: Install pnpm, Yarn, uv and pytest
+    # The engine's memory and task limits come from a cgroup of the user's systemd, which a runner has only while someone
+    # is logged in, unless the user lingers.
+    - name: A systemd user session for the engine's limits
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo loginctl enable-linger "$USER"
+        dir=/run/user/$(id -u)
+        for _ in $(seq 100); do [ -S "$dir/bus" ] && break; sleep 0.1; done
+        XDG_RUNTIME_DIR=$dir systemd-run --user --scope --quiet -p MemoryMax=64M true
+        echo "XDG_RUNTIME_DIR=$dir" >> "$GITHUB_ENV"
+
+    # More build tools (spec 118): the tests run the real pnpm, Yarn, uv and pytest; the image has pip and Cargo.
+    # Installed before the write bit is taken off the npm folders below.
+    - name: pnpm, Yarn, uv and pytest
       if: inputs.build-tools == 'true' && runner.os == 'Linux'
       shell: bash
       run: |
@@ -132,13 +85,10 @@ runs:
         pipx install uv==0.13.13
         pipx install pytest==9.2.0
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-        pnpm --version; yarn --version; uv --version; pytest --version
-        pip3 --version || true
-        cargo --version || true
 
     # The same tools on macOS (spec 118): Homebrew's node and Yarn share /opt/homebrew/bin, so Yarn finds node beside it;
     # pnpm 12.26.0 is pinned; uv and pytest go into the home as on Linux; Cargo through rustup's stable toolchain in ~/.cargo.
-    - name: Install pnpm, Yarn, uv, pytest and Rust (macOS)
+    - name: pnpm, Yarn, uv, pytest and Rust (macOS)
       if: inputs.build-tools == 'true' && runner.os == 'macOS'
       shell: bash
       env:
@@ -166,39 +116,46 @@ runs:
         rustup toolchain install stable --profile minimal
         rustup default stable
         echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-        export PATH="$HOME/.local/pnpm/bin:$HOME/.cargo/bin:$PATH"
-        for t in node pnpm yarn uv pytest pip3 cargo; do
-          p=$(command -v "$t") && ls -ld "$(dirname "$p")" "$(readlink -f "$p")" && "$t" --version
-        done
 
-    # The hosted Linux image leaves /usr/local (node, npm) writable by everyone. JHarness refuses to
-    # run a tool anyone may swap (spec 015, AC-05), which skipped the npm cases, so make it owner-only.
-    - name: Make npm owner-writable
-      if: inputs.tools == 'true' && runner.os == 'Linux'
-      shell: bash
-      run: |
-        sudo chmod -R o-w /usr/local/bin /usr/local/lib/node_modules
-        ls -ld /usr/local/bin "$(readlink -f "$(command -v npm)")"
-        # Spec 118: the image's Maven and Gradle are writable by everyone too, which skipped their sandbox cases.
-        for t in mvn gradle; do
-          d=$(dirname "$(dirname "$(readlink -f "$(command -v "$t")")")")
-          sudo chmod -R o-w "$d"
-          ls -ld "$d/bin" "$d/bin/$t"
-        done
-
-    # The Go tool (spec 059): the JVM tests and the native step run the real go and gofmt.
-    - if: inputs.go == 'true'
+    - if: inputs.build-tools == 'true'
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version: "1.27.4"
         cache: false
 
-    # The runner images ship their tool cache writable by everyone, and JHarness refuses executables others can
-    # write to (spec 015), so it would see no go. Take that write bit away, as a user's own install has it.
-    - name: Tool cache not writable by others
-      if: inputs.go == 'true'
+    # The runner images leave these writable by everyone, and JHarness starts no program that others can change (spec 015):
+    # without this the attacks through a build script and the tests of real tools would be skipped.
+    - name: Tools only their owner can change
       shell: bash
       run: |
-        ls -ld "$(dirname "$(command -v go)")"
-        chmod -R o-w "$RUNNER_TOOL_CACHE"
-        ls -ld "$(dirname "$(command -v go)")"
+        if [ "$RUNNER_OS" = Linux ]; then
+          sudo chmod -R o-w /usr/local/bin /usr/local/lib/node_modules
+          for t in mvn gradle; do
+            sudo chmod -R o-w "$(dirname "$(dirname "$(readlink -f "$(command -v "$t")")")")"
+          done
+        fi
+        if command -v go > /dev/null; then chmod -R o-w "$RUNNER_TOOL_CACHE" || sudo chmod -R o-w "$RUNNER_TOOL_CACHE"; fi
+        for t in npm node mvn gradle rg; do
+          f=$(readlink -f "$(command -v "$t")") || continue
+          sudo chmod go-w "$f" "$(dirname "$f")"
+        done
+
+    # A tool that is missing would only skip its tests. On macOS the image decides whether Maven and Gradle are there.
+    - name: Every build tool is there
+      if: inputs.build-tools == 'true'
+      shell: bash
+      run: |
+        for t in npm node mvn gradle go gofmt pnpm yarn uv pytest pip3 cargo; do
+          if ! p=$(command -v "$t"); then
+            [ "$RUNNER_OS" = macOS ] || { echo "::error::$t is missing, so its tests would be skipped"; exit 1; }
+            echo "::warning::$t is missing, so its tests are skipped"
+            continue
+          fi
+          ls -ld "$(dirname "$p")" "$(readlink -f "$p")"
+        done
+
+    # Bun by its checksum, the packages by bun.lock, the original's source by its commit.
+    - name: Bun
+      if: inputs.bun == 'true'
+      shell: bash
+      run: scripts/setup.sh

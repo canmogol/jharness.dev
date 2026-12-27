@@ -1,5 +1,7 @@
 # P2 gate run
 
+> A record of the Java version, which ended with 0.0.6 (D-310): its files, commands and classes are on branch `java` and at tag `v0.0.6`. The same cases run here: [security-suites.md](security-suites.md).
+
 Gate (`../../product/roadmap.md`): every runaway, out-of-memory, injection and escape test is contained on Linux and macOS.
 
 Status: **passed** · Run: 2026-11-23 · Evidence: the security suites (spec 018, D-056; cases in `security-suites.md`)

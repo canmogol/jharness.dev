@@ -1,0 +1,19 @@
+Usage: jharness usage [-hV] [--all] [--json] [--cwd=DIR] [--days=N] [SESSION]
+
+Show the tokens and cost of this folder's recent sessions, or of one session by
+agent.
+Costs come from the "price" of each model profile; requests without one show no
+cost.
+
+Arguments:
+      [SESSION]   The session to show by agent: an id, a unique prefix of one,
+                    "last", or the path of a session's log file. Without it,
+                    the sessions are listed.
+
+Options:
+      --all       Count the sessions of every project.
+      --cwd=DIR   Workspace folder (default: the current folder).
+      --days=N    Sessions started in the last N days (default: 30).
+  -h, --help      Show this help message and exit.
+      --json      Print one JSON object instead of a table.
+  -V, --version   Print version information and exit.

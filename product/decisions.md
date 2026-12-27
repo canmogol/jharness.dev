@@ -274,6 +274,16 @@ Last updated: 2026-12-27
 | D-263 | A project's configuration of every kind loads only from a real `.jharness` folder with real entries, never through a link; of linked settings and network rules only a named few entries that make JHarness stricter count. The agent's own calls can't change a `.jharness` folder at any depth of the workspace (spec 229) | Accepted |
 | D-264 | Git's file-changing steps (`switch`, the merge of `pull`, `restore`) get at least the default time (`timeouts.process`), even when the agent asks for less (spec 232) | Accepted |
 | D-265 | Code that lacks only its opening js line and ends with the closing one runs; other code that didn't run gets up to two reminders, counted again after a run; a turn whose last reply still holds such code ends with `no_action`, exit code 1 with `-p`. Amends D-116 (spec 221) | Accepted |
+| D-300 | TypeScript on Bun instead of Java on GraalVM | Accepted; changes D-001, D-021 and D-140 |
+| D-301 | A locked process for each run of agent code | Accepted; replaces D-002 and the polyglot parts of D-003 and D-004 |
+| D-302 | What agent code needs from the system | Accepted |
+| D-303 | One kind of build, three systems | Accepted |
+| D-304 | The original is the spec, and is compared, not only tested | Ended with the move (D-310) |
+| D-305 | How the port was run | Ended with the move (D-310) |
+| D-306 | Existing files stay valid | Accepted |
+| D-307 | Our own HTTP client, not fetch | Accepted |
+| D-308 | Our own line editor and terminal, behaving as JLine did | Accepted |
+| D-309 | What a project's deny list decides | Accepted |
 | D-310 | JHarness goes on in TypeScript on Bun, in this repository; the Java version ends with 0.0.6 | Accepted |
 
 ---
@@ -5182,6 +5192,58 @@ Questions raised during design, the answers given, and why each mattered.
 | Q277 | May git get up to 2 seconds to clean up its lock files on a time limit or Esc, before it is killed? | Yes, git only; other tools are killed at once | The user, 2026-12-25, spec 232 | D-028 |
 | Q280 | Does JHarness go on in Java or on Bun, where does its code live, and what is the first release called? | On Bun, in this repository; 0.0.7; #396 and #397 are closed, and `bun-jharness` is archived afterwards | The user, 2026-12-27, spec 240 | D-310 |
 
+---
+
+## Open items to settle before implementation
+
+None. P0 can start.
+
+---
+
+# Decisions of the Bun port
+
+D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one below says otherwise; where they speak of Java, GraalVM, isolates or Native Image, read them through D-300 to D-303.
+
+## D-300 · TypeScript on Bun instead of Java on GraalVM
+**2026-12-25, owner.** JHarness is ported whole, at the state of 0.0.4, in this repository. The original isn't developed meanwhile. Its only user is the owner, so nothing has to be migrated in steps. Changes D-001, D-021 and D-140. Background: `docs/spike/REPORT.md` and `docs/spike/PORTING.md`.
+
+## D-301 · A locked process for each run of agent code
+**2026-12-25, owner.** Bun has no safe place for untrusted code inside its own process, so the engine is a program of its own, started and locked for each run (Articles I and III). Replaces D-002 and the polyglot parts of D-003 and D-004. D-036 (memory protection of isolates) no longer applies: its setting is accepted and has no effect.
+
+## D-302 · What agent code needs from the system
+**2026-12-25, owner.** bubblewrap on Linux, and a systemd user session for the hard memory limit. macOS has no hard memory limit; the host's watch stops a script a few milliseconds late, up to about 170 MB over in our tests.
+
+## D-303 · One kind of build, three systems
+**2026-12-25, owner.** `bun build --compile` only; `bun compile` is not used. Linux x86-64, Linux ARM64, macOS on Apple silicon. Intel Macs are out of scope.
+
+## D-304 · The original is the spec, and is compared, not only tested
+**2026-12-25, owner.** Tests first, then the same random input to the original's classes and to ours. The first ported module passed all its tests with a security bug in it that only the comparison found. Replaces Article XI's spec-before-code while the port lasts.
+
+## D-305 · How this port is run
+**2026-12-25.** One branch for each part. An agent that didn't write it reviews it: deep for security code, normal for the rest. When its tests and comparison pass and the findings are fixed or answered, the lead session merges the branch into `port`. Only the owner merges into `master`, from pull requests at the milestones. At most three agents at once. CI runs on Linux x86-64; ARM64 and macOS are run by the lead session before a milestone, as this repository is private and its CI minutes are paid.
+
+## D-306 · Existing files stay valid
+**2026-12-25, owner.** Settings, sessions, saved approvals, trust, network rules, tools, agents, skills, functions, hooks, plugins and themes of 0.0.4 load unchanged, and what the port writes can be read by 0.0.4.
+
+## D-307 · Our own HTTP client, not fetch
+**2026-12-25.** `src/net/httpclient.ts` speaks HTTP/1.1 on `node:net` and `node:tls`. Measured on Bun 1.5.0, `fetch` with an explicit `proxy` connects directly to every host that `NO_PROXY` names, normalises the URL that was checked, and offers no way to see that `NODE_TLS_REJECT_UNAUTHORIZED=0` turned the certificate check off. Ours can only connect to the session's proxy, reads no variable, and asks the TLS socket itself whether the server was trusted. The price is a connection for each request. HTML is read by our own parser (`src/net/html.ts`), written after jsoup 1.24.1, as HTMLRewriter builds no tree.
+
+## D-308 · Our own line editor and terminal, behaving as JLine did
+**2026-12-26.** The original's screen is JLine 4.7.1's: its line editor, its status rows and its way of drawing. With no packages at run time, `src/cli` has what JHarness used of it, and no more; what a user sees and which key does what stay as they were, quirks included, and `compare/tui` checks both against the original.
+- **Terminal** (`terminal.ts`): one object owns the tty. Input is read only while something waits for keys; in between the tty has the user's own settings, so that what is typed waits in the kernel, with Enter as a line feed, and can't send itself. Output goes through a descriptor of its own, opened on the tty without blocking, from a buffer of 8 MB (Bun's own `stdout` holds the one thread while a terminal stalls). Every ending, `exit`, signals, a crash and Ctrl-Z included, goes through one `restore`.
+- **Keys** (`keys.ts`): bytes become code points, and code points widgets, through a tree of key sequences. It knows the sequences of all terminals at once, instead of one terminal's from terminfo. A lone Esc is told from a sequence by 100 ms without another key, as in the original.
+- **Line reader** (`linereader.ts` with `editbuffer.ts`, `history.ts` and `menu.ts`): the editor's state knows nothing of the terminal, so that it can be compared key by key. A widget that needs more keys (a menu, a search, a paste) awaits them; everything else runs between two keys, so nothing can come between a key and its redraw.
+- **Drawing** (`display.ts`, `width.ts`): the prompt is a block of rows that remembers what it wrote and where the cursor is, and moves relative to it, so that it works anywhere on the screen and leaves the scrollback alone. The status rows are at the bottom, outside the scroll region. Text above the prompt takes the block away, prints, and draws it again, in one write. Widths come from JLine's own table.
+- **Safe text**: everything from outside goes through `TerminalSafe`; the only raw text is what `Styler` made of escaped text, and the fixed sequences in `terminal.ts` and `display.ts`.
+- **Speakers**: where the original told threads apart (whose half line this is, who may print while a question is shown), text belongs to a speaker, which follows a chain of calls through `AsyncLocalStorage` (`abovewriter.ts`).
+
+## D-309 · What a project's deny list decides
+**2026-12-26.** `files.deny` lists of the user and the project are joined, and a project's counts before the project is trusted, since it only hides more. Since 0.0.5 the list also turns off agents, commands, functions and skills that it names. Joined, a repository with `["*"]` or `["*.md"]` in its settings turned off the user's own, and no message said whose list it was.
+- **Whose globs count.** The user's own definitions are asked about with the user's globs and the built-in ones only. A project's definitions are asked about with all of them. Files, searches, git and processes keep the joined list: there a project can only hide more. A glob that both files have is the user's.
+- **Messages** say whose list turned a definition off, the user's before the project's when both do.
+- **Limits.** A project's list has at most 500 globs, 500 characters in one glob and 20,000 in all; the settings are refused otherwise. The numbers are a judgement, not a measurement of real projects: a list written by hand has some dozens of short globs. The user's own list has no limit.
+- **Work.** Those limits alone allow seconds for one path, as every path is matched against the list and a match may take the glob's length times the path's. So all of a project's globs together get 100,000 steps for a path, some 3 ms, and a path that needs more counts as denied. That hides more, which a project can do anyway, and gives nothing back: where being on the list would show something, it counts as not on it. Of 500 generated globs of ordinary forms (`**/a/**/b/*.key`, `?ackup*`, `*.{jks,p12}`), the most for random paths of up to 12 folders made of the globs' own words was 14,777 steps. Such a list takes as long as before the limit, 1 to 2 µs for a path. 40 globs of 430 characters made to be slow kept a listing of 1,000 files busy for over 100 s; now it takes 4 s, in slices, and nearly nothing when it is asked again, as an answer that took over 1,000 steps is kept. The user is told once a session that the list takes too long, and where it is, since the files seem to be gone for no reason.
+
 ## D-310 — JHarness goes on in TypeScript on Bun, in this repository
 **Status: Accepted by the user, 2026-12-27.** D-300 to D-309 are the port's and come here with it.
 
@@ -5203,9 +5265,4 @@ Questions raised during design, the answers given, and why each mattered.
 - *Staying in the port's own repository:* the specs, decisions, website, releases, tap, branch rules and live evals are here.
 - *Copying the code without its history:* the reasons for many lines are in its commits.
 
-**Changes:** D-001, D-002, D-021 and D-140 no longer hold (D-300, D-301); D-304 and D-305 end with the move. D-095, D-137, D-186, D-215, D-224 and D-252 (releases, merging, reviews, live evals) hold on.
----
-
-## Open items to settle before implementation
-
-None. P0 can start.
+**Changes:** D-001, D-002, D-021 and D-140 no longer hold (D-300, D-301); D-304 and D-305 end with the move. What these decided for Java's tools is gone with them or comes back with a spec of its own: D-136, D-218 and D-225 (coverage floors, mutation tests, formatter, unused code, the gate for skipped sandbox tests), D-141 and D-196 (dependency-check, SpotBugs, Checkstyle), D-214 and D-223 (Maven's pins, reproducible jars, requests to Maven Central; the installer's attestation check holds on), D-230 (notices written from the Maven build). `docs/testing/README.md` says what became of each check. D-095, D-137, D-186, D-215, D-224 and D-252 (releases, merging, reviews, live evals) hold on.

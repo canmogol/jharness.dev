@@ -1,0 +1,61 @@
+// Spec 220: the skills, commands, functions and agents that the deny list names. They don't load, the user sees why, and nothing the agent reads names them.
+import { DenyList } from "../security/denylist.ts";
+import * as F from "../events/files.ts";
+import * as P from "../events/paths.ts";
+import type { Kind, Loaded, Places, Scope } from "./extensionfiles.ts";
+import { sorted } from "./javatext.ts";
+
+/**
+ * Whose list names a definition. Only the user's own globs, and the built-in ones, are asked about the user's own definitions: a project, trusted or not, turns
+ * off none of them (D-309). Its globs count for its own.
+ */
+export class DefinitionDeny {
+  readonly #users: DenyList;
+  readonly #projects: DenyList | null;
+  /** @param deny all globs of the settings; `projectDeny` those that only the project's file has */
+  constructor({ deny, projectDeny = [] }: { readonly deny: readonly string[]; readonly projectDeny?: readonly string[] }, onSpent?: () => void) {
+    this.#users = new DenyList(deny.filter(g => !projectDeny.includes(g)));
+    this.#projects = projectDeny.length === 0 ? null : new DenyList(projectDeny, { builtIn: false, bounded: projectDeny, onSpent });
+  }
+
+  /**
+   * Why a definition's file or folder doesn't load, or null when no list names it. One does by its path in the folder of its kind (reviewer,
+   * reviewer/SKILL.md, deploy.md), and for a project's also by its path in the workspace (.jharness/skills/reviewer), where file calls refuse it too. A list
+   * that names .jharness or the folder of a kind as a whole keeps the agent out of the files and turns no definition off. A glob anchored at the workspace's
+   * top (/release) counts by the path in the workspace only. The user's own files have no path in a workspace.
+   */
+  *names(kind: Kind, scope: Scope, path: string): Generator<void, string | null> {
+    const folder = ".jharness/" + kind, project = scope === "project";
+    if (yield* this.#users.namesEntry(folder, path, project))
+      return (yield* BUILT_IN.namesEntry(folder, path, project)) ? "is on the built-in deny list, so it doesn't load" : of("~/.jharness/settings.json");
+    return project && this.#projects && (yield* this.#projects.namesEntry(folder, path, true)) ? of("the project's .jharness/settings.json") : null;
+  }
+  /**
+   * The same for the definition that is the folder `name` of `base`'s, or for one of `files` that it has. For a change that writes `written` and removes the
+   * others, the name alone of a file to write decides, whether there is one or not. One to remove counts when it is there, as it does for loading.
+   */
+  *namesFolder(kind: Kind, scope: Scope, base: string, name: string, files: readonly string[],
+    written: Pick<ReadonlySet<string>, "has"> = new Set()): Generator<void, string | null> {
+    const dir = P.resolve(base, `.jharness/${kind}/${name}`);
+    let why = yield* this.names(kind, scope, name);
+    for (const f of files) if (why === null && (written.has(f) || F.isThere(P.resolve(dir, f)))) why = yield* this.names(kind, scope, `${name}/${f}`);
+    return why;
+  }
+  /** Whether a file inside a definition's folder is denied: by its path there, or for a project's in the workspace. */
+  file(scope: Scope, path: string, inWorkspace: string): boolean {
+    const lists = scope === "project" && this.#projects ? [this.#users, this.#projects] : [this.#users];
+    return lists.some(l => l.denied(path) || scope === "project" && l.denied(inWorkspace));
+  }
+}
+const BUILT_IN = new DenyList([]), of = (settings: string): string => `is on the deny list (files.deny in ${settings}), so it doesn't load`;
+/** A list that names nothing but what the built-in one does. */
+export const NO_MORE = new DefinitionDeny({ deny: [] });
+/** Where definitions are, and the session's deny lists. */
+export interface Definitions extends Places { readonly deny: DefinitionDeny }
+
+/** Refuses to save or delete one, before anything of an existing one is read. */
+export function refuse(denied: string | null, what: string, name: string): void {
+  if (denied !== null) throw new Error(`the ${what} ${name} is on the deny list, so JHarness neither loads nor changes it; pick another name`);
+}
+/** Why some didn't load, by shown path, for the user: `errors`, which the agent reads too, and those the deny list names. */
+export const allErrors = ({ errors, denied }: Omit<Loaded<unknown>, "found">): Map<string, string> => sorted(new Map([...errors, ...denied ?? []]));

@@ -1,5 +1,7 @@
 # Local reviewer: results
 
+These are the measurements of JHarness's Java version. `jharness-model-helper` is still that version's own, the same in 0.0.6 as in 0.0.4, so what is said of it holds; the scripts, sources and test artifacts named here are [at tag v0.0.6](https://github.com/canmogol/jharness.dev/tree/v0.0.6).
+
 Spec 075, 2026-12-01. The action reviewer (D-031) running Laya in `jharness-model-helper` (D-108), measured natively after spike 074. Spec 076 (2026-12-02) set the thresholds from 146 cases: see [Calibration](#calibration-spec-076). Spec 077 added plain rule checks before the model: see [Rule checks](#rule-checks-spec-077). Spec 119 gave Laya richer summaries for git and MCP calls: see [Richer summaries](#richer-summaries-spec-119). Spec 153 sized Laya's input for about 3 s per review on each machine and ended the timeout cascade: see [Review time and input size](#review-time-and-input-size-spec-153). The spec 075 sections below used the spike's 16 cases and the thresholds of the time.
 
 Machines: the Linux VPS (x86-64, 8 vCPUs), the Mac (Apple Silicon, 8 cores) and CI's linux-aarch64 runner (4 cores, the `helper-cases-linux-aarch64.json` artifact), GraalVM 25.0.5, ModelJars 0.1.81.

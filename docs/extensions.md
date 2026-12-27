@@ -17,20 +17,12 @@ JHarness loads nine kinds of extension from plain files. Each kind has a working
 Rules that hold for all of them:
 
 - **They only narrow.** None can approve an action. Whatever they let through still asks as usual.
-- **Agent code is sandboxed.** JavaScript in agents, commands, functions, skills' helpers, hooks, plugins and the status line runs in its own GraalJS isolate with limits, and reaches the world only through `api`. Each `api` call there goes through the same permission checks.
+- **Agent code is sandboxed.** JavaScript in agents, commands, functions, skills' helpers, hooks, plugins and the status line runs in a locked process of its own, with limits, and reaches the world only through `api`. Each `api` call there goes through the same permission checks.
 - **Projects need trust.** A project's files load only after you trust it, and the trust question lists its tools, hooks, skills and plugins. A project can't add MCP servers or a status line. Its `.jharness` and what is in it must be real folders and files: nothing loads through a link (D-263).
 - **Your files stay yours.** In `~/.jharness`, a file or its folder that others can write, or that someone other than you or root owns, doesn't load, whatever its kind (D-215; MCP servers live in `settings.json`); JHarness says why: `others can write it or its folder; run chmod o-w on them` or `NAME belongs to OWNER, not you; only files you or root own load: run chown on it`. Group write is allowed, so a team can share folders through a group.
 - **Names.** File and folder names are the extension's name: `review.md` is `/review`, `agents/reviewer/` is `--agent reviewer`.
 
-**On the deny list.** An agent, command, function or skill whose own file or folder the deny list names (`files.deny` and the
-built-in one) doesn't load: `/extensions` says so, and nothing the agent reads names it. Write its path inside the folder of its
-kind, such as `reviewer`, `reviewer/SKILL.md` or `deploy.md`, or, for a project's, its path in the workspace, such as
-`.jharness/skills/reviewer`; your own in `~/.jharness` have only the first. A leading `/` or `./` starts at the workspace's
-top, so `/reviewer` turns no definition off. Only files it has count: `*.js` turns off a skill with a `helpers.js` and leaves
-one without. A list that names `.jharness` or the folder of a kind as a whole, with nothing or only stars after it
-(`.jharness/skills/**`, `.jharness/skills/*.*`), turns nothing off. The agent can't save or delete a file the list names here
-either; when you have one of the same name as a project's on the list, a call without a `scope` is about yours. Tool
-definitions, hooks and plugins on the list still load.
+**On the deny list.** An agent, command, function or skill whose own file or folder the deny list names (`files.deny` and the built-in one) doesn't load: `/extensions` says so, and nothing the agent reads names it. Write its path inside the folder of its kind, such as `reviewer`, `reviewer/SKILL.md` or `deploy.md`, or, for a project's, its path in the workspace, such as `.jharness/skills/reviewer`; your own in `~/.jharness` have only the first. Only your own `files.deny` and the built-in list count for your own definitions; a project's list counts for the project's. `/extensions` says whose list it was. A leading `/` or `./` starts at the workspace's top, so `/reviewer` turns no definition off. Only files it has count: `*.js` turns off a skill with a `helpers.js` and leaves one without. A list that names `.jharness` or the folder of a kind as a whole, with nothing or only stars after it (`.jharness/skills/**`, `.jharness/skills/*.*`), turns nothing off. The agent can't save or delete a file the list names here either; when you have one of the same name as a project's on the list, a call without a `scope` is about yours. Tool definitions, hooks and plugins on the list still load.
 
 ## Custom agents
 
@@ -80,7 +72,7 @@ function diffOf(path) {
 
 A command is a file named after the command, and you type it as `/c-NAME`: `review.md` is `/c-review`. The prefix keeps your commands apart from the built-in ones, so any name works. `/extensions commands` lists them, `/c-` and Tab completes them, and `jharness -p "/c-NAME args"` runs one headless.
 
-The agent can write commands for you: ask it, and it calls `api.saveCommand({name, text, kind, scope})`. You always see the whole file and answer yes or no; no mode or saved rule skips the question. It saves to the project's `.jharness/commands/` (only in a trusted project) or, with `scope: "user"`, to `~/.jharness/commands/`. `api.commands()` lists them (`{commands, errors}`, the errors being files that didn't load) and `api.deleteCommand(name)` removes one, after your yes; without a `scope` it finds the command in the project or your folder. Hooks, tool definitions, custom agents and settings stay out of the agent's reach.
+The agent can write commands for you: ask it, and it calls `api.saveCommand({name, text, kind, scope})`. You always see the whole file and answer yes or no; no mode or saved rule skips the question. It saves to the project's `.jharness/commands/` (only in a trusted project) or, with `scope: "user"`, to `~/.jharness/commands/`. `api.commands()` lists them (`{commands, errors}`, the errors being files that didn't load) and `api.deleteCommand(name)` removes one, after your yes; without a `scope` it finds the command in the project or your folder. Hooks, tool definitions and settings stay out of the agent's reach.
 
 - **`NAME.md`** is a prompt. `$ARGUMENTS` becomes what you type after `/NAME`. Front matter may give a `description` and `args: a, b, c`, the choices Tab offers.
 - **`NAME.js`** defines `run(args)`. It may call the `api` first and returns a prompt string, `{prompt}`, `{print: text}` (shown, not sent) or nothing. A first-line `//` comment describes it, as for [functions](#functions); `const description = "…"` does too and wins when both are there. `const args = [...]` works like the front matter.
@@ -266,7 +258,7 @@ function stop(turn) {
 
 ## Plugins
 
-A plugin is a folder with `plugin.json` and `plugin.js`. It runs in its own sandbox, on its own thread, on the events it names; the agent never waits for it. It shows a line and rows, and offers actions you pick. It never talks to the agent: an action with `send` only fills your input.
+A plugin is a folder with `plugin.json` and `plugin.js`. Each of its runs is a locked process of its own, on the events it names; the agent never waits for it. It shows a line and rows, and offers actions you pick. It never talks to the agent: an action with `send` only fills your input.
 
 | `plugin.json` field | What it is |
 | --- | --- |
@@ -396,10 +388,10 @@ Top-level keys:
 | `wrapper` | `{"file": "mvnw", "checksum": "path/to/properties"}`: a project file used instead when present, in the project root or up to three folders below it (`.venv/bin/pytest`). Your files only |
 | `proxy` | How it reaches the egress proxy: `env` (`HTTP_PROXY` and friends), `java-options`, `maven-settings` (adds `{proxySettings}`), `npm`, `yarn` (the npm variables and `YARN_HTTP_PROXY`, `YARN_HTTPS_PROXY`), `pnpm` (the npm variables, `pnpm_config_proxy` and `pnpm_config_https_proxy`, and `XDG_RUNTIME_DIR`, an owner-only `locks` folder in the first `writable` folder), or `none` (no network) |
 | `javaHome` | true passes the `JAVA_HOME` JHarness was started with, its `bin` first on `PATH` |
-| `env` | Variables to set. `~/` at the start means your home. Loader, shell, path, proxy and `GIT_`/`SSH_` variables are refused |
+| `env` | Variables to set. `~/` at the start means your home. Loader, shell, path, proxy and `BUN_`, `GIT_` and `SSH_` variables are refused |
 | `writable` | Home folders it may write besides the workspace, such as `~/.npm`. Your files only; `.ssh`, `.config`, `.jharness` and other sensitive folders are refused |
 | `loopback` | `"macos"`: allow loopback on macOS (Gradle's daemon). Your files only |
-| `reads` | Hidden files this tool reads anyway, read-only (spec 177): `~/PATH` for a credential file the OS sandbox hides, or one inside a hidden folder, such as `"~/.m2/settings.xml"` for a private Maven mirror; or a deny glob of workspace files, such as `".env"` for a test run that needs it. Your files only; never `~/.jharness`; a path the sandbox doesn't hide is refused. The user guide lists what is hidden |
+| `reads` | Hidden files this tool reads anyway, read-only (spec 177): `~/PATH` for a credential file the OS sandbox hides, or one inside a hidden folder, such as `"~/.m2/settings.xml"` for a private Maven mirror; or a deny glob of workspace files, such as `".env"` for a test run that needs it. Your files only; never `~/.jharness`; a path in, or around, a folder that the workspace, a tool or a server may write is refused. On Linux it also gives a tool a file of your home that it doesn't see. The user guide lists what is hidden |
 | `args` | Fixed arguments before every operation's |
 | `offline` | `{"args": [...], "env": {...}}` used in offline mode |
 | `folder` | `{"description": "..."}`: every operation also takes a `folder` field, the workspace folder it runs in (default the root), such as `api.tool("go", {op: "vet", folder: "api"})`. The folder must exist inside the workspace (symlinks are followed and checked), and can't be in `.git/` or `.jharness/` or on the deny list. The wrapper is looked up in that folder, then each folder above it up to the root, and its `checksum` path is relative to where it was found; `check: "npm-script"` reads that folder's `package.json`, `check: "pip-requirements"` resolves the file there, `yarn-plugins` checks each `.yarnrc.yml` from there up to the root, and `folder` fields are relative to it. With it, no field may be named `folder`. The sandbox still lets the tool write the whole workspace and its `writable` folders (D-185) |
@@ -419,7 +411,7 @@ Field types; each field's `args` gives its arguments, with `{}` for the value:
 | `integer` | A whole number | `min`, `max` |
 | `folder` | A folder inside the workspace, passed relative to the folder the tool runs in; not in `.git/`, `.jharness/` or on the deny list | |
 
-Every field may also have `required`, `default` and `description`. A pattern may use lookaheads, as the shipped `package` fields do to refuse names ending in `.tgz` (`(?!.*\.(?:tgz|tar|gz|zip)$)…`).
+Every field may also have `required`, `default` and `description`. A pattern may use lookaheads, as the shipped `package` fields do to refuse names ending in `.tgz` (`(?!.*\.(?:tgz|tar|gz|zip)$)…`). Back-references (`\1`), looking back, possessive repeats (`a++`), atomic groups and a few rarer forms aren't taken: the tool doesn't load, and the message names the part.
 
 A project's definitions add or replace yours, once you trust the project. JHarness asks again when one is new or changed, and `-p` leaves unconfirmed ones out.
 
@@ -482,7 +474,7 @@ function status(s) {
 - `branch`, the workspace's git branch (the short commit id when HEAD is detached; null outside git), and `detached`;
 - `line`, the default line.
 
-If it throws, hits a limit or returns something other than a string, the default line shows and the TUI says why once. A run over 1 second turns it off for the session.
+If it throws, hits a limit or returns something other than a string, the default line shows and the TUI says why once. A run over 1 second (10 seconds for the first) turns it off for the session.
 
 ## Changing extensions while running
 
@@ -494,14 +486,14 @@ Some kinds pick up a change by themselves; the rest load at start, and a reload 
 | Slash commands | Used at once: the folders are read again when a file changes |
 | Functions, skills | Used at once (`fn.NAME`, `api.skill`); the list in the system prompt follows after `/extensions reload` |
 | Plugins | `/plugins reload` or `/extensions reload` |
-| Tool definitions | `/extensions reload`, after the turn. A project's tools reload only while each is the one you confirmed; a new or changed one waits for the next start's question |
-| MCP servers | `/extensions reload`, after the turn: new servers start, changed ones restart, removed ones stop; the others keep running |
-| Instruction files, `~/.jharness/JHARNESS.md` | `/extensions reload`, after the turn; the next request misses the prompt cache once |
+| Tool definitions | `/extensions reload`, once the main agent's turn and the steps of other agents have ended. A project's tools reload only while each is the one you confirmed; a new or changed one waits for the next start's question |
+| MCP servers | `/extensions reload`, once the main agent's turn and the steps of other agents have ended: new servers start, changed ones restart, removed ones stop; the others keep running |
+| Instruction files, `~/.jharness/JHARNESS.md` | `/extensions reload`, once the main agent's turn and the steps of other agents have ended; the next request misses the prompt cache once |
 | Status line script | `/extensions reload` |
 | Hooks | Only at start: restart JHarness. They guard every call, so none appears or goes mid-session |
 
 - **`/plugins reload`.** Reads both plugin folders again. A new plugin starts (its `init` runs), a changed one (`plugin.json` or `plugin.js`) starts again with fresh state, and a removed or broken one stops; the others keep running with their state. It prints a line for each: `new plugin changes (project), loaded`. The browser's plugins pane has **Reload plugins** for the same; on the control link it shows even with no plugin loaded (`No plugins loaded. …`), so the first plugin loads from the browser too (spec 179).
-- **`/extensions reload`.** Plugins and the status line script reload at once, and changed hooks are named. MCP servers, tool definitions and instruction files reload after the main agent's turn when one runs (`… reload when this turn ends`); the prompt stays live, and a line says what changed when it's done.
+- **`/extensions reload`.** Plugins and the status line script reload at once, and changed hooks are named. MCP servers, tool definitions and instruction files reload once the main agent's turn and the steps that other agents run now have ended (`… reload when this turn ends and sub-1 ends its step`); the prompt stays live, and a line says what changed when it's done.
 - **Not loaded yet.** `/plugins NAME`, `/plugins`, `/extensions KIND` and `/extensions` say what differs from the files and what picks it up:
 
   ```

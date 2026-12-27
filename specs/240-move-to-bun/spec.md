@@ -1,6 +1,6 @@
 # Spec 240 — JHarness goes on in TypeScript on Bun, in this repository
 
-Status: Approved by the user on 2026-12-27 · Phase: Bun · Created: 2026-12-27
+Status: In progress; approved by the user on 2026-12-27 · Phase: Bun · Created: 2026-12-27
 
 ## Summary
 
@@ -51,7 +51,7 @@ JHarness was ported to TypeScript on Bun in `canmogol/bun-jharness`. The port do
 | AC-05 | All tests, the recorded evals, and the limit and escape checks pass on Linux x86-64, Linux ARM64 and macOS |
 | AC-06 | The checks that don't depend on the language still run on each pull request: shell, workflow and Python lint, action pins, the website check, the testing docs check, the live eval guard, the TLA+ model |
 | AC-07 | The release workflow, tried without publishing, makes the three archives, and the installer installs from them |
-| AC-08 | The live eval runs on the Bun programs and gives a verdict for a cheap selection of tasks |
+| AC-08 | The live eval runs on the Bun programs and gives a verdict for a cheap selection of tasks. Its guard takes only green builds of `master` and `release-*`, so this is shown right after the merge and before the first release; before the merge the whole path is tried against a stand-in for the provider |
 | AC-09 | The install commands on the website, in the README and in the guide install 0.0.6 before the first Bun release, and that release after it |
 | AC-10 | The constitution, CLAUDE.md, README, guide, SECURITY.md, CONTRIBUTING.md and `docs/testing/` describe the Bun version; no document says that JHarness is a Java program, but for history |
 | AC-11 | A home folder written by 0.0.6 opens in the program built here, with nothing lost |

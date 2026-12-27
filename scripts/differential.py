@@ -2,10 +2,8 @@
 """Differential tests: the same recorded session through two JHarness builds; the event streams must match (spec 170, D-206).
 
 Usage:
-  differential.py run (--binary BINARY | --jvm CLASSPATH) --out DIR [--no-tui]
-  differential.py compare A B [--pair runtime|os|repeat] [--allow FILE] [--summary FILE] [--names A,B]
-  differential.py jvm-vs-native BINARY [--classpath CP | --deps-file FILE] [--out DIR] [--no-tui] [--summary FILE]
-  differential.py classpath
+  differential.py run --binary BINARY --out DIR [--no-tui]
+  differential.py compare A B [--pair os|repeat] [--allow FILE] [--summary FILE] [--names A,B]
   differential.py fixture --binary BINARY --out FILE [--mode MODE]
 
 `run` sets up a fixed home and git workspace, starts a local HTTP server and runs a fixed list of scenarios with
@@ -16,9 +14,8 @@ every run's events, normalised (NORMALISE below) and grouped by run and agent, t
 `jharness log last` text.
 
 `compare` diffs two streams after masking the allow-list's fields for the pair (scripts/differential-allow.json, one
-reason per entry) and names the first differing event and its fields. `jvm-vs-native` runs both builds and compares
-them; without --classpath it asks Maven for the CLI's class path (`classpath` prints it). Exit code: 0 match, 1
-difference or a failed run, 2 usage error.
+reason per entry) and names the first differing event and its fields. Exit code: 0 match, 1 difference or a failed run,
+2 usage error.
 """
 import argparse
 import difflib
@@ -43,7 +40,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 ALLOW = os.path.join(HERE, "differential-allow.json")
 RUN_TIMEOUT = 180
-MAIN = "dev.jharness.cli.Main"
 
 # Envelope and body fields whose values differ between any two runs of the same build. Dropped: the event id and time;
 # replaced by a placeholder: durations, process ids, ports, sizes that depend on the clock or the build.
@@ -58,7 +54,8 @@ DIGIT_HASH = re.compile(r"(?m)(?<=\[main )[0-9a-f]{7,12}\b|^[0-9a-f]{7,12}(?= )"
 LOG_TIME = re.compile(r"\b\d\d:\d\d(:\d\d)?\b")
 ISO_TIME = re.compile(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z\b")
 SESSION = re.compile(r"\bs-\d{4}-\d\d-\d\dT\d{6}Z-[0-9a-z]+\b")
-JTMP_CHILD = re.compile(r"jharness-\d+")
+# The session's temporary folder, whose last six characters mkdtemp chose.
+JTMP_CHILD = re.compile(r"(?<=/)jharness-(?!engine\b)[A-Za-z0-9]{6}\b")
 DURATION_TEXT = re.compile(r"(?<!limit of )\b\d+(\.\d+)? ?(ms|s)\b")
 SESSION_DIR = re.compile(r"(?<=sessions/)[^/\s\"]+(?=/)")
 # rg --json's timings, inside a process's output.
@@ -384,7 +381,7 @@ def setup(out, port):
     env = dict(os.environ, GIT_AUTHOR_DATE="2026-01-01T00:00:00Z", GIT_COMMITTER_DATE="2026-01-01T00:00:00Z")
     subprocess.run(["git", "-C", ws, "commit", "-q", "-m", "start"], check=True, env=env)
     mcp = os.path.join(ws, "mcp", "fake_mcp_server.py")
-    shutil.copyfile(os.path.join(REPO, "jharness-agent", "src", "test", "resources", "fake_mcp_server.py"), mcp)
+    shutil.copyfile(os.path.join(REPO, "test", "mcp", "fake_mcp_server.py"), mcp)
     real_ws = os.path.realpath(ws)
     for name in ("home", "home-mcp", "home-hooks", "home-agent", "home-limits", "home-tui"):
         jh = os.path.join(out, name, ".jharness")
@@ -401,13 +398,6 @@ def setup(out, port):
                {"sandbox": {"main": {"sandbox.MaxCPUTime": "2s", "sandbox.MaxHeapMemory": "64MB", "sandbox.MaxOutputStreamSize": "4KB"}}})
     shutil.copytree(os.path.join(REPO, "examples", ".jharness", "plugins", "changes"), os.path.join(out, "home-tui", ".jharness", "plugins", "changes"))
     return ws
-
-
-def launcher(args, jtmp):
-    if args.binary:
-        return [os.path.abspath(args.binary), f"-Djava.io.tmpdir={jtmp}"]
-    java = os.path.join(os.environ.get("JAVA_HOME", ""), "bin", "java") if os.environ.get("JAVA_HOME") else "java"
-    return [java, f"-Djava.io.tmpdir={jtmp}", "--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow", "-cp", args.jvm, MAIN]
 
 
 def session_logs(home):
@@ -501,8 +491,8 @@ def run_tui(cmd, home, ws, replay, jtmp, timeout=90):
 
 
 def view(cmd, home, ws, jtmp, norm, failures):
-    """`jharness view` of the last session: the page and every file it links, by digest (resources a native image
-    lacks show here), and the events it streams."""
+    """`jharness view` of the last session: the page and every file it links, by digest (a resource missing
+    from the program shows here), and the events it streams."""
     import hashlib
     import urllib.request
     p = subprocess.Popen(cmd + ["view", "--home", home, "--cwd", ws], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -560,9 +550,9 @@ def run(args):
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     ws = setup(out, port)
-    # A short private java.io.tmpdir: the session folder and its proxy socket land there (and stay under 104 bytes).
+    # A short private TMPDIR: on macOS the session folder and its proxy socket land there (and stay under 104 bytes).
     jtmp = tempfile.mkdtemp(prefix="jhdiff-")
-    cmd = launcher(args, jtmp)
+    cmd = [os.path.abspath(args.binary)]
     norm = Normaliser({out: "<OUT>", os.path.realpath(out): "<OUT>", jtmp: "<JTMP>", os.path.realpath(jtmp): "<JTMP>",
                        os.path.expanduser("~"): "<USERHOME>", REPO: "<REPO>"}, port)
     stream, failures, started = [], [], time.time()
@@ -597,7 +587,7 @@ def run(args):
             failures.append(f"{name}: no session log (exit {p.returncode}): {p.stderr[-2000:]}")
     t0 = time.time()
     for i, (home, argv) in enumerate(COMMANDS):
-        c = subprocess.run(cmd + argv + ["--home", os.path.join(out, home), "--cwd", ws] if argv[0] != "--version" else cmd + argv,
+        c = subprocess.run(cmd + argv + ["--home", os.path.join(out, home), "--cwd", ws],
                            check=False, capture_output=True, text=True, timeout=RUN_TIMEOUT, env=child_env(jtmp), stdin=subprocess.DEVNULL)
         stream.append({"run": "commands", "agent": "-", "n": i, "event": {"type": "command.output", "args": argv, "exitCode": c.returncode,
                        "stdout": norm.screen(c.stdout), "stderr": norm.screen(c.stderr)}})
@@ -634,7 +624,7 @@ def run(args):
 
 def fixture(args):
     """One broad session in a single log, by any build (an old release's binary too), with this machine's paths, the
-    port and the temporary folder replaced, for jharness-cli's golden test of old session logs (spec 170)."""
+    port and the temporary folder replaced, for the golden test of old session logs (spec 170)."""
     out = tempfile.mkdtemp(prefix="jhfix-")
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hits)
     port = server.server_address[1]
@@ -654,7 +644,7 @@ def fixture(args):
     replay = os.path.join(out, "replay.jsonl")
     with open(replay, "w") as f:
         f.writelines(json.dumps(r) + "\n" for r in replies)
-    cmd = [os.path.abspath(args.binary), f"-Djava.io.tmpdir={jtmp}"]
+    cmd = [os.path.abspath(args.binary)]
     p = subprocess.run(cmd + ["--home", home, "--cwd", ws, "--replay", replay, "--mode", args.mode, "-p", "a broad session"], check=False,
                        capture_output=True, text=True, timeout=RUN_TIMEOUT, env=child_env(jtmp), stdin=subprocess.DEVNULL)
     server.shutdown()
@@ -688,44 +678,20 @@ def do_compare(a, b, pair, allow_file, summary_file=None, names=("A", "B")):
     return 0 if d is None else 1
 
 
-def classpath():
-    """The CLI's runtime class path from Maven: its own classes and every dependency (reactor modules as target/classes)."""
-    with tempfile.TemporaryDirectory() as t:
-        cp = os.path.join(t, "cp.txt")
-        subprocess.run(["mvn", "-q", "-B", "-ntp", "-pl", "jharness-cli", "-am", "compile",
-                        "org.apache.maven.plugins:maven-dependency-plugin:build-classpath",
-                        "-Dmdep.includeScope=runtime", f"-Dmdep.outputFile={cp}", "-Dcheckstyle.skip", "-Dspotbugs.skip"],
-                       cwd=REPO, check=True)
-        with open(cp) as f:
-            deps = f.read().strip()
-    return os.path.join(REPO, "jharness-cli", "target", "classes") + os.pathsep + deps
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(prog="differential.py", description="Differential tests for JHarness builds (spec 170).")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run the scenarios with one build and write its normalised stream")
-    g = r.add_mutually_exclusive_group(required=True)
-    g.add_argument("--binary", help="the native jharness binary")
-    g.add_argument("--jvm", metavar="CLASSPATH", help="run dev.jharness.cli.Main on this class path")
+    r.add_argument("--binary", required=True, help="the jharness binary, with jharness-engine beside it")
     r.add_argument("--out", required=True, help="a new or empty folder")
     r.add_argument("--no-tui", action="store_true", help="skip the TUI session with the plugin")
     c = sub.add_parser("compare", help="compare two streams")
     c.add_argument("a")
     c.add_argument("b")
-    c.add_argument("--pair", choices=["runtime", "os", "repeat"], default="runtime", help="which allow-list entries apply")
+    c.add_argument("--pair", choices=["os", "repeat"], default="repeat", help="which allow-list entries apply")
     c.add_argument("--allow", default=ALLOW)
     c.add_argument("--summary", help="append the result to this Markdown file ($GITHUB_STEP_SUMMARY)")
     c.add_argument("--names", default="A,B", help="what to call the two streams in the report (default A,B)")
-    j = sub.add_parser("jvm-vs-native", help="run the JVM build and the native binary and compare them")
-    j.add_argument("binary")
-    j.add_argument("--classpath", help="the CLI's class path (default: from Maven)")
-    j.add_argument("--deps-file", help="a file with the CLI's dependency class path (maven-dependency-plugin's build-classpath output); "
-                                       "jharness-cli/target/classes goes first")
-    j.add_argument("--out", help="a new or empty folder (default: a new temporary one)")
-    j.add_argument("--no-tui", action="store_true")
-    j.add_argument("--summary")
-    sub.add_parser("classpath", help="print the CLI's class path from Maven")
     x = sub.add_parser("fixture", help="write one broad session's log, with neutral paths, for the golden test of old logs")
     x.add_argument("--binary", required=True)
     x.add_argument("--out", required=True, help="the .jsonl file to write")
@@ -736,25 +702,7 @@ def main(argv=None):
     if args.cmd == "compare":
         names = (args.names.split(",") + ["B"])[:2]
         return do_compare(args.a, args.b, args.pair, args.allow, args.summary, tuple(names))
-    if args.cmd == "fixture":
-        return fixture(args)
-    if args.cmd == "classpath":
-        print(classpath())
-        return 0
-    out = os.path.abspath(args.out or tempfile.mkdtemp(prefix="jharness-diff-"))
-    if args.deps_file:
-        with open(args.deps_file) as f:
-            cp = os.path.join(REPO, "jharness-cli", "target", "classes") + os.pathsep + f.read().strip()
-    else:
-        cp = args.classpath or classpath()
-    rc = 0
-    for name, ns in (("native", argparse.Namespace(binary=args.binary, jvm=None, out=os.path.join(out, "bin"), no_tui=args.no_tui)),
-                     ("jvm", argparse.Namespace(binary=None, jvm=cp, out=os.path.join(out, "jvm"), no_tui=args.no_tui))):
-        print(f"differential: the {name} build")
-        rc |= run(ns)
-    rc |= do_compare(os.path.join(out, "jvm", "stream.jsonl"), os.path.join(out, "bin", "stream.jsonl"), "runtime", ALLOW,
-                     args.summary, ("JVM", "native"))
-    return 1 if rc else 0
+    return fixture(args)
 
 
 if __name__ == "__main__":

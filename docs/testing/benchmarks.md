@@ -1,25 +1,31 @@
 # Benchmarks in CI
 
-Spec 158, D-194. Every CI run measures start-up, isolates and a short turn in the native binaries of each target, and fails on a clear slowdown. These numbers catch regressions on CI runners; the reference numbers for P0 (`p0-results.md`, D-030) come from the reference Mac and are measured by hand.
+Spec 158, D-194. CI measures how long the built program takes to start, to start an engine and to do a short turn. **It only shows the
+numbers: nothing fails on them yet.** Baselines and limits for the Bun program come with "Speed" in the
+[roadmap](../../product/roadmap.md); the Java version's were removed, as they are for another program. P0's reference numbers
+([p0-results.md](p0-results.md), D-030) are the Java version's too.
 
 ## Where they run
 
-| Job (`build.yml`) | Step | Measures | Runs |
-| --- | --- | --- | --- |
-| `native smoke` | Isolate benchmarks, after the smoke run | `jharness-smoke --bench 20`: isolate creation, the first isolate, one isolate run (`api.readFile` in a fresh context) | 1 + 20 |
-| `native jharness` | Benchmarks, right after the build | `jharness --version` to its first output; a replayed one-step turn (`--replay`, `-p`) to exit, and its peak RSS | 1 + 10 each |
+The `programs` job of `build.yml`, right after the build, on linux-amd64, linux-aarch64 and macos-aarch64:
 
-Both run on linux-amd64, linux-aarch64 and macos-aarch64, on pull requests (`-Ob` builds) and on `master` (fully optimized builds). The `lint` job runs the script's own tests (`scripts/perf-bench-test.py`).
+| Command | Measures | Runs |
+| --- | --- | --- |
+| `scripts/perf-bench.py measure-cli` | `jharness --version` to its first output; a replayed one-step turn (`--replay`, `-p`) to exit, and its peak memory | 1 + 10 each |
+| `scripts/perf-bench.py measure-isolates` with `test/support/bench.ts` | The start of an engine up to the answer of an empty block, the first one in the process, and one run (`api.readFile` in a fresh context). It runs the sources with the built engine | 1 + 20 |
+
+The `lint` job runs the script's own tests (`scripts/perf-bench-test.py`). On the Linux VPS on 2026-12-27: start-up 33 to 41 ms, a
+turn 254 to 296 ms and about 70 MB, where the Java version's baselines on CI were 8 ms, 47 ms and 134 MB (its quick build).
 
 ## Reading the table
 
-Each job puts a table in its summary (`### Benchmarks, <target>`) and uploads its results as `perf-<target>-isolates` or `perf-<target>-cli` (kept 14 days).
+The job puts a table in its summary (`### Benchmarks, <target>`) and uploads its results as `perf-<target>` (kept 14 days).
 
 | Column | Meaning |
 | --- | --- |
 | Median | The median of the runs after the first; this is what's compared |
-| First | The first run: cold file cache, first engine in the process; shown, not compared |
-| Baseline | The median in `scripts/perf-baselines/<target>.json` |
+| First | The first run: cold file cache, first engine of the process; shown, not compared |
+| Baseline | The median in `scripts/perf-baselines/<target>.json`, once there is one |
 | Ratio | Median ÷ baseline |
 | Fails above | The larger of 1.5 × baseline and baseline + the metric's floor |
 | Limit | The product's hard limit, if the metric has one |
@@ -32,38 +38,33 @@ A metric fails when its median is over **both** 1.5 × baseline and baseline + f
 | Start-up to first output | 50 ms | 2,000 ms |
 | Replayed turn, start to exit | 250 ms | — |
 | Peak RSS of the replayed turn | 64 MB | — |
-| Isolate creation | 25 ms | 300 ms |
-| First isolate in the process | 100 ms | — |
-| One isolate run | 25 ms | — |
+| Engine start | 25 ms | 300 ms |
+| First engine in the process | 100 ms | — |
+| One run in an engine | 25 ms | — |
 
 The factor, floors and limits are in `METRICS` and `FACTOR` in `scripts/perf-bench.py`.
 
-## When a run fails
+With `--report-only`, as CI runs it, a failure is shown and the job stays green. Without a baseline only a hard limit can fail.
 
-1. Open the job summary and see which metric failed and by how much.
-2. Run the same step again (`gh run rerun RUN_ID --failed`). One slow runner can pass the factor; if the rerun passes, it was noise.
-3. If it fails again, the change is slower. Fix it, or, if the cost is accepted, update the baseline in the same pull request and say why in its description.
-
-## Updating a baseline
-
-A baseline changes only on purpose, in a reviewed diff. Take the numbers from a CI run of the pull request, for each target that changed:
+## Measuring locally
 
 ```sh
-RUN=1234567890 TARGET=linux-amd64
-gh run download "$RUN" -p "perf-$TARGET-*" -D "perf-$TARGET"
-python3 scripts/perf-bench.py update --baseline "scripts/perf-baselines/$TARGET.json" --source "CI run $RUN" "perf-$TARGET"/*/*.json
+./build.sh
+python3 -I scripts/perf-bench.py measure-cli bin/here/jharness --out work/perf-cli.json
+python3 -I scripts/perf-bench.py measure-isolates test/support/bench.ts --out work/perf-isolates.json
+python3 -I scripts/perf-bench.py compare --report-only --baseline work/baseline.json work/perf-cli.json work/perf-isolates.json
 ```
 
-The job summary prints the same two commands with its run and target filled in. `update` writes each measured median, keeps metrics the files don't hold and creates a missing baseline. macOS runs are in `ci-macos`, so their run ID differs from the Linux one.
+`update --baseline FILE RESULTS...` writes the medians as a baseline, so a change can be compared with the commit before it on the
+same quiet machine: `scripts/quiet.py` waits until it is. Local numbers differ from a CI runner's.
 
-To measure locally, build the binaries and run the steps' commands:
+## Once there are baselines
+
+1. A run that fails is run again (`gh run rerun RUN_ID --failed`). One slow runner can pass the factor; if the second run passes, it was noise.
+2. If it fails again, the change is slower. Fix it, or, if the cost is accepted, update the baseline in the same pull request and say why.
+3. Baselines are files in the repository, one for each target, from CI runs only, and change only on purpose, in a reviewed diff:
 
 ```sh
-GRAALVM_QUICK_BUILD=true mvn -B -Pnative -pl jharness-testkit -am package -DskipTests
-GRAALVM_QUICK_BUILD=true mvn -B -Pnative -pl jharness-cli -am package -DskipTests
-python3 scripts/perf-bench.py measure-isolates jharness-testkit/target/jharness-smoke --out perf-isolates.json
-python3 scripts/perf-bench.py measure-cli jharness-cli/target/jharness --out perf-cli.json
-python3 scripts/perf-bench.py compare --baseline scripts/perf-baselines/linux-amd64.json perf-isolates.json perf-cli.json
+gh run download RUN_ID -p "perf-TARGET*" -D work/perf
+python3 -I scripts/perf-bench.py update --baseline FILE --source "CI run RUN_ID" work/perf/*/*.json
 ```
-
-Local numbers differ from a CI runner's; commit baselines from CI runs only.

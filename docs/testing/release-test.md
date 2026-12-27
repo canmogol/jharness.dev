@@ -27,7 +27,7 @@ go to the issue tracker or anywhere else online.
 ## 1. The candidate
 
 The candidate is what a CI run built and checked, not a new build. On the release branch, it comes from
-the `ci` and `ci-macos` runs started by hand (pull request runs build with `-Ob`, D-143), once both are green:
+the `ci` and `ci-macos` runs started by hand once both are green:
 
 ```sh
 gh run list --workflow ci --branch release-vX.Y.Z --event workflow_dispatch --limit 1     # the run's id
@@ -96,15 +96,14 @@ Record the OS version, the architecture and the time. Then:
    JHARNESS_DOWNLOAD_BASE="file://$PWD/candidate" sh candidate/install.sh
    ```
    - Follow what it prints, such as the `PATH` hint.
-   - `jharness --version` matches the release notes. A dry run from a feature branch reports `X.Y.Z-SNAPSHOT`; a
-     release candidate, built on the release branch after `scripts/set-version.sh`, reports the release's version.
+   - `jharness --version` matches the release notes. A dry run from a feature branch reports the version in its `package.json`.
    - Change one byte of an archive: the install refuses it. Then restore the archive.
 2. **First run** in a new git project, with an empty home:
    - the trust question, the banner, `/help`, `jharness --help` and each subcommand's `--help`;
    - quitting with `/exit` and Ctrl-D; Ctrl-C at an empty prompt clears it and says how to quit.
-3. **Scripted checks**, from a checkout of the commit in `candidate/CANDIDATE` (for the scripts only), against the installed binary:
+3. **Scripted checks**, from a checkout of the commit in `candidate/CANDIDATE` (for the scripts only), against the installed programs:
    ```sh
-   scripts/p3-gate.sh "$(command -v jharness)"
+   scripts/smoke.sh "$(dirname "$(command -v jharness)")"
    scripts/tui-tmux-check.py "$(command -v jharness)"
    node scripts/viewer-check.mjs "$(command -v jharness)"    # when Playwright is installed
    ```

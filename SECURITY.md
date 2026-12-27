@@ -30,9 +30,9 @@ Every confirmed security bug gets a regression test before it is fixed (constitu
 
 ## In scope
 
-- Agent JavaScript escaping the GraalJS isolate, or reaching host objects other than the `api` facade.
-- Getting around isolate limits (memory, CPU, threads, wall clock) or the permission checks.
-- Starting a process outside `ProcessRunner`, or injecting arguments into one.
+- Agent JavaScript escaping the engine's process or its realm, or reaching host objects other than the `api` facade.
+- Getting around the engine's limits (memory, CPU, threads, wall clock) or the permission checks.
+- Starting a process outside the process runner (`src/process/runner.ts`), or injecting arguments into one.
 - Network traffic that skips the host egress proxy or its rules.
 - Secrets reaching prompts, the guest or the session log.
 - A repository running its own code or settings before the user trusts the project.
@@ -40,5 +40,4 @@ Every confirmed security bug gets a regression test before it is fixed (constitu
 ## Out of scope
 
 - Anything that needs the user to approve the action, set bypass mode or change limits on purpose.
-- Bugs in GraalVM, model providers or build tools themselves; report those upstream. Tell us if JHarness makes them exploitable.
-- Code under `spike/`, which is throwaway measurement code. Reports are still welcome.
+- Bugs in Bun, model providers or build tools themselves; report those upstream. Tell us if JHarness makes them exploitable.

@@ -13,7 +13,7 @@ import unittest
 import zlib
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "website-check.py")
-THEMES = "jharness-config/src/main/resources/dev/jharness/config/themes/"
+THEMES = "assets/themes/"
 CMD = "curl -fsSL https://example.com/install.sh | sh"
 INLINE = 'document.documentElement.setAttribute("data-theme","dark")'
 
@@ -153,7 +153,7 @@ def run(tree=None, index=None, css="body{color:#000}\n"):
         "docs/api.md": API_MD,
         THEMES + "dracula.json": json.dumps({"name": "dracula", "colors": DRACULA}),
         THEMES + "github-light.json": json.dumps({"name": "github-light", "colors": GITHUB}),
-        "jharness-web/src/main/resources/dev/jharness/web/app.css": APP_CSS,
+        "assets/web/app.css": APP_CSS,
         "website/index.html": index if index is not None else page(),
         "website/style.css": css,
         "website/site.js": "// js\n",
@@ -232,7 +232,7 @@ class WebsiteCheckTest(unittest.TestCase):
         self.fails(run(index=index), "theme default's keyword is #d73a49, app.css says #cf222e")
 
     def test_a_missing_app_css_fails(self):
-        self.fails(run({"jharness-web/src/main/resources/dev/jharness/web/app.css": None}), "app.css")
+        self.fails(run({"assets/web/app.css": None}), "app.css")
 
     def test_an_attestation_claim_without_the_github_cli_fails(self):
         self.fails(run(index=page(verify="SHA-256 and build attestation checked before anything is installed.")),
@@ -277,11 +277,11 @@ class WebsiteCheckTest(unittest.TestCase):
     def test_a_commented_out_root_in_app_css_is_skipped(self):
         css = "/* old: :root { --bg: #ffffff; --fg: #000000; --tok-keyword: #d73a49; --tok-string: #032f62;\n" \
               "   --tok-function: #6f42c1; } */\n" + APP_CSS
-        self.ok(run({"jharness-web/src/main/resources/dev/jharness/web/app.css": css}))
+        self.ok(run({"assets/web/app.css": css}))
 
     def test_a_missing_app_css_variable_fails(self):
         css = APP_CSS.replace("--tok-string: #0a3069; ", "")
-        self.fails(run({"jharness-web/src/main/resources/dev/jharness/web/app.css": css}),
+        self.fails(run({"assets/web/app.css": css}),
                    "app.css: --tok-string is missing from its first :root")
 
     def test_an_outside_background_attribute_fails(self):

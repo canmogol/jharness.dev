@@ -1,0 +1,30 @@
+(function () {
+  const makers = {}, made = {}, failed = {};
+  const fail = (k) => new Error('fn.' + k + ' failed to load: ' + failed[k]);
+  return {
+    define: (k, make) => { makers[k] = make; },
+    broken: (k, why) => { makers[k] = null; failed[k] = String(why); },
+    seal: () => {
+      const o = {};
+      for (const k of Object.keys(makers)) {
+        Object.defineProperty(o, k, { enumerable: true, get() {
+          if (failed[k] !== undefined) throw fail(k);
+          if (!(k in made)) {
+            let f;
+            try { f = makers[k](); } catch (e) { failed[k] = (e && e.message) || String(e); throw fail(k); }
+            if (typeof f !== 'function') { failed[k] = 'it declares no function ' + k; throw fail(k); }
+            made[k] = f;
+          }
+          return made[k];
+        } });
+      }
+      // A name that isn't saved says so, instead of "fn.x is not a function".
+      return new Proxy(Object.freeze(o), { get(t, k) {
+        if (typeof k === 'string' && !(k in t) && k !== 'toJSON' && k !== 'then' && k !== 'constructor') {
+          throw new Error('there is no fn.' + k + '; api.functions() lists the saved ones');
+        }
+        return Reflect.get(t, k);
+      } });
+    },
+  };
+})

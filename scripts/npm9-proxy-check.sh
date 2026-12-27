@@ -75,5 +75,6 @@ if [ "${2:-}" = --setup ]; then
 fi
 
 cd "$repo"
-PATH="$dir/bin:$PATH" mvn -B -ntp -pl jharness-process -am test -Dsurefire.failIfNoSpecifiedTests=false \
-    -Dtest='BuildToolsTest#npm*,ProxyNetworkTest,ProxyBridgeTest'
+# shellcheck source=env.sh disable=SC1091
+. ./env.sh
+PATH="$dir/bin:$PATH" bun test ./test/process/buildtools.test.ts -t ' npm'
