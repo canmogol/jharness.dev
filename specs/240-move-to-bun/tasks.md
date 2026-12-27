@@ -17,10 +17,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 The 36 files (AC-01, AC-10)
 
 ## Group 3 — Checks and releases
-- [ ] T009 `ci.yml` and `ci-macos.yml`: tests on all systems, our lint steps (AC-05, AC-06)
-- [ ] T010 [P] The scripts that stay, with their own tests (AC-06)
-- [ ] T011 [P] Release workflow, installer, Homebrew formula; a trial without publishing (AC-07, AC-09)
-- [ ] T012 [P] Live eval and nightly; a trial with a cheap selection of tasks (AC-08)
+- [x] T009 `ci.yml` and `ci-macos.yml`: tests on all systems, our lint steps (AC-05, AC-06)
+- [x] T010 [P] The scripts that stay, with their own tests (AC-06)
+- [x] T011 [P] Release workflow, installer, Homebrew formula; a trial without publishing (AC-07, AC-09)
+- [ ] T012 [P] Live eval and nightly; a trial against a stand-in before the merge, with a cheap selection of tasks right after it (AC-08)
 
 ## Group 4 — Documents
 - [x] T013 Constitution 2.1, CLAUDE.md, README, SECURITY.md, CONTRIBUTING.md, guide (AC-10)
