@@ -254,7 +254,11 @@ Cost: about $0.01 to $0.07 a take, depending on the model and the steps it takes
 
 ## Ubuntu's npm through the proxy
 
-Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's credentials; on Linux the sandbox's bridge adds them. `test/process/bridge.test.ts` sends what Ubuntu 24.04's npm 9.2.0 sent, byte for byte, and `test/process/network.test.ts` runs the npm that is installed. On a machine with Ubuntu's npm, run both files.
+Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's credentials; on Linux the sandbox's bridge adds them. `test/process/bridge.test.ts` sends what Ubuntu 24.04's npm 9.2.0 sent, byte for byte, and `test/process/network.test.ts` runs the npm that is installed. CI's npm comes from nodejs.org and sends the credentials, so on Linux CI runs the npm tests again with Ubuntu 24.04's npm 9.2.0. To run the same by hand on Linux x86-64 or arm64:
+
+```
+scripts/npm9-proxy-check.sh ~/jh-npm9        # a folder outside /tmp
+```
 
 ## Results
 
@@ -335,4 +339,4 @@ Record notable runs here: date, version, machine, result. Those before 25 Decemb
 
 Notes:
 
-- A macOS native binary built where `LC_CTYPE` is `C` (such as an SSH session with `LANG=C.UTF-8`, which macOS doesn't define) prints `?` for non-ASCII characters such as `·`, whatever the runtime locale. Build with a UTF-8 locale (`LC_ALL=en_US.UTF-8`).
+- The Java version only: a macOS native binary built where `LC_CTYPE` is `C` (such as an SSH session with `LANG=C.UTF-8`, which macOS doesn't define) prints `?` for non-ASCII characters such as `·`, whatever the runtime locale. Build with a UTF-8 locale (`LC_ALL=en_US.UTF-8`).
