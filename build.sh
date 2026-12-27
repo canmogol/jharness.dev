@@ -15,7 +15,8 @@ for t in "${@:-$here}"; do
   mkdir -p "bin/$t"
   bun build --compile --bytecode $SAFE --target="bun-$t" --outfile "bin/$t/jharness-engine" src/engine/worker/main.ts > /dev/null
   bun build --compile $SAFE --target="bun-$t" --outfile "bin/$t/jsbox" src/engine/jsbox.ts > /dev/null
-  if [ -e src/cli/main.ts ]; then bun build --compile --bytecode $SAFE $STRICT $HEADERS --target="bun-$t" --outfile "bin/$t/jharness" src/cli/main.ts > /dev/null; fi
+  if [ -e src/cli/main.ts ]; then bun build --compile --bytecode $SAFE $STRICT $HEADERS --target="bun-$t" --outfile "bin/$t/jharness" \
+    src/cli/main.ts src/reviewer/worker.ts > /dev/null; fi # the second entry is a thread of the local reviewer's model
   echo "bin/$t"
 done
 ln -sfn "$here" bin/here
