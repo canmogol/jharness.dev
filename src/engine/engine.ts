@@ -3,7 +3,7 @@
 // Walls, from the outside in: bubblewrap (own user, pid, network, mount, ipc, uts and cgroup namespaces; no files but the
 // program and its libraries, read-only; an empty environment), a cgroup with a hard memory limit, two seccomp filters, and
 // last a bare context. Only frames of text cross, and every one is checked here.
-import { closeSync, existsSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync } from "node:fs";
+import { accessSync, closeSync, constants, openSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { FileSink, Subprocess } from "bun";
 import * as Environment from "../events/environment.ts";
@@ -92,27 +92,45 @@ export interface Options {
 /** What one run gets: the block, and what is defined before it. */
 export interface Block extends Partial<Pick<Job, "functions" | "helpers" | "skillHelpers">> { code: string }
 
-const NAME = "jharness-engine", INSTALL = "curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh";
-/** Read at the start: when an update has replaced this program, Linux names the old file, which is gone. */
-const OWN = process.execPath;
+const MAC = process.platform === "darwin";
+const NAME = "jharness-engine", BUILT = Bun.main.startsWith("/$bunfs/");
+/** Found at the start: when an update has replaced this program, Linux names the old file, which is gone. */
+const OWN = ((): string => { try { return realpathSync(process.execPath); } catch { return process.execPath; } })();
 
 /** The worker's program: the one beside this one, and no other. */
-export function program(): string[] {
-  return [join(dirname(realpathSync(OWN)), NAME)];
+export function program(): string[] { return [join(dirname(OWN), NAME)]; }
+
+/** What installs both programs again. Homebrew's lie in its Cellar, and the installer would only put others beside them. */
+const again = (folder: string): string => /\/Cellar\/jharness\//.test(folder + "/") ? "brew reinstall jharness"
+  : "curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh";
+
+/** What is wrong with the engine's file, or null when it looks right. @param ran whether an engine was there when the session began */
+export function fault(path: string, ran: boolean): string | null {
+  const folder = dirname(path), wrong = (what: string): string => `${path} ${what}. This installs both programs again: ${again(folder)}`;
+  const s = statSync(path, { throwIfNoEntry: false });
+  if (!s) return ran ? `${NAME} isn't in ${folder} any more: JHarness was updated or removed while it ran. Start it again; jharness --resume goes on with the session`
+    : `${NAME} is missing in ${folder}. JHarness is two programs, jharness and ${NAME}, which must lie side by side. This installs both: ${again(folder)}`;
+  if (!s.isFile()) return wrong(s.isDirectory() ? "is a folder, not a program" : "isn't a program");
+  try { accessSync(path, constants.X_OK); } catch { return wrong("isn't executable"); }
+  const head = Buffer.alloc(20);
+  try {
+    const f = openSync(path, "r");
+    try { readSync(f, head, 0, 20, 0); } finally { closeSync(f); }
+  } catch { return null; } // what may be run needn't be readable
+  // ELF for this processor, or Mach-O, for one processor or several.
+  const fits = MAC ? ["cffaedfe", "cafebabe"].includes(head.toString("hex", 0, 4))
+    : head.toString("latin1", 0, 4) === "\x7fELF" && head.readUInt16LE(18) === (process.arch === "x64" ? 0x3e : 0xb7);
+  return fits ? null : wrong("isn't a program for this system");
 }
 
-/** Why no engine can start when this program is alone in its folder, or null. From source there is none beside Bun, and the tests name one. */
-export function lacksEngine(): string | null {
-  const [path] = program();
-  return !Bun.main.startsWith("/$bunfs/") || existsSync(path!) ? null
-    : `${NAME} is missing in ${dirname(path!)}. JHarness is two programs, jharness and ${NAME}, which must lie side by side. This installs both: ${INSTALL}`;
-}
+/** Why no engine can start beside this program, or null. From source there is none beside Bun, and the tests name one. */
+export const lacksEngine = (): string | null => BUILT ? fault(program()[0]!, false) : null;
 
 /** What to tell the user of an engine that isn't this program's version. `said` comes from that engine: only a version is shown of it. */
 export function otherVersion(said: string, own: string, path: string): string {
   const its = /^\d[\w.-]{0,40}$/.test(said) ? `is version ${said}` : "doesn't say its version";
   return `${NAME} in ${dirname(path)} ${its}, and this jharness is version ${own}. They may not fit each other. If JHarness was updated while it ran, start it again;`
-    + ` otherwise install both again: ${INSTALL}`;
+    + ` otherwise install both again: ${again(dirname(path))}`;
 }
 
 /** The shared libraries this process itself was loaded with; the worker is made by the same Bun and needs the same. */
@@ -162,7 +180,6 @@ function filterFile(): number {
   return r;
 }
 
-const MAC = process.platform === "darwin";
 const TICK = 10; // ms per clock tick in /proc/PID/stat; USER_HZ is 100 on x86-64 and ARM64
 
 class Worker {
@@ -448,6 +465,8 @@ export class Engine {
       }
       if (!w && !why) r.unstarted = true;
       if (!w && !why && this.#o.without) throw new Error("agent code can't run here: " + this.#o.without);
+      const gone = w || why || !(BUILT || this.#o.program) ? null : fault(this.#o.program ?? program()[0]!, true);
+      if (gone !== null) throw new Error("agent code can't run here: " + gone);
       if (!w && !why) throw new Error(MAC || Bun.which("bwrap", { PATH: "/usr/bin:/bin" }) ? "the engine's process did not start"
         : "agent code needs bubblewrap, and /usr/bin/bwrap isn't there; install it with your system's package manager");
       if (w && !why) {

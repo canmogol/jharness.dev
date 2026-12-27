@@ -32,7 +32,7 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-27
 | WebKit, TinyCC, BoringSSL, lol-html, lsquic, ls-qpack, Highway, rust-argon2 | The commits in Bun's `scripts/build/deps/` |
 | Polyfills and what they need | npm, the versions in Bun's `src/node-fallbacks/bun.lock` |
 | Rust crates | crates.io, the versions in Bun's `Cargo.lock` |
-| Works that Bun ported or names without a version | The newest commit or version on the day the script ran; `works.txt` names it for each |
+| Works that Bun ported or names without a version | The newest commit or version on the day the script first ran for that Bun; `works.txt` names it for each, and a later run takes it again |
 | The model helper | JHarness, tag `v0.0.6` |
 | JLine 4.7.1, java-diff-utils 4.18, jsoup 1.24.1, picocli 4.7.7 | Their repositories at the tags of those versions |
 
@@ -42,10 +42,12 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-27
 | --- | --- |
 | The next Bun links another library | The script follows the new LICENSE.md and `Cargo.lock`; the test asks for it by the version, and the difference shows what is new |
 | A work has no license file | The script says so in its place, with what the package's manifest says; a work of which nothing is found stops it |
-| A library that Bun's LICENSE.md and lock files don't name | Not found by the script. The notices of source files are the second net |
+| A library that Bun's LICENSE.md and lock files don't name | Not found by the script. Notices anywhere in the source files are the second net, and a hand-kept list (`REMARKED`) names the works that only a remark mentions |
 | `jharness` itself is replaced while it runs | Linux then names its old file, which is gone; the path is read at the start |
 | `jharness` is a link in another folder | The folder of the real file is looked in and named, as before |
-| The engine is taken away while a session runs | The steps fail as before: the look is taken once, when the session opens |
+| The engine is taken away while a session runs, as by `brew upgrade`, which deletes the old version's folder | The next step says that JHarness was updated or removed while it ran, and how to go on. The session can't: macOS starts a program by its path only, and on Linux an open file of the engine would have to be handed through bubblewrap, whose options for that differ by version, or be bound from `/proc`, which the program closes to others (D-262) |
+| The engine's file is there and can't run: not executable, a folder, a web page saved under its name | It is named with what is wrong, at the start |
+| The program is Homebrew's | The messages say `brew reinstall jharness` in place of the installer's command |
 | An update replaces both files while a session runs | The next step gets the new engine; the notice names both versions and says to start JHarness again |
 | An engine that lies about its version | It is the file beside the program, which whoever wrote it controls anyway. Its text is shown only in a version's shape |
 
@@ -60,3 +62,4 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-27
 | The TypeScript follows JHarness 0.0.6's Java and the behavior of the Java libraries. Which of it is a derived work? | Those files that name a library's table, algorithm or messages are treated as derived |
 | The GraalVM terms cover what Native Image puts into the model helper; GraalVM's own list of third-party works isn't in 0.0.6's notices | As in 0.0.6 |
 | Works that Bun ported without naming a version have the text of the newest commit | `works.txt` names each commit |
+| Bun's signal descriptions name a file of fish-shell, which is under the GPL version 2, as their source (`src/bun_core/Global.rs`). Are a few words for each signal a work? | Not listed; a question for Bun's authors |
