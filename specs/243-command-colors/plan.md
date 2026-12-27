@@ -1,6 +1,6 @@
 # Plan 243 — Colors in the rest of the slash commands
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-27
+Spec: `spec.md` · Status: Done · Created: 2026-12-27
 
 ## Approach
 

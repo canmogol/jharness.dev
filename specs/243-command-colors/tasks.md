@@ -19,7 +19,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T009 The seven commands in tmux with a dark and a light theme, and their words against the build from `master` (AC-01, AC-03, AC-04)
 - [x] T010 User guide, architecture, roadmap (AC-08)
-- [ ] T011 CI green (AC-01 to AC-08)
+- [x] T011 CI green (AC-01 to AC-08)
 
 ## Traceability
 

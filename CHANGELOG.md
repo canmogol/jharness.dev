@@ -1,6 +1,20 @@
 # Changelog
 
-<!-- last-commit: 5ed508d18b6a7ffe976d41ff2bf5207f9ad5e6ab -->
+<!-- last-commit: 7b4d2a40a21f69d4192732b48c08905e509f3030 -->
+
+## 2026-12-27 · 243 Colors in the rest of the slash commands
+
+- `/checks`, `/lsp`, `/network`, `/plugins`, `/processes`, `/reviewer` and `/view` use the theme's colors: what is on, running or passed, what is off or asked, and what failed or is refused show at a glance. The words stay the same, and `NO_COLOR` turns the colors off.
+- `/network` dims the lines that decide nothing, such as the `allow` lines of a project you don't trust.
+
+## 2026-12-27 · 242 Licence texts, and a word about a missing engine
+
+- The archives carry the licence texts and notices of all that the programs contain, and the steps to build JHarness with a changed copy of its LGPL parts.
+- When `jharness-engine` is missing beside `jharness`, can't be run or is another version's, JHarness says so, and how to install both. When JHarness is updated or removed while it runs, it says to start it again.
+
+## 2026-12-27 · 241 Agent code runs on Linux without systemd
+
+- On Linux systems without `systemd-run`, or with a session folder that is gone, the agent's code runs without the hard memory limit, and JHarness says so once. Before, it didn't run at all.
 
 ## 2026-12-27 · 240 JHarness goes on in TypeScript on Bun
 
