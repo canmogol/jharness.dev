@@ -274,6 +274,17 @@ Last updated: 2026-12-27
 | D-263 | A project's configuration of every kind loads only from a real `.jharness` folder with real entries, never through a link; of linked settings and network rules only a named few entries that make JHarness stricter count. The agent's own calls can't change a `.jharness` folder at any depth of the workspace (spec 229) | Accepted |
 | D-264 | Git's file-changing steps (`switch`, the merge of `pull`, `restore`) get at least the default time (`timeouts.process`), even when the agent asks for less (spec 232) | Accepted |
 | D-265 | Code that lacks only its opening js line and ends with the closing one runs; other code that didn't run gets up to two reminders, counted again after a run; a turn whose last reply still holds such code ends with `no_action`, exit code 1 with `-p`. Amends D-116 (spec 221) | Accepted |
+| D-300 | TypeScript on Bun instead of Java on GraalVM | Accepted; changes D-001, D-021 and D-140 |
+| D-301 | A locked process for each run of agent code | Accepted; replaces D-002 and the polyglot parts of D-003 and D-004 |
+| D-302 | What agent code needs from the system | Accepted |
+| D-303 | One kind of build, three systems | Accepted |
+| D-304 | The original is the spec, and is compared, not only tested | Ended with the move (D-310) |
+| D-305 | How the port was run | Ended with the move (D-310) |
+| D-306 | Existing files stay valid | Accepted |
+| D-307 | Our own HTTP client, not fetch | Accepted |
+| D-308 | Our own line editor and terminal, behaving as JLine did | Accepted |
+| D-309 | What a project's deny list decides | Accepted |
+| D-310 | JHarness goes on in TypeScript on Bun, in this repository; the Java version ends with 0.0.6 | Accepted |
 
 ---
 
@@ -4587,7 +4598,6 @@ The procedure is in `docs/adversarial-review.md`.
 | Older bubblewrap | Below 0.8 (no `--ro-bind-fd`): `processes.readable` folders are bound by path, with one start-up notice naming the version and the F-13 risk; a tool's `reads` and deny-list read-backs are refused |
 | Older glibc | Below 2.34 (no `addclosefrom_np`): the same, reported once at start |
 | D-232 | Its user-namespace step in "spec 201's helper" is left to the containers spec, since spec 201 needed no helper |
-| D-310 | JHarness goes on in TypeScript on Bun, in this repository; the Java version ends with 0.0.6 | Accepted |
 | Other binds | System, toolchain and home-default binds stay by path for now (gap F-14) |
 
 **Why.** Refusing every run on Ubuntu 22.04 and RHEL 9 whenever `processes.readable` is set would stop git, builds and language servers there; where hidden data is at stake (`reads`, read-backs) the run is still refused.
