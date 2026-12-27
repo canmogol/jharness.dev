@@ -5,7 +5,7 @@ Usage:
   soak.py run BINARY [--minutes M] [--turns N] [--out DIR] [--sample-every S] [--clear-every K]
   soak.py analyze DIR
 
-`run` starts the native binary's TUI in a pseudo-terminal with recorded model replies (--replay) and sends turn
+`run` starts the TUI in a pseudo-terminal with recorded model replies (--replay) and sends turn
 after turn until M minutes (default 3) or N turns have passed. The turns cycle through JS runs, file writes and reads,
 listFiles and grep (rg), git (add, commit, status, log), api.http to a local server through the egress proxy, a
 foreground subagent, an MCP server's tool, and a reply with no code; every K turns (default 25) /clear empties the
@@ -225,6 +225,43 @@ def folder_size(path):
     return total, entries
 
 
+def temp_folders(jtmp, session_tmp):
+    """Where JHarness's temporary files are: the private TMPDIR, which it uses on macOS, and the folder that its session
+    named in sandbox.os, which on Linux is in /tmp whatever TMPDIR says."""
+    inside = session_tmp and os.path.realpath(session_tmp).startswith(os.path.realpath(jtmp) + os.sep)
+    return [jtmp] if inside or not session_tmp else [jtmp, session_tmp]
+
+
+def temp_left(jtmp, session_tmp):
+    """What is still there after the end. A session that never named its folder leaves nothing to look at: that counts too."""
+    if not session_tmp:
+        return ["(the session named no temporary folder)"]
+    left = [session_tmp] if len(temp_folders(jtmp, session_tmp)) == 2 and os.path.exists(session_tmp) else []
+    for folder in temp_folders(jtmp, session_tmp):
+        for root, dirs, files in os.walk(folder):
+            left += [os.path.relpath(os.path.join(root, n), folder) for n in dirs + files]
+    return sorted(left)[:50]
+
+
+def engines_kb(pids):
+    """Resident memory of the engines among these processes, where the agents' JavaScript lives."""
+    if sys.platform.startswith("linux"):
+        total = 0
+        for p in pids:
+            try:
+                with open(f"/proc/{p}/status") as f:
+                    st = dict(line.split(":", 1) for line in f if ":" in line)
+            except OSError:
+                continue
+            # Its sandbox shows it as /engine.
+            if st["Name"].strip() == "engine":
+                total += int(st.get("VmRSS", "0").split()[0])
+        return total
+    out = subprocess.run(["ps", "-A", "-o", "pid=,rss=,comm="], capture_output=True, text=True, check=False).stdout
+    rows = [line.split(None, 2) for line in out.splitlines()]
+    return sum(int(r[1]) for r in rows if len(r) == 3 and int(r[0]) in pids and os.path.basename(r[2].strip()) == "jharness-engine")
+
+
 def process_stats(pid):
     if sys.platform.startswith("linux"):
         st = {}
@@ -402,7 +439,7 @@ def setup(out, port, max_turns):
     here = os.path.dirname(os.path.abspath(__file__))
     os.makedirs(os.path.join(ws, "mcp"))
     mcp = os.path.join(ws, "mcp", "fake_mcp_server.py")
-    shutil.copyfile(os.path.join(os.path.dirname(here), "jharness-agent", "src", "test", "resources", "fake_mcp_server.py"), mcp)
+    shutil.copyfile(os.path.join(os.path.dirname(here), "test", "mcp", "fake_mcp_server.py"), mcp)
     with open(os.path.join(jh, "settings.json"), "w") as f:
         json.dump({"mcp": {"servers": {"fake": {"command": "python3", "args": ["-I", mcp]}}}}, f)
     with open(os.path.join(jh, "network.rules"), "w") as f:
@@ -440,10 +477,10 @@ def run(args):
     # A time-boxed run gets replies for more turns than it can send; the recording is read once, at start.
     max_turns = args.turns or int(args.minutes * 60 * MAX_TURNS_PER_SECOND) + 50
     home, ws = setup(out, port, max_turns)
-    # A short private java.io.tmpdir: JHarness's session folder (and the proxy socket in it) lands there, so a file left
-    # behind is JHarness's own; the path stays under the 104-byte limit of a Unix socket's name.
+    # A short private TMPDIR: on macOS JHarness's session folder (and the proxy socket in it) lands there, so a file left
+    # behind is JHarness's own; the path stays under the 104-byte limit of a Unix socket's name. temp_folders() has Linux's.
     jtmp = tempfile.mkdtemp(prefix="jhsoak-")
-    argv = [binary, f"-Djava.io.tmpdir={jtmp}", "--home", home, "--cwd", ws, "--replay", os.path.join(out, "replay.jsonl"), "--mode", "auto"]
+    argv = [binary, "--home", home, "--cwd", ws, "--replay", os.path.join(out, "replay.jsonl"), "--mode", "auto"]
     pid, fd = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "xterm-256color"
@@ -466,8 +503,9 @@ def run(args):
         kids = descendants(pid, table)
         for k in kids:
             seen[k] = table[k][1]
-        s = {"t": round(time.time() - start, 2), "turns": log.turns, **process_stats(pid), "children": len(kids), "log_bytes": log.size()}
-        s["tmp_bytes"], s["tmp_entries"] = folder_size(jtmp)
+        s = {"t": round(time.time() - start, 2), "turns": log.turns, **process_stats(pid), "engines_kb": engines_kb(kids), "children": len(kids), "log_bytes": log.size()}
+        sizes = [folder_size(f) for f in temp_folders(jtmp, log.tmp)]
+        s["tmp_bytes"], s["tmp_entries"] = (sum(x) for x in zip(*sizes))
         with sample_lock:
             samples.append(s)
             # Written as it goes, so a run that is killed (a CI timeout) still leaves its samples.
@@ -562,10 +600,7 @@ def run(args):
     log.poll()
     table = proc_table()
     result["leftover_processes"] = sorted(p for p, st in seen.items() if p in table and table[p][1] == st)
-    left = []
-    for root, dirs, files in os.walk(jtmp):
-        left += [os.path.relpath(os.path.join(root, n), jtmp) for n in dirs + files]
-    result["leftover_tmp"] = sorted(left)[:50]
+    result["leftover_tmp"] = temp_left(jtmp, log.tmp)
     result.update({"step_errors": log.step_errors, "model_errors": log.model_errors, "errors": log.errors[:20],
                    "http_hits": Hits.count, "approvals": term.approvals, "resends": resends[0], "session_tmp": log.tmp, "log": log.path,
                    "seconds": round(time.time() - start, 1)})

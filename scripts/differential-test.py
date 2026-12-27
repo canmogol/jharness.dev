@@ -41,7 +41,7 @@ class NormaliseTest(unittest.TestCase):
         self.assertEqual([{"id": "p1"}], e["rows"])
 
     def test_limits_and_counts_stay_visible(self):
-        # A native build that read a limit wrongly must still differ: only timings are placeholders.
+        # A build that reads a limit wrongly must still differ: only timings are placeholders.
         e = self.n.event(ev("sandbox.watchdog", wallClockMs=30000, timeoutMs=10000, cpuLimitMs=2000, items=3, waitedMs=7))
         self.assertEqual((30000, 10000, 2000, 3, "<N>"),
                          (e["wallClockMs"], e["timeoutMs"], e["cpuLimitMs"], e["items"], e["waitedMs"]))
@@ -67,7 +67,8 @@ class NormaliseTest(unittest.TestCase):
 
     def test_paths_longest_first(self):
         self.assertEqual("<WS>/a.txt and <OUT>/home", self.n.text("/tmp/a/out/ws/a.txt and /tmp/a/out/home"))
-        self.assertEqual("<JTMP>/jharness-<N>/tmp", self.n.text("/tmp/j/jharness-123456789/tmp"))
+        self.assertEqual("<JTMP>/jharness-<N>/tmp", self.n.text("/tmp/j/jharness-a1B2c3/tmp"))
+        self.assertEqual("<JTMP>/jharness-engine", self.n.text("/tmp/j/jharness-engine"))
 
     def test_durations_and_pids_but_not_counts(self):
         e = self.n.event(ev("process.completed", durationMs=12, waitedMs=3, pid=999, exitCode=1, lines=4))
@@ -163,7 +164,7 @@ class AllowTest(unittest.TestCase):
         a = stream([ev("sandbox.os", mechanism="bubblewrap")])
         b = stream([ev("sandbox.os", mechanism="seatbelt")])
         self.assertIsNone(diff.compare(a, b, self.allow(entries, "os")))
-        self.assertIsNotNone(diff.compare(a, b, self.allow(entries, "runtime")))
+        self.assertIsNotNone(diff.compare(a, b, self.allow(entries, "repeat")))
 
     def test_the_views_copy_of_an_event_is_masked_like_the_event(self):
         entries = [{"type": "sandbox.os", "field": "mechanism", "pairs": ["os"], "reason": "bubblewrap or seatbelt"},
@@ -172,7 +173,7 @@ class AllowTest(unittest.TestCase):
         a = stream([ev("view.event", data={"type": "sandbox.os", "mechanism": "bubblewrap"})])
         b = stream([ev("view.event", data={"type": "sandbox.os", "mechanism": "seatbelt"})])
         self.assertIsNone(diff.compare(a, b, allow))
-        self.assertIsNotNone(diff.compare(a, b, self.allow(entries, "runtime")))
+        self.assertIsNotNone(diff.compare(a, b, self.allow(entries, "repeat")))
         self.assertIsNotNone(diff.compare(stream([ev("view.event", data={"type": "sandbox.os", "tmp": "/a"})]),
                                           stream([ev("view.event", data={"type": "sandbox.os", "tmp": "/b"})]), allow))
         self.assertIsNone(diff.compare(stream([ev("a"), ev("view.event", data={"type": "process.retried"})]),
@@ -209,7 +210,7 @@ class AllowTest(unittest.TestCase):
             self.allow([{"type": "x", "field": "y", "pairs": ["os"]}])
 
     def test_the_checked_in_list_loads_and_gives_reasons(self):
-        for pair in ("runtime", "os", "repeat"):
+        for pair in ("os", "repeat"):
             for e in diff.load_allow(diff.ALLOW, pair):
                 self.assertGreater(len(e["reason"]), 10, e)
 

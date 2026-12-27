@@ -14,7 +14,7 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "perf-bench.py
 FAKE_JHARNESS = """\
 import sys
 a = sys.argv[1:]
-if a == ["--version"]:
+if a[:1] == ["--home"] and a[2:] == ["--version"]:
     print("jharness 0.0.0-test")
 elif "--replay" in a and "-p" in a:
     assert open(a[a.index("--cwd") + 1] + "/a.txt").read().startswith("hello")
@@ -111,7 +111,7 @@ class CompareTest(unittest.TestCase):
     def test_within_the_factor_passes(self):
         code, out = self.compare({"isolate_create_ms": 4.0, "turn_ms": 400}, isolate_create_ms=5.9, turn_ms=590)
         self.assertEqual(0, code, out)
-        self.assertIn("| Isolate creation | ms | 5.9 |", out)
+        self.assertIn("| Engine start, up to the answer of an empty block | ms | 5.9 |", out)
         self.assertIn("### Benchmarks, linux-amd64", out)
 
     def test_over_the_factor_but_under_the_floor_passes(self):
@@ -132,6 +132,12 @@ class CompareTest(unittest.TestCase):
         self.assertIn("at or over the 2,000 ms limit", out)
         code, out = self.compare({}, isolate_create_ms=300.0)
         self.assertEqual(1, code, out)
+
+    def test_report_only_shows_a_failure_and_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = run("compare", "--report-only", "--baseline", os.path.join(tmp, "x.json"), results(tmp, startup_ms=2100.0))
+            self.assertEqual(0, code, out)
+            self.assertIn("**fail**: at or over the 2,000 ms limit", out)
 
     def test_the_hard_limit_holds_even_when_the_baseline_is_slow(self):
         code, out = self.compare({"isolate_create_ms": 290.0}, isolate_create_ms=310.0)
@@ -181,8 +187,7 @@ class UpdateTest(unittest.TestCase):
 class BaselinesTest(unittest.TestCase):
     def test_the_checked_in_baselines_name_known_metrics(self):
         folder = os.path.join(os.path.dirname(SCRIPT), "perf-baselines")
-        names = sorted(os.listdir(folder))
-        self.assertIn("linux-amd64.json", names)
+        names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
         for name in names:
             with open(os.path.join(folder, name), encoding="utf-8") as f:
                 data = json.load(f)

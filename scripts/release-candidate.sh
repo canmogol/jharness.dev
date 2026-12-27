@@ -5,7 +5,7 @@
 # Usage: scripts/release-candidate.sh RUN_ID OUTDIR
 #   RUN_ID: a successful `ci` run, e.g. from `gh run list --workflow ci --branch release-vX.Y.Z --event workflow_dispatch`;
 #   the macOS archive comes from the successful `ci-macos` run of the same commit (spec 116) that was started the same
-#   way: a pull request's builds aren't fully optimized (D-143).
+#   way: a pull request's runs build its merge with master, not the commit.
 set -eu
 if [ $# -ne 2 ]; then
   echo "usage: scripts/release-candidate.sh RUN_ID OUTDIR" >&2

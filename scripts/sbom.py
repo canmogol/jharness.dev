@@ -34,7 +34,7 @@ def sbom(target):
     if zipped is None:
         raise SystemExit(f"sbom: scripts/bun.sha256 has no {BUN[target]}")
     archives = dict(reversed(line.split()) for line in text("scripts/model-helper.sha256").splitlines() if line.strip())
-    main, runtime = f"pkg:github/canmogol/bun-jharness@v{version}", f"pkg:github/oven-sh/bun@bun-v{bun}"
+    main, runtime = f"pkg:github/canmogol/jharness.dev@v{version}", f"pkg:github/oven-sh/bun@bun-v{bun}"
     source = "https://github.com/canmogol/jharness.dev"
     helper = "pkg:github/canmogol/jharness.dev@v0.0.6"
     return {

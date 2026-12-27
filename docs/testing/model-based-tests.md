@@ -1,12 +1,13 @@
 # Model-based tests and the TLA+ model
 
-The session flow as a small model of its states and steps, checked two ways (spec 181, D-217): seeded JUnit runs drive
+The session flow as a small model of its states and steps, checked two ways (spec 181, D-217): seeded runs drive
 the real terminal UI and session through random sequences of steps, and TLC checks a TLA+ model of the same flow.
 
 | Check | What it runs | Where |
 | --- | --- | --- |
-| `SessionFlowModelTest` | Random step sequences from a seed against the live `Tui`, `Session`, agent loop, subagent runner and terminal prompter, the real state compared with the model's after every step; fixed sequences for each bug it found | jharness-cli, `JVM tests`, every target |
-| `InterruptRaceTest` | Esc's late interrupt held until the next turn runs, as on a busy machine; a late Esc neither cancels nor marks the next turn | jharness-agent, `JVM tests`, every target |
+| `SessionFlowModelTest` | Random step sequences from a seed against the live terminal UI, session, agent loop, subagents and questions, the real state compared with the model's after every step; fixed sequences for the bugs it found | `test/cli/sessionflow.test.ts` |
+| `InterruptRaceTest` | A late Esc neither cancels nor marks the next turn | `test/agent/loop.test.ts` |
+| `test/agent/orders.test.ts` | What the model leaves out: prompts, Esc, answers, other models and modes, reloads, compactions, undo and the session's end in random orders, against a model that is slow, fails or never answers. It has no model of the states, but checks what must hold in each | the same file |
 | `scripts/tlc-check.sh` | TLC on `tla/SessionFlow.tla`: every invariant and property holds; the flow before the spec's fixes breaks them | `ci.yml`'s `tla` job, every PR |
 
 ## The flow
@@ -28,10 +29,10 @@ delivered, or was stopped.
 | `SUB_DONE`, `SUB_ASK`, `SUB_ANSWER` | A background subagent's model replies, writes a file (held question), or the browser answers it | Finished replies start an automatic turn when the main agent is idle; a turn delivers them |
 | `STOP` | Types `/stop sub-N` | Stopped; its reply starts no turn |
 
-After every step the test waits (`Await.until`, never a sleep) until the real state is the model's: whether a main
+After every step the test waits until the real state is the model's: whether a main
 turn runs, the queue, whose model call waits, the question asked in the terminal, each subagent's status, whether a reply
 waits for delivery, and the main turns started and ended with their prompts and stop reasons. The model gives no reply
-of its own: `GatedModel`, the test's fake model, answers each agent's call only when the test says, so every step ends
+of its own: `GatedModel` (`test/cli/gated.ts`), the test's fake model, answers each agent's call only when the test says, so every step ends
 where each agent waits on the model or the user and the run is the same every time. At the end, `/exit`: no model call
 waits, no subagent runs, every turn that started ended, and each typed message went to the model exactly once, in order,
 unless `/exit` dropped it from the queue.
@@ -39,23 +40,26 @@ unless `/exit` dropped it from the queue.
 ## Seeds
 
 ```sh
-mvn -B -ntp -pl jharness-cli -am test -Dtest=SessionFlowModelTest -Dsurefire.failIfNoSpecifiedTests=false
+bun test ./test/cli/sessionflow.test.ts        # about 20 seconds
 ```
 
-| Property | Default | What it sets |
+| Variable | Default | What it sets |
 | --- | --- | --- |
-| `jharness.seed` | `Tries.DEFAULT_SEED` | The base seed, as for the property tests |
-| `jharness.flow.runs` | 12 | Sequences per run |
-| `jharness.flow.steps` | 24 | Steps per sequence |
-| `jharness.flow.seed` | none | Runs only this sequence: the seed a failure printed |
+| `JHARNESS_SEED` | 1212 | The base seed, as for the property tests |
+| `JHARNESS_FLOW_RUNS` | 12 | Sequences per run |
+| `JHARNESS_FLOW_STEPS` | 24 | Steps per sequence |
+| `JHARNESS_FLOW_SEED` | none | Runs only this sequence: the seed a failure printed |
+| `ORDERS`, `ORDERS_FROM` | 12, 1 | How many random orders `test/agent/orders.test.ts` plays, and from which seed |
 
 A failure prints the seed, the steps, the model's state and the real one, and the screen's last lines. Rerun it with
-`-Djharness.flow.seed=S`, then add the steps as a fixed sequence beside the others once the bug is fixed.
+`JHARNESS_FLOW_SEED=S`, then add the steps as a fixed sequence beside the others once the bug is fixed.
 
 ## The TLA+ model
 
-`tla/SessionFlow.tla` has the same states and steps. Esc has two parts there, as in the code: it cancels the model
-call, which ends the turn, and its interrupt of the turn's thread lands after.
+`tla/SessionFlow.tla` has the same states and steps. It was written for the Java version and is unchanged: it describes the
+session flow, not the language. Esc has two parts there, as it had in Java: it cancels the model call, which ends the turn, and
+its interrupt of the turn's thread lands after. Here no thread is interrupted;
+a late Esc names the turn it was for, which `InterruptRaceTest` checks.
 
 | Property | Kind | Holds that |
 | --- | --- | --- |
@@ -81,6 +85,8 @@ scripts/tlc-check.sh
 ```
 
 ## Bugs found
+
+All in the Java version, whose seeds they are; the regression tests are ported.
 
 | Seed | Bug | Fix | Regression test |
 | --- | --- | --- | --- |

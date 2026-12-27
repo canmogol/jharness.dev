@@ -1,7 +1,8 @@
 #!/bin/sh
 # Spec 178, D-214: checks install.sh's attestation step against a stand-in gh, with a stand-in release in a file://
 # folder: a passing attestation installs, a failing one or one gh couldn't check installs nothing, gh missing or logged out installs with a
-# line saying how to check by hand, and --require-attestation refuses both. test/release.test.ts runs it.
+# line saying how to check by hand, and --require-attestation refuses both. Then what the installer puts in place: all programs or none,
+# over an earlier version too. The lint job and test/release.test.ts run it.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -82,11 +83,11 @@ refused() { [ "$status" != 0 ] && [ ! -e "$bin/jharness" ] && [ ! -e "$bin/jharn
 
 install pass "$work/gh"
 installed || fail "a passing attestation didn't install: $err"
-echo "$out" | grep -q "Checked the build attestation: canmogol/bun-jharness's release workflow built jharness-" \
+echo "$out" | grep -q "Checked the build attestation: canmogol/jharness.dev's release workflow built jharness-" \
   || fail "no line saying the attestation was checked: $out"
-echo "$args" | grep -q -- "--repo canmogol/bun-jharness --signer-workflow canmogol/bun-jharness/.github/workflows/release.yml" \
+echo "$args" | grep -q -- "--repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml" \
   || fail "gh wasn't asked for this repository's release workflow: $args"
-echo "$args" | grep -q -- "--source-ref refs/heads/master" || fail "gh wasn't asked for a build from master: $args"
+echo "$args" | grep -q -- "--source-ref refs/tags/v9.9.9" || fail "gh wasn't asked for a build from the archive's own tag: $args"
 
 # Spec 199: the notices go to share/doc/jharness beside the install folder, or to JHARNESS_DOC_DIR.
 for f in LICENSE THIRD-PARTY-NOTICES.md third-party-licenses/MIT.txt; do
@@ -224,7 +225,7 @@ refused || fail "--require-attestation installed with gh logged out"
 
 install pass "$work/no-such-gh"
 installed || fail "no gh didn't install: $err"
-echo "$out" | grep -q "wasn't checked (gh isn't installed); SHA256SUMS matched. To check it: gh attestation verify jharness-.*.tar.gz --repo canmogol/bun-jharness --signer-workflow canmogol/bun-jharness/.github/workflows/release.yml --source-ref refs/heads/master" \
+echo "$out" | grep -q "wasn't checked (gh isn't installed); SHA256SUMS matched. To check it: gh attestation verify jharness-.*.tar.gz --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml --source-ref refs/tags/v9.9.9" \
   || fail "no line on checking by hand: $out"
 
 export JHARNESS_ATTESTATION=require
@@ -253,6 +254,57 @@ refused || fail "a tampered archive was installed"
 echo "$err" | grep -q "doesn't match SHA256SUMS" || fail "no checksum message: $err"
 [ -z "$args" ] || fail "gh was asked about a tampered archive"
 cp "$work/good" "$dist/SHA256SUMS"
+
+# Over the Java version, which was one program and its helper: both are replaced and the engine comes with them.
+old_install() {
+  bin="$work/bin$((n + 1))"
+  mkdir -p "$bin"
+  printf '#!/bin/sh\necho jharness 0.0.6\n' > "$bin/jharness"
+  echo old helper > "$bin/jharness-model-helper"
+  chmod 755 "$bin/jharness" "$bin/jharness-model-helper"
+}
+for t in linux-amd64 linux-aarch64 macos-aarch64; do
+  echo new helper > "$work/pkg/jharness-$t/jharness-model-helper"
+  tar -C "$work/pkg" -czf "$dist/jharness-$t.tar.gz" "jharness-$t"
+done
+(cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
+old_install
+install pass "$work/gh"
+installed || fail "an update of 0.0.6 didn't install: $err"
+[ "$("$bin/jharness")" = "jharness 9.9.9" ] && [ "$(cat "$bin/jharness-model-helper")" = "new helper" ] || fail "an update of 0.0.6 left an old program"
+[ "$(ls -A "$bin" | tr '\n' ' ')" = "jharness jharness-engine jharness-model-helper " ] || fail "an update left $(ls -A "$bin")"
+
+# An update that breaks off halfway puts back what was there; a first install leaves nothing.
+cat > "$work/path/mv" <<'EOF'
+#!/bin/sh
+case "$2 $3" in */.jharness.*.new*/jharness) echo "mv: no" >&2; exit 1 ;; esac
+PATH=$REAL_PATH exec mv "$@"
+EOF
+chmod 755 "$work/path/mv"
+rm "$work/path/cp"
+old_install
+PATH="$work/path:$PATH"
+install pass "$work/gh"
+PATH=$REAL_PATH
+[ "$status" != 0 ] || fail "a program that couldn't be put in place didn't stop the install"
+echo "$err" | grep -q "couldn't put jharness into $bin; what was there before is back" || fail "no message about the program: $err"
+[ "$("$bin/jharness")" = "jharness 0.0.6" ] && [ "$(cat "$bin/jharness-model-helper")" = "old helper" ] || fail "a broken update changed a program"
+[ "$(ls -A "$bin" | tr '\n' ' ')" = "jharness jharness-model-helper " ] || fail "a broken update left $(ls -A "$bin")"
+PATH="$work/path:$PATH"
+install pass "$work/gh"
+PATH=$REAL_PATH
+[ "$status" != 0 ] && [ -z "$(ls -A "$bin")" ] || fail "a broken first install left $(ls -A "$bin")"
+
+# An archive that doesn't say its version, as 0.0.6's doesn't.
+cp -R "$work/pkg" "$work/pkg-0.0.6"
+for t in linux-amd64 linux-aarch64 macos-aarch64; do
+  rm "$work/pkg-0.0.6/jharness-$t/sbom.cdx.json"
+  tar -C "$work/pkg-0.0.6" -czf "$dist/jharness-$t.tar.gz" "jharness-$t"
+done
+(cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
+install pass "$work/gh"
+refused || fail "an archive without a version was installed"
+echo "$err" | grep -q "doesn't say which version it holds; nothing was installed" || fail "no message about the missing version: $err"
 
 # An archive without the engine installs nothing: jharness alone can't run agent code.
 rm "$work"/pkg/jharness-*/jharness-engine
