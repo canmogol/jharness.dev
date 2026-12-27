@@ -9,6 +9,7 @@ On a Linux machine without the program `systemd-run`, no agent code runs at all,
 | Case | Now | After |
 | --- | --- | --- |
 | `systemd-run` isn't installed, or can't be started | Every step fails: the engine's process can't be started | The step runs; the notice says once that there is no hard memory limit |
+| `XDG_RUNTIME_DIR` names a folder that isn't there, as after a session has ended or in a container | Every step fails the same way | The step runs |
 | `systemd-run` is there, no user session | The first try fails, the next goes without; the notice is given | Unchanged |
 
 ## Roadmap items
@@ -23,7 +24,8 @@ On a Linux machine without the program `systemd-run`, no agent code runs at all,
 
 ## Design
 
-JHarness looks for `systemd-run` in the same folders it starts it from (`/usr/bin`, `/bin`) before it uses it. Where it is missing, the engine starts under bubblewrap alone, with the host's own watch on memory, as the existing way without a session does.
+- When `systemd-run` can't be started at all, being missing or broken, the engine starts under bubblewrap alone at once, as the way without a user session does. The memory limit is then watched by the host only, and so is the number of threads, which the system limits to 64 otherwise.
+- The system call filter goes through a file that has no name any more once bubblewrap reads it. Where the session's own folder isn't there, it is made in `/tmp`.
 
 ## Acceptance criteria
 
@@ -31,6 +33,7 @@ JHarness looks for `systemd-run` in the same folders it starts it from (`/usr/bi
 | --- | --- |
 | AC-01 | Without a `systemd-run` that can be started, the first run of agent code succeeds |
 | AC-02 | The notice about the missing hard memory limit is given, once |
+| AC-04 | A `XDG_RUNTIME_DIR` whose folder is missing doesn't stop agent code |
 | AC-03 | With `systemd-run` and a user session the engine has its memory and task limits from the system, as before |
 
 ## Out of scope

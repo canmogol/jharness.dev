@@ -1,7 +1,9 @@
 // The layers of the engine's lock, each looked at by itself: an escape attempt fails while any one of them holds, so it doesn't
 // say when another is lost.
-import { afterEach, describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Engine, PROFILES, type Options } from "../../src/engine/engine.ts";
 import * as Seccomp from "../../src/engine/seccomp.ts";
 import { ENGINE, files } from "../support/engine.ts";
@@ -67,15 +69,30 @@ describe.if(LINUX)("a running engine", () => {
     if (!group.endsWith(".scope") || group === /^0::(.*)$/m.exec(of(process.pid, "cgroup"))![1]) return;
     expect([limit("memory.max"), limit("memory.swap.max"), limit("pids.max")]).toEqual([String(PROFILES.main.memory), "0", "64"]);
   });
-  test("runs where systemd-run is missing, and says once what is missing", async () => {
-    // In a host of its own: what it finds out about systemd holds for the whole program.
-    const host = Bun.spawn([process.execPath, "-e", `
-      const { Engine, PROFILES } = await import(${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")}), notices = [];
-      const e = new Engine(PROFILES.main, { program: ${JSON.stringify(ENGINE)}, scopeProgram: "no-systemd-run", onNotice: n => { notices.push(n); } });
-      const runs = [await e.run("1 + 1", () => "{}"), await e.run("2 + 2", () => "{}")];
-      e.close();
-      console.log(JSON.stringify([runs.map(r => [r.status, r.value]), notices.length]));`], { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "inherit" });
-    expect(JSON.parse(await new Response(host.stdout).text())).toEqual([[["ok", "2"], ["ok", "4"]], 1]);
+  // Each in a host of its own: what it finds out about systemd holds for the whole program.
+  describe("where the system lacks something for the hard memory limit", () => {
+    const at = mkdtempSync(join(tmpdir(), "jharness-test-lock-"));
+    afterAll(() => { rmSync(at, { recursive: true, force: true }); });
+    /** What the first run gives, with no process started ahead of it, and how often the user is told. */
+    async function first(options: string, env: Record<string, string> = {}): Promise<unknown> {
+      const session = Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].flatMap(k => process.env[k] ? [[k, process.env[k]!]] : []));
+      const host = Bun.spawn([process.execPath, "-e", `
+        const { Engine, PROFILES, NO_SCOPE } = await import(${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")}), notices = [];
+        const e = new Engine(PROFILES.main, { program: ${JSON.stringify(ENGINE)}, spare: false, onNotice: n => { notices.push(n === NO_SCOPE); }, ${options} });
+        const runs = [await e.run("1 + 1", () => "{}"), await e.run("2 + 2", () => "{}")];
+        e.close();
+        console.log(JSON.stringify([...runs.map(r => r.value ?? r.status), notices]));`], { env: { PATH: "/usr/bin:/bin", ...session, ...env }, stdin: "ignore", stdout: "pipe", stderr: "inherit" });
+      return JSON.parse(await new Response(host.stdout).text());
+    }
+    test("systemd-run is missing", async () => { expect(await first('scopeProgram: "no-systemd-run"')).toEqual(["2", "4", [true]]); });
+    test("systemd-run can't be started", async () => {
+      const broken = join(at, "systemd-run");
+      writeFileSync(broken, "\x7fELF and nothing that follows", { mode: 0o755 });
+      expect(await first(`scopeProgram: ${JSON.stringify(broken)}`)).toEqual(["2", "4", [true]]);
+    });
+    test("the session's folder is gone", async () => {
+      expect(await first('cgroup: "none"', { XDG_RUNTIME_DIR: join(at, "gone") })).toEqual(["2", "4", []]);
+    });
   });
   // Nobody is left to stop it then, and a script that is busy doesn't notice.
   test("ends when the host is killed", async () => {
