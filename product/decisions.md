@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-25
+Last updated: 2026-12-27
 
 ---
 
@@ -274,6 +274,7 @@ Last updated: 2026-12-25
 | D-263 | A project's configuration of every kind loads only from a real `.jharness` folder with real entries, never through a link; of linked settings and network rules only a named few entries that make JHarness stricter count. The agent's own calls can't change a `.jharness` folder at any depth of the workspace (spec 229) | Accepted |
 | D-264 | Git's file-changing steps (`switch`, the merge of `pull`, `restore`) get at least the default time (`timeouts.process`), even when the agent asks for less (spec 232) | Accepted |
 | D-265 | Code that lacks only its opening js line and ends with the closing one runs; other code that didn't run gets up to two reminders, counted again after a run; a turn whose last reply still holds such code ends with `no_action`, exit code 1 with `-p`. Amends D-116 (spec 221) | Accepted |
+| D-310 | JHarness goes on in TypeScript on Bun, in this repository; the Java version ends with 0.0.6 | Proposed (spec 240) |
 
 ---
 
@@ -5180,6 +5181,28 @@ Questions raised during design, the answers given, and why each mattered.
 | Q276 | What happens when a model's code lacks only its opening js line, and when its code never runs? | The first runs; other code gets two reminders, then the turn ends with `no_action` and `-p` exits with 1; a plain answer stays `done` | The user, 2026-12-21 and 2026-12-25 | D-265 |
 | Q277 | May git get up to 2 seconds to clean up its lock files on a time limit or Esc, before it is killed? | Yes, git only; other tools are killed at once | The user, 2026-12-25, spec 232 | D-028 |
 
+## D-310 — JHarness goes on in TypeScript on Bun, in this repository
+**Status: Proposed, 2026-12-27.** The user decided the direction on 2026-12-27 ("We will continue with the Bun implementation"); this text waits for their yes. D-300 to D-309 are the port's and come here with it.
+
+**Decision:**
+- The port of `canmogol/bun-jharness` moves into this repository with its history and becomes `master`. That repository is archived.
+- The Java version ends with 0.0.6. Its code stays on branch `java` and at tag `v0.0.6`. There is no 0.0.7 in Java.
+- No code without a spec again (Article XI as before the port). What 0.0.6 did stays right until a spec changes it. `product/differences.md` is closed.
+- The quality checks the Java version had come back as far as they make sense for TypeScript, before new features.
+- JHarness should also work in containers, such as Kubernetes pods. How its sandbox works there gets its own spec and decision.
+
+**Why:**
+- Both versions do the same work, and keeping both means doing every fix twice.
+- Agent code runs in a locked process of its own, instead of inside JHarness's.
+- Both programs build in seconds on one machine for all systems. A native image takes about ten minutes, on each system.
+- A small turn takes 284 ms instead of 130, next to a model that answers in seconds; heavy work in agent code is faster, and an idle session takes 94 MB instead of 136.
+
+**Rejected:**
+- *Two versions side by side:* twice the work.
+- *Staying in the port's own repository:* the specs, decisions, website, releases, tap, branch rules and live evals are here.
+- *Copying the code without its history:* the reasons for many lines are in its commits.
+
+**Changes:** D-001, D-002, D-021 and D-140 no longer hold (D-300, D-301); D-304 and D-305 end with the move. D-095, D-137, D-186, D-215, D-224 and D-252 (releases, merging, reviews, live evals) hold on.
 ---
 
 ## Open items to settle before implementation

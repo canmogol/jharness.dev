@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 ---
 
@@ -319,3 +319,19 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - [ ] Rootless containers on Linux: Podman through `ProcessRunner`, `podman unshare` as an Article IV exception, the user-namespace step in spec 201's helper, typed `api` operations (pull, build, run, ps, logs, stop) with events, memory, CPU and PID limits, refused in LXC/Incus (D-232, after the current queue)
 - [ ] Compose on Linux: JHarness's own Compose parser, an allow-list check of every field and bind, services run as typed Podman commands (D-232, after the Linux runtime)
 - [ ] Rootless containers on macOS: a user-installed Podman machine, one VM per session on first use, `gvproxy` under Seatbelt reaching only the proxy (D-232, after Compose)
+
+---
+
+## JHarness on Bun
+
+JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open and speak of Java are read again when their turn comes.
+
+- [ ] JHarness on Bun moves into this repository: the port's code with its history, the Java code to branch `java`, every check that doesn't depend on the language kept (spec 240)
+- [ ] The first release on Bun, tested like the others, with an installer and a Homebrew formula that update 0.0.6
+- [ ] JHarness works in containers, Kubernetes pods among them: a sandbox for agent code and processes where Linux namespaces aren't to be had, and plain words about what is weaker there (user, 2026-12-27)
+- [ ] CI runs the tests on Linux x86-64, Linux ARM64 and macOS for each pull request with code, in parallel parts
+- [ ] Code checks for TypeScript: formatter, linter, promises nobody awaits, unused code, an architecture test that can't be fooled, CodeQL
+- [ ] Test strength: coverage floors, nightly fuzzing, mutation tests for the security code
+- [ ] Nightly and weekly runs: soak, load, Linux against macOS, live evals
+- [ ] An alert when a new Bun version is out, and Dependabot for the actions and development packages
+- [ ] Speed: benchmarks with limits, and a small turn that doesn't take twice as long as in 0.0.6
