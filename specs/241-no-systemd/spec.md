@@ -1,6 +1,6 @@
 # Spec 241 — Agent code runs on Linux without systemd
 
-Status: In progress · Phase: Bun · Created: 2026-12-27
+Status: Done · Phase: Bun · Created: 2026-12-27
 
 ## Summary
 

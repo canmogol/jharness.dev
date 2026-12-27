@@ -1,6 +1,6 @@
 # Spec 243 — Colors in the rest of the slash commands
 
-Status: Draft · Phase: Bun · Created: 2026-12-27
+Status: Done · Phase: Bun · Created: 2026-12-27
 
 ## Summary
 

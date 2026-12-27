@@ -1,6 +1,6 @@
 # Plan 242 — What the first release on Bun still needs
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-27
+Spec: `spec.md` · Status: Done · Created: 2026-12-27
 
 ## Constitution check
 
