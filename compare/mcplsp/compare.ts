@@ -9,6 +9,7 @@ import { parse as allSettings } from "../../src/config/settings.ts";
 import { EventBus, main as mainAt } from "../../src/events/bus.ts";
 import { parseExact, utf8, write, type Exact, type Fields } from "../../src/events/json.ts";
 import * as P from "../../src/events/paths.ts";
+import { words } from "../../src/events/pieces.ts";
 import { atOnce } from "../../src/events/slices.ts";
 import { Failed, position, wordAt, type Edit } from "../../src/lsp/codeedits.ts";
 import { count, diagnostic, missesFromMaven, seconds, shortly } from "../../src/lsp/diagnostics.ts";
@@ -436,7 +437,7 @@ async function run(q: { base: string; settings: string; steps: Step[] }): Promis
             }
             return said;
           }
-          default: return l.describe().join("\n").replace(/\d\d:\d\d:\d\d/g, "TIME");
+          default: return l.describe().map(words).join("\n").replace(/\d\d:\d\d:\d\d/g, "TIME");
         }
       });
       all += `\n# ${s.do}: ${r}`;

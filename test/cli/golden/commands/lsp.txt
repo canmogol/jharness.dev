@@ -1,0 +1,31 @@
+Language servers (languageServers in settings; /lsp off turns them off for this session):
+  java (jdtls): turned off in settings
+  typescript (typescript-language-server): turned off in settings
+  go (gopls): turned off in settings
+  python (pyright-langserver): turned off in settings
+  fake (no-such-program-243): no-such-program-243 not found on PATH
+  idle (sleep): starts when the agent edits *.idle
+---
+Language servers are off for this session; /lsp on turns them on again.
+---
+Language servers are off for this session; /lsp on turns them on.
+  java (jdtls): turned off in settings
+  typescript (typescript-language-server): turned off in settings
+  go (gopls): turned off in settings
+  python (pyright-langserver): turned off in settings
+  fake (no-such-program-243): no-such-program-243 not found on PATH
+  idle (sleep): starts when the agent edits *.idle
+---
+Language servers are on; each starts when the agent edits a file it checks.
+---
+Usage: /lsp [on|off]
+---
+Language servers don't start in an untrusted project: they may run its code. Trust the project to use them.
+  java (jdtls): turned off in settings
+  typescript (typescript-language-server): turned off in settings
+  go (gopls): turned off in settings
+  python (pyright-langserver): turned off in settings
+  fake (no-such-program-243): no-such-program-243 not found on PATH
+  idle (sleep): starts when the agent edits *.idle
+---
+Language servers are on; each starts when the agent edits a file it checks.

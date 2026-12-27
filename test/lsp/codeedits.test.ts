@@ -6,6 +6,7 @@ import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { toLine } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
+import { words } from "../../src/events/pieces.ts";
 import { Failed, type Edit, type Project } from "../../src/lsp/codeedits.ts";
 import type { LanguageServers } from "../../src/lsp/languageservers.ts";
 import { refusedEdit } from "../../src/lsp/lspconnection.ts";
@@ -37,7 +38,7 @@ async function fails(kind: typeof Failed | typeof Refused, call: () => Promise<u
 }
 type Listed = { id: string; title: string; kind: string; preferred: boolean; diagnostics: string[]; edit: boolean; command: boolean; disabled?: string };
 const find = (r: Fields, title: string): Listed => (r["actions"] as Listed[]).find(a => a.title === title)!;
-const describeAll = (l: LanguageServers): string => l.describe().join("\n");
+const describeAll = (l: LanguageServers): string => l.describe().map(words).join("\n");
 const none: Project = () => ({ project: [], others: [], complete: true });
 
 describe("CodeEditsTest", () => {

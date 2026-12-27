@@ -1,0 +1,7 @@
+Action reviewer: Laya on this machine, not downloaded (run jharness models pull laya)
+  asks below 0.60 (0.15 for build, write), denies below 0.02 · rule checks on
+  timeoutMs 10000 · onError ask
+Reviews: none yet
+Details: jharness log last --type review. --type reviewer.
+---
+The action reviewer is off. Turn it on in ~/.jharness/settings.json, such as "reviewer": {"enabled": true, "model": "local"} (user guide: MCP servers and the reviewer).
