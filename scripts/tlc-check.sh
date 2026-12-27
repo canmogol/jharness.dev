@@ -14,7 +14,7 @@ TLA_SHA256=b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7
 root=$(cd "$(dirname "$0")/.." && pwd)
 cache=${TLA_CACHE:-${HOME}/.cache/jharness-tla}
 jar="$cache/$TLA_VERSION/tla2tools.jar"
-work="$root/target/tlc"
+work="$root/work/tlc"
 
 sha256() {
     if command -v sha256sum > /dev/null 2>&1; then
