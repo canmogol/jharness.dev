@@ -17,22 +17,45 @@ export const JHARNESS_MD = "JHARNESS.md";
 export const MEMORY_CHARS = 32 * 1024, MAX_BYTES = 1 << 20;
 const MCP_TOOLS = 40, MCP_DESCRIPTION = 120;
 
-/**
- * Spec 144: the project's instruction files go in the order given (the listed ones, then JHARNESS.md), each under a heading that names it; the user's own file
- * goes after them, and a custom agent (spec 025) last: its description, prompt, tools, plan mode and helpers.
- * @param contextJson the api.readContext result at session start
- * @param project the project's instruction files, already cut
- * @param userMd ~/.jharness/JHARNESS.md
- */
-export function build(contextJson: string | null, project: readonly InstructionFile[] = [], userMd: string | null = null,
-  agent: AgentDefinition | null = null): string {
-  // Spec 086: the rarely used types and the user's guide are behind api.help.
-  return promptText.replaceAll("{{API}}", () => strip(ApiDocs.shipped().prompt())).replaceAll("{{EXAMPLES}}",
-    () => strip(examplesText)).replaceAll("{{CONTEXT}}", () => contextJson ?? "{}")
-    + project.filter(f => !isBlank(f.text)).map(f => `\n# Project instructions (${f.name})\n\n${strip(f.text)}\n`).join("")
-    + (userMd === null || isBlank(userMd) ? "" : `\n# Your user's instructions (~/.jharness/JHARNESS.md)\n\n${cut(userMd)}\n`)
-    + (agent === null ? "" : agentPart(agent));
+/** What a prompt is built from besides JHarness's own part. */
+export interface Parts {
+  /** The api.readContext result at the session's start. */
+  readonly context: string | null;
+  /** The build tools' and MCP servers' sections. */
+  readonly tools?: string;
+  /** The project's instruction files, already cut. */
+  readonly files?: readonly InstructionFile[];
+  /** ~/.jharness/JHARNESS.md */
+  readonly userMd?: string | null;
+  /** The sections of the saved functions and the skills. */
+  readonly saved?: string;
+  readonly agent?: AgentDefinition | null;
+  /** Whether it is for a subagent, which is told so. */
+  readonly subagent?: boolean;
 }
+/**
+ * The prompt's blocks (D-312), from what never changes to what changes most, as a prompt cache finds only an exact beginning: JHarness's own part, which must
+ * hold nothing of a project, a session or an agent; the project's; one agent's, left out when it is empty. Each section starts with its own line break, so
+ * the blocks joined are one text.
+ *
+ * Spec 144: the project's instruction files go in the order given (the listed ones, then JHARNESS.md), each under a heading that names it, and the user's own
+ * file after them.
+ */
+export function build({ context, tools = "", files = [], userMd = null, saved = "", agent = null, subagent = false }: Parts): readonly string[] {
+  // Spec 086: the rarely used types and the user's guide are behind api.help.
+  const host = promptText.replaceAll("{{API}}", () => strip(ApiDocs.shipped().prompt())).replaceAll("{{EXAMPLES}}", () => strip(examplesText));
+  const project = tools + files.filter(f => !isBlank(f.text)).map(f => `\n# Project instructions (${f.name})\n\n${strip(f.text)}\n`).join("")
+    + (userMd === null || isBlank(userMd) ? "" : `\n# Your user's instructions (~/.jharness/JHARNESS.md)\n\n${cut(userMd)}\n`)
+    + `\n# Workspace\n\nThe workspace at the session's start:\n\n\`\`\`json\n${context ?? "{}"}\n\`\`\`\n` + saved;
+  return [host, project, (agent === null ? "" : agentPart(agent)) + (subagent ? SUBAGENT_NOTE : "")].filter(b => b !== "");
+}
+const SUBAGENT_NOTE = `
+# You are a subagent
+
+Another agent gave you the task in the first message. It reads only your final reply, so end with a reply without a code block that holds everything it needs: ` +
+  `what you found or did, with file paths. You can't start subagents yourself.
+`;
+/** A custom agent's part (spec 025): its description, prompt, tools, plan mode and helpers. */
 export const agentPart = (a: AgentDefinition): string => `\n# You are the agent "${a.name}"\n\n${a.description}\n`
   + (a.prompt === null ? "" : `\n${strip(a.prompt)}\n`)
   + (a.tools === null ? "" : `\nYou may use only these api methods: ${[...a.tools].sort().join(", ")}. Calls to the others are refused.\n`)

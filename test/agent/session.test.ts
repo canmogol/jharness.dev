@@ -43,7 +43,7 @@ afterEach(cleanUp);
 
 describe("SystemPromptTest", () => {
   test("containsApiExamplesRulesAndContext", () => {
-    const p = Prompt.build('{"workspace":"/w","git":{"branch":"main"}}');
+    const p = Prompt.build({ context: '{"workspace":"/w","git":{"branch":"main"}}' }).join("");
     for (const says of ["declare const api", "editFile(path: string | { path: string; oldText: string; newText: string }, oldText?: string, newText?: string)",
       'api.git({op: "commit"', "One `js` block per reply",
       "reply without any code block", '"branch":"main"', "help(name: string | { name: string }): string;"]) expect(p).toContain(says);
@@ -51,11 +51,11 @@ describe("SystemPromptTest", () => {
     expect(p.length, "the system prompt grew").toBeLessThan(25_500);
   });
   test("memoryFilesGoInUnderTheirHeadingsAndAreCut", () => {
-    const p = Prompt.build("{}", [{ name: "JHARNESS.md", text: "Run tests with mvn -q." }], "Answer briefly.");
+    const p = Prompt.build({ context: "{}", files: [{ name: "JHARNESS.md", text: "Run tests with mvn -q." }], userMd: "Answer briefly." }).join("");
     expect(p).toContain("# Project instructions (JHARNESS.md)\n\nRun tests with mvn -q.");
     expect(p).toContain("# Your user's instructions (~/.jharness/JHARNESS.md)\n\nAnswer briefly.");
     expect(Prompt.cut("x".repeat(40_000))).toBe("x".repeat(32 * 1024) + "\n[cut at 32 KB]");
-    expect(Prompt.build("$& {{API}}"), "what a workspace holds fills no slot").toContain("$& {{API}}");
+    expect(Prompt.build({ context: "$& {{API}}" })[1], "what a workspace holds fills no slot").toContain("$& {{API}}");
   });
   test("toolsThatArentInstalledGetOneLine", async () => {
     const shipped = [...defaults().tools.values()].map(describeTool),

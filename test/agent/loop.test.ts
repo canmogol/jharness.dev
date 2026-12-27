@@ -8,7 +8,7 @@ import { WRITE_1H, type ModelPrice } from "../../src/config/modelprice.ts";
 import type { EventBus, Origin } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { strip } from "../../src/events/paths.ts";
-import { ModelException, ModelProvider, reply, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
+import { ModelException, ModelProvider, reply, systemText, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { allowAll, Caller, Unattended, type Prompter } from "../../src/security/permissions.ts";
@@ -27,7 +27,7 @@ describe("AgentLoopTest", () => {
     expect(r).toMatchObject({ stopReason: "done", steps: 1, reply: "The answer method returns 41." });
     expect(s.asked(1)).toStartWith(RESULT_PREFIX);
     expect(s.asked(1)).toContain("return 41");
-    expect(s.replay.requests[0]!.system).toContain("declare const api");
+    expect(systemText(s.replay.requests[0]!.system)).toContain("declare const api");
     const own = s.events.slice(from);
     expect(own.map(e => e.type).filter(t => /^(turn|loop)\./.test(t))).toEqual(["turn.started", "loop.code", "loop.result", "turn.completed"]);
     expect(own.every(e => e.turn === 1)).toBeTrue();
@@ -311,7 +311,7 @@ describe("PriceTierCompactionTest", () => {
         '{"agent": {"autoCompact": false}}');
       for (let i = 0; i < 15; i++) await s.turn(`turn ${i} ${"word ".repeat(1400)}`);
       await s.loop.compact();
-      const { system, messages } = s.replay.requests.at(-1)!, text = messages[0]!.content, prompt = estimate(system!) + estimate(text);
+      const { system, messages } = s.replay.requests.at(-1)!, text = messages[0]!.content, prompt = estimate(systemText(system)) + estimate(text);
       expect(system).toBe(COMPACT_SYSTEM);
       if (compactBelowTier) {
         expect(prompt, "under 20,000 less 5%").toBeLessThan(19_000);

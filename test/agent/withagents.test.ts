@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { systemText } from "../../src/llm/modelprovider.ts";
 import { allowAll } from "../../src/security/permissions.ts";
 import type { ModelPrice } from "../../src/config/modelprice.ts";
 import { sh as git } from "../support/git.ts";
@@ -42,7 +43,7 @@ describe("FunctionsTest", () => {
     await using s = await turn({ trusted: true, before: p => void put(p.home, "functions/greet.js",
       "// Greets someone.\nfunction greet(n) { return 'hi ' + n; }\n"),
       replies: [spawn("greet Bo"), js("fn.greet('Bo')"), "said hi Bo", "done"] });
-    expect(s.replay.requests[1]!.system).toContain("- fn.greet(n) — Greets someone.");
+    expect(systemText(s.replay.requests[1]!.system)).toContain("- fn.greet(n) — Greets someone.");
     expect(s.asked(2)).toContain("hi Bo");
   });
 });
@@ -53,7 +54,7 @@ describe("SkillsTest", () => {
       put(p.home, "skills/greet/SKILL.md", "---\nname: greet\ndescription: greets people\n---\nUse hi(n).");
       put(p.home, "skills/greet/helpers.js", "function hi(n) { return 'hi ' + n; }\n");
     }, replies: [spawn("greet Bo"), js("JSON.parse(api.skill('greet')).helpers"), js("hi('Bo')"), "said hi Bo", js("typeof hi"), "done"] });
-    expect(s.replay.requests[1]!.system).toContain("- greet: greets people");
+    expect(systemText(s.replay.requests[1]!.system)).toContain("- greet: greets people");
     expect(s.asked(3)).toContain("hi Bo");
     expect(s.asked(5), "the main agent didn't load it").toContain("undefined");
   });
@@ -77,7 +78,7 @@ describe("InstructionsSessionTest", () => {
         "JHARNESS.md": "JHARNESS" })) file(join(p.root, f), `From ${t}.`);
       put(p.home, "JHARNESS.md", "From the user.");
     }, replies: [js("JSON.parse(api.spawnAgent({task: 'look', model: 'local'})).reply + JSON.parse(api.spawnAgent({task: 'look'})).reply"), "done"] });
-    const local = s.subs.get("sub-1")!.requests[0]!.system!, same = s.subs.get("sub-2")!.requests[0]!.system!;
+    const local = systemText(s.subs.get("sub-1")!.requests[0]!.system), same = systemText(s.subs.get("sub-2")!.requests[0]!.system);
     all(local, "# Project instructions (docs/LOCAL-MODEL.md)\n\nFrom LOCAL.", "From JHARNESS.", "From the user.");
     expect(local).not.toContain("From AGENTS.");
     all(same, "From AGENTS.", "From STYLE.");

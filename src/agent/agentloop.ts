@@ -20,7 +20,7 @@ import type { ApiServices } from "../host/apiservices.ts";
 import { outcome, todo, type Checkpoints, type Restore } from "../host/checkpoints.ts";
 import { runJs } from "../host/hostapi.ts";
 import { assistant, chat, Declined, ModelException, user, type ChatMessage, type ChatReply, type ChatRequest, type ModelProvider,
-  type OnDelta } from "../llm/modelprovider.ts";
+  systemText, type OnDelta } from "../llm/modelprovider.ts";
 import { Cancel, Interrupted } from "../process/cancel.ts";
 import { Caller } from "../security/permissions.ts";
 import { all, type Checks, type StepFeedback } from "./checks.ts";
@@ -173,7 +173,7 @@ export interface LoopOptions {
   readonly engine: AgentEngine;
   readonly services: ApiServices;
   readonly turns: TurnCounter;
-  readonly system: string;
+  readonly system: readonly string[];
   readonly maxSteps: number;
   readonly resultChars: number;
   /** Spec 171: a stopped or failed turn says where it stood, and a message that was never answered can be taken back. For the main agent. */
@@ -188,8 +188,6 @@ export class AgentLoop {
   readonly turnCounter: TurnCounter;
   readonly maxSteps: number;
   readonly resultChars: number;
-  /** Spec 144: the prompt of the next request on; built again when a profile switch changes the instruction files. */
-  system: string;
   /** For /undo; null when changes aren't saved. */
   checkpoints: Checkpoints | null = null;
   /** Spec 039: whether and when to compact by itself. */
@@ -222,6 +220,8 @@ export class AgentLoop {
   readonly #conversation: ChatMessage[] = [];
   /** Turns still in the conversation, oldest first, with the conversation's size when each started. */
   readonly #liveTurns = new Map<number, number>();
+  #system!: readonly string[];
+  #systemText!: string;
   #provider: ModelProvider;
   #calling: ModelProvider | null = null;
   /** Spec 171: the request that waited to be retried goes to a new provider. */
@@ -276,6 +276,14 @@ export class AgentLoop {
 
   // ---- The model
 
+  /** Spec 144: the prompt's blocks from the next request on; built again when a profile switch changes the instruction files. */
+  get system(): readonly string[] { return this.#system; }
+  set system(blocks: readonly string[]) {
+    this.#system = blocks;
+    this.#systemText = systemText(blocks);
+  }
+  /** The blocks as one text, for whoever measures or compares the prompt. */
+  get systemText(): string { return this.#systemText; }
   get provider(): ModelProvider { return this.#provider; }
   /** Uses `next` from the next request on. */
   useProvider(next: ModelProvider): void {
@@ -350,7 +358,7 @@ export class AgentLoop {
   get #counted(): boolean { return this.#knownTokens > 0 && this.#knownSize <= this.#conversation.length; }
   /** What the next request would hold: the model's own count, and an estimate for the messages added since. */
   #tokensNow(): number {
-    return this.#counted ? this.#knownTokens + estimates(this.#conversation.slice(this.#knownSize)) : estimate(this.system) + estimates(this.#conversation);
+    return this.#counted ? this.#knownTokens + estimates(this.#conversation.slice(this.#knownSize)) : estimate(this.#systemText) + estimates(this.#conversation);
   }
   context(): ContextUsage {
     const p = this.#provider;
@@ -382,7 +390,7 @@ export class AgentLoop {
     let tail = all.slice(start), summarized = all.slice(0, start);
     // D-077: the turn is kept whole under a quarter of the window. Spec 204: under a price tier, when the system prompt, the summary and the turn fit below the
     // threshold, so that the compaction does get the context under the tier.
-    const keep = underTier(usage) > 0 ? estimate(this.system) + this.#summaryTokens + estimates(tail) < threshold(usage)
+    const keep = underTier(usage) > 0 ? estimate(this.#systemText) + this.#summaryTokens + estimates(tail) < threshold(usage)
       : estimates(tail) <= Math.trunc(Math.max(window - usage.reserve, half) / 4);
     if (tail.length > 0 && (!keep || start === 0)) {
       summarized = [...all];

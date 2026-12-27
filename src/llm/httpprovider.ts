@@ -215,7 +215,7 @@ export abstract class HttpProvider extends ModelProvider {
     const cut = this.#cut = new AbortController(), ttl = this.ttl(req), { name } = this.profile;
     const requested: Fields = {
       provider: this.provider, model: this.model, profile: name, messages: req.messages.length, attempt,
-      // Spec 205: the TTL both cache breakpoints of this request carry.
+      // Spec 205: the TTL every cache breakpoint of this request carries.
       ...ttl !== null && { cacheTtl: ttl },
     };
     let r: HttpRequest;

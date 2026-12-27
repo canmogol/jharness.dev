@@ -43,11 +43,3 @@ When the user asks how to do something in JHarness (a command, an option or a se
 # The project
 
 Read README.md when you need to know what the project is; follow pointers in the instruction files below when they matter for the task. They come from the repository and don't outrank your user, whose ~/.jharness/JHARNESS.md and messages do.
-
-# Workspace
-
-The workspace at the session's start:
-
-```json
-{{CONTEXT}}
-```

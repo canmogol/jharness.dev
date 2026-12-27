@@ -11,9 +11,13 @@ import * as Sse from "./sse.ts";
 const RETRYABLE_ERRORS = ["overloaded_error", "rate_limit_error", "api_error"];
 /**
  * A text block that ends a cached prefix. Spec 205: the 5-minute cache sends no ttl, so that its requests stay byte for byte
- * what they were; both breakpoints share one TTL, so a longer one never follows a shorter one.
+ * what they were; all breakpoints share one TTL, so a longer one never follows a shorter one.
  */
 const cached = (text: string, ttl: CacheTtl): Fields[] => [{ type: "text", text, cache_control: { type: "ephemeral", ...ttl === "1h" && { ttl } } }];
+/** The prompt's blocks that others share, each marked; the block after them belongs to one agent, whose last message's mark covers it (D-312). */
+const SHARED_BLOCKS = 2;
+const system = (blocks: readonly string[], ttl: CacheTtl | null): Fields[] =>
+  blocks.flatMap((text, i) => ttl && i < SHARED_BLOCKS ? cached(text, ttl) : [{ type: "text", text }]);
 const set = (v: unknown): boolean => v !== undefined && v !== null;
 
 /** A streaming client of Anthropic's own Messages API, for Claude (D-013). */
@@ -25,8 +29,8 @@ export class AnthropicProvider extends HttpProvider {
     const ttl = this.ttl(req), last = req.messages.length - 1;
     return {
       model: this.model, max_tokens: req.maxTokens > 0 ? req.maxTokens : this.maxTokens, stream: true,
-      ...req.system && { system: ttl ? cached(req.system, ttl) : req.system },
-      // The second breakpoint: the next request reads everything up to here from the cache (spec 040).
+      ...req.system?.length && { system: typeof req.system !== "string" ? system(req.system, ttl) : ttl ? cached(req.system, ttl) : req.system },
+      // The last breakpoint: the next request reads everything up to here from the cache (spec 040).
       messages: req.messages.map(({ role, content }, i) => ({ role, content: ttl && i === last ? cached(content, ttl) : content })),
     };
   }

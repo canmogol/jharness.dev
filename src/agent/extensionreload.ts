@@ -8,6 +8,7 @@ import type { McpSettings } from "../config/mcpsettings.ts";
 import * as ProjectFolder from "../config/projectfolder.ts";
 import { userMcp } from "../config/settings.ts";
 import { inSlices } from "../events/slices.ts";
+import { systemText } from "../llm/modelprovider.ts";
 import * as Tools from "../process/tooldefinitions.ts";
 import type { ToolDefinitions, Writes } from "../process/tooldefinitions.ts";
 import { TrustStore } from "../security/truststore.ts";
@@ -171,7 +172,7 @@ async function reloadRest(s: Session, by: string): Promise<void> {
     const next = await instructionsNow(s), changed = instructionChanges(s, next), before = s.instructions.listed;
     changes.push(...changed);
     // The functions and skills may have changed too, which the next prompt then lists.
-    const parts = { ...s.promptParts, ...next, tools: await s.toolsText() }, system = await s.systemPrompt(parts), rebuilt = system !== s.loop.system;
+    const parts = { ...s.promptParts, ...next, tools: await s.toolsText() }, system = await s.systemPrompt(parts), rebuilt = systemText(system) !== s.loop.systemText;
     s.promptParts = parts;
     s.loop.system = system;
     if (changed.length > 0) s.publish("instructions.changed", { ...instructionsEvent(parts.instructions), profile: s.profile ?? "", before });

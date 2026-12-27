@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as Agents from "../../src/agent/agentdefinition.ts";
 import { FROM_AGENT } from "../../src/agent/subagentrunner.ts";
 import type { Fields } from "../../src/events/json.ts";
-import { ModelProvider, type ChatReply } from "../../src/llm/modelprovider.ts";
+import { ModelProvider, systemText, type ChatReply } from "../../src/llm/modelprovider.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
 import { put } from "./help.ts";
@@ -38,7 +38,7 @@ describe("SubagentTest", () => {
       js("api.readFile('a.txt')"), "a.txt says old.", "The subagent says a.txt says old."] });
     expect(s.asked(3)).toContain("sub-1 done 1: a.txt says old.");
     const sub = s.replay.requests[1]!;
-    expect(sub.system).toContain("# You are a subagent\n\nAnother agent gave you the task in the first message. It reads only your final reply, so end with a reply " +
+    expect(systemText(sub.system)).toContain("# You are a subagent\n\nAnother agent gave you the task in the first message. It reads only your final reply, so end with a reply " +
       "without a code block that holds everything it needs: what you found or did, with file paths. You can't start subagents yourself.\n");
     expect(sub.messages.map(m => m.content), "a fresh conversation with the task").toEqual(["Read a.txt and tell me what it says."]);
     const named = (type: string): Fields[] => s.events.filter(e => e.type === type && e.agent === "sub-1").map(e => ({ turn: e.turn, ...e.body }));
@@ -75,7 +75,7 @@ describe("SubagentTest", () => {
       js("JSON.parse(api.spawnAgent({task: 'write', agent: 'planner'})).reply"), js("hello() + ' ' + api.writeFile('a.txt', 'y')"), "Plan mode.", "done"] });
     expect(s.asked(2)).toContain("agent reader can't use api.writeFile");
     expect(s.asked(5)).toContain("agent planner runs in plan mode: write a.txt (1 bytes)");
-    expect(s.replay.requests[4]!.system, "the agent's helpers are in its prompt").toContain("function hello()");
+    expect(systemText(s.replay.requests[4]!.system), "the agent's helpers are in its prompt").toContain("function hello()");
     expect(text(s)).toBe("old");
     expect(s.of("subagent.started").map(e => [e["customAgent"], e["maxSteps"], e["mode"]])).toEqual([["reader", 3, "ask"], ["planner", 100, "plan"]]);
     expect([...s.agents.tools("sub-1")!].sort()).toEqual(["help", "readContext", "readFile"]);
@@ -285,7 +285,7 @@ describe("AgentsTest", () => {
     all(String(saved!["text"]), "agent.json:", '"maxSteps" : 5', "prompt.md:\nBe strict.");
     expect(s.asked(2)).toContain("reviewer project grep+help+readContext+readFile 5 true");
     expect(s.asked(3)).toContain("Looked.");
-    all(s.subs.get("sub-1")!.requests[0]!.system!, "Be strict.", "Reviews changes.");
+    all(systemText(s.subs.get("sub-1")!.requests[0]!.system), "Be strict.", "Reviews changes.");
     expect(s.asked(4)).toContain('"change":"replaced"');
     expect(String(replaced!["text"])).toContain("gently");
     expect(String(replaced!["text"]), "the request is the whole agent").not.toContain("prompt.md");

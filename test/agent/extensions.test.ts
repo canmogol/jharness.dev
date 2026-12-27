@@ -12,6 +12,7 @@ import { instructionsLine, type Session } from "../../src/agent/session.ts";
 import * as State from "../../src/agent/sessionstate.ts";
 import type { Fields } from "../../src/events/json.ts";
 import * as Checkpoints from "../../src/host/checkpoints.ts";
+import { systemText } from "../../src/llm/modelprovider.ts";
 import { resolve as program } from "../../src/process/executables.ts";
 import { allowAll } from "../../src/security/permissions.ts";
 import { repository, sh as git } from "../support/git.ts";
@@ -49,14 +50,14 @@ describe("FunctionsTest", () => {
       expect(s.asked(4)).toContain("txtFiles project function txtFiles() — The .txt files, as paths.");
       expect(s.asked(5)).toContain('"change":"deleted"');
       expect(s.asked(6), "gone from the next block").toContain("false txtFiles there is no fn.sizes; api.functions() lists the saved ones");
-      all(s.replay.requests[0]!.system!, ["# Your functions", "None saved yet"]);
+      all(systemText(s.replay.requests[0]!.system), ["# Your functions", "None saved yet"]);
       const changes = s.of("function.changed");
       expect(changes).toHaveLength(3);
       expect(changes[0]).toMatchObject({ name: "txtFiles", scope: "project" });
       expect(changes[2]).toMatchObject({ change: "deleted" }); }
     await using s = await asking(ask, [js("fn.txtFiles().length"), "done"], at(tmp));
     await s.turn("again");
-    expect(s.replay.requests[0]!.system).toContain("- fn.txtFiles() — The .txt files, as paths.");
+    expect(systemText(s.replay.requests[0]!.system)).toContain("- fn.txtFiles() — The .txt files, as paths.");
     expect(s.asked(1), "reused in a new session").toContain("3");
   });
   test("whoDecides", async () => {
@@ -175,7 +176,7 @@ describe("SkillsTest", () => {
     all(s.asked(4), [...bad.map(f => f + ": "), "leak.md: leak.md is a link", "out/secret.txt: out/secret.txt is a link", "1048577 bytes", "not UTF-8", "has no file nope.md"]);
     all(s.asked(5), ["there is no skill nope (skills: greet)", "needs a skill's name", 'unknown field "path"']);
     expect(s.asked(6)).toContain("greet true");
-    expect(s.replay.requests[0]!.system, "the prompt lists it").toContain("- greet: greets people politely");
+    expect(systemText(s.replay.requests[0]!.system), "the prompt lists it").toContain("- greet: greets people politely");
     expect(ask.ops, "reading a skill is a read").toEqual([]);
     await s.session.clear();
     await s.turn("again");
@@ -196,7 +197,7 @@ describe("SkillsTest", () => {
     await s.turn("go");
     all(s.asked(2), ["the skill bad's helpers.js failed", "boom", "2"]);
     expect(s.asked(3), "untrusted").toContain("there is no skill proj");
-    expect(s.replay.requests[0]!.system, "nor in the prompt").not.toContain("- proj:");
+    expect(systemText(s.replay.requests[0]!.system), "nor in the prompt").not.toContain("- proj:");
   });
   test("savingAlwaysAsks", async () => {
     const ask = new Asking("always");
@@ -336,7 +337,7 @@ describe("InstructionsSessionTest", () => {
   test("promptOrder", async () => {
     await using s = await open({ settings: SETTINGS, gate: allowAll, before: files, replies: ["ok"] });
     await s.turn("hi");
-    const p = s.replay.requests[0]!.system!;
+    const p = systemText(s.replay.requests[0]!.system);
     inOrder(p, "# Project instructions (AGENTS.md)\n\nFrom AGENTS.", "# Project instructions (docs/STYLE.md)\n\nFrom STYLE.", "# Project instructions (JHARNESS.md)\n\nFrom JHARNESS.",
       "# Your user's instructions (~/.jharness/JHARNESS.md)\n\nFrom the user.");
     expect(p, "README is read on demand, CLAUDE.md is opt-in").not.toMatch(/From (README|CLAUDE)\./);
@@ -346,19 +347,19 @@ describe("InstructionsSessionTest", () => {
   test("badEntriesWarnNeverStop", async () => {
     await using s = await open({ settings: '{"instructions":["/etc/passwd","GONE.md","AGENTS.md"]}', gate: allowAll, before: files });
     expect(s.session.instructions).toMatchObject({ files: [{ name: "AGENTS.md" }, { name: "JHARNESS.md" }], missing: ["GONE.md"], refused: [{ path: "/etc/passwd" }] });
-    expect(s.loop.system).not.toContain("root:");
+    expect(s.loop.systemText).not.toContain("root:");
     expect(s.of("instructions.loaded")).toMatchObject([{ refused: [{ path: "/etc/passwd" }] }]);
   });
   test("switchRebuildsPrompt", async () => {
     await using s = await open({ settings: SETTINGS, gate: allowAll, before: files, replies: ["hello"] });
     await s.turn("hi");
     await s.session.switchModel("opus");
-    inOrder(s.loop.system, "# Project instructions (CLAUDE.md)\n\nFrom CLAUDE.", "From JHARNESS.", "From the user.");
-    expect(s.loop.system).not.toContain("From AGENTS.");
+    inOrder(s.loop.systemText, "# Project instructions (CLAUDE.md)\n\nFrom CLAUDE.", "From JHARNESS.", "From the user.");
+    expect(s.loop.systemText).not.toContain("From AGENTS.");
     expect(s.loop.conversation, "the conversation is kept").toHaveLength(2);
     await s.session.switchModel("local");
-    expect(s.loop.system).toContain("From LOCAL.");
-    expect(s.loop.system).not.toContain("From CLAUDE.");
+    expect(s.loop.systemText).toContain("From LOCAL.");
+    expect(s.loop.systemText).not.toContain("From CLAUDE.");
     await s.session.switchModel("same");
     expect(s.session.instructions.files.map(f => f.name)).toEqual(["docs/LOCAL-MODEL.md", "JHARNESS.md"]);
     const changed = s.of("instructions.changed");
@@ -386,8 +387,8 @@ describe("FolderInstructionsSessionTest", () => {
     expect(first, "root files are in the system prompt").not.toContain("Root agents.");
     expect(s.asked(2), "web/ again adds nothing").not.toContain("# Instructions for");
     expect(s.asked(3), "a listed folder").toContain("# Instructions for api/ (api/AGENTS.md)");
-    expect(new Set(s.replay.requests.map(r => r.system)).size, "the system prompt is never rebuilt").toBe(1);
-    expect(s.loop.system).not.toContain("Web agents.");
+    expect(new Set(s.replay.requests.map(r => systemText(r.system))).size, "the system prompt is never rebuilt").toBe(1);
+    expect(s.loop.systemText).not.toContain("Web agents.");
     expect(loaded(s).map(e => e["folder"])).toEqual(["web/", "web/src/", "api/"]);
     expect(loaded(s)[0]).toMatchObject({ sizes: [{ chars: 11 }] });
   });
@@ -467,7 +468,7 @@ describe("ExtensionReloadTest", () => {
     await s.turn("hi");
     expect(what(reloads(s)[0]!.changes)).toEqual(both);
     expect(reloads(s)[0]!.prompt, "the tools text changed").toBeTrue();
-    expect(s.replay.requests[0]!.system).not.toContain("gofmt");
+    expect(systemText(s.replay.requests[0]!.system)).not.toContain("gofmt");
   });
   test("aProjectToolNotConfirmedKeepsEveryToolAsItIs", async () => {
     await using s = await asking(new Asking(), []);
@@ -532,7 +533,7 @@ describe("ExtensionReloadTest", () => {
     await s.turn("hi");
     expect(s.of("instructions.changed")).toMatchObject([{ listed: ["AGENTS.md"] }]);
     expect(what(reloads(s)[0]!.changes)).toEqual(added);
-    expect(s.replay.requests.at(-1)!.system).toContain("Always answer in haiku.");
+    expect(systemText(s.replay.requests.at(-1)!.system)).toContain("Always answer in haiku.");
   });
   test("a reload keeps out of the blocks of agents, and closing ends one that waits", async () => {
     await using s = await asking(new Asking(), []);
