@@ -7,9 +7,9 @@ name: ci-macos
 on:
   push:
     branches: [master]
-    paths-ignore: ["**/*.md"]
+    paths: ["**", "!**/*.md", "assets/**"]
   pull_request:
-    paths-ignore: ["**/*.md"]
+    paths: ["**", "!**/*.md", "assets/**"]
   workflow_dispatch:
 
 permissions:

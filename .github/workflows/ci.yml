@@ -4,14 +4,14 @@ name: ci
 
 # Spec 084: a feature branch runs once, through its pull request; a push to it alone would run everything twice.
 # Spec 199: Markdown alone skips CI, except THIRD-PARTY-NOTICES.md and third-party-licenses/, which the tests check
-# (`paths` rather than `paths-ignore`, so a later pattern can take a file back in). Spec 207: website/ is under "**", so a
+# and assets/, which the programs embed (`paths` rather than `paths-ignore`, so a later pattern can take a file back in). Spec 207: website/ is under "**", so a
 # change to the site runs the lint job's website check.
 on:
   push:
     branches: [master]
-    paths: ["**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**"]
+    paths: ["**", "!**/*.md", "assets/**", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**"]
   pull_request:
-    paths: ["**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**"]
+    paths: ["**", "!**/*.md", "assets/**", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**"]
   workflow_dispatch:
 
 permissions:

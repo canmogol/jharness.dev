@@ -109,7 +109,7 @@ fi
 holds=$(tar -xzOf "$tmp/$file" "jharness-$target/sbom.cdx.json" 2>/dev/null |
   awk -F'"' '$2 == "name" { mine = $4 == "jharness" } $2 == "version" && mine { print $4; exit }' || true)
 case "$holds" in
-  '' | *[!0-9A-Za-z.-]*) die "$file doesn't say which version it holds; nothing was installed (0.0.6 and earlier have an installer of their own, on their release's page)" ;;
+  '' | *[!0-9A-Za-z.-]*) die "$file doesn't say which version it holds; nothing was installed (0.0.6 and earlier need the install.sh of their own release, run with JHARNESS_VERSION set to that version)" ;;
 esac
 [ "$version" = latest ] || [ "$holds" = "${version#v}" ] || die "$file holds version $holds, not ${version#v}; nothing was installed"
 

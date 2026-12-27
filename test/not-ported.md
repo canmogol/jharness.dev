@@ -31,7 +31,7 @@
 | `HelperTest.all` | `jharness-model-helper` is the original's own program (D-108), whose tests are there |
 | `ArchitectureTest.theModelHelperHasNoNetworkAndStartsNoProcess` | The same; its sandbox is tested here |
 | `ArchitectureTest.testsSleepOnlyWithAReason`, `ArchitectureTest.theSleepRuleCatchesASleepWithoutAReason` | A rule for Java's tests, whose sleeps held a thread; tests here wait with `until`, or for a time that they are about |
-| `ModelContractTest.theChaosPassRepliesFitTheContract` | `scripts/chaos-check.py` isn't here: the chaos tests run in `test/` |
+| `ModelContractTest.theChaosPassRepliesFitTheContract` | `scripts/chaos-check.py` writes its replies itself, and no test here reads them; the chaos tests in `test/` use the checked ones |
 | `LspConnectionTest.theConnectionOutlivesTheThreadThatWroteLast` (0.0.6) | A fault of the fake server's Java pipe, which broke when the thread that wrote to it had ended; there are no threads |
 | `AgentLoopTest.codeThatDidntRunGetsOneCorrection` | 0.0.5 replaced it with `codeThatDidntRunGetsTwoReminders`, which is ported |
 | `CheckpointsTest.afterAnInterruptFilesAreReadOnlyWhenNeeded` | It interrupts a thread; that files are read late after a stopped `restore` is in `gitfiles.test.ts`, `gitstop.test.ts` and `undomodel.test.ts` |
