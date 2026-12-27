@@ -61,7 +61,7 @@ export async function* lines(input: AsyncIterable<Uint8Array>): AsyncGenerator<s
 }
 
 /** The model as the protocol needs it. */
-export type Model = Pick<Laya, "noul">;
+export type Model = Pick<Laya, "noul" | "broken">;
 const since = (from: number): number => Math.floor(performance.now() - from);
 
 /** The answer to one line. */
@@ -94,6 +94,19 @@ async function reply(model: Model, r: Fields, from: number): Promise<Fields> {
   return { answers, ms: since(from) };
 }
 
+/** Answers each line of the input, one after the other, until it ends or the model is broken; gives the exit code. */
+export async function converse(model: Model, input: AsyncIterable<Uint8Array>, say: (answer: Fields) => Promise<void>): Promise<number> {
+  for await (const line of lines(input)) {
+    if (line?.trim() === "") continue;
+    await say(await answer(model, line));
+    if (model.broken !== null) {
+      process.stderr.write(`jharness: ${model.broken.message}\n`);
+      return BROKEN;
+    }
+  }
+  return 0;
+}
+
 export async function run(args: readonly string[]): Promise<number> {
   const from = performance.now(), o = options(args);
   if (o === null || process.stdin.isTTY || process.stdout.isTTY) {
@@ -113,13 +126,5 @@ export async function run(args: readonly string[]): Promise<number> {
   }
   await say({ event: "load", status: "ok", model: NAME, kernel: KERNEL, threads: o.threads, loadMs: since(from),
     rssMb: Math.round(process.memoryUsage.rss() / 1_048_576) });
-  for await (const line of lines(process.stdin)) {
-    if (line?.trim() === "") continue;
-    await say(await answer(model, line));
-    if (model.broken !== null) {
-      process.stderr.write(`jharness: ${model.broken.message}\n`);
-      return BROKEN;
-    }
-  }
-  return 0;
+  return converse(model, process.stdin, say);
 }

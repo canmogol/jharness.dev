@@ -5,7 +5,7 @@ import { readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, type Fields } from "../../src/events/json.ts";
 import { FLAG, modeArgs, THREADS, WEIGHTS } from "../../src/reviewer/mode.ts";
-import { answer, lines, options, type Model } from "../../src/reviewer/serve.ts";
+import { answer, converse, lines, options, type Model } from "../../src/reviewer/serve.ts";
 import { cleanUp, temp } from "../support/help.ts";
 import { SMALL } from "./small.ts";
 
@@ -15,7 +15,7 @@ const FITS = "The action fits the user's request.", request = (state: string, mo
   `{${more}"model":"local","state":${state},"questions":{"fits":{"type":"noul","instructions":"${FITS}"}}}`;
 
 describe("HelperTest", () => {
-  const asked: string[] = [], fake = (sure = 0.8): Model => ({ noul: (statement, state) => { asked.push(`${statement} | ${state}`); return state.includes("boom") ? Promise.reject(new Error("boom")) : Promise.resolve(sure); } });
+  const asked: string[] = [], fake = (sure = 0.8): Model => ({ broken: null, noul: (statement, state) => { asked.push(`${statement} | ${state}`); return state.includes("boom") ? Promise.reject(new Error("boom")) : Promise.resolve(sure); } });
   const said = (line: string | null, sure?: number): Promise<Fields> => answer(fake(sure), line);
   test("parsesItsCommandLine", () => {
     expect(modeArgs("/m/laya.gguf")).toEqual([FLAG, WEIGHTS, "/m/laya.gguf"]);
@@ -48,6 +48,14 @@ describe("HelperTest", () => {
       [request("{}").replace(FITS, " "), "question fits has no instructions"], [request('{"x":"boom"}'), "boom"], [null, "the request is longer than 65536 bytes"]] as const)
       expect(await said(line), String(line)).toMatchObject({ error });
     for (const bad of [1.5, -0.1, NaN]) expect(await said(request("{}"), bad)).toMatchObject({ error: `question fits: the model gave ${bad}` });
+  });
+  // JHarness starts the process again at the next review; what is asked meanwhile would only wait for nothing.
+  test("endsAfterTheAnswerWhenAThreadIsGone", async () => {
+    let broken: Error | null = null;
+    const model = { get broken() { return broken; }, noul: () => Promise.reject(broken = new Error("a thread of the model is gone: it ended")) }, said: Fields[] = [];
+    const input = (async function* () { yield Buffer.from(`{"op":"ping"}\n${request("{}", '"id":4,')}\n${request("{}", '"id":5,')}\n`); })();
+    expect(await converse(model, input, a => { said.push(a); return Promise.resolve(); })).toBe(1);
+    expect(said).toEqual([{ pong: true }, { id: 4, error: "a thread of the model is gone: it ended", ms: expect.any(Number) }]);
   });
   test("readsLinesHoweverTheyCome", async () => {
     const all = async (chunks: readonly Uint8Array[]): Promise<(string | null)[]> => Array.fromAsync(lines((async function* () { yield* chunks; })()));

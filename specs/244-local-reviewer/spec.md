@@ -39,7 +39,7 @@ The local action reviewer runs the Laya model in `jharness-model-helper`, the la
 ### What it answers
 
 - The question, the options and their layout, the rounding and the order of additions are today's, so that the scores are. Another layout, which the model was trained with, would need new thresholds: a later spec.
-- A request may have up to 2,048 tokens, about 6,000 characters of English. A longer one is refused at once with an error that says so; the Java helper went on for longer than any timeout, so such a review ended the same way, only later and with a restart.
+- A request may have up to 2,048 tokens, some 7,000 characters of English. A longer one is refused at once with an error that says so; the Java helper went on for longer than any timeout, so such a review ended the same way, only later and with a restart.
 - The weights stay in their file: each thread reads the rows it needs. Memory doesn't grow with the number of requests.
 
 ### When something is wrong

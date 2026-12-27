@@ -61,3 +61,30 @@ The module uses WebAssembly's 128-bit SIMD, atomics and bulk memory. Bun's engin
 | A machine with many processors | 16 threads at most, so the memory stays bounded |
 | `jharness` is replaced while a session runs | Its file is pinned when the session starts, and a changed one isn't started; the message says to start JHarness again |
 | An older `install.sh` updates to this version | It leaves the old helper where it is, which does nothing |
+
+## Measured
+
+2026-12-27, on the Linux server (x86-64 with AVX2, 8 vCPUs, shared with other work).
+
+| | The Java helper | `jharness __reviewer` |
+| --- | --- | --- |
+| The 184 stored cases | the yardstick | largest difference 0, no other decision |
+| Review, median and p95, 12 cases twice in turns | 2,172 ms, 2,723 ms | 632 ms, 718 ms |
+| Load, with a warm-up answer | 1.9 s | 0.7 to 0.8 s |
+| Resident | 475 MB | 107 MB |
+| Request text that fits 3 s, by the calibration in the sandbox | 200 characters, the floor | 913 to 987 |
+
+All 184 cases in a row take 2 min 25 s there, median 771 ms, with 122 MB resident at the end. A request of about 1,070 tokens takes 11.7 s and 143 MB, one of about 2,000 takes 24 s and 165 MB.
+
+## Whose work it follows
+
+| Work | What | Notice |
+| --- | --- | --- |
+| ModelJars 0.5.24 (Apache-2.0) | The order of the computation, the question's layout, the tokenizer's rules | `THIRD-PARTY-NOTICES.md`. Its NOTICE files name works of which nothing is taken |
+| ggml (MIT) | Q8_0 and its rounding | The same, with its license text |
+| Laya (Apache-2.0) | The words of the two options, from the template in the weights file | The same |
+| Clang's header with the SIMD functions (Apache-2.0 with the LLVM exception) | Compiled into `kernel.wasm` | None: the exception asks for none in compiled code |
+
+## Spec 242
+
+It adds the license texts of the Java helper, which this spec removes again, and tests that hold the notices and the bill of materials together. Its branch was merged into this one while its pull request was open, so that this spec's notices are written and tested on its structure. A later change there is merged from `master` as usual.
