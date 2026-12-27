@@ -1,6 +1,6 @@
 # Plan 240 — JHarness goes on in TypeScript on Bun, in this repository
 
-Spec: `spec.md` · Status: Approved · Created: 2026-12-27
+Spec: `spec.md` · Status: Done · Created: 2026-12-27
 
 ## Approach
 
@@ -92,6 +92,6 @@ All of it stays on branch `java` and at tag `v0.0.6`.
 
 ## Checks
 
-- [ ] The three trials: release, live eval, install from the website's command
-- [ ] The whole suite on the three systems, twice on macOS
-- [ ] An independent review of the move: the exceptions of AC-01, the workflows' permissions and secrets, what was dropped
+- [x] The three trials: release, live eval, install from the website's command
+- [x] The whole suite on the three systems, more than twice on macOS
+- [x] An independent review of the move: the exceptions of AC-01, the workflows' permissions and secrets, what was dropped

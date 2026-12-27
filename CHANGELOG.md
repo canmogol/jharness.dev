@@ -1,6 +1,17 @@
 # Changelog
 
-<!-- last-commit: 7a6c71aec470fe778db65b334f0c27fa7ff1876e -->
+<!-- last-commit: 5ed508d18b6a7ffe976d41ff2bf5207f9ad5e6ab -->
+
+## 2026-12-27 · 240 JHarness goes on in TypeScript on Bun
+
+- JHarness was a Java program up to 0.0.6. From here on it is written in TypeScript and built with Bun. The Java code is on branch `java` and at tag `v0.0.6`.
+- What it does, its commands, its settings and its files in `~/.jharness` stay as they are; sessions of 0.0.6 go on. `product/differences.md` lists what differs on purpose.
+- **Changed:** there are two programs, `jharness` and `jharness-engine`, side by side. The installer and Homebrew put both in place.
+- **Changed:** on Linux agent code needs bubblewrap, not only builds. Each run of it gets a process of its own, locked by the system, instead of a sandbox inside JHarness.
+- `/context` answers at once during a turn, and Esc goes on working. In 0.0.6 the prompt stood still until the turn ended.
+- A request that the provider's safety filter refuses is shown as an error, with what to do. `jharness -p` ends with exit code 1 when the agent could run no code at all.
+- Agent code with much JSON or arithmetic is faster and an idle session takes less memory; a start and a small turn take longer, next to a model's answer hardly to notice. The download is larger.
+- The repository's checks run on Linux x86-64, Linux ARM64 and macOS for each change; `docs/testing/README.md` says what became of each check the Java version had.
 
 ## 2026-12-26 · v0.0.6
 
