@@ -1,6 +1,12 @@
 # Changelog
 
-<!-- last-commit: 7b4d2a40a21f69d4192732b48c08905e509f3030 -->
+<!-- last-commit: 5858591674123b89df463cb62000388bd383f0b2 -->
+
+## 2026-12-27 · v0.0.7
+
+- v0.0.7, the first release on Bun, is released with everything below down to v0.0.6. `docs/releases/v0.0.7.md` says what to know before upgrading and lists the known limits. The macOS programs aren't signed yet.
+- 0.0.6 and earlier have security faults that this version doesn't have; `product/differences.md` names them. Please upgrade.
+- Its live eval solved 24 of 24 tasks with Claude Opus 5.6 and 24 of 24 with Claude Sonnet 5.6. The release test ran on clean Linux x86-64, Linux ARM64 and macOS machines and had no high finding; `findings/v0.0.7.md` has its 21 findings.
 
 ## 2026-12-27 · 243 Colors in the rest of the slash commands
 
