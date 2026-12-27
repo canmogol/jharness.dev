@@ -286,6 +286,7 @@ Last updated: 2026-12-27
 | D-309 | What a project's deny list decides | Accepted |
 | D-310 | JHarness goes on in TypeScript on Bun, in this repository; the Java version ends with 0.0.6 | Accepted |
 | D-311 | The local reviewer is a mode of `jharness`: the model's arithmetic in TypeScript and WebAssembly; the Java helper is no longer shipped | Accepted; changes D-108 and Articles I, IV and IX |
+| D-312 | The system prompt goes to Claude as up to three blocks, from what never changes to what changes most, with a cache mark after the first two | Accepted; changes D-078 |
 
 ---
 
@@ -5193,6 +5194,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q277 | May git get up to 2 seconds to clean up its lock files on a time limit or Esc, before it is killed? | Yes, git only; other tools are killed at once | The user, 2026-12-25, spec 232 | D-028 |
 | Q280 | Does JHarness go on in Java or on Bun, where does its code live, and what is the first release called? | On Bun, in this repository; 0.0.7; #396 and #397 are closed, and `bun-jharness` is archived afterwards | The user, 2026-12-27, spec 240 | D-310 |
 | Q281 | May the local reviewer's Java helper be replaced by a mode of `jharness`, with a small WebAssembly kernel built from C by a pinned Zig during development? | Yes, right after 0.0.7; hosted System One models such as Jev stay a full choice | The user, 2026-12-27, after a study | D-311 |
+| Q282 | May the system prompt be sent in blocks, the fixed ones first, so that a change in one doesn't lose the cache for the others? | Yes, in three blocks: JHarness, the project, the agent; message threads are looked at later | The user, 2026-12-27, after an example request | D-312 |
 
 ---
 
@@ -5290,3 +5292,20 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 - *ONNX Runtime:* a package or a native library at run time, against Article IX.
 
 **Constitution:** version 2.2. Article I loses the exception for the helper; Article IV names the mode instead of the helper; Article IX allows development tools for the WebAssembly module, pinned by checksum, with the built file checked in.
+
+## D-312 — The system prompt in three cached blocks
+**Status: Accepted by the user, 2026-12-27.** Spec 245.
+
+**Decision:**
+- For `anthropic` profiles the system prompt is a list of up to three text blocks: what JHarness says to every agent; what belongs to the project and session (tools, MCP servers, instruction files, workspace, functions, skills); what belongs to one agent (a custom agent's part, the note for subagents).
+- The first two and the last message have a cache mark. That is three of the four that Anthropic allows.
+- `openai-compatible` profiles get the same text as one message.
+
+**Why:** the cache finds an entry only by the exact text up to a mark. With one block, a session's first subagent and every new session wrote about 13,000 tokens again that Anthropic had processed seconds before (measured in the live eval of 0.0.7). A token written costs 25 times a token read with Opus 5.6 and Sonnet 5.6.
+
+**Rejected:**
+- *Sending only the changed parts:* in a request without a thread, the model knows nothing that isn't sent.
+- *Message threads:* a beta that keeps the conversation on Anthropic's server for a short time. It saves sending, not money, and needs a full resend when a thread ends. To be looked at again later.
+- *A mark on the third block:* the last message's mark covers it.
+
+**Changes:** D-078's one mark on the system prompt becomes two, one after each of the first two blocks.
