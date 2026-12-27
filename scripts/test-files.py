@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """What the parts of a CI run's tests did, from Bun's JUnit reports (spec 240).
 
-CI runs the tests in parts (bun test --shard=I/N --timings=scripts/test-times.json): Bun shares out every file under
+CI runs the tests in parts (bun test --shard=I/N --timings=scripts/test-times-$RUNNER_OS.json): Bun shares out every file under
 test/ by the time each took, and takes a file it has no time for as well, so a new file is never left out.
 
   test-files.py ran REPORTS [ROOT]    fails unless the reports under REPORTS, of all parts together, hold every
                                       *.test.ts under ROOT/test and at least one test of each
   test-files.py skipped REPORTS       names every test that was skipped, as Markdown: a check skipped for want of a tool is seen
-  test-files.py times REPORTS         prints test-times.json from the reports of a whole run, for a better share
+  test-files.py times REPORTS         prints a system's test-times file from the reports of a whole run, for a better share
 """
 import glob
 import json

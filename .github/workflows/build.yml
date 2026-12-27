@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 jobs:
-  # Bun shares the files under test/ out by the time each took (scripts/test-times.json) and takes one it has no time for as
+  # Bun shares the files under test/ out by the time each took (scripts/test-times-*.json, one a system) and takes one it has no time for as
   # well, so a new file runs without being named here; the last job checks that every file ran.
   tests:
     name: tests (${{ matrix.part }})
@@ -57,7 +57,7 @@ jobs:
         run: |
           . ./env.sh
           mkdir -p "$RUNNER_TEMP/reports"
-          bun test ./test --shard="$PART/4" --timings=scripts/test-times.json \
+          bun test ./test --shard="$PART/4" --timings="scripts/test-times-$RUNNER_OS.json" \
             --reporter=junit --reporter-outfile="$RUNNER_TEMP/reports/TEST-$PART.xml"
 
       # Spec 118: the tests of real tools skip when a tool is missing; name each skip, so a skipped security check is seen.

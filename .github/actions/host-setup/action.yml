@@ -34,6 +34,13 @@ runs:
         command -v rg || brew install --quiet ripgrep
         rg --version | head -1
 
+    # macOS's own python3 is a door to Xcode's, which writes down where that is the first time it is asked. In the sandbox it
+    # may not, and says so on stderr, which the tests of a child's output then find. A machine in use has asked before.
+    - name: Xcode's python3, once outside the sandbox
+      if: runner.os == 'macOS'
+      shell: bash
+      run: /usr/bin/python3 --version
+
     # The engine and every child process run in an OS sandbox (D-048): Seatbelt ships with macOS; Linux needs bubblewrap
     # and unprivileged user namespaces, which Ubuntu 24.04 restricts through AppArmor.
     - name: User namespaces for bubblewrap
