@@ -44,7 +44,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # With the build tools, so that both systems have the same ones: the streams say which are there.
       - uses: ./.github/actions/host-setup
+        with:
+          build-tools: "true"
 
       - name: Programs
         id: programs

@@ -93,6 +93,18 @@
     "os"
    ],
    "reason": "The sandbox's name, as jharness log prints it"
+  },
+  {
+   "type": "process.completed",
+   "where": {
+    "executable": "git"
+   },
+   "match": "local\\\\u0000core\\.repositoryformatversion",
+   "field": "output",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The names of all git settings: git init on macOS adds core.ignorecase and core.precomposeunicode, and each runner image has its own global settings"
   }
  ]
 }
