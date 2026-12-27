@@ -141,11 +141,11 @@ function filterFile(): number {
   // The variable may name the folder of a session that has ended, or of the system outside a container.
   try { w = openSync(path, "wx+", 0o600); }
   catch (e) { if (own === null || own === undefined) throw e; w = openSync(path = join("/tmp", name), "wx+", 0o600); }
-  writeSync(w, outer());
-  const r = openSync(path, "r");
-  closeSync(w);
-  unlinkSync(path);
-  return r;
+  // On a full disk the writing throws, and every start would leave a file.
+  try {
+    writeSync(w, outer());
+    return openSync(path, "r");
+  } finally { closeSync(w); unlinkSync(path); }
 }
 
 const MAC = process.platform === "darwin";
