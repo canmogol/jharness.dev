@@ -151,7 +151,8 @@ describe("the end of a git", () => {
   });
 
   test("asks once", async () => {
-    const exe = program("git", "trap 'echo asked' TERM; : > reached; while :; do sleep 0.05; done");
+    // Without the shell's own words: when its sleep is killed a moment before it, it may still say so.
+    const exe = program("git", "exec 2> /dev/null; trap 'echo asked' TERM; : > reached; while :; do sleep 0.05; done");
     expect((await run(exe)).output).toBe("asked\n");
     rmSync(at("reached"));
     const p = bare("trap 'echo x >> asked' TERM; : > reached; while :; do sleep 0.05; done");
