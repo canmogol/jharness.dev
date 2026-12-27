@@ -1,0 +1,25 @@
+{
+  "name": "darcula-darker",
+  "title": "Best Themes Darcula Darker",
+  "kind": "dark",
+  "source": "Best Themes Redefined by Lakshit Somani, Marketplace lakshits11.best-themes-redefined (MIT), not affiliated with JetBrains; colors from themes/Best Themes - Darcula Darker.json, added and removed its gutter colors",
+  "colors": {
+    "background": "#1e1e1e",
+    "text": "#a9b7c6",
+    "dim": "#808080",
+    "step": "#6897bb",
+    "heading": "#ffc66d",
+    "code": "#cc7832",
+    "added": "#608b4e",
+    "removed": "#fb467b",
+    "error": "#ff0000",
+    "warning": "#fbff00",
+    "line": "#18222d",
+    "card": "#1a1a1a",
+    "keyword": "#cc7832",
+    "string": "#6a8759",
+    "number": "#6897bb",
+    "comment": "#808080",
+    "function": "#ffc66d"
+  }
+}

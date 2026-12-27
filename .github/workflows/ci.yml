@@ -1,319 +1,57 @@
-# Host modules (specs/002-host-foundations): JVM tests and the native smoke binary on every target. Spec 116: the Linux
-# targets here, macOS in ci-macos.yml; both call build.yml.
+# Linux x86-64 for every pull request. ARM64 and macOS are run before a milestone (D-305), by hand from the Actions page.
 name: ci
-
-# Spec 084: a feature branch runs once, through its pull request; a push to it alone would queue a second macOS job
-# for the same commit, and GitHub's macOS arm64 runners are scarce (jobs it can't place are cancelled after 15 minutes).
-# Spec 199: Markdown alone skips CI, except THIRD-PARTY-NOTICES.md and third-party-licenses/, which the Maven pins job checks
-# (`paths` rather than `paths-ignore`, so a later pattern can take a file back in). Spec 207: website/ is under "**", so a
-# change to the site runs the lint job's website check.
 on:
+  pull_request:
   push:
     branches: [master]
-    paths: ["**", "!spike/**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**", "!.github/workflows/spike.yml"]
-  pull_request:
-    paths: ["**", "!spike/**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**", "!.github/workflows/spike.yml"]
   workflow_dispatch:
-
+    inputs:
+      all: { description: "Also on Linux ARM64 and macOS", type: boolean, default: false }
 permissions:
   contents: read
-
-# Maven Central sometimes answers 429; retry with a pause instead of failing the run (the host setup also adds a mirror).
-env:
-  MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
-
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name }}
+  # A run on all systems, by hand, doesn't end the pull request's own.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  # Spec 102, D-135: shellcheck on the scripts, actionlint on the workflows (with shellcheck on their run blocks),
-  # ruff on the Python scripts. Each tool is a pinned release, checked against its SHA-256.
-  lint:
-    name: lint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
-    env:
-      SHELLCHECK_VERSION: v0.12.0
-      SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
-      ACTIONLINT_VERSION: 1.7.12
-      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-      RUFF_VERSION: 0.17.6
-      RUFF_SHA256: 94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install the linters
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/lint/bin" && cd "$RUNNER_TEMP/lint"
-          curl -fsSLo sc.tar.xz "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.xz"
-          curl -fsSLo al.tar.gz "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -fsSLo ruff.tar.gz "https://github.com/astral-sh/ruff/releases/download/$RUFF_VERSION/ruff-x86_64-unknown-linux-gnu.tar.gz"
-          printf '%s  %s\n' "$SHELLCHECK_SHA256" sc.tar.xz "$ACTIONLINT_SHA256" al.tar.gz "$RUFF_SHA256" ruff.tar.gz | sha256sum -c -
-          tar -xJf sc.tar.xz && mv "shellcheck-$SHELLCHECK_VERSION/shellcheck" bin/
-          tar -xzf al.tar.gz actionlint && mv actionlint bin/
-          tar -xzf ruff.tar.gz && mv ruff-x86_64-unknown-linux-gnu/ruff bin/
-          echo "$RUNNER_TEMP/lint/bin" >> "$GITHUB_PATH"
-
-      - name: shellcheck
-        run: shellcheck -S warning scripts/*.sh scripts/demo/*.sh
-
-      - name: actionlint
-        env:
-          SHELLCHECK_OPTS: -S warning
-        run: actionlint
-
-      - name: ruff
-        run: ruff check scripts/*.py scripts/demo/*.py
-
-      # Spec 156, D-192: every uses: outside this repository is pinned to a full commit SHA with its release as a
-      # comment; the checker's own cases run first.
-      - name: action pins
-        run: |
-          python3 -I scripts/action-pins-test.py
-          python3 -I scripts/action-pins.py .
-
-      # Spec 158, D-194: the benchmark script's measure, compare and update cases, and the checked-in baselines.
-      - name: benchmark script
-        run: python3 -I scripts/perf-bench-test.py
-
-      # Spec 138: the macOS watchdog and rerun scripts against a stand-in gh.
-      - name: macOS watchdog check
-        run: scripts/macos-watchdog-check.sh
-
-      # Spec 159: the soak test's analysis (slope, warm-up window, bounds, exit checks); the soak itself runs nightly.
-      - name: soak analysis check
-        run: python3 -I scripts/soak-test.py
-
-      # Spec 170: the differential test's normalising, allow-list and comparison; the runs are in build.yml and nightly.
-      - name: differential test check
-        run: python3 -I scripts/differential-test.py
-
-      # Spec 169: the load test's analysis (bounds, checks) and its model server's routing; the load test runs nightly.
-      - name: load analysis check
-        run: python3 -I scripts/load-test.py
-
-      # Spec 178, D-214: install.sh's attestation check against a stand-in gh, and the Maven pins script's own cases.
-      - name: install check
-        run: scripts/install-check.sh
-
-      - name: Maven pins script check
-        run: python3 -I scripts/maven-pins-test.py
-
-      - name: Release build check script check
-        run: python3 -I scripts/release-build-check-test.py
-
-      - name: SBOM check script check
-        run: python3 -I scripts/sbom-check-test.py
-
-      - name: Reproducible check script check
-        run: python3 -I scripts/reproducible-check-test.py
-
-      # Spec 187, D-223: the workflows and scripts call plugin goals as group:artifact:goal with a version in the root
-      # pom (or group:artifact:version:goal), never by prefix, so Maven reads no metadata from Maven Central to find a
-      # plugin or pick its version; the checker's own cases first.
-      - name: Maven plugin versions
-        run: |
-          python3 -I scripts/maven-plugin-versions-test.py
-          python3 -I scripts/maven-plugin-versions.py
-
-      # Spec 187: the host setup's guard that fails a job whose Maven build downloaded maven-metadata.xml.
-      - name: Maven metadata guard check
-        run: scripts/maven-metadata-guard-check.sh
-
-      # Spec 193, D-225: the sandbox-skip and coverage-floor gates' own cases.
-      - name: Test gates check
-        run: python3 -I scripts/test-gates-test.py
-
-      # Spec 202: the flaky test report's own cases, and no Surefire reruns turned on anywhere (a rerun hides a flake).
-      - name: Flaky test report check
-        run: |
-          python3 -I scripts/flaky-report-test.py
-          python3 -I scripts/flaky-report.py no-retries .
-
-      # Spec 199: the third-party notices script's parsing and license checks; the Maven side runs in the Maven pins job.
-      - name: Third-party notices script check
-        run: python3 -I scripts/third-party-notices-test.py
-
-      # Spec 207, D-236: the jharness.dev page in website/ keeps the README's install command, the theme files' names
-      # and colors and its own anchors; loads nothing from another host; its CSP hash and size budget hold.
-      - name: website check
-        run: |
-          python3 -I scripts/website-check-test.py
-          python3 -I scripts/website-check.py .
-
-      # Spec 214, D-252: the model key stays in one step of the live eval job, which forks and pull requests can't
-      # start; and the eval runner's cap, homes, tags and expectations, the month's budget, the regression rule and the
-      # key scan, against a stand-in binary. No model is called.
-      - name: live eval check
-        run: |
-          python3 -I scripts/live-eval-test.py
-          python3 -I scripts/live-eval-check.py .
-
-      # Spec 208, D-237: the demo video scripts' own cases (the clean setting, the end check, the size and key checks);
-      # nothing is recorded and no model is called. Recording runs on request only (docs/testing/manual-checks.md).
-      - name: demo video scripts check
-        run: python3 -I scripts/demo/demo-test.py
-
-      # Spec 162, D-198: docs/testing/README.md names every CI job, scripts/*-check* script and test doc, and
-      # nothing that is gone; the checker's own cases run first.
-      - name: testing docs check
-        run: |
-          python3 -I scripts/testing-docs-check-test.py
-          python3 -I scripts/testing-docs-check.py .
-
-  # Spec 178, D-214: every Maven artifact is pinned by SHA-256 in .mvn/checksums/checksums.sha256, which
-  # .mvn/maven.config makes every build check. This job resolves what the CI builds use and names any artifact that
-  # isn't pinned or doesn't match, with the command that refreshes the pins (a Dependabot pull request needs it);
-  # then shows that a changed or missing pin fails a build, and that the project builds at a release version and the pins
-  # hold there. It also builds the jars twice from this commit and compares
-  # them byte for byte (about 4 minutes; the artifacts are already in the cache by then).
-  maven-pins:
-    name: Maven pins
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Spec 187, D-223: this job resolves what every Linux x64 job needs, so it saves that Maven cache.
-      - id: setup
-        uses: ./.github/actions/host-setup
-        with:
-          read-build: "false"
-          tools: "false"
-          go: "false"
-          save-maven-cache: "true"
-
-      - name: Check the pins
-        run: python3 -I scripts/maven-pins.py check
-
-      # Spec 199, D-230: THIRD-PARTY-NOTICES.md and third-party-licenses/ match the libraries Maven puts in the release
-      # binaries, and every library's license is in config/license-allowlist.json.
-      - name: Third-party notices
-        run: python3 -I scripts/third-party-notices.py check
-
-      # Spec 187: before a new cache is saved, load what the native jobs need too: the native-image plugin and its
-      # reachability metadata zip (which only an image build fetches), so a native job that only restores downloads nothing.
-      - name: Native plugin into the Maven cache
-        if: steps.setup.outputs.maven-cache-hit != 'true'
-        run: |
-          mvn -B -ntp -Pnative -pl jharness-testkit -am -DskipTests -DskipNativeBuild=true -Dcheckstyle.skip package
-          v=$(sed -n 's:.*<native.maven.plugin.version>\(.*\)</native.maven.plugin.version>.*:\1:p' pom.xml)
-          mvn -B -ntp org.apache.maven.plugins:maven-dependency-plugin:get -Dtransitive=false \
-            -Dartifact="org.graalvm.buildtools:graalvm-reachability-metadata:${v}:zip:repository"
-
-      - name: A changed or missing pin fails the build
-        run: python3 -I scripts/maven-pins.py selftest
-
-      # The trusted checksums treat snapshots and releases differently, so a build that needs JHarness's version to be a
-      # snapshot would break first in the release. This builds every module at the release version, and shows at both versions that an
-      # artifact with a missing or wrong pin fails, one claiming this project's group included.
-      - name: The release version builds, and the pins hold
-        run: python3 -I scripts/release-build-check.py
-
-      - name: Reproducible jars
-        run: python3 -I scripts/reproducible-check.py
-
-  # Spec 107, D-141; spec 160, D-196: SpotBugs with FindSecBugs on every module, as a gate: a finding that
-  # config/spotbugs-exclude.xml doesn't name fails the job. About 2.5 minutes, beside build jobs that take 10.
-  # Spec 182, D-218: the same build's classes go through the unused-code check, and the Java sources through the
-  # formatter's check.
-  spotbugs:
-    name: spotbugs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: ./.github/actions/host-setup
-        with:
-          tools: "false"
-          go: "false"
-
-      # Spec 182: build-classpath writes each module's class path, where the unused-code check finds library supertypes.
-      - name: SpotBugs
-        run: |
-          mvn -B -ntp -DskipTests package org.apache.maven.plugins:maven-dependency-plugin:build-classpath \
-            -Dmdep.outputFile=target/unused-code-classpath.txt com.github.spotbugs:spotbugs-maven-plugin:check
-
-      - name: SpotBugs summary
-        if: always()
-        run: python3 -I scripts/spotbugs-summary.py . >> "$GITHUB_STEP_SUMMARY"
-
-      # Spec 182, D-218: the check's own cases, then unused code the allowlist doesn't name (or a stale line) fails;
-      # code used only by tests is listed in the job summary.
-      - name: Unused code
-        if: always()
-        run: |
-          java scripts/UnusedCodeTest.java
-          java scripts/UnusedCode.java .
-
-      # Spec 182, D-218: every Java file as palantir-java-format writes it; nothing here rewrites a file. To format:
-      # mvn com.diffplug.spotless:spotless-maven-plugin:apply
-      - name: Java format
-        if: always()
-        run: mvn -B -ntp com.diffplug.spotless:spotless-maven-plugin:check
-
-      - name: SpotBugs reports
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: spotbugs
-          path: "*/target/spotbugsXml.xml"
-          retention-days: 30
-
-  # Spec 181, D-217: TLC checks the TLA+ model of the session flow (tla/SessionFlow.tla) and that the flow before the
-  # spec's two Esc fixes still breaks its properties. scripts/tlc-check.sh downloads the pinned tla2tools.jar and checks
-  # its SHA-256 on every run; the jar is cached by that version. The runner's own Java runs TLC. About a minute.
-  tla:
-    name: TLA+ model
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: tla2tools.jar version
-        id: tla
-        run: echo "version=$(sed -n 's/^TLA_VERSION=//p' scripts/tlc-check.sh)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/jharness-tla
-          key: tla2tools-${{ steps.tla.outputs.version }}
-
-      - name: TLC
-        run: |
-          java -version
-          scripts/tlc-check.sh
-
-  build:
-    name: build (${{ matrix.target }})
+  test:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: linux-amd64
-            runner: ubuntu-24.04
-          - target: linux-aarch64
-            runner: ubuntu-24.04-arm
-    # Spec 202: the JVM tests job reads its earlier attempts' test reports.
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/build.yml
-    with:
-      target: ${{ matrix.target }}
-      runner: ${{ matrix.runner }}
+        os: ${{ fromJSON(inputs.all && '["ubuntu-24.04","ubuntu-24.04-arm","macos-26"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80 # GitHub's Macs take 45 for the tests alone
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: bubblewrap, and user namespaces for it
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq -y bubblewrap ripgrep > /dev/null
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      # Without it the leak tests can't show that a search names nothing hidden.
+      - name: ripgrep
+        if: runner.os == 'macOS'
+        run: command -v rg || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ripgrep
+      # On these machines everyone may write where npm and Maven lie, and JHarness starts no program from such a place. Without this
+      # the attacks through a build script would be skipped.
+      - name: Build tools only their owner can change
+        run: |
+          for t in npm node mvn gradle rg; do
+            f=$(readlink -f "$(command -v $t)") || continue
+            sudo chmod go-w "$f" "$(dirname "$f")"
+          done
+      - run: scripts/setup.sh
+      - run: . ./env.sh && bun check && ./build.sh
+      - run: . ./env.sh && bun test ./test
+      - run: . ./env.sh && python3 scripts/eval.py --replay bin/here/jharness | tail -30
+        shell: bash -eo pipefail {0}
+      - name: Limits and escape attempts on the built engine
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 test/engine/hostile.py --quick
+          python3 test/engine/escape.py | tail -40
+          [ "$RUNNER_OS" != Linux ] || python3 test/engine/hostile.py --quick --no-cgroup

@@ -2,35 +2,35 @@
 
 Tests that render what they check as text and compare it with a checked-in file (spec 170, spec 182, D-218). A change
 that changes the text fails the test with the file's name; if the change is meant, the files are rewritten with one
-flag and the diff is reviewed in the pull request. The index of every test type is [README.md](README.md).
+variable and the diff is reviewed.
 
-| Test | Module | What it pins | Golden files |
+| Test | File | What it pins | Golden files |
 | --- | --- | --- | --- |
-| `EventStreamGoldenTest` (spec 182) | `jharness-testkit` | the JSON event stream of three scripted runs: a file copy with a todo list, a JS error, an answer with no code | `src/test/resources/dev/jharness/testkit/golden-events/NAME.jsonl` |
-| `TuiFramesGoldenTest` (spec 182) | `jharness-cli` | the TUI's 80-column screen when ready, while asking to write a file, after the turn, after `/help` | `src/test/resources/dev/jharness/cli/frames/NAME.txt` |
-| `SessionLogGoldenTest` (spec 170) | `jharness-cli` | how earlier releases' session logs read in `jharness log` and the browser view | `src/test/resources/dev/jharness/cli/session-logs/` |
+| `EventStreamGoldenTest` (spec 182) | `test/agent/scenarios.test.ts` | the JSON event stream of three scripted runs: a file copy with a todo list, a JS error, an answer with no code | `test/agent/golden-events/NAME.jsonl` |
+| `TuiFramesGoldenTest` (spec 182) | `test/cli/tuilive.test.ts` | the TUI's 80-column screen when ready, while asking to write a file, after the turn, after `/help` | `test/cli/golden/frames/NAME.txt` |
+| `SessionLogGoldenTest` (spec 170) | `test/cli/subcommands.test.ts` | how earlier releases' session logs read in `jharness log` and the browser view | `test/cli/golden/session-logs/` |
 
 ## Run and update
 
 ```sh
-mvn -B -ntp -pl jharness-testkit -am test -Dtest=EventStreamGoldenTest -Dsurefire.failIfNoSpecifiedTests=false
-mvn -B -ntp -pl jharness-cli -am test -Dtest=TuiFramesGoldenTest -Dsurefire.failIfNoSpecifiedTests=false
+bun test ./test/agent/scenarios.test.ts -t EventStreamGoldenTest
+bun test ./test/cli/tuilive.test.ts -t TuiFramesGoldenTest
 ```
 
 To accept a change on purpose:
 
-1. Run the test with `-Djharness.golden.update=true` added: it writes the golden files instead of comparing.
+1. Run the test with `JHARNESS_GOLDEN_UPDATE=1` in front: it writes the golden files instead of comparing.
 2. Read `git diff` on the files: every changed line must be one the change meant.
-3. Run the test again without the flag; commit the files with the change.
+3. Run the test again without it; commit the files with the change.
 
-A missing golden file fails the same way, naming the flag, so a new scenario starts by writing its file.
+A missing golden file fails the same way, naming the variable, so a new scenario starts by writing its file.
 
 ## Same bytes every run
 
 | Source of difference | How it is removed |
 | --- | --- |
 | The model | Replies come from `ReplayProvider`: no network, no port, the same text each run |
-| The envelope's `id`, `ts` and `session` | `<id>`, `<ts>`, `<session>` (`dev.jharness.testing.Golden.events`); `agent`, `turn`, `source`, `type` and `level` stay |
+| The envelope's `id`, `ts` and `session` | `<id>`, `<ts>`, `<session>` (`test/support/golden.ts`); `agent`, `turn`, `source`, `type` and `level` stay |
 | The run's folders | The temporary home, workspace and folder become `<home>`, `<ws>` and `<tmp>`, by the path given and its real path (macOS's `/private/var`) |
 | Durations, process ids, ports | Body numbers named `*Ms`, `*Millis`, `*Nanos`, `duration`, `elapsed*`, `pid`, `port`, `startedAt`, `endedAt`, `at` become `<name>`; limits (`timeoutMs`, `max*`, …) stay, as in the differential test (spec 170) |
 | Session ids and times in strings | `<session>`, `<time>`; the session's temporary folder (`jharness-N` under the system's) is `<session-tmp>` |

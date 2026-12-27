@@ -1,0 +1,116 @@
+// The places in a repository's own folder that git writes, checked before it does. git follows a link there: .git/FETCH_HEAD -> ../notes.txt makes a fetch
+// overwrite the user's notes, and refs/remotes/origin -> ../heads makes it move the user's branches. Any process that may write in the workspace can put one
+// there, and nobody is asked about it.
+import { lstatSync, readdirSync, readlinkSync, type Stats } from "node:fs";
+import * as F from "../events/files.ts";
+import * as P from "../events/paths.ts";
+import { readText } from "../events/readtext.ts";
+import * as RealPath from "../events/realpath.ts";
+import { OperationException } from "./operationexception.ts";
+
+/** As git names them, real paths. In a linked worktree `common` has what all of them share; else it is `dir`. */
+export interface GitFolders { readonly dir: string; readonly common: string }
+
+/** Files that git replaces by a new one: a link is followed, another name of the same file isn't harmed. */
+const REPLACED = ["HEAD", "ORIG_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "AUTO_MERGE", "MERGE_AUTOSTASH", "index", "packed-refs",
+  "config", "config.worktree",
+  "shallow", "commondir", "gitdir"];
+/** Files that git writes over as they are, so another name of the same file (a hard link) changes with them; everything in logs/ is too. */
+const WRITTEN_OVER = ["FETCH_HEAD", "COMMIT_EDITMSG", "MERGE_MSG", "MERGE_MODE", "MERGE_RR", "SQUASH_MSG", "gc.log"];
+/** New objects come in new files, so only the folders count, and the file that names other stores. */
+const OBJECT_FOLDERS = ["objects", "objects/pack", "objects/info", "objects/info/commit-graphs",
+  ...Array.from({ length: 256 }, (_, i) => "objects/" + i.toString(16).padStart(2, "0"))];
+const OBJECT_FILES = ["objects/info/alternates", "objects/info/commit-graph"];
+/** The most entries of refs/ and logs/ that are looked at. */
+export const MAX_ENTRIES = 300_000;
+
+const no = (why: string): never => { throw new OperationException(why); };
+type Kind = Pick<Stats, "isFIFO" | "isSocket" | "isDirectory" | "isFile" | "isSymbolicLink">;
+const kind = (s: Kind): string => s.isFIFO() ? "a FIFO" : s.isSocket() ? "a socket" : s.isDirectory() ? "a folder" : s.isFile() ? "a file" : "a device";
+function look(p: string | Buffer): Stats | null {
+  try { return lstatSync(p); }
+  catch (e) { if (F.isNotFound(e) || (e as NodeJS.ErrnoException).code === "ENOTDIR") return null; throw e; }
+}
+
+/**
+ * Refuses a repository whose folder isn't its own, or has a link or something else that isn't plain where git writes. `workspace` is where git runs. Pauses;
+ * the caller bounds its time. What another process puts there after this isn't seen: the sandbox then still keeps git's writes in the repository's folder,
+ * except where the operation is there to change the workspace's files.
+ *
+ * @param hidden whether an absolute path is hidden from the agent, so that no message names it: whoever made a link chose where it leads
+ */
+export function* checkGitFolder({ dir, common }: GitFolders, workspace: string, worktree: string | null, hidden: (path: string) => boolean = () => false,
+  most = MAX_ENTRIES): Generator<void, void> {
+  belongs(dir, common, workspace, worktree, hidden);
+  const shown = (p: string): string => P.startsWith(p, workspace) ? P.relativize(workspace, p) : p;
+  const refuse = (path: string | Buffer, s: Kind): never => {
+    const at = shown(path.toString());
+    let what = kind(s);
+    if (s.isSymbolicLink()) {
+      let to = "";
+      try { to = " to " + leadsTo(path.toString(), hidden); } catch { /* it is gone */ }
+      what = "a link" + to;
+    }
+    return no(`${at} is ${what}, and git would write through it; it isn't one that git makes. The user looks at it and removes it`);
+  };
+  const file = (path: string, over: boolean): void => {
+    const s = look(path);
+    if (s === null) return;
+    if (!s.isFile()) refuse(path, s);
+    if (over && s.nlink > 1) no(`${shown(path)} is another name of a file elsewhere (a hard link), which git would write over; the user removes it`);
+  };
+  let left = most;
+  for (const top of new Set([dir, common])) {
+    for (const n of REPLACED) file(P.resolve(top, n), false);
+    for (const n of WRITTEN_OVER) file(P.resolve(top, n), true);
+    for (const n of OBJECT_FOLDERS) { const p = P.resolve(top, n), s = look(p); if (s !== null && !s.isDirectory()) refuse(p, s); }
+    for (const n of OBJECT_FILES) file(P.resolve(top, n), false);
+    yield;
+    for (const tree of ["refs", "logs", "reftable"]) {
+      const root = P.resolve(top, tree), s = look(root);
+      if (s === null) continue;
+      if (!s.isDirectory()) refuse(root, s);
+      const open = [Buffer.from(root)];
+      for (let at = open.pop(); at !== undefined; at = open.pop()) {
+        yield;
+        let names: Buffer[];
+        try { names = readdirSync(at, { encoding: "buffer" }); }
+        catch (e) { if (F.isNotFound(e)) continue;
+          return no(`${shown(at.toString())} can't be read, so it can't be checked that git writes nowhere else (${F.reason(e)})`); }
+        for (const n of names) {
+          if (--left < 0) no(`the repository has more than ${most} files in refs/ and logs/, too many to check that git writes nowhere else; the user runs git pack-refs --all`);
+          if (left % 256 === 0) yield;
+          const p = Buffer.concat([at, Buffer.from("/"), n]), e = look(p);
+          if (e === null) continue;
+          if (e.isDirectory()) { open.push(p); continue; }
+          if (!e.isFile()) refuse(p, e);
+          if (tree === "logs" && e.nlink > 1) no(`${shown(p.toString())} is another name of a file elsewhere (a hard link), which git would write over; the user removes it`);
+        }
+      }
+    }
+  }
+}
+
+/** Where a link leads, as its text has it, unless the agent may not know of that place. */
+function leadsTo(link: string, hidden: (path: string) => boolean): string {
+  const to = readlinkSync(link), at = P.normalize(P.resolve(P.parent(link)!, to));
+  return hidden(at) ? "a place hidden from the agent" : to;
+}
+/**
+ * Refuses a .git that is a link, and one that names a folder outside the workspace which doesn't name this one back, as a linked worktree's and a submodule's
+ * do: git would write in a repository that nobody opened here. Without a .git in the workspace itself the repository is one above it, where git found it.
+ */
+function belongs(dir: string, common: string, workspace: string, worktree: string | null, hidden: (path: string) => boolean): void {
+  const shown = (p: string): string => hidden(p) ? "a place hidden from the agent" : p;
+  const at = P.resolve(workspace, ".git"), s = look(at);
+  if (s?.isSymbolicLink()) no(`.git is a link to ${leadsTo(at, hidden)}, so git would write in another place than this folder; the user replaces it with the repository's own folder`);
+  const linked = common !== dir;
+  if (linked && (P.fileName(P.parent(dir) ?? "/") !== "worktrees" || P.parent(P.parent(dir)!) !== common))
+    no(`the repository's folder ${shown(dir)} says that it shares ${shown(common)}, which has no such worktree; the user removes the file commondir in it`);
+  if (s === null || P.startsWith(dir, workspace) && P.startsWith(common, workspace)) return;
+  let back: string | null = null;
+  if (linked) try { back = P.strip(readText(P.resolve(dir, "gitdir"), { limit: 8192 })); } catch { /* it names none */ }
+  else if (worktree !== null) back = P.resolve(P.resolve(dir, worktree), ".git");
+  if (back === null || RealPath.orAbsolute(P.resolve(dir, back)) !== RealPath.orAbsolute(at))
+    no(`.git leads to ${shown(dir)}, a repository outside the workspace that doesn't name this folder as its own; git isn't let write there`);
+}

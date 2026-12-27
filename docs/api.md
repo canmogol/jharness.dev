@@ -1,6 +1,6 @@
 # The `api` reference
 
-<!-- Generated from jharness-sandbox/src/main/resources/dev/jharness/sandbox/api.d.ts by scripts/api-reference.sh; ApiReferenceTest checks it. Don't edit it by hand. -->
+<!-- Generated from assets/api.d.ts by scripts/api-reference.sh; ApiReferenceTest checks it. Don't edit it by hand. -->
 
 Agent code reaches the project only through `api`. The model gets the same declarations in its system prompt. Each method is listed below, then the types they take and return.
 

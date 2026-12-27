@@ -1,0 +1,560 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { BUILD_FOLDERS, BUILT_IN, DenyList, IGNORE_CASE, isBuildFolder } from "../../src/security/denylist.ts";
+import { FilePolicy } from "../../src/security/filepolicy.ts";
+import { canonical, glob, GlobError } from "../../src/events/glob.ts";
+import * as P from "../../src/events/paths.ts";
+import { atOnce, inSlices } from "../../src/events/slices.ts";
+import { Workspace } from "../../src/security/workspace.ts";
+import { longestWait } from "../support/holds.ts";
+import { all, cleanUp, dir, file, Gen, link, MAC, none, refused, temp } from "../support/help.ts";
+
+afterEach(cleanUp);
+
+const nfc = (s: string): string => s.normalize("NFC"), nfd = (s: string): string => s.normalize("NFD");
+const list = (...globs: string[]): DenyList => new DenyList(globs);
+const withCase = (globs: string[], ignoreCase: boolean): DenyList => new DenyList(globs, { ignoreCase });
+const denied = (d: DenyList, p: string, what = p): void => expect(d.denied(p), what).toBe(true);
+const open = (d: DenyList, p: string, what = p): void => expect(d.denied(p), what).toBe(false);
+/** Denied by its path, in the workspace and by a walk's check. */
+const deniedEveryWay = (d: DenyList, p: string): void => {
+  denied(d, p);
+  expect(d.deniedEntry(p), "entry " + p).toBe(true);
+  expect(d.deniedInWorkspace(p, none), "workspace " + p).toBe(true);
+};
+/** Whether a walk that asks about each folder on the way, then the entry itself, finds one denied. */
+const walked = (d: DenyList, p: string): boolean => P.names(p).some((_, i, n) => d.deniedEntry(n.slice(0, i + 1).join("/")));
+
+// Such names come out of archives made on Windows.
+test("a name with a backslash is also read as a path", () => {
+  const d = list("secrets/**", "conf/db.yml");
+  for (const p of ["secrets\\prod.key", "secrets\\old\\a", "a\\.env", "x/a\\id_rsa", "conf\\db.yml", "a/secrets\\b"]) deniedEveryWay(d, p);
+  for (const p of ["secrets2\\a", "a\\b", "x\\conf", "\\"]) open(d, p);
+  // Not where a match gives something back, or in a list that means only what it says.
+  expect(DenyList.only(["secrets/**"]).denied("secrets\\prod.key")).toBe(false);
+});
+
+describe("DenyListUnicodeTest", () => {
+  test("theFormsDiffer", () => {
+    expect(nfc("données")).not.toBe(nfd("données"));
+    expect(nfc("*.clé")).not.toBe(nfd("*.clé"));
+  });
+  test("aComposedFolderGlobDeniesADecomposedName", () => {
+    const d = list(nfc("données/**"));
+    for (const p of ["données/a.txt", "données", "sub/données/x/y"].map(nfd)) {
+      denied(d, p);
+      expect(d.deniedInWorkspace(p, none)).toBe(true);
+    }
+    expect(d.deniedEntry(nfd("données"))).toBe(true);
+    expect(d.deniedEntry(nfd("données/a.txt"))).toBe(true);
+    open(d, nfd("donnees/a.txt"));
+  });
+  test("aDecomposedFolderGlobDeniesAComposedName", () => {
+    const d = list(nfd("données/**"));
+    for (const p of ["données/a.txt", "données", "sub/données/x/y"].map(nfc)) {
+      denied(d, p);
+      expect(d.deniedInWorkspace(p, none)).toBe(true);
+    }
+    expect(d.deniedEntry(nfc("données"))).toBe(true);
+    open(d, nfc("donnees/a.txt"));
+  });
+  test("aComposedNameGlobDeniesADecomposedName", () => {
+    const d = list(nfc("*.clé"));
+    for (const p of ["a.clé", "x/y/b.clé"].map(nfd)) deniedEveryWay(d, p);
+    open(d, nfd("a.cle"));
+  });
+  test("aDecomposedNameGlobDeniesAComposedName", () => {
+    const d = list(nfd("*.clé"));
+    for (const p of ["a.clé", "x/y/b.clé"].map(nfc)) deniedEveryWay(d, p);
+    open(d, nfc("a.cle"));
+  });
+  test("aCharacterClassMatchesEitherForm", () => {
+    const d = list(nfc("[é]tat"), nfd("caf[é]"));
+    for (const p of ["état", "café"]) { denied(d, nfc(p)); denied(d, nfd(p)); }
+  });
+  test("aDecomposedBuildFolderAboveADeniedNameStillDenies", () => {
+    expect(list(nfc("données/**")).deniedInWorkspace(nfd("données/target/x"), all)).toBe(true);
+  });
+  // NFC lengthens a composition exclusion (U+0958 becomes two characters); it never narrows what is denied.
+  test("compositionExclusionsMatchAsWritten", () => {
+    for (const c of ["\u0958", "\u0344", "\uFB2A"]) {
+      expect(nfc(c)).not.toBe(c);
+      const d = list("secret-?.txt", `key[${c}]`, `dir${c}/**`);
+      for (const p of [`secret-${c}.txt`, "key" + c, "a/key" + c, `dir${c}/x`, "dir" + c]) deniedEveryWay(d, p);
+      denied(d, nfc("dir" + c) + "/x");
+    }
+  });
+});
+
+describe("DenyListLineBreakTest", () => {
+  test("namesWithLineBreaksAreMatched", () => {
+    const d = list("vault/**", "secret*");
+    for (const p of ["vault/a\nb", "vault/\uFFFD: \nx", "vault/a\rb", "x/a\n.key", "secret\nfile", "a b/.env.local"]) denied(d, p);
+    for (const p of ["vault", "x/a\n.key", "secret\nfile"]) expect(d.deniedEntry(p), p).toBe(true);
+    open(d, "notes\ntxt");
+    expect(d.deniedEntry("notes\ntxt")).toBe(false);
+  });
+  test("contentsWithLineBreaksOfADeniedFolderAreDenied", () => {
+    const d = list("a/vault", "b/v**t");
+    for (const p of ["a/vault/x\ny", "a/vault/x\ny/z", "a/vault/x\r\ny", "b/v\nx/t/f", "b/vault/x\ny"]) denied(d, p);
+    open(d, "a/vaults/x\ny");
+  });
+  // Java's own trouble with LC_ALL=C; here the names, and a file on disk, have to come through it too.
+  test("namesWithLineBreaksAreMatchedWithAnAsciiFileNameEncoding", () => {
+    const t = temp(), ws = dir(t, "ws");
+    file(ws + "/clé\n.key");
+    const code = `
+      const { DenyList } = await import(${JSON.stringify(import.meta.dir + "/../../src/security/denylist.ts")});
+      const { readdirSync } = await import("node:fs");
+      const d = new DenyList(["vault/**", "secret*", "cl\\u00e9*"]);
+      const say = [d.denied("vault/a\\nb"), d.denied("x/a\\n.key"), d.denied("secret\\nfile"), !d.denied("notes\\ntxt"),
+        d.deniedEntry("x/a\\n.key"), !d.deniedEntry("notes\\ntxt"), readdirSync(${JSON.stringify(ws)}).every(n => d.denied(n))];
+      console.log(JSON.stringify(say));`;
+    const r = Bun.spawnSync([process.execPath, "-e", code], { env: { LC_ALL: "C", PATH: "/usr/bin:/bin", HOME: t } });
+    expect(r.stdout.toString().trim(), r.stderr.toString()).toBe(JSON.stringify(Array(7).fill(true)));
+  });
+  // The answers come from JHarness's own Java: see jdk-globs.test.ts.
+});
+
+describe("DenyListCaseTest", () => {
+  test("ignoringCaseDeniesEverySpelling", () => {
+    const d = withCase(["vault/**", "*.Clé", "[a-c]x"], true);
+    for (const p of [".ENV", ".Env", ".ENV.LOCAL", "sub/SERVER.KEY", "X.PEM", "ID_RSA.pub", ".GIT/config", "sub/.Git/HEAD",
+      "VAULT/notes.txt", "Vault", "a/b.CLÉ", "a/b.clé", "Bx", "log.BODIES.JSONL"]) {
+      denied(d, p);
+      expect(d.deniedInWorkspace(p, none), p).toBe(true);
+    }
+    for (const p of [".ENV", "VAULT", "sub/X.PEM"]) expect(d.deniedEntry(p), p).toBe(true);
+    open(d, "README.md");
+    open(d, "dx");
+  });
+  test("keepingCaseDeniesOnlyTheSpellingWritten", () => {
+    const d = withCase(["vault/**"], false);
+    denied(d, ".env");
+    open(d, ".ENV");
+    open(d, "VAULT/notes.txt");
+    expect(d.deniedEntry("X.PEM")).toBe(false);
+  });
+  test("theModeFollowsTheSystem", () => {
+    expect(IGNORE_CASE).toBe(MAC);
+    expect(list().denied(".ENV")).toBe(MAC);
+    expect(DenyList.only(["*.key"]).denied("A.KEY")).toBe(MAC);
+  });
+  test("theJharnessFolderAndCredentialFilesAreHiddenInAnySpelling", () => {
+    const home = dir(temp(), "home"), p = new FilePolicy(new Workspace(home), { home });
+    for (const x of [".JHARNESS/settings.json", ".JHarness", ".NETRC", ".Aws/Credentials", ".CONFIG/GH/hosts.yml", ".Git-Credentials", ".SSH/config"])
+      expect(p.hidden(x), x).toBe(true);
+    expect(p.hidden("notes.txt")).toBe(false);
+  });
+  test("ignoringCaseFoldsCharactersThatBecomeSeveral", () => {
+    const d = withCase(["passwords/**", "config/**", "*.list", "secret*", "fish.txt"], true);
+    for (const p of ["paßwords/x.txt", "paẞwords/x.txt", "PAßWORDS", "conﬁg/a.txt", "sub/conﬁg/a", "a.liﬆ", "ſecret.txt", "ﬁsh.txt"]) deniedEveryWay(d, p);
+    const reverse = withCase(["paßwords/**", "conﬁg/**", "*.liﬆ", "ſecret*", "paẞ2/**"], true);
+    for (const p of ["passwords/x.txt", "PASSWORDS/x.txt", "config/a.txt", "a.list", "secret.txt", "SECRET.md", "pass2/x"]) {
+      denied(reverse, p);
+      expect(reverse.deniedEntry(p), p).toBe(true);
+    }
+    open(d, "pasword/x.txt");
+    open(d, "conf/a.txt");
+    // Case kept: ß stays ß.
+    open(withCase(["passwords/**"], false), "paßwords/x.txt");
+  });
+  test("theFoldKeepsGlobSyntax", () => {
+    const d = withCase(["[a-c]ß{x,y}?\\*", "[ÿ-ā]z", "q[!a]ß"], true);
+    for (const p of ["Bssxq*", "bßyq*", "ÿz", "qbss"]) denied(d, p);
+    for (const p of ["dssxq*", "bssxqz", "qass"]) open(d, p);
+  });
+});
+
+describe("DenyListFolderTest", () => {
+  const PATHS = ["vault", "vault/x", "a/vault", "a/vault/x", "a/vault/d/x", "a/vaults/x", "a/x", "b/vault/x", "b/a/vault/x", "a", "top"];
+  const matched = (d: DenyList): string[] => PATHS.filter(p => d.denied(p));
+  const denies = (glob: string, ...paths: string[]): void => {
+    const d = list(glob);
+    expect(matched(d), glob).toEqual(paths);
+    for (const p of PATHS) {
+      expect(d.deniedInWorkspace(p, none), glob + " " + p).toBe(d.denied(p));
+      expect(walked(d, p), `walk: ${glob} ${p}`).toBe(d.denied(p));
+    }
+  };
+  /** What a deny list promises: a denied folder's contents are denied, and calls by name and the walk agree. */
+  const consistent = (d: DenyList, p: string, what: string): void => {
+    const names = p.split("/"), is = d.denied(p), say = (m: string): string => `${m}: ${what}`;
+    const above = names.some((_, i) => d.denied(names.slice(0, i + 1).join("/")));
+    const build = names.slice(0, -1).indexOf("target");
+    const below = build < 0 ? is : d.denied(names.slice(0, build + 1).join("/"));
+    // Plain comparisons: expect() 700,000 times takes longer than the matching.
+    if (above !== is) throw new Error(say("a folder is denied and what is in it isn't"));
+    if (walked(d, p) !== is) throw new Error(say("walk"));
+    if (d.deniedInWorkspace(p, none) !== is) throw new Error(say("in the workspace"));
+    if (d.deniedInWorkspace(p, all) !== below) throw new Error(say("build folder"));
+  };
+
+  test("aFolderNamedByItsPathIsDeniedWithItsContents", () => {
+    denies("a/vault", "a/vault", "a/vault/x", "a/vault/d/x");
+    denies("a/*", "a/vault", "a/vault/x", "a/vault/d/x", "a/vaults/x", "a/x");
+    denies("{a,b}/vault", "a/vault", "a/vault/x", "a/vault/d/x", "b/vault/x");
+    denies("*/vault", "a/vault", "a/vault/x", "a/vault/d/x", "b/vault/x");
+  });
+  test("theSpellingsAreReadAsInGitignore", () => {
+    const at = ["a/vault", "a/vault/x", "a/vault/d/x"];
+    for (const g of ["vault", "vault/", "vault//", "vault\\/", "**/vault", "**/vault/", "/**/vault", "**/vault/**", "vault/**"])
+      denies(g, "vault", "vault/x", ...at, "b/vault/x", "b/a/vault/x");
+    for (const g of ["/vault", "./vault", "/vault/", "././vault", "//vault", "/vault/**", "./vault/**"]) denies(g, "vault", "vault/x");
+    for (const g of ["a/vault/", "/a/vault", "/a/vault/", "./a/vault", "/a/vault/**"]) denies(g, ...at);
+    for (const g of ["**/a/vault", "a/vault/**", "a/vault/**/"]) denies(g, ...at, "b/a/vault/x");
+    for (const g of ["./a/*", "/a/*/", "a/*/"]) denies(g, ...at, "a/vaults/x", "a/x");
+  });
+
+  /** The bodies of everyCombination: whether each says exactly these names, one below the other. */
+  const BODIES: Record<string, (n: string[]) => boolean> = {
+    "vault": n => n.join("/") === "vault",
+    "a/vault": n => n.join("/") === "a/vault",
+    "a/*": n => n.length === 2 && n[0] === "a",
+    "{a,b}/x": n => ["a/x", "b/x"].includes(n.join("/")),
+    // A "**" inside a name crosses folders.
+    "a**b": n => n[0]!.startsWith("a") && n.at(-1)!.endsWith("b") && n.join("/") !== "a",
+    "a/v**t": n => n.length > 1 && n[0] === "a" && n[1]!.startsWith("v") && n.at(-1)!.endsWith("t"),
+  };
+  /** Whether some folder or file on the way is what the body says, at the top or with `anywhere` at any level. */
+  const holds = (body: (n: string[]) => boolean, names: string[], anywhere: boolean): boolean => {
+    for (let at = 0; at < (anywhere ? names.length : 1); at++)
+      for (let end = at + 1; end <= names.length; end++) if (body(names.slice(at, end))) return true;
+    return false;
+  };
+  test("everyCombination", () => {
+    const paths: string[] = [];
+    let level = [""];
+    for (let depth = 0; depth < 4; depth++)
+      paths.push(...level = level.flatMap(up => ["a", "b", "ab", "vault", "x", "target"].map(n => up === "" ? n : up + "/" + n)));
+    expect(paths.length).toBe(1554);
+    for (const [body, meaning] of Object.entries(BODIES))
+      for (const prefix of ["", "/", "./", "**/", "/**/", "./**/", "**/**/"])
+        for (const suffix of ["", "/", "/**", "/**/"]) {
+          const glob = prefix + body + suffix, d = list(glob);
+          const anywhere = prefix.includes("**") || prefix === "" && (!body.includes("/") || suffix.includes("**"));
+          for (const p of paths) {
+            if (holds(meaning, p.split("/"), anywhere) !== d.denied(p)) throw new Error(`"${glob}" ${p}`);
+            consistent(d, p, `"${glob}" ${p}`);
+          }
+        }
+  }, 120_000);
+  test("oddGlobs", () => {
+    for (const g of ["", "/", "//", "./", ".//", ".", "/.", "..", "../vault", "a/../vault", "x{/,y}"]) denies(g);
+    for (const g of ["**", "**/", "/**", "./**", "*", "*/", "/*", "**/*", "**/**"]) denies(g, ...PATHS);
+    for (const g of ["vault\\", "[a/b]", "{a,{b,c}}", "{a", "[]", "[!]", "[\t-[a-c]", "[A-\\]"]) expect(() => list(g), g).toThrow(GlobError);
+    const escaped = list("a/\\*x/", "/\\[b\\]", "q\\\\/");
+    for (const p of ["a/*x/f", "[b]/f", "d/q\\/f"]) denied(escaped, p);
+    open(escaped, "a/yx/f");
+  });
+  test("anAbsolutePathIsNotMatchedFolderByFolder", () => {
+    const d = list("*/home", "**/home/me");
+    open(d, "/home/me/ws/App.java");
+    denied(d, "/home/me");
+  });
+  test("aGlobIntoABuildFolderStillHidesNothingThere", () => {
+    const d = list("target/classes", "vault/", "/app", "**/keep");
+    for (const p of ["target/classes/x", "target/vault/x", "target/keep/x"]) expect(d.deniedInWorkspace(p, all), p).toBe(false);
+    expect(d.deniedInWorkspace("target/classes/x", none)).toBe(true);
+    for (const p of ["vault/target/x", "app/target/x"]) expect(d.deniedInWorkspace(p, all), p).toBe(true);
+    expect(d.inBuildFolder("target/classes", all)).toBe(true);
+    expect(d.inBuildFolder("app/target", all)).toBe(false);
+    expect(list("a/target/").deniedInWorkspace("a/target/x", all)).toBe(true);
+    expect(list("a/target/").deniedInWorkspace("b/target/x", all)).toBe(false);
+  });
+  test("buildFolderAnswersAsRecorded", () => {
+    const vault = ["vault/target/f", "z/vault/target/f"], below = ["a/target", "a/target/f", "a/x/target/f", "z/a/target/f"];
+    const recorded: Record<string, string[]> = {
+      "target": ["target", "target/f", "target/classes/f", ...below, "z/ax/yb/target", "z/ax/yb/target/f", "a/vx/yt/target/f", ...vault],
+      "a/target": ["a/target", "a/target/f"],
+      "a/target/**": ["a/target", "a/target/f", "z/a/target/f"],
+      "**/target": [...below, "z/ax/yb/target", "z/ax/yb/target/f", "a/vx/yt/target/f", ...vault],
+      "vault": vault, "vault/**": vault,
+      "a/**": [...below, "a/vx/yt/target/f"],
+      "**/a/*": ["z/a/target/f"],
+      "**/a**b": ["z/ax/yb", "z/ax/yb/target/f"],
+      "a/v**t": ["a/vx/yt/target/f"],
+      "a**b/**": ["z/ax/yb", "z/ax/yb/target", "z/ax/yb/target/f"],
+    };
+    for (const [glob, paths] of Object.entries(recorded))
+      for (const p of paths) expect(list(glob).deniedInWorkspace(p, all), glob + " " + p).toBe(true);
+  });
+  test("foldersMatchInAnyCaseAndUnicodeFormAsPathsDo", () => {
+    for (const g of ["a/vault", "/a/vault/", "**/a/vault"]) {
+      denied(withCase([g], true), "A/Vault/x", g);
+      open(withCase([g], false), "A/Vault/x", g);
+    }
+    denied(withCase(["a/paßwords/"], true), "a/PASSWORDS/x");
+    denied(list(nfc("a/données")), nfd("a/données") + "/x");
+    denied(list("./" + nfd("a/données") + "/"), nfc("a/données") + "/x");
+  });
+  test("theReadingNeverDeniesLessThanTheGlobAsWritten", () => {
+    const pieces = ["a", "b", "/", "/", "./", "**/", "/**", "*", "?", "{a,b}", "[ab]", "\\/", "..", ".", "a**b", "**"];
+    const parts = ["a", "b", "ab", "a.b", "..b", "target"], g = new Gen(222);
+    let checked = 0;
+    for (let n = 0; n < 20_000; n++) {
+      const glob = Array.from({ length: g.below(5) + 1 }, () => g.of(pieces)).join("");
+      const path = Array.from({ length: g.below(4) + 1 }, () => g.of(parts)).join("/"), what = `"${glob}" ${path}`;
+      let written: DenyList;
+      try { written = DenyList.only([glob]); }
+      catch (e) { if (e instanceof GlobError) continue; throw e; }
+      const d = list(glob);
+      if (written.denied(path) && !d.denied(path)) throw new Error(what);
+      if (written.deniedInWorkspace(path, all) && !d.deniedInWorkspace(path, all)) throw new Error("build folder: " + what);
+      consistent(d, path, what);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(19_000);
+  }, 60_000);
+  test("aReadBackListIsNotWidened", () => {
+    for (const g of ["a/vault", "a/vault/", "/a/vault", "./a/vault", "vault/", "/vault", "./vault", "/", "**/"])
+      expect(matched(DenyList.only([g])), g).toEqual(g === "a/vault" ? ["a/vault"] : []);
+    expect(matched(DenyList.only(["**/vault", "**/vault/**"])), "not the one at the top")
+      .toEqual(["a/vault", "a/vault/x", "a/vault/d/x", "b/vault/x", "b/a/vault/x"]);
+    expect(matched(DenyList.only(["a/*"]))).toEqual(["a/vault", "a/x"]);
+    open(DenyList.only(["a/vault"]), "a/vault/.env");
+  });
+});
+
+describe("BuildFoldersPolicyTest, the rule on paths", () => {
+  test("theRuleOnPaths", () => {
+    const d = list("vault"), is = (p: string, build = all, x = d): boolean => x.deniedInWorkspace(p, build);
+    expect(is("target/x.key")).toBe(false);
+    expect(is("target/x.key", none), "not a real folder of that name").toBe(true);
+    expect(is("a/b/node_modules/c/.env")).toBe(false);
+    expect(is("target"), "the folder itself is checked as any entry").toBe(false);
+    for (const p of ["vault/target/x", ".git/target/x", "x.key", "target/../x.key", "./target/x.key", "target//x.key"]) expect(is(p), p).toBe(true);
+    for (const [g, p] of [["target", "target"], ["target", "target/x"], ["a/target/**", "a/target/x"], ["a/vault", "a/vault/target/x"]] as const)
+      expect(is(p, all, list(g)), g).toBe(true);
+    expect(is(".")).toBe(false);
+    const asked: string[] = [], note = (yes: (x: string) => boolean) => (x: string): boolean => { asked.push(x); return yes(x); };
+    expect(is("a/target/b/node_modules/x.key", note(all))).toBe(false);
+    expect(asked.splice(0), "the first build folder counts").toEqual(["a/target"]);
+    expect(is("a/target/b/node_modules/x.key", note(x => x.endsWith("node_modules")))).toBe(false);
+    expect(asked.splice(0), "a folder that isn't one is passed").toEqual(["a/target", "a/target/b/node_modules"]);
+    expect(BUILD_FOLDERS).toEqual(["node_modules", "target"]);
+    expect(is("target/App.class", note(all))).toBe(false);
+    expect(asked, "nothing denied, nothing to ask").toEqual([]);
+  });
+  test("theRuleForSearchFolders", () => {
+    const d = list("vault");
+    for (const p of ["target", "a/node_modules/pkg"]) expect(d.inBuildFolder(p, all), p).toBe(true);
+    expect(d.inBuildFolder("target", none)).toBe(false);
+    for (const p of ["src", "vault/target", "vault/target/x", "target/../src", "./target", ".", "", "Target"]) expect(d.inBuildFolder(p, all), p).toBe(false);
+    expect(list("target").inBuildFolder("target", all)).toBe(false);
+    expect(list("node_modules/**").inBuildFolder("node_modules/x", all)).toBe(false);
+  });
+});
+
+describe("BodyLogPathTest", () => {
+  test("theBodyLogIsOnTheBuiltInDenyList", () => {
+    expect(BUILT_IN).toContain("*.bodies.jsonl");
+    denied(list(), ".jharness/sessions/p-1234567/s-1.bodies.jsonl");
+    denied(list(), "s-1.bodies.jsonl");
+    open(list(), ".jharness/sessions/p-1234567/s-1.jsonl");
+  });
+  test("aWorkspaceThatHoldsTheHomesJharnessFolderStillCantReadIt", () => {
+    const t = temp(), home = dir(t, "home"), log = file(home + "/.jharness/sessions/p-1234567/s-1.bodies.jsonl", '{"kind":"request"}\n');
+    for (const ws of [home, t]) {
+      const p = new FilePolicy(new Workspace(ws)), rel = P.relativize(ws, log);
+      refused(() => p.read(rel), rel, "deny list");
+      refused(() => p.read(log), log);
+      refused(() => p.write(rel), rel);
+    }
+  });
+  test("anotherWorkspaceOrAMountCantReachIt", () => {
+    const t = temp(), log = file(t + "/home/.jharness/sessions/p-1234567/s-1.bodies.jsonl"), mount = dir(t, "copies");
+    file(mount + "/old.bodies.jsonl");
+    const p = new FilePolicy(new Workspace(dir(t, "ws")), { mounts: [mount] });
+    refused(() => p.read(log), "outside the workspace and every mount");
+    refused(() => p.read(mount + "/old.bodies.jsonl"), "a copy in a mount");
+  });
+});
+
+// Not in Java.
+describe("new here", () => {
+  test("a name that Bun would change on its way to the disk is refused", () => {
+    const t = temp(), p = new FilePolicy(new Workspace(t));
+    denied(list(), "a\ud800");
+    denied(list(), "a\0");
+    refused(() => p.read("a\ud800"), "a lone surrogate", "invalid path");
+    expect(p.hidden("a\ud800")).toBe(true);
+  });
+  test("no name on the way to a build folder is a link", () => {
+    const t = temp();
+    dir(t, "real/target");
+    link(t + "/lnk", "real");
+    expect([isBuildFolder(t, "real/target"), isBuildFolder(t, "lnk/target"), isBuildFolder(t, "/real/target")]).toEqual([true, false, false]);
+  });
+});
+
+describe("the globs' own matcher", () => {
+  test("folds case as the patterns that ignore it do", () => {
+    const cased: string[] = [];
+    for (let c = 0; c < 0x20000; c++) { const s = String.fromCodePoint(c); if (/\p{Changes_When_Casemapped}/u.test(s)) cased.push(s); }
+    const text = cased.join(""), forms = Map.groupBy(cased, canonical);
+    for (const c of cased) expect(text.match(new RegExp(`\\u{${c.codePointAt(0)!.toString(16)}}`, "giu"))!.join(""), c).toBe(forms.get(canonical(c))!.join(""));
+  }, 30_000);
+  test("a character that folding leaves out leaves the glob it stood behind", () => {
+    const d = withCase(["\\/**\uf000"], true);
+    for (const p of ["/target", "a/b"]) denied(d, p);
+  });
+  test("reads runs, classes and groups", () => {
+    for (const [g, yes, no] of [
+      ["a**b*c", ["abc", "a/b/bxc"], ["a/b/c/", "ab/c", "xabc"]], ["{*.pem,,a/**}x", ["x", "k.pemx", "a/x", "a/b/x"], ["pemx", "k/.pemx", "ax"]],
+      ["[!a-c]?", ["d😀", "😀d"], ["ax", "/x", "d", "d/"]], ["[a-]*", ["a", "-", "-x"], ["b", "a/"]], ["*a*a*b", ["aab", "xaxaxb"], ["ab", "a/ab"]], ["**", ["", "a/b\n"], []], ["\ude00", [], ["😀"]], ["*\ude00", [], ["😀"]],
+    ] as const) { const m = glob(g); for (const s of yes) expect(m(s), `${g} ${s}`).toBe(true); for (const s of no) expect(m(s), `${g} ${s}`).toBe(false); }
+    const m = glob("[\u2100-\u2130]\u00c9[!s]", true);
+    expect(["k\u00e9x", "K\u00c9X", "\u212a\u00e9x", "k\u00e9\u017f", "j\u00e9x"].map(m)).toEqual([true, true, true, false, false]);
+  });
+});
+
+// Spec 220: whether a deny list names an entry of a folder, or only the folder as a whole.
+describe("DenyListEntryTest", () => {
+  const names = (glob: string, path: string): boolean => atOnceOr(list(glob).namesEntry(".jharness/skills", path, true));
+  const atOnceOr = (r: unknown): boolean => typeof r === "boolean" ? r : atOnce(r as Generator<void, boolean>);
+  const answer = async (d: DenyList, path: string, workspace: boolean): Promise<boolean> => {
+    const r: unknown = d.namesEntry(".jharness/skills", path, workspace);
+    return typeof r === "boolean" ? r : inSlices(r as Generator<void, boolean>);
+  };
+  // A project's list is read before the project is trusted, and each group doubles the choices.
+  test("manyBracesDontHoldUpTheAnswer", () => {
+    expect(names(".jharness/skills/*" + "{a,}".repeat(40), "release")).toBe(true);
+  }, 2000);
+  // Ours. Choices times length is what they take, for each glob, whether it matches or not.
+  test("long globs with choices don't hold up the answer either", async () => {
+    const many = "{a,b}".repeat(9) + "c".repeat(20_000), stars = ".jharness/skills/" + "{*,**}".repeat(9) + "*".repeat(20_000);
+    for (const [globs, path, workspace, is] of [[[many, "?*"], "mine", false, true], [[many, "?*"], "mine", true, true], [[...Array(20).fill(many) as string[], "x"], "x", true, true],
+      [[stars], "release", true, true], [[stars], "release", false, false], [Array.from({ length: 300 }, (_, i) => `.jharness/skills/{a,b}${i}`), "a7", true, true]] as const) {
+      const { longest, took } = await longestWait(async () => { expect(await answer(list(...globs), path, workspace), globs[0]!.slice(0, 30)).toBe(is); });
+      expect(took, `${globs[0]!.slice(0, 30)} ${workspace}`).toBeLessThan(1500);
+      expect(longest, `${globs[0]!.slice(0, 30)} ${workspace}`).toBeLessThan(400);
+    }
+  }, 60_000);
+  // N4: each glob's choices were kept, compiled, for the whole session.
+  test("many globs with many choices take little memory and no long turn", async () => {
+    // Each names the folder as a whole in one of its 512 choices and definitions in the others, so all of them are worked out for each definition.
+    const globs = Array.from({ length: 300 }, (_, i) => `.jharness/*s/{*,${String.fromCodePoint(0x4e00 + i)}}` + [..."abcdefgh"].map(c => `{,${c}}`).join("")), d = list(...globs),
+      paths = Array.from({ length: 5 }, (_, i) => "Z" + i);
+    const used = (): number => { Bun.gc(true); return process.memoryUsage().rss; }, before = used();
+    const { longest } = await longestWait(async () => { for (const f of [".jharness/skills", ".jharness/agents"]) for (const p of paths) await inSlices(d.namesEntry(f, p, true)); });
+    expect(used() - before).toBeLessThan(200 << 20);
+    expect(longest).toBeLessThan(400);
+  }, 120_000);
+  test("eachChoiceInBracesIsAskedByItself", () => {
+    expect(names(".jharness/{skills/*/*,skills/release}", "release")).toBe(true);
+    expect(names(".jharness/{skills/*/*,skills/release}", "other")).toBe(false);
+    expect(names(".jharness/{skills,commands}/**", "release")).toBe(false);
+  });
+});
+
+// Spec 233: how deny globs are matched. That they match what the JDK's own matcher does is asked by compare/security.
+describe("GlobTest", () => {
+  const quick = (glob: string, name: string, is: boolean): void => {
+    for (const ignoreCase of [false, true]) {
+      const t = performance.now();
+      expect(withCase([glob], ignoreCase).denied(name), glob.slice(0, 40)).toBe(is);
+      // Far more than a match takes, for slow machines.
+      expect(performance.now() - t, glob.slice(0, 40)).toBeLessThan(2000);
+    }
+  };
+  // With many ways to match, a name that doesn't is told at once, and one that does is still denied.
+  test("aGlobWithManyWaysToMatchIsQuick", () => {
+    const a200 = "a".repeat(200);
+    for (const choices of ["{a,a}", "{a,?}", "{a,[a-c]}", "{*,a}", "{a,aa,}"]) {
+      quick(choices.repeat(200) + "b", a200 + "c", false);
+      quick(choices.repeat(200) + "b", a200 + "b", true);
+    }
+    quick("*a".repeat(60) + "b", a200 + "c", false);
+    quick("*a".repeat(60) + "b", a200 + "b", true);
+    quick("**a".repeat(60) + "b", "a/".repeat(200) + "c", false);
+    quick("**/a".repeat(60) + "/b", "a/".repeat(200) + "b", true);
+    quick("x/" + "{a,a}".repeat(200) + "/**", `x/${a200}/y`, true);
+    // Longer than a regular expression can be matched without running out of stack.
+    quick("{a,b}".repeat(20_000), "a".repeat(20_000), true);
+  }, 30_000);
+  test("aCapitalSharpSIsTheSmallOneWhereCaseIsIgnored", () => {
+    for (const [glob, name] of [["stra\u00dfe", "STRA\u1e9eE"], ["STRA\u1e9eE", "stra\u00dfe"], ["[\u00df]x", "\u1e9ex"], ["[\u1e9e]x", "\u00dfx"]] as const) {
+      denied(withCase([glob], true), name);
+      open(withCase([glob], false), name);
+    }
+  });
+});
+
+// Ours. In a build folder each folder above was matched by itself, from its start.
+describe("the folders above a path", () => {
+  test("a deep path in a build folder takes one match", () => {
+    const slow = "{**,a}".repeat(66) + "[!a-z]", yes = (): boolean => true;
+    for (const depth of [600, 2000]) {
+      const path = "a/".repeat(depth) + "target/x.key", d = list(slow), only = DenyList.only([slow, "**/*.key"]), t = performance.now();
+      expect([d.deniedInWorkspace(path, yes), d.inBuildFolder(path, yes), only.deniedInWorkspace(path, yes)]).toEqual([false, true, false]);
+      expect(performance.now() - t, String(depth)).toBeLessThan(1500);
+    }
+  }, 120_000);
+  // What each folder's own answer adds up to, asked of random globs and paths.
+  test("its answer is that of each folder by itself", () => {
+    const g = new Gen(11), GLOB = ["a", "b", "x", "/", "/", "*", "**", "**/", "/**", "?", "[ab]", "{a,b}", "{a/b,x}", ".", "\\/", "target", "\\\\", "\u00e9", "e\u0301"], NAME = ["a", "b", "x", "ab", "target", "node_modules", "a\\b", "\\a", "e\u0301", "x.key"];
+    let hits = 0;
+    for (let i = 0; i < 6000; i++) {
+      const globs = Array.from({ length: 1 + g.below(2) }, () => Array.from({ length: 1 + g.below(5) }, () => g.of(GLOB)).join("")), path = Array.from({ length: 1 + g.below(6) }, () => g.of(NAME)).join("/");
+      const ignoreCase = g.below(3) === 0, at = g.below(4), folder = (p: string): boolean => p.split("/").length > at;
+      let lists: DenyList[];
+      try { lists = [withCase(globs, ignoreCase), DenyList.only(globs)]; }
+      catch (e) { if (!(e instanceof GlobError)) throw e; continue; }
+      for (const d of lists) {
+        const parts = path.split("/"), above = (end: number): boolean => parts.some((_, j) => j < end && d.denied(parts.slice(0, j + 1).join("/")));
+        const build = (end: number): number => parts.findIndex((n, j) => j < end && BUILD_FOLDERS.includes(n) && folder(parts.slice(0, j + 1).join("/")));
+        const inside = build(parts.length), below = build(parts.length - 1), what = `${JSON.stringify(globs)} ${path} ${d === lists[1]}`;
+        if (inside >= 0) hits++;
+        expect(d.inBuildFolder(path, folder), what).toBe(inside >= 0 && !above(inside + 1));
+        expect(d.deniedInWorkspace(path, folder), what).toBe(!d.denied(path) && !above(parts.length - 1) ? false : below < 0 ? d.denied(path) : above(below + 1));
+      }
+    }
+    expect(hits).toBeGreaterThan(2000);
+  }, 60_000);
+});
+
+// Ours, N3. A project's list is asked about every path before anyone trusts the project.
+describe("a project's globs take bounded time", () => {
+  const slow = Array.from({ length: 40 }, (_, i) => "a/" + "{?,*,/}".repeat(60) + `{\u00e9,z}${i}/**`), classes = Array.from({ length: 40 }, (_, i) => `a/*[${Array.from({ length: 220 }, (_, n) => String.fromCharCode(0x4e00 + 2 * n)).join("")}]*[!x]*?${i}`);
+  const policyWith = (deny: readonly string[]): FilePolicy => new FilePolicy(new Workspace(temp()), { deny, projectDeny: deny });
+  test("for many paths and for a long one", () => {
+    for (const deny of [slow, classes]) {
+      const p = policyWith(deny);
+      let t = performance.now();
+      for (let i = 0; i < 1000; i++) p.hidden(`a/some/folder/of/the/project/with/a/longer/name/File${i}.java`);
+      expect(performance.now() - t, "1000 files").toBeLessThan(20_000);
+      for (const long of ["a/" + "bcdefghi".repeat(490), "a/" + "\u4e01".repeat(1300)]) {
+        t = performance.now();
+        expect(p.hidden(long)).toBe(true);
+        expect(performance.now() - t, "a long path").toBeLessThan(300);
+      }
+    }
+  }, 600_000);
+  // Each call asks about the same paths again.
+  test("a path is worked out once, and the list's owner hears once that it takes too long", () => {
+    const deep = "a/" + "bcdefghi".repeat(30) + "/", said: number[] = [], p = new FilePolicy(new Workspace(temp()), { deny: slow, projectDeny: slow, onSpent: () => { said.push(1); } });
+    const once = (): boolean[] => Array.from({ length: 1000 }, (_, i) => p.hidden(`${deep}File${i}.java`));
+    const first = once(), t = performance.now();
+    for (let i = 0; i < 10; i++) expect(once()).toEqual(first);
+    expect(performance.now() - t).toBeLessThan(5000);
+    expect(first).not.toContain(false);
+    expect(said).toEqual([1]);
+    const ordinary = new FilePolicy(new Workspace(temp()), { deny: ["*.log"], projectDeny: ["*.log"], onSpent: () => { said.push(2); } });
+    expect(ordinary.hidden(deep + "x.java")).toBe(false);
+    expect(said).toEqual([1]);
+  }, 120_000);
+  test("the user's own globs are asked to the end", () => {
+    const long = "a/" + "bcdefghi/".repeat(20) + "x", glob = "a/" + "{?,*,/}".repeat(60) + "\u00e9";
+    expect(new DenyList([glob]).denied(long)).toBe(false);
+  }, 60_000);
+  test("an ordinary list never meets the limit", () => {
+    const words = ["src", "build", "dist", "secret", "vault", "conf", "private", "keys", "test", "data"], ends = ["*.log", "*.p12", "*.key", "**", "*.{jks,p12}", "*-prod.*", "[Dd]ebug", "?ackup*"], deny: string[] = [];
+    for (const a of words) for (const b of words) for (const e of ends) if (deny.length < 500) deny.push([`${a}/${e}`, `**/${a}/**/${b}/${e}`, `**/${a}-${b}*/${e}`][deny.length % 3]!);
+    const g = new Gen(5), all = new DenyList(deny), theirs = new DenyList(deny, { bounded: deny }), name = (): string => g.of(words) + g.of(["", "-prod.yml", "Service.java", "1", "-conf.log"]);
+    for (let i = 0; i < 3000; i++) {
+      const path = Array.from({ length: 1 + g.below(i % 100 === 0 ? 400 : 12) }, name).join("/");
+      expect(theirs.denied(path), path).toBe(all.denied(path));
+      expect(theirs.deniedEntry(path), path).toBe(all.deniedEntry(path));
+    }
+  }, 60_000);
+});

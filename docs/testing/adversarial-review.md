@@ -8,7 +8,7 @@ maintainer would, and tries to show what's wrong with it.
 
 | The change touches | Depth |
 | --- | --- |
-| The OS sandbox, the egress proxy, `ProcessRunner`, permission questions, secrets, install and release integrity, the isolate boundary | Deep |
+| The OS sandbox, the egress proxy, `ProcessRunner`, permission questions, secrets, install and release integrity, the engine boundary | Deep |
 | Other code, tests, scripts, CI workflows, the build | Normal |
 | Only docs, findings files or `CHANGELOG.md` | None |
 
@@ -26,12 +26,12 @@ deeper review.
 ## What it looks for, in order
 
 1. **Security.** Anything that weakens the sandbox, the proxy, the argument rules for processes, permission
-   questions, secrets handling, install integrity or the isolate boundary (only strings and JSON cross it). It
+   questions, secrets handling, install integrity or the engine boundary (only strings and JSON cross it). It
    assumes a hostile project, a hostile model and a hostile MCP server.
 2. **Correctness.** Logic errors, races, leaks, wrong error handling, differences between Linux and macOS, cases
    the tests don't reach.
-3. **Rules.** Anything the constitution or an accepted decision forbids: a new action without its event, a dependency
-   not checked under Native Image, a limit removed or hard-coded.
+3. **Rules.** Anything the constitution or an accepted decision forbids: a new action without its event, a package
+   at run time, a limit removed or hard-coded.
 4. **Tests.** Tests that pass without proving their claim (asserting on the fake rather than the behaviour), a fixed
    bug without a regression test, timing that can flake.
 5. **Records.** Docs, decisions, roadmap or threat-model rows that the code doesn't back.

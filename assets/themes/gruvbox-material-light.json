@@ -1,0 +1,25 @@
+{
+  "name": "gruvbox-material-light",
+  "title": "Gruvbox Material Light",
+  "kind": "light",
+  "source": "Gruvbox Material by sainnhe, github.com/sainnhe/gruvbox-material-vscode (MIT); colors from themes/gruvbox-material-light.json, comment (#928374) darkened to 3:1",
+  "colors": {
+    "background": "#fbf1c7",
+    "text": "#654735",
+    "dim": "#928374",
+    "step": "#4c7a5d",
+    "heading": "#45707a",
+    "code": "#b47109",
+    "added": "#6c782e",
+    "removed": "#c14a4a",
+    "error": "#c14a4a",
+    "warning": "#c35e0a",
+    "line": "#e0cfa9",
+    "card": "#f2e5bc",
+    "keyword": "#c14a4a",
+    "string": "#b47109",
+    "number": "#945e80",
+    "comment": "#908172",
+    "function": "#6c782e"
+  }
+}

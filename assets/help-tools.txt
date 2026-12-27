@@ -1,0 +1,19 @@
+Usage: jharness tools [-hV] [--cwd=DIR] [ACTION] [NAME]
+
+List, show, check, reset or update the tool definitions.
+They are kept in ~/.jharness/tools/ and in the project's .jharness/tools/.
+
+Actions:
+  list           Each tool, where it comes from and whether it runs here. The
+                   default.
+  show NAME      The tool's definition in use.
+  check          Check every tool file and say what is wrong.
+  reset [NAME]   Write the shipped definition again: of NAME, or of every
+                   shipped tool.
+  update [NAME]  Add the shipped operations your file lacks, keeping your
+                   changes: of NAME, or of every shipped tool.
+
+Options:
+      --cwd=DIR   Workspace folder (default: the current folder).
+  -h, --help      Show this help message and exit.
+  -V, --version   Print version information and exit.

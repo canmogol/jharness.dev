@@ -1,0 +1,17 @@
+Usage: jharness view [-hqV] [--cwd=DIR] [--port=PORT] [SESSION]
+
+Show a session in the browser, read-only, on 127.0.0.1.
+It follows a running session's log and prints each event here too; --quiet
+prints only the address.
+Ctrl-C stops it.
+
+Arguments:
+      [SESSION]     The session to show: an id, a unique prefix of one, "last"
+                      (the default), or the path of a session's log file.
+
+Options:
+      --cwd=DIR     Workspace folder (default: the current folder).
+  -h, --help        Show this help message and exit.
+      --port=PORT   Port on 127.0.0.1 (default: any free port).
+  -q, --quiet       Print only the address, not each event.
+  -V, --version     Print version information and exit.

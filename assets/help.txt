@@ -1,0 +1,51 @@
+Usage: jharness [-hV] [--debug] [--log-model-bodies] [--no-plugins] [--offline]
+                [--fork[=ID]] [--resume[=ID]] [--agent=NAME] [--cwd=DIR]
+                [--max-cost=USD] [--mode=MODE] [--model=NAME] [--output=FORMAT]
+                [-p=PROMPT] [COMMAND]
+
+A terminal coding agent whose model acts by writing JavaScript in a sandbox.
+
+Options:
+      --agent=NAME         Run as the custom agent NAME from .jharness/agents
+                             or ~/.jharness/agents.
+      --cwd=DIR            Workspace folder (default: the current folder).
+      --debug              Show every event and the model's thinking as they
+                             happen; with -p, write events to stderr. Errors
+                             print their stack trace.
+      --fork[=ID]          Start a new session from a copy of a saved one (as
+                             --resume), leaving the saved one as it was.
+  -h, --help               Show this help message and exit.
+      --log-model-bodies   Write each model request and its raw response, keys
+                             redacted, to <session>.bodies.jsonl beside the
+                             session log (mode 0600). For debugging; the file
+                             holds your prompts and files the agent read.
+      --max-cost=USD       With -p: stop the run once its model requests,
+                             subagents' too, cost this many US dollars; the
+                             profile needs a price.
+      --mode=MODE          Permission mode for this session: ask, accept-edits,
+                             plan or auto (default: from settings). With -p,
+                             anything left to ask is denied.
+      --model=NAME         Model profile from settings.json (default: "model").
+      --no-plugins         Don't load plugins this session (~/.jharness/plugins
+                             and .jharness/plugins).
+      --offline            Offline mode: deny every connection no allow rule
+                             matches, run build tools offline, no git fetch,
+                             pull, push or clone.
+      --output=FORMAT      With -p: text (the default: the reply), json (one
+                             result object at the end) or stream-json (every
+                             event as a JSON line, then the result).
+  -p, --print=PROMPT       Run one prompt without the terminal UI and print the
+                             reply. Changes are denied, since no one can
+                             approve them.
+      --resume[=ID]        Continue a saved session of this folder: its id, the
+                             start of one, or none for the last one. Works with
+                             -p.
+  -V, --version            Print version information and exit.
+
+Commands:
+  log     List this folder's sessions, or show one session's events.
+  models  List, download or remove the local models.
+  tools   List, show, check, reset or update the tool definitions.
+  usage   Show the tokens and cost of this folder's recent sessions, or of one
+            session by agent.
+  view    Show a session in the browser, read-only, on 127.0.0.1.

@@ -1,0 +1,21 @@
+Copying it.
+── code 1 · js ────────────────────────────────────────────────────────────────
+api.writeFile('b.txt', api.readFile('a.txt'))
+───────────────────────────────────────────────────────────────────────────────
+▸ step 1: running 1 line
+───────────────────────────────────────────────────────────────────────────────
+>
+The main agent asks:
+
+--- /dev/null
++++ b/b.txt
+@@ -0,0 +1 @@
++one
+Allow writeFile: write b.txt (4 bytes)?
+[y] once  [a] always for this project  [n] no: y
+▸ step 1: ok
+Copied it: b.txt says one.
+───────────────────────────────────────────────────────────────────────────────
+>
+
+replay · 30% of 33K · main · ask · turn 1 · ws

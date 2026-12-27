@@ -1,0 +1,130 @@
+// The layers of the engine's lock, each looked at by itself: an escape attempt fails while any one of them holds, so it doesn't
+// say when another is lost.
+import { afterEach, describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { Engine, PROFILES, type Options } from "../../src/engine/engine.ts";
+import * as Seccomp from "../../src/engine/seccomp.ts";
+import { ENGINE, files } from "../support/engine.ts";
+import { until } from "../support/until.ts";
+
+const LINUX = process.platform === "linux", X64 = process.arch === "x64";
+const children = (pid: number): number[] => {
+  try { return readdirSync(`/proc/${pid}/task`).flatMap(t => readFileSync(`/proc/${pid}/task/${t}/children`, "utf8").split(" ").filter(x => x.trim() !== "").map(Number)); }
+  catch { return []; }
+};
+const below = (pid: number): number[] => children(pid).flatMap(p => [p, ...below(p)]);
+const of = (pid: number, file: string): string => { try { return readFileSync(`/proc/${pid}/${file}`, "utf8"); } catch { return ""; } };
+/** The locked process itself, not bubblewrap's two around it. */
+const locked = (from = process.pid): number | undefined => below(from).find(p => of(p, "cmdline").startsWith("/engine\0") && !children(p).length);
+
+describe.if(LINUX)("a running engine", () => {
+  let engine: Engine | null = null;
+  afterEach(() => { engine?.close(); engine = null; });
+  /** An engine in the middle of a run, and its process. */
+  async function running(o: Partial<Options> = {}): Promise<number> {
+    engine = new Engine(PROFILES.main, { program: ENGINE, ...o });
+    void engine.run("for (;;);", files);
+    // The spare engine, which starts meanwhile, has its second filter later: the one that was seen is the one to look at.
+    let pid = 0;
+    await until("the locked process", () => of(pid = locked() ?? 0, "status").includes("Seccomp_filters:\t2"));
+    return pid;
+  }
+  const field = (pid: number, name: string): string => new RegExp(`^${name}:\\s*(.*)$`, "m").exec(of(pid, "status"))?.[1] ?? "";
+
+  test("has no capabilities, can't gain any, and has both filters", async () => {
+    const pid = await running({ cgroup: "none" });
+    for (const set of ["CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"]) expect([set, /^0+$/.test(field(pid, set))]).toEqual([set, true]);
+    expect([field(pid, "NoNewPrivs"), field(pid, "Seccomp"), field(pid, "Seccomp_filters")]).toEqual(["1", "2", "2"]);
+  });
+  // With 0 the kernel would still hand a crashed engine's memory to the system's crash reporter, and the host would wait for that.
+  test("leaves no dump of a crash", async () => {
+    const pid = await running({ cgroup: "none" });
+    expect(/^Max core file size\s+(\S+)\s+(\S+)/m.exec(of(pid, "limits"))!.slice(1)).toEqual(["1", "1"]);
+  });
+  test("starts where core dumps are off, or CPU time is short, for all that a user starts", () => {
+    const code = `import { Engine, PROFILES } from ${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")};
+      const e = new Engine(PROFILES.main, { program: ${JSON.stringify(ENGINE)}, cgroup: "none", spare: false }), r = await e.run("6 * 7", () => "{}"); console.log(r.status, r.value, r.error); process.exit();`;
+    for (const limits of ["-c 0", "-t 20"])
+      expect(Bun.spawnSync(["/bin/bash", "-c", `ulimit ${limits}; exec "$@"`, "bash", process.execPath, "-e", code], { env: {} }).stdout.toString().trim(), limits).toBe("ok 42");
+  });
+  test("shares no namespace with the host, nor its session and environment", async () => {
+    const pid = await running({ cgroup: "none" }), session = (p: number): string => of(p, "stat").replace(/^.*\) /s, "").split(" ")[3]!;
+    for (const ns of ["user", "mnt", "pid", "net", "ipc", "uts"])
+      expect([ns, readlinkSync(`/proc/${pid}/ns/${ns}`) !== readlinkSync("/proc/self/ns/" + ns)]).toEqual([ns, true]);
+    expect(session(pid)).not.toBe(session(process.pid));
+    expect(of(pid, "environ").split("\0").filter(v => v !== "" && !/^(BUN_JSC_|PWD=)/.test(v))).toEqual([]);
+    expect(of(pid, "net/dev").split("\n").slice(2).filter(l => l !== "").map(l => l.split(":")[0]!.trim())).toEqual(["lo"]);
+  });
+  test("sees nothing of the disk but itself and its libraries", async () => {
+    const pid = await running({ cgroup: "none" });
+    const shown = of(pid, "mountinfo").trim().split("\n").map(l => l.split(" ")).map(f => ({ at: f[4]!, how: f[5]! }));
+    expect(shown.filter(m => m.at !== "/" && m.at !== "/engine" && !/^\/(usr\/)?lib(64)?\/[^ ]*\.so[.\d]*$/.test(m.at))).toEqual([]);
+    expect(shown.filter(m => m.at !== "/" && !m.how.split(",").includes("ro"))).toEqual([]);
+  });
+  test("has a memory and a task limit from the system", async () => {
+    const pid = await running(), group = /^0::(.*)$/m.exec(of(pid, "cgroup"))![1]!, limit = (name: string): string => readFileSync(`/sys/fs/cgroup${group}/${name}`, "utf8").trim();
+    // Without systemd for this user the engine watches itself, and says so.
+    if (!group.endsWith(".scope") || group === /^0::(.*)$/m.exec(of(process.pid, "cgroup"))![1]) return;
+    expect([limit("memory.max"), limit("memory.swap.max"), limit("pids.max")]).toEqual([String(PROFILES.main.memory), "0", "64"]);
+  });
+  // Nobody is left to stop it then, and a script that is busy doesn't notice.
+  test("ends when the host is killed", async () => {
+    const host = Bun.spawn([process.execPath, "-e", `
+      const { Engine, PROFILES } = await import(${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")});
+      void new Engine({ ...PROFILES.main, cpuMs: 60000, wallMs: 60000 }, { program: ${JSON.stringify(ENGINE)}, cgroup: "none" }).run("for (;;);", () => "{}");
+      setInterval(() => {}, 1000);`], { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "ignore", stderr: "inherit" });
+    try {
+      await until("the locked process", () => of(locked(host.pid) ?? 0, "status").includes("Seccomp_filters:\t2"));
+      const all = below(host.pid);
+      expect(all.length).toBeGreaterThanOrEqual(3);
+      host.kill("SIGKILL");
+      await until("the engine's end", () => all.every(p => !/^State:\t[^Z]/m.test(of(p, "status"))), 5000);
+    } finally { host.kill("SIGKILL"); }
+  });
+});
+
+describe.if(LINUX)("the system call filters", () => {
+  const ALLOW = 0x7fff0000, KILL = 0x80000000, EPERM = 0x00050001, ENOSYS = 0x00050026, ARCH = X64 ? 0xc000003e : 0xc00000b7, ME = 4242;
+  const NR = X64 ? { read: 0, socket: 41, connect: 42, clone: 56, fork: 57, vfork: 58, execve: 59, kill: 62, ptrace: 101, prctl: 157, tkill: 200, tgkill: 234, openat: 257, unshare: 272, bpf: 321, clone3: 435, io_uring_setup: 425 }
+    : { read: 63, socket: 198, connect: 203, clone: 220, execve: 221, kill: 129, ptrace: 117, prctl: 167, tkill: 130, tgkill: 131, openat: 56, unshare: 97, bpf: 280, clone3: 435, io_uring_setup: 425 };
+  /** What the kernel would answer: the few instructions of BPF that the filters use. */
+  function judge(filter: Uint8Array, call: number, args: number[] = [], arch = ARCH): number {
+    const p = new DataView(filter.buffer), data = new DataView(new ArrayBuffer(64));
+    data.setUint32(0, call >>> 0, true);
+    data.setUint32(4, arch, true);
+    args.forEach((a, i) => data.setBigUint64(16 + 8 * i, BigInt.asUintN(64, BigInt(a)), true));
+    for (let pc = 0, a = 0; ; pc++) {
+      const code = p.getUint16(8 * pc, true), jt = p.getUint8(8 * pc + 2), jf = p.getUint8(8 * pc + 3), k = p.getUint32(8 * pc + 4, true);
+      if (code === 0x20) a = data.getUint32(k, true);
+      else if (code === 0x15) pc += a === k ? jt : jf;
+      else if (code === 0x45) pc += (a & k) !== 0 ? jt : jf;
+      else if (code === 0x06) return k;
+      else throw new Error("instruction " + code.toString(16));
+    }
+  }
+  const inner = Seccomp.inner(ME), outer = Seccomp.outer(), THREAD = 0x3d0f00;
+  test("nothing passes under another architecture's numbers", () => {
+    for (const f of [inner, outer]) for (const arch of [0x40000003, 0x40000028, X64 ? 0xc00000b7 : 0xc000003e]) for (let nr = 0; nr < 500; nr++) expect(judge(f, nr, [], arch)).toBe(KILL);
+    if (X64) for (const f of [inner, outer]) for (let nr = 0; nr < 600; nr++) expect(judge(f, 0x40000000 + nr)).toBe(EPERM);
+  });
+  test("clone makes threads only, in no new namespace", () => {
+    for (const f of [inner, outer]) {
+      expect(judge(f, NR.clone, [THREAD])).toBe(ALLOW);
+      expect(judge(f, NR.clone, [17])).toBe(EPERM);
+      // CLONE_NEWTIME, NEWNS, NEWCGROUP, NEWUTS, NEWIPC, NEWUSER, NEWPID and NEWNET
+      for (const ns of [0x80, 0x20000, 0x2000000, 0x4000000, 0x8000000, 0x10000000, 0x20000000, 0x40000000]) expect([ns, judge(f, NR.clone, [THREAD | ns])]).toEqual([ns, EPERM]);
+      expect(judge(f, NR.clone3)).toBe(ENOSYS);
+    }
+  });
+  test("once agent code runs, signals go to the process itself and prctl gives names only", () => {
+    expect([judge(inner, NR.tgkill, [ME, 1, 10]), judge(inner, NR.tgkill, [ME + 1, 1, 10]), judge(inner, NR.tgkill, [1, 1, 9])]).toEqual([ALLOW, EPERM, EPERM]);
+    for (let option = 0; option < 80; option++) expect([option, judge(inner, NR.prctl, [option])]).toEqual([option, option === 15 ? ALLOW : EPERM]);
+    expect(judge(inner, NR.prctl, [0x53564d41])).toBe(ALLOW);
+  });
+  test("no filter lets through what makes a socket, a process or a trace, and the inner one opens and starts nothing", () => {
+    expect(judge(inner, NR.read)).toBe(ALLOW);
+    const { read: _r, clone: _c, clone3: _3, tgkill: _t, prctl: _p, openat, execve, ...never } = NR;
+    for (const [name, nr] of Object.entries(never)) for (const f of [inner, outer]) expect([name, judge(f, nr, [ME])]).toEqual([name, EPERM]);
+    expect([judge(inner, openat), judge(inner, execve)]).toEqual([EPERM, EPERM]);
+  });
+});

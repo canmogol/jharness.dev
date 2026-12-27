@@ -8,7 +8,7 @@ if [ $# -lt 2 ]; then
 fi
 version=${1#v}
 sums=$2
-base=${3:-https://github.com/canmogol/jharness.dev/releases/download/v$version}
+base=${3:-https://github.com/canmogol/bun-jharness/releases/download/v$version}
 sha() {
   s=$(awk -v f="jharness-$1.tar.gz" '$2 == f { print $1 }' "$sums")
   [ -n "$s" ] || { echo "homebrew-formula.sh: no checksum for jharness-$1.tar.gz in $sums" >&2; exit 1; }
@@ -18,10 +18,10 @@ mac=$(sha macos-aarch64)
 amd=$(sha linux-amd64)
 arm=$(sha linux-aarch64)
 cat <<RUBY
-# Written by scripts/homebrew-formula.sh in canmogol/jharness.dev; edits here are replaced at the next release.
+# Written by scripts/homebrew-formula.sh in canmogol/bun-jharness; edits here are replaced at the next release.
 class Jharness < Formula
   desc "Terminal coding agent whose model acts only through sandboxed JavaScript"
-  homepage "https://github.com/canmogol/jharness.dev"
+  homepage "https://github.com/canmogol/bun-jharness"
   version "$version"
   license "MIT"
 
@@ -44,8 +44,8 @@ class Jharness < Formula
   end
 
   def install
-    bin.install "jharness"
-    # The local reviewer's model process (spec 075); jharness finds it next to its real path in the Cellar.
+    # jharness finds its engine, and the local reviewer's model process (spec 075), next to its real path in the Cellar.
+    bin.install "jharness", "jharness-engine"
     bin.install "jharness-model-helper" if File.exist?("jharness-model-helper")
     # The third-party notices and license files (spec 199); Homebrew keeps LICENSE and README.md itself.
     doc.install "THIRD-PARTY-NOTICES.md", "third-party-licenses" if File.exist?("THIRD-PARTY-NOTICES.md")

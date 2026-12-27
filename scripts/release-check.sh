@@ -1,10 +1,10 @@
 #!/bin/sh
-# Checks the release scripts against a local binary (spec 062): package.sh, install.sh from a file:// folder (with a
-# good and a tampered checksum), and the Homebrew formula. CI runs it on every target.
+# Checks the release scripts against the programs that ./build.sh made (spec 062): package.sh, install.sh from a file:// folder (with a
+# good and a tampered checksum), the installed programs, and the Homebrew formula.
 # With HELPER (spec 075), the archive and the install also carry jharness-model-helper, and it must run.
-# Usage: scripts/release-check.sh BIN TARGET [HELPER]
+# Usage: scripts/release-check.sh FOLDER TARGET [HELPER]      FOLDER such as bin/here
 set -eu
-bin=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+bin=$(cd "$1" && pwd)
 target=$2
 helper=""
 [ $# -ge 3 ] && helper=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
@@ -17,7 +17,7 @@ dist="$work/dist"
 # Spec 199: and the license texts and the libraries' own license files, every one THIRD-PARTY-NOTICES.md links to.
 links=$(grep -o '(third-party-licenses/[^)]*)' "$root/THIRD-PARTY-NOTICES.md" | tr -d '()' | sort -u)
 [ -n "$links" ] || { echo "release-check: THIRD-PARTY-NOTICES.md links to no license file" >&2; exit 1; }
-for f in LICENSE THIRD-PARTY-NOTICES.md README.md $links; do
+for f in jharness jharness-engine sbom.cdx.json LICENSE THIRD-PARTY-NOTICES.md README.md $links; do
   tar -tzf "$dist/jharness-$target.tar.gz" | grep -qx "jharness-$target/$f" || { echo "release-check: the archive has no $f" >&2; exit 1; }
 done
 # The other targets' archives, so the formula has three checksums; only this target's is installed.
@@ -31,7 +31,9 @@ done
 export JHARNESS_GH="$work/no-gh"
 out=$(JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin" sh "$root/scripts/install.sh")
 echo "$out"
-"$work/bin/jharness" --version | grep -q "^jharness " || { echo "release-check: the installed binary doesn't run" >&2; exit 1; }
+"$work/bin/jharness" --home "$work" --version | grep -q "^jharness " || { echo "release-check: the installed binary doesn't run" >&2; exit 1; }
+# What is installed works as a whole: agent code runs in the engine beside it.
+"$root/scripts/smoke.sh" "$work/bin"
 echo "$out" | grep -q "The build attestation wasn't checked (gh isn't installed)" \
   || { echo "release-check: no line saying the attestation wasn't checked" >&2; exit 1; }
 echo "$out" | grep -q "isn't on your PATH" || { echo "release-check: no PATH hint" >&2; exit 1; }
@@ -72,10 +74,10 @@ if JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin2" sh "$
   exit 1
 fi
 grep -q "doesn't match SHA256SUMS" "$work/err" || { cat "$work/err" >&2; exit 1; }
-[ ! -e "$work/bin2/jharness" ] || { echo "release-check: something was installed" >&2; exit 1; }
+[ ! -e "$work/bin2/jharness" ] && [ ! -e "$work/bin2/jharness-engine" ] || { echo "release-check: something was installed" >&2; exit 1; }
 
 # The formula names the three archives with their checksums.
-version=$("$bin" --version | awk '{ print $2 }')
+version=$("$bin/jharness" --home "$work" --version | awk '{ print $2 }')
 "$root/scripts/homebrew-formula.sh" "$version" "$work/good" > "$work/jharness.rb"
 for t in linux-amd64 linux-aarch64 macos-aarch64; do
   s=$(awk -v f="jharness-$t.tar.gz" '$2 == f { print $1 }' "$work/good")

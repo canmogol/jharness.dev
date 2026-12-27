@@ -1,0 +1,319 @@
+:root { --bg: #fdfdfc; --fg: #1d1d1b; --dim: #6b6b66; --line: #e4e3df; --card: #f4f3f0; --add: #1f7a3a; --del: #b3261e; --accent: #2f5fb3; --warn: #9a5b00;
+  --tok-keyword: #cf222e; --tok-string: #0a3069; --tok-number: #0550ae; --tok-comment: #6e7781; --tok-function: #8250df; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --fg: #e8e7e3; --dim: #9a9993; --line: #2c2c2a; --card: #1f1f1d; --add: #6fcf8a; --del: #f28b82; --accent: #8ab4f8; --warn: #e0a84f;
+    --tok-keyword: #ff7b72; --tok-string: #a5d6ff; --tok-number: #79c0ff; --tok-comment: #8b949e; --tok-function: #d2a8ff; }
+}
+* { box-sizing: border-box; }
+/* Spec 142: the menu's Font, Size and Line spacing; app.js sets these properties on the root. Sizes are rem, so they all
+   follow --size; the fallbacks are the defaults. Code keeps its monospace stack in every font. */
+html { font-size: var(--size, 15px); }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font-size: 1rem; line-height: var(--lh, 1.5); }
+.status { color: var(--dim); }
+.status.live { color: var(--add); }
+.turn { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 18px; }
+.prompt { font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompt::before { content: "> "; color: var(--accent); }
+.reply { overflow-wrap: anywhere; margin: 8px 0; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 10px; }
+.md ul, .md ol { margin: 0 0 10px; padding-left: 24px; }
+.md li > ul, .md li > ol { margin: 2px 0; }
+.md .md-h { margin: 14px 0 6px; line-height: 1.3; }
+.md h3 { font-size: calc(18rem / 15); } .md h4 { font-size: calc(16rem / 15); } .md h5, .md h6 { font-size: calc(15rem / 15); }
+.md code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(13rem / 15); font-style: normal; font-weight: normal; line-height: normal; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.md pre code { background: none; border: 0; padding: 0; font: inherit; white-space: pre; }
+.md blockquote { margin: 0 0 10px; padding: 0 12px; border-left: 3px solid var(--line); color: var(--dim); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+.md a { color: var(--accent); }
+.md .table { overflow-x: auto; margin: 0 0 10px; }
+.md table { border-collapse: collapse; font-size: calc(14rem / 15); }
+.md th, .md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.md th { background: var(--card); }
+.who { color: var(--accent); font-size: calc(12rem / 15); margin-right: 6px; }
+.step { color: var(--dim); font-size: calc(13rem / 15); margin: 4px 0; overflow-wrap: anywhere; }
+.step.bad { color: var(--del); }
+.step.ask { color: var(--warn); }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(12.5rem / 15); line-height: var(--lh-code, 1.45); margin: 6px 0; }
+pre .add { color: var(--add); }
+pre .del { color: var(--del); }
+pre .hunk { color: var(--accent); }
+details { margin: 6px 0; }
+summary { cursor: pointer; color: var(--dim); font-size: calc(13rem / 15); }
+.thinking { color: var(--dim); white-space: pre-wrap; font-size: calc(13rem / 15); }
+.raw { color: var(--dim); font-family: ui-monospace, monospace; font-size: calc(12rem / 15); line-height: normal; white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0; }
+.step .plan-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0 6px 1.2em; color: var(--fg); }
+.hidden { display: none; }
+#questions { max-height: 50vh; overflow-y: auto; }
+.question { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+.q-title { font-weight: 600; overflow-wrap: anywhere; }
+.status.bad { color: var(--del); }
+.item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; overflow-wrap: anywhere; }
+.item.done { color: var(--dim); }
+.todo-list { margin: 6px 0; }
+/* Spec 174: the Todos panel's lists and icon buttons: sized by the text (em), the theme's colors, a focus ring. */
+aside #todos details.todo-list { border-top: 0; padding-top: 0; margin: 4px 0 6px; }
+aside #todos summary.who { font-weight: normal; font-size: calc(12rem / 15); color: var(--accent); }
+aside button.icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.9em; height: 1.9em;
+  padding: 0; background: transparent; border-color: transparent; }
+aside button.icon-btn svg { width: 1.2em; height: 1.2em; }
+aside button.icon-btn:hover:not(:disabled) { background: var(--card); border-color: var(--line); }
+aside button.icon-btn:active:not(:disabled) { background: var(--line); }
+aside button.icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+aside .item.todo .icon-btn { align-self: flex-start; }
+aside .row.todo-add { flex-wrap: nowrap; }
+aside .row.todo-add select { flex: none; }
+aside .row.todo-add input { flex: 1 1 auto; width: 0; }
+.proc pre { max-height: 30vh; overflow: auto; }
+.proc a { color: var(--accent); }
+
+/* Spec 115: a header with the session and its status, a collapsible menu on the left, and the conversation with its
+   message box at one width. */
+header { position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 16px; z-index: 3;
+  display: flex; align-items: center; gap: 12px; }
+.head { flex: 1 1 auto; min-width: 0; }
+h1 { font-size: calc(16rem / 15); margin: 0; overflow-wrap: anywhere; }
+#meta { color: var(--dim); font-size: calc(13rem / 15); overflow-wrap: anywhere; }
+#where:not(:empty) + #statusLine:not(:empty)::before { content: " · "; }
+/* Spec 174: the control link's working or idle, after the status items (it was on the menu's Session title). */
+#busy:not(:empty)::before { content: " · "; }
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
+  color: var(--fg); background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+button.icon:hover:not(:disabled) { background: var(--card); border-color: var(--line); }
+button.icon:disabled { opacity: 0.35; cursor: default; }
+button.icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.layout { display: flex; align-items: flex-start; }
+aside { position: sticky; top: var(--header, 57px); flex: 0 0 var(--pane-width, 280px); width: var(--pane-width, 280px); height: calc(100vh - var(--header, 57px));
+  overflow-y: auto; border-right: 1px solid var(--line); padding: 12px 14px 24px; font-size: calc(13rem / 15); background: var(--bg); }
+body.menu-closed #menu { display: none; }
+/* Spec 130: a pane's inner edge, dragged (or moved with the arrow keys) to change its width; app.js adds it next to the pane
+   and sets --pane-width. It overlaps the page beside the pane by a few pixels, so the pane's scroll bar stays usable. */
+.resizer { position: sticky; top: var(--header, 57px); height: calc(100vh - var(--header, 57px)); flex: 0 0 6px; z-index: 1;
+  cursor: col-resize; touch-action: none; background: transparent; transition: background-color 0.1s; }
+.resizer.edge-right { margin-right: -6px; }
+.resizer.edge-left { margin-left: -6px; }
+.resizer:hover, body.resizing .resizer { background: var(--line); }
+.resizer:focus-visible { outline: none; background: var(--accent); }
+body.resizing { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+body.menu-closed #menu + .resizer { display: none; }
+aside h2 { font-size: calc(12rem / 15); text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); margin: 14px 0 8px; font-weight: 600; }
+aside section:first-child h2 { margin-top: 0; }
+aside .field { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+aside .field select { max-width: 170px; }
+aside .check { display: block; margin: 4px 0; }
+aside .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+aside details { border-top: 1px solid var(--line); padding-top: 8px; margin: 10px 0 0; }
+aside summary { font-size: calc(13rem / 15); color: var(--fg); font-weight: 600; }
+/* Spec 174: every menu section is a <details>, closed by default; only the first has no rule above it. A title's count is
+   dim, in the warning color while something waits for the user. */
+#menu > details:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+aside summary .status { font-weight: normal; }
+aside summary .status.warn { color: var(--warn); }
+aside .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+aside .dim { color: var(--dim); margin: 4px 0; }
+aside button, aside select, footer select { font: inherit; font-size: calc(13rem / 15); color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+aside button:disabled { opacity: 0.5; cursor: default; }
+aside button.deny, footer button.deny { color: var(--del); }
+aside input:not([type=checkbox]) { font: inherit; font-size: calc(13rem / 15); color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; flex: 1 1 140px; min-width: 0; }
+.content { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; min-height: calc(100vh - var(--header, 57px)); }
+/* Spec 174: the text width from Settings (760, 980, 1280 px or none), the same for the conversation and the message box. */
+main, .control { width: 100%; max-width: var(--text-width, 980px); margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
+.note { text-align: center; color: var(--dim); font-size: calc(12rem / 15); margin: 0 0 8px; }
+.control { position: sticky; bottom: 0; background: var(--bg); padding-top: 8px; padding-bottom: 12px; }
+.control .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0; font-size: calc(13rem / 15); }
+.control .row:empty { display: none; }
+.control button { font: inherit; font-size: calc(13rem / 15); color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.control button:disabled { opacity: 0.5; cursor: default; }
+.composer { position: relative; }
+.composer textarea { display: block; width: 100%; font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 128px 10px 12px; resize: vertical; min-height: 64px; }
+.composer textarea:focus { outline: none; border-color: var(--accent); }
+.composer-buttons { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; }
+.control .composer-buttons button.icon { padding: 0; background: transparent; border: 1px solid transparent; }
+.control .composer-buttons button.send:not(:disabled) { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.control .composer-buttons button.stop:not(:disabled) { color: var(--del); border-color: var(--line); }
+.control .hidden, aside .hidden { display: none; }
+/* Spec 145: dictation. The strip above the message box: final text in the text color, the draft tail dimmed (it may still
+   change); the microphone button turns red with the elapsed time while it records. */
+.dictation { margin: 4px 0 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; }
+.dictation .dict-state { color: var(--dim); font-size: calc(13rem / 15); margin-right: 8px; }
+.dictation.recording .dict-state { color: var(--del); }
+.dictation.bad .dict-state { color: var(--del); }
+.dictation .dict-final { color: var(--fg); }
+.dictation .dict-draft { color: var(--dim); font-style: italic; }
+.dictation .dict-final:not(:empty) + .dict-draft:not(:empty)::before { content: " "; }
+.control .composer-buttons button.mic { width: auto; min-width: 32px; gap: 3px; }
+.control .composer-buttons button.mic.recording { color: var(--del); border-color: var(--del); }
+.control .composer-buttons button.mic.busy { color: var(--dim); }
+.mic-time { font-size: calc(12rem / 15); font-variant-numeric: tabular-nums; padding-right: 4px; }
+/* Spec 174: the dictation key's field (spec 145), in the Settings panel. */
+.dict-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0 10px; font-size: calc(14rem / 15); }
+.dict-key .keycap { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 120px; }
+.dict-key .keycap[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.dict-key-msg { flex-basis: 100%; color: var(--dim); font-size: calc(12rem / 15); margin: 0; }
+.dict-key-msg.bad { color: var(--del); }
+@media (max-width: 860px) {
+  aside { position: fixed; left: 0; z-index: 2; width: 280px; box-shadow: 2px 0 12px rgba(0, 0, 0, 0.15); }
+  .resizer { display: none; }
+  body:not(.menu-open) #menu { display: none; }
+  body.menu-open #menu { display: block; }
+  #plugins { left: auto; right: 0; box-shadow: -2px 0 12px rgba(0, 0, 0, 0.15); }
+}
+/* Spec 128: the plugins pane on the right; each plugin a section built with textContent. Tones are classes, never a plugin's styles. */
+#plugins { border-right: 0; border-left: 1px solid var(--line); }
+#plugins.hidden, #pluginsBtn.hidden, .resizer.hidden { display: none; }
+#plugins details.plugin:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+#plugins summary { display: list-item; }
+#plugins summary .badge, #plugins summary .pill { margin-left: 6px; }
+#plugins .pill { font-size: calc(11rem / 15); font-weight: normal; color: var(--dim); }
+#plugins .pill-failed, #plugins .pill-asking { color: var(--warn); }
+#plugins .pcall { font-size: calc(12rem / 15); color: var(--dim); margin: 1px 0; overflow-wrap: anywhere; }
+#plugins .badge { font-size: calc(11rem / 15); font-weight: normal; padding: 0 6px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
+#plugins .off { opacity: 0.6; }
+#plugins button.reload { margin-top: 10px; }
+#plugins .none { color: var(--dim); font-size: calc(13rem / 15); overflow-wrap: anywhere; }
+#plugins .none + button.reload { margin-top: 6px; }
+#plugins .line { margin: 2px 0 4px; overflow-wrap: anywhere; }
+#plugins .prow { font-size: calc(12rem / 15); margin: 1px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tone-dim { color: var(--dim); }
+.tone-accent { color: var(--accent); }
+.tone-ok { color: var(--add); }
+.tone-warn { color: var(--warn); }
+.tone-error { color: var(--del); }
+aside h2 .status { text-transform: none; letter-spacing: 0; font-weight: normal; margin-left: 4px; }
+aside h2 .status:not(:empty)::before { content: "· "; }
+
+/* Spec 121 and 198: the themes, chosen in the menu or following the terminal's ui.theme; app.js sets body's data-theme. The
+   default theme is the light and dark pair above. The values match the TUI's palettes (Theme.java; ThemeTest checks). */
+body[data-theme="dracula"] { color-scheme: dark; --bg: #282a36; --fg: #f8f8f2; --dim: #6272a4; --line: #44475a; --card: #21222c;
+  --add: #50fa7b; --del: #ff5555; --accent: #bd93f9; --warn: #ffb86c; --code: #f1fa8c;
+  --tok-keyword: #ff79c6; --tok-string: #f1fa8c; --tok-number: #ffb86c; --tok-comment: #6272a4; --tok-function: #50fa7b; }
+body[data-theme="night-owl"] { color-scheme: dark; --bg: #011627; --fg: #d6deeb; --dim: #637777; --line: #122d42; --card: #0b2942;
+  --add: #c5e478; --del: #ef5350; --accent: #82aaff; --warn: #ffcb8b; --code: #ecc48d;
+  --tok-keyword: #c792ea; --tok-string: #ecc48d; --tok-number: #f78c6c; --tok-comment: #637777; --tok-function: #82aaff; }
+body[data-theme="catppuccin-mocha"] { color-scheme: dark; --bg: #1e1e2e; --fg: #cdd6f4; --dim: #9399b2; --line: #313244; --card: #181825;
+  --add: #a6e3a1; --del: #f38ba8; --accent: #89b4fa; --warn: #fab387; --code: #f9e2af;
+  --tok-keyword: #cba6f7; --tok-string: #a6e3a1; --tok-number: #fab387; --tok-comment: #9399b2; --tok-function: #89b4fa; }
+body[data-theme="synthwave-84"] { color-scheme: dark; --bg: #262335; --fg: #ffffff; --dim: #848bbd; --line: #495495; --card: #241b2f;
+  --add: #72f1b8; --del: #fe4450; --accent: #ff7edb; --warn: #fede5d; --code: #72f1b8;
+  --tok-keyword: #fede5d; --tok-string: #ff8b39; --tok-number: #f97e72; --tok-comment: #848bbd; --tok-function: #36f9f6; }
+body[data-theme="vue-high-contrast"] { color-scheme: dark; --bg: #002933; --fg: #e6e6e6; --dim: #9e9e9e; --line: #404954; --card: #000000;
+  --add: #14c5ab; --del: #ff0e56; --accent: #00b7ff; --warn: #ffbe79; --code: #8be1f7;
+  --tok-keyword: #ff0e56; --tok-string: #00b7ff; --tok-number: #ff5622; --tok-comment: #9e9e9e; --tok-function: #09cbdd; }
+body[data-theme="slack-dark-mode"] { color-scheme: dark; --bg: #222222; --fg: #e6e6e6; --dim: #7a7a7a; --line: #404040; --card: #141414;
+  --add: #b5cea8; --del: #f44747; --accent: #569cd6; --warn: #ecb22e; --code: #ce9178;
+  --tok-keyword: #569cd6; --tok-string: #ce9178; --tok-number: #b5cea8; --tok-comment: #6a9955; --tok-function: #dcdcaa; }
+body[data-theme="solarized-dark"] { color-scheme: dark; --bg: #002b36; --fg: #8b9b9d; --dim: #586e75; --line: #073642; --card: #073642;
+  --add: #859900; --del: #dc322f; --accent: #268bd2; --warn: #cb4b16; --code: #b58900;
+  --tok-keyword: #859900; --tok-string: #2aa198; --tok-number: #2aa198; --tok-comment: #6a7d83; --tok-function: #268bd2; }
+body[data-theme="darcula-darker"] { color-scheme: dark; --bg: #1e1e1e; --fg: #a9b7c6; --dim: #808080; --line: #18222d; --card: #1a1a1a;
+  --add: #608b4e; --del: #fb467b; --accent: #ffc66d; --warn: #fbff00; --code: #cc7832;
+  --tok-keyword: #cc7832; --tok-string: #6a8759; --tok-number: #6897bb; --tok-comment: #808080; --tok-function: #ffc66d; }
+body[data-theme="poimandres"] { color-scheme: dark; --bg: #1b1e28; --fg: #a6accd; --dim: #767c9d; --line: #303340; --card: #202430;
+  --add: #5fb3a1; --del: #d0679d; --accent: #add7ff; --warn: #fffac2; --code: #7390aa;
+  --tok-keyword: #91b4d5; --tok-string: #5de4c7; --tok-number: #5de4c7; --tok-comment: #767c9d; --tok-function: #add7ff; }
+body[data-theme="catppuccin-latte"] { color-scheme: light; --bg: #eff1f5; --fg: #4c4f69; --dim: #7c7f93; --line: #ccd0da; --card: #e6e9ef;
+  --add: #40a02b; --del: #d20f39; --accent: #1e66f5; --warn: #fe640b; --code: #8839ef;
+  --tok-keyword: #8839ef; --tok-string: #3d9829; --tok-number: #e2590a; --tok-comment: #7c7f93; --tok-function: #1e66f5; }
+body[data-theme="ayu-light"] { color-scheme: light; --bg: #fcfcfc; --fg: #5c6166; --dim: #8a9199; --line: #eaecee; --card: #ebeef0;
+  --add: #6cbf43; --del: #e65050; --accent: #22a4e6; --warn: #f29718; --code: #fa8532;
+  --tok-keyword: #d06e2a; --tok-string: #6f9500; --tok-number: #9e76c6; --tok-comment: #87888a; --tok-function: #b57e00; }
+body[data-theme="solarized-light"] { color-scheme: light; --bg: #fdf6e3; --fg: #576c73; --dim: #93a1a1; --line: #eee8d5; --card: #eee8d5;
+  --add: #859900; --del: #dc322f; --accent: #268bd2; --warn: #cb4b16; --code: #b58900;
+  --tok-keyword: #7a8d00; --tok-string: #27948c; --tok-number: #d33682; --tok-comment: #7b8787; --tok-function: #268bd2; }
+body[data-theme="powershell-ise"] { color-scheme: light; --bg: #ffffff; --fg: #000000; --dim: #a9a9a9; --line: #a9a9a9; --card: #e1ecf9;
+  --add: #006400; --del: #ff4500; --accent: #0000ff; --warn: #ff4500; --code: #8b0000;
+  --tok-keyword: #00008b; --tok-string: #8b0000; --tok-number: #800080; --tok-comment: #006400; --tok-function: #0000ff; }
+body[data-theme="github-light"] { color-scheme: light; --bg: #ffffff; --fg: #24292e; --dim: #6a737d; --line: #e1e4e8; --card: #f6f8fa;
+  --add: #22863a; --del: #b31d28; --accent: #005cc5; --warn: #e36209; --code: #032f62;
+  --tok-keyword: #d73a49; --tok-string: #032f62; --tok-number: #005cc5; --tok-comment: #6a737d; --tok-function: #6f42c1; }
+body[data-theme="gruvbox-material-light"] { color-scheme: light; --bg: #fbf1c7; --fg: #654735; --dim: #928374; --line: #e0cfa9; --card: #f2e5bc;
+  --add: #6c782e; --del: #c14a4a; --accent: #45707a; --warn: #c35e0a; --code: #b47109;
+  --tok-keyword: #c14a4a; --tok-string: #b47109; --tok-number: #945e80; --tok-comment: #908172; --tok-function: #6c782e; }
+body[data-theme="firefox-light"] { color-scheme: light; --bg: #ffffff; --fg: #4a4a4f; --dim: #939393; --line: #e0e0e1; --card: #f9f9fa;
+  --add: #1f971b; --del: #cc3d3d; --accent: #8000d7; --warn: #e8ae00; --code: #058b00;
+  --tok-keyword: #dd00a9; --tok-string: #003eaa; --tok-number: #003eaa; --tok-comment: #909090; --tok-function: #058b00; }
+.md code { color: var(--code, inherit); }
+.md pre code { color: inherit; }
+
+/* Spec 127: highlighted code (highlight.js) in the theme's syntax colors; diff blocks in its diff colors. */
+.tok-keyword { color: var(--tok-keyword); }
+.tok-string { color: var(--tok-string); }
+.tok-number { color: var(--tok-number); }
+.tok-comment { color: var(--tok-comment); }
+.tok-function { color: var(--tok-function); }
+.tok-added { color: var(--add); }
+.tok-removed { color: var(--del); }
+.tok-hunk { color: var(--accent); }
+/* Spec 131: the Agents panel's cards. Colors come from the theme's roles; each status pill has an icon too. */
+.agent-card { border: 1px solid var(--line); border-left: 3px solid var(--dim); border-radius: 8px; background: var(--card);
+  padding: 8px 10px; margin: 8px 0; overflow-wrap: anywhere; }
+.agent-card.running { border-left-color: var(--accent); }
+.agent-card.waiting { border-left-color: var(--warn); }
+.agent-card.done { border-left-color: var(--add); }
+.agent-card.failed { border-left-color: var(--del); }
+.card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-name { font-weight: 600; color: var(--fg); }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid currentColor; border-radius: 999px;
+  font-size: calc(11.5rem / 15); line-height: calc(18rem / 15); white-space: nowrap; color: var(--dim); }
+.pill.running { color: var(--accent); }
+.pill.waiting { color: var(--warn); }
+.pill.done { color: var(--add); }
+.pill.failed { color: var(--del); }
+.pill-icon { font-size: calc(10rem / 15); }
+.card-meta { color: var(--dim); font-size: calc(12rem / 15); margin-top: 2px; }
+.card-time { font-variant-numeric: tabular-nums; }
+.card-task { margin-top: 6px; color: var(--fg); }
+.card-task.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+aside button.link { background: none; border: 0; padding: 0; color: var(--accent); font-size: calc(12rem / 15); }
+aside button.link:hover { text-decoration: underline; }
+.card-line { color: var(--dim); font-size: calc(12rem / 15); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-now { color: var(--fg); }
+.card-reply::before { content: "↳ "; }
+.card-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.card-buttons button { background: var(--bg); }
+/* Spec 133: "Jump to latest", over the conversation's bottom edge (above the message box) while the reader is scrolled up
+   and new content arrives. app.js sets --footer to the message box's height. */
+.jump { position: sticky; bottom: var(--footer, 0px); height: 0; display: flex; justify-content: center; align-items: flex-start; z-index: 1; pointer-events: none; }
+.jump.hidden { display: none; }
+.jump button { pointer-events: auto; transform: translateY(calc(-100% - 12px)); display: inline-flex; align-items: center; gap: 6px;
+  font: inherit; font-size: calc(13rem / 15); color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 999px;
+  padding: 5px 14px; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
+.jump button:hover { border-color: var(--accent); color: var(--accent); }
+.jump button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Spec 139: todo lists as the terminal shows them: a mark, then the text, which wraps under itself (not under the mark).
+   Colors come from the theme's roles: done dims, in progress takes the accent, pending the text color. */
+.todo-rows { list-style: none; margin: 2px 0 0; padding: 0 0 0 1.2em; }
+.todo-rows .todo { display: grid; grid-template-columns: 1.3em minmax(0, 1fr); margin: 1px 0; }
+.todo-mark { white-space: nowrap; }
+.todo-text { min-width: 0; overflow-wrap: anywhere; }
+.item.todo { align-items: baseline; gap: 0 8px; }
+.item.todo .todo-mark { flex: none; width: 1.3em; margin-right: -8px; }
+.item.todo .todo-text { flex: 1 1 10em; }
+.todo.done { color: var(--dim); }
+.todo.doing { color: var(--accent); }
+.todo.pending { color: var(--fg); }
+/* Spec 146: the Settings panel, a modal <dialog> over the page from the header's gear. The dialog itself has no padding (a
+   click on it is a click on the backdrop); its box scrolls when the window is short or phone-width. */
+#settings { padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg);
+  width: min(30rem, calc(100vw - 16px)); max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: hidden;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35); }
+#settings::backdrop { background: rgba(0, 0, 0, 0.45); }
+.settings-box { padding: 14px 16px 18px; max-height: calc(100dvh - 18px); overflow-y: auto; overscroll-behavior: contain; }
+.settings-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-head h2 { font-size: calc(16rem / 15); margin: 0; }
+.set-section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.set-section h3 { font-size: calc(12rem / 15); text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); margin: 0 0 6px; font-weight: 600; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; margin: 8px 0 10px; }
+.setting .field { font-size: calc(14rem / 15); }
+.setting select { max-width: 100%; }
+.set-note { flex: 1 0 100%; margin: 0; color: var(--dim); font-size: calc(12rem / 15); overflow-wrap: anywhere; }
+.set-note:empty { display: none; }
+.settings-box > .set-note { margin-top: 4px; }
+#settings button, #settings select { font: inherit; font-size: calc(13rem / 15); color: var(--fg); background: var(--card); border: 1px solid var(--line);
+  border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+#settings button:focus-visible, #settings select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

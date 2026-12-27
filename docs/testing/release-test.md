@@ -4,10 +4,8 @@ Spec 104, D-137, D-156, D-252. Before a release is tagged, a tester installs the
 the way a new user would.
 
 When it runs (D-156):
-- before every release tag;
-- after a batch of merged changes that alter what a user sees or installs, as a dry run on a candidate from `master`'s CI
-  (`gh run list --workflow ci --branch master`). Findings go to `findings/vX.Y.Z-SNAPSHOT-N.md`, `N` counting the
-  rounds before that release.
+- on every published preview (`vX.Y.Z-preview.N`), with findings in `findings/vX.Y.Z-preview.N.md`;
+- on the draft of every full release, before it is published.
 
 Not for each pull request.
 
@@ -15,8 +13,7 @@ Not for each pull request.
 gets only:
 - this page;
 - [user-guide.md](../user-guide.md);
-- the draft release notes (`docs/releases/vX.Y.Z.md`);
-- the `CHANGELOG.md` entries since the last release.
+- the release notes (`docs/releases/vX.Y.Z.md`).
 
 It doesn't read the code, the specs or the developer's notes. A tester who knows how the code works tests what they
 expect to work.
@@ -26,16 +23,14 @@ go to the issue tracker or anywhere else online.
 
 ## 1. The candidate
 
-The candidate is what a CI run built and checked, not a new build. On the release branch, it comes from
-the `ci` and `ci-macos` runs started by hand (pull request runs build with `-Ob`, D-143), once both are green:
+The candidate is what the `release` workflow built and checked, not a new build: the files of the release, a draft or a
+published preview, in one folder.
 
 ```sh
-gh run list --workflow ci --branch release-vX.Y.Z --event workflow_dispatch --limit 1     # the run's id
-scripts/release-candidate.sh RUN_ID candidate/                  # the macOS archive: the ci-macos run of the same commit
+gh release download vX.Y.Z --repo canmogol/bun-jharness --dir candidate/
 ```
 
-`candidate/` then holds the three archives, `SHA256SUMS`, `install.sh` and `CANDIDATE` (the runs and the commit). Its
-layout is a GitHub release's, so `install.sh` installs from it as it would from the release.
+`install.sh` installs from that folder as it would from the release.
 
 ## 2. The machines
 
@@ -53,7 +48,7 @@ Each machine has what users bring and JHarness doesn't install:
 Rules:
 - Never test in the developer's home folder or with their `~/.jharness`.
 - A real model is required before a tag (spec 214, D-252). The developer gives the tester an Anthropic key for the round, from a workspace with its own low spend limit (about $10). Export it in the test shell only (`export ANTHROPIC_API_KEY=…` typed or pasted there); never write it to a file, print it, put it in a finding or a settings file, or pass it on a command line. Set up a profile such as `"models": {"sonnet": {"provider": "anthropic", "model": "claude-sonnet-5-6"}}`. The findings' header names the model.
-- A dry run (`vX.Y.Z-SNAPSHOT-N`) may go without a key: then use a local OpenAI-compatible model if one is reachable, or `--replay`, and the header says `Model: none` or `local`. A round with `Model: none` can't clear a tag.
+- A round on a preview may go without a key: then use a local OpenAI-compatible model if one is reachable, or `--replay`, and the header says `Model: none` or `local`. A round with `Model: none` can't clear a tag.
   - `--replay FILE` (for tests; not in `--help`) answers each model call with the next line of `FILE`, a JSON object:
     `{"reply": "..."}` is the model's reply, with any `js` blocks the agent should run, and `{"error": "..."}` a failed call.
     `"deltaMs": N` (at most 1000) streams the reply a line every N milliseconds, to watch it arrive.
@@ -96,15 +91,14 @@ Record the OS version, the architecture and the time. Then:
    JHARNESS_DOWNLOAD_BASE="file://$PWD/candidate" sh candidate/install.sh
    ```
    - Follow what it prints, such as the `PATH` hint.
-   - `jharness --version` matches the release notes. A dry run from a feature branch reports `X.Y.Z-SNAPSHOT`; a
-     release candidate, built on the release branch after `scripts/set-version.sh`, reports the release's version.
+   - `jharness --version` matches the release notes. It is the release's version.
    - Change one byte of an archive: the install refuses it. Then restore the archive.
 2. **First run** in a new git project, with an empty home:
    - the trust question, the banner, `/help`, `jharness --help` and each subcommand's `--help`;
    - quitting with `/exit` and Ctrl-D; Ctrl-C at an empty prompt clears it and says how to quit.
-3. **Scripted checks**, from a checkout of the commit in `candidate/CANDIDATE` (for the scripts only), against the installed binary:
+3. **Scripted checks**, from a checkout of the release's tag (for the scripts only), against the installed binary:
    ```sh
-   scripts/p3-gate.sh "$(command -v jharness)"
+   scripts/smoke.sh "$(dirname "$(command -v jharness)")"
    scripts/tui-tmux-check.py "$(command -v jharness)"
    node scripts/viewer-check.mjs "$(command -v jharness)"    # when Playwright is installed
    ```
@@ -128,7 +122,5 @@ The release's developer, not the tester, goes through `findings/vX.Y.Z.md`. Each
 | `not a bug` | The finding says why. |
 | `later` | Real, but doesn't block this release. Goes on the roadmap. |
 
-The release is tagged only when no `high` finding is open, the round used a real model (its header doesn't say
-`Model: none`), and the live eval job on the candidate is green or each regression it named is fixed or explained in
-the release notes ([evals.md](evals.md#the-live-eval-job)); a live eval with `no verdict` must be run again. A fix that changes the binary needs a new candidate, and
-the machines it affects are tested again.
+A full release is published only when no `high` finding is open and a round used a real model (its header doesn't say
+`Model: none`). A fix that changes the programs needs a new candidate, and the machines it affects are tested again.

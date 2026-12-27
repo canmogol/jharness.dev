@@ -53,6 +53,23 @@ def read_available(fd, seconds):
 MODES = ("\x1b[1;40r", "\x1b[>4m", "\x1b[?2004l")
 
 
+def temp_folders(pid, temp):
+    """The session's temporary folders: in TMPDIR on macOS; on Linux in /tmp whatever TMPDIR says, known by the proxy's socket in them."""
+    if sys.platform == "darwin":
+        return [os.path.join(temp, n) for n in os.listdir(temp) if n.startswith("jharness-")]
+    inodes = set()
+    for fd in os.listdir("/proc/%d/fd" % pid):
+        try:
+            m = re.match(r"socket:\[(\d+)\]", os.readlink("/proc/%d/fd/%s" % (pid, fd)))
+        except OSError:
+            continue
+        if m:
+            inodes.add(m.group(1))
+    with open("/proc/net/unix") as f:
+        rows = [line.split() for line in f]
+    return sorted({os.path.dirname(r[7]) for r in rows if len(r) > 7 and r[6] in inodes and r[7].startswith("/tmp/jharness-")})
+
+
 def end(binary, how):
     """One run that ends as `how` says; its checks, by name."""
     tmp = tempfile.mkdtemp(prefix="jharness-tui-end-")
@@ -78,12 +95,13 @@ def end(binary, how):
             os.dup2(side, n)
         os.closerange(3, 256)
         os.environ["TERM"] = "xterm-256color"
-        os.execv(binary, [binary, "-Djava.io.tmpdir=" + folders["temp"], "--home", folders["home"], "--cwd",
+        os.environ["TMPDIR"] = folders["temp"]
+        os.execv(binary, [binary, "--home", folders["home"], "--cwd",
                           folders["ws"], "--replay", replay])
     out = read_available(fd, 8.0)
     os.write(fd, b"spin\r")
     out += read_available(fd, 3.0)
-    there = [n for n in os.listdir(folders["temp"]) if n.startswith("jharness-")]
+    there = temp_folders(pid, folders["temp"])
     raw = termios.tcgetattr(fd)[:4] != before[:4]
     start = time.time()
     if how == "quit":
@@ -108,7 +126,7 @@ def end(binary, how):
         os.waitpid(pid, 0)
         status = -1
     checks = {"session": len(there) == 1, "in-time": took < 10,
-              "folder": not [n for n in os.listdir(folders["temp"]) if n.startswith("jharness-")]}
+              "folder": not [d for d in there if os.path.exists(d)]}
     if how != "window":
         tail += read_available(fd, 0.5)
         text = tail.decode("utf-8", "replace")

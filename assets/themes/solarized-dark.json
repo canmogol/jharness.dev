@@ -1,0 +1,25 @@
+{
+  "name": "solarized-dark",
+  "title": "Solarized Dark",
+  "kind": "dark",
+  "source": "Solarized by Ethan Schoonover (MIT), as in Solarized Dark+ by Ryan Olson, github.com/ryanolsonx/vscode-solarized-theme (MIT); colors from themes/solarized-dark-color-theme.json, number its constant, function its Python function color; text (#839496) to 4.5:1 and comment (#586e75) to 3:1 lightened",
+  "colors": {
+    "background": "#002b36",
+    "text": "#8b9b9d",
+    "dim": "#586e75",
+    "step": "#2aa198",
+    "heading": "#268bd2",
+    "code": "#b58900",
+    "added": "#859900",
+    "removed": "#dc322f",
+    "error": "#dc322f",
+    "warning": "#cb4b16",
+    "line": "#073642",
+    "card": "#073642",
+    "keyword": "#859900",
+    "string": "#2aa198",
+    "number": "#2aa198",
+    "comment": "#6a7d83",
+    "function": "#268bd2"
+  }
+}

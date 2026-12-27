@@ -484,7 +484,7 @@ def check_waiting_line(args, w, h, tmp):
     os.makedirs(os.path.join(home, ".jharness"))
     os.makedirs(ws)
     port_file = os.path.join(tmp, "slow.port")
-    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "jharness-cli", "src", "test", "resources", "slow_model_server.py"),
+    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "test", "llm", "servers", "slow_model_server.py"),
                                port_file, "6"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         end = time.time() + 10
@@ -1358,7 +1358,7 @@ def check_model_errors(args, w, h, tmp):
     os.makedirs(os.path.join(home, ".jharness"))
     os.makedirs(ws)
     port_file = os.path.join(tmp, name + ".port")
-    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "jharness-cli", "src", "test", "resources", "failing_model_server.py"),
+    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "test", "llm", "servers", "failing_model_server.py"),
                                port_file], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         end = time.time() + 10
@@ -1458,7 +1458,7 @@ def check_beside_reply(args, w, h, tmp):
     os.makedirs(os.path.join(home, ".jharness"))
     os.makedirs(ws)
     port_file = os.path.join(tmp, "beside.port")
-    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "jharness-cli", "src", "test", "resources", "failing_model_server.py"),
+    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "test", "llm", "servers", "failing_model_server.py"),
                                port_file], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         end = time.time() + 10
@@ -1646,7 +1646,7 @@ def run_checks(args, sizes, only, tmp, run):
 def main():
     ap = argparse.ArgumentParser(description="Check the jharness TUI at several sizes through tmux.")
     ap.add_argument("bin", help="the jharness binary")
-    ap.add_argument("--out", default=os.path.join(ROOT, "target", "tui-check"), help="where captures go (default: target/tui-check)")
+    ap.add_argument("--out", default=os.path.join(ROOT, "work", "tui-check"), help="where captures go (default: work/tui-check)")
     ap.add_argument("--sizes", default="80x24,120x40,50x16", help="WIDTHxHEIGHT list (default: 80x24,120x40,50x16)")
     ap.add_argument("--only", default=",".join(CHECKS), help="checks to run, comma-separated (default: all): " + ", ".join(CHECKS))
     ap.add_argument("--repeat", type=int, default=1, help="run the checks this many times (default: 1)")

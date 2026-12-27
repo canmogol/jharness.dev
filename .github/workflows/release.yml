@@ -1,181 +1,135 @@
-# Releases (spec 062, D-095): a pushed tag vX.Y.Z that matches the pom's version builds the native binary on every
-# target, publishes a GitHub release with SHA256SUMS, build attestations and install.sh, and updates the Homebrew tap.
+# A release, by hand only (Actions page, "Run workflow", on master): the version given must be the program's, and docs/releases/vX.Y.Z.md must be there. Every
+# system builds, tests and packs its own programs; the archives are attested (spec 178); the result is a DRAFT, which the owner looks at and publishes. That makes
+# the tag. docs/releasing.md has the steps.
 name: release
-
 on:
-  push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
-
-permissions:
-  contents: read
-
+  workflow_dispatch:
+    inputs:
+      version: { description: "The version in package.json, such as 0.1.0 or 0.1.0-preview.1", type: string, required: true }
+permissions: {}
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
-
+env:
+  VERSION: ${{ inputs.version }}
 jobs:
   check:
-    name: check the tag
     runs-on: ubuntu-24.04
-    outputs:
-      version: ${{ steps.v.outputs.version }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: v
-        name: The tag matches the pom, and the release notes exist
-        # An assignment, so a refused tag fails the step (bash -e); inside echo its exit status was lost.
+        with: { persist-credentials: false }
+      - name: On master, with the program's own version, its notes, and no such tag yet
         run: |
-          version=$(scripts/release-version.sh "$GITHUB_REF_NAME")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      # Spec 199, D-230: the notices the archives carry match the libraries in this tag's binaries, before any build.
-      # Resolved as CI's Maven pins job does (the mirror, the pinned checksums), since the cache may lack a target.
-      - uses: ./.github/actions/host-setup
-        with:
-          read-build: "false"
-          tools: "false"
-          go: "false"
-
-      - name: Third-party notices
-        run: python3 -I scripts/third-party-notices.py check
-
+          [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::releases are made from master, not $GITHUB_REF"; exit 1; }
+          scripts/release-version.sh "v$VERSION"
+          tags=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          [ -z "$tags" ] || { echo "::error::v$VERSION is a tag already"; exit 1; }
   build:
-    name: build (${{ matrix.target }})
     needs: check
     strategy:
       fail-fast: true
       matrix:
         include:
-          - target: linux-amd64
-            runner: ubuntu-24.04
-          - target: linux-aarch64
-            runner: ubuntu-24.04-arm
-          - target: macos-aarch64
-            runner: macos-26
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+          - { target: linux-amd64, os: ubuntu-24.04 }
+          - { target: linux-aarch64, os: ubuntu-24.04-arm }
+          - { target: macos-aarch64, os: macos-26 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TARGET: ${{ matrix.target }}
     defaults:
       run:
-        shell: bash
-    env:
-      # A macOS native image built where LC_CTYPE is C prints ? for non-ASCII text (docs/testing/manual-checks.md).
-      LC_ALL: en_US.UTF-8
-      LANG: en_US.UTF-8
+        shell: bash -eo pipefail {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # GraalVM, the Maven cache and mirror, and a first read of the build (spec 187: the host setup, as CI's jobs).
-      - uses: ./.github/actions/host-setup
-        with:
-          tools: "false"
-          go: "false"
-
-      - name: Native binary
-        run: mvn -B -ntp -Pnative -pl jharness-cli,jharness-model-helper -am package -DskipTests
-
-      # Before anything is packed, attested or published: the SBOM inside each binary names the released version.
-      - name: SBOMs
-        env:
-          VERSION: ${{ needs.check.outputs.version }}
+        with: { persist-credentials: false }
+      - name: bubblewrap, and user namespaces for it
+        if: runner.os == 'Linux'
         run: |
-          python3 -I scripts/sbom-check.py jharness-cli/target/jharness jharness-cli "$VERSION"
-          python3 -I scripts/sbom-check.py jharness-model-helper/target/jharness-model-helper jharness-model-helper "$VERSION"
-
-      - name: Smoke check
+          sudo apt-get update -qq && sudo apt-get install -qq -y bubblewrap ripgrep > /dev/null
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      # Without it the leak tests can't show that a search names nothing hidden.
+      - name: ripgrep
+        if: runner.os == 'macOS'
+        run: command -v rg || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ripgrep
+      - name: Build tools only their owner can change
         run: |
-          bin=jharness-cli/target/jharness
-          test "$("$bin" --version)" = "jharness ${{ needs.check.outputs.version }}"
+          for t in npm node mvn gradle rg; do
+            f=$(readlink -f "$(command -v $t)") || continue
+            sudo chmod go-w "$f" "$(dirname "$f")"
+          done
+      # Bun by its checksum, the packages by bun.lock, the original's source by its commit.
+      - run: scripts/setup.sh
+      - run: . ./env.sh && bun check && ./build.sh
+      - run: . ./env.sh && bun test ./test
+      - run: . ./env.sh && python3 scripts/eval.py --replay bin/here/jharness | tail -30
+      - run: scripts/smoke.sh bin/here
+      # The local reviewer's helper, by the checksum of the archive it comes from.
+      - run: echo "HELPER=$(scripts/model-helper.sh "$TARGET" "$RUNNER_TEMP/helper")" >> "$GITHUB_ENV"
+      - run: scripts/release-check.sh bin/here "$TARGET" "$HELPER"
+      - name: Pack
+        run: |
           tmp=$(mktemp -d)
-          "$bin" tools check --home "$tmp/home" --cwd "$tmp"
-          printf '%s\n' '{"reply":"```js\nJSON.parse(api.readContext()).os\n```"}' '{"reply":"Release smoke done."}' > "$tmp/r.jsonl"
-          "$bin" --home "$tmp/home" --cwd "$tmp" --replay "$tmp/r.jsonl" -p "smoke" | grep "Release smoke done." >/dev/null
-          printf 'caf\xe9\n' > "$tmp/cp.txt"
-          printf '%s\n' '{"reply":"```js\nconst c = JSON.parse(api.readBytes(\"cp.txt\", {encoding: \"windows-1252\"})).content; if (c !== \"caf\\u00e9\\n\") throw new Error(c); \"ok\"\n```"}' '{"reply":"Charsets done."}' > "$tmp/c.jsonl"
-          "$bin" --home "$tmp/home" --cwd "$tmp" --replay "$tmp/c.jsonl" -p "charsets" | grep "Charsets done." >/dev/null
-          "$bin" log --home "$tmp/home" --cwd "$tmp" last --json --type loop.result | grep '"status":"ok"' >/dev/null
-
-      - name: Package
-        run: scripts/package.sh jharness-cli/target/jharness ${{ matrix.target }} dist jharness-model-helper/target/jharness-model-helper
-
-      - name: Release scripts
-        run: scripts/release-check.sh jharness-cli/target/jharness ${{ matrix.target }} jharness-model-helper/target/jharness-model-helper
-
+          test "$(bin/here/jharness --home "$tmp" --version)" = "jharness $VERSION"
+          scripts/package.sh bin/here "$TARGET" dist "$HELPER"
+          tar -xzOf "dist/jharness-$TARGET.tar.gz" "jharness-$TARGET/sbom.cdx.json" > "dist/sbom-$TARGET.cdx.json"
+          python3 -I scripts/sbom.py check "dist/sbom-$TARGET.cdx.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: jharness-${{ matrix.target }}
-          path: dist/jharness-${{ matrix.target }}.tar.gz
+          name: built-${{ matrix.target }}
+          path: dist/
           if-no-files-found: error
-
-  release:
-    name: publish the release
-    needs: [check, build]
+  attest:
+    needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
+        with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Checksums and the install script
+        with: { pattern: "built-*", path: dist, merge-multiple: true }
+      - name: Checksums, the installer and the notices
         run: |
+          cp scripts/install.sh THIRD-PARTY-NOTICES.md dist/
           cd dist
-          sha256sum jharness-*.tar.gz > SHA256SUMS
-          cat SHA256SUMS
-          cp ../scripts/install.sh .
-
+          ls jharness-linux-amd64.tar.gz jharness-linux-aarch64.tar.gz jharness-macos-aarch64.tar.gz
+          sha256sum jharness-*.tar.gz | tee SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/jharness-*.tar.gz
+            dist/sbom-*.cdx.json
             dist/SHA256SUMS
             dist/install.sh
-
-      - name: Publish
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release, path: dist/, if-no-files-found: error }
+  draft:
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: dist }
+      - name: A draft, which only the owner publishes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "JHarness ${{ needs.check.outputs.version }}" \
-            --notes-file "docs/releases/$GITHUB_REF_NAME.md"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: SHA256SUMS
-          path: dist/SHA256SUMS
-
-  homebrew:
-    name: update the Homebrew tap
-    needs: [check, release]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: SHA256SUMS
-
-      - name: Commit the formula to canmogol/homebrew-jharness
-        env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          VERSION: ${{ needs.check.outputs.version }}
-        run: |
-          if [ -z "$TAP_TOKEN" ]; then
-            echo "::warning::HOMEBREW_TAP_TOKEN isn't set, so the tap wasn't updated (docs/releasing.md says how to add it)"
-            exit 0
-          fi
-          scripts/homebrew-formula.sh "$VERSION" SHA256SUMS > jharness.rb
-          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/canmogol/homebrew-jharness.git" tap
-          mkdir -p tap/Formula
-          cp jharness.rb tap/Formula/jharness.rb
-          cd tap
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/jharness.rb
-          git diff --cached --quiet && { echo "the formula is unchanged"; exit 0; }
-          git commit -q -m "jharness $VERSION"
-          git push -q origin HEAD
+          (cd dist && sha256sum -c SHA256SUMS)
+          pre=
+          case "$VERSION" in *-*) pre=--prerelease ;; esac
+          gh release create "v$VERSION" dist/* --draft $pre --target "$GITHUB_SHA" --title "JHarness $VERSION" --notes-file "docs/releases/v$VERSION.md"

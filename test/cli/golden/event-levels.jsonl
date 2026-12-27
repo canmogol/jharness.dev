@@ -1,0 +1,64 @@
+{"id":"e001","ts":"2026-12-14T10:00:01Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"session.started","workspace":"/w","model":"opus"}
+{"id":"e002","ts":"2026-12-14T10:00:02Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"turn.started","prompt":"fix the build"}
+{"id":"e003","ts":"2026-12-14T10:00:03Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"model.thinking_delta","text":"hmm"}
+{"id":"e004","ts":"2026-12-14T10:00:04Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"model.delta","text":"Let me look.\n"}
+{"id":"e005","ts":"2026-12-14T10:00:05Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"model.completed","provider":"p","model":"m","stopReason":"tool","text":"Let me look.\n"}
+{"id":"e006","ts":"2026-12-14T10:00:06Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"model.request","provider":"p","model":"m"}
+{"id":"e007","ts":"2026-12-14T10:00:07Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"model.response","provider":"p","model":"m","attempt":1,"status":200,"durationMs":900}
+{"id":"e008","ts":"2026-12-14T10:00:08Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"loop.code","step":1,"lines":3}
+{"id":"e009","ts":"2026-12-14T10:00:09Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"api.call","api":"git","status":"ok","summary":"git status"}
+{"id":"e010","ts":"2026-12-14T10:00:10Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"api.call","api":"writeFile","status":"denied","summary":"writeFile .env"}
+{"id":"e011","ts":"2026-12-14T10:00:11Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"permission.asked","api":"writeFile","kind":"write","summary":"writeFile src/A.java"}
+{"id":"e012","ts":"2026-12-14T10:00:12Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"permission.decided","api":"writeFile","kind":"write","allowed":true,"by":"terminal","summary":"writeFile src/A.java"}
+{"id":"e013","ts":"2026-12-14T10:00:13Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"permission.decided","api":"git","kind":"read","allowed":true,"reason":"read-only","summary":"git status"}
+{"id":"e014","ts":"2026-12-14T10:00:14Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"process.started","executable":"git","args":["status"],"background":false}
+{"id":"e015","ts":"2026-12-14T10:00:15Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"process.completed","executable":"git","exitCode":0,"durationMs":15,"output":""}
+{"id":"e016","ts":"2026-12-14T10:00:16Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"process.completed","executable":"mvn","exitCode":1,"durationMs":3200,"output":"BUILD FAILURE"}
+{"id":"e017","ts":"2026-12-14T10:00:17Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"process.started","executable":"npm","args":["run","dev"],"background":true,"process":"p1"}
+{"id":"e018","ts":"2026-12-14T10:00:18Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"process.completed","executable":"npm","exitCode":0,"durationMs":9000,"output":"","process":"p1"}
+{"id":"e019","ts":"2026-12-14T10:00:19Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"file.changed","path":"src/A.java","diff":"--- a\n+++ b\n"}
+{"id":"e020","ts":"2026-12-14T10:00:20Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"folder.deleted","path":"build","files":3,"bytes":10}
+{"id":"e021","ts":"2026-12-14T10:00:21Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"hook.ran","hook":"fmt","event":"afterRun","outcome":"ok"}
+{"id":"e022","ts":"2026-12-14T10:00:22Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"hook.ran","hook":"guard","event":"beforeApi","outcome":"block","reason":"no"}
+{"id":"e023","ts":"2026-12-14T10:00:23Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"loop.result","step":1,"status":"ok"}
+{"id":"e024","ts":"2026-12-14T10:00:24Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"todo.updated","items":[{"status":"pending","text":"a"}],"by":"agent"}
+{"id":"e025","ts":"2026-12-14T10:00:25Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"subagent.started","task":"test it","customAgent":"tester","maxSteps":20,"background":true}
+{"id":"e026","ts":"2026-12-14T10:00:26Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"turn.started","prompt":"test it"}
+{"id":"e027","ts":"2026-12-14T10:00:27Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"model.delta","text":"Running tests\n"}
+{"id":"e028","ts":"2026-12-14T10:00:28Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"loop.code","step":1,"lines":1}
+{"id":"e029","ts":"2026-12-14T10:00:29Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"api.call","api":"mvn","status":"ok"}
+{"id":"e030","ts":"2026-12-14T10:00:30Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"subagent.waiting","api":"writeFile","summary":"writeFile x"}
+{"id":"e031","ts":"2026-12-14T10:00:31Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"subagent.wait_ended","outcome":"answered"}
+{"id":"e032","ts":"2026-12-14T10:00:32Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"subagent.wait_ended","outcome":"timeout"}
+{"id":"e033","ts":"2026-12-14T10:00:33Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"loop.result","step":1,"status":"error","error":"boom"}
+{"id":"e034","ts":"2026-12-14T10:00:34Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"subagent.completed","stopReason":"done","steps":2,"durationMs":500}
+{"id":"e035","ts":"2026-12-14T10:00:35Z","session":"s-fixture","agent":"sub-1","turn":1,"source":"host","type":"subagent.closed","by":"agent","reason":"done"}
+{"id":"e036","ts":"2026-12-14T10:00:36Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"review.verdict","api":"writeFile","kind":"write","confidence":0.9,"outcome":"allow","durationMs":5,"inputChars":10}
+{"id":"e037","ts":"2026-12-14T10:00:37Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"review.verdict","api":"writeFile","kind":"write","confidence":0.9,"outcome":"deny","durationMs":5,"inputChars":10}
+{"id":"e038","ts":"2026-12-14T10:00:38Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"review.skipped","api":"git","kind":"read","reason":"read-only"}
+{"id":"e039","ts":"2026-12-14T10:00:39Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"context.compacted","by":"auto","tokensBefore":1000,"tokensAfter":100,"messagesBefore":10,"messagesAfter":2}
+{"id":"e040","ts":"2026-12-14T10:00:40Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"context.compacted","by":"user","tokensBefore":1000,"tokensAfter":100,"messagesBefore":10,"messagesAfter":2}
+{"id":"e041","ts":"2026-12-14T10:00:41Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"http.request","method":"GET","url":"https://x"}
+{"id":"e042","ts":"2026-12-14T10:00:42Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"network.blocked","host":"x","port":443,"reason":"rule"}
+{"id":"e043","ts":"2026-12-14T10:00:43Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"agent.note","text":"a guest event"}
+{"id":"e044","ts":"2026-12-14T10:00:44Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"plan.proposed","plan":"1. do it"}
+{"id":"e045","ts":"2026-12-14T10:00:45Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"plan.mode","plan":true,"mode":"plan"}
+{"id":"e046","ts":"2026-12-14T10:00:46Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"git.credentials_needed","op":"push","refused":false,"notice":"no token"}
+{"id":"e047","ts":"2026-12-14T10:00:47Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"session.model_changed","profile":"opus","provider":"p","model":"m"}
+{"id":"e048","ts":"2026-12-14T10:00:48Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"ui.theme","theme":"dracula","before":"default"}
+{"id":"e049","ts":"2026-12-14T10:00:49Z","session":"s-fixture","agent":"plugin-x","turn":1,"source":"host","type":"plugins.display","plugin":"x","line":"hi","badge":"","rows":[],"actions":[]}
+{"id":"e050","ts":"2026-12-14T10:00:50Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"plugins.failed","plugin":"x","entry":"main.js","reason":"error","error":"bad"}
+{"id":"e051","ts":"2026-12-14T10:00:51Z","session":"s-fixture","agent":"dictation","turn":1,"source":"host","type":"process.completed","executable":"whisper-cli","exitCode":0,"durationMs":100,"output":""}
+{"id":"e052","ts":"2026-12-14T10:00:52Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"model.error","provider":"p","message":"HTTP 502"}
+{"id":"e053","ts":"2026-12-14T10:00:53Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"turn.completed","steps":1,"stopReason":"done"}
+{"id":"e054","ts":"2026-12-14T10:00:54Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"turn.completed","steps":1,"stopReason":"interrupted","notice":"Stopped"}
+{"id":"e056","ts":"2026-12-14T10:00:56Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"instructions.loaded","folder":"web","files":["web/AGENTS.md"],"missing":[],"refused":[]}
+{"id":"e057","ts":"2026-12-14T10:00:57Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.started","server":"jdtls","command":"jdtls","root":".","durationMs":1200}
+{"id":"e058","ts":"2026-12-14T10:00:58Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.diagnostics","server":"jdtls","root":".","step":2,"files":1,"errors":1,"warnings":0,"shown":1,"waitedMs":300,"outcome":"ok"}
+{"id":"e059","ts":"2026-12-14T10:00:59Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.stopped","server":"jdtls","root":".","reason":"idle","message":"idle for 10 min","restarting":false,"disabled":false,"durationMs":0}
+{"id":"e060","ts":"2026-12-14T10:01:00Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.stopped","server":"tsserver","root":".","reason":"crashed","message":"exit code 1","restarting":true,"disabled":false,"durationMs":0}
+{"id":"e061","ts":"2026-12-14T10:01:01Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"result","stopReason":"done","exitCode":0}
+{"id":"e062","ts":"2026-12-14T10:01:02Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"check.started","check":"tests","when":"beforeDone","tool":"maven"}
+{"id":"e063","ts":"2026-12-14T10:01:03Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"check.finished","check":"tests","when":"beforeDone","tool":"maven","outcome":"failed","exitCode":1,"timedOut":false,"durationMs":2100,"summary":"[ERROR] boom"}
+{"id":"e064","ts":"2026-12-14T10:01:04Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"checks.still_failing","checks":["tests"],"tries":2}
+{"id":"e065","ts":"2026-12-14T10:01:05Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"checks.toggled","on":false,"by":"user"}

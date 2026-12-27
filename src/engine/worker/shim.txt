@@ -1,0 +1,94 @@
+(function (h) {
+  const call = (name, args) => {
+    const r = JSON.parse(h[name](...args));
+    if (r.error !== undefined) throw new Error(r.error);
+    return r.value;
+  };
+  const s = (v) => (v === undefined || v === null) ? undefined : (typeof v === 'string' ? v : JSON.stringify(v));
+  const t = (v) => v === undefined ? undefined : String(v);
+  // Spec 079: each file method also takes one request object; a field it doesn't know is an error.
+  const obj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const only = (v, keys) => {
+    for (const k of Object.keys(v)) {
+      if (!keys.includes(k)) throw new Error('unknown field "' + k + '"; expected ' + keys.join(', '));
+    }
+    return v;
+  };
+  const part = (v) => {
+    const c = {};
+    for (const k of Object.keys(v)) if (k !== 'path') c[k] = v[k];
+    return Object.keys(c).length ? s(c) : undefined;
+  };
+  // Spec 090: a request object with options after it, as readBytes({path}, {encoding}), gets them merged; a field
+  // in both with different values is an error. Other request objects take no further arguments.
+  const merged = (name, v, o) => {
+    if (o === undefined || o === null) return v;
+    if (!obj(o)) throw new Error(name + ': the second argument must be an options object');
+    for (const k of Object.keys(o)) {
+      if (k === 'path' || (k in v && v[k] !== o[k])) throw new Error(name + ': "' + k + '" is given twice; put it in one place');
+    }
+    return Object.assign({}, v, o);
+  };
+  const alone = (name, v, extra) => {
+    if (extra.some((x) => x !== undefined)) throw new Error(name + ' takes its request object alone; put every field in it');
+    return v;
+  };
+  const api = Object.freeze({
+    readContext: () => call('readContext', []),
+    readFile: (path, opts) => obj(path) ? ((r) => call('readFile', [t(r.path), part(r)]))(merged('readFile', path, opts))
+        : call('readFile', [t(path), s(opts)]),
+    readBytes: (path, opts) => obj(path) ? ((r) => call('readBytes', [t(r.path), part(r)]))(merged('readBytes', path, opts))
+        : call('readBytes', [t(path), s(opts)]),
+    writeFile: (path, content) => obj(path) ? call('writeFile', [t(only(alone('writeFile', path, [content]), ['path', 'content']).path), t(path.content)])
+        : call('writeFile', [t(path), t(content)]),
+    editFile: (path, oldText, newText) => obj(path)
+        ? call('editFile', [t(only(alone('editFile', path, [oldText, newText]), ['path', 'oldText', 'newText']).path), t(path.oldText), t(path.newText)])
+        : call('editFile', [t(path), t(oldText), t(newText)]),
+    deleteFile: (path) => call('deleteFile', [t(obj(path) ? only(path, ['path']).path : path)]),
+    deleteFolder: (path) => call('deleteFolder', [t(obj(path) ? only(path, ['path']).path : path)]),
+    moveFile: (from, to) => obj(from) ? call('moveFile', [t(only(alone('moveFile', from, [to]), ['from', 'to']).from), t(from.to)])
+        : call('moveFile', [t(from), t(to)]),
+    stat: (path) => call('stat', [t(obj(path) ? only(path, ['path']).path : path)]),
+    help: (name) => call('help', [t(obj(name) ? only(name, ['name']).name : name)]),
+    listFiles: (q) => call('listFiles', [s(q)]),
+    grep: (q) => call('grep', [s(q)]),
+    git: (q) => call('git', [s(q)]),
+    tool: (name, q) => call('tool', [t(name), s(q)]),
+    tools: () => call('tools', []),
+    processes: () => call('processes', []),
+    processOutput: (q) => call('processOutput', [obj(q) ? s(only(q, ['id', 'from'])) : t(q)]),
+    stopProcess: (id) => call('stopProcess', [t(obj(id) ? only(id, ['id']).id : id)]),
+    mcp: (q) => call('mcp', [s(q)]),
+    code: (q) => call('code', [s(q)]),
+    todos: (list) => call('todos', [list === undefined ? undefined : s(list)]),
+    proposePlan: (text) => call('proposePlan', [t(text)]),
+    mode: () => call('mode', []),
+    commands: () => call('commands', []),
+    saveCommand: (q) => call('saveCommand', [s(q)]),
+    deleteCommand: (q) => call('deleteCommand', [s(typeof q === 'string' ? {name: q} : q)]),
+    requestMount: (q) => call('requestMount', [s(q)]),
+    customAgents: () => call('customAgents', []),
+    saveAgent: (q) => call('saveAgent', [s(q)]),
+    deleteAgent: (q) => call('deleteAgent', [s(typeof q === 'string' ? {name: q} : q)]),
+    messageAgent: (q) => call('messageAgent', [s(q)]),
+    functions: () => call('functions', []),
+    saveFunction: (q) => call('saveFunction', [s(q)]),
+    deleteFunction: (q) => call('deleteFunction', [s(typeof q === 'string' ? {name: q} : q)]),
+    skills: () => call('skills', []),
+    skill: (name, opts) => obj(name) ? call('skill', [t(only(alone('skill', name, [opts]), ['name', 'file']).name), name.file === undefined ? undefined : s({file: name.file})])
+        : call('skill', [t(name), s(opts)]),
+    saveSkill: (q) => call('saveSkill', [s(q)]),
+    http: (q) => call('http', [s(typeof q === 'string' ? {url: q} : q)]),
+    fetch: (q) => call('fetch', [s(typeof q === 'string' ? {url: q} : q)]),
+    emit: (e) => call('emit', [s(e)]),
+    spawnAgent: (q) => call('spawnAgent', [s(typeof q === 'string' ? {task: q} : q)]),
+    models: () => call('models', []),
+    // Removed in spec 054 (D-087): a turn never waits for a subagent; its reply starts a new turn.
+    waitAgent: () => { throw new Error("api.waitAgent was removed: end your turn instead; a background subagent's reply"
+            + " starts a new turn of yours when it finishes, and the user answers its questions"); },
+    agents: () => call('agents', []),
+    stopAgent: (name) => call('stopAgent', [t(obj(name) ? only(name, ['name']).name : name)]),
+  });
+  const text = (v) => v === undefined ? null : (typeof v === 'string' ? v : JSON.stringify(v));
+  return [api, text];
+})

@@ -1,0 +1,173 @@
+Session log LOG
+── 2026-12-14 ──
+10:51:19  t0  session.started  workspace=/home/user/shop branch=main provider=replay model=replay trusted=true offline=false
+10:51:19  t0  sandbox.os  mechanism=bubblewrap available=true
+10:51:19  t0  tools.loaded  {"tools":[{"name":"cargo","source":"user"},{"name":"go","source":"user"},{"name":"gofmt","source":"user"},{"name":"gradle","source":"user"},{"name":"maven","source":"user"},{"name":"npm","source":"user"},{"name":"pip","source":"user"},{"nam…
+10:51:19  t0  process.started  executable=python3 args=["-I","/home/user/shop/mcp/fake_mcp_server.py"]
+10:51:19  t0  mcp.connected  server=fake transport=stdio tools=3
+10:51:19  t0 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t0 [hook-guard]  sandbox.run_completed  status=ok durationMs=19
+10:51:19  t0  hooks.loaded  {"hooks":[{"name":"guard","source":"user","functions":["preTool","stop"]}]}
+10:51:19  t0  sandbox.run_started  profile=main
+10:51:19  t0 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t0 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:19  t0  hook.ran  hook=guard event=preTool outcome=ok
+10:51:19  t0  permission.decided  api=readContext allowed=true reason=read-only summary=read workspace context
+10:51:19  t0  process.started  executable=git args=["-c","core.hooksPath=/dev/null","-c","core.fsmonitor=false","-c","protocol.allow=never","-c","protocol.ext.allow=never"…
+10:51:19  t0  process.completed  executable=git exitCode=1 durationMs=15 timedOut=false
+10:51:19  t0  process.started  executable=git args=["-c","core.hooksPath=/dev/null","-c","core.fsmonitor=false","-c","protocol.allow=never","-c","protocol.ext.allow=never"…
+10:51:19  t0  process.completed  executable=git exitCode=0 durationMs=13 timedOut=false
+10:51:19  t0  api.call  api=readContext status=ok summary=read workspace context
+10:51:19  t0  sandbox.run_completed  status=ok durationMs=47
+10:51:19  t0  instructions.loaded  files=[] missing=["AGENTS.md"] refused=[]
+10:51:19  t1  turn.started  prompt=a broad session
+10:51:19  t1  model.request  model=replay messages=1
+10:51:19  t1  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=```js\napi.writeFile("notes/a.txt", "alpha\nbeta\n"); api.editFile("notes/a.txt", "beta", "gamma");\nJSON.parse(api.grep({…
+10:51:19  t1  loop.code  step=1 lines=2
+10:51:19  t1  sandbox.run_started  profile=main
+10:51:19  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=4
+10:51:19  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:19  t1  permission.decided  api=writeFile allowed=true reason=auto mode summary=write notes/a.txt (11 bytes)
+10:51:19  t1  checkpoint.saved  {"path":"notes/a.txt","checkpointTurn":1,"existed":false,"tooLarge":false}
+10:51:19  t1  file.changed  path=notes/a.txt
+10:51:19  t1  api.call  api=writeFile status=ok summary=write notes/a.txt (11 bytes)
+10:51:19  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:19  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:19  t1  permission.decided  api=editFile allowed=true reason=auto mode summary=edit notes/a.txt
+10:51:19  t1  file.changed  path=notes/a.txt
+10:51:19  t1  api.call  api=editFile status=ok summary=edit notes/a.txt
+10:51:19  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:19  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:19  t1  permission.decided  api=grep allowed=true reason=read-only summary=grep gamma in notes
+10:51:19  t1  process.started  executable=rg args=["--json","--no-config","--sort=path","--no-messages","-g","!.env","-g","!.env.*","-g","!*.pem","-g","!*.key","-g","!id_…
+10:51:19  t1  process.completed  executable=rg exitCode=0 durationMs=17 timedOut=false
+10:51:19  t1  api.call  api=grep status=ok summary=grep gamma in notes
+10:51:19  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=3
+10:51:19  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:19  t1  permission.decided  api=readFile allowed=true reason=read-only summary=read notes/a.txt
+10:51:19  t1  api.call  api=readFile status=ok summary=read notes/a.txt
+10:51:19  t1  sandbox.run_completed  status=ok durationMs=40
+10:51:19  t1  loop.result  step=1 status=ok
+10:51:19  t1  model.request  model=replay messages=3
+10:51:19  t1  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=```js\napi.git({op: "add", paths: ["notes"]}); api.git({op: "commit", message: "notes"}); api.git({op: "status"})\n```
+10:51:19  t1  loop.code  step=2 lines=1
+10:51:19  t1  sandbox.run_started  profile=main
+10:51:19  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:19  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:19  t1  permission.decided  api=git allowed=true reason=auto mode summary=git add
+10:51:19  t1  process.started  executable=git args=["-c","core.hooksPath=/dev/null","-c","core.fsmonitor=false","-c","protocol.allow=never","-c","protocol.ext.allow=never"…
+10:51:19  t1  process.completed  executable=git exitCode=1 durationMs=11 timedOut=false
+10:51:19  t1  process.started  executable=git args=["-c","core.hooksPath=/dev/null","-c","core.fsmonitor=false","-c","protocol.allow=never","-c","protocol.ext.allow=never"…
+10:51:19  t1  process.completed  executable=git exitCode=0 durationMs=12 timedOut=false
+10:51:19  t1  api.call  api=git status=ok summary=git add
+10:51:19  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:19  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:19  t1  permission.decided  api=git allowed=true reason=auto mode summary=git commit
+10:51:19  t1  process.started  executable=git args=["-c","core.hooksPath=/dev/null","-c","core.fsmonitor=false","-c","protocol.allow=never","-c","protocol.ext.allow=never"…
+10:51:19  t1  process.completed  executable=git exitCode=1 durationMs=11 timedOut=false
+10:51:19  t1  process.started  executable=git args=["-c","core.hooksPath=/dev/null","-c","core.fsmonitor=false","-c","protocol.allow=never","-c","protocol.ext.allow=never"…
+10:51:19  t1  process.completed  executable=git exitCode=0 durationMs=15 timedOut=false
+10:51:19  t1  api.call  api=git status=ok summary=git commit
+10:51:19  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:19  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:19  t1  permission.decided  api=git allowed=true reason=read-only summary=git status
+10:51:19  t1  process.started  executable=git args=["-c","core.hooksPath=/dev/null","-c","core.fsmonitor=false","-c","protocol.allow=never","-c","protocol.ext.allow=never"…
+10:51:19  t1  process.completed  executable=git exitCode=1 durationMs=13 timedOut=false
+10:51:19  t1  process.started  executable=git args=["-c","core.hooksPath=/dev/null","-c","core.fsmonitor=false","-c","protocol.allow=never","-c","protocol.ext.allow=never"…
+10:51:19  t1  process.completed  executable=git exitCode=0 durationMs=14 timedOut=false
+10:51:19  t1  api.call  api=git status=ok summary=git status
+10:51:19  t1  sandbox.run_completed  status=ok durationMs=93
+10:51:19  t1  loop.result  step=2 status=ok
+10:51:19  t1  model.request  model=replay messages=5
+10:51:19  t1  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=```js\napi.http("http://127.0.0.1:8123/fixture")\n```
+10:51:19  t1  loop.code  step=3 lines=1
+10:51:19  t1  sandbox.run_started  profile=main
+10:51:19  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:19  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:19  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:19  t1  permission.decided  api=http allowed=true reason=read-only summary=GET http://127.0.0.1:8123/fixture
+10:51:19  t1  http.request  method=GET url=http://127.0.0.1:8123/fixture
+10:51:19  t1  network.allowed  host=127.0.0.1 port=34357 reason=allow 127.0.0.1:8123 (/home/user/.jharness/network.rules:1)
+10:51:19  t1  http.response  method=GET url=http://127.0.0.1:8123/fixture status=200 durationMs=6
+10:51:19  t1  api.call  api=http status=ok summary=GET http://127.0.0.1:8123/fixture
+10:51:19  t1  sandbox.run_completed  status=ok durationMs=12
+10:51:19  t1  loop.result  step=3 status=ok
+10:51:19  t1  model.request  model=replay messages=7
+10:51:19  t1  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=```js\nJSON.parse(api.spawnAgent("read README.md")).reply\n```
+10:51:19  t1  loop.code  step=4 lines=1
+10:51:19  t1  sandbox.run_started  profile=main
+10:51:20  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:20  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:20  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:20  t1  permission.decided  api=spawnAgent allowed=true reason=read-only summary=spawn a subagent: read README.md
+10:51:20  t1 [sub-1]  subagent.started  customAgent=default model=replay modelId=replay maxSteps=100 background=false task=read README.md
+10:51:20  t1 [sub-1]  turn.started  prompt=read README.md
+10:51:20  t1 [sub-1]  model.request  model=replay messages=1
+10:51:20  t1 [sub-1]  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=```js\napi.readFile("README.md")\n```
+10:51:20  t1 [sub-1]  loop.code  step=1 lines=1
+10:51:20  t1 [sub-1]  sandbox.run_started  profile=subagent
+10:51:20  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:20  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:20  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:20  t1 [sub-1]  permission.decided  api=readFile allowed=true reason=read-only summary=read README.md
+10:51:20  t1 [sub-1]  api.call  api=readFile status=ok summary=read README.md
+10:51:20  t1 [sub-1]  sandbox.run_completed  status=ok durationMs=13
+10:51:20  t1 [sub-1]  loop.result  step=1 status=ok
+10:51:20  t1 [sub-1]  model.request  model=replay messages=3
+10:51:20  t1 [sub-1]  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=It says differential.
+10:51:20  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:20  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:20  t1  hook.ran  hook=guard event=stop outcome=ok
+10:51:20  t1 [sub-1]  turn.completed  steps=1 stopReason=done contextTokens=8486
+10:51:20  t1 [sub-1]  subagent.completed  stopReason=done steps=1 durationMs=21
+10:51:20  t1  api.call  api=spawnAgent status=ok summary=spawn a subagent: read README.md
+10:51:20  t1  sandbox.run_completed  status=ok durationMs=30
+10:51:20  t1  loop.result  step=4 status=ok
+10:51:20  t1  model.request  model=replay messages=9
+10:51:20  t1  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=```js\napi.mcp({server: "fake", tool: "add", input: {a: 2, b: 3}})\n```
+10:51:20  t1  loop.code  step=5 lines=1
+10:51:20  t1  sandbox.run_started  profile=main
+10:51:20  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:20  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:20  t1  hook.ran  hook=guard event=preTool outcome=ok
+10:51:20  t1  permission.decided  api=mcp allowed=true reason=auto mode summary=mcp fake/add {"a":2,"b":3}
+10:51:20  t1  mcp.called  server=fake tool=add isError=false
+10:51:20  t1  api.call  api=mcp status=ok summary=mcp fake/add {"a":2,"b":3}
+10:51:20  t1  sandbox.run_completed  status=ok durationMs=4
+10:51:20  t1  loop.result  step=5 status=ok
+10:51:20  t1  model.request  model=replay messages=11
+10:51:20  t1  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=```js\ntry { api.writeFile("package-lock.json", "{}"); } catch (e) { e.message }\n```
+10:51:20  t1  loop.code  step=6 lines=1
+10:51:20  t1  sandbox.run_started  profile=main
+10:51:20  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:20  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=3
+10:51:20  t1  hook.ran  hook=guard event=preTool outcome=block reason=package-lock.json is written by the build tool; change the dependency and run the tool instead
+10:51:20  t1  api.call  api=writeFile status=blocked summary=write package-lock.json (2 bytes)
+10:51:20  t1  sandbox.run_completed  status=ok durationMs=8
+10:51:20  t1  loop.result  step=6 status=ok
+10:51:20  t1  model.request  model=replay messages=13
+10:51:20  t1  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=```js\nthrow new Error("planned failure")\n```
+10:51:20  t1  loop.code  step=7 lines=1
+10:51:20  t1  sandbox.run_started  profile=main
+10:51:20  t1  sandbox.run_completed  status=error durationMs=5
+10:51:20  t1  loop.result  step=7 status=error error=Error: planned failure
+10:51:20  t1  model.request  model=replay messages=15
+10:51:20  t1  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=Done.
+10:51:20  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:20  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:20  t1  hook.ran  hook=guard event=stop outcome=continue reason=You changed files but didn't run the tests. Run them (api.tools() shows which tool can), or say why you can't.
+10:51:20  t1  model.request  model=replay messages=17
+10:51:20  t1  model.completed  stopReason=replay inputTokens=0 outputTokens=0 text=No tests to run.
+10:51:20  t1 [hook-guard]  sandbox.run_started  profile=subagent
+10:51:20  t1 [hook-guard]  sandbox.run_completed  status=ok durationMs=2
+10:51:20  t1  hook.ran  hook=guard event=stop outcome=ok
+10:51:20  t1  turn.completed  steps=7 stopReason=done contextTokens=8932
+10:51:20  t1  process.completed  executable=python3 exitCode=137 durationMs=364 timedOut=false
+exit 0

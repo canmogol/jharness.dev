@@ -1,0 +1,25 @@
+{
+  "name": "firefox-light",
+  "title": "Firefox Light",
+  "kind": "light",
+  "source": "Firefox Theme by Heron, github.com/eronh/firefox-theme-vscode (MIT), not affiliated with Mozilla; colors from themes/light.json, string its quoted strings, added its green #1f971b (markup.inserted is under 2:1), warning (#ffbf00) darkened to 2:1, comment (#939393) darkened to 3:1",
+  "colors": {
+    "background": "#ffffff",
+    "text": "#4a4a4f",
+    "dim": "#939393",
+    "step": "#0a84ff",
+    "heading": "#8000d7",
+    "code": "#058b00",
+    "added": "#1f971b",
+    "removed": "#cc3d3d",
+    "error": "#a4000f",
+    "warning": "#e8ae00",
+    "line": "#e0e0e1",
+    "card": "#f9f9fa",
+    "keyword": "#dd00a9",
+    "string": "#003eaa",
+    "number": "#003eaa",
+    "comment": "#909090",
+    "function": "#058b00"
+  }
+}

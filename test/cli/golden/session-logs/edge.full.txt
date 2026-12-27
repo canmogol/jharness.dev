@@ -1,0 +1,17 @@
+Session log LOG
+── 2026-01-02 ──
+03:04:05  t0  session.started  {"workspace":"/home/user/shop","provider":"replay","model":"replay","trusted":true,"offline":false}
+03:04:06  t1  turn.started  {"prompt":"hello \u001B[31mred\u001B[0m and a bell \u0007"}
+03:04:06  t1  model.delta  {"text":"Thinking about "}
+03:04:06  t1  model.delta  {"text":"it."}
+03:04:07  t1  model.completed  {"provider":"replay","model":"replay","text":"Here:\n```js\napi.readFile(\"a.txt\")\n```","thinking":"a <b>bold</b> thought"}
+03:04:07  t1  loop.code  {"step":1,"lines":1}
+03:04:08  t1  loop.result  {"step":1,"status":"error","error":"Error: <script>alert(1)</script>"}
+03:04:08  t1  some.future_event  {"answer":42,"nested":{"a":[1,2,{"b":"c"}]}}
+line 9: not JSON
+03:04:09  t1  custom.note  {"text":"from the agent's code"}
+--:--:--  t0  turn.completed  {"steps":1,"stopReason":"done"}
+03:04:10  t1 [sub-1]  subagent.started  {"customAgent":"default","model":"replay","task":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+--:--:--  t1 [sub-1]  subagent.completed  {"stopReason":"done","steps":0}
+line 14: not JSON
+exit 0

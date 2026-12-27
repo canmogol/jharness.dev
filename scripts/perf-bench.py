@@ -69,7 +69,7 @@ def run_once(cmd, first_byte=False):
 def measure_cli(binary, runs):
     startup = []
     for _ in range(runs + 1):
-        seconds, out, _, _ = run_once([binary, "--version"], first_byte=True)
+        seconds, out, _, _ = run_once([binary, "--home", tempfile.gettempdir(), "--version"], first_byte=True)
         if not out.strip():
             raise SystemExit(f"{binary} --version printed nothing")
         startup.append(seconds * 1000)

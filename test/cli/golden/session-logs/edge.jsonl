@@ -1,0 +1,14 @@
+{"id": "e1", "ts": "2026-01-02T03:04:05.000000001Z", "session": "s-2026-01-02T030405Z-edge", "agent": "main", "turn": 0, "source": "host", "type": "session.started", "workspace": "/home/user/shop", "provider": "replay", "model": "replay", "trusted": true, "offline": false}
+{"id": "e2", "ts": "2026-01-02T03:04:06Z", "session": "s-2026-01-02T030405Z-edge", "agent": "main", "turn": 1, "source": "host", "type": "turn.started", "prompt": "hello \u001b[31mred\u001b[0m and a bell \u0007"}
+{"id": "e3", "ts": "2026-01-02T03:04:06.5Z", "session": "s-2026-01-02T030405Z-edge", "agent": "main", "turn": 1, "source": "host", "type": "model.delta", "text": "Thinking about "}
+{"id": "e4", "ts": "2026-01-02T03:04:06.6Z", "session": "s-2026-01-02T030405Z-edge", "agent": "main", "turn": 1, "source": "host", "type": "model.delta", "text": "it."}
+{"id": "e5", "ts": "2026-01-02T03:04:07Z", "session": "s-2026-01-02T030405Z-edge", "agent": "main", "turn": 1, "source": "host", "type": "model.completed", "provider": "replay", "model": "replay", "text": "Here:\n```js\napi.readFile(\"a.txt\")\n```", "thinking": "a <b>bold</b> thought"}
+{"id": "e6", "ts": "2026-01-02T03:04:07Z", "session": "s-2026-01-02T030405Z-edge", "agent": "main", "turn": 1, "source": "host", "type": "loop.code", "step": 1, "lines": 1}
+{"id": "e7", "ts": "2026-01-02T03:04:08Z", "session": "s-2026-01-02T030405Z-edge", "agent": "main", "turn": 1, "source": "host", "type": "loop.result", "step": 1, "status": "error", "error": "Error: <script>alert(1)</script>"}
+{"id": "e8", "ts": "2026-01-02T03:04:08Z", "session": "s-2026-01-02T030405Z-edge", "agent": "main", "turn": 1, "source": "host", "type": "some.future_event", "answer": 42, "nested": {"a": [1, 2, {"b": "c"}]}}
+this line is not JSON
+{"id": "e9", "ts": "2026-01-02T03:04:09Z", "session": "s-2026-01-02T030405Z-edge", "agent": "main", "turn": 1, "source": "guest", "type": "custom.note", "text": "from the agent's code"}
+{"type": "turn.completed", "steps": 1, "stopReason": "done"}
+{"id": "e10", "ts": "2026-01-02T03:04:10Z", "session": "s-2026-01-02T030405Z-edge", "agent": "sub-1", "turn": 1, "source": "host", "type": "subagent.started", "customAgent": "default", "model": "replay", "task": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+{"id": "e11", "ts": "not a time", "session": "s-2026-01-02T030405Z-edge", "agent": "sub-1", "turn": 1, "source": "host", "type": "subagent.completed", "stopReason": "done", "steps": 0}
+{"id":"e12","ts":"2026-01-02T03:04:11Z","session":"s-2026-01-02T030405Z-edge","agent":"main","turn":1,"source":"host","type":"turn.comp

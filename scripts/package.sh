@@ -1,12 +1,12 @@
 #!/bin/sh
-# Packs a native jharness binary for a release (spec 062), with the model helper next to it (spec 075).
-# Usage: scripts/package.sh BIN TARGET OUTDIR [HELPER]
-#   writes OUTDIR/jharness-TARGET.tar.gz with jharness-TARGET/{jharness, jharness-model-helper, LICENSE, THIRD-PARTY-NOTICES.md, third-party-licenses/,
-#   README.md}
-#   (jharness-model-helper only when HELPER is given; releases always give it)
+# Packs the two programs that ./build.sh made for a release (spec 062), with JHarness 0.0.6's model helper next to them (scripts/model-helper.sh fetches it) (spec 075, D-301).
+# Usage: scripts/package.sh FOLDER TARGET OUTDIR [HELPER]      FOLDER such as bin/linux-x64
+#   writes OUTDIR/jharness-TARGET.tar.gz with jharness-TARGET/{jharness, jharness-engine, jharness-model-helper, sbom.cdx.json, LICENSE,
+#   THIRD-PARTY-NOTICES.md, third-party-licenses/, README.md}
+#   (jharness-model-helper only when HELPER is given)
 set -eu
 if [ $# -lt 3 ] || [ $# -gt 4 ]; then
-  echo "usage: scripts/package.sh BIN TARGET OUTDIR [HELPER]" >&2
+  echo "usage: scripts/package.sh FOLDER TARGET OUTDIR [HELPER]" >&2
   exit 2
 fi
 bin=$1 target=$2 out=$3 helper=${4:-}
@@ -19,13 +19,19 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 dir="$work/jharness-$target"
 mkdir -p "$dir" "$out"
-cp "$bin" "$dir/jharness"
-chmod 755 "$dir/jharness"
+for p in jharness jharness-engine; do
+  cp "$bin/$p" "$dir/$p"
+  chmod 755 "$dir/$p"
+done
+python3 -I "$root/scripts/sbom.py" write "$target" > "$dir/sbom.cdx.json"
 if [ -n "$helper" ]; then
   cp "$helper" "$dir/jharness-model-helper"
   chmod 755 "$dir/jharness-model-helper"
 fi
-cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES.md" "$root/README.md" "$dir/"
+cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES.md" "$dir/"
+# The README's files aren't in the archive: its links go to this version's on GitHub.
+version=$(sed -n 's/^  "version": "\(.*\)",*$/\1/p' "$root/package.json")
+sed -E "s#\]\(([a-z]+/)#](https://github.com/canmogol/bun-jharness/blob/v$version/\1#g" "$root/README.md" > "$dir/README.md"
 # Spec 199: the license texts and the libraries' own license files that THIRD-PARTY-NOTICES.md links to.
 cp -R "$root/third-party-licenses" "$dir/"
 tar -C "$work" -czf "$out/jharness-$target.tar.gz" "jharness-$target"
