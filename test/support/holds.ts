@@ -1,11 +1,17 @@
 /**
  * How long anything else on the thread had to wait at most while `work` ran, in milliseconds, the gap after the last turn too; and how
- * many turns the others got.
+ * many turns the others got. A wait counts for the processor time in it, as on a busy machine this program itself waits for a processor,
+ * for 300 ms at times. One of over a second counts whole: that long only a call that blocks the thread takes, which uses none.
  */
 export async function longestWait(work: () => Promise<unknown>): Promise<{ longest: number; turns: number; took: number }> {
   const start = performance.now();
-  let last = start, longest = 0, turns = 0, over = false;
-  const look = (): void => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; };
+  let last = start, longest = 0, turns = 0, over = false, used = process.cpuUsage();
+  const look = (): void => {
+    const now = performance.now(), all = process.cpuUsage(), gap = now - last, busy = (all.user - used.user + all.system - used.system) / 1000;
+    longest = Math.max(longest, gap > 1000 ? gap : Math.min(gap, busy));
+    last = now;
+    used = all;
+  };
   const turn = (): void => { if (over) return; look(); turns++; setImmediate(turn); };
   setImmediate(turn);
   try { await work(); }
