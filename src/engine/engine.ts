@@ -109,6 +109,13 @@ const again = (folder: string): string => /\/Cellar\/jharness\//.test(folder + "
 /** What is wrong with the engine's file, or null when it looks right. @param ran whether an engine was there when the session began */
 export function fault(path: string, ran: boolean): string | null {
   const folder = dirname(path), wrong = (what: string): string => `${path} ${what}. This installs both programs again: ${again(folder)}`;
+  // Its first bytes, when it can be read; what may be run needn't be. Without waiting, should it be a pipe.
+  const head = Buffer.alloc(20);
+  let read = false;
+  try {
+    const f = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    try { read = readSync(f, head, 0, 20, 0) > 0; } finally { closeSync(f); }
+  } catch { /* what follows says why */ }
   let s;
   try { s = statSync(path, { throwIfNoEntry: false }); }
   catch (e) { return wrong(`can't be reached (${(e as NodeJS.ErrnoException).code})`); } // a link that loops, or leads into a closed folder
@@ -116,11 +123,7 @@ export function fault(path: string, ran: boolean): string | null {
     : `${NAME} is missing in ${folder}. JHarness is two programs, jharness and ${NAME}, which must lie side by side. This installs both: ${again(folder)}`;
   if (!s.isFile()) return wrong(s.isDirectory() ? "is a folder, not a program" : "isn't a program");
   try { accessSync(path, constants.X_OK); } catch { return wrong("isn't executable"); }
-  const head = Buffer.alloc(20);
-  try {
-    const f = openSync(path, "r");
-    try { readSync(f, head, 0, 20, 0); } finally { closeSync(f); }
-  } catch { return null; } // what may be run needn't be readable
+  if (!read && s.size > 0) return null;
   // ELF for this processor, or Mach-O, for one processor or several.
   const fits = MAC ? ["cffaedfe", "cafebabe"].includes(head.toString("hex", 0, 4))
     : head.toString("latin1", 0, 4) === "\x7fELF" && head.readUInt16LE(18) === (process.arch === "x64" ? 0x3e : 0xb7);
