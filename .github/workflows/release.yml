@@ -1,93 +1,180 @@
-# A release, by hand only (Actions page, "Run workflow", on master): the version given must be the program's, and docs/releases/vX.Y.Z.md must be there. Every
-# system builds, tests and packs its own programs; the archives are attested (spec 178); the result is a DRAFT, which the owner looks at and publishes. That makes
-# the tag. docs/releasing.md has the steps.
+# Releases (spec 062, D-095): a pushed tag vX.Y.Z that matches package.json's version builds and tests the programs on every
+# target as CI does, tries the archives, attests them for the tag, publishes a GitHub release with SHA256SUMS and install.sh,
+# and updates the Homebrew tap. Started by hand it is a trial: everything up to installing from the archives, and nothing
+# is attested, published or pushed (docs/releasing.md).
 name: release
+
 on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
     inputs:
-      version: { description: "The version in package.json, such as 0.1.0 or 0.1.0-preview.1", type: string, required: true }
-permissions: {}
+      systems:
+        description: "A trial that publishes nothing: on all systems, or without macOS, whose runners are scarce"
+        type: choice
+        options:
+          - all
+          - linux
+        default: all
+
+permissions:
+  contents: read
+
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
-env:
-  VERSION: ${{ inputs.version }}
+
 jobs:
   check:
+    name: check the tag
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+      targets: ${{ steps.v.outputs.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - name: On master, with the program's own version, its notes, and no such tag yet
+        with:
+          persist-credentials: false
+
+      - id: v
+        name: The tag matches package.json, and the release notes exist
+        env:
+          SYSTEMS: ${{ inputs.systems }}
+        # An assignment, so a refused tag fails the step (bash -e); inside echo its exit status was lost.
         run: |
-          [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::releases are made from master, not $GITHUB_REF"; exit 1; }
-          scripts/release-version.sh "v$VERSION"
-          tags=$(git ls-remote --tags origin "refs/tags/v$VERSION")
-          [ -z "$tags" ] || { echo "::error::v$VERSION is a tag already"; exit 1; }
+          linux='{"target": "linux-amd64", "runner": "ubuntu-24.04"}, {"target": "linux-aarch64", "runner": "ubuntu-24.04-arm"}'
+          targets="[$linux, {\"target\": \"macos-aarch64\", \"runner\": \"macos-26\"}]"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=$(scripts/release-version.sh "$GITHUB_REF_NAME")
+            publish=true
+          else
+            version=$(scripts/release-version.sh --current)
+            publish=false
+            scripts/release-version.sh "v$version" || echo "::warning::a tag v$version would be refused (the line above says why)"
+            if [ "$SYSTEMS" = linux ]; then targets="[$linux]"; fi
+            echo "## A trial of $version: nothing is published" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "targets=$targets"
+          } >> "$GITHUB_OUTPUT"
+
+  # The tests, the checks and the archives, as in CI.
   build:
+    name: build (${{ matrix.target }})
     needs: check
     strategy:
       fail-fast: true
       matrix:
-        include:
-          - { target: linux-amd64, os: ubuntu-24.04 }
-          - { target: linux-aarch64, os: ubuntu-24.04-arm }
-          - { target: macos-aarch64, os: macos-26 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+        include: ${{ fromJSON(needs.check.outputs.targets) }}
     permissions:
       contents: read
+      actions: read
+    uses: ./.github/workflows/build.yml
+    with:
+      target: ${{ matrix.target }}
+      runner: ${{ matrix.runner }}
+
+  files:
+    name: the release's files
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
-      TARGET: ${{ matrix.target }}
-    defaults:
-      run:
-        shell: bash -eo pipefail {0}
+      VERSION: ${{ needs.check.outputs.version }}
+      PUBLISH: ${{ needs.check.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - name: bubblewrap, and user namespaces for it
-        if: runner.os == 'Linux'
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: candidate-*
+          path: dist
+          merge-multiple: true
+
+      # Before anything is attested or published: each archive's bill of materials is what this commit gives, version included.
+      - name: Checksums, bills of materials, the install script and the notices
         run: |
-          sudo apt-get update -qq && sudo apt-get install -qq -y bubblewrap ripgrep > /dev/null
-          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
-          sudo loginctl enable-linger "$USER"
-          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
-      # Without it the leak tests can't show that a search names nothing hidden.
-      - name: ripgrep
-        if: runner.os == 'macOS'
-        run: command -v rg || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ripgrep
-      - name: Build tools only their owner can change
-        run: |
-          for t in npm node mvn gradle rg; do
-            f=$(readlink -f "$(command -v $t)") || continue
-            sudo chmod go-w "$f" "$(dirname "$f")"
+          cd dist
+          for t in linux-amd64 linux-aarch64 macos-aarch64; do
+            if [ ! -f "jharness-$t.tar.gz" ] && [ "$PUBLISH" = false ]; then echo "::warning::no archive for $t in this trial"; continue; fi
+            tar -xzOf "jharness-$t.tar.gz" "jharness-$t/sbom.cdx.json" > "sbom-$t.cdx.json"
+            python3 -I ../scripts/sbom.py check "sbom-$t.cdx.json"
+            grep -qF "\"purl\": \"pkg:github/canmogol/jharness.dev@v$VERSION\"" "sbom-$t.cdx.json"
           done
-      # Bun by its checksum, the packages by bun.lock, the original's source by its commit.
-      - run: scripts/setup.sh
-      - run: . ./env.sh && bun check && ./build.sh
-      - run: . ./env.sh && bun test ./test
-      - run: . ./env.sh && python3 scripts/eval.py --replay bin/here/jharness | tail -30
-      - run: scripts/smoke.sh bin/here
-      # The local reviewer's helper, by the checksum of the archive it comes from.
-      - run: echo "HELPER=$(scripts/model-helper.sh "$TARGET" "$RUNNER_TEMP/helper")" >> "$GITHUB_ENV"
-      - run: scripts/release-check.sh bin/here "$TARGET" "$HELPER"
-      - name: Pack
+          sha256sum jharness-*.tar.gz | tee SHA256SUMS
+          cp ../scripts/install.sh ../THIRD-PARTY-NOTICES.md .
+          ls -l
+
+      # The formula needs all three archives' checksums; a trial without macOS makes none.
+      - name: Homebrew formula
         run: |
-          tmp=$(mktemp -d)
-          test "$(bin/here/jharness --home "$tmp" --version)" = "jharness $VERSION"
-          scripts/package.sh bin/here "$TARGET" dist "$HELPER"
-          tar -xzOf "dist/jharness-$TARGET.tar.gz" "jharness-$TARGET/sbom.cdx.json" > "dist/sbom-$TARGET.cdx.json"
-          python3 -I scripts/sbom.py check "dist/sbom-$TARGET.cdx.json"
+          if [ ! -f dist/jharness-macos-aarch64.tar.gz ]; then echo "no formula without macOS"; exit 0; fi
+          mkdir formula
+          scripts/homebrew-formula.sh "$VERSION" dist/SHA256SUMS > formula/jharness.rb
+          ruby -c formula/jharness.rb
+          cat formula/jharness.rb
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: built-${{ matrix.target }}
+          name: release-files
           path: dist/
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-formula
+          path: formula/
+          if-no-files-found: ignore
+
+  # The very files, installed on each system the way a user does, over 0.0.6, the last Java version.
+  install:
+    name: install (${{ matrix.target }})
+    needs: [check, files]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.check.outputs.targets) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/host-setup
+        with:
+          bun: "false"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: files
+
+      - name: Install over 0.0.6
+        run: |
+          export JHARNESS_INSTALL_DIR="$RUNNER_TEMP/bin" JHARNESS_GH=/nonexistent/gh
+          curl -fsSL -o old-install.sh https://github.com/canmogol/jharness.dev/releases/download/v0.0.6/install.sh
+          JHARNESS_VERSION=0.0.6 sh old-install.sh
+          test "$("$RUNNER_TEMP/bin/jharness" --version)" = "jharness 0.0.6"
+          test ! -e "$RUNNER_TEMP/bin/jharness-engine"
+          JHARNESS_DOWNLOAD_BASE="file://$PWD/files" JHARNESS_VERSION="$VERSION" sh files/install.sh
+          ls -l "$RUNNER_TEMP/bin"
+          test "$("$RUNNER_TEMP/bin/jharness" --version)" = "jharness $VERSION"
+          scripts/smoke.sh "$RUNNER_TEMP/bin"
+
+  # Nothing below runs in a trial.
   attest:
-    needs: build
+    name: attest the files
+    needs: [check, install]
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -95,16 +182,11 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: "built-*", path: dist, merge-multiple: true }
-      - name: Checksums, the installer and the notices
-        run: |
-          cp scripts/install.sh THIRD-PARTY-NOTICES.md dist/
-          cd dist
-          ls jharness-linux-amd64.tar.gz jharness-linux-aarch64.tar.gz jharness-macos-aarch64.tar.gz
-          sha256sum jharness-*.tar.gz | tee SHA256SUMS
+        with:
+          name: release-files
+          path: dist
+
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -112,24 +194,62 @@ jobs:
             dist/sbom-*.cdx.json
             dist/SHA256SUMS
             dist/install.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: release, path: dist/, if-no-files-found: error }
-  draft:
-    needs: attest
+
+  release:
+    name: publish the release
+    needs: [check, attest]
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: release, path: dist }
-      - name: A draft, which only the owner publishes
+        with:
+          name: release-files
+          path: dist
+
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
-          pre=
-          case "$VERSION" in *-*) pre=--prerelease ;; esac
-          gh release create "v$VERSION" dist/* --draft $pre --target "$GITHUB_SHA" --title "JHarness $VERSION" --notes-file "docs/releases/v$VERSION.md"
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "JHarness $VERSION" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+
+  homebrew:
+    name: update the Homebrew tap
+    needs: [check, release]
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-formula
+          path: formula
+
+      - name: Commit the formula to canmogol/homebrew-jharness
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN isn't set, so the tap wasn't updated (docs/releasing.md says how to add it)"
+            exit 0
+          fi
+          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/canmogol/homebrew-jharness.git" tap
+          mkdir -p tap/Formula
+          cp formula/jharness.rb tap/Formula/jharness.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/jharness.rb
+          git diff --cached --quiet && { echo "the formula is unchanged"; exit 0; }
+          git commit -q -m "jharness $VERSION"
+          git push -q origin HEAD

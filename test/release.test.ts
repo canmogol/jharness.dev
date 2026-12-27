@@ -37,10 +37,7 @@ test("the version is set and read in package.json, and a tag must match it and h
   expect(sh("release-version.sh", "v9.1.0").out).toContain("the release notes, is missing");
   file(join(at, "docs/releases/v9.1.0.md"), "Notes.");
   expect(sh("release-version.sh", "v9.1.0")).toEqual({ code: 0, out: "9.1.0\n" });
-  expect(sh("set-version.sh", "9.2.0-preview.1").code).toBe(0);
-  file(join(at, "docs/releases/v9.2.0-preview.1.md"), "Notes.");
-  expect(sh("release-version.sh", "v9.2.0-preview.1")).toEqual({ code: 0, out: "9.2.0-preview.1\n" });
-  for (const bad of ["9.2.0-preview", "9.2.0-preview.0", "9.2.0-beta.1", "9.2.0-preview.1.x"]) expect(sh("set-version.sh", bad).code, bad).toBe(2);
+  for (const bad of ["9.2.0-preview.1", "9.2.0-beta.1", "9.2.0-snapshot"]) expect(sh("set-version.sh", bad).code, bad).toBe(2);
   expect(sh("set-version.sh", "9.3.0-SNAPSHOT").code).toBe(0);
   file(join(at, "docs/releases/v9.3.0-SNAPSHOT.md"), "Notes.");
   expect(sh("release-version.sh", "v9.3.0-SNAPSHOT").out, "what lies between releases isn't one").toContain("isn't vX.Y.Z");
@@ -111,7 +108,7 @@ describe("WorkflowSafetyTest", () => {
           echo "\${{ github.event.pull_request.title }}"\n          echo \${{ matrix.target }}\n      - uses: x/y@0123\n        with:\n          a: \${{ github.event.issue.body }}\n`)).toEqual(["github.head_ref", "github.event.pull_request.title", "matrix.target"]);
   });
   test("everyActionIsPinnedByItsCommit", () => {
-    for (const f of files) for (const [, uses] of read(f).matchAll(/\buses:\s*(\S+)/g)) if (!uses!.startsWith("./")) expect(uses,
+    for (const f of files) for (const [, uses] of read(f).matchAll(/^\s*(?:- )?uses:\s*(\S+)/gm)) if (!uses!.startsWith("./")) expect(uses,
       f).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
   });
   test("whatIsFetchedToBuildWithIsChecked", () => {
@@ -126,36 +123,65 @@ describe("WorkflowSafetyTest", () => {
     expect(r.stdout.toString()).toContain("has the wrong checksum");
     expect(existsSync(join(at, "unpacked"))).toBe(false);
   });
-  test("the workflow that the installer asks for is there, starts by hand only, and ends in a draft", () => {
-    const named = /^workflow="\$repo\/(\.github\/workflows\/[\w-]+\.yml)"$/m.exec(text("scripts/install.sh"))![1]!, y = Bun.YAML.parse(text(named)) as {
-      on: Record<string, unknown>; permissions: object; jobs: Record<string, { needs?: string; permissions: Record<string, string>;
-        strategy?: { matrix: { include: { target: string }[] } }; steps: { run?: string; uses?: string }[] }> }, all = text(named);
-    expect(Object.keys(y.on), "no push, tag, schedule or call of another workflow").toEqual(["workflow_dispatch"]);
-    expect(y.permissions).toEqual({});
-    expect(Object.fromEntries(Object.entries(y.jobs).map(([n, j]) => [n, j.permissions]))).toEqual({ check: { contents: "read" }, build: { contents: "read" },
-      attest: { contents: "read", "id-token": "write", attestations: "write" }, draft: { contents: "write" } });
-    expect(Object.entries(y.jobs).map(([n, j]) => [n, j.needs])).toEqual([["check", undefined], ["build", "check"], ["attest", "build"], ["draft", "attest"]]);
-    // Each system that the installer knows is built, checked and packed.
-    const targets = [...text("scripts/install.sh").matchAll(/\btarget=([\w-]+) ;;/g)].map(m => m[1]!), build = y.jobs["build"]!;
-    expect(build.strategy!.matrix.include.map(m => m.target)).toEqual(targets);
-    const runs = build.steps.map(t => t.run ?? "").join("\n");
-    for (const s of ["bun test ./test", "scripts/eval.py --replay", "scripts/smoke.sh bin/here", "scripts/release-check.sh bin/here",
-      "scripts/package.sh bin/here"])
-      expect(runs).toContain(s);
-    expect(y.jobs["check"]!.steps.at(-1)!.run).toContain('[ "$GITHUB_REF" = refs/heads/master ]');
-    expect(y.jobs["check"]!.steps.at(-1)!.run).toContain('scripts/release-version.sh "v$VERSION"');
-    expect(text("scripts/install.sh"), "what it is run on is what the installer asks for").toContain("\nref=refs/heads/master\n");
+  interface Step { name?: string; run?: string; uses?: string; env?: Record<string, string>; with?: Record<string, unknown> }
+  interface Job { needs?: string | string[]; if?: string; uses?: string; permissions?: Record<string, string>; steps?: Step[] }
+  interface Workflow { on: Record<string, unknown>; permissions: Record<string, string>; jobs: Record<string, Job> }
+  const workflow = (f: string): Workflow => Bun.YAML.parse(read(f)) as Workflow;
+  test("the workflow that the installer asks for is there, publishes for a tag only, and builds each system", () => {
+    const named = /^workflow="\$repo\/(\.github\/workflows\/[\w-]+\.yml)"$/m.exec(text("scripts/install.sh"))![1]!, path = named.slice(".github/".length),
+      y = workflow(path), all = read(path), step = (job: string): string => y.jobs[job]!.steps!.map(t => t.run ?? "").join("\n");
+    expect(y.on, "a pushed tag, or a trial by hand").toEqual({ push: { tags: ["v[0-9]+.[0-9]+.[0-9]+"] }, workflow_dispatch: expect.anything() });
+    expect(y.permissions).toEqual({ contents: "read" });
+    // Who may write: one job attests, another publishes, neither builds.
+    expect(Object.fromEntries(Object.entries(y.jobs).filter(([, j]) => Object.values(j.permissions ?? {}).includes("write")).map(([n, j]) => [n, j.permissions])))
+      .toEqual({ attest: { contents: "read", "id-token": "write", attestations: "write" }, release: { contents: "write" } });
+    // A trial ends before them.
+    for (const n of ["attest", "release", "homebrew"]) expect(y.jobs[n]!.if, n).toBe("needs.check.outputs.publish == 'true'");
+    expect(Object.fromEntries(Object.entries(y.jobs).map(([n, j]) => [n, j.needs]))).toEqual({ check: undefined, build: "check", files: ["check", "build"],
+      install: ["check", "files"], attest: ["check", "install"], release: ["check", "attest"], homebrew: ["check", "release"] });
+    expect(step("check").match(/publish=true/g)).toHaveLength(1);
+    expect(step("check")).toContain(`if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then\n  version=$(scripts/release-version.sh "$GITHUB_REF_NAME")\n  publish=true\n`);
+    expect(text("scripts/install.sh"), "what it is attested for is what the installer asks for").toContain("\nref=refs/tags/v$holds\n");
+    // Each system that the installer knows is built and checked as in CI, and packed there.
+    const targets = [...text("scripts/install.sh").matchAll(/\btarget=([\w-]+) ;;/g)].map(m => m[1]!);
+    expect([...step("check").matchAll(/target\\?": \\?"([\w-]+)/g)].map(m => m[1]!)).toEqual(targets);
+    expect(y.jobs["build"]!.uses).toBe("./.github/workflows/build.yml");
+    const build = read("workflows/build.yml");
+    for (const w of ["bun test ./test --shard=", "scripts/eval.py bin/here/jharness --replay", "scripts/smoke.sh bin/here", "scripts/release-check.sh bin/here",
+      "scripts/package.sh bin/here", "test/engine/escape.py", "test/engine/hostile.py", "scripts/test-files.py ran"]) expect(build).toContain(w);
     const publish = [...all.matchAll(/\bgh release .*/g)].map(m => m[0]);
     expect(publish).toHaveLength(1);
-    expect(publish[0]).toStartWith("gh release create ");
-    expect(publish[0]).toContain(" --draft ");
-    // Only the runners' own tools fetch anything else, and setup.sh checks what it gets.
-    expect(all).not.toMatch(/\b(curl|wget|npm|npx|pip)\s+(-|install|i\b|http)/);
-    for (const f of files.filter(f => f !== named.slice(".github/".length))) expect(read(f),
-      f + " starts no release").not.toMatch(/release\.yml|gh (release|workflow)/);
+    expect(publish[0]).toMatch(/^gh release create .* --verify-tag /);
+    for (const f of files.filter(f => f !== path)) expect(read(f).replace(/^\s*#.*$/gm, ""), f + " starts no release").not.toMatch(/release\.yml|gh release (create|edit|upload)|gh workflow run/);
   });
+  test("each part of the tests that CI shares out is run", () => {
+    const { part } = (workflow("workflows/build.yml").jobs["tests"] as unknown as { strategy: { matrix: { part: number[] } } }).strategy.matrix,
+      [, of] = /--shard="\$PART\/(\d+)"/.exec(read("workflows/build.yml"))!;
+    expect(part).toEqual(Array.from({ length: Number(of) }, (_, i) => i + 1));
+  });
+  // The live eval writes to its own branch from the folder `store`, in jobs that have no key; nothing else keeps a token.
   test("a checkout leaves no token behind", () => {
-    for (const f of files) for (const [step] of read(f).matchAll(/uses: actions\/checkout@.*\n.*/g)) expect(step, f).toContain("persist-credentials: false");
+    const kept: string[] = [];
+    for (const f of files) {
+      const y = Bun.YAML.parse(read(f)) as { jobs?: Record<string, Job>; runs?: Job }, jobs = Object.entries(y.jobs ?? { action: y.runs! });
+      for (const [n, j] of jobs) for (const t of j.steps ?? [])
+        if (t.uses?.startsWith("actions/checkout@") && t.with?.["persist-credentials"] !== false) kept.push(`${f} ${n} ${t.with?.["path"]} ${j.permissions?.["contents"]}`);
+    }
+    expect(kept).toEqual(["reserve", "record-spend", "record"].map(n => `workflows/live-eval.yml ${n} store write`));
   });
-  test("noWorkflowUsesASecret", () => { for (const f of files) expect(read(f), f).not.toMatch(/\bsecrets\s*[.[]/); });
+  // docs/testing/threat-model.md, T-71. scripts/live-eval-check.py, in the lint job, holds more about the live eval's.
+  test("onlyTheLiveEvalAndTheHomebrewStepNameASecret", () => {
+    const named: string[] = [];
+    for (const f of files) {
+      const y = Bun.YAML.parse(read(f)) as { jobs?: Record<string, Job>; runs?: Job };
+      for (const [n, j] of Object.entries(y.jobs ?? { action: y.runs! })) for (const t of j.steps ?? [])
+        for (const [k, v] of Object.entries(t.env ?? {})) if (/\bsecrets\b/i.test(String(v))) named.push(`${f} ${n} ${t.name}: ${k} ${v}`);
+      // Nowhere else in the file: not in a job's env, a condition, an input or a script.
+      const lines = read(f).split("\n").filter(l => !/^\s*#/.test(l) && /\bsecrets\s*[.[:)]/i.test(l));
+      expect(lines, f).toHaveLength(named.filter(l => l.startsWith(f + " ")).length);
+    }
+    expect(named).toEqual(["workflows/live-eval.yml eval Eval: ANTHROPIC_API_KEY ${{ secrets.ANTHROPIC_API_KEY }}",
+      "workflows/release.yml homebrew Commit the formula to canmogol/homebrew-jharness: TAP_TOKEN ${{ secrets.HOMEBREW_TAP_TOKEN }}"]);
+    expect(Object.keys(workflow("workflows/live-eval.yml").on).sort(), "never for a pull request").toEqual(["push", "schedule", "workflow_dispatch"]);
+  });
 });
