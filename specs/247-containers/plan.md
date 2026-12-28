@@ -251,7 +251,7 @@ Written before it was built; each row has a test or a measurement in `test/event
 | **End too late** | A program takes memory faster than JHarness looks | The look comes earlier the less room there is; the margin has to last for the look, the choice and the kill. Measured, see below |
 | | The container may use only a part of a processor, or a build has more processes than there are | What is watched has the lowest priority |
 | | JHarness's thread is busy: 20 ms are allowed, the collector may take more | Not covered but by the margin |
-| | JHarness was stopped with Ctrl-Z while a build goes on | Not covered: nobody looks |
+| | JHarness was stopped with Ctrl-Z while a build goes on | Only where a shell can go on with it (`src/events/jobcontrol.ts`): under an init such as tini Ctrl-Z does nothing. In a shell it isn't covered: nobody looks |
 | | Several runs grow at once | The largest first, then the next as soon as the use grows on |
 | **Cost time** | Looks while nothing much happens, such as with a language server that runs all day | 30 looks a second with a gigabyte of room, none when nothing runs. See the figures below |
 | | Hundreds of processes in a build | Read only when something is to be ended |

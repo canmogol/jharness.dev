@@ -19,6 +19,7 @@ import { TrustStore } from "../../src/security/truststore.ts";
 import { EventFeed } from "../../src/web/eventfeed.ts";
 import { js, open } from "../agent/opened.ts";
 import { cleanUp, dir, file, MAC } from "../support/help.ts";
+import { letGo, looks, runsUntilLetGo } from "../support/agentwaits.ts";
 import { until } from "../support/until.ts";
 import { Vt } from "../support/vt.ts";
 import { Cli } from "./help.ts";
@@ -446,6 +447,49 @@ describe("the built program on a terminal", () => {
     // Its next prompt: the one from before fg may have come after `back`.
     await until("the shell again", () => plain(p.text.slice(end)).includes("shell$ "));
     p.type("exit\r");
+    expect(await p.code()).toBe(0);
+  }, 40_000);
+  // As tini does in a container: a process group of its own in the same session, given the terminal, and nobody who would continue a stopped one.
+  const INIT = `import os, signal, sys
+signal.signal(signal.SIGTTOU, signal.SIG_IGN); signal.signal(signal.SIGTTIN, signal.SIG_IGN)
+pid = os.fork()
+if pid == 0:
+  os.setpgid(0, 0); os.tcsetpgrp(0, os.getpgrp())
+  signal.signal(signal.SIGTTOU, signal.SIG_DFL); signal.signal(signal.SIGTTIN, signal.SIG_DFL)
+  os.execv(sys.argv[1], sys.argv[1:])
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))`;
+  const stopped = (p: Pty): number[] => descendants(p.process.pid).filter(d => d.state === "T").map(d => d.pid);
+  /** JHarness's own number, below what started it. */
+  const itself = (p: Pty): number => descendants(p.process.pid).find(d => readFileSync(`/proc/${d.pid}/comm`, "utf8") === "jharness\n")!.pid;
+  test.if(!MAC)("Ctrl-Z stops nothing under an init, where nobody could go on with it", async () => {
+    for (const wrap of [[], ["/bin/sh", "-c", '"$@"; exit $?', "sh"]]) {
+      const { argv } = made("Hello again.");
+      await using p = new Pty(["/usr/bin/python3", "-I", "-c", INIT, ...wrap, ...argv]);
+      await p.shows("/help for commands");
+      await until("the prompt", () => p.raw && p.vt.text.includes("\n>"));
+      p.type("hal");
+      await p.shows("> hal");
+      p.type("\x1a");
+      // Also from outside, as kill sends it.
+      process.kill(itself(p), "SIGTSTP");
+      await Bun.sleep(300);
+      expect(stopped(p)).toEqual([]);
+      p.type("lo\r");
+      await p.shows("Hello again.");
+      await until("the status line", () => p.vt.lines.at(-1)!.includes("turn 1"));
+      p.type("\x04");
+      expect(await p.code()).toBe(0);
+    }
+  }, 40_000);
+  test.if(!MAC)("nor in a run with -p", async () => {
+    const { c, argv } = made(js(runsUntilLetGo()), "Went on.");
+    await using p = new Pty(["/usr/bin/python3", "-I", "-c", INIT, "/bin/sh", "-c", '"$@"; exit $?', "sh", ...argv, "-p", "go"]);
+    await until("agent code", () => existsSync(join(c.home, ".jharness/sessions")) && looks(c.logged().map(e => ({ type: e["type"], body: e }) as never)) > 0);
+    p.type("\x1a");
+    await Bun.sleep(300);
+    expect(stopped(p), "bubblewrap and the script neither").toEqual([]);
+    letGo(c.ws);
+    await p.shows("Went on.");
     expect(await p.code()).toBe(0);
   }, 40_000);
   test("another size of the window moves the status line, and the prompt keeps its text", async () => {
