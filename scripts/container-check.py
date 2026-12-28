@@ -219,7 +219,7 @@ def refused(machine):
 @contextlib.contextmanager
 def loaded(text, *names):
     """AppArmor profiles of the check's own, for as long as it lasts; in the form that containers/install-node.sh gives the node's own where AppArmor is of version 3."""
-    if " version 3." in subprocess.run(["apparmor_parser", "--version"], capture_output=True, text=True, check=True).stdout:
+    if " version 3." in subprocess.run(["sudo", "-n", "apparmor_parser", "--version"], capture_output=True, text=True, check=True).stdout:
         text = text.replace("<abi/4.0>", "<abi/3.0>").replace("  userns,\n", "").replace(" userns,", "")
     subprocess.run(["sudo", "-n", "apparmor_parser", "-r"], input=text, text=True, check=True)
     try:
