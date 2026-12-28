@@ -103,7 +103,7 @@ export class Ui {
     let last = "the start";
     for (const k of this.#keys) {
       if (typeof k === "string") { this.term.input.type(k); last = JSON.stringify(k); }
-      else await until(`what follows ${last}: ${JSON.stringify(this.plain.slice(-1500))}`, k);
+      else await until(() => `what follows ${last}; busy ${this.tui.busy}, reading ${this.tui.reader.reading}: ${JSON.stringify(this.plain.slice(-1500))}`, k);
     }
     this.term.input.end();
   }
