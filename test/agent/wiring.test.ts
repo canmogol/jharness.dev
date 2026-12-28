@@ -885,7 +885,8 @@ describe("ProjectLinksTest", () => {
   test("aLinkThatAProgramCouldReplaceKeepsProgramsOutAndTheStartSaysSo", async () => {
     const tmp = temp(), home = dir(tmp, "home"), ws = dir(tmp, "ws");
     link(join(home, ".jharness"), dir(tmp, "dotfiles"));
-    for (const [root, stops] of [[home, 1], [ws, 0]] as const) {
+    // bubblewrap can't hold such a link in its place; Seatbelt denies by where it leads.
+    for (const [root, stops] of [[home, process.platform === "linux" ? 1 : 0], [ws, 0]] as const) {
       await using s = await inPlace(home, root, true, user());
       expect(told(s).filter(n => n.startsWith(STOPS)), root).toHaveLength(stops);
       expect(s.of("sandbox.os")).toMatchObject([{ available: stops === 0 }]);
