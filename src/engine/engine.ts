@@ -448,11 +448,10 @@ export class Engine {
   /** Says once that the hard memory limit is missing. */
   #notice(): void {
     // Where nothing runs there is no memory to limit, and the reason has been told.
-    if (MAC || scopes || this.#o.without || this.#o.bare || this.#o.cgroup === "none") return;
-    // Then the container's limit, if there is one, is the only hard one for all that runs.
-    memoryWatch.start();
-    if (this.#noticed) return;
+    if (this.#noticed || MAC || scopes || this.#o.without || this.#o.bare || this.#o.cgroup === "none") return;
     this.#noticed = true;
+    // Then the container's limit, if there is one, is the only hard one for all that runs in this program.
+    memoryWatch.start();
     this.#o.onNotice?.(noScope(limitNow()));
   }
 

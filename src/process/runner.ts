@@ -75,6 +75,8 @@ export class Child {
   readonly stderr: number | null;
   /** Why it was ended, when that was for want of memory (events/memorywatch.ts). */
   endedFor: string | null = null;
+  /** Whether JHarness has killed it, for whatever reason. */
+  killed = false;
 
   /**
    * Starts `argv` with exactly `env`: stdin from /dev/null or a pipe, stdout and stderr as pipes (or stderr into stdout), the given
@@ -122,6 +124,7 @@ export class Child {
    * @param afterLook runs between the snapshot of the tree and the kill; tests use it to widen that window
    */
   async killTree(wrapper: boolean, afterLook: () => void = () => {}): Promise<void> {
+    this.killed = true;
     let tree: Running[] = [];
     // Alive means not reaped, so its number is still its own.
     for (const end = performance.now() + WRAPPER_START; this.alive; await Bun.sleep(2)) {
@@ -158,7 +161,10 @@ export class Child {
   /** Asks this process alone to end (SIGTERM). */
   ask(): void { this.#p.kill("SIGTERM"); }
   /** Kills it alone. */
-  kill(): void { this.#p.kill("SIGKILL"); }
+  kill(): void {
+    this.killed = true;
+    this.#p.kill("SIGKILL");
+  }
 }
 
 /**
@@ -734,7 +740,7 @@ export class ProcessRunner {
     // Before anybody else hears of its end.
     void c.ended.then(() => {
       const bySystem = watched.over();
-      if (!stops.begun && c.exitCode === 137) c.endedFor ??= bySystem;
+      if (!c.killed && c.exitCode === 137) c.endedFor = bySystem;
     });
   }
 
@@ -761,7 +767,8 @@ export class ProcessRunner {
         await stopped();
         throw gone ? interrupted(exe.name) : new StoppedRunning(exe.name, stops.end);
       }
-      return { timedOut: !inTime, goesOn: gone ? null : stops.end };
+      // The first end counts: its time may run out while it goes for want of memory.
+      return { timedOut: !inTime && c.endedFor === null, goesOn: gone ? null : stops.end };
     } finally { signal?.removeEventListener("abort", stop); }
   }
 
@@ -807,7 +814,7 @@ export class ProcessRunner {
       });
     });
     await finished(reader);
-    const why = timedOut ? null : c.endedFor;
+    const why = c.endedFor;
     if (why !== null) capture.add(lastLine(why));
     const r = capture.result(timedOut ? -1 : why !== null ? 137 : filter?.exitCode(c.exitCode) ?? c.exitCode, timedOut, ms()), output = await forEvent(r, shown);
     this.#publish("process.completed", {
@@ -851,7 +858,7 @@ export class ProcessRunner {
       this.#publish("process.completed", { executable: exe.name, exitCode: -1, durationMs: ms(), timedOut: false, cancelled: true, output: "", outputTruncated: false });
     });
     const [whole] = await Promise.all([finished(out), finished(err)]);
-    const why = timedOut ? null : c.endedFor;
+    const why = c.endedFor;
     if (why !== null) said.add(lastLine(why));
     const exitCode = timedOut ? -1 : why !== null ? 137 : c.exitCode, durationMs = ms(), stdout = Buffer.concat(pieces), stderr = said.result(0, false, 0).full;
     const shown = stderr + stdout.toString();

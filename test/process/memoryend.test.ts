@@ -76,7 +76,7 @@ describe.if(LINUX)("a program that is ended for want of memory", () => {
     expect(of("process.completed")).toMatchObject([{ process: "p1", stopped: false, reason: told }]);
   }, 30_000);
   test("a server's error stream says it", async () => {
-    const p = await r.start(script(b.ws, HOLDS, "server"), [], b.ws);
+    const p = await r.start(script(b.ws, `echo "no ${b.outside}" >&2; ${HOLDS}`, "server"), [], b.ws);
     await holding();
     m.runsShort();
     await until("its end", () => !p.alive);
@@ -85,6 +85,12 @@ describe.if(LINUX)("a program that is ended for want of memory", () => {
     expect(p.stderr).toContain(REASON);
     await p.close();
     expect(of("process.completed")).toMatchObject([{ exitCode: 137, reason: p.endedFor }]);
+    // A server that fails by itself is told which folder it may lack; this one lacked memory.
+    expect(of("process.unlisted")).toEqual([]);
+    const failing = await r.start(script(b.ws, `echo "no ${b.outside}" >&2; exit 3`, "server"), [], b.ws);
+    await until("its end", () => !failing.alive);
+    await failing.close();
+    expect(of("process.unlisted")).toHaveLength(1);
   }, 30_000);
   test("git is asked first, and not waited for", async () => {
     const lock = join(b.ws, "lock"), git = (body: string): Executable => script(b.ws, body, "git");
@@ -101,6 +107,48 @@ describe.if(LINUX)("a program that is ended for want of memory", () => {
     expect(await deaf).toMatchObject({ exitCode: 137 });
     expect(performance.now() - t0).toBeLessThan(1500);
     await gone();
+  }, 30_000);
+  test("one that is being stopped already isn't ended once more, nor its end put down to the system's kills", async () => {
+    // Out of time first: a git that takes its two seconds.
+    r.waiting = async ended => { await Promise.race([ended, holding()]); return false; };
+    const git = r.run(script(b.ws, `trap '' TERM; ${HOLDS}`, "git"), [], b.ws, 20_000, { askFirst: true });
+    await holding();
+    m.runsShort();
+    m.killed(1);
+    const x = await git;
+    expect([x.timedOut, x.exitCode, x.endedFor]).toEqual([true, -1, undefined]);
+    m.uses(100 * MB);
+    // The session ends, and closes its server.
+    r.waiting = ended => ended.then(() => true);
+    const p = r.run(script(b.ws, HOLDS), [], b.ws, 20_000), server = await r.start(script(b.ws, HOLDS, "server"), [], b.ws);
+    await holding();
+    m.killed(2);
+    await server.close();
+    await r.end();
+    expect(await p).not.toHaveProperty("endedFor");
+    expect(of("memory.stopped")).toEqual([]);
+    expect(of("process.completed").map(e => e["reason"])).toEqual([undefined, undefined, undefined]);
+  }, 30_000);
+  test("whose time runs out while it goes still says why it went", async () => {
+    r.waiting = async () => { await until("its end for want of memory", () => of("memory.stopped").length > 0); return false; };
+    for (const run of [() => r.run(script(b.ws, HOLDS), [], b.ws, 20_000), () => r.runSeparate(script(b.ws, HOLDS), [], b.ws, 20_000)]) {
+      events.length = 0;
+      const p = run();
+      await holding();
+      m.runsShort();
+      expect(await p).toMatchObject({ timedOut: false, exitCode: 137, endedFor: expect.stringContaining(REASON) });
+      m.uses(100 * MB);
+    }
+  }, 30_000);
+  test("the user is told once when others hold the memory", async () => {
+    const p = r.run(script(b.ws, HOLDS), [], b.ws, 20_000);
+    await holding();
+    m.uses(LIMIT - 1 * MB);
+    await until("the notice", () => of("session.log_notice").length > 0);
+    m.uses(100 * MB);
+    expect(String(of("session.log_notice")[0]!["notice"])).toStartWith("This container's memory is nearly used up: 999 MB of 1,000 MB. What this JHarness runs holds only ");
+    await r.end();
+    expect((await p).endedFor).toBeUndefined();
   }, 30_000);
   test("a search that was ended fails, though it had found something", async () => {
     const real = join(b.base, "rg"), ws = new Workspace(b.ws);
@@ -126,8 +174,9 @@ describe.if(LINUX)("a program that is ended for want of memory", () => {
     expect(x).toMatchObject({ exitCode: 137 });
     expect(x.output).toContain("and all of it was used up, so the system ended npm.");
     expect(of("memory.stopped")).toEqual([]);
-    // One that fails by itself afterwards has its own reasons.
-    expect((await r.run(script(b.ws, "exit 3"), [], b.ws, 20_000)).endedFor).toBeUndefined();
+    // One that fails by itself has its own reasons, whatever the system killed meanwhile.
+    const own = r.run(script(b.ws, "sleep 0.5; exit 3"), [], b.ws, 20_000, { onStart: () => { m.killed(2); } });
+    expect((await own).endedFor).toBeUndefined();
   }, 30_000);
   test("without a limit nothing is ended", async () => {
     memoryLimitForTests(null);
