@@ -68,7 +68,9 @@ describe("ArchitectureTest", () => {
     for (const f of own) {
       for (const r of RULES.filter(r => !["thread", "WebAssembly module"].includes(r.name))) expect(code(f), `${f}: ${r.name}`).not.toMatch(r.pattern);
       expect(imports(f).filter(to => !/^\.\/|^\.\.\/events\/(json|files)\.ts$|^node:(crypto|fs|os|worker_threads)$/.test(to)), f).toEqual([]);
-      for (const [, names] of code(f).matchAll(/import\s*\{([^}]*)\}\s*from\s*"node:fs"/g)) expect(names!.split(",").map(n => n.trim()).filter(n => !/^(open|close|read|stat|fstat|readFile)Sync$/.test(n)), f + " only reads").toEqual([]);
+      for (const [, names] of code(f).matchAll(/import\s*\{([^}]*)\}\s*from\s*"node:fs"/g)) expect(names!.split(",").map(n => n.trim()).filter(n => !/^((open|close|read|stat|fstat|readFile)Sync|constants)$/.test(n)), f + " only reads").toEqual([]);
+      for (const [, how] of code(f).matchAll(/openSync\([^,()]+,\s*([^)]*)\)/g)) expect(how, f + " opens for reading").toMatch(/^("r"|constants\.O_RDONLY( \| constants\.O_NONBLOCK)?)$/);
+      expect(code(f).match(/openSync\(/g)?.length ?? 0, f + ": each open was looked at").toBe([...code(f).matchAll(/openSync\([^,()]+,\s*([^)]*)\)/g)].length);
     }
     const from = files.filter(f => !f.startsWith("reviewer/")).flatMap(f => imports(f).filter(to => to.includes("/reviewer/")).map(to => `${f} ${to}`));
     expect(from).toEqual(["cli/main.ts ../reviewer/mode.ts", "cli/main.ts ../reviewer/serve.ts", "process/modelhelper.ts ../reviewer/mode.ts"]);
