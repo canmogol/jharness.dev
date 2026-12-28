@@ -15,6 +15,8 @@ test("sessions that change the user's files at the same moment lose nothing", as
   for (const p of all) expect(new TextDecoder().decode((await p.stdout.getReader().read()).value)).toBe("open\n");
   for (const p of all) { p.stdin.write("go"); await p.stdin.end(); }
   expect(await Promise.all(all.map(p => p.exited))).toEqual([0, 0, 0, 0]);
+  for (let i = 0; i < 60; i++)
+    expect(readFileSync(`${home}/.jharness/projects/p${i}/a/b/history`, "utf8").match(/line \d/g)?.sort()).toEqual(["line 0", "line 1", "line 2", "line 3"]);
   const names = all.flatMap((_, i) => Array.from({ length: n }, (_, k) => `${i}-${k}`)), trust = TrustStore.load(home), rules = ProjectRules.load(home, ws);
   expect(names.filter(x => trust.trusted(`${ws}/${x}`) !== true), "trust answers").toEqual([]);
   expect(names.filter(x => !rules.allows({ api: "writeFile", kind: "write", summary: "", detail: { path: x } })), "always answers").toEqual([]);
