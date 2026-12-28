@@ -489,6 +489,19 @@ function isOdd(root: string, path: string): boolean {
   try { return Plain.isOddName(root, path); }
   catch { return false; /* there is no such folder on the way */ }
 }
+/** The folders that build tools fill, each with the files beside it that show the tool is used there; without any, its name is enough. */
+const FILLED: Readonly<Record<string, readonly string[]>> = {
+  node_modules: [],
+  target: ["pom.xml", "Cargo.toml"],
+};
+/** Whether a file of the workspace lies in a folder that a build fills. A folder that is only called so may hold the user's own. */
+function madeByBuild(root: string, file: string): boolean {
+  const folders = file.split("/").slice(0, -1);
+  return folders.some((name, i) => {
+    const signs = Object.hasOwn(FILLED, name) ? FILLED[name]! : null;
+    return signs !== null && (signs.length === 0 || signs.some(f => F.isFile(P.resolve(root, [...folders.slice(0, i), f].join("/")))));
+  });
+}
 export async function deleteFolder(c: Call, path: string | null): Promise<Answer> {
   const t = c.touch(c.s.files.delete(path ?? "")), rel = t.display, { files: policy } = c.s, relative = (p: string): string => policy.workspace.relative(p);
   if (!F.isRealDirectory(t.path)) throw F.isThere(t.path) ? new ApiError(rel + " is not a folder; use api.deleteFile")
@@ -503,12 +516,12 @@ export async function deleteFolder(c: Call, path: string | null): Promise<Answer
     await pace();
     if (!policy.hidden(relative(f)) && first.push(relative(f)) === 20) break;
   }
-  // For the rule check of deleted tests. What a build folder holds is made or fetched again, whatever it is called.
+  // For the rule check of deleted tests. What a build makes or fetches comes again, whatever it is called.
   let tests: string | true | null = null;
   for (const f of files) {
     await pace();
     const r = relative(f);
-    if (!isTest(r, false) || policy.denyList.inBuildFolder(r, policy.buildFolder)) continue;
+    if (!isTest(r, false) || madeByBuild(c.root, r)) continue;
     tests = policy.hidden(r) ? true : r;
     if (tests !== true) break;
   }
