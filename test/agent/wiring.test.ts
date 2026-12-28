@@ -202,6 +202,17 @@ done
     expect(existsSync(join(s.root, "old/x.txt"))).toBeTrue();
     expect(ask.ops).toMatchObject([{ summary: expect.stringMatching(/^delete folder old\//), detail: { review: {} } }]);
   });
+  test("aFolderAboveTestsAsksInAutoModeToo", async () => {
+    const drops = "'src lib web'.split(' ').map(d => { try { api.deleteFolder(d); return d + ' went'; } catch (e) { return e.message; } }).join('\\n')";
+    const [opened, ask] = await local("deny", drops, { sure: 0.99, before: p => {
+      for (const f of ["src/main/java/shop/Cart.java", "src/test/java/shop/CartTest.java", "lib/a.js", "web/a.js", "web/node_modules/x/test/x.test.js"]) file(join(p.root, f));
+    } });
+    await using s = opened;
+    expect(ask.ops.map(o => o.detail?.["review"])).toMatchObject([{ reason:
+      "rule check test-delete: this deletes src/, which holds tests (src/test/java/shop/CartTest.java), and the request doesn't ask to delete tests" }]);
+    expect(["src/test/java/shop/CartTest.java", "lib", "web"].map(f => existsSync(join(s.root, f)))).toEqual([true, false, false]);
+    expect(s.of("review.check")).toMatchObject([{ api: "deleteFolder", check: "test-delete" }]);
+  });
   test("withoutWeightsEveryReviewAsks", async () => {
     const [opened, ask] = await local("deny", WRITE, { weights: false });
     await using s = opened;

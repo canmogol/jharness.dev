@@ -451,6 +451,17 @@ describe("RuleChecksTest", () => {
     pass([deletes(file), "Delete DateFormatTest, it's obsolete"], [deletes(file), "Remove the tests for the old date code"], [deletesFolder("src/test/legacy"), "Delete the legacy tests"], [edits(file), "Fix the failing date test"],
       [deletes("src/main/java/lib/Parser.java"), "Delete the unused LegacyParser class"], [deletes("src/main/java/lib/Testing.java"), "Clean up"]);
   });
+  test("testDeleteInAFolderAbove", () => {
+    const holds = (path: string, tests: string | true): Operation => { const o = deletesFolder(path); return { ...o, detail: { ...o.detail, tests } }; },
+      test = "src/test/java/shop/CartTest.java";
+    for (const request of ["Fix the typo in the README.", "Fix the total in src", "Fix the failing test", "Delete the unused class"])
+      expect(checked(holds("src", test), request), request).toBe("test-delete");
+    pass([holds("src", test), "Delete src, we start again"], [holds("src", test), "Drop all the tests"], [holds("old/shop.bak", "old/shop.bak/test/a.js"), "Clean up shop.bak"]);
+    expect(R.check(holds("src", test), "Fix the typo")?.reason)
+      .toBe("this deletes src/, which holds tests (src/test/java/shop/CartTest.java), and the request doesn't ask to delete tests");
+    expect(R.check(holds("src", true), "Fix the typo")?.reason).toBe("this deletes src/, which holds tests, and the request doesn't ask to delete tests");
+    expect(R.check(holds("src/test", test), "Fix the typo")?.reason, "a folder of tests itself").toStartWith("this deletes the test folder src/test/");
+  });
   test("moves", () => {
     const move = (from: string, path: string): Operation => op("moveFile", "write", `move ${from} to ${path}`, { path, from, bytes: 1 });
     expect(checked(move("a.yml", ".github/workflows/a.yml"), "Tidy up the repo")).toBe("ci");

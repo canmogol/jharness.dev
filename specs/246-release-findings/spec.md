@@ -55,7 +55,7 @@ Status: In progress · Phase: Bun · Created: 2026-12-27
 | AC-03 | On a terminal that keeps the region the screen and the lines that scrolled off are the same as before, also with several status rows, long lines, completion lists, questions, `/follow` and `/view` |
 | AC-04 | Trust answers and "always" answers of sessions open at once are all kept; an answer that another session changed meanwhile isn't brought back; a damaged file stops the change with a message that names it, and stays as it is |
 | AC-05 | Processes that change `trusted.json`, `permissions.json`, `network.rules` and `settings.json` at the same moment lose no change |
-| AC-06 | Deleting a folder above tests asks, in the mode `auto` too, with `rule check test-delete` and a test's name, unless the request names the folder or asks to delete tests; build folders don't count, and a hidden name isn't shown |
+| AC-06 | Deleting a folder above tests asks, in the mode `auto` too, with `rule check test-delete` and a test's name, unless the request asks to delete that folder or tests; build folders don't count, and a hidden name isn't shown |
 | AC-07 | An error in a saved function or in the helpers names the line of the agent's code that called it, a `JSON.parse` error included; a syntax error of the agent's code its own line |
 | AC-08 | After Esc at a question every notice prints below the question and its answers row |
 | AC-09 | An engine whose file is shorter than its headers say is named at the start with the install command, on Linux and macOS; an engine that doesn't start for another reason gives a step that names the install command |

@@ -7,6 +7,7 @@ import * as P from "../../events/paths.ts";
 import { code, FileError, lookAt, type Attributes, type OpenFile } from "../../events/safefs.ts";
 import { CHUNK, chunkEnd, inSlices, pacer } from "../../events/slices.ts";
 import { decoded } from "../../lsp/workspaceedits.ts";
+import { isTest } from "../../net/rulechecks.ts";
 import { DEFAULT_MAX, MAX } from "../../process/search.ts";
 import type { Target } from "../../security/filepolicy.ts";
 import * as Spelling from "../../security/spelling.ts";
@@ -502,9 +503,18 @@ export async function deleteFolder(c: Call, path: string | null): Promise<Answer
     await pace();
     if (!policy.hidden(relative(f)) && first.push(relative(f)) === 20) break;
   }
+  // For the rule check of deleted tests. What a build folder holds is made or fetched again, whatever it is called.
+  let tests: string | true | null = null;
+  for (const f of files) {
+    await pace();
+    const r = relative(f);
+    if (!isTest(r, false) || policy.denyList.inBuildFolder(r, policy.buildFolder)) continue;
+    tests = policy.hidden(r) ? true : r;
+    if (tests !== true) break;
+  }
   const names = count === 0 ? "" : first.length === 0 ? ": …" : `: ${first.join(", ")}${count > first.length ? ", …" : ""}`;
   const summary = `delete folder ${rel}/ and its ${count}${count === 1 ? " file" : " files"} (${bytes} bytes)${names}`;
-  return c.run("delete", summary, { path: rel, files: count, bytes, first }, async () => {
+  return c.run("delete", summary, { path: rel, files: count, bytes, first, ...tests !== null && { tests } }, async () => {
     const turn = pacer();
     for (const f of files) {
       await turn();
