@@ -1188,7 +1188,7 @@ describe("the port's own", () => {
 test.if(process.platform === "linux")("why no agent code can run is known when bubblewrap itself can't start, and only then", async () => {
   const t = temp(), fake = (name: string, does: string): string => { const f = file(join(t, name), `#!/bin/sh\n${does}\n`); chmodSync(f, 0o755); return f; };
   expect(await noEngine(join(t, "missing"))).toStartWith("bubblewrap is not installed; install it");
-  expect(await noEngine(fake("refused", "echo 'bwrap: No permissions' >&2; exit 1"))).toMatch(/^bubblewrap did not start a process \(exit 1\): bwrap: No permissions.*AppArmor profile/);
+  expect(await noEngine(fake("refused", "echo 'bwrap: No permissions' >&2; exit 1"))).toMatch(/^bubblewrap did not start a process \(exit 1\): bwrap: No permissions.*AppArmor profile \(https:\/\/github\.com\/canmogol\/jharness\.dev\/blob\/master\/docs\/user-guide\.md#install has it\)/);
   expect(await noEngine(bubblewrap("0.11.1", NEW))).toBeNull();
   expect(await noEngine(bubblewrap("0.5.0", ["--clearenv"])), "agent code reads nothing back").toBeNull();
   expect(await noEngine(bubblewrap("0.4.1", []))).toBe("bubblewrap 0.4 has no --clearenv, which agent code's sandbox needs; install bubblewrap 0.5 or later");

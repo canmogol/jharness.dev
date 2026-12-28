@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { forModel, type AgentEngine } from "../../src/engine/agentengine.ts";
-import { Clock, Engine, PROFILES, type Host, type Options } from "../../src/engine/engine.ts";
+import { Clock, Engine, NO_SCOPE, PROFILES, type Host, type Options } from "../../src/engine/engine.ts";
 import { MB, texts } from "../../src/engine/wire.ts";
 import { ENGINE, engine, files } from "../support/engine.ts";
 
@@ -208,9 +208,19 @@ describe("the host's side", () => {
   }, 30_000);
   test("a process that never says it is ready is given up", async () => {
     const e = new Engine(PROFILES.main, { program: Bun.which("cat")!, bare: true, startMs: 300 }), t0 = performance.now();
-    expect(await e.run("1", files)).toMatchObject({ status: "failed", error: "the engine's process did not start" });
+    expect(await e.run("1", files)).toMatchObject({ status: "failed", error: expect.stringContaining("the engine's process did not start. If this goes on, ") });
     expect(performance.now() - t0).toBeLessThan(3000);
     e.close();
+  });
+  test("where no code can run, nothing is said of its memory", async () => {
+    const said: string[] = [], run = async (o: Options): Promise<void> => {
+      const e = new Engine(PROFILES.main, { program: ENGINE, spare: false, scopeProgram: "/no/such/program", onNotice: n => { said.push(n); }, ...o });
+      try { await e.run("1", files); } finally { e.close(); }
+    };
+    await run({ without: "bubblewrap is not installed" });
+    expect(said).toEqual([]);
+    await run({});
+    if (process.platform === "linux") expect(said).toEqual([NO_SCOPE]);
   });
   test("a call ends when its engine has died, also while the clock stands still", async () => {
     let aborted = false;
