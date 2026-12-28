@@ -156,7 +156,9 @@ With a limit L:
 
 1. **128 MB are JHarness's own.** It held 33 to 61 MB in small sessions, 104 to 127 MB after about 100 steps, 146 MB after 450 steps with a window of 200,000 tokens, and 224 to 393 MB with a conversation of 9 to 13 MB. The figure stays all the same: a larger one would take memory from agent code in every small pod, and the watch of point 3 covers a long session.
 2. **One run of agent code** gets at most L − 128 MB, but not under 64 MB, and never more than the settings say. From 384 MB on that is the usual 256 MB.
-3. **The whole pod is watched** while runs or processes of JHarness are under way. When what can't be given back comes near L (a tenth is left, at least 64 MB), the run or build that holds the most is ended, with the reason. The kernel would end the whole container instead: Kubernetes sets `memory.oom.group=1`.
+3. **The whole pod is watched** while runs or processes of JHarness are under way. When what can't be given back comes near L (a tenth is left, at least 64 MB), the run or build that holds the most is ended, with the reason. The kernel would end the whole container instead: Kubernetes sets `memory.oom.group=1`. What is watched runs with the lowest priority, so that JHarness gets its turn. Of several sessions in one pod each ends only its own, the one with the largest run first.
+
+**Not where systemd gives each engine a limit of its own**, as on computers: the watch is off there, though builds get no limit. The same holds in an Incus or LXC container with a memory limit and a systemd user session. Not extended now; the guide says it.
 
 Measured with five memory bombs in a row, as Docker containers, bombs in agent code only:
 

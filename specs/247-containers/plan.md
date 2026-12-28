@@ -108,7 +108,11 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 | The memory limit | New `src/events/memorylimit.ts`: own cgroup from `/proc/self/cgroup`, the files under `/sys/fs/cgroup`, upwards; the folder's own file where the path isn't there, as with a hidden cgroup path |
 | The heap limit | In `src/engine/engine.ts`, at each start of a process, so for main, subagents, plugins and hooks, and with the limit as it is then |
 | The watch | New `src/events/memorywatch.ts`, one for the whole program, since the engine and the process runner both start what it watches and neither may import the other (as `kin.ts`). `anon`, `shmem`, `sock` and unreclaimable kernel memory of `memory.stat` (version 1: `total_rss`, `total_shmem`), and swap where the container may use it. Off without a limit, and where systemd gives each engine a cgroup of its own |
-| How often it looks | As soon as the room could be used up at 8 MB in a millisecond, at least every 250 ms and at most every millisecond. A look costs about 25 µs. Every 50 ms, as first planned, a build with two threads would have taken 140 MB in between |
+| How often it looks | As soon as the room could be used up at 32 MB in a millisecond, or at 4 MB for each processor where that is more; at least every 250 ms, at most every millisecond. The figure has to be above what any machine does: the first one, 8 MB, was below, so that the next look came after the memory was gone (seen on ARM64 in CI, and on x86-64 with huge pages) |
+| When it acts | At the margin, and earlier the faster the use grows: by what grows in 4 ms, at most a quarter of the limit |
+| Its turn | What is watched gets the lowest priority right after its start, and so does all that it starts. Only where the watch is on |
+| The limit | Read again about once a second, as a pod's can be changed while it runs |
+| Several sessions | Each sees the sandboxes of the others in `/proc`, by the mark in the arguments of their bubblewrap. It leaves the larger run to its session for 10 ms, and as long as memory comes back, then acts itself; the reason says which it was |
 | Who holds the most | One pass over `/proc` at the moment of the choice, 15 µs for a process: the tree below each run's bubblewrap by parents, `RssAnon` and `VmSwap` of each, and the larger of the shared memory of one process and the files in the sandbox's `/tmp` and `/dev`, which lie in memory |
 | Ending a run | The engine's `halt` with a reason of its own. For processes what a stop does today, which kills them at once. git alone is asked first, for 100 ms, as it leaves its lock files behind otherwise |
 | Ended by the kernel after all | Where the kernel ends a single process (Docker), the count `oom_kill` of `memory.events` has grown when a run was killed by nobody we know: it gets the reason too |
@@ -199,7 +203,8 @@ Written before it was built; each row has a test or a measurement in `test/event
 
 | It could | How | Answer |
 | --- | --- | --- |
-| **End the wrong thing** | The memory is held by another program in the container, and ours is only the largest of ours | A run is ended only where that brings the use below a mark: the margin from the limit, or half of it. Else it is left alone, and the user is told once that others hold the memory |
+| **End the wrong thing** | Two sessions in one container each end one of their own, though one was enough | Only the one with the largest run acts; the other waits a moment, and as long as memory comes back |
+| | The memory is held by another program in the container, and ours is only the largest of ours | A run is ended only where that brings the use below a mark: the margin from the limit, or half of it. Else it is left alone, and the user is told once that others hold the memory |
 | | Files in the sandbox's `/tmp` or `/dev/shm` lie in memory and belong to no process | Counted for the run whose sandbox they are in; they go with it |
 | | Processes that share memory count it several times | Shared memory counts once for a run. What forked processes still share of their parent's own memory counts for each: such a run may seem to be the largest when it isn't. Open: only `smaps_rollup` could tell, at 5 to 10 ms for a gigabyte |
 | | The largest is an idle server, and a build that grows is smaller | The largest it is (spec): it frees the most. A language server starts again once, an MCP server says why it is gone |
@@ -212,10 +217,11 @@ Written before it was built; each row has a test or a measurement in `test/event
 | | An engine that waits for a build is ended and takes the build along | Only when the engine holds the most, which its heap limit keeps below 256 MB |
 | | A limit on a computer: a terminal in a scope with `MemoryMax`, a systemd service | Off where systemd gives each engine a cgroup of its own. The heap rule holds there too |
 | **End too late** | A program takes memory faster than JHarness looks | The look comes earlier the less room there is; the margin has to last for the look, the choice and the kill. Measured, see below |
-| | JHarness's thread is busy: 20 ms are allowed, the collector may take more; or the container may use only a part of a processor, and all in it wait for their turn | Not covered but by the margin |
+| | The container may use only a part of a processor, or a build has more processes than there are | What is watched has the lowest priority |
+| | JHarness's thread is busy: 20 ms are allowed, the collector may take more | Not covered but by the margin |
 | | JHarness was stopped with Ctrl-Z while a build goes on | Not covered: nobody looks |
 | | Several runs grow at once | The largest first, then the next as soon as the use grows on |
-| **Cost time** | Looks while nothing much happens, such as with a language server that runs all day | 4 looks a second with a gigabyte of room, none when nothing runs |
+| **Cost time** | Looks while nothing much happens, such as with a language server that runs all day | 30 looks a second with a gigabyte of room, none when nothing runs. See the figures below |
 | | Hundreds of processes in a build | Read only when something is to be ended |
 | **Lose something** | git is killed while it writes | It is asked first, and what it leaves is told as for any stopped git |
 | | A run that was killed looks like an answer: `rg` that found less, a check that passed | Exit code 137, and the reason as the last line of the output; a search fails with the reason |
@@ -226,20 +232,28 @@ Written before it was built; each row has a test or a measurement in `test/event
 
 ### Measured
 
-Real program, Docker with `memory.oom.group=1`, 4 processors, kernel 7.0, 28 December 2026. "Held" means that JHarness ended the build, the kernel nothing, and the next step worked.
+Real program, Docker with `memory.oom.group=1`, x86-64, kernel 7.0, 28 December 2026. In each cell how many of the runs held, and the most that was in use in MB: "held" means that JHarness ended the build, the kernel nothing, and the next step worked.
 
-| Build | Takes | 512 MB | 1 GB | 2 GB |
-| --- | --- | --- | --- | --- |
-| One process; Node.js; files in `/tmp`; beside an idle one that holds more | 1 to 2 GB/s | held, 1 round each | held | held |
-| Four processes | 4 to 5 GB/s | 8 of 8, at most 488 MB in use | 8 of 8 | 8 of 8 |
-| The same with one processor | | 8 of 8 | 8 of 8 | 8 of 8 |
-| The same with half a processor | | **5 of 8** | 8 of 8 | 8 of 8 |
-| Four processes that ask the kernel for 16 MB in one call, which no build does | 8 GB/s | 6 of 6, at most 489 MB | 6 of 6 | 6 of 6 |
-| The same with one processor, one round | | **ended by the kernel** | held | held |
-| The same with half a processor, one round | | **ended by the kernel** | **ended by the kernel** | held |
+| Build | Processors | Huge pages `always`: 512 MB | 1 GB | 2 GB | `madvise`, the default: 512 MB | 1 GB | 2 GB |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| One process, Node.js, files in `/tmp`, beside a larger idle one, one after another | 4, 1, ½ | all 15 (512) | all 15 (954) | all 15 (1,855) | all 15 (453) | all 15 (926) | all 15 (1,854) |
+| Four, 5 MB/ms together | 4 | 6/6 (449) | 6/6 (922) | 6/6 (1,844) | 6/6 (448) | 6/6 (921) | 6/6 (1,844) |
+| | 1 | 6/6 (452) | 6/6 (924) | 6/6 (1,854) | 6/6 (462) | 6/6 (924) | 6/6 (1,852) |
+| | ½ | 6/6 (462) | 6/6 (927) | 6/6 (1,864) | 6/6 (456) | 6/6 (924) | 6/6 (1,853) |
+| Four without a pace | 4 | 6/6 (451) | 6/6 (921) | 6/6 (1,846) | 6/6 (447) | 6/6 (928) | 6/6 (1,841) |
+| | 1 | 6/6 (480) | 6/6 (936) | 6/6 (1,846) | 6/6 (452) | 6/6 (934) | 6/6 (1,849) |
+| | ½ | 6/6 (451) | 6/6 (929) | 6/6 (1,868) | 6/6 (445) | 6/6 (928) | 6/6 (1,859) |
+| Four that ask the kernel for 16 MB in one call, which no build does | 4 | 6/6 (494) | 6/6 (980) | 6/6 (1,855) | 6/6 (461) | 6/6 (927) | 6/6 (1,845) |
+| | 1 | **5/6** (488) | 6/6 (994) | 6/6 (1,886) | 6/6 (485) | 6/6 (941) | 6/6 (1,870) |
+| | ½ | **4/6** (512) | 6/6 (961) | **5/6** (1,960) | **5/6** (477) | 6/6 (952) | 6/6 (1,869) |
 
-- **The margin** of a tenth, at least 64 MB, holds for what builds do; up to 41 MB of it were used up between the look and the end. Not with half a processor in 512 MB. The guide asks for 1 GB, and 2 GB for builds.
-- **Agent code:** five bombs each at 200, 260, 300, 384 and 512 MB: all ended by the heap limit, at most 111, 177, 218, 303 and 297 MB in use, no kill by the kernel.
+- **What they take,** by themselves with four processors: one process 1.5 MB in a millisecond, four without a pace 5 to 6, four in large pieces 9 to 10, and up to 17 over 5 ms with huge pages `always`. The reviewer measured 11 to 16.
+- **The first version lost** four processes at 1 and 2 GB on ARM64 in CI and here with huge pages: it planned the next look for 8 MB in a millisecond. A table made before that said that it held, by luck: huge pages were off, and the moment of the start fitted.
+- **What the watch costs:** 25 µs for a look on an idle machine, 0.1 to 0.4 ms when all processors are busy. In all, 0.2 to 0.6 % of a processor with 750 MB of room or more, 2.5 % with 160 MB, 8 % in the last 30 MB before the mark, on top of the 2.5 % that a waiting session takes anyway. Nothing when nothing runs, and without a limit.
+- **Two sessions** in one container of 512 MB, 1 and 2 GB, one with a build that grows and one with a steady 200 to 400 MB: the first ended its build, the other lost nothing, 6 of 6. With two that grow, each ended its own, the larger first.
+- **A limit that changes** under a running build: raised from 512 to 1,500 MB, a build of 700 MB went through; lowered from 1,500 to 800 MB, it was ended at 717 MB.
+- **Agent code:** five bombs each at 200, 260, 300, 384 and 512 MB: all ended by the heap limit, at most 124, 183, 224, 306 and 306 MB in use, no kill by the kernel.
+- **Version 1** (Debian 12, kernel 6.1) held with the first version, at 512 MB and 1 GB; not tried again.
 - **128 MB for JHarness itself are too few for a long session.** Its own memory, without files: 104 to 127 MB with 100 steps, 146 MB after 450 steps with a window of 200,000 tokens, 172 MB with 1.2 MB of conversation, 224 to 393 MB with 9 to 13 MB, which is more than a million tokens. The rule still holds, as the watch then ends agent code before the heap limit does: after 100 steps, three bombs at 300 and 384 MB ended with the container's limit, and the kernel killed nothing.
 
 ## Order

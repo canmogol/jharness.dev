@@ -64,8 +64,11 @@ Give the container **1 GB for work without builds, 2 GB or more with them**, and
 | What counts | What programs hold, and files in the sandbox's `/tmp`, which lie in memory. Files read from the disk don't: the system gives them up by itself |
 
 - **Builds should fit.** Java and Node.js see the container's limit by themselves. Lower the number of parallel jobs before you raise the limit.
-- **It isn't a wall.** A program that takes several gigabytes a second can still be faster in a container of 1 GB or less, above all with less than one processor.
+- **It isn't a wall.** JHarness has to look, choose and kill in time. A program that does nothing but take memory, more than 10 GB a second, can still be faster in a container of any size, above all with one processor or less.
+- **Builds go last.** Where JHarness watches the memory, all that it runs has the lowest priority (`nice` 19), so that JHarness gets its turn. That counts only inside the container; its share of the node stays the same.
+- **Several sessions in one container** each end only what they run themselves, and the one with the largest run goes first.
 - An MCP server that was ended stays away until the next session; a language server starts once more.
+- **Not with systemd inside.** Where JHarness finds a systemd user session, as on a computer and in most Incus and LXC containers, agent code gets a limit of its own from systemd, and JHarness doesn't watch the rest. A build can then use up the limit of the container, or of the session, and the system ends what it chooses.
 - When other programs in the container hold the memory, JHarness ends nothing, as that wouldn't help, and says so.
 - JHarness itself takes 50 to 150 MB, and up to 400 MB with a conversation of a million tokens.
 - Without a limit nothing of this happens. The event `memory.limit` at a session's start says what was found.
