@@ -228,6 +228,7 @@ Written before it was built; each row has a test or a measurement in `test/event
 | | The reason is lost when the run is stopped by the user or its time at the same moment | The first end counts |
 | **Be turned off or misled** | A build can't write the cgroup's files: they are read-only in a container, and none are in its sandbox | — |
 | | A build hides what it holds: another name, a process group of its own, a parent that ended | The tree goes by the sandbox's first process, which gets every orphan in it |
+| | A build ends its main thread while other threads go on: `/proc/PID/status` then shows no memory for it | Accepted. It counts as others' memory, and past the second mark the largest run that is known goes, or the user is told |
 | | The files can't be read, or say something odd | No limit is found, as today |
 
 ### Measured

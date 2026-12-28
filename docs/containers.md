@@ -65,6 +65,7 @@ Give the container **1 GB for work without builds, 2 GB or more with them**, and
 
 - **Builds should fit.** Java and Node.js see the container's limit by themselves. Lower the number of parallel jobs before you raise the limit.
 - **It isn't a wall.** JHarness has to look, choose and kill in time. A program that does nothing but take memory, more than 10 GB a second, can still be faster in a container of any size, above all with one processor or less.
+- **A build that grows very fast may end a little early,** with 10 to 40 MB left that would still have fitted. Java with `-XX:+AlwaysPreTouch` is one, on nodes where huge pages are on `always`.
 - **Builds go last.** Where JHarness watches the memory, all that it runs has the lowest priority (`nice` 19), so that JHarness gets its turn. That counts only inside the container; its share of the node stays the same.
 - **Several sessions in one container** each end only what they run themselves, and the one with the largest run goes first.
 - An MCP server that was ended stays away until the next session; a language server starts once more.
