@@ -23,6 +23,10 @@ const MIN_TOKENS = 5000;
 const END_CHARS = 300;
 /** How much an agent's copies may take, in UTF-8; past it the oldest go. */
 export const COPY_BYTES = 8 << 20;
+/** More than any session gives; a higher one comes from a damaged file or a text that imitates a note. */
+const MAX_NUMBER = 1_000_000;
+/** What a block's result has around an old one that it prints whole: "Console output:", "Result:" and the line that says how much was cut. */
+const AROUND = 100;
 const LASTS: Readonly<Record<CacheTtl, number>> = { "5m": 5 * 60_000, "1h": 60 * 60_000 };
 
 /** The provider's prompt cache for this conversation: there, or nobody knows better; gone after a pause; or not used at all. */
@@ -84,6 +88,8 @@ export class OldResults {
   #bytes = 0;
   /** The highest number given; it only goes up, as a summary or a reply may still name an old one. */
   #last = 0;
+  /** How long the longest text is that `get` gave to the block that runs. */
+  #given = 0;
 
   /** A result that was just added to the conversation; its printed part follows the prefix and has `chars` characters. */
   add(message: ChatMessage, chars: number): void { this.#results.push({ message, chars, old: null }); }
@@ -104,7 +110,7 @@ export class OldResults {
     this.#copies.delete(n);
     this.#bytes -= utf8Length(text);
   }
-  #copy(n: number, text: string): void {
+  #keep(n: number, text: string): void {
     this.#copies.set(n, text);
     this.#bytes += utf8Length(text);
     for (const oldest of this.#copies.keys()) {
@@ -132,13 +138,25 @@ export class OldResults {
       conversation[at] = message;
       Object.assign(r, { message, chars, old: n } satisfies Partial<Result>);
       this.#last = n;
-      this.#copy(n, text);
+      this.#keep(n, text);
     }
     return { results: next.length, reason: cache === "gone" ? "pause" : "size", tokens, ofCounted };
   }
 
   /** The whole text of a result that was let go; an Error for the agent when it isn't there. */
   get(n: number): string {
+    const text = this.#copy(n);
+    this.#given = Math.max(this.#given, text.length);
+    return text;
+  }
+  /** Before a block runs. */
+  beginStep(): void { this.#given = 0; }
+  /**
+   * How many characters a block's result may have, where `max` is the limit: a little more for one that prints an old result whole. That may already have been cut
+   * at the limit, and cut again it would lose the line that says so.
+   */
+  room(max: number): number { return this.#given === 0 ? max : Math.min(Math.max(max, this.#given + AROUND), max + 10 * AROUND); }
+  #copy(n: number): string {
     if (!Number.isSafeInteger(n) || n < 1) throw new Error("oldResult needs the number that a note gives, such as api.oldResult(12)");
     if (n > this.#last) throw new Error(`no result ${n} was let go: every result without a note is whole in your conversation. The notes give the numbers`);
     return this.#copies.get(n) ?? fail(`the copy of result ${n} is gone. Run the code again if you need what it gave, unless that would do something twice`);
@@ -166,12 +184,12 @@ export class OldResults {
     this.#results = [];
     this.#copies.clear();
     this.#bytes = 0;
-    const whole = (v: unknown, k: string): number => { const n = field(v, k); return typeof n === "number" && Number.isSafeInteger(n) ? n : -1; };
-    this.#last = Math.max(0, whole(saved, "last"));
-    for (const { role, content } of conversation) if (role === "user") for (const [, n] of content.matchAll(NOTE)) this.#last = Math.max(this.#last, Number(n));
+    const whole = (v: unknown, k: string): number => { const n = field(v, k); return typeof n === "number" && Number.isSafeInteger(n) ? n : -1; }, given = (n: number): number => n <= MAX_NUMBER ? n : 0;
+    this.#last = Math.max(0, given(whole(saved, "last")));
+    for (const { role, content } of conversation) if (role === "user") for (const [, n] of content.matchAll(NOTE)) this.#last = Math.max(this.#last, given(Number(n)));
     let before = -1;
     for (const s of items(field(saved, "results"))) {
-      const at = whole(s, "at"), chars = whole(s, "chars"), old = whole(s, "old"), message = conversation[at];
+      const at = whole(s, "at"), chars = whole(s, "chars"), old = given(whole(s, "old")), message = conversation[at];
       if (at <= before || message?.role !== "user" || !message.content.startsWith(RESULT_PREFIX)) continue;
       if (chars < 0 || RESULT_PREFIX.length + chars > message.content.length) continue;
       before = at;
@@ -180,7 +198,7 @@ export class OldResults {
     const there = new Set(this.#results.map(r => r.old));
     for (const c of items(field(saved, "copies"))) {
       const n = whole(c, "n"), text = field(c, "text");
-      if (there.has(n) && typeof text === "string") this.#copy(n, text);
+      if (there.has(n) && typeof text === "string") this.#keep(n, text);
     }
   }
 }

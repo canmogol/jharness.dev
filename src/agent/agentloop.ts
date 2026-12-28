@@ -550,7 +550,7 @@ export class AgentLoop {
       const messages = this.#conversation.splice(0).length;
       this.#liveTurns.clear();
       this.#old.keep([]);
-      this.#letGone = this.#lastCached = null;
+      this.#letGone = null;
       this.#undoNote = this.#firstPrompt = null;
       this.#clearedThrough = Math.max(this.#clearedThrough, this.turnCounter.current);
       this.#knownTokens = 0;
@@ -584,6 +584,7 @@ export class AgentLoop {
     this.#firstPrompt = s.firstPrompt;
     this.#old.restore(this.#conversation, s.oldResults);
     this.#lastReply = savedAt;
+    this.#lastCached = null;
     this.folders?.restored(this.agent, s.conversation);
   }
   saveState(): Promise<void> { return this.#one.run(() => this.#save()); }
@@ -716,6 +717,7 @@ export class AgentLoop {
     this.folders?.clearMarks(agent);
     const feedback = all(this.checks?.feedback(this.turnCounter.origin, this.#check) ?? null, this.stepFeedback);
     feedback?.beginStep(agent);
+    this.#old.beginStep();
     const r = await this.#execute(code), folders = await this.#folderText(), said = resultText(r);
     this.#publish("loop.result", { step, status: r.status, ...r.limit !== null && { limit: r.limit },
       ...r.status !== "ok" && { error: cut(r.error ?? said, ERROR_CHARS), line: r.line } });
@@ -726,7 +728,7 @@ export class AgentLoop {
     }
     // The folder files, the checks and diagnostics, and what the hooks said come after the cap, so that it cuts none of them.
     const found = await feedback?.afterStep(this.turnCounter.origin(), step, () => this.#interrupted) ?? "";
-    const printed = capped(said, this.resultChars);
+    const printed = capped(said, this.#old.room(this.resultChars));
     this.#tell(RESULT_PREFIX + printed + ignoredNote(ignored) + folders + found + this.#hookNotes() +
       (this.#interrupted ? "\n\nThe user stopped this turn with Esc." : ""), printed.length);
     return r;

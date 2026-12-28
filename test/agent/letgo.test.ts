@@ -99,6 +99,53 @@ describe("after a pause", () => {
   });
 });
 
+describe("the marks in the prompt cache", () => {
+  /** The number of the note in each message that a request marks besides its last one. */
+  const marked = (s: Playing, i = -1): number[] => { const q = s.model.requests.at(i)!; return (q.marks ?? []).map(m => notes([q.messages[m]!.content])[0]!); };
+  /** Results went twice, the first three and then four more, and the request after that failed with `e`. */
+  const twice = async (e: Error): Promise<Playing> => {
+    const s = await play([...EIGHT.map(n => gives(n)), "done", ...["i", "j", "k", "l"].map(n => gives(n)), "done", e, "again", "and again", "once more"]);
+    for (const p of ["1", "2"]) { await s.turn(p); expect(s.model.requests.some(q => (q.marks?.length ?? 0) > 1)).toBeFalse(); s.clock.advance(6 * MINUTE); }
+    expect(marked(s)).toEqual([3]);
+    await s.turn("3");
+    expect(marked(s), "the last note, and the one that was the last before").toEqual([3, 7]);
+    return s;
+  };
+  test("both notes are marked until a request is answered", async () => {
+    await using s = await twice(new ModelException("overloaded"));
+    await s.turn("4");
+    expect(marked(s), "the failed request never reached the model").toEqual([3, 7]);
+    await s.turn("5");
+    expect(marked(s)).toEqual([7]);
+    await using t = await twice(Object.assign(new ModelException("the stream broke"), { streamed: true }));
+    await t.turn("4");
+    expect(marked(t), "this one had").toEqual([7]);
+  });
+  test("another model, a compaction and /clear start anew, and a resumed session finds its last note", async () => {
+    const error = (): Error => new ModelException("overloaded");
+    await using s = await twice(error());
+    s.loop.useProvider(s.model);
+    await s.turn("4");
+    expect(marked(s)).toEqual([7]);
+    await using u = await twice(error());
+    // Turn 2's four results are all newer than the seven that went.
+    expect(await u.loop.undo()).toMatchObject({ turns: [2] });
+    await u.turn("4");
+    expect(marked(u)).toEqual([3, 7]);
+    await u.loop.rewind(0);
+    await u.turn("5");
+    expect(u.model.requests.at(-1)).not.toHaveProperty("marks");
+    await using r = await twice(error());
+    r.loop.restore(await r.loop.snapshot());
+    await r.turn("4");
+    expect(marked(r), "from what was saved").toEqual([7]);
+    await using c = await twice(error());
+    await c.loop.clear();
+    await c.turn("4");
+    expect(c.model.requests.at(-1)).not.toHaveProperty("marks");
+  });
+});
+
 describe("by size", () => {
   test("nothing until letGoAt, then all at once, before a compaction", async () => {
     const names = Array.from({ length: 13 }, (_, i) => "r" + i);
@@ -223,6 +270,31 @@ describe("the rest of the message, and the calls", () => {
     expect(seen).toMatchObject({ api: "oldResult", status: "ok" });
     expect(seen).not.toHaveProperty("result");
     expect(JSON.stringify(own.filter(e => !["model.delta", "model.completed"].includes(e.type)))).not.toContain(canary);
+  });
+  test("an old result that was cut once isn't cut again when it is printed whole", async () => {
+    const big = js("'HEAD ' + 'y'.repeat(30991) + '\\nEND'");
+    await using s = await play([big, ...EIGHT.slice(0, 5).map(n => gives(n, 100)), "done", js("api.oldResult(1)"), js("console.log(api.oldResult(1))"), js("api.oldResult(1) + 'z'.repeat(5000)"), gives("x", 40_000), "end"]);
+    await s.turn("go");
+    const first = sent(s)[2]!.slice(RESULT_PREFIX.length);
+    expect(first).toMatch(/^\[\d+ characters cut\]\ny/);
+    s.clock.advance(6 * MINUTE);
+    await s.turn("more");
+    const [plain, logged, more, other] = sent(s).slice(-7).filter(t => t.startsWith(RESULT_PREFIX)).map(t => t.slice(RESULT_PREFIX.length)) as [string, string, string, string];
+    expect(plain).toBe("Result: " + first);
+    expect(logged).toBe("Console output:\n" + first + "\nResult: undefined");
+    // More than the old result is cut as ever, and says how much.
+    const all = "Result: " + first + "z".repeat(5000), kept = more.slice(more.indexOf("\n") + 1);
+    expect(all).toEndWith(kept);
+    expect(more).toStartWith(`[${all.length - kept.length} characters cut]\n`);
+    expect(other).toStartWith("[10000 characters cut]\n");
+  });
+  test("an idle subagent that is asked again after a pause lets go by the session's clock", async () => {
+    await using s = await play([js("api.spawnAgent('look')"), ...EIGHT.map(n => gives(n)), "looked", "done", js("api.messageAgent({agent: 'sub-1', message: 'more'})"), "again", "end"]);
+    await s.turn("go");
+    s.clock.advance(5 * MINUTE + SECOND);
+    await s.turn("ask it");
+    expect(s.events.filter(e => e.type === "context.let_go").map(e => [e.agent, e.body["results"], e.body["reason"]])).toEqual([["sub-1", 3, "pause"]]);
+    expect(notes(s.model.requests.at(-2)!.messages.map(m => m.content))).toEqual([1, 2, 3]);
   });
   test("a number that names nothing, and a bad one, are errors that help", async () => {
     await using s = await play([js("const out = []; for (const n of [7, 0, 'x', undefined, {number: 7}, 1.5]) { try { api.oldResult(n); } catch (e) { out.push(e.message); } } out.join('\\n')"), "done"]);

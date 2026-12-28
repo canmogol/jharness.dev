@@ -156,6 +156,15 @@ describe("the copies", () => {
     for (const n of [0, -1, 1.5, NaN, Infinity, 2 ** 60]) expect(refusal(() => t.old.get(n))).toBe("oldResult needs the number that a note gives, such as api.oldResult(12)");
     expect(refusal(() => t.old.get(4))).toBe("no result 4 was let go: every result without a note is whole in your conversation. The notes give the numbers");
   });
+  test("a block that reads one has a little more room for its result, and only that block", () => {
+    const t = let1(1);
+    expect(t.old.room(BIG)).toBe(BIG);
+    t.old.get(1);
+    expect([t.old.room(BIG), t.old.room(BIG - 40), t.old.room(1e6)]).toEqual([BIG + 100, BIG + 100, 1e6]);
+    expect(t.old.room(2000), "a limit that was lowered since holds").toBe(3000);
+    t.old.beginStep();
+    expect(t.old.room(BIG)).toBe(BIG);
+  });
   test("a removed message takes its copy along, and no number comes twice", () => {
     const t = let1(3);
     // As /undo of the later ones does.
@@ -247,6 +256,30 @@ describe("saved and restored", () => {
     }
     old.letGo(messages, at({ cache: "gone" }));
     expect(old.get(4)).toBe(printed(0, BIG));
+  });
+  test("results that are named twice or out of order count once, and a second restore starts anew", () => {
+    const a = talk(Array(7).fill(BIG)), old = new OldResults(), of = (...at: number[]): SavedResults => ({ last: 0, copies: [], results: at.map(i => ({ at: i, chars: BIG })) });
+    old.restore(a.messages, of(2, 4, 4, 2, 4, 2, 4));
+    expect(old.letGo(a.messages, at({ cache: "gone" })), "two results are among the last five").toBeNull();
+    a.old.letGo(a.messages, at({ cache: "gone" }));
+    // Nine times what a third of the limit takes: the copies of an earlier conversation don't count.
+    const text = "x".repeat(COPY_BYTES / 3), message = user(RESULT_PREFIX + "short"), one = { last: 1, results: [{ at: 0, chars: 5, old: 1 }], copies: [{ n: 1, text }] };
+    for (let i = 0; i < 9; i++) old.restore([message], one);
+    expect(old.get(1)).toBe(text);
+    old.restore([message], { last: 1, results: [], copies: [] });
+    expect(refusal(() => old.get(1))).toContain("is gone");
+  });
+  test("a number past a million, which no session gives, is ignored", () => {
+    for (const [last, said] of [[2 ** 50, 999_999_999], [1_000_001, 1_000_001], [0, 1_000_001]] as const) {
+      const t = talk([BIG, ...Array(KEEP_LAST).fill(10)]), saved = { ...t.old.saved(t.messages), last }, old = new OldResults();
+      t.messages[0] = user(`go, api.oldResult(${said})`);
+      old.restore(t.messages, saved);
+      expect(old.letGo(t.messages, at({ cache: "gone" }))).toMatchObject({ results: 1 });
+      expect(old.get(1)).toBe(t.texts[0]!);
+    }
+    const t = talk([BIG]), old = new OldResults();
+    old.restore(t.messages, { last: 1_000_000, results: [], copies: [] });
+    expect(refusal(() => old.get(1_000_000))).toContain("is gone");
   });
   test("what doesn't fit the conversation is left out", () => {
     const a = TALK();

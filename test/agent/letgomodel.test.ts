@@ -210,7 +210,9 @@ class World {
       this.saw(want === undefined ? "no copy" : "copy");
       r = ok(a.value ?? a.error!);
     } else r = ok(this.text(Number(arg)));
-    const said = "Result: " + r.value!, printed = said.length <= 30_000 ? said : `[${said.length - 30_000} characters cut]\n${said.slice(-30_000)}`;
+    // An old result may take a little more, so that one that was cut isn't cut again.
+    const said = "Result: " + r.value!, most = what === "old" && this.given.get(Number(arg)) === r.value ? Math.min(Math.max(30_000, r.value!.length + 100), 31_000) : 30_000;
+    const printed = said.length <= most ? said : `[${said.length - most} characters cut]\n${said.slice(-most)}`;
     const more = this.msgs.at(-1)!.full.includes("\n```js\nmore") ? "\n\nNote: your reply had 1 more js block(s) after the first; they did not run. Send the next one in your next reply." : "";
     this.push("user", RESULT_PREFIX + printed + more + rest, printed.length);
     return r;

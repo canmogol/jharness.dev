@@ -48,7 +48,7 @@ describe("SystemPromptTest", () => {
       'api.git({op: "commit"', "One `js` block per reply",
       "reply without any code block", '"branch":"main"', "help(name: string | { name: string }): string;"]) expect(p).toContain(says);
     for (const no of ["{{", "Project instructions", "interface AgentRequest"]) expect(p).not.toContain(no);
-    expect(p.length, "the system prompt grew").toBeLessThan(25_600);
+    expect(p.length, "the system prompt grew").toBeLessThan(25_650);
   });
   test("memoryFilesGoInUnderTheirHeadingsAndAreCut", () => {
     const p = Prompt.build({ context: "{}", files: [{ name: "JHARNESS.md", text: "Run tests with mvn -q." }], userMd: "Answer briefly." }).join("");

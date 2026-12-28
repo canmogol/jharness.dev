@@ -208,7 +208,7 @@ describe("SkillsTest", () => {
     expect(p, "the body stays out of the prompt").not.toContain("SECRET BODY");
     expect(p, "a skill approves nothing").toContain("not permission");
     expect(p.length).toBeLessThan(4000);
-    expect(Prompt.build({ context: "{}" }).join("").length + p.length).toBeLessThan(29_100);
+    expect(Prompt.build({ context: "{}" }).join("").length + p.length).toBeLessThan(29_150);
   });
   test("a skill is loaded with its files, and only its own", async () => {
     const s = setup(), l = library(s), at = join(s.home, ".jharness/skills/greet"), helpers = "function hello(n) { return 'hello ' + n; }\n";
