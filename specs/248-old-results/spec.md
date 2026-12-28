@@ -91,9 +91,9 @@ Result of your code:
 | AC-06 | After `--resume` and in a `--fork` the notes and copies are there. A session saved by 0.0.7 opens, and its results stay as they are; 0.0.7 opens one saved by this version, without the copies. |
 | AC-07 | `/undo`, `/rewind`, `/clear` and compaction do what they do today, also right after results were let go. |
 | AC-08 | A copy goes nowhere else: not into the session log, events, or another agent's answers. The canary leak test covers `api.oldResult`. |
-| AC-09 | `"letGoAt": 0` turns all of it off, and requests are then byte for byte today's. |
+| AC-09 | `"letGoAt": 0` turns all of it off, and the messages of each request are then byte for byte today's. (The system prompt has one more line for everybody, the description of `api.oldResult`.) |
 | AC-10 | The line, the row in `/context` and the event have the same numbers. |
-| AC-11 | In a live eval with `letGoAt` set low, so that results go in most tasks, Opus 5.6 and Sonnet 5.6 solve as many tasks as without it. A new task that needs an early result again at its end is solved too. |
+| AC-11 | In a live eval with `letGoAt` set low, Opus 5.6 and Sonnet 5.6 solve a new, longer task, which needs an early result again at its end, as often as without letting go. The other 24 tasks are too short for it: in the 48 conversations of the last full eval nothing would have gone at any setting, so they stay as they are. |
 
 ## Out of scope
 
