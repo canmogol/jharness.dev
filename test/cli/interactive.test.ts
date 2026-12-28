@@ -14,6 +14,7 @@ import { LEVELS, levelOf, shows } from "../../src/events/eventlevel.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { DEFAULTS, projectHashes, seed } from "../../src/process/tooldefinitions.ts";
 import { descendants, stillRuns } from "../../src/process/runner.ts";
+import { ProjectRules } from "../../src/security/projectrules.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
 import { EventFeed } from "../../src/web/eventfeed.ts";
 import { js, open } from "../agent/opened.ts";
@@ -442,6 +443,53 @@ describe("the built program on a terminal", () => {
     p.type("\x15/exit\r");
     expect(await p.code()).toBe(0);
   }, 30_000);
+  test("a size that is the old one again brings the prompt and the status line back in a terminal that dropped them", async () => {
+    const { argv } = made("Line.\n".repeat(30) + "End.", "Second.");
+    await using p = new Pty(argv, {}, 60, 20);
+    await p.shows("/help for commands");
+    await until("the prompt", () => p.raw && p.vt.lines.at(-1)!.includes("replay"));
+    p.type("one\r");
+    await until("the reply", () => p.vt.lines.at(-1)!.includes("turn 1") && !p.vt.lines.at(-1)!.includes("working"));
+    // As xterm.js does it: rows go at the bottom and come back at the top, and the whole screen scrolls again.
+    const vt = Vt.play(60, 20, p.text), from = p.text.length;
+    p.terminal.resize(60, 12);
+    p.terminal.resize(60, 20);
+    vt.resize(60, 12, { bottom: true, back: true });
+    vt.resize(60, 20, { bottom: true, back: true });
+    expect(vt.lines.at(-1), "the status line is gone").toBe(">");
+    await until("the region again", () => p.text.slice(from).includes("\x1b[1;19r"));
+    p.type("two\r");
+    await until("the second reply", () => plain(p.text.slice(from)).includes("turn 2 ") && !Vt.play(60, 20, p.text).lines.at(-1)!.includes("working"));
+    vt.write(p.text.slice(from));
+    expect(vt.lines.slice(-4), vt.text).toEqual(["Second.", "─".repeat(59), ">", expect.stringContaining("turn 2")]);
+    expect(vt.cursor).toEqual([18, 2]);
+    p.type("\x04");
+    expect(await p.code()).toBe(0);
+  }, 30_000);
+  test("sessions open at once keep each other's answers", async () => {
+    const c = new Cli(), all = ["a", "b", "c"].map(n => dir(c.home, "projects", n));
+    const open = all.map(ws => new Pty([PROGRAM, "--home", c.home, "--cwd", ws, "--replay", c.replay("Hi.")]));
+    try {
+      for (const p of open) { await p.shows("don't trust: "); await until("the question", () => p.raw); }
+      await Bun.sleep(100);
+      for (const p of open) p.type("y\r");
+      for (const p of open) await p.shows("/help for commands");
+      expect(all.map(ws => TrustStore.load(c.home).trusted(ws))).toEqual([true, true, true]);
+      for (const p of open) p.type("\x04");
+      for (const p of open) expect(await p.code()).toBe(0);
+    } finally { for (const p of open) await p[Symbol.asyncDispose](); }
+    const ws = all[0]!, two = ["one.txt", "two.txt"].map(f => new Pty([PROGRAM, "--home", c.home, "--cwd", ws, "--replay", c.replay(js(`api.writeFile('${f}', 'x')`), "Written.")]));
+    try {
+      for (const p of two) { await p.shows("/help for commands"); await until("the prompt", () => p.raw); p.type("write\r"); await p.shows("[n] no:"); }
+      await Bun.sleep(200);
+      for (const p of two) p.type("a\r");
+      for (const p of two) await p.shows("Written.");
+      for (const p of two) p.type("\x04");
+      for (const p of two) expect(await p.code()).toBe(0);
+    } finally { for (const p of two) await p[Symbol.asyncDispose](); }
+    const saved = JSON.parse(readFileSync(ProjectRules.fileFor(c.home, ws), "utf8")) as { allow: { path: string }[] };
+    expect(saved.allow.map(r => r.path).sort()).toEqual(["one.txt", "two.txt"]);
+  }, 60_000);
   test("without a terminal it reads lines and writes text", async () => {
     const { argv } = made("Hello."), p = Bun.spawn(argv, { stdin: new Blob(["say hello\n/usage\n"]), stdout: "pipe", stderr: "pipe",
       env: { PATH: process.env["PATH"]!, TERM: "xterm-256color" } });
