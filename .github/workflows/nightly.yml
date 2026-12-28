@@ -281,6 +281,9 @@ jobs:
       - name: Docker's default profile
         run: python3 -I scripts/seccomp-profile.py upstream | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Age of the image's Debian packages
+        run: scripts/image.sh --age | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Spec 247: the container image of today's source, tested in a container and in pods, and scanned as a release's is: so a hole that Debian has mended shows
   # before a release does.
   image:

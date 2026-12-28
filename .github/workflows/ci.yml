@@ -243,6 +243,18 @@ jobs:
       - name: Programs
         run: ./build.sh
 
+      # A step of its own: when it fails, a server didn't answer, and nothing was checked. The images are kept by their pins, so that only a change of those needs
+      # Docker Hub and snapshot.debian.org. What is kept changes nothing about the checks below, which run on it as on what was just fetched.
+      - name: The images' name
+        id: images
+        run: echo "key=$(scripts/ci-images.sh key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: container-${{ steps.images.outputs.key }}
+      - name: Images from elsewhere (a failure here is a download's)
+        run: scripts/ci-images.sh "$RUNNER_TEMP/images"
+
       # As on a node of Ubuntu's: its restriction of user namespaces, which the setup above may have lifted for the tests outside containers, is on.
       - name: Profiles
         run: |

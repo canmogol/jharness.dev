@@ -57,6 +57,10 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           sudo containers/install-node.sh
 
+      # Always anew, from the pins: nothing that a cache kept gets into a release. A step of its own, as its failure is a download's.
+      - name: Debian's packages, from elsewhere (a failure here is a download's)
+        run: scripts/image.sh --packages
+
       - name: The image, and what is checked on it
         run: |
           scripts/image.sh "$ARCHIVE" jharness:check

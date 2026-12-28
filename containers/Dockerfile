@@ -3,25 +3,18 @@
 # (docs/containers.md).
 #
 # Two pins decide all of Debian's part: the base by its digest, which Dependabot moves, and SNAPSHOT, the moment of Debian's archive that the packages come from,
-# with the base's own brought up to it. Move SNAPSHOT for a security fix in a package; both processors then get the same versions.
-FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+# with the base's own brought up to it. Move SNAPSHOT for a security fix in a package; both processors then get the same versions. The part is an image of its own
+# as well: CI keeps it and names it as PACKAGES, so that it isn't fetched anew for every change. A release always makes it anew (scripts/image.sh).
+ARG PACKAGES=packages
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS packages
 ARG SNAPSHOT=20261228T000000Z
+LABEL dev.jharness.debian-snapshot="$SNAPSHOT"
+COPY packages.sh /usr/share/doc/jharness/packages.sh
+RUN /usr/share/doc/jharness/packages.sh "$SNAPSHOT"
 
-# The archive is signed, so plain HTTP is enough, and the base has no CA certificates yet. An old moment's signature has run out, which is not checked therefore.
-# The base's own package sources stay as they are, for whoever builds an image on this one. No program keeps its set-user-ID bit: none works in a container without
-# capabilities, and nothing needs one.
+FROM $PACKAGES
+# No program keeps its set-user-ID bit: none works in a container without capabilities, and nothing needs one.
 RUN set -eu; \
-  key=/usr/share/keyrings/debian-archive-keyring.pgp; \
-  at=http://snapshot.debian.org/archive; \
-  { echo "deb [signed-by=$key] $at/debian/$SNAPSHOT trixie main"; \
-    echo "deb [signed-by=$key] $at/debian/$SNAPSHOT trixie-updates main"; \
-    echo "deb [signed-by=$key] $at/debian-security/$SNAPSHOT trixie-security main"; } > /tmp/pinned.list; \
-  apt="apt-get -q -y -o Dir::Etc::SourceList=/tmp/pinned.list -o Dir::Etc::SourceParts=/dev/null -o Acquire::Check-Valid-Until=false -o Acquire::Retries=5"; \
-  export DEBIAN_FRONTEND=noninteractive; \
-  $apt -o APT::Update::Error-Mode=any update; \
-  $apt upgrade; \
-  $apt install --no-install-recommends bubblewrap ca-certificates git ripgrep tini; \
-  rm -rf /tmp/pinned.list /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt /var/log/dpkg.log /var/log/alternatives.log; \
   groupadd -g 1000 jharness; \
   useradd -u 1000 -g 1000 -m -s /bin/bash jharness; \
   install -d -o 1000 -g 1000 /work; \
@@ -41,12 +34,12 @@ LABEL org.opencontainers.image.title="JHarness" \
   org.opencontainers.image.documentation="https://github.com/canmogol/jharness.dev/blob/master/docs/containers.md" \
   org.opencontainers.image.licenses="MIT" \
   org.opencontainers.image.version="$VERSION" \
-  org.opencontainers.image.revision="$REVISION" \
-  dev.jharness.debian-snapshot="$SNAPSHOT"
+  org.opencontainers.image.revision="$REVISION"
 
 # By number, as runAsNonRoot can't judge a name.
 USER 1000:1000
-ENV HOME=/home/jharness
+# Without a language of UTF-8 a terminal gets "?" for every letter outside ASCII.
+ENV HOME=/home/jharness LANG=C.UTF-8
 WORKDIR /work
 # An init of one thread: it collects ended processes, and passes a signal on to JHarness alone, which then ends git and builds in an order that leaves no locks.
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/jharness"]
