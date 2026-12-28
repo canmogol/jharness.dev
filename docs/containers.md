@@ -11,7 +11,7 @@ JHarness runs in a container with its full sandbox: agent code in its locked pro
 | `jharness.seccomp.json` | Kubernetes: `/var/lib/kubelet/seccomp/jharness.json`. Docker: any path, named on the command line | Every node |
 | `jharness.apparmor` | `/etc/apparmor.d/jharness`, loaded with `sudo apparmor_parser -r /etc/apparmor.d/jharness` | Nodes with AppArmor: Ubuntu, Debian and most images based on them |
 
-- AppArmor 3 (Ubuntu 22.04, Debian 12) doesn't know the profile's `abi <abi/4.0>,` and `userns,`. There write `abi <abi/3.0>,` and leave out the `userns,` line.
+- AppArmor 3 (Ubuntu 22.04, Debian 12) doesn't know the profile's `abi <abi/4.0>,` and `userns,`. A form for it is still to come: with only those two lines changed, bubblewrap doesn't start on Debian 12.
 - Everything in `/etc/apparmor.d` is loaded again when the node starts.
 - The node must allow user namespaces: `cat /proc/sys/user/max_user_namespaces` gives more than 0.
 - To check: `sudo aa-status | grep jharness` names the profile, and the pod below starts.
