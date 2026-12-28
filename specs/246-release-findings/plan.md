@@ -21,16 +21,16 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-27
 
 | Piece | Where |
 | --- | --- |
-| Setting the region again | `Display.#hold` in `src/cli/display.ts`, used by `print`, `draw` and `status`; `anew` at each prompt (`linereader.ts`) |
+| Setting the region again | `Display.#hold` in `src/cli/display.ts`, used by `print`, `draw` and `status`; `redrawStatus` at each prompt (`linereader.ts`) |
 | A size word with the same size | `LineReader.resized` |
 | A terminal that takes rows from the bottom and forgets the region | `Vt.resize` with `bottom`, and `Vt.forget`, in `test/support/vt.ts` |
 | Read, change, write under a lock | `changeJson` and `alone` in `src/events/privatefile.ts`; `truststore.ts`, `projectrules.ts`, `ruleseditor.ts`, `settings.ts` |
-| A test in a folder that is deleted | `isTest` of `src/net/rulechecks.ts`, asked by `deleteFolder` in `src/host/api/files.ts`, which passes `tests` in the operation's detail |
+| A test in a folder that is deleted | `isTest` of `src/net/rulechecks.ts`, which `deleteFolder` asks in `src/host/api/files.ts`; the operation's detail has the test as `tests` |
 | The line of an error, a rejected result | `src/engine/worker/worker.ts`, `realm.js` |
 | An engine's file that is cut short | `fault` in `src/engine/engine.ts` |
 | Notices below the question | `AboveWriter.silence`, called where `TerminalPrompter` stops a question |
 | The line that is open | `Tui.midLine`, now kept for its speaker; `eventprinter.ts` ends it before a line |
-| A block that streams while nobody follows | `Unseen` in `eventprinter.ts` |
+| A block that streams while nobody follows | `Unseen` in `styler.ts`, kept for each subagent by `eventprinter.ts` |
 
 ## What can go wrong
 
