@@ -81,7 +81,7 @@ profile jharness flags=(attach_disconnected,mediate_deleted) {
 ```
 
 - The rules from `network` to the last `deny` are containerd's default, but for: `deny mount` and the line for the daemon's own profile are gone, and the group from `userns` to `mount fstype` is new. So are the peers with `//&`: Ubuntu's own profiles for `/usr/bin/bwrap` attach in pods too. bubblewrap then has the label `bwrap//&jharness`, the program it starts `bwrap//&jharness//&unpriv_bwrap`, and JHarness must be able to ask and to end both. In Docker nothing is stacked, so the container job makes such labels itself (`scripts/container-check.py --machine`).
-- For AppArmor 3 `install-node.sh` writes another form: `abi/3.0`, and no `userns` line, which that version doesn't know and doesn't need.
+- For AppArmor 3 `install-node.sh` writes another form: `abi/3.0`, and no `userns` line, which that version doesn't know and doesn't need. **That isn't enough** (tried 28 December 2026: Debian 12, parser 3.0.8, kernel 6.1, bubblewrap 0.12): its `remount,` doesn't match a remount of a bind, `flags="ro, nosuid, nodev, remount, bind, silent, relatime"`. With `mount options in (ro,rw,remount,bind,silent,nosuid,nodev,noexec,relatime),` beside it agent code and builds run, but that also allows new mounts of any kind, so T012 needs a narrower rule.
 - T002 left out each addition in turn. Not needed, so not in it: `mqueue`, and binds that aren't recursive (`options=(rw,silent,bind)`), as bubblewrap makes only recursive ones. Each of the others stops the engine or a child when it is missing; `proc` only where a new `/proc` is allowed.
 - The mount rules follow what bubblewrap 0.11 and 0.12 do. When a new bubblewrap needs more, the container job fails; the image has its version from Debian 13, and other images are at their owner's risk, which the guide says.
 
@@ -106,9 +106,16 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 | Which `/proc` was found | Only bubblewrap's own message on `/proc` counts as a refusal: a machine without room for another process doesn't lead to the shared one |
 | Why it can't start | New `src/process/confined.ts`: reads `Seccomp:` of `/proc/self/status` and `/proc/self/attr/current` once, and turns bubblewrap's message into the text of section 6. Used by `noEngine` and `detect` in place of the fixed `NAMESPACES` |
 | The memory limit | New `src/events/memorylimit.ts`: own cgroup from `/proc/self/cgroup`, the files under `/sys/fs/cgroup`, upwards; the folder's own file where the path isn't there, as with a hidden cgroup path |
-| The heap limit | Where the profiles become `Limits` (`src/host/hostapi.ts`), for main, subagents and plugins |
-| The watch | New `src/agent/memorywatch.ts`: `anon`, `shmem` and unreclaimable kernel memory of `memory.stat` (version 1: `total_rss`, `total_shmem`), every 50 ms while something runs; the memory of each run's tree from `/proc`. Off without a limit, and where systemd gives each engine a cgroup of its own |
-| Ending a run | The engine's `halt` with a reason of its own; for processes what a stop does today (`askThenKill` would wait too long: killed at once) |
+| The heap limit | In `src/engine/engine.ts`, at each start of a process, so for main, subagents, plugins and hooks, and with the limit as it is then |
+| The watch | New `src/events/memorywatch.ts`, one for the whole program, since the engine and the process runner both start what it watches and neither may import the other (as `kin.ts`). `anon`, `shmem`, `sock` and unreclaimable kernel memory of `memory.stat` (version 1: `total_rss`, `total_shmem`), and swap where the container may use it. Off without a limit, and where systemd gives each engine a cgroup of its own |
+| How often it looks | As soon as the room could be used up at 32 MB in a millisecond, or at 4 MB for each processor where that is more; at least every 250 ms, at most every millisecond. The figure has to be above what any machine does: the first one, 8 MB, was below, so that the next look came after the memory was gone (seen on ARM64 in CI, and on x86-64 with huge pages) |
+| When it acts | At the margin, and earlier the faster the use grows: by what grows in 4 ms, at most a quarter of the limit |
+| Its turn | What is watched gets the lowest priority right after its start, and so does all that it starts. Only where the watch is on |
+| The limit | Read again about once a second, as a pod's can be changed while it runs |
+| Several sessions | Each sees the sandboxes of the others under the same limit in `/proc`, by the mark in the arguments of their bubblewrap and by their control group, as the containers of a pod may see each other. It leaves the larger run to its session for 10 ms, and as long as memory comes back, then acts itself; the reason says which it was |
+| Who holds the most | One pass over `/proc` at the moment of the choice, 15 µs for a process: the tree below each run's bubblewrap by parents, `RssAnon` and `VmSwap` of each, and the larger of the shared memory of one process and the files in the sandbox's `/tmp` and `/dev`, which lie in memory |
+| Ending a run | The engine's `halt` with a reason of its own. For processes what a stop does today, which kills them at once. git alone is asked first, for 100 ms, as it leaves its lock files behind otherwise |
+| Ended by the kernel after all | Where the kernel ends a single process (Docker), the count `oom_kill` of `memory.events` has grown when a run was killed by nobody we know: it gets the reason too |
 | `-p` | `src/cli/headless.ts`: a session that has opened and can run no agent code gives `startFailed`, with the session's id, before the prompt is sent |
 | Notices | `NO_SCOPE` in `engine.ts` gets its other wording from the limit |
 | The image | `containers/Dockerfile`, with the two programs from an archive; `scripts/image.sh` builds, `scripts/image-check.sh` tests |
@@ -183,12 +190,74 @@ The folder must be writable for user 1000; the guide says what to do where the u
 | A kernel refuses a mount on `/proc/N` | Then the child doesn't start and the sandbox counts as missing: closed, never open |
 | JHarness is started by a process that ends before it | Its parent is then process 1, which is covered |
 | A build grows faster than the watch looks | The pod is ended, as today. AC-12 measures it with a program that takes memory as fast as it can; if a tenth isn't enough, the margin grows |
-| Another program in the pod holds the memory | The watch ends JHarness's largest run once; if that doesn't help it says so and stops ending runs until there is room again |
+| Another program in the pod holds the memory | See [the watch](#the-watch-how-it-could-do-harm) |
 | A subagent, a language server or the local reviewer is the largest | It is ended like a run, with the same reason; each has its way to go on or to say so today |
 | The limit of a pod is changed while it runs | It is read again at each start of a run |
 | Machines without a container but with a limit on the user's session | The same rule holds; without a limit nothing changes |
 | The k3s job is slow or its download fails | Not a check of pull requests; nightly and for releases, where it may be started again |
 | Two versions of the profiles on the nodes and in the image | Each file names its version in a comment or field that `--check` compares. The names stay the same as long as an old image works with the new file |
+
+### The watch: how it could do harm
+
+Written before it was built; each row has a test or a measurement in `test/events/memorywatch.test.ts`, `test/process/memoryend.test.ts` or `scripts/memory-check.py`, or says what stays open.
+
+| It could | How | Answer |
+| --- | --- | --- |
+| **End the wrong thing** | Two sessions in one container each end one of their own, though one was enough | Only the one with the largest run acts; the other waits a moment, and as long as memory comes back |
+| | The memory is held by another program in the container, and ours is only the largest of ours | A run is ended only where that brings the use below a mark: the margin from the limit, or half of it. Else it is left alone, and the user is told once that others hold the memory |
+| | Files in the sandbox's `/tmp` or `/dev/shm` lie in memory and belong to no process | Counted for the run whose sandbox they are in; they go with it |
+| | Processes that share memory count it several times | Shared memory counts once for a run. What forked processes still share of their parent's own memory counts for each: such a run may seem to be the largest when it isn't. Open: only `smaps_rollup` could tell, at 5 to 10 ms for a gigabyte |
+| | The largest is an idle server, and a build that grows is smaller | The largest it is (spec): it frees the most. A language server starts again once, an MCP server says why it is gone |
+| | A number of `/proc` is another process's by then | Only processes below a bubblewrap that is still ours, in the pass right before; the kill goes through the runner, as each stop does |
+| | JHarness itself is what grows | It is never ended. It counts as "others" |
+| **End too much** | An ended run needs time to give its memory back, 100 ms and more for a gigabyte, and the next look ends another | Nothing else is ended for that time, unless the use grows on meanwhile |
+| | Another program keeps the use just below the limit for good, so that each run would be ended as it starts | The rule of the first row: with the others alone above both marks nothing is ended |
+| | Files read from the disk fill the container's memory | They don't count: the kernel gives them up first. In version 1 the kernel's own part isn't counted, as it can't be told what of it could be given back |
+| | The container may use swap, so there is room | Swap that it may use and the machine has free counts as room |
+| | An engine that waits for a build is ended and takes the build along | Only when the engine holds the most, which its heap limit keeps below 256 MB |
+| | A limit on a computer: a terminal in a scope with `MemoryMax`, a systemd service | Off where systemd gives each engine a cgroup of its own. The heap rule holds there too |
+| **End too late** | A program takes memory faster than JHarness looks | The look comes earlier the less room there is; the margin has to last for the look, the choice and the kill. Measured, see below |
+| | The container may use only a part of a processor, or a build has more processes than there are | What is watched has the lowest priority |
+| | JHarness's thread is busy: 20 ms are allowed, the collector may take more | Not covered but by the margin |
+| | JHarness was stopped with Ctrl-Z while a build goes on | Not covered: nobody looks |
+| | Several runs grow at once | The largest first, then the next as soon as the use grows on |
+| **Cost time** | Looks while nothing much happens, such as with a language server that runs all day | 30 looks a second with a gigabyte of room, none when nothing runs. See the figures below |
+| | Hundreds of processes in a build | Read only when something is to be ended |
+| **Lose something** | git is killed while it writes | It is asked first, and what it leaves is told as for any stopped git |
+| | A run that was killed looks like an answer: `rg` that found less, a check that passed | Exit code 137, and the reason as the last line of the output; a search fails with the reason |
+| | The reason is lost when the run is stopped by the user or its time at the same moment | The first end counts |
+| **Be turned off or misled** | A build can't write the cgroup's files: they are read-only in a container, and none are in its sandbox | — |
+| | A build hides what it holds: another name, a process group of its own, a parent that ended | The tree goes by the sandbox's first process, which gets every orphan in it |
+| | A build ends its main thread while other threads go on: `/proc/PID/status` then shows no memory for it | Accepted. It counts as others' memory, and past the second mark the largest run that is known goes, or the user is told |
+| | The files can't be read, or say something odd | No limit is found, as today |
+
+### Measured
+
+Real program, Docker with `memory.oom.group=1`, x86-64, kernel 7.0, 28 December 2026. In each cell how many of the runs held, and the most that was in use in MB: "held" means that JHarness ended the build, the kernel nothing, and the next step worked.
+
+| Build | Processors | Huge pages `always`: 512 MB | 1 GB | 2 GB | `madvise`, the default: 512 MB | 1 GB | 2 GB |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| One process, Node.js, files in `/tmp`, beside a larger idle one, one after another | 4, 1, ½ | all 15 (512) | all 15 (954) | all 15 (1,855) | all 15 (453) | all 15 (926) | all 15 (1,854) |
+| Four, 5 MB/ms together | 4 | 6/6 (449) | 6/6 (922) | 6/6 (1,844) | 6/6 (448) | 6/6 (921) | 6/6 (1,844) |
+| | 1 | 6/6 (452) | 6/6 (924) | 6/6 (1,854) | 6/6 (462) | 6/6 (924) | 6/6 (1,852) |
+| | ½ | 6/6 (462) | 6/6 (927) | 6/6 (1,864) | 6/6 (456) | 6/6 (924) | 6/6 (1,853) |
+| Four without a pace | 4 | 6/6 (451) | 6/6 (921) | 6/6 (1,846) | 6/6 (447) | 6/6 (928) | 6/6 (1,841) |
+| | 1 | 6/6 (480) | 6/6 (936) | 6/6 (1,846) | 6/6 (452) | 6/6 (934) | 6/6 (1,849) |
+| | ½ | 6/6 (451) | 6/6 (929) | 6/6 (1,868) | 6/6 (445) | 6/6 (928) | 6/6 (1,859) |
+| Four that ask the kernel for 16 MB in one call, which no build does | 4 | 6/6 (494) | 6/6 (980) | 6/6 (1,855) | 6/6 (461) | 6/6 (927) | 6/6 (1,845) |
+| | 1 | **5/6** (488) | 6/6 (994) | 6/6 (1,886) | 6/6 (485) | 6/6 (941) | 6/6 (1,870) |
+| | ½ | **4/6** (512) | 6/6 (961) | **5/6** (1,960) | **5/6** (477) | 6/6 (952) | 6/6 (1,869) |
+
+- **What they take,** by themselves with four processors: one process 1.5 MB in a millisecond, four without a pace 5 to 6, four in large pieces 9 to 10, and up to 17 over 5 ms with huge pages `always`. The reviewer measured 11 to 16.
+- **ARM64** (GitHub's runner, four processors, `madvise`, one round each): one process takes 3.6 MB in a millisecond, four without a pace 13.5, four in large pieces 17.7. All builds that decide held at 512 MB, 1 and 2 GB, at most 446, 924 and 1,847 MB in use, and so did four without a pace (446, 903, 1,819). Four in large pieces held at 512 MB and 2 GB; **at 1 GB the kernel ended the container**.
+- **Agent code in small containers on a fast machine** ends by the container's limit instead of its heap limit at times (ARM64: 3 of 5 at 200 MB, 5 of 5 at 260 MB, 3 of 5 at 384 MB), as the mark comes earlier the faster the use grows. Both name a limit, and the next step works.
+- **The first version lost** four processes at 1 and 2 GB on ARM64 in CI and here with huge pages: it planned the next look for 8 MB in a millisecond. A table made before that said that it held, by luck: huge pages were off, and the moment of the start fitted.
+- **What the watch costs:** 25 µs for a look on an idle machine, 0.1 to 0.4 ms when all processors are busy. In all, 0.2 to 0.6 % of a processor with 750 MB of room or more, 2.5 % with 160 MB, 8 % in the last 30 MB before the mark, on top of the 2.5 % that a waiting session takes anyway. Nothing when nothing runs, and without a limit.
+- **Two sessions** in one container of 512 MB, 1 and 2 GB, one with a build that grows and one with a steady 200 to 400 MB: the first ended its build, the other lost nothing, 6 of 6. With two that grow, each ended its own, the larger first.
+- **A limit that changes** under a running build: raised from 512 to 1,500 MB, a build of 700 MB went through; lowered from 1,500 to 800 MB, it was ended at 717 MB.
+- **Agent code:** five bombs each at 200, 260, 300, 384 and 512 MB: all ended by the heap limit, at most 124, 183, 224, 306 and 306 MB in use, no kill by the kernel.
+- **Version 1** (Debian 12, kernel 6.1) held with the first version, at 512 MB and 1 GB; not tried again.
+- **128 MB for JHarness itself are too few for a long session.** Its own memory, without files: 104 to 127 MB with 100 steps, 146 MB after 450 steps with a window of 200,000 tokens, 172 MB with 1.2 MB of conversation, 224 to 393 MB with 9 to 13 MB, which is more than a million tokens. The rule still holds, as the watch then ends agent code before the heap limit does: after 100 steps, three bombs at 300 and 384 MB ended with the container's limit, and the kernel killed nothing.
 
 ## Order
 

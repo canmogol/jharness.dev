@@ -148,13 +148,14 @@ def machine_proc():
         box = (events.get("sandbox.os") or [{}])[0]
         reason = box.get("reason", "")
         check(f"{name}: sandbox.os says why no child gets it", box.get("available") is False and "proc" not in box and why in reason, box)
-        # Without numbers of its own in /proc JHarness doesn't find its engine's processes either.
         if name == "--pid=host":
             check(f"{name}: agent code runs, and git and tools say why they don't", code == 0 and "SAID 42 | NO git: cannot run git: no OS sandbox (" in err
                   and "NO tool: cannot run peek: no OS sandbox (" in err, err)
+            check(f"{name}: the start says it", "Git, builds and other programs can't run here" in err, err)
         else:
-            check(f"{name}: no tool ran", "read some" not in err, err)
-        check(f"{name}: the start says it", "Git, builds and other programs can't run here" in err, err)
+            # Without numbers of its own in /proc JHarness doesn't find its engine's processes either.
+            check(f"{name}: nothing ran, and no model was asked", code == 2 and "SAID" not in err and not {"model.request", "model.completed"} & set(events), (code, err))
+            check(f"{name}: the start says why", "The agent can't run any code here" in err and why in err and "may be damaged" not in err, err)
 
 
 def needed():

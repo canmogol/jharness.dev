@@ -66,6 +66,7 @@ export class AgentEngine {
       output: t.output, durationMs: Math.floor(t.ms), ...t.unstarted && { unstarted: true },
     };
     if (t.limit === "wallClock") this.#publish("sandbox.watchdog", { step: "context_close", wallClockMs: this.profile.limits.wallMs });
+    if (t.memory) this.#publish("memory.stopped", { ...t.memory });
     if (r.status === "limit") this.#publish("sandbox.limit_exceeded", { limit: r.limit, message: r.error });
     this.#publish("sandbox.run_completed", { status: r.status, durationMs: r.durationMs, ...bad && { error: r.error, line: r.line }, ...left });
     return r;

@@ -11,6 +11,7 @@ import type { HostType } from "../events/eventtypes.ts";
 import type { Fields } from "../events/json.ts";
 import * as Kin from "../events/kin.ts";
 import { peek, pipe } from "../events/libc.ts";
+import { memoryWatch, type Ended } from "../events/memorywatch.ts";
 import * as P from "../events/paths.ts";
 import { BWRAP } from "./bubblewrap.ts";
 import { Cancel, Interrupted } from "./cancel.ts";
@@ -39,8 +40,8 @@ const SETUP = 15_000;
 export const TOO_SLOW = "bubblewrap didn't set its sandbox up in time; is the machine very busy?";
 /** How long the last output of a process that ended is waited for at most, and a killed one's end. */
 const GRACE = 5000;
-/** How long a git that was asked to end may take before it is killed. */
-const ASKED = 2000;
+/** How long a git that was asked to end may take before it is killed, and when memory runs out meanwhile. */
+const ASKED = 2000, ASKED_SHORT = 100;
 const BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 export type Env = Readonly<Record<string, string>>;
@@ -72,6 +73,10 @@ export class Child {
   /** The ends to read, whoever takes them closes them. */
   readonly stdout: number;
   readonly stderr: number | null;
+  /** Why it was ended, when that was for want of memory (events/memorywatch.ts). */
+  endedFor: string | null = null;
+  /** Whether JHarness has killed it, for whatever reason. */
+  killed = false;
 
   /**
    * Starts `argv` with exactly `env`: stdin from /dev/null or a pipe, stdout and stderr as pipes (or stderr into stdout), the given
@@ -119,6 +124,7 @@ export class Child {
    * @param afterLook runs between the snapshot of the tree and the kill; tests use it to widen that window
    */
   async killTree(wrapper: boolean, afterLook: () => void = () => {}): Promise<void> {
+    this.killed = true;
     let tree: Running[] = [];
     // Alive means not reaped, so its number is still its own.
     for (const end = performance.now() + WRAPPER_START; this.alive; await Bun.sleep(2)) {
@@ -155,7 +161,10 @@ export class Child {
   /** Asks this process alone to end (SIGTERM). */
   ask(): void { this.#p.kill("SIGTERM"); }
   /** Kills it alone. */
-  kill(): void { this.#p.kill("SIGKILL"); }
+  kill(): void {
+    this.killed = true;
+    this.#p.kill("SIGKILL");
+  }
 }
 
 /**
@@ -427,7 +436,11 @@ export interface ProcessResult {
   readonly durationMs: number;
   /** Spec 197: paths a failed run's output names that the child's root on Linux didn't hold. */
   readonly unlisted: readonly string[];
+  /** Spec 247: why it was ended for want of memory; its exit code is that of a killed program, and the output ends with this. */
+  readonly endedFor?: string;
 }
+/** The reason as the last line of what the program said. */
+const lastLine = (why: string): string => `[${why}]\n`;
 /**
  * Spec 216: a run's standard output as bytes, apart from its error stream, for output that is parsed (git ... -z) and must not be
  * mixed with the program's own messages.
@@ -442,6 +455,8 @@ export interface Separate {
   readonly stderr: string;
   readonly timedOut: boolean;
   readonly durationMs: number;
+  /** As in ProcessResult. */
+  readonly endedFor?: string;
 }
 
 /**
@@ -456,6 +471,8 @@ class Capture {
   #total = 0;
   constructor(tailChars: number) { this.#tailChars = tailChars; }
 
+  /** Adds a line of JHarness's own after what the program said. */
+  add(line: string): void { this.keep((this.#tail === "" || this.#tail.endsWith("\n") ? "" : "\n") + line); }
   keep(s: string): void {
     this.#total += s.length;
     if (this.#full.length < FULL_OUTPUT_CHARS) this.#full += s.slice(0, FULL_OUTPUT_CHARS - this.#full.length);
@@ -689,11 +706,12 @@ export class ProcessRunner {
       const c = new Child(launch.argv, { cwd: run.cwd, env: run.env, pipeStdin, merge, descriptors: launch.descriptors,
         ownGroup: run.askFirst && !this.#wraps });
       const stops = new Stop(async gaveUp => {
-        if (run.askFirst) return askThenKill(c, this.sandbox.wrappers(run.grants), { gaveUp });
+        if (run.askFirst) return askThenKill(c, this.sandbox.wrappers(run.grants), { gaveUp, ...c.endedFor !== null && { asking: ASKED_SHORT } });
         await c.killTree(this.#wraps);
         return true;
       });
       this.#running.set(c, stops);
+      this.#watchMemory(c, run, stops);
       void c.ended.then(() => this.#running.delete(c));
       return { c, stops };
     } catch (e) {
@@ -705,6 +723,25 @@ export class ProcessRunner {
       });
       throw stopped ? e : new Error(why, { cause: e });
     }
+  }
+
+  /** Spec 247: in a container with a memory limit it may be ended before that is reached. */
+  #watchMemory(c: Child, { exe }: Prepared, stops: Stop): void {
+    const by = this.#origin(), watched = memoryWatch.add({
+      name: exe.name, pid: c.pid,
+      tell: notice => this.#publish("session.log_notice", { notice }, by),
+      end: (e: Ended) => {
+        if (!c.alive || stops.begun) return;
+        c.endedFor = e.reason;
+        void stops.stop().catch(() => {}); // whoever waits for the run stops it again
+        this.#publish("memory.stopped", { ...e }, by);
+      },
+    });
+    // Before anybody else hears of its end.
+    void c.ended.then(() => {
+      const bySystem = watched.over();
+      if (!c.killed && c.exitCode === 137) c.endedFor = bySystem;
+    });
   }
 
   /** The secrets that are never shown: the run's own, and the proxy password, which children get in their proxy URL. */
@@ -730,7 +767,8 @@ export class ProcessRunner {
         await stopped();
         throw gone ? interrupted(exe.name) : new StoppedRunning(exe.name, stops.end);
       }
-      return { timedOut: !inTime, goesOn: gone ? null : stops.end };
+      // The first end counts: its time may run out while it goes for want of memory.
+      return { timedOut: !inTime && c.endedFor === null, goesOn: gone ? null : stops.end };
     } finally { signal?.removeEventListener("abort", stop); }
   }
 
@@ -776,11 +814,14 @@ export class ProcessRunner {
       });
     });
     await finished(reader);
-    const r = capture.result(timedOut ? -1 : filter?.exitCode(c.exitCode) ?? c.exitCode, timedOut, ms()), output = await forEvent(r, shown);
+    const why = c.endedFor;
+    if (why !== null) capture.add(lastLine(why));
+    const r = capture.result(timedOut ? -1 : why !== null ? 137 : filter?.exitCode(c.exitCode) ?? c.exitCode, timedOut, ms()), output = await forEvent(r, shown);
     this.#publish("process.completed", {
-      executable: exe.name, exitCode: r.exitCode, durationMs: r.durationMs, timedOut, output, outputTruncated: r.fullTruncated,
+      executable: exe.name, exitCode: r.exitCode, durationMs: r.durationMs, timedOut, output, outputTruncated: r.fullTruncated, ...why !== null && { reason: why },
     });
     if (goesOn) throw new StillRunning(exe.name, goesOn);
+    if (why !== null) return { ...r, endedFor: why };
     return r.exitCode === 0 || timedOut ? r : { ...r, unlisted: this.#unlisted(run, r.full) };
   }
 
@@ -817,13 +858,16 @@ export class ProcessRunner {
       this.#publish("process.completed", { executable: exe.name, exitCode: -1, durationMs: ms(), timedOut: false, cancelled: true, output: "", outputTruncated: false });
     });
     const [whole] = await Promise.all([finished(out), finished(err)]);
-    const exitCode = timedOut ? -1 : c.exitCode, durationMs = ms(), stdout = Buffer.concat(pieces), stderr = said.result(0, false, 0).full;
+    const why = c.endedFor;
+    if (why !== null) said.add(lastLine(why));
+    const exitCode = timedOut ? -1 : why !== null ? 137 : c.exitCode, durationMs = ms(), stdout = Buffer.concat(pieces), stderr = said.result(0, false, 0).full;
     const shown = stderr + stdout.toString();
     this.#publish("process.completed", {
       executable: exe.name, exitCode, durationMs, timedOut, output: shown.slice(0, FULL_OUTPUT_CHARS), outputTruncated: cut || shown.length > FULL_OUTPUT_CHARS,
+      ...why !== null && { reason: why },
     });
     if (goesOn) throw new StillRunning(exe.name, goesOn);
-    return { exitCode, stdout, stdoutCut: each ? !whole || failed : cut, stderr, timedOut, durationMs };
+    return { exitCode, stdout, stdoutCut: each ? !whole || failed : cut, stderr, timedOut, durationMs, ...why !== null && { endedFor: why } };
   }
 
   /**
@@ -861,7 +905,7 @@ export class ProcessRunner {
         // Under the agent that started it, whichever turn is running now.
         this.#publish("process.completed", {
           executable: exe.name, process: id, exitCode: b.exitCode, durationMs: b.durationMs, timedOut: false, stopped: b.stopped,
-          output: b.tail(FULL_OUTPUT_CHARS), outputTruncated: b.total > FULL_OUTPUT_CHARS,
+          output: b.tail(FULL_OUTPUT_CHARS), outputTruncated: b.total > FULL_OUTPUT_CHARS, ...b.endedFor !== null && { reason: b.endedFor },
         }, by);
         o.onExit?.(b);
       });
@@ -966,8 +1010,9 @@ export class Live {
    * What its sandbox was built with when it started: the same for as long as it runs.
    */
   hides(file: string): boolean { return this.#on.hides(file); }
-  /** The last 4 KB the process wrote to stderr. */
-  get stderr(): string { return this.#said; }
+  /** The last 4 KB the process wrote to stderr, and why it was ended for want of memory. */
+  get stderr(): string { return this.endedFor === null ? this.#said : this.#said + (this.#said === "" || this.#said.endsWith("\n") ? "" : "\n") + lastLine(this.endedFor); }
+  get endedFor(): string | null { return this.#c.endedFor; }
 
   /**
    * Waits for the process to end and for its stderr to be read to the end (spec 153): its exit code (128 + N when signal N killed
@@ -985,7 +1030,7 @@ export class Live {
   async #close(): Promise<void> {
     const c = this.#c;
     if (c.alive) await c.killTree(this.#wrapped);
-    else if (c.exitCode !== 0) {
+    else if (c.exitCode !== 0 && c.endedFor === null) {
       // It ended by itself, failing: an MCP or language server that couldn't start, perhaps for a folder its root lacks.
       await within(this.#err.done, 200);
       this.#on.failed(this.#said);
@@ -995,6 +1040,7 @@ export class Live {
     if (!await within(this.#err.done, 200)) this.#err.stop();
     this.#on.ended({
       executable: this.#name, exitCode: c.exitCode, durationMs: Math.floor(performance.now() - this.#t0), timedOut: false, output: "", outputTruncated: false,
+      ...c.endedFor !== null && { reason: c.endedFor },
     });
   }
 }
@@ -1056,11 +1102,14 @@ export class Background {
     });
     this.ended = c.ended.then(() => finished(reader)).then(() => {
       this.#exitCode = this.stopped ? -1 : c.exitCode;
+      if (this.endedFor !== null) this.#out += (this.#out === "" || this.#out.endsWith("\n") ? "" : "\n") + lastLine(this.endedFor);
       onExit(this);
     });
     this.ended.catch(() => {}); // for a watcher that fails: `stop` tells its caller
   }
   get alive(): boolean { return this.#c.alive; }
+  /** Why it was ended for want of memory, or null; also when it was stopped. */
+  get endedFor(): string | null { return this.stopped ? null : this.#c.endedFor; }
   /** The exit code once it ended (-1 when stopped), else null. */
   get exitCode(): number | null { return this.#exitCode; }
   get durationMs(): number { return Math.floor(performance.now() - this.#t0); }

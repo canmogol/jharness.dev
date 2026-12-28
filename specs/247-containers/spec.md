@@ -42,7 +42,7 @@ Both start from the default profile that the container would have anyway, and ad
 | Needed on | Every node | Nodes with AppArmor (Ubuntu, Debian, most images based on them) |
 
 - **Without AppArmor on the node** the field must be left out of the pod: Kubernetes refuses a pod that names a profile there.
-- **AppArmor 3** (Ubuntu 22.04, Debian 12) knows neither `abi/4.0` nor `userns`. The install script leaves out those two lines there. Both forms were parsed by 3.0.4 and 3.0.8.
+- **AppArmor 3** (Ubuntu 22.04, Debian 12) knows neither `abi/4.0` nor `userns`. The install script leaves out those two lines there. Both forms were parsed by 3.0.4 and 3.0.8, but on Debian 12 bubblewrap doesn't start with the second one, as its `remount,` doesn't match a remounted bind. T012 finds a form that works, or the first version claims only nodes with AppArmor 4.
 - **No drift.** `scripts/seccomp-profile.py` makes the seccomp file from the pinned base and the five names; `lint` makes it again and compares the bytes. A test starts the engine and a child with each of the five left out, so that a name nobody needs any more is found. Another tries what must stay refused. The nightly run says when Docker's default has changed.
 - **On the nodes:** `containers/install-node.sh`, run by whatever sets the nodes up (cloud-init, Ansible, a node image). `--check` says what is missing, `--remove` takes both away. `containers/kubernetes/node-profiles.yaml` is an example of a DaemonSet that runs the same script, for clusters whose nodes nobody logs in to; that pod is privileged and has a namespace of its own.
 - **Nodes without the profiles.** The script prints the command that labels a node, and the examples select that label. A pod on another node doesn't start (section 5).
@@ -154,9 +154,11 @@ JHarness reads what the pod may use: the smallest limit from its own cgroup upwa
 
 With a limit L:
 
-1. **128 MB are JHarness's own.** It held 33 to 61 MB in small sessions; a long one takes more.
+1. **128 MB are JHarness's own.** It held 33 to 61 MB in small sessions, 104 to 127 MB after about 100 steps, 146 MB after 450 steps with a window of 200,000 tokens, and 224 to 393 MB with a conversation of 9 to 13 MB. The figure stays all the same: a larger one would take memory from agent code in every small pod, and the watch of point 3 covers a long session.
 2. **One run of agent code** gets at most L − 128 MB, but not under 64 MB, and never more than the settings say. From 384 MB on that is the usual 256 MB.
-3. **The whole pod is watched** while runs or processes of JHarness are under way. When what can't be given back comes near L (a tenth is left, at least 64 MB), the run or build that holds the most is ended, with the reason. The kernel would end the whole container instead: Kubernetes sets `memory.oom.group=1`.
+3. **The whole pod is watched** while runs or processes of JHarness are under way. When what can't be given back comes near L (a tenth is left, at least 64 MB), the run or build that holds the most is ended, with the reason. The kernel would end the whole container instead: Kubernetes sets `memory.oom.group=1`. What is watched runs with the lowest priority, so that JHarness gets its turn. Of several sessions in one pod each ends only its own, the one with the largest run first.
+
+**Not where systemd gives each engine a limit of its own**, as on computers: the watch is off there, though builds get no limit. The same holds in an Incus or LXC container with a memory limit and a systemd user session. Not extended now; the guide says it.
 
 Measured with five memory bombs in a row, as Docker containers, bombs in agent code only:
 
@@ -190,6 +192,7 @@ What JHarness says at the start:
 | Only AppArmor named | Seccomp refuses the namespace | Seccomp's named |
 | Both named, namespaces turned off on the node | Refused | `user.max_user_namespaces` named |
 | Runs as root | Refused | "Run it as a normal user" |
+| The machine's `/proc` mounted over the container's (`-v /proc:/proc`) | Nothing runs: JHarness finds neither the engine's processes nor a build's in it, to watch and to end them | The mount named |
 
 The text, where agent code can't run:
 

@@ -254,6 +254,10 @@ jobs:
       - name: What the profiles allow and refuse, and what is said without them
         run: python3 -I scripts/container-check.py --machine
 
+      # One kill by the system ends all, as in a pod.
+      - name: Memory limits, agent code and builds that take all they can get
+        run: python3 -I scripts/memory-check.py --group
+
       # Without a cgroup of the engine's own, which no container has; the 30 s cases too.
       - name: Limits and escape attempts on the built engine
         run: |

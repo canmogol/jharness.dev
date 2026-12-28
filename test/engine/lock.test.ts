@@ -81,8 +81,9 @@ describe.if(LINUX)("a running engine", () => {
     async function first(options: string, env: Record<string, string> = {}): Promise<unknown> {
       const session = Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].flatMap(k => process.env[k] ? [[k, process.env[k]!]] : []));
       const host = Bun.spawn([process.execPath, "-e", `
-        const { Engine, PROFILES, NO_SCOPE } = await import(${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")}), notices = [];
-        const e = new Engine(PROFILES.main, { program: ${JSON.stringify(ENGINE)}, spare: false, onNotice: n => { notices.push(n === NO_SCOPE); }, ${options} });
+        const { Engine, noScope, PROFILES } = await import(${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")}), notices = [];
+        const { limitNow } = await import(${JSON.stringify(import.meta.dir + "/../../src/events/memorylimit.ts")});
+        const e = new Engine(PROFILES.main, { program: ${JSON.stringify(ENGINE)}, spare: false, onNotice: n => { notices.push(n === noScope(limitNow())); }, ${options} });
         const runs = [await e.run("1 + 1", () => "{}"), await e.run("2 + 2", () => "{}")];
         e.close();
         console.log(JSON.stringify([...runs.map(r => r.value ?? r.status), notices]));`], { env: { PATH: "/usr/bin:/bin", ...session, ...env }, stdin: "ignore", stdout: "pipe", stderr: "inherit" });

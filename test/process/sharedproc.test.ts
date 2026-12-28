@@ -5,7 +5,8 @@ import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import { BWRAP, bubblewrapArgs, emptyFile } from "../../src/process/bubblewrap.ts";
 import { ChildSandbox, newProcForTests, refusesProc } from "../../src/process/childsandbox.ts";
-import { inFirstNamespace, procIsOurs } from "../../src/process/confined.ts";
+import { inFirstNamespace } from "../../src/events/pidnamespace.ts";
+import { procIsOurs } from "../../src/process/confined.ts";
 import { Executable } from "../../src/process/executables.ts";
 import { userHomeForTests } from "../../src/process/hostpaths.ts";
 import { HostSockets } from "../../src/process/hostsockets.ts";
@@ -293,6 +294,12 @@ describe.if(LINUX)("which machine", () => {
     expect(s.reason).toContain("/proc here is another process namespace's");
     expect(s.reason).toContain("-v /proc:/proc");
   });
+  // unshare --pid without --mount-proc: a stop would look for the program's processes under numbers that are others'.
+  test("nothing runs beside one, even where a new one can be mounted", async () => {
+    newProcForTests(true, true, false);
+    const s = await ChildSandbox.detect(policyOf(b));
+    expect([s.available, s.reason]).toEqual([false, expect.stringContaining("/proc here is another process namespace's")]);
+  });
   test("whose /proc it is shows in the numbers it has for JHarness", () => {
     expect(procIsOurs()).toBeTrue();
     const code = `import { procIsOurs } from ${JSON.stringify(import.meta.dir + "/../../src/process/confined.ts")}; console.log(procIsOurs());`;
@@ -312,7 +319,7 @@ describe.if(LINUX)("which machine", () => {
     const first = readlinkSync("/proc/self/ns/pid") === "pid:[4026531836]";
     expect(inFirstNamespace()).toBe(first);
     // One below it is another.
-    const code = `import { inFirstNamespace, procIsOurs } from ${JSON.stringify(import.meta.dir + "/../../src/process/confined.ts")}; console.log(inFirstNamespace());`;
+    const code = `import { inFirstNamespace } from ${JSON.stringify(import.meta.dir + "/../../src/events/pidnamespace.ts")}; console.log(inFirstNamespace());`;
     const r = Bun.spawnSync([BWRAP, "--unshare-pid", "--dev-bind", "/", "/", process.execPath, "-e", code], { env: {}, stderr: "pipe" });
     expect(r.stdout.toString() + r.stderr.toString()).toBe("false\n");
   });

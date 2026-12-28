@@ -199,14 +199,14 @@ export async function open(): Promise<Tty> {
   const take = (on: boolean): void => {
     if (on === raw) return;
     raw = on;
-    // Until now the terminal made a line end of Enter, which is another key at the prompt.
+    // Until now the terminal made a line end of Enter, which is another key at the prompt, and Linux's a NUL of Ctrl-D.
     cooked = on && !dumb && readable(0);
     if (!dumb) try { stdin.setRawMode(on); } catch { /* the window is closed; reading says so */ }
     if (on) stdin.resume(); else stdin.pause();
   };
   stdin.on("data", (b: Buffer) => {
     const text = decoder.decode(b, { stream: true });
-    input.type(cooked ? text.replaceAll("\n", "\r") : text);
+    input.type(cooked ? text.replaceAll("\n", "\r").replaceAll("\0", "\x04") : text);
     cooked = false;
   });
   stdin.on("end", () => input.end());

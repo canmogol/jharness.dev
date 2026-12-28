@@ -2,6 +2,7 @@
 // and the advice for a computer (a sysctl, a profile for Ubuntu) would lead them nowhere. JHarness counts itself as held when a system call filter is on it
 // already, or an AppArmor profile: both come from what started it. That may be a container, and as well a systemd service or a Flatpak app on a computer.
 import { existsSync, readFileSync, readlinkSync } from "node:fs";
+import { inFirstNamespace } from "../events/pidnamespace.ts";
 
 /** What holds this process from outside. */
 export interface Confined {
@@ -10,13 +11,6 @@ export interface Confined {
   readonly apparmor: string | null;
   /** Whether it looks like a container's doing. */
   readonly container: boolean;
-}
-/** The kernel's own number for the process namespace that the machine starts with (PROC_PID_INIT_INO in its proc_ns.h). */
-const FIRST = "pid:[4026531836]";
-/** Whether this process sees every process of the machine; also when that can't be told. */
-export function inFirstNamespace(): boolean {
-  try { return readlinkSync("/proc/self/ns/pid") === FIRST; }
-  catch { return true; }
 }
 /**
  * Whether /proc is that of JHarness's own process namespace. In one of another, the machine's or that of a container around this one, the numbers are others.

@@ -9,6 +9,8 @@ import type { FileSink, Subprocess } from "bun";
 import * as Environment from "../events/environment.ts";
 import type { Fields } from "../events/json.ts";
 import * as Kin from "../events/kin.ts";
+import { inMb, limitNow, OWN as KEPT, type MemoryLimit } from "../events/memorylimit.ts";
+import { memoryWatch, type Ended } from "../events/memorywatch.ts";
 import { VERSION } from "../events/version.ts";
 import { usage } from "./mac.ts";
 import { outer } from "./seccomp.ts";
@@ -65,6 +67,8 @@ export interface Result {
   peakMB: number;
   /** No worker started, so none of the code ran. */
   unstarted?: true;
+  /** What it held when it was ended for want of memory in the container. */
+  memory?: Ended;
 }
 
 export interface Options {
@@ -198,6 +202,12 @@ async function askForScope(env: Record<string, string>): Promise<void> {
   catch { scopes = false; }
 }
 export const NO_SCOPE = "there is no systemd user session, so agent code runs without a hard memory limit; JHarness still watches its memory and stops it";
+/** The same in a container with a memory limit, which is a hard one (spec 247). */
+export const noScope = (l: MemoryLimit | null): string => l === null ? NO_SCOPE : "Agent code has no memory limit of its own from the system here. JHarness watches it, and "
+  + (l.container ? `the container's limit of ${inMb(l.bytes)}` : `the limit of ${inMb(l.bytes)} on this session`) + " holds for all of it together.";
+/** Spec 247: a run's heap limit where a container's memory has to do for JHarness too: never more than the settings say. */
+export const heapWithin = (heap: number, l: MemoryLimit | null): number => l === null ? heap : Math.min(heap, Math.max(LEAST_HEAP, l.bytes - KEPT));
+const LEAST_HEAP = 64 * MB;
 /** More than Bun's own threads need; a script that got hold of the process could start any number. */
 const MAX_THREADS = 64;
 
@@ -408,7 +418,7 @@ function below(pid: number): number[] {
 
 class Refused extends Error {}
 
-type Stop = "cpu" | "wall" | "output" | "errors" | "heap" | "threads" | "cancel";
+type Stop = "cpu" | "wall" | "output" | "errors" | "heap" | "threads" | "memory" | "cancel";
 
 /** One agent's engine. One run at a time; cancel() may be called whenever. */
 export class Engine {
@@ -427,9 +437,11 @@ export class Engine {
 
   /** A new process, or null when it can't be started; the run that needs it says why. */
   #worker(): Worker | null {
-    try { return new Worker(this.limits, this.#o); }
+    try { return new Worker(this.#fitting(), this.#o); }
     catch { return null; }
   }
+  /** The limits as they are for a run that starts now: a pod's memory may be changed while it runs. */
+  #fitting(): Limits { return { ...this.limits, heap: heapWithin(this.limits.heap, limitNow()) }; }
   #noticed = false;
   /** Whether the engine's other version was named. */
   #told = false;
@@ -438,15 +450,17 @@ export class Engine {
     // Where nothing runs there is no memory to limit, and the reason has been told.
     if (this.#noticed || MAC || scopes || this.#o.without || this.#o.bare || this.#o.cgroup === "none") return;
     this.#noticed = true;
-    this.#o.onNotice?.(NO_SCOPE);
+    // Then the container's limit, if there is one, is the only hard one for all that runs in this program.
+    memoryWatch.start();
+    this.#o.onNotice?.(noScope(limitNow()));
   }
 
   /** For measurements: the idle worker, once it is ready. */
   async idle(): Promise<{ pid: number; pids: number[]; idleMB: number }> {
-    let w = this.#next ??= new Worker(this.limits, this.#o);
+    let w = this.#next ??= new Worker(this.#fitting(), this.#o);
     // The first may have failed for want of systemd; the second then does without.
     try { await w.ready; }
-    catch { w = this.#next = new Worker(this.limits, this.#o); await w.ready; }
+    catch { w = this.#next = new Worker(this.#fitting(), this.#o); await w.ready; }
     return { pid: w.pid, pids: w.pids, idleMB: w.idleMB };
   }
 
@@ -476,7 +490,7 @@ export class Engine {
 
   async run(block: string | Block, host: Host, parseOnly = false): Promise<Result> {
     const b = typeof block === "string" ? { code: block } : block;
-    const l = this.limits, t0 = performance.now(), clock = new Clock(), abort = new AbortController();
+    const l = this.#fitting(), t0 = performance.now(), clock = new Clock(), abort = new AbortController();
     const r: Result = { status: "failed", value: null, error: "", line: 0, limit: "", output: "", ms: 0, cpuMs: 0, peakMB: 0 };
     const output: string[] = [], printed = { output: 0, errors: 0 };
     let stage = "", why: Stop | null = null, w: Worker | null = null;
@@ -498,7 +512,7 @@ export class Engine {
     if (this.#halt) throw new Error("this engine is running");
     this.#halt = halt;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let done: Done | null = null;
+    let done: Done | null = null, watched: { over(): string | null } | null = null, bySystem: string | null = null;
     try {
       // A spare that died while it waited is replaced once, and so is one that failed for want of systemd.
       for (let i = 0; i < 2 && !w && !why; i++) {
@@ -520,6 +534,7 @@ export class Engine {
         : "agent code needs bubblewrap, and /usr/bin/bwrap isn't there; install it with your system's package manager");
       if (w && !why) {
         const cpu0 = w.cpuMs(), box: Worker = w;
+        watched = memoryWatch.add({ name: "agent code", pid: box.proc.pid, tell: notice => this.#o.onNotice?.(notice), end: e => { if (!why) r.memory = e; halt("memory"); } });
         const watch = (): void => {
           r.cpuMs = Math.max(r.cpuMs, box.cpuMs() - cpu0);
           const mb = box.memory();
@@ -564,6 +579,7 @@ export class Engine {
     } finally {
       clearTimeout(timer);
       this.#halt = null;
+      bySystem = watched?.over() ?? null;
     }
     r.output = output.join("");
     if (why) {
@@ -578,7 +594,8 @@ export class Engine {
     } else if (!r.error && w) {
       await Promise.race([w.proc.exited, Bun.sleep(500)]);
       // Nobody but the kernel's memory limit kills the worker with SIGKILL when the host didn't.
-      if (w.ended === "SIGKILL") limit(r, "engine.MaxIsolateMemory", `Maximum engine memory of ${l.memory} bytes exceeded.`);
+      if (w.ended === "SIGKILL" && bySystem !== null) limit(r, CONTAINER, "Stopped: " + bySystem);
+      else if (w.ended === "SIGKILL") limit(r, "engine.MaxIsolateMemory", `Maximum engine memory of ${l.memory} bytes exceeded.`);
       else r.error = `the engine's process ended (${w.ended || "no answer"})`;
     }
     // Nothing of a run reaches the next one: the process goes, unless it is kept for a measurement.
@@ -598,10 +615,13 @@ function limit(r: Result, name: string, message: string): void {
   r.error = message;
 }
 
+/** Spec 247: the name of the limit that isn't in the settings. */
+const CONTAINER = "container.memory";
 /** A stopped run, with GraalJS's names for the limits. */
 function name(r: Result, why: Stop, l: Limits): void {
   if (why === "cpu") limit(r, "sandbox.MaxCPUTime", `Maximum CPU time limit of ${l.cpuMs / 1000}s exceeded.`);
   else if (why === "heap") limit(r, "sandbox.MaxHeapMemory", `Maximum heap memory limit of ${l.heap} bytes exceeded.`);
+  else if (why === "memory") limit(r, CONTAINER, "Stopped: " + r.memory!.reason);
   else if (why === "threads") r.error = `the engine's process started more than ${MAX_THREADS} threads and was stopped`;
   else if (why === "output") limit(r, "sandbox.MaxOutputStreamSize", `Maximum output stream size of ${l.output} exceeded.`);
   else if (why === "errors") limit(r, "sandbox.MaxErrorStreamSize", `Maximum error stream size of ${l.errors} exceeded.`);

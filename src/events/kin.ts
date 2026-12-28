@@ -6,6 +6,8 @@
  * from the first moment, whoever their parent is by then. It says nothing to what runs inside.
  */
 export const MARK = "JHARNESS_RUN_" + crypto.randomUUID().replaceAll("-", "");
+/** The mark of any JHarness in the arguments of a bubblewrap (guard.ts looks for its own). */
+export const MARKED = /\0--unsetenv\0JHARNESS_RUN_[0-9a-f]{32}\0/;
 /** bubblewrap's options for it. */
 export const marked: readonly string[] = ["--unsetenv", MARK];
 

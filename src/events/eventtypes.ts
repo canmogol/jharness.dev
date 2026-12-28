@@ -153,6 +153,9 @@ export const HOST_TYPES = {
   "network.refused": ["status", "reason"],
   "network.failed": ["host", "port", "reason"],
   "sandbox.os": ["mechanism", "available"],
+  // Spec 247: what limits the memory here, and what was ended as it ran short.
+  "memory.limit": ["limitBytes", "heapBytes", "cgroup"],
+  "memory.stopped": ["what", "reason", "heldBytes", "usedBytes", "limitBytes"],
   // Spec 128 (D-167): plugins.
   "plugins.loaded": ["plugins", "errors"],
   "plugins.ran": ["plugin", "entry", "events", "calls", "durationMs", "outcome"],

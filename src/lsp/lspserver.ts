@@ -186,7 +186,8 @@ export class LspServer {
     if (!this.#stopping && this.live) {
       await this.live.awaitExit(STOP_WAIT);
       const err = P.strip(this.live.stderr);
-      if (err !== "") why += ` (stderr: ${cause(err)})`;
+      if (this.live.endedFor && this.#killedFor === null) why = "it was ended: " + this.live.endedFor;
+      else if (err !== "") why += ` (stderr: ${cause(err)})`;
     }
     // Stopped by someone, or ended twice, such as by a failed start whose process then goes.
     if (this.state === "stopped") return;

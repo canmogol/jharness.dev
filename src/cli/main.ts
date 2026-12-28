@@ -5,7 +5,7 @@
 import { guardWith } from "../events/kin.ts";
 import { hide, hideArguments } from "../config/processblock.ts";
 import { FLAG, run as bridge } from "../process/bridge.ts";
-import { inFirstNamespace } from "../process/confined.ts";
+import { inFirstNamespace } from "../events/pidnamespace.ts";
 import * as Guard from "../process/guard.ts";
 import { FLAG as REVIEWER } from "../reviewer/mode.ts";
 import { RECORD } from "./recorder.ts";

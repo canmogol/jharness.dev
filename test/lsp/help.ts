@@ -7,6 +7,7 @@ import { parse, type Fields } from "../../src/events/json.ts";
 import * as P from "../../src/events/paths.ts";
 import type { Project } from "../../src/lsp/codeedits.ts";
 import { LanguageServers } from "../../src/lsp/languageservers.ts";
+import { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { ProcessRunner } from "../../src/process/runner.ts";
 import { dir, file, goesAfterTheTest } from "../support/help.ts";
 import { box, main, policyOf, processesWith, sandbox, type Box } from "../support/sandbox.ts";
@@ -44,6 +45,11 @@ export class Kit {
   static async withProxy(): Promise<{ k: Kit; proxy: TestProxy }> {
     const b = box(), proxy = await TestProxy.open(await sandbox(policyOf(b)), dir(b.tmp, "net"), new EventBus("proxy"));
     return { k: new Kit(b, bus => new ProcessRunner(bus, () => main, 4000, proxy.sandbox)), proxy };
+  }
+  /** On a system without an OS sandbox, where nothing starts, and why. */
+  static async withoutSandbox(): Promise<{ k: Kit; reason: string }> {
+    const b = box(), none = await ChildSandbox.detect(policyOf(b), "an unknown system");
+    return { k: new Kit(b, bus => new ProcessRunner(bus, () => main, 4000, none)), reason: none.reason! };
   }
   get ws(): string { return this.box.ws; }
   /** @param more settings besides the fake's own */

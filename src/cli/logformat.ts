@@ -41,7 +41,7 @@ const FIELDS: Readonly<Record<string, string>> = {
   "checkpoint.restored": "files turns", "network.allowed": "host port reason", "network.blocked": "host port reason", "network.asked": "host port reason",
   "network.refused": "status request reason hosts caller", "network.failed": "host port reason", "http.request": "method url",
   "http.response": "method url status durationMs", "sandbox.run_started": "profile", "sandbox.run_completed": "status durationMs",
-  "sandbox.limit_exceeded": "limit message", "sandbox.os": "mechanism available proc reason",};
+  "sandbox.limit_exceeded": "limit message", "sandbox.os": "mechanism available proc reason", "memory.limit": "limitBytes heapBytes", "memory.stopped": "what reason",};
 const DIM = "\x1b[2m", CYAN = "\x1b[36m", RED = "\x1b[31m";
 
 /** An event as it was parsed: plain, or with its numbers and names as they stand in the log. */

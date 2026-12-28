@@ -171,6 +171,7 @@ export class RipgrepSearch implements Search {
     const r = await this.#runner.run(this.#rg, args, this.#ws.root, this.#timeoutMs,
       { grants: grantsFor(open), filter: records, shown: r => inSlices(event(r)), shownArgs: this.#told(args) });
     if (records.failed) throw records.failed.why;
+    if (r.endedFor !== undefined) throw new OperationException("rg was ended: " + r.endedFor);
     if (r.timedOut) throw new OperationException(`rg timed out after ${Math.floor(this.#timeoutMs / 1000)} s`);
     return r;
   }
