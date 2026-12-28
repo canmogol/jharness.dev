@@ -137,6 +137,26 @@ describe("what a block starts with", () => {
     e.functions = () => { throw new Error("the folder is gone"); };
     expect((await e.run("1", files)).value).toBe("1");
   });
+  test("an error in a function that isn't the block's names the block's line", async () => {
+    const { e } = make(), at = async (js: string): Promise<number> => (await e.run(js, files)).line;
+    e.functions = () => [{ name: "parse", code: "// Parses\nfunction parse(s) {\n  return JSON.parse(s);\n}" },
+      { name: "wrong", code: "// Fails\nfunction wrong() {\n\n\n  return null.x;\n}" }, { name: "made", code: "// Makes\nfunction made() {\n  return new Function('a b');\n}" }];
+    e.helpers = "\n\n\n\n\n\n\n\nfunction helped(s) { return JSON.parse(s); }";
+    const five = "const a = 1;\n".replace("a", "a1") + [2, 3, 4, 5].map(n => `const a${n} = 1;\n`).join("");
+    for (const call of ["fn.parse('#');", "fn.wrong();", "fn.made();", "helped('#');", "JSON.parse('#');", "[1].map(() => fn.parse('{'));"])
+      expect(await at(five + call), call).toBe(6);
+    expect(await at("const go = () => fn.parse('#');\n\ngo();"), "where the block's own function calls it").toBe(1);
+    expect([await at("let a;\n\nlet b = ;"), await at("let a;\nlet b;\nlet a;"), await at("\nthrow new SyntaxError('mine')")]).toEqual([3, 3, 2]);
+  });
+  test("a promise that fails is the block's error when it is its result", async () => {
+    const { e } = make(), run = (js: string): ReturnType<typeof e.run> => e.run(js, files);
+    expect(await run("async function main() {\n  throw new Error('lost');\n}\nmain();")).toMatchObject({ status: "error", error: "Error: lost", line: 2 });
+    expect(await run("(async () => {\n  await null;\n  null.x;\n})()")).toMatchObject({ status: "error", error: expect.stringContaining("TypeError") });
+    expect(await run("Promise.reject('no')")).toMatchObject({ status: "error", error: "no", line: 0 });
+    expect(await run("Promise.reject(1).catch(() => 2)")).toMatchObject({ status: "ok" });
+    expect(await run("(async () => 5)()")).toMatchObject({ status: "ok", value: "{}" });
+    expect(await run("new Proxy(Promise.resolve(1), {get() { throw 1; }}); 7")).toMatchObject({ status: "ok", value: "7" });
+  });
   test("a block that only parses doesn't run", async () => {
     const { e } = make();
     expect(await e.check("while (true) {}")).toBeNull();

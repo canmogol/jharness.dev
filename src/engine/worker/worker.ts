@@ -131,6 +131,8 @@ function run(job: Job): Done {
     }
     const v = eval_(job.code, "agent.js");
     drainMicrotasks();
+    // Looked at from here, which runs nothing of the script's.
+    if (Bun.peek.status(v) === "rejected") return failed(box, Bun.peek(v));
     const t = realm.text(v);
     drainMicrotasks();
     return { ok: true, value: typeof t === "string" ? wellFormed(t.length > MAX_RESULT ? t.slice(0, MAX_RESULT) + "\n[cut: a result can have 4 MB]" : t) : null, error: "", line: 0 };
@@ -139,8 +141,9 @@ function run(job: Job): Done {
 
 function failed({ realm }: Box, e: unknown): Done {
   const [message, stack, own] = realm.describe(e);
-  // A name declared twice in the realm carries the worker's line, not the script's.
-  const line = message.includes("Can't create duplicate variable") ? 1 : own || Number(/agent\.js:(\d+)/.exec(stack)?.[1] ?? 0);
+  // A name declared twice in the realm carries the worker's line, not the script's. An error of JSON.parse has a line too: that of the call, also where a saved
+  // function or a helper made it, so the script's place in the stack goes first.
+  const line = message.includes("Can't create duplicate variable") ? 1 : Number(/agent\.js:(\d+)/.exec(stack)?.[1] ?? 0) || own;
   return { ok: false, value: null, error: wellFormed(message.slice(0, 64 << 10)), line };
 }
 
