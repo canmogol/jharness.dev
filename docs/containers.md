@@ -1,6 +1,14 @@
 # JHarness in containers and Kubernetes pods
 
-JHarness runs in a container with its full sandbox: agent code in its locked process, git, `rg` and builds in bubblewrap. A container's default rules don't let bubblewrap start, so this has a requirement. It holds for the version after 0.0.7; an image and scripts for the nodes are still to come (spec 247).
+JHarness runs in a container with its full sandbox: agent code in its locked process, git, `rg` and builds in bubblewrap. A container's default rules don't let bubblewrap start, so this has a requirement for the machine. It holds for the versions after 0.0.7.
+
+| You want | Read |
+| --- | --- |
+| To set nodes up | [The requirement for nodes](#the-requirement-for-nodes), [what the profiles open](#what-the-profiles-open) |
+| One task as a Job, or a pod to work in | [Kubernetes](#kubernetes) |
+| A container on your own machine | [Docker](#docker) |
+| Compilers and build tools in it | [Your build tools](#your-build-tools) |
+| To know why it doesn't start | [When something is missing](#when-something-is-missing) |
 
 ## The requirement for nodes
 
@@ -8,50 +16,138 @@ JHarness runs in a container with its full sandbox: agent code in its locked pro
 
 | Profile | Where it goes | Needed on |
 | --- | --- | --- |
-| `jharness.seccomp.json` | Kubernetes: `/var/lib/kubelet/seccomp/jharness.json`. Docker: any path, named on the command line | Every node |
-| `jharness.apparmor` | `/etc/apparmor.d/jharness`, loaded with `sudo apparmor_parser -r /etc/apparmor.d/jharness` | Nodes with AppArmor: Ubuntu, Debian and most images based on them |
+| `jharness.seccomp.json` | `/var/lib/kubelet/seccomp/jharness.json` | Every node |
+| `jharness.apparmor` | `/etc/apparmor.d/jharness`, and loaded | Nodes with AppArmor: Ubuntu, Debian and most images based on them |
 
-- AppArmor 3 (Ubuntu 22.04, Debian 12) doesn't know the profile's `abi <abi/4.0>,` and `userns,`. A form for it is still to come: with only those two lines changed, bubblewrap doesn't start on Debian 12.
-- Everything in `/etc/apparmor.d` is loaded again when the node starts.
-- The node must allow user namespaces: `cat /proc/sys/user/max_user_namespaces` gives more than 0.
-- To check: `sudo aa-status | grep jharness` names the profile, and the pod below starts.
+The node must also allow user namespaces: `user.max_user_namespaces` above 0, as it is by default.
+
+### Install them
+
+The script and the two files are in the image, of the same version, and in [`containers/`](../containers) at the version's tag:
+
+```sh
+docker create --name jh ghcr.io/canmogol/jharness:X.Y.Z && docker cp jh:/usr/local/share/jharness . && docker rm jh
+sudo jharness/install-node.sh            # install, or bring up to date
+sudo jharness/install-node.sh --check    # says what is missing, and ends with 1 then
+sudo jharness/install-node.sh --remove   # takes both away
+```
+
+- **Run it from what sets your nodes up:** cloud-init, Ansible, a node image. It asks nothing of the network and restarts nothing. Running it again changes nothing.
+- It asks the node's AppArmor for its version, and writes the form that this version takes. AppArmor 3 (Ubuntu 22.04, Debian 12) needs two lines changed: **don't copy the file there by hand.** On a node without AppArmor it installs the seccomp file alone.
+- What is in `/etc/apparmor.d` is loaded again at each start of the node.
+- `--remove` refuses while a container runs under the profile, as its processes would go on without one.
+- Where the kubelet's folder is another, add `--kubelet FOLDER`.
+
+**Nobody logs in to your nodes?** [`containers/kubernetes/node-profiles.yaml`](../containers/kubernetes/node-profiles.yaml) runs the same script on each node by a DaemonSet. Its pod reads the node's whole file system and may load AppArmor profiles, so it is as strong as root on the node. It has a namespace of its own; let nobody but administrators use that.
+
+**Clusters with the Security Profiles Operator** can install the seccomp file with it. Its AppArmor kind only knows "all mounts or none", which is wider than this profile. We don't test it.
+
+### Label them
+
+```sh
+kubectl label node NAME jharness.dev/profiles=1
+```
+
+The examples ask for this label, so a pod waits for a node that has the profiles instead of failing on one that hasn't.
 
 ## Kubernetes
 
-These fields go with the namespace's `restricted` standard. They need Kubernetes 1.31 or later.
+Kubernetes 1.31 or later. The examples go with a namespace that enforces the `restricted` standard:
 
-```yaml
-spec:
-  automountServiceAccountToken: false
-  hostUsers: false            # recommended; leave it out where the nodes can't
-  securityContext:
-    runAsNonRoot: true
-    runAsUser: 1000
-    runAsGroup: 1000
-    fsGroup: 1000
-    seccompProfile: {type: Localhost, localhostProfile: jharness.json}
-    appArmorProfile: {type: Localhost, localhostProfile: jharness}   # not on nodes without AppArmor
-  containers:
-  - name: jharness
-    image: YOUR-IMAGE
-    securityContext:
-      allowPrivilegeEscalation: false
-      capabilities: {drop: [ALL]}
-    resources: {requests: {cpu: 500m, memory: 2Gi}, limits: {memory: 2Gi}}
+| File | What it is |
+| --- | --- |
+| [`job.yaml`](../containers/kubernetes/job.yaml) | One headless run: it clones a project, does a task and ends |
+| [`workspace.yaml`](../containers/kubernetes/workspace.yaml) | A pod that stays, to work in by hand |
+| [`node-profiles.yaml`](../containers/kubernetes/node-profiles.yaml) | The profiles on each node |
+
+Put your version in the place of `X.Y.Z`; a digest (`ghcr.io/canmogol/jharness@sha256:…`) is stronger still. Make the key once: `kubectl create secret generic jharness --from-literal=anthropic="$ANTHROPIC_API_KEY"`.
+
+| Field | Why |
+| --- | --- |
+| `seccompProfile`, `appArmorProfile`: `Localhost` | The two profiles. Leave `appArmorProfile` out on nodes without AppArmor: Kubernetes refuses the pod there |
+| `runAsUser: 1000`, `fsGroup: 1000` | The image's user. As root bubblewrap can't start |
+| `hostUsers: false` | Recommended: the pod's user is nobody on the node then. It needs Kubernetes 1.36 (or the feature turned on), kernel 6.3, containerd 2.0 and runc 1.2, and no NFS volumes. Leave it out elsewhere |
+| `readOnlyRootFilesystem: true` | JHarness writes only to `/work`, `/home/jharness` and `/tmp`, which are volumes |
+| `/work` | An `emptyDir` for a Job, a claim for a workspace. JHarness makes a folder `.jharness` in the project |
+| `/home/jharness` | Settings, trust answers and session logs. A claim when sessions should last |
+| `/tmp` | An `emptyDir` on disk. With `medium: Memory` it would count as the pod's memory |
+| The project in a folder below `/work` | The volume itself belongs to root, and git works in no folder of another user's |
+| Settings from a ConfigMap, copied by an init container | Mounted straight at `~/.jharness`, the folder would belong to root, and JHarness couldn't start |
+| `trusted.json` in it | `-p` asks nobody, and a project that isn't trusted builds nothing. Leave it out for a project whose code must not run |
+| `network.rules` in it | `-p` asks nobody here either: name the hosts that builds may load from |
+| The key as an environment variable | Agent code and builds can't read it. As the file `secrets` it doesn't work: `fsGroup` makes it readable for the group, and JHarness refuses such a file |
+| `automountServiceAccountToken: false` | JHarness never speaks to the cluster |
+| `backoffLimit: 0` | Another try costs the model's price again |
+
+**Add yourself, where it matters:** a NetworkPolicy, as the pod may reach what your cluster lets it reach (JHarness's rules hold for what runs in JHarness); a limit for `ephemeral-storage`; and nodes of their own, next to other tenants' work. Don't mount Docker's socket, and don't use `hostPID`, `hostNetwork` or `shareProcessNamespace`.
+
+### A Job
+
+- **Its pod ends with JHarness's code:** 0 done, 1 failed or stopped early, 2 a wrong setup (no model was asked), 143 ended from outside.
+- `kubectl logs job/jharness` has the result as one JSON object. The cluster keeps such logs: what the agent says is in them.
+- What it changed goes away with the `emptyDir`. Use a claim, or let the task end in something that leaves the pod.
+- **The end of a pod** (`kubectl delete`, a drained node, `activeDeadlineSeconds`) stops the run, its builds and the session in order. JHarness needs at most 12 of the 30 seconds that Kubernetes gives. The log is whole; with a claim for the home, `--resume` goes on.
+
+### A workspace
+
+```sh
+kubectl exec -it jharness -- env TERM="$TERM" jharness --cwd /work/project
 ```
+
+- `env TERM=…` is there because kubectl passes no terminal type on.
+- **When the connection breaks, the session goes on in the pod**, and nobody can get back into it. End it with the command in the file's head, then start again with `--resume`.
+- **The browser view:** `"web": {"port": 7341}` in the settings, `kubectl port-forward pod/jharness 7341:7341`, then `/view`. Take the same number on both sides, as the view answers only to its own address. It listens on 127.0.0.1 in the pod and stays so: whoever has the control link approves what the agent does, so don't put an Ingress before it.
+- Deleting the pod ends the sessions in it first; the example's `preStop` sees to that.
 
 ## Docker
 
 ```sh
-docker run --rm -it --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=jharness.seccomp.json \
-  --security-opt apparmor=jharness -m 2g -e ANTHROPIC_API_KEY -v "$PWD:/work" -w /work YOUR-IMAGE jharness
+sudo jharness/install-node.sh     # once, as above
+docker run --rm -it --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=jharness/jharness.seccomp.json \
+  --security-opt apparmor=jharness -m 2g -e ANTHROPIC_API_KEY -v "$PWD:/work" -v jharness-home:/home/jharness ghcr.io/canmogol/jharness:X.Y.Z
 ```
 
-The container runs as the image's user, which must not be root; else add `--user 1000:1000`. That user must be able to write the folder.
+- No setting of Docker's daemon changes. On a machine without AppArmor leave `apparmor=jharness` out.
+- **Files belong to user 1000,** the image's. `id -u` says yours. With another number add `--user "$(id -u):$(id -g)"`, and in place of the volume a folder of yours for the home: `mkdir -p ~/jharness-home`, then `-v ~/jharness-home:/home/jharness`.
+- The browser view can't be reached: a published port doesn't lead to the container's 127.0.0.1.
+- Podman as root takes the same options; we don't test it. Rootless Docker and Podman are untested too.
 
-## Your image
+## The image
 
-It needs glibc (Debian or Ubuntu, not Alpine), `jharness` and `jharness-engine` side by side, `bubblewrap`, `git`, `ripgrep`, `ca-certificates`, and your build tools. Run it as a normal user, not as root, and start JHarness through an init such as `tini` (or `docker run --init`), which collects ended processes. An init or a shell is also the right parent for the prompt's sake: see [below](#what-is-weaker-than-on-a-computer).
+`ghcr.io/canmogol/jharness`, for x86-64 and ARM64.
+
+| | |
+| --- | --- |
+| In it | Debian 13, `jharness` and `jharness-engine`, bubblewrap, git, ripgrep, CA certificates, `tini` as the first process |
+| Not in it | Compilers and build tools |
+| User | 1000:1000, home `/home/jharness`, folder `/work` |
+| Tags | `X.Y.Z` never moves. `X.Y` and `latest` go to the newest. `X.Y.Z-amd64` and `X.Y.Z-arm64` name one processor's |
+| Licenses | Each Debian package's text in `/usr/share/doc`, JHarness's in `/usr/share/doc/jharness`. [Where the sources are](../THIRD-PARTY-NOTICES.md#the-container-image) |
+
+Check that it was built by this repository's release workflow, and see what is in it:
+
+```sh
+gh attestation verify oci://ghcr.io/canmogol/jharness:X.Y.Z --repo canmogol/jharness.dev \
+  --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml --source-ref refs/tags/vX.Y.Z
+gh attestation verify oci://ghcr.io/canmogol/jharness:X.Y.Z-amd64 --repo canmogol/jharness.dev --predicate-type https://cyclonedx.org/bom --format json
+```
+
+### Your build tools
+
+Build on the image: with `apt-get` as root, or by copying a toolchain from its own image. [`containers/build-tools.Dockerfile`](../containers/build-tools.Dockerfile) shows both:
+
+```dockerfile
+FROM node:24-trixie-slim AS node
+FROM ghcr.io/canmogol/jharness:X.Y.Z
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
+USER 1000:1000
+```
+
+- **An image of your own from scratch** needs glibc (Debian or Ubuntu, not Alpine), both programs side by side, `bubblewrap`, `git`, `ripgrep`, `ca-certificates`, and an init such as `tini` (or `docker run --init`), which collects ended processes. The profiles are tested with the bubblewrap versions named [below](#tried-and-not-tried); another may need more than they allow.
 
 ## Memory
 
@@ -76,12 +172,13 @@ Give the container **1 GB for work without builds, 2 GB or more with them**, and
 
 ## What the profiles open
 
-Both are the container's default with only what bubblewrap needs added. Whoever approves them should know:
+Both are the container's default with only what bubblewrap needs added: five system calls (`clone` with namespaces, `unshare`, `mount`, `umount2`, `pivot_root`), and in AppArmor user namespaces, `pivot_root` and the mounts below. Whoever approves them should know:
 
 | What | Meaning |
 | --- | --- |
 | **Every process in the container may make user namespaces** | In its own namespace it has all capabilities, which reaches parts of the kernel that are closed otherwise. Faults there have led out of containers before. Keep the kernel updated, use `hostUsers: false`, and give JHarness nodes of its own where other tenants matter |
 | Mounts | Only inside such a namespace. AppArmor allows `tmpfs`, `proc`, `devpts` and bind mounts; on a node without AppArmor, all kinds that the kernel allows there |
+| **Any pod may name them** | A profile on a node is there for each pod that names it, also in a `restricted` namespace. Where that matters, let an admission policy say who may |
 | Bind mounts, of anything to anywhere | AppArmor's `deny` rules go by path, the default profile's too, so a bind gets round them. `/proc/kcore` and the like stay closed because the runtime mounts its own covers over them, which nobody in the container can take off. So don't turn those off (`procMount: Unmasked`, `systempaths=unconfined`) |
 
 Agent code can't use any of it: it runs behind two filters of JHarness's own.

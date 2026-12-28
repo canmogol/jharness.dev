@@ -15,7 +15,7 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-28
 - [x] T011 The image, its script and check (AC-15)
 - [x] T012 `install-node.sh`, its check on Ubuntu 22.04, 24.04, Debian 12 and 13, and the DaemonSet (AC-05)
 - [x] T013 The three pod examples and the job `pod` on k3s (AC-01, AC-16 to AC-18)
-- [ ] T014 The release workflow: image, scan, bill of materials, a trial; publishing and attesting after Q-1 (AC-19)
+- [x] T014 The release workflow: image, scan, bill of materials, a trial; publishing and attesting after Q-1 (AC-19)
 - [ ] T015 `docs/containers.md`, user guide, `SECURITY.md`, threat model, testing docs, notices, release test (AC-21)
 - [x] T016 The decision, Article III's sentence and the questions' rows, after the user's answers (AC-21)
 - [ ] T017 Independent review with a design attack list first: the covers, the profiles, the watch (AC-04, AC-06, AC-12)

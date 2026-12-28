@@ -7,11 +7,15 @@ source imports nothing else. The WebAssembly module of the local reviewer (src/r
 
   python3 -I scripts/sbom.py write TARGET   prints it; TARGET is linux-amd64, linux-aarch64 or macos-aarch64
   python3 -I scripts/sbom.py check FILE     fails unless FILE is what `write` gives now
+  python3 -I scripts/sbom.py image TARGET < PACKAGES   prints the container image's (spec 247): the same, and each Debian package in it. PACKAGES is what
+      dpkg-query -W -f '${Package}\\t${Version}\\t${Architecture}\\t${source:Package}\\t${source:Version}\\n'
+    says in the image
 """
 import json
 import os
 import re
 import sys
+import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUN = {"linux-amd64": "bun-linux-x64", "linux-aarch64": "bun-linux-aarch64", "macos-aarch64": "bun-darwin-aarch64"}
@@ -44,7 +48,29 @@ def sbom(target):
     }
 
 
+def image(target, packages):
+    """The image's bill: the programs' own below it, then Debian's packages, whose license texts are in the image's /usr/share/doc."""
+    s = sbom(target)
+    program = {**s["metadata"]["component"], "components": s["components"]}
+    of_image = "pkg:oci/jharness?repository_url=ghcr.io/canmogol/jharness&tag=" + program["version"]
+    debian = {}
+    for line in packages.splitlines():
+        name, version, arch, source, source_version = line.split("\t")
+        q = urllib.parse.quote
+        purl = f"pkg:deb/debian/{q(name)}@{q(version, safe='')}?arch={arch}&distro=debian-13"
+        debian[purl] = {"type": "library", "bom-ref": purl, "name": name, "version": version, "purl": purl,
+                        "properties": [{"name": "debian:source", "value": f"{source} {source_version}"}]}
+    if len(debian) < 50:
+        raise SystemExit(f"sbom: only {len(debian)} packages in the list")
+    return {**s, "metadata": {"component": {"type": "container", "bom-ref": of_image, "name": "jharness", "version": program["version"], "purl": of_image}},
+            "components": [program, {"type": "operating-system", "bom-ref": "debian-13", "name": "debian", "version": "13"}, *(debian[k] for k in sorted(debian))],
+            "dependencies": [{"ref": of_image, "dependsOn": [program["bom-ref"], *sorted(debian)]}, *s["dependencies"]]}
+
+
 def main(argv):
+    if len(argv) == 2 and argv[0] == "image" and argv[1] in BUN and argv[1].startswith("linux-"):
+        print(json.dumps(image(argv[1], sys.stdin.read()), indent=2))
+        return 0
     if len(argv) == 2 and argv[0] == "write" and argv[1] in BUN:
         print(json.dumps(sbom(argv[1]), indent=2))
         return 0

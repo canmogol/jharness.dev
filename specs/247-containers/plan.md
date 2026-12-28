@@ -207,7 +207,7 @@ The folder must be writable for user 1000; the guide says what to do where the u
 - **AppArmor's profile is looked for first:** where both are missing, the pod names that one.
 - **SIGTERM** ends a run with 143 after 0.8 s, and `--resume` goes on. A session started with `kubectl exec` gets no SIGTERM when the pod ends, so the workspace has a `preStop` that sends it; the pod was gone after 2 s, with the end of the turn in the log.
 - **Git refuses a project right at the mount of a volume,** as that folder is root's. So the examples clone into a folder below.
-- **The watch** in pods with `memory.oom.group=1`, at 512 MB and 1 GB: every build that decides was ended by JHarness, at 430 to 445 and 905 to 917 MB in use, and the session went on; so were four processes without a pace, and four in large pieces.
+- **The watch** in pods with `memory.oom.group=1`, at 512 MB and 1 GB, four rounds: every build that decides was ended by JHarness, at 430 to 445 and 905 to 918 MB in use, and the session went on. Four processes without a pace held too, 8 of 8. Four that ask the kernel for 16 MB in one call, which no build does, held at 512 MB (4 of 4); **at 1 GB the kernel ended the container in 3 of 4**.
 
 ## What can go wrong
 

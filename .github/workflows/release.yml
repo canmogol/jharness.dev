@@ -1,7 +1,7 @@
 # Releases (spec 062, D-095): a pushed tag vX.Y.Z that matches package.json's version builds and tests the programs on every
-# target as CI does, tries the archives, attests them for the tag, publishes a GitHub release with SHA256SUMS and install.sh,
-# and updates the Homebrew tap. Started by hand it is a trial: everything up to installing from the archives, and nothing
-# is attested, published or pushed (docs/releasing.md).
+# target as CI does, tries the archives, makes the container image of them and tries it in pods (spec 247), attests all for the tag,
+# publishes the image and a GitHub release with SHA256SUMS and install.sh, and updates the Homebrew tap. Started by hand it is a
+# trial: everything up to installing from the archives and running the image, and nothing is attested, published or pushed (docs/releasing.md).
 name: release
 
 on:
@@ -173,6 +173,24 @@ jobs:
           test "$("$RUNNER_TEMP/bin/jharness" --version)" = "jharness $VERSION"
           scripts/smoke.sh "$RUNNER_TEMP/bin"
 
+  # Spec 247: the container image from the same files, for each processor on a runner of its own: tested in a container and in pods, listed and scanned.
+  image:
+    name: image (${{ matrix.target }})
+    needs: [check, files]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+    uses: ./.github/workflows/image.yml
+    with:
+      target: ${{ matrix.target }}
+      runner: ${{ matrix.runner }}
+      archives: release-files
+
   # Nothing below runs in a trial.
   attest:
     name: attest the files
@@ -198,9 +216,76 @@ jobs:
             dist/SHA256SUMS
             dist/install.sh
 
+  # The one job that may write to the registry. It builds nothing: what the jobs above have tested is pushed, byte for byte, one tag for each processor and one for
+  # both. The image is public once its page on GitHub was set so, by hand after the first push (docs/releasing.md).
+  publish-image:
+    name: publish the image
+    needs: [check, install, image]
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      IMAGE: ghcr.io/canmogol/jharness
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          path: image
+          merge-multiple: true
+
+      - name: Push
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          scripts/image-push.sh "$IMAGE" "$VERSION" "$GITHUB_SHA" image >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.both }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.amd64 }}
+          sbom-path: image/sbom-image-linux-amd64.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.arm64 }}
+          sbom-path: image/sbom-image-linux-aarch64.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      # As the guide tells a user to.
+      - name: The attestation holds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "oci://$IMAGE:$VERSION" --repo canmogol/jharness.dev \
+            --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml --source-ref "$GITHUB_REF"
+
   release:
     name: publish the release
-    needs: [check, attest]
+    needs: [check, attest, publish-image]
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

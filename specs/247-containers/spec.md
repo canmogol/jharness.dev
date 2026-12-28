@@ -114,7 +114,7 @@ A thread that ends before its cover is mounted is skipped, as nothing is left to
 | First process | `tini` | JHarness as process 1 would leave ended processes behind that nobody collects |
 | Processors | x86-64 and ARM64, each built and tested on its own runner | No emulation |
 | Where | `ghcr.io/canmogol/jharness` (Q-1) | The same account, no new secret: the workflow's own token |
-| Tags | `X.Y.Z`, never moved; `X.Y` and `latest` | The guide's examples name `X.Y.Z` |
+| Tags | `X.Y.Z`, never moved; `X.Y` and `latest`, which move to the highest version only; `X.Y.Z-amd64` and `X.Y.Z-arm64` for one processor | The guide's examples name `X.Y.Z` |
 
 - **Built** by the release workflow from the very archives it has tested. A trial makes and tests the image, and pushes nothing.
 - **Attested** as the archives are, and the attestation is kept with the image. Its bill of materials lists the Debian packages too.

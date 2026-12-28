@@ -20,6 +20,14 @@ Both programs are JHarness's own source, compiled into Bun by `bun build --compi
 
 [VERSION](third-party-licenses/bun/VERSION) names the commits. `scripts/bun-licenses.py` in JHarness's source collected these texts.
 
+## The container image
+
+`ghcr.io/canmogol/jharness` has more in it than the two programs: Debian 13 with bubblewrap, git, ripgrep, CA certificates, tini and what they need, as Debian made them, unchanged. Many of these packages are under the GNU GPL or LGPL.
+
+- **License texts:** in the image, `/usr/share/doc/PACKAGE/copyright` for each package, and the texts they refer to in `/usr/share/common-licenses`. This file and its texts are in `/usr/share/doc/jharness`.
+- **Which packages:** the image's bill of materials, attested with it, names each with its version and its source package.
+- **Sources:** each at its version on [snapshot.debian.org](https://snapshot.debian.org/), at the moment that the image's label `dev.jharness.debian-snapshot` names; `apt-get source PACKAGE=VERSION` gets them from there.
+
 ## Works that JHarness's own code follows
 
 The code of `jharness` was written anew, but these files take over tables, an algorithm or messages of the Java libraries that 0.0.6 used, or do a computation in the steps of another work. The works were changed: only the parts that JHarness needs are there, in another language.

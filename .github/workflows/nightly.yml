@@ -7,6 +7,13 @@ on:
     - cron: "23 2 * * *"
   workflow_dispatch:
     inputs:
+      only:
+        description: "Everything, or only the container image and pods, which need no macOS runner"
+        type: choice
+        options:
+          - all
+          - containers
+        default: all
       soak-minutes:
         description: "Soak test: minutes of turns (the nightly sends 5; 30 to 60 for a long run)"
         type: number
@@ -25,6 +32,7 @@ jobs:
   # in the second half of the run, a child process or temporary file left at exit, or a turn that failed. Five minutes
   # a night; a manual run takes soak-minutes. A scheduled run waits for a macOS runner (no watchdog: that's for PRs).
   soak:
+    if: inputs.only != 'containers'
     name: soak (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -109,7 +117,7 @@ jobs:
   differential-os:
     name: differential (linux-amd64 vs macos-aarch64)
     needs: soak
-    if: always()
+    if: ${{ !cancelled() && inputs.only != 'containers' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -152,6 +160,7 @@ jobs:
   # reply), 8 viewers on the event stream and a ninth refused, an MCP server with 500 tools and 5 plugins. It fails on a
   # measurement over its bound or a failed check. Three rounds each way a night; a manual run takes load-rounds.
   load:
+    if: inputs.only != 'containers'
     name: load (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -207,6 +216,7 @@ jobs:
   # thresholds were measured on 146 of them (D-109), to 1e-6. Two to six minutes, depending on the runner, and the weights (449 MB) come from the cache that
   # CI fills, or through the program's own proxy.
   reviewer:
+    if: inputs.only != 'containers'
     name: reviewer (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -270,3 +280,63 @@ jobs:
 
       - name: Docker's default profile
         run: python3 -I scripts/seccomp-profile.py upstream | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Spec 247: the container image of today's source, tested in a container and in pods, and scanned as a release's is: so a hole that Debian has mended shows
+  # before a release does.
+  image:
+    name: image (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+    uses: ./.github/workflows/image.yml
+    with:
+      target: ${{ matrix.target }}
+      runner: ${{ matrix.runner }}
+
+  # Spec 247: containers/install-node.sh and the two profiles on the other systems that the guide names, each with its own kernel and AppArmor.
+  node:
+    name: node (${{ matrix.system }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [debian-12, debian-13, ubuntu-22.04]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Programs
+        run: |
+          scripts/setup.sh --no-original
+          ./build.sh
+
+      - name: The profiles in a virtual machine
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: scripts/node-vm.sh "$SYSTEM"
+
+  # Spec 247: the image that users have. What it says is answered with a new patch release, so nothing fails here.
+  published-image:
+    name: published image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Known vulnerabilities
+        run: scripts/image-scan.sh ghcr.io/canmogol/jharness:latest --report | tee -a "$GITHUB_STEP_SUMMARY"

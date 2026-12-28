@@ -21,5 +21,7 @@ mkdir "$context/$target/node"
 cp "$root"/containers/{install-node.sh,jharness.seccomp.json,jharness.apparmor} "$context/$target/node/"
 # The context has nothing but the archive's files and the profiles, and the modes don't depend on who unpacked them.
 chmod -R u=rwX,go=rX "$context"
+# One manifest and nothing beside it: what vouches for the image is made by the release workflow.
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 docker build -q -t "$tag" --build-arg "VERSION=$version" --build-arg "REVISION=$revision" -f "$root/containers/Dockerfile" "$context/$target"
 docker image inspect --format "$tag: {{.Architecture}}, {{.Size}} bytes" "$tag" >&2
