@@ -12,13 +12,20 @@ for (let i = 0; i < n; i++) mkdirSync(`${ws}/${me}-${i}`);
 const trust = TrustStore.load(home), rules = ProjectRules.load(home, ws);
 console.log("open");
 for await (const _ of Bun.stdin.stream()) break;
+/** A command that finds the folder taken for longer than it may hold the prompt writes nothing and says so. The user types it again; here all do so at once. */
+function typed(command: () => void): void {
+  for (let tries = 1; ; tries++) {
+    try { command(); return; }
+    catch (e) { if (tries === 50 || !String(e).includes("nothing was written")) throw e; }
+  }
+}
 // The prompt's history, whose folders are made where they are missing.
 for (let i = 0; i < 60; i++) new History(`${home}/.jharness/projects/p${i}/a/b/history`).add(`line ${me}`);
 for (let i = 0; i < n; i++) {
   await trust.record(`${ws}/${me}-${i}`, true);
   await rules.add({ kind: "write", key: `${me}-${i}` });
-  add(home + "/.jharness/network.rules", "allow", `h${i}.s${me}.org`);
-  if (i % 3 === 0) remove(home + "/.jharness/network.rules", `h${i}.s${me}.org`);
+  typed(() => { add(home + "/.jharness/network.rules", "allow", `h${i}.s${me}.org`); });
+  if (i % 3 === 0) typed(() => { remove(home + "/.jharness/network.rules", `h${i}.s${me}.org`); });
 }
 // Each key is written once, so that one that is lost stays lost.
-for (let i = 0; i < 60; i++) setUserValue(home, "languageServers", `s${me}-${i}`, { command: "server", files: ["*.x"] });
+for (let i = 0; i < 60; i++) typed(() => { setUserValue(home, "languageServers", `s${me}-${i}`, { command: "server", files: ["*.x"] }); });
