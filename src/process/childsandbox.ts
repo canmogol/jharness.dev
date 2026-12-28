@@ -80,7 +80,7 @@ interface Parts {
 
 const NOT_INSTALLED = "bubblewrap is not installed; install it (for example: sudo apt install bubblewrap)";
 const NAMESPACES = "; bubblewrap needs unprivileged user namespaces. On Ubuntu 24.04 allow them for bwrap only with an AppArmor profile"
-  + " (see the JHarness README), or for every program with: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0";
+  + " (https://github.com/canmogol/jharness.dev/blob/master/docs/user-guide.md#install has it), or for every program with: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0";
 /**
  * Why no agent code can run on this Linux, or null when bubblewrap starts and has what the engine needs, as it starts through it too. Asked when the sandbox for
  * processes isn't there, which may have reasons of its own. One that takes too long says nothing: the machine is busy, and the engine may still start.

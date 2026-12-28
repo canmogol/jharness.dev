@@ -1,6 +1,7 @@
 // A run without a terminal (specs 035, 047, 054 and 214): jharness -p PROMPT, whose output is the reply, one result object, or every event as a line of JSON.
 import type { Expansion } from "../agent/commandrunner.ts";
 import * as InstructionFiles from "../agent/instructionfiles.ts";
+import * as Mentions from "../agent/mentions.ts";
 import { retryLine } from "../agent/modeltrouble.ts";
 import type { Session } from "../agent/session.ts";
 import { forPrint, KEPT, NOT_ASKED, type TurnResult } from "../agent/turnstop.ts";
@@ -10,7 +11,7 @@ import { exact } from "../events/bus.ts";
 import { isObject, write, type Fields } from "../events/json.ts";
 import * as P from "../events/paths.ts";
 import type { OnDelta } from "../llm/modelprovider.ts";
-import { asBool, asText, items } from "../net/jsonfields.ts";
+import { asBool, asText, at, items } from "../net/jsonfields.ts";
 import { updateLines } from "../process/tooldefinitions.ts";
 import { Lines, type Output } from "./output.ts";
 import * as Safe from "./terminalsafe.ts";
@@ -84,15 +85,25 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, out
   if (s.contextNotice !== null && !s.contextNotice.startsWith("Context window:")) say(s.contextNotice);
   const lines = new Lines(out), log = new Lines(err);
   if (format === "stream-json") for (const e of before) lines.add(exact(e));
+  // The replies of one run come after each other, each on lines of its own.
+  let open = false, over = false;
+  const show = (t: string): void => { if (t !== "") { out.write(t); open = !t.endsWith("\n"); } };
   s.bus.subscribe(e => {
     result.onEvent(e);
-    if (text && e.type === "loop.result") out.write("\n");
+    if (text && e.type === "loop.result") show("\n");
+    if (e.agent === "main" && (e.type === "model.completed" || e.type === "model.retry")) over = true;
+    if (e.type === "prompt.attached") notAttached(items(e.body["skipped"]), say);
     // Spec 171 (D-207): each retry in words.
     if (text && !debug && e.type === "model.retry" && e.agent === "main") say(Safe.escape(retryLine(e.body)));
     if (format === "stream-json") lines.add(exact(e));
     if (debug && !e.type.endsWith("delta")) log.add(exact(e));
   });
-  const cost = maxCost === null ? null : watchCost(s, maxCost), onDelta: OnDelta = d => { if (text) out.write(Safe.text(d)); };
+  const cost = maxCost === null ? null : watchCost(s, maxCost), onDelta: OnDelta = d => {
+    if (!text || d === "") return;
+    if (over && open) show("\n");
+    over = false;
+    show(Safe.text(d));
+  };
   let printed: string | null = null, r: Outcome;
   try {
     const x = await expanded(s, prompt);
@@ -121,6 +132,18 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, out
   return code;
 }
 
+/**
+ * A script with a wrong path would else get an answer about a file that nobody read. What the file policy refused is only counted: this goes to logs, which more
+ * people read than the user's terminal.
+ */
+function notAttached(skipped: readonly unknown[], say: (line: string) => void): void {
+  let refused = 0;
+  for (const k of skipped) {
+    const reason = asText(at(k, "reason"));
+    if (Mentions.ordinary(reason)) say(Safe.escape(`not attached: @${asText(at(k, "mention"))}: ${reason}`)); else refused++;
+  }
+  if (refused > 0) say(`not attached: ${refused === 1 ? "a path" : refused + " paths"} that the agent may not read`);
+}
 class CommandFailed extends Error {}
 /** A prompt that is /c-NAME ARGS (spec 069) or /s-NAME ARGS (spec 122) becomes what the command or skill makes of it. */
 async function expanded(s: Session, prompt: string): Promise<Expansion> {

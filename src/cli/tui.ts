@@ -135,7 +135,9 @@ export class Tui {
     this.engine = o.engine ?? {};
     this.extras = o;
     this.reader = new LineReader(terminal, new History(history));
-    this.#out = new AboveWriter(text => terminal.write(this.live ? text.replaceAll("\n", "\r\n") : text), this.reader, () => terminal.columns);
+    this.#out = new AboveWriter(text => {
+      if (this.live) this.reader.display.print(text.replaceAll("\n", "\r\n")); else terminal.write(text);
+    }, this.reader, () => terminal.columns);
     this.styler = new Styler(this.live && !env("NO_COLOR"), truecolor(env("COLORTERM")));
     this.styler.width = () => terminal.columns > 1 ? terminal.columns : 80;
     this.prompter = new TerminalPrompter(this.reader, this.styler, this.#out);
@@ -153,7 +155,9 @@ export class Tui {
 
   /** Text as it is, but styled: only what `Styler` made, or text that was made safe. */
   raw(styled: string): void { this.#out.write(styled); }
-  print(styled: string): void { this.midLine = false; this.#out.write(styled + "\n"); }
+  print(styled: string): void { if (this.midLine) this.#mid = null; this.#out.write(styled + "\n"); }
+  /** A line that is no part of the reply: it ends the reply's last line first, if that came without its end. */
+  ownLine(styled: string): void { if (this.midLine) this.print(""); this.print(styled); }
   /** A line of plain text, or several. */
   say(text: string): void { this.print(safe(text)); }
   dim(text: string): void { this.print(this.styler.dim(text)); }
@@ -161,7 +165,7 @@ export class Tui {
   warn(text: string): void { this.print(this.styler.warn(text)); }
   error(text: string): void { this.print(this.styler.error(text)); }
   /** Lines from beside the conversation: above the prompt while it is read. */
-  line(styled: string): void { if (this.reader.reading) this.reader.printAbove(styled); else this.print(styled); }
+  line(styled: string): void { if (this.reader.reading) this.reader.printAbove(styled); else this.ownLine(styled); }
   /** Prose wrapped at words for the window. */
   wrap(text: string): string { return wrapText(text, this.terminal.columns); }
   /** What must stay one line, whatever is in it. */
@@ -650,7 +654,7 @@ export class Tui {
     const what = (line: string): string => this.wrap(safe(line));
     if (r.stopReason === "interrupted") this.print(styler.step(what((r.notice ?? "Stopped.") + (now === null ? "" : " " + now))));
     else if (r.stopReason !== "done") {
-      if (r.notice === undefined) this.error(`[${r.stopReason}${r.error === null ? "" : ": " + r.error}]`); else this.error(what("✗ " + r.notice));
+      if (r.notice === undefined) this.error(what(`[${r.stopReason}${r.error === null ? "" : ": " + r.error}]`)); else this.error(what("✗ " + r.notice));
     }
     if (after !== "" && (r.stopReason === "interrupted" || r.stopReason !== "done" && r.notice !== undefined)) this.dim(what(after));
     if (now !== null && r.stopReason !== "interrupted") this.say(now);
@@ -767,8 +771,13 @@ export class Tui {
    * starts on one of its own, and so does a new turn.
    */
   lineOpen = false;
-  /** Whether nothing was printed since the reply's last line, which came without its end: `lineOpen` forgets that at the first event that shows. */
-  midLine = false;
+  /** Whose reply's last line came without its end, with nothing printed since. */
+  #mid: string | null = null;
+  /**
+   * Whether what is printed now would go on in that line: `lineOpen` forgets it at the first event that shows. Above a live prompt each speaker's line waits by
+   * itself, so there another's is no matter.
+   */
+  get midLine(): boolean { return this.#mid !== null && (this.#mid === Speaker.now() || !this.#out.lines); }
 
   newTurn(): void { this.styler.reset(); this.lineOpen = false; }
   stream(delta: string): void {
@@ -778,6 +787,7 @@ export class Tui {
       const lines = (this.#pending.splice(0).join("") + delta.slice(0, end - 1)).split("\n").map(l => this.styler.replyLine(l)).filter(l => l !== null);
       if (lines.length > 0) {
         this.raw((this.lineOpen ? "\n" : "") + lines.join("\n") + "\n");
+        if (this.midLine) this.#mid = null;
         this.lineOpen = false;
       }
     }
@@ -789,7 +799,8 @@ export class Tui {
     const shown = this.styler.replyLine(this.#pending.splice(0).join(""));
     if (shown === null) return false;
     this.raw(shown);
-    this.lineOpen = this.midLine = true;
+    this.lineOpen = true;
+    this.#mid = Speaker.now();
     return true;
   }
   thinking(text: string): void {

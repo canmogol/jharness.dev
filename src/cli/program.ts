@@ -119,6 +119,16 @@ async function subcommand({ sub, given, options }: Extract<Command, { sub: strin
   }
 }
 
+/** Without a place for it the answer would be asked for each time, and nobody would know why: the start ends and says what to do. */
+async function kept(workspace: string, saved: Promise<void>): Promise<void> {
+  try { await saved; }
+  catch (e) {
+    const { message, cause } = e as Error;
+    throw new Error(`your answer about ${workspace} couldn't be saved: ${message}${cause instanceof Error ? ` (${cause.message})` : ""}. Put that right, then ` +
+      "start jharness again; it asks again", { cause: e });
+  }
+}
+
 class Main {
   readonly #opening = new Opening();
   #session: Session | null = null;
@@ -235,12 +245,12 @@ class Main {
         // A signal and a closed window are no answer, and what nobody could show isn't trusted for good.
         if (tui.ending) throw new Ended();
         trusted = said ?? false;
-        if (said === false || said && cant.length === 0) store.record(workspace, trusted, hashes);
+        if (said === false || said && cant.length === 0) await kept(workspace, store.record(workspace, trusted, hashes));
       } else if (trusted) {
         const changed = changedTools(hashes, confirmed);
         if (changed.length > 0) projectTools = await askProjectTools(tui, (await describeProject(home, workspace)).filter(t => changed.includes(t.name)));
         if (tui.ending) throw new Ended();
-        if (projectTools && (changed.length > 0 || !same(hashes, confirmed))) store.confirmTools(workspace, hashes);
+        if (projectTools && (changed.length > 0 || !same(hashes, confirmed))) await kept(workspace, store.confirmTools(workspace, hashes));
       }
       const { agent, layered: { settings, ignored, reason } } = await this.#settings(workspace, trusted), price = priceOf(settings);
       const s = await openSession({

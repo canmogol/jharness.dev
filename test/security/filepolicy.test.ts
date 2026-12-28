@@ -621,7 +621,7 @@ describe("SecondPathPolicyTest", () => {
     expect(p.jharnessFolder(second.of(home + "/docs"), true)).toBeNull();
     refused(() => policyOf(top, { home }).delete(second.volume), "delete", "holds");
   });
-  test("aProjectIsTheSameAtBothPaths", () => {
+  test("aProjectIsTheSameAtBothPaths", async () => {
     const both = [project, second.of(project)];
     for (const ws of both) {
       const p = policyOf(ws, { home }), denies = policyOf(ws, { deny: ["/a.txt"], home });
@@ -638,7 +638,7 @@ describe("SecondPathPolicyTest", () => {
       refused(() => p.read(second.of(home) + "/notes.txt"), "outside", "outside the workspace");
     }
     const trust = TrustStore.load(home);
-    trust.record(project, true);
+    await trust.record(project, true);
     expect(trust.trusted(second.of(project))).toBe(true);
     expect([trust.trusted(home), trust.trusted(second.of(home))]).toEqual([null, null]);
   });

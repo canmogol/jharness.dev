@@ -1,14 +1,16 @@
 // The engine is a program of its own beside jharness: what is said when it isn't there, or is another version's.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Engine, fault, otherVersion, PROFILES, type Options } from "../../src/engine/engine.ts";
+import { Engine, fault, neededSize, otherVersion, PROFILES, type Options } from "../../src/engine/engine.ts";
 import { VERSION } from "../../src/events/version.ts";
 import { js } from "../agent/opened.ts";
 import { ENGINE } from "../support/engine.ts";
 
 const INSTALL = "curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh";
+
+const NEEDED = neededSize(readFileSync(ENGINE).subarray(0, 32 << 10));
 
 describe("jharness without its engine", () => {
   const at = realpathSync(mkdtempSync(join(tmpdir(), "jharness-test-alone-"))), alone = join(at, "bin/jharness");
@@ -61,6 +63,8 @@ describe("jharness without its engine", () => {
       [() => { copyFileSync(ENGINE, engine); chmodSync(engine, 0o644); }, "isn't executable"],
       [() => writeFileSync(engine, "<html>404</html>", { mode: 0o755 }), "isn't a program for this system"],
       [() => writeFileSync(engine, "", { mode: 0o755 }), "isn't a program for this system"],
+      [() => { copyFileSync(ENGINE, engine); truncateSync(engine, NEEDED - 1_000_000); }, `is cut short: it has ${NEEDED - 1_000_000} bytes of at least ${NEEDED}`],
+      [() => { copyFileSync(ENGINE, engine); truncateSync(engine, 100_000_000); }, `is cut short: it has 100000000 bytes of at least ${NEEDED}`],
       [() => symlinkSync(engine, engine), "can't be reached (ELOOP)"],
       // Nobody keeps root out of a folder.
       ...process.getuid!() === 0 ? [] : [[() => { mkdirSync(join(at, "closed"), { mode: 0 }); symlinkSync(join(at, "closed/engine"), engine); }, "can't be reached (EACCES)"] as [() => void, string]],
@@ -75,6 +79,37 @@ describe("jharness without its engine", () => {
     }
     if (process.getuid!() !== 0) chmodSync(join(at, "closed"), 0o700); // so that it can be removed
   });
+});
+
+test("another program under the engine's name gives a step that says what to do", () => {
+  const at = realpathSync(mkdtempSync(join(tmpdir(), "jharness-test-other-"))), engine = join(at, "jharness-engine");
+  try {
+    copyFileSync(join(import.meta.dir, "../../bin/here/jharness"), join(at, "jharness"));
+    copyFileSync(realpathSync("/bin/cat"), engine);
+    for (const d of ["home", "ws"]) mkdirSync(join(at, d));
+    writeFileSync(join(at, "replies"), [js("1 + 1"), "Ended."].map(reply => JSON.stringify({ reply }) + "\n").join(""));
+    const r = Bun.spawnSync([join(at, "jharness"), "-p", "go", "--replay", join(at, "replies"), "--home", join(at, "home"), "--cwd", join(at, "ws")],
+      { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore" });
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr.toString()).toContain(`the engine's process did not start. If this goes on, ${engine} may be damaged; this installs both programs again: ${INSTALL}`);
+  } finally { rmSync(at, { recursive: true, force: true }); }
+}, 40_000);
+test("how long a program is by its headers, on Linux and on a Mac", () => {
+  // Mach-O: two commands, the second a segment of 0x500 bytes from 0x4000 on.
+  const mac = Buffer.alloc(200);
+  mac.write("cffaedfe", 0, "hex");
+  mac.writeUInt32LE(2, 16);
+  mac.writeUInt32LE(0x32, 32);
+  mac.writeUInt32LE(24, 36);
+  mac.writeUInt32LE(0x19, 56);
+  mac.writeUInt32LE(72, 60);
+  mac.writeBigUInt64LE(0x4000n, 96);
+  mac.writeBigUInt64LE(0x500n, 104);
+  expect(neededSize(mac)).toBe(0x4500);
+  // What comes after it is for debuggers.
+  expect(NEEDED).toBeGreaterThan(statSync(ENGINE).size * 0.99);
+  expect(NEEDED).toBeLessThanOrEqual(statSync(ENGINE).size);
+  for (const text of ["", "\x7fELF", "#!/bin/sh"]) expect(neededSize(Buffer.from(text, "latin1")), text).toBe(0);
 });
 
 describe("an engine of another version", () => {

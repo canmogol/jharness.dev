@@ -12,11 +12,11 @@ import { write, type Fields } from "../events/json.ts";
 import { isBlank, strip } from "../events/paths.ts";
 import { asBool, asCount, asInt, asText, at, items } from "../net/jsonfields.ts";
 import { url } from "../process/buildoperations.ts";
-import type { Styler } from "./styler.ts";
+import { Unseen, type Styler } from "./styler.ts";
 import { ALL, nameIn, nameOf } from "./talking.ts";
 import { escape, text as safe } from "./terminalsafe.ts";
 import { count, type Tui } from "./tui.ts";
-import { RESET } from "./width.ts";
+import { RESET, width } from "./width.ts";
 
 /** The errors of a step that Esc stopped: the turn's notice says that it was. */
 const STOPPED_WORDS = ["Context execution was cancelled.", "interrupted"];
@@ -98,6 +98,10 @@ export class EventPrinter {
   /** The name of each agent's run that isn't over. */
   readonly #started = new Map<string, string>();
   #tierNoticed = false;
+  /** The reply that each subagent writes now. */
+  readonly #replies = new Map<string, Unseen>();
+  /** What to show of an agent's reply to somebody who begins to follow it. */
+  unseen(agent: string): string { return this.#replies.get(agent)?.text ?? ""; }
   constructor(private readonly tui: Tui) {}
 
   onEvent(e: Event): void {
@@ -117,6 +121,7 @@ export class EventPrinter {
       if (b["by"] === "user") this.userStarted.add(agent);
     }
     if (followed && sub && type === "subagent.completed") { this.background.delete(agent); this.userStarted.delete(agent); }
+    if (sub) this.#keep(e);
     if (sub && !followed) { this.#onMain(e); return; }
     const tagged = all && sub;
     if (sub && type === "model.delta") {
@@ -144,14 +149,21 @@ export class EventPrinter {
     // Step lines start on a line of their own.
     else if (tui.events !== "none") tui.lineOpen = false;
     this.#print(e, sub ? this.tag(agent) + " " : "", flushed);
-    if (tui.events === "all") tui.print(this.#asLine(e));
+    if (tui.events === "all") tui.ownLine(this.#asLine(e));
+  }
+  #keep({ type, agent, body }: Event): void {
+    if (type === "model.delta") {
+      let r = this.#replies.get(agent);
+      if (!r) this.#replies.set(agent, r = new Unseen());
+      r.add(asText(body["text"]));
+    } else if (["model.completed", "model.error", "model.retry", "subagent.completed"].includes(type)) this.#replies.delete(agent);
   }
   /** What a subagent's lines start with: its custom agent's name when it has one (spec 152). */
   tag(agent: string): string { return `[${nameIn(this.tui.session, agent) ?? agent}]`; }
   #asLine(e: Event): string { const { styler: s } = this.tui; return s.color ? eventLine(e, s.codes) : s.dim(eventLine(e)); }
 
   #print({ type, agent, body: b }: Event, who: string, flushed: boolean): void {
-    const { tui } = this, { styler: s } = tui, text = (k: string): string => asText(b[k]), say = (l: string): void => tui.print(l),
+    const { tui } = this, { styler: s } = tui, text = (k: string): string => asText(b[k]), say = (l: string): void => tui.ownLine(l),
       gap = (): void => tui.print("");
     // One line: names and summaries may hold line ends.
     const step = (l: string): void => say(s.step(escape(l))), error = (l: string): void => say(s.error(escape(l))),
@@ -269,9 +281,10 @@ export class EventPrinter {
       case "plan.mode": if (!tui.quietMode) dim(`▸ plan mode ${asBool(b["plan"]) ? "on" : "off"}${b["by"] === "plan" ? ": the plan was approved" : ""}`); break;
       case "hook.ran": {
         const hook = "▸ hook " + text("hook"), reason = text("reason");
-        if (b["outcome"] === "block") error(`${hook} blocked a call: ${reason}`);
-        else if (b["outcome"] === "continue") step(`${hook} asks to go on: ${reason}`);
-        else if (b["outcome"] === "error") error(`${hook} failed in ${text("event")}: ${reason}`);
+        const own = (l: string): string => tui.wrap(escape(l));
+        if (b["outcome"] === "block") say(s.error(own(`${hook} blocked a call: ${reason}`)));
+        else if (b["outcome"] === "continue") say(s.step(own(`${hook} asks to go on: ${reason}`)));
+        else if (b["outcome"] === "error") say(s.error(own(`${hook} failed in ${text("event")}: ${reason}`)));
         break;
       }
       // A beforeDone check follows the streamed reply (spec 164).
@@ -302,9 +315,9 @@ export class EventPrinter {
       }
       case "secrets.short": wrapped("▸ " + shortSecrets(b)); break;
       // Spec 163: a full disk or a failed write, where --resume and the log would fail unseen. Spec 134: a token that is missing or was refused.
-      case "session.log_notice": if (tui.midLine) gap(); wrapped("▸ " + text("notice")); break;
+      case "session.log_notice": wrapped("▸ " + text("notice")); break;
       case "git.credentials_needed": wrapped(`▸ ${who}${text("notice")}`); break;
-      case "session.state_failed": if (tui.midLine) gap(); wrapped("▸ cannot save the session for --resume: " + text("error")); break;
+      case "session.state_failed": wrapped("▸ cannot save the session for --resume: " + text("error")); break;
       case "review.verdict":
         if (b["outcome"] === "deny") error(`▸ reviewer refused ${text("api")} (confidence ${Number(b["confidence"] ?? 0).toFixed(2)})`);
         break;
@@ -371,7 +384,7 @@ export class EventPrinter {
         if (!this.userStarted.delete(agent)) return;
         const stop = asText(b["stopReason"]), named = nameIn(tui.session, agent),
           l = escape(`▸ ${named !== null ? `[${named}] ` : who}${stop} after ${count(asInt(b["steps"]), "step")} (/agents ${agent} shows its events)`);
-        tui.line((stop === "done" ? s.step(tui.wrap(l)) : s.error(tui.wrap(l))) + "\n" + this.#reply(agent));
+        tui.line((stop === "done" ? s.step(tui.wrap(l)) : s.error(tui.wrap(l))) + "\n" + this.#reply(agent, asText(b["error"])));
         return;
       }
       case "subagent.waiting": case "subagent.wait_ended": { const l = this.#held(type, agent, b, who); if (l !== null) tui.line(l); return; }
@@ -383,13 +396,13 @@ export class EventPrinter {
     }
     this.#beside(e, null);
   }
-  /** Spec 072: the reply of a subagent that the user started, which was never given to the main agent. */
-  #reply(name: string): string {
-    const { session, styler } = this.tui, reply = session?.subagents?.reply(name) ?? null;
-    if (reply === null || isBlank(reply)) return styler.dim("(no reply)");
+  /** Spec 072: the reply of a subagent that the user started, which was never given to the main agent; and why it ended, if it failed. */
+  #reply(name: string, error: string): string {
+    const { session, styler } = this.tui, reply = session?.subagents?.reply(name) ?? null, why = error === "" ? "" : styler.error(this.tui.wrap(safe(error)));
+    if (reply === null || isBlank(reply)) return why || styler.dim("(no reply)");
     // The main reply may be inside a code block right now, so this one has a styler of its own.
     const s = styler.beside();
-    return strip(reply).split("\n").map(l => s.line(l)).join("\n");
+    return strip(reply).split("\n").map(l => s.line(l)).join("\n") + (why && "\n" + why);
   }
   /** Spec 128: what a plugin's events print: its questions, failures, limits, and that the host turned it off. */
   #plugin(e: Event): void {
@@ -451,11 +464,14 @@ export class FollowAll {
     const { tui } = this;
     let s = this.#stylers.get(agent);
     if (!s) this.#stylers.set(agent, s = tui.styler.beside());
+    const tag = tui.printer.tag(agent);
+    // The lines around a code block come after the name.
+    s.width = () => tui.styler.width() - width(tag, null) - 1;
     s.hideRunCode = tui.events === "none";
     const shown = s.replyLine(text);
     if (shown === null) return false;
     tui.endOpenLine();
-    tui.print(tui.styler.step(tui.printer.tag(agent)) + " " + shown);
+    tui.print(tui.styler.step(tag) + " " + shown);
     return true;
   }
 }

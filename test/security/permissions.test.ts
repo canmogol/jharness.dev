@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { EventBus, type Event } from "../../src/events/bus.ts";
 import { changesState, KINDS, yesNoOnly, type Fields, type Kind, type Operation } from "../../src/security/operation.ts";
@@ -9,6 +9,7 @@ import {
 } from "../../src/security/permissions.ts";
 import { ProjectRules, ruleFor } from "../../src/security/projectrules.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
+import { lock } from "../../src/events/libc.ts";
 import { userName } from "../../src/events/files.ts";
 import * as UserFiles from "../../src/security/userfiles.ts";
 import { chmod, cleanUp, dir, exists, file, link, mode, temp } from "../support/help.ts";
@@ -32,7 +33,7 @@ const http = (method: string, host: string): Operation =>
   op("http", method === "GET" || method === "HEAD" ? "http" : "http-write", `${method} https://${host}/x`, { method, host, op: method + " " + host });
 const READ = op("readFile", "read", "read a", { path: "a" });
 const rules = (): ProjectRules => ProjectRules.load(home, ws);
-const save = (kind: Kind, key: string): void => rules().add({ kind, key });
+const save = (kind: Kind, key: string): Promise<void> => rules().add({ kind, key });
 const prompter = (answer: Answer): Prompter => async o => { asked.push(o); return { answer }; };
 const engine = (m: string, a: Answer | Prompter, turn = 1): PermissionEngine =>
   new PermissionEngine(modeOf(m), rules(), typeof a === "string" ? prompter(a) : a, bus, () => ({ agent: "main", turn }));
@@ -337,19 +338,19 @@ describe("SavedRuleOverReviewerTest", () => {
   const edit = (path: string): Operation => op("editFile", "write", "edit " + path, { path });
   const DOC = "docs/DESIGN.md";
   test("aSavedRuleAnswersBeforeTheModelInEveryMode", async () => {
-    save("write", DOC);
+    await save("write", DOC);
     for (const outcome of ["ask", "deny"] as const)
       for (const m of ["ask", "accept-edits", "auto"])
         expect((await allowed(reviewed(m, "deny", outcome).decide(edit(DOC)), true, m)).reason).toBe("saved project rule");
     expect([asked, modelAsked]).toEqual([[], []]);
   });
   test("theSkipIsLogged", async () => {
-    save("write", DOC);
+    await save("write", DOC);
     await reviewed("auto", "deny", "ask").decide(edit(DOC));
     expect(ofType("review.skipped").map(e => [e.agent, e.body])).toEqual([["main", { api: "editFile", kind: "write", reason: "saved project rule" }]]);
   });
   test("anotherPathStillGoesToTheModel", async () => {
-    save("write", DOC);
+    await save("write", DOC);
     await allowed(reviewed("auto", "deny", "ask").decide(edit("docs/OTHER.md")), false);
     expect(asked.length).toBe(1);
     expect(modelAsked).toEqual(["edit docs/OTHER.md"]);
@@ -358,7 +359,7 @@ describe("SavedRuleOverReviewerTest", () => {
     expect(ofType("review.skipped")).toEqual([]);
   });
   test("aRuleCheckStillAsks", async () => {
-    save("write", ".github/workflows/ci.yml");
+    await save("write", ".github/workflows/ci.yml");
     for (const m of ["ask", "accept-edits", "auto"]) {
       asked = [];
       await allowed(reviewed(m, "deny", "ask").decide(edit(".github/workflows/ci.yml")), false, m);
@@ -368,7 +369,7 @@ describe("SavedRuleOverReviewerTest", () => {
     expect(ofType("review.skipped"), "nothing was skipped: the user was asked").toEqual([]);
   });
   test("configAndPlanAreUnchanged", async () => {
-    save("write", DOC);
+    await save("write", DOC);
     await allowed(reviewed("auto", "deny", "ask").decide(op("saveCommand", "config", "save /c-x", { path: DOC })), false);
     expect(asked.length, "a config change still asks").toBe(1);
     asked = [];
@@ -387,17 +388,17 @@ describe("SavedRuleOverReviewerTest", () => {
     }
   });
   test("withoutAReviewerNothingChanges", async () => {
-    save("git-write", "commit");
+    await save("git-write", "commit");
     for (const [m, reason] of [["auto", "auto mode"], ["ask", "saved project rule"], ["accept-edits", "saved project rule"]] as const)
       expect((await engine(m, "deny").decide(git("commit"))).reason).toBe(reason);
     expect([asked, ofType("review.skipped")]).toEqual([[], []]);
   });
   test("aMoveNeedsBothPaths", async () => {
     const move = op("moveFile", "write", "move a.md → b.md", { from: "a.md", path: "b.md" });
-    save("write", "b.md");
+    await save("write", "b.md");
     await allowed(reviewed("auto", "deny", "ask").decide(move), false);
     expect(modelAsked.length).toBe(1);
-    save("write", "a.md");
+    await save("write", "a.md");
     await allowed(reviewed("auto", "deny", "ask").decide(move), true);
     expect(modelAsked.length).toBe(1);
   });
@@ -425,7 +426,7 @@ describe("UnattendedDecisionsTest", () => {
       }
   });
   test("aSavedRuleAllowsWhatItCoversButNeverAChangeToTheSetup", async () => {
-    save("write", "a.txt");
+    await save("write", "a.txt");
     const e = guarded("ask");
     expect((await allowed(Unattended.run("sub-1", () => e.decide(of("write"))), true)).reason).toBe("saved project rule");
     await allowed(Unattended.run("sub-1", () => e.decide(write("b.txt"))), false, "a rule for one path covers only that path");
@@ -447,42 +448,42 @@ describe("UnattendedDecisionsTest", () => {
 const edit = (...paths: string[]): Operation => op("code", "write", "rename a to b", { paths, diff: "" });
 const move = (from: string, to: string): Operation => op("moveFile", "write", `move ${from} to ${to}`, { path: to, from, bytes: 1 });
 describe("ProjectRulesPathsTest", () => {
-  test("everyPathOrNothing", () => {
+  test("everyPathOrNothing", async () => {
     const r = rules();
     expect(ruleFor(edit("a.ts", "b.ts")), 'an "always" saves no rule for several files').toBeNull();
-    r.add({ kind: "write", key: "a.ts" });
+    await r.add({ kind: "write", key: "a.ts" });
     expect(r.allows(edit("a.ts", "b.ts")), "a rule for one file doesn't let the other change").toBe(false);
-    r.add({ kind: "write", key: "b.ts" });
+    await r.add({ kind: "write", key: "b.ts" });
     expect(r.allows(edit("a.ts", "b.ts"))).toBe(true);
     expect(r.allows(edit()), "no paths, no rule").toBe(false);
     expect(r.allows(op("code", "write", "x", { paths: [1] }))).toBe(false);
   });
 });
 describe("ProjectRulesMoveTest", () => {
-  test("bothPathsOrNothing", () => {
+  test("bothPathsOrNothing", async () => {
     const r = rules();
     expect(ruleFor(move("a.txt", "b.txt")), "no rule from a move").toBeNull();
-    r.add({ kind: "write", key: "b.txt" });
+    await r.add({ kind: "write", key: "b.txt" });
     expect(r.allows(move("a.txt", "b.txt")), "a rule for the target alone doesn't let the source go").toBe(false);
     expect(r.allows(move("b.txt", "a.txt"))).toBe(false);
-    r.add({ kind: "write", key: "a.txt" });
+    await r.add({ kind: "write", key: "a.txt" });
     expect(r.allows(move("a.txt", "b.txt"))).toBe(true);
     expect(r.allows(write("a.txt")), "writes unchanged").toBe(true);
   });
 });
 
 describe("TrustStoreTest", () => {
-  test("recordsAnswersByRealPath", () => {
+  test("recordsAnswersByRealPath", async () => {
     const a = dir(t, "a"), b = dir(t, "b"), l = link(t + "/link", a), s = TrustStore.load(home);
     expect(s.trusted(a)).toBeNull();
-    s.record(a, true, new Map([["lint", "abc"]]));
-    s.record(b, false);
+    await s.record(a, true, new Map([["lint", "abc"]]));
+    await s.record(b, false);
     const again = TrustStore.load(home);
     expect([again.trusted(a), again.trusted(l), again.trusted(b)], "same folder through a link").toEqual([true, true, false]);
     expect(mode(TrustStore.fileFor(home))).toBe("600");
     // New here: Java's module has no test for the confirmed tools.
     expect([...again.confirmedTools(l)]).toEqual([["lint", "abc"]]);
-    again.confirmTools(a, new Map([["z", "2"], ["b", "1"]]));
+    await again.confirmTools(a, new Map([["z", "2"], ["b", "1"]]));
     expect([...TrustStore.load(home).confirmedTools(a)]).toEqual([["b", "1"], ["z", "2"]]);
     expect(TrustStore.load(home).trusted(a), "the answer stays").toBe(true);
   });
@@ -536,11 +537,39 @@ test("agents that ask at the same time keep their own marks (new here)", async (
   expect(ofType("permission.rule_added").map(x => [x.agent, x.body["path"]])).toEqual([["main", "4"], ["sub-2", "2"], ["sub-1", "1"]]);
 });
 
-test("folders on the way to saved approvals are closed to others, whatever they were", () => {
+describe("an always that can't be saved", () => {
+  const damaged = { "a damaged file": "{oops", "an empty one": "", "one with a rule of an unknown kind": '{"allow":[{"kind":"everything"}]}' };
+  for (const [what, text] of [...Object.entries(damaged), ["a lock that another program holds", null] as const]) test(what, async () => {
+    const f = ProjectRules.fileFor(home, ws), e = engine("ask", "always");
+    file(f, text ?? '{"allow":[]}');
+    const held = text === null ? openSync(dirname(f), "r") : null;
+    if (held !== null) expect(lock(held)).toBe("ours");
+    const why = text === null ? `another jharness is changing files in ${dirname(f)}; nothing was written` : f + ": ";
+    // The user's yes covers the call, and the rule holds for the session.
+    const d = await allowed(Caller.as("sub-1", () => e.decide(write("a.txt"))), true, what);
+    expect(d.reason).toStartWith("approved by the user for this session (could not save the rule: " + why);
+    expect(ofType("permission.rule_added"), "nothing says that it was saved").toEqual([]);
+    const [notice, ...more] = ofType("session.log_notice");
+    expect(more).toEqual([]);
+    expect([notice!.agent, notice!.body["notice"]])
+      .toEqual(["main", expect.stringContaining(`Your "always" for write a.txt wasn't saved, so it counts for this session only: ${why}`)]);
+    expect(readFileSync(f, "utf8")).toBe(text ?? '{"allow":[]}');
+    await allowed(e.decide(write("a.txt")), true);
+    expect(asked.length, "asked once").toBe(1);
+    if (held !== null) closeSync(held);
+    else { file(f, '{"allow":[]}'); }
+    // The next one is saved, by itself.
+    await allowed(e.decide(write("b.txt")), true);
+    expect(readFileSync(f, "utf8")).toBe('{"allow":[{"kind":"write","path":"b.txt"}]}\n');
+    expect(ofType("permission.rule_added")).toHaveLength(1);
+  }, 10_000);
+});
+
+test("folders on the way to saved approvals are closed to others, whatever they were", async () => {
   const f = ProjectRules.fileFor(home, ws);
   dir(dirname(f));
   for (const d of [dirname(f), dirname(dirname(f)), home + "/.jharness"]) chmod(d, 0o777);
-  save("write", "a");
+  await save("write", "a");
   expect([dirname(f), dirname(dirname(f)), home + "/.jharness"].map(mode)).toEqual(["700", "700", "700"]);
 });
 test("a mode may be written with an underscore, as in 0.0.4", () => expect(modeOf("ACCEPT_EDITS")).toBe("accept-edits"));

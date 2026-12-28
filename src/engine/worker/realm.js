@@ -77,7 +77,7 @@
 
   const describe = (e) => {
     try {
-      if (isErr(e)) return [Str(e), Str(e.stack), e.name === 'SyntaxError' && whole(e.line) && e.line > 0 ? e.line : 0];
+      if (isErr(e)) return [Str(e), Str(e.stack), e.name === 'SyntaxError' && e.sourceURL === 'agent.js' && whole(e.line) && e.line > 0 ? e.line : 0];
       return [typeof e === 'object' && e !== null ? show(e) : Str(e), '', 0];
     } catch { return ['an error that has no text', '', 0]; }
   };

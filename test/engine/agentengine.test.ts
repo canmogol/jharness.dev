@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { forModel, type AgentEngine } from "../../src/engine/agentengine.ts";
-import { Clock, Engine, PROFILES, type Host, type Options } from "../../src/engine/engine.ts";
+import { Clock, Engine, NO_SCOPE, PROFILES, type Host, type Options } from "../../src/engine/engine.ts";
 import { MB, texts } from "../../src/engine/wire.ts";
 import { ENGINE, engine, files } from "../support/engine.ts";
 
@@ -137,6 +137,30 @@ describe("what a block starts with", () => {
     e.functions = () => { throw new Error("the folder is gone"); };
     expect((await e.run("1", files)).value).toBe("1");
   });
+  test("an error in a function that isn't the block's names the block's line", async () => {
+    const { e } = make(), at = async (js: string): Promise<number> => (await e.run(js, files)).line;
+    e.functions = () => [{ name: "parse", code: "// Parses\nfunction parse(s) {\n  return JSON.parse(s);\n}" },
+      { name: "wrong", code: "// Fails\nfunction wrong() {\n\n\n  return null.x;\n}" }, { name: "made", code: "// Makes\nfunction made() {\n  return new Function('a b');\n}" }];
+    e.helpers = "\n\n\n\n\n\n\n\nfunction helped(s) { return JSON.parse(s); }";
+    const five = "const a = 1;\n".replace("a", "a1") + [2, 3, 4, 5].map(n => `const a${n} = 1;\n`).join("");
+    for (const call of ["fn.parse('#');", "fn.wrong();", "fn.made();", "helped('#');", "JSON.parse('#');", "[1].map(() => fn.parse('{'));"])
+      expect(await at(five + call), call).toBe(6);
+    expect(await at("const go = () => fn.parse('#');\n\ngo();"), "where the block's own function calls it").toBe(1);
+    expect([await at("let a;\n\nlet b = ;"), await at("let a;\nlet b;\nlet a;"), await at("\nthrow new SyntaxError('mine')")]).toEqual([3, 3, 2]);
+  });
+  test("a promise that fails is the block's error when it is its result", async () => {
+    const { e } = make(), run = (js: string): ReturnType<typeof e.run> => e.run(js, files);
+    expect(await run("async function main() {\n  throw new Error('lost');\n}\nmain();")).toMatchObject({ status: "error", error: "Error: lost", line: 2 });
+    expect(await run("(async () => {\n  await null;\n  null.x;\n})()")).toMatchObject({ status: "error", error: expect.stringContaining("TypeError") });
+    expect(await run("Promise.reject('no')")).toMatchObject({ status: "error", error: "no", line: 0 });
+    expect(await run("Promise.reject(1).catch(() => 2)")).toMatchObject({ status: "ok" });
+    for (const caught of ["const p = Promise.reject(1); p.catch(() => {}); p", "const p = (async () => { null.x })(); (async () => { try { await p } catch {} })(); p"])
+      expect(await run(caught), "the code took care of it").toMatchObject({ status: "ok", value: "{}" });
+    expect(await run("const p = Promise.reject(new Error('one')); p.then(() => 1); p"), "a taker that doesn't catch it").toMatchObject({ status: "error", error: "Error: one" });
+    expect(await run("console.log('x'); Promise.reject(2); Promise.reject(3)"), "only the result's counts").toMatchObject({ error: "3", output: "x\n" });
+    expect(await run("(async () => 5)()")).toMatchObject({ status: "ok", value: "{}" });
+    expect(await run("new Proxy(Promise.resolve(1), {get() { throw 1; }}); 7")).toMatchObject({ status: "ok", value: "7" });
+  });
   test("a block that only parses doesn't run", async () => {
     const { e } = make();
     expect(await e.check("while (true) {}")).toBeNull();
@@ -188,9 +212,19 @@ describe("the host's side", () => {
   }, 30_000);
   test("a process that never says it is ready is given up", async () => {
     const e = new Engine(PROFILES.main, { program: Bun.which("cat")!, bare: true, startMs: 300 }), t0 = performance.now();
-    expect(await e.run("1", files)).toMatchObject({ status: "failed", error: "the engine's process did not start" });
+    expect(await e.run("1", files)).toMatchObject({ status: "failed", error: expect.stringContaining("the engine's process did not start. If this goes on, ") });
     expect(performance.now() - t0).toBeLessThan(3000);
     e.close();
+  });
+  test("where no code can run, nothing is said of its memory", async () => {
+    const said: string[] = [], run = async (o: Options): Promise<void> => {
+      const e = new Engine(PROFILES.main, { program: ENGINE, spare: false, scopeProgram: "/no/such/program", onNotice: n => { said.push(n); }, ...o });
+      try { await e.run("1", files); } finally { e.close(); }
+    };
+    await run({ without: "bubblewrap is not installed" });
+    expect(said).toEqual([]);
+    await run({});
+    if (process.platform === "linux") expect(said).toEqual([NO_SCOPE]);
   });
   test("a call ends when its engine has died, also while the clock stands still", async () => {
     let aborted = false;

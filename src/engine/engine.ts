@@ -106,15 +106,35 @@ export function program(): string[] { return [join(dirname(OWN), NAME)]; }
 const again = (folder: string): string => /\/Cellar\/jharness\//.test(folder + "/") ? "brew reinstall jharness"
   : "curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh";
 
+/**
+ * How many bytes a program must have at least for what the system loads of it, or 0 where its headers don't say. A file that a full disk or a broken download cut short
+ * still starts like a whole one, and the system runs it until it reaches what is missing.
+ * @param head the file's first bytes
+ */
+export function neededSize(head: Buffer): number {
+  const long = (at: number): number => Number(head.readBigUInt64LE(at));
+  let most = 0;
+  try {
+    if (head.toString("latin1", 0, 4) === "\x7fELF") {
+      for (let i = 0, at = long(32); i < head.readUInt16LE(56); i++, at += head.readUInt16LE(54)) most = Math.max(most, long(at + 8) + long(at + 32));
+    } else if (head.toString("hex", 0, 4) === "cffaedfe") {
+      const SEGMENT = 0x19;
+      for (let i = 0, at = 32; i < head.readUInt32LE(16); i++, at += head.readUInt32LE(at + 4))
+        if (head.readUInt32LE(at) === SEGMENT) most = Math.max(most, long(at + 40) + long(at + 48));
+    }
+  } catch { /* more headers than were read: what they said so far holds */ }
+  return most;
+}
+
 /** What is wrong with the engine's file, or null when it looks right. @param ran whether an engine was there when the session began */
 export function fault(path: string, ran: boolean): string | null {
   const folder = dirname(path), wrong = (what: string): string => `${path} ${what}. This installs both programs again: ${again(folder)}`;
   // Its first bytes, when it can be read; what may be run needn't be. Without waiting, should it be a pipe.
-  const head = Buffer.alloc(20);
-  let read = false;
+  const head = Buffer.alloc(32 << 10);
+  let read = 0;
   try {
     const f = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-    try { read = readSync(f, head, 0, 20, 0) > 0; } finally { closeSync(f); }
+    try { read = readSync(f, head, 0, head.length, 0); } finally { closeSync(f); }
   } catch { /* what follows says why */ }
   let s;
   try { s = statSync(path, { throwIfNoEntry: false }); }
@@ -123,12 +143,17 @@ export function fault(path: string, ran: boolean): string | null {
     : `${NAME} is missing in ${folder}. JHarness is two programs, jharness and ${NAME}, which must lie side by side. This installs both: ${again(folder)}`;
   if (!s.isFile()) return wrong(s.isDirectory() ? "is a folder, not a program" : "isn't a program");
   try { accessSync(path, constants.X_OK); } catch { return wrong("isn't executable"); }
-  if (!read && s.size > 0) return null;
+  if (read === 0 && s.size > 0) return null;
   // ELF for this processor, or Mach-O, for one processor or several.
   const fits = MAC ? ["cffaedfe", "cafebabe"].includes(head.toString("hex", 0, 4))
     : head.toString("latin1", 0, 4) === "\x7fELF" && head.readUInt16LE(18) === (process.arch === "x64" ? 0x3e : 0xb7);
-  return fits ? null : wrong("isn't a program for this system");
+  if (!fits) return wrong("isn't a program for this system");
+  const needed = neededSize(head.subarray(0, read));
+  return s.size < needed ? wrong(`is cut short: it has ${s.size} bytes of at least ${needed}`) : null;
 }
+/** For an engine that looks right and doesn't start: once may be a busy machine, always is another program or a damaged one. */
+const notStarted = (path: string): string => `the engine's process did not start. If this goes on, ${path} may be damaged; this installs both programs again: `
+  + again(dirname(path));
 
 /** Why no engine can start beside this program, or null. From source there is none beside Bun, and the tests name one. */
 export const lacksEngine = (): string | null => BUILT ? fault(program()[0]!, false) : null;
@@ -410,7 +435,8 @@ export class Engine {
   #told = false;
   /** Says once that the hard memory limit is missing. */
   #notice(): void {
-    if (this.#noticed || MAC || scopes || this.#o.bare || this.#o.cgroup === "none") return;
+    // Where nothing runs there is no memory to limit, and the reason has been told.
+    if (this.#noticed || MAC || scopes || this.#o.without || this.#o.bare || this.#o.cgroup === "none") return;
     this.#noticed = true;
     this.#o.onNotice?.(NO_SCOPE);
   }
@@ -490,7 +516,7 @@ export class Engine {
       if (!w && !why && this.#o.without) throw new Error("agent code can't run here: " + this.#o.without);
       const gone = w || why || !(BUILT || this.#o.program) ? null : fault(this.#o.program ?? program()[0]!, true);
       if (gone !== null) throw new Error("agent code can't run here: " + gone);
-      if (!w && !why) throw new Error(MAC || Bun.which("bwrap", { PATH: "/usr/bin:/bin" }) ? "the engine's process did not start"
+      if (!w && !why) throw new Error(MAC || Bun.which("bwrap", { PATH: "/usr/bin:/bin" }) ? BUILT || this.#o.program ? notStarted(this.#o.program ?? program()[0]!) : "the engine's process did not start"
         : "agent code needs bubblewrap, and /usr/bin/bwrap isn't there; install it with your system's package manager");
       if (w && !why) {
         const cpu0 = w.cpuMs(), box: Worker = w;
