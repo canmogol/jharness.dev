@@ -249,7 +249,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          scripts/image-push.sh "$IMAGE" "$VERSION" "$GITHUB_SHA" image >> "$GITHUB_OUTPUT"
+          scripts/image-push.sh "$IMAGE" "$VERSION" "$(git rev-parse HEAD)" image >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

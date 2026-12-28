@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the examples of containers/kubernetes in pods, on a cluster of one node on this machine (spec 247).
 
-  scripts/pod-check.py --image IMAGE --tools IMAGE [--only TEXT] [--rounds N]
+  scripts/pod-check.py --image IMAGE --tools IMAGE [--only TEXT] [--rounds N] [--old-kernel]
 
 IMAGE is JHarness's own and the one with build tools (containers/build-tools.Dockerfile), both known to the node's runtime. The examples run as they are, but for
 the image, the project's address and the model's: that is a server of this script, which answers from a list. No real model is asked.
@@ -211,7 +211,7 @@ def example(name, image, *changes):
         if old not in text:
             raise SystemExit(f"pod-check: {name} has no {old!r}")
         text = text.replace(old, new)
-    return text
+    return re.sub(r"(?m)^ *hostUsers: false.*\n", "", text) if options.old_kernel else text
 
 
 def here():
@@ -301,9 +301,10 @@ def jobs():
     check("job: the reply is in the log", result.get("reply") == "All done." and result.get("exitCode") == 0, out)
     check("job: agent code, git and ripgrep", '"git":0' in said and '"rg":1' in said, said)
     check("job: an npm build through the proxy, which finds neither the key nor the prompt", '"install":0' in said and "BUILD odd true, read some, found nothing" in said, said)
-    code, out, done = job("[[job]]", options.tools, ("      hostUsers: false # recommended; leave it out where the nodes can't\n", ""))
-    said = (host.results.get("job") or [""])[-1]
-    check("job: the same without hostUsers: false", code == 0 and '"git":0' in said and "BUILD odd true, read some, found nothing" in said, (code, said, out))
+    if not options.old_kernel:
+        code, out, done = job("[[job]]", options.tools, ("      hostUsers: false # recommended; leave it out where the nodes can't\n", ""))
+        said = (host.results.get("job") or [""])[-1]
+        check("job: the same without hostUsers: false", code == 0 and '"git":0' in said and "BUILD odd true, read some, found nothing" in said, (code, said, out))
     code, out, done = job("[[refused-by-the-server]]", options.image)
     check("job: a failed run ends with 1, and the Job has failed", (code, done) == (1, "Failed"), (code, done, out))
     for n, (name, (changes, words)) in enumerate({
@@ -497,7 +498,7 @@ def memory():
                                    ('cp /settings/* "$HOME/.jharness/"', 'cp /settings/* "$HOME/.jharness/"; mkdir "$HOME/.jharness/tools"; cp /settings/take.json /settings/node.json "$HOME/.jharness/tools/"; '
                                     'cat /sys/fs/cgroup/memory.oom.group'),
                                    ("  # A project that isn't trusted", files + "  # A project that isn't trusted"))
-                group = kubectl("logs", "job/jharness", "-c", "prepare", must=False).stdout.split()[:1]
+                group = [x for x in kubectl("logs", "job/jharness", "-c", "prepare", must=False).stdout.splitlines() if x.isdigit()]  # beside git's words
                 events = {}
                 for line in out.splitlines():
                     with contextlib.suppress(ValueError):
@@ -521,6 +522,7 @@ def main():
     a.add_argument("--image", required=True)
     a.add_argument("--tools", required=True)
     a.add_argument("--only", default="")
+    a.add_argument("--old-kernel", action="store_true", help="leave hostUsers: false out of all examples, as the guide says for kernels before 6.3")
     a.add_argument("--rounds", type=int, default=1, help="of each build in the part memory")
     options = a.parse_args()
     parts = {"nodes": nodes, "job": jobs, "term": term, "workspace": workspace, "check": own, "memory": memory}
