@@ -10,7 +10,7 @@ import { OperationException } from "../../src/process/operationexception.ts";
 import { grants, NO_GRANTS, ProxyRoute } from "../../src/process/policy.ts";
 import { probe, type RunOptions } from "../../src/process/runner.ts";
 import { cleanUp, dir, file, link } from "../support/help.ts";
-import { box, LINUX, output, policyOf, PYTHON, sandbox, until, type Box } from "../support/sandbox.ts";
+import { box, LINUX, output, policyOf, procOf, PYTHON, sandbox, until, type Box } from "../support/sandbox.ts";
 
 afterEach(cleanUp);
 
@@ -89,7 +89,7 @@ const alias = (name: string, target: string): string => link(b.tmp + "/" + name,
 const plain = (): Promise<ChildSandbox> => sandbox(policyOf(b));
 /** Spec 197: a sandbox whose children also see the test's folders, so spec 194's covers inside allowed folders keep the sockets out. */
 const seeing = (): Promise<ChildSandbox> => sandbox(policyOf(b, [], { readable: [b.base] }));
-const ELSEWHERE = [BWRAP, "--die-with-parent", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
+const ELSEWHERE = [BWRAP, "--die-with-parent", "--bind", "/", "/", "--dev", "/dev"];
 
 // A read-only bind doesn't stop connect(), so the session bus, the system bus, container engines and agent sockets were reachable. The
 // host-side sockets here are made by a small Python helper, so stream, datagram, abstract and relative-path sockets can all be tested.
@@ -106,7 +106,7 @@ describe.if(LINUX)("HostSocketsTest", () => {
     await serve(["rel:" + bus]);
     // Without the rule the child reaches it, so the test means something.
     for (const [rule, says] of [[HostSockets.NONE, "OPEN "], [new HostSockets([run], []), "closed "]] as const) {
-      const argv = [...bubblewrapArgs(s.policy, b.ws, NO_GRANTS, null, { sockets: rule }), "--", PYTHON, "-I", py, bus];
+      const argv = [...bubblewrapArgs(s.policy, b.ws, NO_GRANTS, null, { sockets: rule, proc: procOf(s) }), "--", PYTHON, "-I", py, bus];
       expect((await probe(argv, b.ws, 30_000)).output).toBe(says + bus + "\n");
     }
   });
@@ -274,7 +274,7 @@ for root, dirs, files in os.walk('/', onerror=lambda e: None):
                 c.close()
 print('DONE')
 `);
-      const argv = bubblewrapArgs(s.policy, b.ws, grants({ network: true }), new ProxyRoute(4321, sock, "jharness", "TOKEN"));
+      const argv = bubblewrapArgs(s.policy, b.ws, grants({ network: true }), new ProxyRoute(4321, sock, "jharness", "TOKEN"), { proc: procOf(s) });
       expect(await probe([...argv, "--", PYTHON, "-I", py], b.ws, 600_000)).toEqual({ exitCode: 0, output: `OPEN ${sock}\nDONE\n` });
     } finally { proxy.close(); }
   }, 620_000);

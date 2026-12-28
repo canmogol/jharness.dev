@@ -30,6 +30,7 @@ import { HttpOperations } from "../net/httpoperations.ts";
 import { selfBridgeCommand } from "../process/bridge.ts";
 import { BuildOperations, findOnPath } from "../process/buildoperations.ts";
 import { ChildSandbox, noEngine } from "../process/childsandbox.ts";
+import { confined } from "../process/confined.ts";
 import { resolve as resolveProgram, type Executable } from "../process/executables.ts";
 import { GitOperations } from "../process/gitoperations.ts";
 import { ProxyRoute, sessionPolicy } from "../process/policy.ts";
@@ -56,7 +57,7 @@ import { MountStore } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
 import { PlanState } from "./planstate.ts";
 import { plugins } from "./pluginrunner.ts";
-import { instructionsEvent, Session } from "./session.ts";
+import { cantWork, instructionsEvent, Session } from "./session.ts";
 import { forges, gitTokens, mcpSecrets, reviewerKey, startProxy, tellShortSecrets } from "./sessionnetwork.ts";
 import type { PluginsFactory, SubagentsFactory } from "./sessionparts.ts";
 import { reviewing as makeReviewing } from "./sessionreviewer.ts";
@@ -198,12 +199,14 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     if (box.mechanism === "bubblewrap") await proxy.serveUnix(socket);
     return box.withProxy(new ProxyRoute(proxy.address.port, socket, user, password), selfBridgeCommand()).withCallers(c => proxy.credentialsFor(c).password);
   }
+  // Spec 247: only where children share the container's /proc, and where something holds JHarness from outside, does it say so.
+  const held = confined();
   publish("sandbox.os", { mechanism: sandbox.mechanism, available: sandbox.available, tmp: sandbox.policy.tmp, ...!sandbox.available &&
-    { reason: sandbox.reason } });
+    { reason: sandbox.reason }, ...sandbox.available && sandbox.proc === "shared" && { proc: "shared" }, ...held && { confined: { ...held } } });
   // The engine's processes start through bubblewrap too: without it no turn can do anything, and each would cost its price.
   const without = engineOptions.without ?? (engineOptions.program === undefined ? lacksEngine() : null)
     ?? (sandbox.mechanism !== "bubblewrap" ? null : await opening.during(sandbox.available ? sandbox.engineLacks() : noEngine()));
-  if (without !== null) notice("The agent can't run any code here, so it can't do its work: " + without);
+  if (without !== null) notice(cantWork(without)!);
   // Spec 201: it can't bind by descriptor.
   const binds = await sandbox.descriptorBindNotice();
   if (binds !== null) notice(binds);

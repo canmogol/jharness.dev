@@ -22,6 +22,7 @@ import { userHome } from "./hostpaths.ts";
 import { OperationException } from "./operationexception.ts";
 import { NO_GRANTS, type Grants } from "./policy.ts";
 import { checkFree, PortForward } from "./portforward.ts";
+import { lostCover } from "./sharedproc.ts";
 import { StreamRedactor } from "./streamredactor.ts";
 import { envNameAllowed } from "./tooldefinition.ts";
 
@@ -703,8 +704,13 @@ export class ProcessRunner {
     } finally { signal?.removeEventListener("abort", stop); }
   }
 
-  /** Runs a program to its end, with stdout and stderr together. */
-  async run(exe: Executable, args: readonly string[], cwd: string, timeoutMs: number, o: RunOptions = {}): Promise<ProcessResult> {
+  /**
+   * Runs a program to its end, with stdout and stderr together.
+   *
+   * @param again whether it is started once more when it didn't get to start, as a process above JHarness ended at that moment (spec 247). Not with a
+   *   filter, which can't begin anew.
+   */
+  async run(exe: Executable, args: readonly string[], cwd: string, timeoutMs: number, o: RunOptions = {}, again = !o.filter): Promise<ProcessResult> {
     const { grants, secrets, filter, shown, shownArgs } = o;
     const run = await this.#prepare(exe, args, cwd, o, { ...grants?.userTemp && { userTemp: true }, ...shownArgs && { args: [...shownArgs] } });
     const t0 = performance.now(), ms = (): number => Math.floor(performance.now() - t0);
@@ -727,6 +733,7 @@ export class ProcessRunner {
       executable: exe.name, exitCode: r.exitCode, durationMs: r.durationMs, timedOut, output, outputTruncated: r.fullTruncated,
     });
     if (goesOn) throw new StillRunning(exe.name, goesOn);
+    if (again && lostCover(run.launch.covers, r.exitCode, r.full)) return this.run(exe, args, cwd, timeoutMs, { ...o, onStart: () => {} }, false);
     return r.exitCode === 0 || timedOut ? r : { ...r, unlisted: this.#unlisted(run, r.full) };
   }
 
@@ -737,7 +744,8 @@ export class ProcessRunner {
    * @param each spec 229: for output of any length, gets all of standard output, redacted, in pieces as it comes; the result keeps
    *   only its start
    */
-  async runSeparate(exe: Executable, args: readonly string[], cwd: string, timeoutMs: number, o: RunOptions = {}, each?: (b: Buffer) => void): Promise<Separate> {
+  async runSeparate(exe: Executable, args: readonly string[], cwd: string, timeoutMs: number, o: RunOptions = {}, each?: (b: Buffer) => void,
+    again = true): Promise<Separate> {
     const run = await this.#prepare(exe, args, cwd, o);
     const t0 = performance.now(), ms = (): number => Math.floor(performance.now() - t0);
     const c = this.#start(run, false, false), secrets = this.#hidden(o.secrets), keep = each ? STREAMED_KEPT : FULL_OUTPUT_CHARS;
@@ -770,6 +778,8 @@ export class ProcessRunner {
       executable: exe.name, exitCode, durationMs, timedOut, output: shown.slice(0, FULL_OUTPUT_CHARS), outputTruncated: cut || shown.length > FULL_OUTPUT_CHARS,
     });
     if (goesOn) throw new StillRunning(exe.name, goesOn);
+    // As in `run`; nothing has come on standard output then.
+    if (again && size === 0 && lostCover(run.launch.covers, exitCode, stderr)) return this.runSeparate(exe, args, cwd, timeoutMs, o, each, false);
     return { exitCode, stdout, stdoutCut: each ? !whole || failed : cut, stderr, timedOut, durationMs };
   }
 

@@ -129,6 +129,9 @@ export interface Made extends Places {
   readonly engineOptions: EngineOptions;
 }
 
+/** The sentence for a system on which no agent code runs, for this reason. */
+export const cantWork = (why: string | null | undefined): string | null => why == null ? null : "The agent can't run any code here, so it can't do its work: " + why;
+
 export class Session implements SessionParts {
   readonly home: string;
   readonly workspace: string;
@@ -251,6 +254,8 @@ export class Session implements SessionParts {
 
   // ---- Engines, providers and prompts, for every agent
 
+  /** Why no agent code can run on this system, in a sentence for the user, or null when it can. */
+  get cantWork(): string | null { return cantWork(this.#made.engineOptions.without); }
   engine(agent: string, turns: TurnCounter, profile: ProfileName, { bus = this.bus, ...o }: { bus?: EventBus; spare?: boolean } = {}): AgentEngine {
     return agentEngine(agent, this.settings.sandbox[profile], bus, turns.origin, { onNotice: this.engineNotice, ...this.#made.engineOptions, ...o });
   }

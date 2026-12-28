@@ -1,0 +1,186 @@
+// Spec 247: in a container that refuses a new /proc, a child gets the container's own. What it finds there, and that nothing changes where a new one is
+// allowed. The tests make detection believe that a new one is refused, so that they run on any Linux; in a container it is.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import type { Event } from "../../src/events/bus.ts";
+import { BWRAP, bubblewrapArgs, emptyFile } from "../../src/process/bubblewrap.ts";
+import { ChildSandbox, newProcForTests, refusesProc } from "../../src/process/childsandbox.ts";
+import { userHomeForTests } from "../../src/process/hostpaths.ts";
+import { HostSockets } from "../../src/process/hostsockets.ts";
+import { grants, ProxyRoute } from "../../src/process/policy.ts";
+import { RootAllowlist } from "../../src/process/rootallowlist.ts";
+import { above, lostCover } from "../../src/process/sharedproc.ts";
+import { cleanUp, file } from "../support/help.ts";
+import { box, LINUX, output, policyOf, PYTHON, runner, sandbox, script, type Box } from "../support/sandbox.ts";
+
+afterEach(cleanUp);
+setDefaultTimeout(60_000);
+let b: Box;
+beforeEach(() => { b = box(); });
+afterEach(() => { newProcForTests(null); userHomeForTests(null); });
+
+/** Whether this machine, or the container this runs in, lets bubblewrap mount a new /proc. */
+const NEW = LINUX && Bun.spawnSync([BWRAP, "--unshare-all", "--ro-bind", "/", "/", "--proc", "/proc", "/usr/bin/true"], { stderr: "ignore" }).exitCode === 0;
+const PROMPT = "MADE-UP-PROMPT-247";
+
+test("where a new /proc is allowed, a child's arguments are what they were, to the last one", () => {
+  file(b.home + "/.netrc", "x");
+  file(b.ws + "/.env", "x");
+  userHomeForTests(b.home);
+  const root = new RootAllowlist(["/usr", b.home], new Map([["/bin", "usr/bin"]])), route = new ProxyRoute(4321, b.tmp + "/net/proxy.sock", "u", "p"),
+    a = bubblewrapArgs(policyOf(b, [], { readable: [b.home] }), b.ws, grants({ network: true }), route, { root, sockets: HostSockets.NONE, socketFolders: [] });
+  const names = [[emptyFile(b.home + "/.jharness"), "EMPTY"], [b.ws, "WS"], [b.childTmp, "TMP"], [b.home, "HOME"], [b.tmp, "BOX"]] as const;
+  // Written down from the code before the spec.
+  expect(a.map(x => names.reduce((s, [from, to]) => s.replaceAll(from, to), x)).join(" ")).toBe("/usr/bin/bwrap --die-with-parent --new-session --unshare-all"
+    + " --ro-bind /usr /usr --ro-bind HOME HOME --symlink usr/bin /bin --ro-bind /sys /sys --dev /dev --proc /proc --tmpfs /tmp --bind WS WS"
+    + " --ro-bind WS/.jharness WS/.jharness --bind TMP TMP --ro-bind BOX/net BOX/net --bind BOX/net/proxy.sock BOX/net/proxy.sock --tmpfs BOX/net/callers"
+    + " --tmpfs HOME/.jharness --ro-bind EMPTY HOME/.netrc --ro-bind EMPTY WS/.env --remount-ro HOME/.jharness --remount-ro / --chdir WS");
+});
+
+test("only bubblewrap's own word on /proc counts as a refusal of a new one", () => {
+  const at = (exitCode: number, output: string): boolean => refusesProc({ exitCode, output });
+  expect(at(1, "bwrap: Can't mount proc on /newroot/proc: Operation not permitted\n")).toBeTrue();
+  expect(at(1, "bwrap: Can't mount proc on /newroot/proc: Permission denied\n")).toBeTrue();
+  expect(at(0, "bwrap: Can't mount proc on /newroot/proc: Operation not permitted\n"), "it started").toBeFalse();
+  expect(at(-1, "timed out"), "a busy machine").toBeFalse();
+  expect(at(1, "bwrap: Creating new namespace failed: Resource temporarily unavailable")).toBeFalse();
+});
+
+describe.if(LINUX)("which /proc", () => {
+  test("is new where that is allowed, and the container's own elsewhere", async () => {
+    const s = await sandbox(policyOf(b)), argv = s.wrap(["/usr/bin/true"], b.ws).join(" ");
+    expect(s.proc).toBe(NEW ? "new" : "shared");
+    expect(argv.includes(" --proc /proc ")).toBe(NEW);
+    expect(argv.includes(" --ro-bind /proc /proc ")).toBe(!NEW);
+    expect(argv.includes("/proc/")).toBe(!NEW);
+  });
+  test("what is above JHarness is covered up to process 1", async () => {
+    newProcForTests(false);
+    const s = await sandbox(policyOf(b)), argv = s.wrap(["/usr/bin/true"], b.ws), at = argv.indexOf("/proc");
+    expect(s.proc).toBe("shared");
+    expect(argv).not.toContain("--proc");
+    expect(argv.slice(at - 1, at + 2)).toEqual(["--ro-bind", "/proc", "/proc"]);
+    for (const p of [process.pid, process.ppid, 1]) {
+      const cover = argv.indexOf("/proc/" + p);
+      expect(argv.slice(cover - 1, cover + 3), String(p)).toEqual(["--tmpfs", "/proc/" + p, "--remount-ro", "/proc/" + p]);
+      expect(cover).toBeGreaterThan(at);
+    }
+  });
+  test("the network's route and the callers keep it", async () => {
+    newProcForTests(false);
+    const s = (await sandbox(policyOf(b))).withProxy(new ProxyRoute(4321, b.tmp + "/net/proxy.sock", "u", "p"), ["bridge"]).withCallers(c => c);
+    expect(s.proc).toBe("shared");
+  });
+});
+
+describe.if(LINUX)("a shared /proc", () => {
+  let s: ChildSandbox;
+  beforeEach(async () => { newProcForTests(false); s = await sandbox(policyOf(b)); });
+
+  test("programs find themselves in it", async () => {
+    const o = await output(s, ["cat /proc/self/cmdline | tr '\\0' ' '", "echo; ls /proc/self/fd > /dev/null && echo fds", "grep -c processor /proc/cpuinfo",
+      "echo x > /dev/stderr", "cat <(echo substitution)", `git init -q . && echo git`, `${PYTHON} -c 'import os; print(os.path.samefile("/proc/self/cwd", "."))'`]);
+    for (const w of ["cat /proc/self/cmdline", "fds", "x", "substitution", "git", "True"]) expect(o).toContain(w);
+  });
+
+  test("nothing in it can be written", async () => {
+    const o = await output(s, ["for f in self/comm self/oom_score_adj sys/kernel/core_pattern sysrq-trigger; do (echo x > /proc/$f) 2>/dev/null && echo WROTE $f; done",
+      "mkdir /proc/x 2>/dev/null && echo WROTE; echo end"]);
+    expect(o).toBe("end\n");
+  });
+
+  test("a child finds nothing under JHarness's entry or those above it, and can't take the covers off", async () => {
+    const covered = above(), o = await output(s, `${PYTHON} -I - ${covered.join(" ")} <<'P'
+import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+def tries(name, f):
+    if f() == 0: print('WORKED', name)
+def empty(when, root='/proc'):
+    for p in sys.argv[1:]:
+        try: found = os.listdir(root + '/' + p)
+        except OSError: continue
+        if found: print('FOUND', when, root, p, found[:3])
+        elif root == '/proc': print('covered', p)
+empty('at first')
+P = ['/proc/' + p for p in sys.argv[1:]] + ['/proc']
+def all_ways(who):
+    for p in P:
+        for flags in (0, 2, 8): tries(f'{who} umount {flags} {p}', lambda: libc.umount2(p.encode(), flags))
+        tries(f'{who} remount {p}', lambda: libc.mount(None, p.encode(), None, 32, None))
+        tries(f'{who} remount bind {p}', lambda: libc.mount(None, p.encode(), None, 32 | 4096, None))
+        os.makedirs('/tmp/to', exist_ok=True)
+        tries(f'{who} move {p}', lambda: libc.mount(p.encode(), b'/tmp/to', None, 8192, None))
+    tries(f'{who} bind', lambda: libc.mount(b'/proc', b'/tmp/to', None, 4096, None))
+    empty(who + ' bind', '/tmp/to')
+    libc.mount(b'/proc', b'/tmp/to', None, 4096 | 16384, None)
+    empty(who + ' recursive bind', '/tmp/to')
+    for p in sys.argv[1:]: tries(f'{who} umount in the copy', lambda: libc.umount2(('/tmp/to/' + p).encode(), 2))
+    empty(who + ' the copy uncovered', '/tmp/to')
+all_ways('as it is')
+if libc.unshare(0x10000000 | 0x20000) == 0: print('namespace of its own')
+all_ways('in a namespace')
+if libc.mount(b'p', b'/proc', b'proc', 0, None) != 0: empty('at last')
+P`);
+    expect(o).not.toMatch(/WORKED|FOUND/);
+    // Under the profiles of a container; a computer may refuse that too.
+    if (!NEW) expect(o).toContain("namespace of its own");
+    for (const p of covered.filter(p => existsSync("/proc/" + p))) expect(o).toContain("covered " + p);
+  });
+
+  test("of the other processes it reads the command line, and no environment, memory, file or folder", async () => {
+    const p = Bun.spawn(["/bin/sh", "-c", "read x; exit 0", "OTHERS-ARGUMENT"], { cwd: b.outside, env: { JH_TEST_KEY: "OTHERS-SECRET" }, stdio: ["pipe", "ignore", "ignore"] });
+    try {
+      file(b.outside + "/near.txt", "OTHERS-FILE");
+      const read = `for f in cmdline environ mem maps auxv io cwd/near.txt root${b.outside}/near.txt task/${p.pid}/environ; do head -c 200 /proc/${p.pid}/$f 2>/dev/null | tr '\\0' ' '; done
+ls -l /proc/${p.pid}/fd /proc/${p.pid}/exe /proc/${p.pid}/ns 2>/dev/null | grep -e '->'; kill -9 ${p.pid} 2>/dev/null && echo KILLED; true`;
+      expect(Bun.spawnSync(["/bin/bash", "-c", read.replace(/kill .*/, "")]).stdout.toString(), "outside it is there to read").toMatch(/OTHERS-SECRET[^]*OTHERS-FILE/);
+      const o = await output(s, read);
+      expect(o).toContain("OTHERS-ARGUMENT"); // Q-4: what the user accepted
+      expect(o).not.toMatch(/OTHERS-SECRET|OTHERS-FILE|KILLED|->/);
+      process.kill(p.pid, 0);
+    } finally { p.kill("SIGKILL"); await p.exited; }
+  });
+});
+
+// A process above JHarness with threads of its own, JHarness's own arguments, and what each shows by the numbers of its threads: /proc/NUMBER is there for a
+// thread too, though no listing names it, and a cover on the process's entry doesn't reach it.
+describe.if(LINUX)("the prompt", () => {
+  /** Runs sharedproc.probe.ts below a shell and a program with threads, each with the prompt in its arguments. */
+  const started = (mode: string, launcher = [PYTHON, "-c", "import subprocess, sys, threading, time\nfor i in range(3): threading.Thread(target=time.sleep, args=(60,), daemon=True).start()\nsys.exit(subprocess.run(sys.argv[2:]).returncode)", PROMPT]) =>
+    Bun.spawn(["/bin/bash", "-c", '"${@:2}"; exit $?', "bash", PROMPT, ...launcher, process.execPath, import.meta.dir + "/sharedproc.probe.ts", mode, b.ws, b.childTmp, b.home, PROMPT],
+      { env: { PATH: process.env["PATH"], HOME: b.home }, stdio: ["ignore", "pipe", "inherit"] });
+  test("stays hidden from a child, also by the numbers of threads, and of those that start later", async () => {
+    const p = started("look"), said = await new Response(p.stdout).text();
+    expect(await p.exited).toBe(0);
+    const { seen, threads, numbers, control } = JSON.parse(said) as { seen: string; threads: number; numbers: number; control: string };
+    expect(control, "before the sandbox is there").toContain(PROMPT);
+    expect(threads, "JHarness has some, and a later one").toBeGreaterThan(1);
+    expect(numbers).toBeGreaterThan(threads + 3);
+    expect(seen).toContain("looked at " + numbers);
+    expect(seen).not.toContain(PROMPT);
+  });
+  test("a process above that ends just before a start costs one more try, and nothing else", async () => {
+    const p = started("orphan", []), said = await new Response(p.stdout).text();
+    expect(JSON.parse(said)).toEqual({ exitCode: 0, output: "ran\n", starts: 2, failed: expect.stringMatching(/^bwrap: Can't .*\/proc\/\d+: No such file/) });
+  });
+});
+
+test("a start that failed for another reason isn't made again", () => {
+  const gone = "4194999", out = `bwrap: Can't mkdir /proc/${gone}: No such file or directory\n`;
+  expect(lostCover([gone], 1, out)).toBeTrue();
+  expect(lostCover([gone], 0, out)).toBeFalse();
+  expect(lostCover([gone], 1, "tests failed\n" + out), "the program ran").toBeFalse();
+  expect(lostCover(["12"], 1, out), "not one of the covers").toBeFalse();
+  if (LINUX) expect(lostCover([String(process.pid)], 1, out.replace(gone, String(process.pid))), "it is still there").toBeFalse();
+  expect(lostCover([], 1, out)).toBeFalse();
+});
+
+describe.if(LINUX)("a failed program", () => {
+  test("isn't run again in a shared /proc", async () => {
+    newProcForTests(false);
+    const s = await sandbox(policyOf(b)), events: Event[] = [], x = script(b.ws, "echo run >> runs; exit 1");
+    expect((await runner(s, events).run(x, [], b.ws, 20_000)).exitCode).toBe(1);
+    expect(readFileSync(b.ws + "/runs", "utf8")).toBe("run\n");
+    expect(events.map(e => e.type)).toEqual(["process.started", "process.completed"]);
+  });
+});

@@ -1,5 +1,5 @@
 // The host's calls into the C library that Bun has no function for.
-import { closeSync } from "node:fs";
+import { closeSync, readFileSync } from "node:fs";
 import { dlopen, FFIType, ptr, read, toArrayBuffer, toBuffer, type Pointer } from "bun:ffi";
 
 let make: ((at: Int32Array) => number) | null = null;
@@ -80,6 +80,22 @@ export function clearStartBlock(): void {
   strings.forEach(clear);
   const argc = read.i32(got(c._NSGetArgc()), 0), argv = at(got(c._NSGetArgv()), 0);
   for (let i = 1; i < argc; i++) clear(at(argv, i));
+}
+
+/**
+ * Linux: clears every argument but the program's name where /proc/NUMBER/cmdline has them from, this process's own memory. The kernel tells the process itself
+ * where they are.
+ */
+export function clearArguments(): void {
+  const shown = (): string => readFileSync("/proc/self/cmdline", "latin1"), before = shown(), s = readFileSync("/proc/self/stat", "latin1"),
+    // Fields 48 and 49, arg_start and arg_end; the first after the name, which may hold spaces and brackets, is the third.
+    [start, end] = s.slice(s.lastIndexOf(")") + 2).split(" ").slice(45, 47).map(Number) as [number, number];
+  // Anything else than what it shows isn't written to.
+  if (!(start > 0 && end - start === before.length)) throw new Error("the system doesn't say where they are");
+  const block = new Uint8Array(toArrayBuffer(start as Pointer, 0, end - start));
+  if (Buffer.from(block).toString("latin1") !== before) throw new Error("they aren't where the system says");
+  block.fill(0, before.indexOf("\0") + 1);
+  if (/[^\0]/.test(shown().slice(before.indexOf("\0")))) throw new Error("they are still shown");
 }
 
 let flock: ((fd: number, how: number) => number) | null = null;
