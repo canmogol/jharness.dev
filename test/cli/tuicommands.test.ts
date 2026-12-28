@@ -467,7 +467,9 @@ describe("TuiTest", () => {
         if (folder) symlinkSync(join(home, ".jharness"), join(root, ".jharness")); else symlinkSync(general, join(dir(root, ".jharness"), "network.rules"));
       } });
       expect(readFileSync(join(u.opened.home, ".jharness/network.rules"), "utf8")).toBe("allow kept.example.com\n");
-      expect(times(sc, "is a link")).toBe(2);
+      // The start says besides that no program runs beside a folder that is a link.
+      expect(times(sc, "is a link")).toBe(folder ? 3 : 2);
+      expect(times(sc, "Git, builds and other programs can't run here")).toBe(folder ? 1 : 0);
       none(sc, "Added ", "Removed ");
     }
   });

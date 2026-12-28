@@ -844,7 +844,9 @@ describe("HomeWorkspaceTest", () => {
 });
 
 describe("ProjectLinksTest", () => {
-  const notices = (s: Opened): string[] => s.of("session.log_notice").map(e => e["notice"] as string).filter(n => /is a link|are links/.test(n));
+  const told = (s: Opened): string[] => s.of("session.log_notice").map(e => e["notice"] as string).filter(n => /is a link|are links/.test(n)), STOPS = "Git, builds and other programs can't run here";
+  /** What is said of links and configuration; not that no program runs beside a folder that one could replace. */
+  const notices = (s: Opened): string[] => told(s).filter(n => !n.startsWith(STOPS));
   const loaded = async (s: Opened): Promise<string[]> => {
     const out: string[] = [];
     for (const k of KINDS) if (k === "agents" ? (await s.session.customAgents()).has("theirs") : (await extensionNames(s.session, k)).includes("theirs")) out.push(k);
@@ -880,6 +882,15 @@ describe("ProjectLinksTest", () => {
     expect(notices(s)).toEqual([]);
   });
   test("nothingLoadsWhenTheFolderIsALink", () => each(async (home, root, target) => { link(join(root, ".jharness"), target); await nothingLoads(home, root, [".jharness"]); }));
+  test("aLinkThatAProgramCouldReplaceKeepsProgramsOutAndTheStartSaysSo", async () => {
+    const tmp = temp(), home = dir(tmp, "home"), ws = dir(tmp, "ws");
+    link(join(home, ".jharness"), dir(tmp, "dotfiles"));
+    for (const [root, stops] of [[home, 1], [ws, 0]] as const) {
+      await using s = await inPlace(home, root, true, user());
+      expect(told(s).filter(n => n.startsWith(STOPS)), root).toHaveLength(stops);
+      expect(s.of("sandbox.os")).toMatchObject([{ available: stops === 0 }]);
+    }
+  });
   test("noKindLoadsWhenItsFolderIsALink", () => each((home, root, target) => nothingLoads(home, root, linkTo(root, target, [...KINDS, "tools"]))));
   test("noEntryLoadsWhenItIsALink", () => each((home, root, target) => nothingLoads(home, root, linkTo(root, target, [...filesOf("theirs").map(([, entry]) => entry), "tools/theirs.json"]))));
   test("noEntryLoadsWhenAFileInItIsALink", () => each((home, root, target) =>
