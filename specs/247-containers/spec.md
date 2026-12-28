@@ -88,8 +88,10 @@ For whoever has to approve them:
 
 A pod refuses a new `/proc`, so git and builds can't start as they do elsewhere. JHarness asks for a new one first. Where that alone is refused, a child gets the container's own, read-only, with the folders of JHarness and of all processes above it covered.
 
+Covers alone aren't enough: `/proc/NUMBER` answers for threads too, also for one that starts later, though no listing names it. So JHarness empties its own arguments in memory before the first such child, as it does on macOS; if that fails, no process runs. For the processes above it the threads they have at that moment are covered as well (found while building).
+
 - The covers can't be taken off from inside, and Java, Node.js and git ran with them.
-- **What is weaker:** a build sees which other processes run in the pod, and their command lines. Their environment, memory and files stay closed, as they belong to another user namespace. This changes row T-72 of the threat model. The prompt of `jharness -p "…"` stays hidden, also in the arguments of the init process.
+- **What is weaker:** a build sees which other processes run in the pod, and their command lines, so also a token in the arguments of an MCP server; the pod's network tables and lists of mounts; and, by thread numbers, JHarness's own status and limits. The environment, memory and files of others stay closed, as they belong to another user namespace. This changes row T-72 of the threat model. The prompt of `jharness -p "…"` stays hidden, also in the arguments of the init process.
 - `sandbox.os` tells it as `"proc": "shared"`. The guide says it; there is no notice at each start, as nobody can do anything about it under `restricted`.
 - Rejected: an empty `/proc` (Java doesn't start); refusing builds in pods; covering all other processes (one that ends between the look and the mount would stop the build).
 
