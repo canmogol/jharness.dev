@@ -183,4 +183,4 @@ The folder must be writable for user 1000; the guide says what to do where the u
 4. Image, pods, nodes; then the release workflow.
 5. The guide, the threat model, the independent review. The user's cluster comes before the first release that claims support.
 
-Points 1 to 3 help everybody who makes an image of their own, so they may be merged before Q-1 is answered.
+Points 1 to 3 help everybody who makes an image of their own, so they may be merged before the rest.

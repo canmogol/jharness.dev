@@ -1,6 +1,6 @@
 # Spec 247 — JHarness in containers and Kubernetes pods, with its full sandbox
 
-Status: Draft, waits for the user's answers (Q-1 to Q-4) · Phase: Bun · Created: 2026-12-28
+Status: In progress; the user accepted Q-1 to Q-4 on 2026-12-28 · Phase: Bun · Created: 2026-12-28
 
 ## Summary
 
@@ -232,11 +232,13 @@ Rejected: kind, whose nodes are containers themselves, so AppArmor and the kubel
 
 ## Questions for the user
 
-| # | Question | Recommended |
+The user accepted all four recommendations on 2026-12-28.
+
+| # | Question | Recommended, and accepted |
 | --- | --- | --- |
-| Q-1 | May releases publish the image to `ghcr.io/canmogol/jharness`, for everybody? It then also distributes Debian's packages, git and bubblewrap among them, under the GPL and LGPL. After the first push you make the package public once, on GitHub | Yes. Their license texts stay in the image, and the notices say where Debian has the sources. Until your yes, releases build and test the image and push nothing |
+| Q-1 | May releases publish the image to `ghcr.io/canmogol/jharness`, for everybody? It then also distributes Debian's packages, git and bubblewrap among them, under the GPL and LGPL. After the first push you make the package public once, on GitHub | Yes. Their license texts stay in the image, and the notices say where Debian has the sources. Trials build and test the image and push nothing |
 | Q-2 | May `-p` end with exit code 2, before it asks a model, wherever no agent code can run? This holds outside containers too; today it is 1, after a paid reply | Yes |
-| Q-3 | Which nodes will it run on: distribution, Kubernetes version, containerd or CRI-O, AppArmor or SELinux, x86-64 or ARM64? | The first claim covers Ubuntu or Debian nodes with containerd. With other nodes I'd test those first |
+| Q-3 | Which nodes will it run on: distribution, Kubernetes version, containerd or CRI-O, AppArmor or SELinux, x86-64 or ARM64? | The first claim covers Ubuntu or Debian nodes with containerd. Other nodes are tested before they are claimed |
 | Q-4 | May builds in a pod see the command lines of the pod's other processes (section 2)? | Yes: `restricted` leaves no other way, and the pod is JHarness's own. It is recorded as a decision and in the threat model |
 
 ## Earlier decisions
