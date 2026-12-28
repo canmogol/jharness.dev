@@ -9,6 +9,7 @@ import { STOPPED_ALREADY } from "../../src/cli/tui.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { js, logged, type Setup } from "../agent/opened.ts";
+import { letGo, runsUntilLetGo } from "../support/agentwaits.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { commitFile, repository, sh } from "../support/git.ts";
 import { until } from "../support/until.ts";
@@ -133,7 +134,7 @@ describe("TuiBrowserControlTest", () => {
   });
   /** A double click doesn't stop the turn of the queued message, which starts at once. */
   test("aSecondStopLeavesTheQueuedMessagesTurn", async () => {
-    const u = await steered({ replies: [UNTIL_STOPPED, js("const t = Date.now(); while (Date.now() - t < 1500) {}\n'second'"), "Queue done."] },
+    const u = await steered({ replies: [UNTIL_STOPPED, js(runsUntilLetGo() + "\n'second'"), "Queue done."] },
       async (b, u) => {
       u.term.input.type("spin\r");
       await until("the code", u.shows("running 2 lines"));
@@ -142,6 +143,7 @@ describe("TuiBrowserControlTest", () => {
       await b.post("stop");
       await until("the queued turn", () => u.tui.queued.length === 0);
       expect(await b.post("stop")).toEqual(ok(STOPPED_ALREADY));
+      letGo(u.opened.root);
       await until("its reply", u.shows("Queue done."));
     });
     expect(times(u.plain, "Stopped "), "one turn was stopped").toBe(1);

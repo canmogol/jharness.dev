@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Session } from "../../src/agent/session.ts";
 import type { Event } from "../../src/events/bus.ts";
 import { isObject, write, type Fields } from "../../src/events/json.ts";
+import { runsUntil } from "../support/agentwaits.ts";
 import { sh } from "../support/git.ts";
 import { file as put } from "../support/help.ts";
 import { until } from "../support/until.ts";
@@ -63,8 +64,7 @@ export async function stopped(w: World): Promise<Result> {
     await ended(1);
   });
   turn("api.stopAgent during git", "sub-1's git switch was told to stop", `const a = JSON.parse(api.spawnAgent({task: 'look', background: true})).agent;
-    const wait = (ms) => { for (const end = Date.now() + ms; Date.now() < end;) {} };
-    for (let n = 0; n < 200 && !JSON.parse(api.stat('at-work')).exists; n++) wait(100);
+    ${runsUntil("JSON.parse(api.stat('at-work')).exists")}
     t(() => api.stopAgent(a));`, (_, s) => {
     clean("main");
     hold(s);

@@ -81,6 +81,7 @@ python3 scripts/eval.py --replay bin/here/jharness
 - A plain object takes `__proto__` as a key. For names from outside use a `Map` or `Object.create(null)`.
 - `Bun.spawn` inherits the environment unless `env` is given. Always give it.
 - Bun reads `.env` and `bunfig.toml` from the current folder when it runs a script. Built programs have that off; tests that start `bun` in a folder must know it.
+- Agent code sees whole seconds only (`src/engine/worker/realm.js`), so its `while (Date.now() - t < 700) {}` runs for 0 to 1,000 ms. In a test the test ends the wait: `runsUntilLetGo` or `runsUntil` (`test/support/agentwaits.ts`).
 - A promise nobody awaits ends the program when it rejects. Await it, or catch it with a reason.
 
 ## Test docs

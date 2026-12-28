@@ -15,6 +15,7 @@ import { Cancel } from "../../src/process/cancel.ts";
 import { descendants } from "../../src/process/runner.ts";
 import { yesNoOnly, type Operation } from "../../src/security/operation.ts";
 import { allowAll, Caller, Unattended, type Reply } from "../../src/security/permissions.ts";
+import { letGo, runsUntilLetGo } from "../support/agentwaits.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
 import { put } from "./help.ts";
@@ -91,9 +92,17 @@ describe("a reload and the blocks of agents", () => {
     await s.agents.stop("sub-1");
     await until("the reload", () => s.of("extensions.reloaded").length === 1);
   });
-  const nap = (ms: number): string => js(`const t = Date.now(); while (Date.now() - t < ${ms}) {}`);
   test("blocks that overlap don't put it off for ever", async () => {
-    await using s = await started({ "sub-1": Array<string>(60).fill(nap(150)), "sub-2": [nap(75), ...Array<string>(60).fill(nap(150))] });
+    const blocks = (agent: string): string[] => Array.from({ length: 60 }, (_, i) => js(runsUntilLetGo(`${agent}-${i}`)));
+    // Each block goes on for 150 ms after it is seen to run, the first of sub-2 for half of that: so there is always one that runs when the other's ends.
+    const seen = new Set<string>();
+    await using s = await started({ "sub-1": blocks("sub-1"), "sub-2": blocks("sub-2") });
+    s.bus.subscribe(({ type, body }) => {
+      const name = type === "api.call" ? /^stat (sub-\d-\d+)\.now$/.exec(String(body["summary"]))?.[1] : undefined;
+      if (name === undefined || seen.has(name)) return;
+      seen.add(name);
+      setTimeout(() => { if (existsSync(s.root)) letGo(s.root, name); }, name === "sub-2-0" ? 75 : 150);
+    });
     await until("both at work", () => s.of("loop.code").length > 3);
     await reloadExtensions(s.session, "terminal");
     await until("the reload", () => s.of("extensions.reloaded").length === 1, 3000);
@@ -101,11 +110,13 @@ describe("a reload and the blocks of agents", () => {
   });
   /** The user's load of the commands holds their lock, and a block that the reload waits for asks for them too. */
   test("commands that load while a reload waits for a block that asks for them", async () => {
-    await using s = await started({ "sub-1": [js("const t = Date.now(); while (Date.now() - t < 700) {}\napi.commands().length"), "Listed."] },
+    await using s = await started({ "sub-1": [js(runsUntilLetGo() + "\napi.commands().length"), "Listed."] },
       { before: p => { for (const n of ["one", "two"]) put(p.home, `commands/${n}.js`, `// ${n}\nfunction run(args) {}\n`); } });
     await until("its block", () => s.events.some(e => e.type === "sandbox.run_started" && e.agent === "sub-1"));
     expect((await reloadExtensions(s.session, "terminal")).waitsFor).toEqual(["sub-1"]);
-    expect([...(await s.session.commands()).commands.keys()]).toEqual(expect.arrayContaining(["one", "two"]));
+    const loading = s.session.commands();
+    letGo(s.root);
+    expect([...(await loading).commands.keys()]).toEqual(expect.arrayContaining(["one", "two"]));
     await quiet(s);
     expect(s.told("sub-1", 1)).toContain("Result: ");
     await until("the reload", () => s.of("extensions.reloaded").length === 1);

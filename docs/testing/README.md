@@ -126,6 +126,7 @@ Causes that were found, in the Java version and here, and what to do instead:
 | A sleep that is meant to be long enough | `until` (`test/support/until.ts`) waits for what must become true |
 | A bound taken from how long a fake sleeps: 786 ms were measured for 800 | Compare the fake's own timestamps, or the order of its requests |
 | A wait for time itself, such as a retry's back-off or the Esc window | The code reads `HostClock`, and the test moves a simulated one ([deterministic-sim.md](deterministic-sim.md)) |
+| A wait by `Date` in agent code, a hook, a plugin or a command file (`while (Date.now() - t < 700) {}`). Such code sees whole seconds only: it ends at the next full second, after 0 to 1,000 ms, and at times before the test saw it run | The test ends the wait: `runsUntilLetGo` and `letGo`, or `runsUntil` for a state (`test/support/agentwaits.ts`). Only a wait that is there to be stopped may name a time, of 3 seconds or more; `support.test.ts` refuses others |
 | A free port that another test took before it was used | `refusedUrl` (`test/support/chaosserver.ts`) picks one outside the range that systems hand out |
 | Looking twice at something that changes, such as "the engine's process" while the spare one starts | Keep the one that was seen |
 | A moment that has to be hit by chance | Make the state that the moment has, and hold it (`test/process/guard.test.ts`) |

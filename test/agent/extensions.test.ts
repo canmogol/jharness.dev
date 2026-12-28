@@ -15,6 +15,7 @@ import * as Checkpoints from "../../src/host/checkpoints.ts";
 import { systemText } from "../../src/llm/modelprovider.ts";
 import { resolve as program } from "../../src/process/executables.ts";
 import { allowAll } from "../../src/security/permissions.ts";
+import { letGo, runsUntilLetGo } from "../support/agentwaits.ts";
 import { repository, sh as git } from "../support/git.ts";
 import { cleanUp, dir, file, link, MAC, mode, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
@@ -519,7 +520,7 @@ describe("ExtensionReloadTest", () => {
     expect(s.of("secrets.short"), "named, not shown").toEqual([{ minLength: 4, names: ["DOCS_PIN_193"] }]);
   }, 90_000);
   test("instructionFilesAreReadAgainAfterTheTurnEnds", async () => {
-    await using s = await asking(new Asking(), [js("const t = Date.now(); while (Date.now() - t < 400); 1"), "one", "two"]);
+    await using s = await asking(new Asking(), [js(runsUntilLetGo() + "\n1"), "one", "two"]);
     file(join(s.root, "AGENTS.md"), "Always answer in haiku.\n");
     const added = ["instructions:AGENTS.md:added"];
     expect(what(await extensionChanges(s.session, "instructions"))).toEqual(added);
@@ -527,6 +528,7 @@ describe("ExtensionReloadTest", () => {
     expect((await reloadExtensions(s.session, "terminal")).waitsFor, "a main turn runs").toEqual(["main"]);
     await s.session.reloaded();
     expect(what(await extensionChanges(s.session, "instructions")), "not yet").toEqual(added);
+    letGo(s.root);
     await turn;
     await s.session.reloaded();
     expect(await extensionChanges(s.session, "instructions")).toEqual([]);
