@@ -58,7 +58,7 @@ jobs:
 
       - name: shellcheck
         run: |
-          shellcheck -S warning scripts/*.sh scripts/demo/*.sh build.sh
+          shellcheck -S warning scripts/*.sh scripts/demo/*.sh containers/*.sh build.sh
           shellcheck -S warning -s bash env.sh
 
       - name: actionlint
@@ -247,7 +247,8 @@ jobs:
       - name: Profiles
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
-          sudo apparmor_parser -r containers/jharness.apparmor
+          sudo scripts/node-check.sh
+          sudo containers/install-node.sh
           docker version --format '{{.Server.Version}}'
           scripts/in-container.sh sh -c 'id; cat /proc/self/attr/current; grep -E "^(CapEff|CapBnd|NoNewPrivs|Seccomp):" /proc/self/status'
 

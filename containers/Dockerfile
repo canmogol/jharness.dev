@@ -30,6 +30,8 @@ RUN set -eu; \
 COPY jharness jharness-engine /usr/local/bin/
 COPY LICENSE THIRD-PARTY-NOTICES.md sbom.cdx.json /usr/share/doc/jharness/
 COPY third-party-licenses /usr/share/doc/jharness/third-party-licenses
+# The two profiles that a node needs, with their script, of the same version: for kubernetes/node-profiles.yaml, and to be copied out.
+COPY node /usr/local/share/jharness
 
 ARG VERSION
 ARG REVISION

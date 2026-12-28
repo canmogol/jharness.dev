@@ -17,7 +17,9 @@ tar -xzf "$archive" -C "$context" --no-same-owner "$target"
 python3 -I "$root/scripts/sbom.py" check "$context/$target/sbom.cdx.json" >&2
 version=$(sed -n 's|^  "version": "\([^"]*\)",$|\1|p' "$root/package.json")
 revision=$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)
-# The context has nothing but the archive's files, and the modes don't depend on who unpacked them.
+mkdir "$context/$target/node"
+cp "$root"/containers/{install-node.sh,jharness.seccomp.json,jharness.apparmor} "$context/$target/node/"
+# The context has nothing but the archive's files and the profiles, and the modes don't depend on who unpacked them.
 chmod -R u=rwX,go=rX "$context"
 docker build -q -t "$tag" --build-arg "VERSION=$version" --build-arg "REVISION=$revision" -f "$root/containers/Dockerfile" "$context/$target"
 docker image inspect --format "$tag: {{.Architecture}}, {{.Size}} bytes" "$tag" >&2

@@ -43,7 +43,10 @@ done
 for f in LICENSE THIRD-PARTY-NOTICES.md third-party-licenses/bun/LGPL-2.1.txt; do
   in_image "cat /usr/share/doc/jharness/$f" | cmp -s - "$work/$target/$f" || fail "$f isn't the archive's"
 done
-ok "the version, and the archive's programs and notices"
+for f in install-node.sh jharness.seccomp.json jharness.apparmor; do
+  in_image "cat /usr/local/share/jharness/$f" | cmp -s - "$root/containers/$f" || fail "$f isn't the repository's"
+done
+ok "the version, the archive's programs and notices, and the profiles with their script"
 in_image '
   [ "$(id -u):$(id -g):$(id -G)" = 1000:1000:1000 ] || { echo "runs as $(id)"; exit 1; }
   [ "$PWD:$HOME" = /work:/home/jharness ] || { echo "starts in $PWD, with the home $HOME"; exit 1; }

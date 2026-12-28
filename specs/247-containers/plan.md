@@ -52,7 +52,10 @@ profile jharness flags=(attach_disconnected,mediate_deleted) {
   ptrace (trace,tracedby,read,readby) peer=*//&jharness//&*,
 
   # Ours: what bubblewrap does, and no more. Only in a user namespace of its own does a process without capabilities get to mount anything.
-  # A new file system may be of these three kinds alone; the kernel lets such a namespace mount others too, which this keeps closed.
+  # A new file system may be of three kinds alone; the kernel lets such a namespace mount others too, which this keeps closed. The deny rule says it once
+  # more, as "anything but tmpfs, proc and devpts": Debian 12's parser also reads "options=(silent,rslave)" as leave to mount any kind with the option silent, and
+  # so with each rule that has options (CVE-2016-1585).
+  # What changes a mount that is there has to be a remount of a bind: of a file system itself nothing changes, and "remount," alone doesn't match a bind on Debian 12.
   # The "deny" rules below go by path, and a bind mount gives a file another path. Limiting the binds to bubblewrap's own places would stop nobody, as anybody may
   # have bubblewrap bind anything anywhere. So what keeps /proc/kcore and the like closed is the runtime's covers over them, which go along with a bind.
   userns,
@@ -60,8 +63,9 @@ profile jharness flags=(attach_disconnected,mediate_deleted) {
   mount options=(rw,silent,rslave),
   mount options=(rw,silent,rprivate),
   mount options=(rw,silent,rbind),
-  remount,
+  mount options=(remount,bind) options in (rw,ro,nosuid,nodev,noexec,noatime,nodiratime,relatime,silent),
   mount fstype=(tmpfs,proc,devpts),
+  deny mount fstype={[^tpd],t[^m],tm[^p],tmp[^f],tmpf[^s],tmpfs?,p[^r],pr[^o],pro[^c],proc?,d[^e],de[^v],dev[^p],devp[^t],devpt[^s],devpts?}**,
 
   deny @{PROC}/* w,
   deny @{PROC}/{[^1-9/],[^1-9/][^0-9/],[^1-9s/][^0-9y/][^0-9s/],[^1-9/][^0-9/][^0-9/][^0-9/]*}/** w,
@@ -81,9 +85,27 @@ profile jharness flags=(attach_disconnected,mediate_deleted) {
 ```
 
 - The rules from `network` to the last `deny` are containerd's default, but for: `deny mount` and the line for the daemon's own profile are gone, and the group from `userns` to `mount fstype` is new. So are the peers with `//&`: Ubuntu's own profiles for `/usr/bin/bwrap` attach in pods too. bubblewrap then has the label `bwrap//&jharness`, the program it starts `bwrap//&jharness//&unpriv_bwrap`, and JHarness must be able to ask and to end both. In Docker nothing is stacked, so the container job makes such labels itself (`scripts/container-check.py --machine`).
-- For AppArmor 3 `install-node.sh` writes another form: `abi/3.0`, and no `userns` line, which that version doesn't know and doesn't need. **That isn't enough** (tried 28 December 2026: Debian 12, parser 3.0.8, kernel 6.1, bubblewrap 0.12): its `remount,` doesn't match a remount of a bind, `flags="ro, nosuid, nodev, remount, bind, silent, relatime"`. With `mount options in (ro,rw,remount,bind,silent,nosuid,nodev,noexec,relatime),` beside it agent code and builds run, but that also allows new mounts of any kind, so T012 needs a narrower rule.
+- **AppArmor 3** (Ubuntu 22.04, Debian 12): `install-node.sh` writes `abi/3.0` for `abi/4.0` and leaves out `userns`, which that version doesn't know and doesn't need. The other lines are the same. See [below](#apparmor-3).
 - T002 left out each addition in turn. Not needed, so not in it: `mqueue`, and binds that aren't recursive (`options=(rw,silent,bind)`), as bubblewrap makes only recursive ones. Each of the others stops the engine or a child when it is missing; `proc` only where a new `/proc` is allowed.
 - The mount rules follow what bubblewrap 0.11 and 0.12 do. When a new bubblewrap needs more, the container job fails; the image has its version from Debian 13, and other images are at their owner's risk, which the guide says.
+
+#### AppArmor 3
+
+Tried on 28 December 2026, in virtual machines with each system's own kernel and parser, with every mix of the flags that can make a new mount (65,536) or that bubblewrap can remount a bind with (256):
+
+| Rule | Debian 12: parser 3.0.8, kernel 6.1 | Ubuntu 22.04: 3.0.4, 5.15 | AppArmor 5.0, kernel 7.0 |
+| --- | --- | --- | --- |
+| `remount,` (the first form) | **No remount of a bind matches, so bubblewrap doesn't start** | Works | Works, and allows remounts that bubblewrap never makes |
+| `mount options=(silent,rslave)` and the like, by themselves | **They also allow a new mount of any kind with the one flag `silent`** | No more than they say | The same |
+| `mount options in (remount,bind,…)` | New mounts of any kind, 256 mixes of flags | The same | The same |
+| `mount options=(remount,bind) options in (ro,nosuid,…)` | Works, but again new mounts of any kind | **Works, and nothing else** | **Works, and nothing else** |
+| The same with `deny mount fstype=` all but the three | **Works, and nothing else** | The same | The same |
+
+- **The cause** is the parser, not the kernel: CVE-2016-1585, mount rules that become wider when they are compiled. Ubuntu mended it in its 3.0.4, Debian 12 has not. There a rule with options also gives a rule for a new mount with what is left of the options.
+- **So the profile says it twice:** what may be mounted, and a `deny` for every other kind. A deny wins over any allow, whatever the parser made of that. AppArmor has no "all but these" for words; the pattern spells it out letter by letter. A remount has no kind, so the `deny` doesn't match it.
+- It is one text for all versions, and narrower than before on each: only a bind can be remounted, not a file system itself.
+- **What is left on Debian 12:** a bind that isn't recursive is allowed too, where the others allow only the recursive one. That gives nothing that the recursive one doesn't.
+- `container-check.py` now tries each kind with 64 mixes of flags. With the old form it found `overlay`, `ramfs` and `cgroup2` mounted on Debian 12, where the check before saw nothing, as it tried without flags.
 
 ### Seccomp: `containers/jharness.seccomp.json`
 
