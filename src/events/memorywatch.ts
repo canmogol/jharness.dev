@@ -41,7 +41,7 @@ export interface Eyes {
 
 /**
  * How much memory programs may take in a millisecond at most. It has to be more than any machine gives: with too little the next look comes after the memory is
- * gone, and the more room there was, the later. 5 to 16 MB were measured with four processors, the most with huge pages.
+ * gone, and the more room there was, the later. 5 to 18 MB were measured with four processors, the most on ARM64.
  */
 export const rateFor = (processors: number): number => Math.max(32, 4 * processors) * MB;
 const LEAST_MS = 1, MOST_MS = 250;
@@ -55,7 +55,8 @@ const THEIRS_MS = 10;
 const BACK = 2 * MB, BACK_MS = 100;
 const AGAIN_MS = 10 * 60_000, LIMIT_MS = 1000;
 const NEEDS = "It needs less memory, such as with fewer parallel jobs or a smaller heap, or the container more";
-const may = (l: MemoryLimit): string => l.container ? `this container may use ${inMb(l.bytes)} of memory` : `programs in this session may use ${inMb(l.bytes)} of memory together`;
+const may = (l: MemoryLimit): string => l.container ? `this container may use ${inMb(l.bytes)} of memory`
+  : `programs in this session may use ${inMb(l.bytes)} of memory together`;
 
 export class MemoryWatch {
   readonly #eyes: Eyes;
@@ -78,7 +79,11 @@ export class MemoryWatch {
   #told = -Infinity;
   #stuck = -Infinity;
   /** @param rate for tests; else by the machine's processors */
-  constructor(eyes: Eyes = { limit: limitNow, use, count, oomKills, yields }, clock: HostClock = SYSTEM, rate = 0) { this.#eyes = eyes; this.#clock = clock; this.#rate = rate; }
+  constructor(eyes: Eyes = { limit: limitNow, use, count, oomKills, yields }, clock: HostClock = SYSTEM, rate = 0) {
+    this.#eyes = eyes;
+    this.#clock = clock;
+    this.#rate = rate;
+  }
 
   /** From now on it looks. The engine says so once it knows that the system gives no run a limit of its own. */
   start(): void {
@@ -101,7 +106,8 @@ export class MemoryWatch {
     return { over: () => {
       this.#runs.delete(r);
       if (this.#runs.size === 0) this.#stop();
-      return l === null || this.#eyes.oomKills(l) <= before ? null : `${may(l)}, and all of it was used up, so the system ended ${r.name}. ${NEEDS}`;
+      return l === null || this.#eyes.oomKills(l) <= before ? null
+        : `${may(l)}, and all of it was used up, so the system ended ${r.name}. ${NEEDS}`;
     } };
   }
   /** Reads the limit, which may be another than for the last run, and looks. Without one nothing more happens until the next run. */
@@ -143,7 +149,8 @@ export class MemoryWatch {
     const used = this.#eyes.use(l), now = this.#clock.now(), margin = MARGIN(l.bytes), high = l.fits - margin / 2;
     if (used === null) return MOST_MS;
     // The faster it grows, the earlier: what comes until the kill works has to fit too.
-    const before = this.#seen, grows = before === null ? 0 : Math.max(0, used - before.used) / Math.max(1, now - before.at);
+    const before = this.#seen,
+      grows = before === null ? 0 : Math.max(0, used - before.used) / Math.max(1, now - before.at);
     this.#seen = { at: now, used };
     const mark = l.fits - margin - Math.min(AHEAD_MS * Math.min(grows, this.#rate), l.bytes / 4);
     if (used <= mark) {
@@ -155,8 +162,8 @@ export class MemoryWatch {
     const last = this.#last;
     if (used <= high && now < this.#stuck) return this.#wait(high - used);
     if (last !== null && now < last.until && used <= last.used + margin / 4) return LEAST_MS;
-    const runs = [...this.#runs].filter(r => !this.#going.has(r)), { runs: has, theirs, leaving } = this.#eyes.count(runs.map(r => r.pid)), most = has.indexOf(Math.max(...has)),
-      holds = has[most] ?? 0;
+    const runs = [...this.#runs].filter(r => !this.#going.has(r)), { runs: has, theirs, leaving } = this.#eyes.count(runs.map(r => r.pid)),
+      most = has.indexOf(Math.max(...has)), holds = has[most] ?? 0;
     // Another JHarness's run is larger, or it has just ended one: that is its to do. As long as the use falls it is doing it.
     if (theirs > holds || leaving) {
       const w = this.#theirs, t = w === null || used < w.used ? { used, until: now + THEIRS_MS } : w;
@@ -167,8 +174,8 @@ export class MemoryWatch {
     if (![mark, high].some(m => used > m && used - holds <= m)) {
       if (now - this.#told >= AGAIN_MS && runs.length > 0) {
         this.#told = now;
-        runs[most]!.tell(`${l.container ? "This container's memory" : "The memory of this session"} is nearly used up: ${inMb(used)} of ${inMb(l.fits)}. What this JHarness runs holds only `
-          + `${inMb(has.reduce((a, b) => a + b, 0))} of it, so it ends nothing; the system may end everything here.`);
+        runs[most]!.tell(`${l.container ? "This container's memory" : "The memory of this session"} is nearly used up: ${inMb(used)} of ${inMb(l.fits)}. `
+          + `What this JHarness runs holds only ${inMb(has.reduce((a, b) => a + b, 0))} of it, so it ends nothing; the system may end everything here.`);
       }
       this.#stuck = now + STUCK_MS;
       return used <= high ? this.#wait(high - used) : STUCK_MS;
@@ -178,9 +185,11 @@ export class MemoryWatch {
     this.#last = { used, until: now + BACK_MS + holds / BACK };
     this.#theirs = null;
     // It is said of what this JHarness runs, as other programs may hold more.
-    r.end({ what: r.name, heldBytes: holds, usedBytes: used, limitBytes: l.bytes, reason: `${may(l)}, and only ${inMb(Math.max(0, l.fits - used))} of it were left. JHarness ended ${r.name}, `
-      + `which held ${inMb(holds)}, ${theirs > holds ? `before the system would end everything here: another JHarness's run holds more, ${inMb(theirs)}, and wasn't ended in time`
-        : "the most of all that it runs, before the system would end everything here"}. ${NEEDS}` });
+    const why = theirs > holds ? `before the system would end everything here: another JHarness's run holds more, ${inMb(theirs)}, and wasn't ended in time`
+      : "the most of all that it runs, before the system would end everything here";
+    r.end({ what: r.name, heldBytes: holds, usedBytes: used, limitBytes: l.bytes,
+      reason: `${may(l)}, and only ${inMb(Math.max(0, l.fits - used))} of it were left. `
+        + `JHarness ended ${r.name}, which held ${inMb(holds)}, ${why}. ${NEEDS}` });
     return LEAST_MS;
   }
 }
@@ -214,14 +223,18 @@ export interface Listed {
   readonly marked: boolean;
 }
 function listed(): Listed[] {
-  const all: Listed[] = [], group = (pid: string): string => readFileSync(`/proc/${pid}/cgroup`, "latin1"), here = group("self"), own = readFileSync("/proc/self/comm", "latin1").trim();
+  const all: Listed[] = [], group = (pid: string): string => readFileSync(`/proc/${pid}/cgroup`, "latin1"), here = group("self"),
+    own = readFileSync("/proc/self/comm", "latin1").trim();
   for (const pid of readdirSync("/proc")) {
     if (!/^\d+$/.test(pid)) continue;
     try {
-      const s = readFileSync(`/proc/${pid}/status`, "latin1"), name = s.slice(6, s.indexOf("\n")), at = (field: string): number => { const i = s.indexOf(`\n${field}:`); return i < 0 ? -1 : i + field.length + 2; },
+      const s = readFileSync(`/proc/${pid}/status`, "latin1"), name = s.slice(6, s.indexOf("\n")),
+        at = (field: string): number => { const i = s.indexOf(`\n${field}:`); return i < 0 ? -1 : i + field.length + 2; },
         kb = (field: string): number => { const i = at(field); return i < 0 ? 0 : parseInt(s.slice(i), 10); };
-      all.push({ pid: Number(pid), parent: kb("PPid"), own: (kb("RssAnon") + kb("VmSwap")) * 1024, shared: kb("RssShmem") * 1024, going: at("RssAnon") < 0 && !/^\s*[ZX]/.test(s.slice(at("State"), at("State") + 4)),
-        jharness: name === own && group(pid) === here, marked: name === "bwrap" && MARKED.test(readFileSync(`/proc/${pid}/cmdline`, "latin1")) && group(pid) === here });
+      all.push({ pid: Number(pid), parent: kb("PPid"), own: (kb("RssAnon") + kb("VmSwap")) * 1024, shared: kb("RssShmem") * 1024,
+        going: at("RssAnon") < 0 && !/^\s*[ZX]/.test(s.slice(at("State"), at("State") + 4)),
+        jharness: name === own && group(pid) === here,
+        marked: name === "bwrap" && MARKED.test(readFileSync(`/proc/${pid}/cmdline`, "latin1")) && group(pid) === here });
     } catch { /* it has just ended */ }
   }
   return all;

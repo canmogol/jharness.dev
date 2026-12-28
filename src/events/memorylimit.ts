@@ -55,11 +55,15 @@ export const limitNow = (): MemoryLimit | null => forced === undefined ? memoryL
  */
 export function memoryLimit(root = ""): MemoryLimit | null {
   try {
-    const groups = (read(root + "/proc/self/cgroup") ?? "").split("\n").flatMap(l => { const g = /^\d+:([^:]*):(\/.*)$/.exec(l); return g ? [{ controllers: g[1]!.split(","), path: g[2]! }] : []; });
+    const groups = (read(root + "/proc/self/cgroup") ?? "").split("\n").flatMap(l => {
+      const g = /^\d+:([^:]*):(\/.*)$/.exec(l);
+      return g ? [{ controllers: g[1]!.split(","), path: g[2]! }] : [];
+    });
     // Where both versions are mounted, memory belongs to one of them.
     const old = groups.find(g => g.controllers.includes("memory")), own = old ?? groups.find(g => g.controllers[0] === "");
     if (own === undefined) return null;
-    const version = old ? 1 : 2, all = levels(root + "/sys/fs/cgroup" + (old ? "/memory" : ""), own.path), file = old ? "/memory.limit_in_bytes" : "/memory.max";
+    const version = old ? 1 : 2, all = levels(root + "/sys/fs/cgroup" + (old ? "/memory" : ""), own.path),
+      file = old ? "/memory.limit_in_bytes" : "/memory.max";
     let folder = all[0]!, bytes = Infinity;
     for (const f of all) {
       const n = size(f + file);
