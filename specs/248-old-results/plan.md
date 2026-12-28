@@ -51,3 +51,14 @@ Spec: `spec.md` · Status: Accepted · Created: 2026-12-28
 ## Cost
 
 One live eval with both models, capped at $6, with the user's key, once, before the merge. It counts toward the $50 a month, of which about $42.7 is used in December. Before it, the rules are run over the sessions saved from spec 245's eval, which costs nothing and shows how often something would go.
+
+It ran on 28 December 2026 and came to $2.81: the new task, with `letGoAt` 3,000 and with 0, three times each.
+
+| Model | With letting go | Without | A run, with and without |
+| --- | --- | --- | --- |
+| Opus 5.6 | 3 of 3 | 3 of 3 | $0.41, $0.25 |
+| Sonnet 5.6 | 2 of 3 | 3 of 3 | $0.21 (the two that passed), $0.13 |
+
+- **The run that failed** ended before anything had gone: the model's first reply made up all results of the task by itself, and the real one then surprised it. The other five let 8 results go in three steps and read 8 or 9 back.
+- **The cache does what the design expects.** The requests after a second and third letting go read 13,900 to 15,200 tokens from it, within 1.5 % of what the marks should give. With the marks of D-312 alone it would have been 12,800.
+- With so low a limit letting go costs more, as expected. The run shows whether the models work with notes, not what a long session costs.

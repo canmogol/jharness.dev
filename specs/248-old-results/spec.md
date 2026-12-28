@@ -31,8 +31,8 @@ A simulation with JHarness's own loop and requests against a cache that follows 
 | The same without pauses | 1,000,000 | $18.38 | $10.26 |
 | The same | 200,000 | $8.92, 4.2 compactions | $10.28, none |
 
-- In a window of 1,000,000 tokens letting go saves 22 % to 66 %. In one of 200,000 it saves 6 % to 37 % when there are pauses. Short sessions stay as they are.
-- In a window of 200,000 tokens and without pauses it costs 5 % to 15 % **more** than compacting. If nothing is read again it costs the same or a little less ($5.26 against $5.83, and $8.87 against $9.02). What it buys there is that the conversation isn't replaced by a summary; what the agent has to find out again after one isn't in these figures.
+- In a window of 1,000,000 tokens letting go saves 22 % to 66 %. In one of 200,000 it saves up to about a third when there are pauses. Short sessions stay as they are.
+- In a window of 200,000 tokens and without pauses it costs roughly 5 % to 20 % **more** than compacting. If nothing is read again it costs the same or a little less ($5.26 against $5.83, and $8.87 against $9.02). What it buys there is that the conversation isn't replaced by a summary. What the agent has to find out again after a summary isn't in these figures: when it reads the same fifth again there too, the two cost about the same. A second simulation, written by the reviewer, agrees in size with all rows, but gives 3 % more in place of 6 % less in the sixth.
 - Limits of 20,000, 60,000 and 80,000 tokens cost within 15 % of 40,000 in every row.
 
 ## What the model sees

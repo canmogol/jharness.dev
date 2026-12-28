@@ -5362,7 +5362,7 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 
 **Why:** results were 68 % of all characters in the live eval's conversations, most are used once, and each request sends them again. A token read from the cache costs a twenty-fifth of one written, so letting go pays only rarely and in large steps. An entry is made only at a mark and found from at most 20 blocks behind it, so without a mark at the last note everything after the system prompt would be written again each time.
 
-**What it costs, estimated** (a simulation with the documented cache rules, spec 248): in a window of 1,000,000 tokens 22 % to 66 % less, in one of 200,000 with pauses 6 % to 37 % less. In a window of 200,000 without pauses 5 % to 15 % more than compacting, when a fifth of the results is read again; there the gain is that no summary replaces the conversation.
+**What it costs, estimated** (a simulation with the documented cache rules, spec 248): in a window of 1,000,000 tokens 22 % to 66 % less, in one of 200,000 with pauses up to about a third less. In a window of 200,000 without pauses roughly 5 % to 20 % more than compacting, when a fifth of the results is read again, and about the same when as much has to be read again after a compaction; there the gain is that no summary replaces the conversation.
 
 **Rejected:**
 - *A note that says "run the code again", without copies:* a build or a commit would run twice, and a file may have changed.
