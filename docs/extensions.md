@@ -488,7 +488,7 @@ Some kinds pick up a change by themselves; the rest load at start, and a reload 
 | Plugins | `/plugins reload` or `/extensions reload` |
 | Tool definitions | `/extensions reload`, once the main agent's turn and the steps of other agents have ended. A project's tools reload only while each is the one you confirmed; a new or changed one waits for the next start's question |
 | MCP servers | `/extensions reload`, once the main agent's turn and the steps of other agents have ended: new servers start, changed ones restart, removed ones stop; the others keep running |
-| Instruction files, `~/.jharness/JHARNESS.md` | `/extensions reload`, once the main agent's turn and the steps of other agents have ended; the next request reads only JHarness's own part of the system prompt from the prompt cache, once |
+| Instruction files, `~/.jharness/JHARNESS.md` | `/extensions reload`, once the main agent's turn and the steps of other agents have ended; the next request reads only JHarness's own part and the tools of the system prompt from the prompt cache, once |
 | Status line script | `/extensions reload` |
 | Hooks | Only at start: restart JHarness. They guard every call, so none appears or goes mid-session |
 
