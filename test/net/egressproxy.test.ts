@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import * as Uri from "../../src/config/uri.ts";
+import { lock } from "../../src/events/libc.ts";
 import { EventBus, main } from "../../src/events/bus.ts";
 import { literal } from "../../src/net/address.ts";
 import { contentLength, MAX_HEAD, trimOws } from "../../src/net/conn.ts";
@@ -274,6 +275,23 @@ describe("EgressProxyTest", () => {
     expect(readFileSync(s.project, "utf8")).toBe("deny tracker.example.com\nallow api.example.com:443\n");
     expect(decide(s.proxy.rules, "api.example.com", 443, PUBLIC).action, "reloaded: the new rule decides now").toBe("allow");
   });
+  test("alwaysWaitsForAnotherJHarnessAndSaysWhenItCantBeSaved", async () => {
+    const s = await start("", { prompter: always("always") }), folder = dirname(s.project), text = "deny tracker.example.com\n";
+    file(s.project, text);
+    const held = openSync(folder, "r");
+    expect(lock(held)).toBe("ours");
+    expect(await s.proxy.check("a.example.com", 443), "the yes counts all the same").not.toBeNull();
+    expect(readFileSync(s.project, "utf8")).toBe(text);
+    expect(s.of("session.log_notice").at(-1)!.body["notice"]).toBe(
+      `The rule for a.example.com:443 wasn't saved, so it counts for this session only: another jharness is changing files in ${folder}; nothing was written`);
+    // What the other one writes meanwhile stays.
+    const next = s.proxy.check("b.example.com", 443);
+    await Bun.sleep(100);
+    file(s.project, text + "deny other.example.com\n");
+    closeSync(held);
+    expect(await next).not.toBeNull();
+    expect(readFileSync(s.project, "utf8")).toBe(text + "deny other.example.com\nallow b.example.com:443\n");
+  }, 10_000);
   test("an always is saved only when its line reads back as what was asked (new here)", async () => {
     for (const [host, saved] of [
       ["my_bucket.example.com", null], ["example.com.", null], ["good.com#.evil.test", null], ["*.com", null], ["a b.test", null], ["x.test:443\nallow y.test", null], ["fe80::1%1", null],

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { link } from "../config/projectfolder.ts";
 import { isNotFound } from "../events/files.ts";
-import { alone } from "../events/privatefile.ts";
+import { aloneNow } from "../events/privatefile.ts";
 import { readText, reason } from "../events/readtext.ts";
 import { line, rule, targetText, words, type Action, type Rule } from "./networkrules.ts";
 
@@ -19,7 +19,7 @@ export function refuseLink(file: string): void {
 export function add(file: string, action: Action, target: string): string {
   const written = line(rule(action, target, file));
   mkdirSync(dirname(file), { recursive: true });
-  alone(dirname(file), () => {
+  aloneNow(dirname(file), () => {
     const text = read(file);
     writeFileSync(file, `${text}${text !== "" && !text.endsWith("\n") ? "\n" : ""}${written}\n`);
   });
@@ -29,7 +29,7 @@ export function add(file: string, action: Action, target: string): string {
 export function remove(file: string, target: string): number {
   const wanted = rule("allow", target, file);
   // Without a folder there is no file, and nothing to remove.
-  return existsSync(dirname(file)) ? alone(dirname(file), () => without(file, wanted)) : 0;
+  return existsSync(dirname(file)) ? aloneNow(dirname(file), () => without(file, wanted)) : 0;
 }
 function without(file: string, wanted: Rule): number {
   const lines = read(file).split("\n"), kept = lines.filter(l => {

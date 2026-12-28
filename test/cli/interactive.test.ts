@@ -47,7 +47,7 @@ describe("ToolsFlowTest", () => {
     symlinkSync(c.home, other);
     for (const cwd of [c.home, other, c.home + "/../home"]) {
       // Trusted before, with a yes to "the project's tools" that an earlier version remembered.
-      TrustStore.load(c.home).record(c.home, true, new Map([["npm", "0"]]));
+      await TrustStore.load(c.home).record(c.home, true, new Map([["npm", "0"]]));
       const sc = await lines(c, "/exit\n", { cwd });
       for (const s of ["This project's tools", "is unavailable"]) expect(sc).not.toContain(s);
       expect(tools(c)).toEqual([...DEFAULTS].sort().map(t => t + ":user"));
@@ -73,7 +73,7 @@ describe("ToolsFlowTest", () => {
   });
   test("changedProjectToolsAskAgain", async () => {
     const c = project(), confirmed = (): unknown => TrustStore.load(c.home).confirmedTools(c.ws);
-    TrustStore.load(c.home).record(c.ws, true, await projectHashes(c.home, c.ws));
+    await TrustStore.load(c.home).record(c.ws, true, await projectHashes(c.home, c.ws));
     file(join(c.ws, ".jharness/tools/go.json"), GO.replace('"vet"', '"lint"'));
     file(join(c.ws, ".jharness/tools/rg2.json"), GO.replace('"go"', '"rg"'));
     const sc = await lines(c, "n\n/exit\n");
@@ -89,11 +89,11 @@ describe("ToolsFlowTest", () => {
   });
   test("headlessRunsLeaveOutUnconfirmedProjectTools", async () => {
     const c = project(), run = (): Promise<number> => c.run("--replay", c.replay("done"), "-p", "tools");
-    TrustStore.load(c.home).record(c.ws, true);
+    await TrustStore.load(c.home).record(c.ws, true);
     expect(await run()).toBe(0);
     expect(c.err).toContain("the project's tools go are new or changed since you confirmed them; they are left out");
     expect(tools(c)).toEqual([...DEFAULTS].sort().map(t => t + ":user"));
-    TrustStore.load(c.home).confirmTools(c.ws, await projectHashes(c.home, c.ws));
+    await TrustStore.load(c.home).confirmTools(c.ws, await projectHashes(c.home, c.ws));
     expect(await run()).toBe(0);
     expect(c.err).toBe("");
     expect(tools(c)).toContain("go:project");
@@ -302,7 +302,7 @@ describe("the built program on a terminal", () => {
   const SPIN = js("while (true) {}");
   const made = (...replies: string[]): { c: Cli; argv: string[] } => {
     const c = new Cli();
-    TrustStore.load(c.home).record(c.ws, true);
+    void TrustStore.load(c.home).record(c.ws, true);
     return { c, argv: [PROGRAM, "--home", c.home, "--cwd", c.ws, "--replay", c.replay(...replies)] };
   };
   const temp = (c: Cli): string => /^(.*)\/tmp$/.exec(String(c.logged("sandbox.os").at(-1)?.["tmp"]))?.[1] ?? "";
@@ -465,6 +465,21 @@ describe("the built program on a terminal", () => {
     expect(vt.cursor).toEqual([18, 2]);
     p.type("\x04");
     expect(await p.code()).toBe(0);
+  }, 30_000);
+  test("an answer to the trust question that can't be saved ends the start, and says what to do", async () => {
+    const c = new Cli(), f = TrustStore.fileFor(c.home);
+    await using p = new Pty([PROGRAM, "--home", c.home, "--cwd", c.ws, "--replay", c.replay("Hi.")]);
+    await p.shows("don't trust: ");
+    await until("the question", () => p.raw);
+    file(f, "{oops");
+    await Bun.sleep(100);
+    p.type("y\r");
+    expect(await p.code()).toBe(2);
+    const said = plain(p.text).replace(/\s+/g, " ");
+    expect(said).toContain(`your answer about ${c.ws} couldn't be saved: ${f}: `);
+    expect(said).toContain("Put that right, then start jharness again; it asks again");
+    expect(readFileSync(f, "utf8")).toBe("{oops");
+    expect(p.restored, "the shell has its terminal").toBe(true);
   }, 30_000);
   test("sessions open at once keep each other's answers", async () => {
     const c = new Cli(), all = ["a", "b", "c"].map(n => dir(c.home, "projects", n));

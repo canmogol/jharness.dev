@@ -18,7 +18,7 @@ import * as Permissions from "./permissionsettings.ts";
 import * as Plugins from "./pluginsettings.ts";
 import * as Processes from "./processsettings.ts";
 import * as ProjectFolder from "./projectfolder.ts";
-import { alone } from "../events/privatefile.ts";
+import { aloneNow } from "../events/privatefile.ts";
 import { NotText, readText, reason } from "../events/readtext.ts";
 import * as Reviewer from "./reviewersettings.ts";
 import * as Sandbox from "./sandboxsettings.ts";
@@ -209,7 +209,7 @@ export function setUserValue(home: string, section: string, key: string, value: 
   }
   const dir = dirname(f);
   try { mkdirSync(dir, { recursive: true }); } catch (e) { fail(`cannot write ${f}: ${reason(e, f)}`); }
-  alone(dir, () => put(f, section, key, value));
+  aloneNow(dir, () => put(f, section, key, value));
 }
 function put(f: string, section: string, key: string, value: unknown): void {
   const root = read(f), s = root.get(section) ?? (root.has(section) ? null : new Map());

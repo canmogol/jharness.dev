@@ -15,9 +15,10 @@ for await (const _ of Bun.stdin.stream()) break;
 // The prompt's history, whose folders are made where they are missing.
 for (let i = 0; i < 60; i++) new History(`${home}/.jharness/projects/p${i}/a/b/history`).add(`line ${me}`);
 for (let i = 0; i < n; i++) {
-  trust.record(`${ws}/${me}-${i}`, true);
-  rules.add({ kind: "write", key: `${me}-${i}` });
+  await trust.record(`${ws}/${me}-${i}`, true);
+  await rules.add({ kind: "write", key: `${me}-${i}` });
   add(home + "/.jharness/network.rules", "allow", `h${i}.s${me}.org`);
   if (i % 3 === 0) remove(home + "/.jharness/network.rules", `h${i}.s${me}.org`);
-  setUserValue(home, "ui", ["theme", "waitingLine", "thinking", "events"][Number(me)]!, ["dracula", false, "show", "all"][Number(me)]);
 }
+// Each key is written once, so that one that is lost stays lost.
+for (let i = 0; i < 60; i++) setUserValue(home, "languageServers", `s${me}-${i}`, { command: "server", files: ["*.x"] });

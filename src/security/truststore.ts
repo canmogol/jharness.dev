@@ -28,8 +28,8 @@ export class TrustStore {
     return e === null || !("trusted" in e) ? null : e["trusted"] === true;
   }
   /** Saves the answer with the project tool files the user saw when trusting it (spec 028, D-066). */
-  record(workspace: string, trusted: boolean, tools: ReadonlyMap<string, string> = new Map()): void {
-    this.#change(now => now.set(RealPath.of(workspace), { trusted, date: today(), ...trusted ? { tools: Object.fromEntries(tools) } : {} }));
+  record(workspace: string, trusted: boolean, tools: ReadonlyMap<string, string> = new Map()): Promise<void> {
+    return this.#change(now => now.set(RealPath.of(workspace), { trusted, date: today(), ...trusted ? { tools: Object.fromEntries(tools) } : {} }));
   }
   /** The project tool files the user confirmed, by tool name and SHA-256 (D-066). */
   confirmedTools(workspace: string): Map<string, string> {
@@ -37,15 +37,15 @@ export class TrustStore {
     return new Map(object(tools) ? Object.entries(tools).map(([k, v]) => [k, String(v)] as const).sort(([a], [b]) => a < b ? -1 : 1) : []);
   }
   /** Records the project tool files the user confirmed now; not when the folder's answer was taken back since. */
-  confirmTools(workspace: string, tools: ReadonlyMap<string, string>): void {
-    this.#change(now => {
+  confirmTools(workspace: string, tools: ReadonlyMap<string, string>): Promise<void> {
+    return this.#change(now => {
       const real = RealPath.of(workspace), e = now.get(real);
       return object(e) && e["trusted"] === true ? now.set(real, { ...e, tools: Object.fromEntries(tools) }) : null;
     });
   }
   /** Changes the file as it is now, with what other sessions wrote since this one read it. */
-  #change(change: (now: Map<string, unknown>) => Map<string, unknown> | null): void {
-    changeJson(this.#file, root => {
+  #change(change: (now: Map<string, unknown>) => Map<string, unknown> | null): Promise<void> {
+    return changeJson(this.#file, root => {
       const now = this.#projects = projectsIn(root), next = change(now);
       return next === null ? undefined : { projects: Object.fromEntries(next) };
     });

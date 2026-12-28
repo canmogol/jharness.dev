@@ -54,11 +54,14 @@ export class ProjectRules {
     const r = ruleFor(op);
     return r !== null && this.#has(r.kind, r.key);
   }
-  /** Adds the rule here and in the file, to those that other sessions saved; a rule that somebody took out of the file since stays out. */
-  add(rule: Rule): void {
+  /**
+   * Adds the rule here at once, and in the file to those that other sessions saved; a rule that somebody took out of the file since stays out. When the file
+   * can't be changed it says why, and the rule counts for this session only: whoever calls tells the user.
+   */
+  async add(rule: Rule): Promise<void> {
     if (this.#has(rule.kind, rule.key)) return;
     this.#rules.push(rule);
-    changeJson(this.#file, root => {
+    await changeJson(this.#file, root => {
       const now = rulesIn(this.#file, root);
       return now.some(r => r.kind === rule.kind && r.key === rule.key) ? undefined : { allow: [...now, rule].map(ruleJson) };
     });
