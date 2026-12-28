@@ -486,13 +486,16 @@ describe("what a plugin can't do to the session", () => {
 
   test("a close in the middle of a reload leaves nothing behind", async () => {
     const s = await plugged();
-    for (const n of ["a", "b", "c"]) plugin(s.home, n, JSON_ALL, "const t = Date.now(); while (Date.now() - t < 200);\nfunction onEvents() {}");
+    // The first is there, the second loads until it is ended, and the third is still to come. A call while a plugin's file loads is refused, but told.
+    plugin(s.home, "a", JSON_ALL, "function onEvents() {}");
+    for (const n of ["b", "c"]) plugin(s.home, n, JSON_ALL, "try { api.mode(); } catch {}\nwhile (true);\nfunction onEvents() {}");
     const reload = s.session.plugins!.reload("terminal");
-    await until("the first engine", () => true);
-    await Bun.sleep(50);
+    const loads = (n: string): boolean => s.events.some(e => e.type === "api.call" && e.agent === "plugin-" + n);
+    await until("the second plugin.js to run", () => loads("b"));
     await s.close();
     expect(await reload).toEqual([]);
     expect(s.session.plugins!.list()).toEqual([]);
+    expect(loads("c"), "none starts after the close").toBeFalse();
   });
 });
 

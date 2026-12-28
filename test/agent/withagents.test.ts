@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { systemText } from "../../src/llm/modelprovider.ts";
 import { allowAll } from "../../src/security/permissions.ts";
 import type { ModelPrice } from "../../src/config/modelprice.ts";
+import { letGo, runsUntilLetGo } from "../support/agentwaits.ts";
 import { sh as git } from "../support/git.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
@@ -108,11 +109,13 @@ describe("ModesAndCommandsTest", () => {
 describe("UserTodosTest", () => {
   test("aSubagentIsToldToo", async () => {
     await using s = await openSubs({ replies: [spawn("fix it"),
-      js("api.todos([{text: 'read the code', status: 'done'}, 'write the fix']);\nconst t = Date.now(); while (Date.now() - t < 300) {}\n'set'"), "fixed",
+      js(`api.todos([{text: 'read the code', status: 'done'}, 'write the fix']);\n${runsUntilLetGo()}\n'set'`), "fixed",
         "done"] });
     let once = false;
-    s.bus.subscribe(e => { if (e.type === "todo.updated" && e.agent === "sub-1" && !once) { once = true; setTimeout(() => s.session.changeTodos("sub-1", "done",
-      "2"), 0); } });
+    s.bus.subscribe(e => { if (e.type === "todo.updated" && e.agent === "sub-1" && !once) { once = true; setTimeout(() => {
+      s.session.changeTodos("sub-1", "done", "2");
+      letGo(s.root);
+    }, 0); } });
     await s.turn("go");
     expect(s.session.plans.list("sub-1")[1]!.status).toBe("done");
     expect(s.asked(2)).toContain('[The user changed your todo list: marked 2 "write the fix" done.');

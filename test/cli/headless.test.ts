@@ -24,6 +24,7 @@ import { seed } from "../../src/process/tooldefinitions.ts";
 import { ProjectRules } from "../../src/security/projectrules.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
 import { js, TEST_ENGINE } from "../agent/opened.ts";
+import { runsUntil } from "../support/agentwaits.ts";
 import { bubblewrap } from "../support/bubblewraps.ts";
 import { cleanUp, file, MAC, mode } from "../support/help.ts";
 import { Gen } from "../support/gen.ts";
@@ -450,7 +451,7 @@ describe("MainTest", () => {
     expect(types(c.logged()).filter(t => (t as string).startsWith("plugins."))).toEqual([]);
   });
   test("headlessDeliversBackgroundReplies", async () => {
-    const c = new Cli(), r = c.replay(js("api.spawnAgent({task: 'read a.txt', background: true});\nfor (let i = 0; i < 400 && JSON.parse(api.agents())[0].status === 'running'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n'started'"),
+    const c = new Cli(), r = c.replay(js(`api.spawnAgent({task: 'read a.txt', background: true});\n${runsUntil("JSON.parse(api.agents())[0].status !== 'running'")}\n'started'`),
       "a.txt says hello file.", "Started it.", "The subagent says the file says hello file.");
     expect(await c.run("--replay", r, "--output", "json", "-p", "read it")).toBe(0);
     expect(c.result, "every turn's steps").toMatchObject({ reply: "The subagent says the file says hello file.", stopReason: "done", steps: 1, subagents: ["sub-1"] });
@@ -786,7 +787,7 @@ describe("MainEndingTest", () => {
 });
 describe("MainProcessBlockTest", () => {
   test.skipIf(!MAC)("aRunningSessionShowsNeitherItsEnvironmentNorItsArguments", async () => {
-    const c = new Cli(), CANARY = "MADE-UP-CANARY-228", p = Bun.spawn([PROGRAM, "--home", c.home, "--cwd", c.ws, "--replay", c.replay(js("const t = Date.now(); while (Date.now() - t < 5000) {}"), "Done."),
+    const c = new Cli(), CANARY = "MADE-UP-CANARY-228", p = Bun.spawn([PROGRAM, "--home", c.home, "--cwd", c.ws, "--replay", c.replay(js("const t = Date.now(); while (Date.now() - t < 60000) {}"), "Done."),
       "--output", "stream-json", "-p", "a made-up question"], { env: { PATH: process.env["PATH"]!, ANTHROPIC_API_KEY: CANARY }, stdio: ["ignore", "pipe", "ignore"] });
     try {
       const { value } = await p.stdout.getReader().read();

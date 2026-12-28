@@ -12,12 +12,12 @@ import { Outbox } from "../../src/cli/terminal.ts";
 import { load } from "../../src/config/settings.ts";
 import { THEMES } from "../../src/config/uisettings.ts";
 import { js, logged, type Setup } from "../agent/opened.ts";
+import { runsUntil } from "../support/agentwaits.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
 import { plain, times, Ui, type Key } from "./ui.ts";
 
 afterEach(cleanUp);
-const spinUntil = (what: string): string => `for (let i = 0; i < 400 && !(${what}); i++) { const t = Date.now(); while (Date.now() - t < 50) {} }`;
 const all = (sc: string, ...parts: string[]): void => { for (const s of parts) expect(sc).toContain(s); };
 const none = (sc: string, ...parts: string[]): void => { for (const s of parts) expect(sc).not.toContain(s); };
 const choices = (cmd: string, before: string[], session: Session | null, blocks: number[] = []): Promise<string[]> => argChoices(cmd, before,
@@ -33,7 +33,7 @@ describe("TuiTest", () => {
   test("agentsAndStopCommands", async () => {
     // Main spins until the subagent took its reply, an endless loop.
     const [sc] = await lines("go\n/agents\n/agents sub-1\n/agents sub-9\n/undo\n/stop sub-9\n/stop all\n/stop all\n/agents\n/exit\n", { replies: [
-      js(`api.spawnAgent({task: 'spin   forever', background: true}); ${spinUntil("JSON.parse(api.agents())[0].steps >= 1")} 'running'`), js("while (true) {}"),
+      js(`api.spawnAgent({task: 'spin   forever', background: true}); ${runsUntil("JSON.parse(api.agents())[0].steps >= 1")} 'running'`), js("while (true) {}"),
       "Started it."] });
     all(sc, "▸ [sub-1] started in the background: spin forever", "events of sub-1 (jharness log --agent sub-1 shows all):", "[sub-1]  subagent.started",
       "No subagent sub-9 in this session. Subagents: sub-1.",
