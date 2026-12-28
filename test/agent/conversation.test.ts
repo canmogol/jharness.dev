@@ -14,8 +14,10 @@ import * as Checkpoints from "../../src/host/checkpoints.ts";
 import { ModelProvider, reply, systemText, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
 import { resolve as program } from "../../src/process/executables.ts";
 import { allowAll, noPrompter } from "../../src/security/permissions.ts";
+import { letGo, looks, runsUntilLetGo } from "../support/agentwaits.ts";
 import { mkfifo } from "../support/files.ts";
 import { cleanUp, dir, file, MAC, mode, temp } from "../support/help.ts";
+import { until } from "../support/until.ts";
 import { put, refusal } from "./help.ts";
 import { Asking, js, logged, open, tries, type Opened, type Places, type Setup } from "./opened.ts";
 
@@ -272,9 +274,12 @@ describe("ClearTest", () => {
 describe("UserTodosTest", () => {
   test("aChangeDuringATurnReachesTheMainAgentWithItsNextResult", async () => {
     await using s = await open({ replies: [js("api.todos([{text: 'read the code', status: 'done'}, 'write the fix']);\n" +
-      "const t = Date.now(); while (Date.now() - t < 300) {}\n'set'"), "ok"] });
+      runsUntilLetGo() + "\n'set'"), "ok"] });
     let once = false;
-    s.bus.subscribe(e => { if (e.type === "todo.updated" && !once) { once = true; setTimeout(() => s.session.changeTodos("main", "add", "run the tests"), 0); } });
+    s.bus.subscribe(e => { if (e.type === "todo.updated" && !once) { once = true; setTimeout(() => {
+      s.session.changeTodos("main", "add", "run the tests");
+      letGo(s.root);
+    }, 0); } });
     await s.turn("go");
     expect(s.session.plans.list("main").map(t => `${t.status} ${t.text}`)).toEqual(["done read the code", "pending write the fix", "pending run the tests"]);
     expect(s.asked(1)).toStartWith("Result of your code:");
@@ -459,11 +464,13 @@ describe("ModesAndCommandsTest", () => {
     const t0 = performance.now(), { commands } = await s.session.commands();
     expect(commands.get("self")!.description).toContain("the commands are being loaded");
     expect(performance.now() - t0).toBeLessThan(10_000);
-    put(s.home, "commands/slow.js", "const t = Date.now(); while (Date.now() - t < 1500);\nfunction run() {}\n");
+    put(s.home, "commands/slow.js", runsUntilLetGo() + "\nfunction run() {}\n");
     const loading = refusal(s.session.commands());
-    setTimeout(() => s.session.stopCommands(), 300);
+    await until("slow.js to run", () => looks(s.events) > 0);
+    s.session.stopCommands();
     expect(await loading).toBe("interrupted");
-    expect((await s.session.commands()).commands.has("self")).toBeTrue();
+    letGo(s.root);
+    expect([...(await s.session.commands()).commands.keys()]).toEqual(["self", "slow"]);
   });
 });
 

@@ -1,8 +1,10 @@
 // Tests of the tests' own tools.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { shortWaits } from "./agentwaits.ts";
 import { ChaosServer, json, REFUSED_FROM, REFUSED_TO, refusedUrl, sse as stream } from "./chaosserver.ts";
 import { mcp, sse } from "./contracts.ts";
 import * as Golden from "./golden.ts";
@@ -96,5 +98,29 @@ describe("longestWait", () => {
   test("doesn't count a wait for a processor", async () => {
     // A blocking sleep looks the same from here: time goes by, and the program uses none of it.
     expect((await longestWait(async () => { await Bun.sleep(20); Bun.sleepSync(400); await Bun.sleep(20); })).longest).toBeLessThan(100);
+  });
+});
+
+/** Agent code sees whole seconds only, so a wait by `Date` ends up to a second early; many tests once waited so for something that takes a moment. */
+describe("waits in agent code", () => {
+  // Put together here, as the check below reads this file too.
+  const NOW = "Date" + ".now()", MADE = "new " + "Date()", since = (ms: string): string => `const t = ${NOW}; while (${NOW} - t < ${ms}) {}`;
+  test("one by a clock that is short, or whose time isn't written there, is found", () => {
+    for (const code of [since("700"), since("2_999"), since("${ms}"), since("ms"), since("3 * 1000"), since('" + ms + "'), `while (${NOW} - s.t <= 50);`,
+      `for (const end = ${NOW} + ms; ${NOW} < end;) {}`, `while (${NOW} < end) { api.mode(); }`, `while (+${MADE} < end);`,
+      `const t = ${MADE}; while (${MADE} - t < 400) n++;`, `"while (${NOW} " +\n  "< end) {}"`, `if (${NOW} - t > 500) break;`])
+      expect(shortWaits("a\n" + code), code).toHaveLength(1);
+    expect(shortWaits(`a\nb; ${since("50")}`)).toEqual([`2: ${NOW} - t < 50`]);
+  });
+  test("one that is there to be stopped isn't, nor what the tests' own code does", () => {
+    for (const code of [since("20000"), since("60_000"), "while (true) {}", `while (${NOW} < end) { await step(); }`, `while (${NOW} < end) await step();`,
+      `for (const p of all) touch(p, ${NOW});`, `const id = ${NOW} - 1000;`, "while (performance.now() - t < 50) {}"])
+      expect(shortWaits(code), code).toEqual([]);
+  });
+  test("no test, check script or eval has a short one: the test ends the wait, with runsUntilLetGo or runsUntil of test/support/agentwaits.ts", () => {
+    const root = join(import.meta.dir, "../..");
+    const files = [...new Bun.Glob("{test,scripts,evals,compare,examples}/**/*.{ts,js,mjs,py,sh,json,jsonl}").scanSync(root)];
+    expect(files.length).toBeGreaterThan(300);
+    expect(files.flatMap(f => shortWaits(readFileSync(join(root, f), "utf8")).map(w => `${f}:${w}`))).toEqual([]);
   });
 });

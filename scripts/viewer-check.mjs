@@ -114,7 +114,8 @@ const AGENT_TASK = "Read note.txt and every file next to it, list what each one 
   + "which notes are out of date, which are missing, and what you would change first, with file paths.";
 const AGENT_REPLIES = [
   "```js\napi.spawnAgent({task: " + JSON.stringify(AGENT_TASK) + "});\napi.spawnAgent({task: 'Save c.txt', background: true});\n"
-    + "for (let i = 0; i < 400 && JSON.parse(api.agents())[1].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+    // Not by a clock: agent code sees whole seconds only. The counting keeps its api calls few.
+    + "while (JSON.parse(api.agents())[1].status !== 'waiting') { for (let i = 0, n = 0; i < 1e7; i++) n ^= i; }\n"
     + "JSON.parse(api.agents())[1].status\n```",
   "## Found three notes in note.txt\n\nThe second one is out of date.",
   "```js\napi.writeFile('c.txt', 'saved')\n```",
