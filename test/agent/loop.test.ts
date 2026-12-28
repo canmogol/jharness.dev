@@ -257,7 +257,7 @@ const priced = (input: number, output: number, cacheRead: number, cacheWrite: nu
   ({ input, output, cacheRead, cacheWrite, cacheWrite1h: input * WRITE_1H });
 const HAIKU: ModelPrice = { ...priced(0.1, 0.5, 0.01, 0.125), tiers: [{ above: 100_000, ...priced(0.5, 2.5, 0.05, 0.625) }] };
 const usage = (window: number, priceTier: number): ContextUsage =>
-  ({ tokens: 0, window, reserve: 0, compactAt: 0.8, autoCompact: true, estimated: true, compactedThrough: 0, priceTier, belowTier: true });
+  ({ tokens: 0, window, reserve: 0, compactAt: 0.8, autoCompact: true, estimated: true, compactedThrough: 0, priceTier, belowTier: true, letGo: null });
 const isSummary = (s: Opened, i: number): boolean => s.replay.requests[i]!.system === COMPACT_SYSTEM;
 const summaries = (s: Opened): number => s.replay.requests.filter((_, i) => isSummary(s, i)).length;
 

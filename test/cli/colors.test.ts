@@ -414,7 +414,7 @@ describe("SlashCommandColorsTest", () => {
     expect(labeled(plain, "Instructions: a")).toBe("Instructions: a");
   });
   const usage = (o: Partial<ContextUsage>): ContextUsage => ({ tokens: 25_000, window: 32_768, reserve: 0, compactAt: 0.8, autoCompact: true, estimated: false,
-    compactedThrough: 0, priceTier: 0, belowTier: false, ...o });
+    compactedThrough: 0, priceTier: 0, belowTier: false, letGo: null, ...o });
   test("nearlyFullIsTheWindowThreshold", () => {
     const s = themed(DRACULA), below = usage({}), at = usage({ tokens: 26_214, autoCompact: false });
     expect([below, at, usage({ window: 1_000_000, priceTier: 20_000, belowTier: true })].map(nearlyFull)).toEqual([false, true, false]);
@@ -475,7 +475,7 @@ describe("PriceTierLinesTest", () => {
     costUsd: 0.06, priceTier,
     ...priceTier > 0 && { priceTierAbove: 100_000 }, text: "hi" });
   const usage = (o: Partial<ContextUsage>): ContextUsage => ({ tokens: 50_000, window: 1_000_000, reserve: 0, compactAt: 0.8, autoCompact: true,
-    estimated: false, compactedThrough: 0, priceTier: 0, belowTier: true, ...o });
+    estimated: false, compactedThrough: 0, priceTier: 0, belowTier: true, letGo: null, ...o });
   test("contextSaysWhereAndWhy", () => {
     expect(compactsAt(usage({ priceTier: 100_000 }))).toBe("compacts at about 95,000 (below the 100,000-token price tier)");
     expect(compactsAt(usage({ reserve: 12_500 }))).toBe("compacts at about 790,000 (80% of the window)");

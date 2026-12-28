@@ -33,7 +33,7 @@ export interface AgentDefinition {
 /** Agent folder names. */
 export const NAME = ENTRY.agents;
 /** Always allowed. */
-const ALWAYS = ["readContext", "help"];
+export const ALWAYS: readonly string[] = ["readContext", "help", "oldResult"];
 /** The api methods an agent may list in `tools`. */
 export const API: readonly string[] = [
   ...ALWAYS, "readFile", "readBytes", "writeFile", "editFile", "deleteFile", "deleteFolder", "listFiles", "grep", "git", "tool", "tools", "processes",

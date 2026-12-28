@@ -93,8 +93,9 @@ export class Call {
    * Asks the hooks and the gate, runs the body, and tells everyone how it ended. The body runs only after the gate's yes.
    *
    * @param more what the body adds to the call's api.call, however it ends; asked then, as the call may be `late` by that time
+   * @param own the result is this agent's alone, so the hooks after the call don't get it (spec 248)
    */
-  async run(kind: Kind, summary: string, detail: Fields, body: () => Later<string>, more: () => Fields = () => ({})): Promise<Answer> {
+  async run(kind: Kind, summary: string, detail: Fields, body: () => Later<string>, more: () => Fields = () => ({}), own = false): Promise<Answer> {
     const { api, s: { hooks = null, gate } } = this, { agent } = this.origin, folders = [...this.#folders];
     this.#folders = new Set();
     summary = shown(summary);
@@ -130,7 +131,7 @@ export class Call {
       await ended("error", null, error, { error, ...more(), ...where });
       return { error };
     }
-    await ended("ok", value, null, { ...more(), ...where });
+    await ended("ok", own ? null : value, null, { ...more(), ...where });
     return { value };
   }
 

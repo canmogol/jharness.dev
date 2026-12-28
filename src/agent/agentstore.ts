@@ -84,7 +84,7 @@ export class AgentStore {
     if (mine !== null) {
       if (def.tools === null) throw new Error(`you may use only some api methods, so the agent must list its "tools", within yours: ` +
         `${[...mine].sort().join(", ")}`);
-      const wider = [...def.tools].filter(t => t !== "readContext" && t !== "help" && !mine.has(t)).sort();
+      const wider = [...def.tools].filter(t => !Agents.ALWAYS.includes(t) && !mine.has(t)).sort();
       if (wider.length > 0) throw new Error("an agent can't use api methods you can't: " + wider.join(", "));
     }
     return { name, scope, files, text: together(files), summary: `${exists ? "replace" : "save"} the agent ${name} (${path})`, path };

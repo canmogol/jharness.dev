@@ -6,7 +6,7 @@ import { DEFAULTS as HTTP } from "../../src/config/httpsettings.ts";
 import * as Timeouts from "../../src/config/timeouts.ts";
 import { Clock } from "../../src/engine/engine.ts";
 import type { Fields } from "../../src/events/json.ts";
-import type { ApiServices, Hooks, Subagents } from "../../src/host/apiservices.ts";
+import type { ApiServices, Hooks, OldResults, Subagents } from "../../src/host/apiservices.ts";
 import { hostApi, METHODS } from "../../src/host/hostapi.ts";
 import type { Planning } from "../../src/host/planning.ts";
 import { LanguageServers } from "../../src/lsp/languageservers.ts";
@@ -81,7 +81,7 @@ describe("DenyAllSweepTest", () => {
     http: [['{"url":"https://example.com/"}'], ['{"method":"POST","url":"https://example.com/","body":"x"}']], fetch: [['{"url":"https://example.com/"}']],
     spawnAgent: [['{"task":"do it"}'], ['{"task":"do it","background":true}']], models: [[]], agents: [[]], stopAgent: [["sub-1"]],
     messageAgent: [['{"agent":"sub-1","message":"hi"}']], mcp: [['{"list":true}'], ['{"server":"fs","tool":"read","input":{}}']],
-    code: [['{"op":"actions","path":"src/App.java","line":1}']], todos: [[null], ['[{"text":"a","status":"pending"}]']], mode: [[]], commands: [[]],
+    code: [['{"op":"actions","path":"src/App.java","line":1}']], todos: [[null], ['[{"text":"a","status":"pending"}]']], mode: [[]], oldResult: [["1"]], commands: [[]],
       saveCommand: [["{}"]],
     deleteCommand: [["{}"]], requestMount: [["{}"]], customAgents: [[]], saveAgent: [["{}"]], deleteAgent: [["{}"]], functions: [[]], saveFunction: [["{}"]],
     deleteFunction: [["{}"]], skills: [[]], skill: [["notes", null], ["notes", '{"file":"a.md"}']], saveSkill: [["{}"]], proposePlan: [["the plan"]],
@@ -106,8 +106,9 @@ describe("DenyAllSweepTest", () => {
     sh(fx.root, "remote", "add", "origin", "https://github.com/acme/menu.git");
     const { GitOperations } = await import("../../src/process/gitoperations.ts"), { GIT } = await import("../support/git.ts"),
       { forges } = await import("../../src/net/forges.ts");
+    const oldResults: OldResults = { get: () => { ran.push("oldResult"); return ""; } };
     const no = new Asked(), api = hostApi(fx.services(no, {
-      builds: (await ticker()).ops, http: http(), subagents, planning, mcp: mcpOf(), code: lsp.code,
+      builds: (await ticker()).ops, http: http(), subagents, planning, oldResults, mcp: mcpOf(), code: lsp.code,
       git: new GitOperations(fx.runner, GIT, fx.ws, { timeoutMs: 30_000, forges: forges(), tokens: { "github.com": "tok-made-up-1" } }),
     }));
     expect(Object.keys(CALLS).sort()).toEqual([...METHODS.keys()].sort());
