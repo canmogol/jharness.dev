@@ -2,7 +2,7 @@
 # Pushes the images of both processors, as the jobs of a release have built, tested and saved them, and one name for both (spec 247). Only release.yml calls it, for a tag.
 # Usage: scripts/image-push.sh NAME VERSION COMMIT FOLDER      FOLDER has jharness-image-linux-amd64.tar.gz and jharness-image-linux-aarch64.tar.gz
 # It prints the digests as amd64=…, arm64=… and both=…. A version that is there already is never replaced: from the same commit, as when a job runs again, its digests are
-# printed; from another it is an error. X.Y and latest move only when no higher version has been tagged.
+# printed; from another it is an error. The names that move, X.Y and latest, are scripts/image-names.sh's, after the attestation.
 set -euo pipefail
 [ $# -eq 4 ] || { echo "usage: scripts/image-push.sh NAME VERSION COMMIT FOLDER" >&2; exit 2; }
 name=$1 version=$2 commit=$3 folder=$4
@@ -15,7 +15,8 @@ digest() {
   elif grep -Eqi 'not found|manifest unknown|name unknown|/token\?.*403 Forbidden' <<< "$out"; then :
   else echo "image-push.sh: $1: $out" >&2; exit 1; fi
 }
-highest() { [ "$(printf '%s\n' "$version" "$@" | sort -V | tail -n 1)" = "$version" ]; }
+# Before anything is pushed: whether the tags can be read, for the names that move at the end.
+"$(dirname "$0")/image-names.sh" "$version" > /dev/null
 
 declare -A at
 for pair in amd64:linux-amd64 arm64:linux-aarch64; do
@@ -49,9 +50,4 @@ fi
 held=$(docker buildx imagetools inspect --raw "$name:$version" | python3 -I -c 'import json, sys; print(*sorted(m["digest"] for m in json.load(sys.stdin)["manifests"]))')
 [ "$held" = "$(printf '%s\n' "${at[@]}" | sort | xargs)" ] || { echo "image-push.sh: $name:$version holds $held" >&2; exit 1; }
 
-mapfile -t tags < <(git ls-remote --tags --refs origin 'v*' | sed -n 's|.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p')
-minor=${version%.*}
-mapfile -t of_minor < <(printf '%s\n' "${tags[@]}" | grep "^${minor//./\\.}\\." || true)
-if highest "${of_minor[@]}"; then docker buildx imagetools create -t "$name:$minor" "$name@$both" >&2; fi
-if highest "${tags[@]}"; then docker buildx imagetools create -t "$name:latest" "$name@$both" >&2; fi
 printf 'amd64=%s\narm64=%s\nboth=%s\n' "${at[amd64]}" "${at[arm64]}" "$both"

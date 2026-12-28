@@ -37,7 +37,7 @@ Without the secret a release still publishes; the workflow warns that the tap wa
    3. makes `SHA256SUMS` and the Homebrew formula, checks each archive's bill of materials against the commit and the version, and installs the files over 0.0.6 on each system;
    4. makes the container image for both processors from the same archives, checks it in a container and in pods on k3s, and looks for known vulnerabilities (`image.yml`);
    5. attests the archives, the bills of materials, `SHA256SUMS` and `install.sh` for the tag;
-   6. pushes the image to `ghcr.io/canmogol/jharness` as `X.Y.Z`, and as `X.Y` and `latest` when no higher version is tagged, attests it, and checks the attestation;
+   6. pushes the image to `ghcr.io/canmogol/jharness` as `X.Y.Z`, attests it, checks the attestation, and then gives it the names `X.Y` and `latest` when no higher version is tagged;
    7. publishes the release;
    8. commits `Formula/jharness.rb` to the tap.
 6. Open a PR that runs `scripts/set-version.sh X.Y+1.0-SNAPSHOT`.
@@ -53,7 +53,8 @@ What a trial can't show: the attestations, the push of the image, the page of th
 | What failed | What to do |
 | --- | --- |
 | "Known vulnerabilities": one rated high or critical has a fix | Move `SNAPSHOT` in `containers/Dockerfile` to a moment after the fix. That is a change like any other: a PR, then the tag anew |
-| A download from snapshot.debian.org or GitHub | Run the failed jobs again |
+| A download: the step "Debian's packages, from elsewhere", or "couldn't be fetched" in the log | Nothing was checked. Run the failed jobs again |
+| "had run out by …", "is newer than …" or "isn't signed" | snapshot.debian.org gave other lists than those of `SNAPSHOT`. Don't run it again blindly: look at what it gives |
 | "is there already, from another commit" | The version was pushed from another commit before. A version is never replaced: take the next number |
 
 A job that runs again finds what it has pushed before and goes on. Between releases the nightly run looks at the newest published image and warns; the answer is a new patch release.

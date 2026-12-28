@@ -260,10 +260,45 @@ describe("WorkflowSafetyTest", () => {
     expect(steps(image.jobs["pod"]!)).toContain("scripts/pod-check.py");
     // Nothing else may write to the registry, log in to it or push.
     const all = files.map(f => [f, read(f).replace(/^\s*#.*$/gm, "")] as const);
-    expect(all.flatMap(([f, t]) => [...t.matchAll(/^.*(\bpackages:|docker login|docker push|image-push|imagetools create|push-to-registry).*$/gm)].map(m => `${f}: ${m[0]!.trim().split(" ")[0]}`))).toEqual(
-      ["packages:", "echo", "scripts/image-push.sh", "push-to-registry:", "push-to-registry:", "push-to-registry:"].map(w => "workflows/release.yml: " + w));
+    expect(all.flatMap(([f, t]) => [...t.matchAll(/^.*(\bpackages:|docker login|docker push|image-push|image-names|imagetools create|push-to-registry).*$/gm)].map(m => `${f}: ${m[0]!.trim().split(" ")[0]}`))).toEqual(
+      ["packages:", "echo", "scripts/image-push.sh", "push-to-registry:", "push-to-registry:", "push-to-registry:", "run:"].map(w => "workflows/release.yml: " + w));
     expect(steps(y.jobs["publish-image"]!), "what is pushed was built elsewhere").not.toMatch(/docker build|build\.sh|image\.sh /);
-    expect(steps(y.jobs["publish-image"]!)).toContain('gh attestation verify "oci://$IMAGE:$VERSION"');
+    // The names that move come last: after the push, each attestation and the check of it.
+    expect(y.jobs["publish-image"]!.steps!.map(t => t.uses?.split("@")[0] ?? /(scripts\/[\w-]+\.sh|gh attestation verify "oci:\/\/\$IMAGE:\$VERSION")/.exec(t.run!)![1])).toEqual(["actions/checkout",
+      "actions/download-artifact", "scripts/image-push.sh", "actions/attest-build-provenance", "actions/attest", "actions/attest", 'gh attestation verify "oci://$IMAGE:$VERSION"', "scripts/image-names.sh"]);
+  });
+  describe("the names that move with a release", () => {
+    const DIGEST = "sha256:" + "a".repeat(64);
+    /** With a git that lists these tags, or ends with `code`, and a docker that notes what it is asked. */
+    function names(tags: string[], args: string[], code = 0): { code: number; out: string; moved: string[] } {
+      const at = temp(), bin = join(at, "bin");
+      for (const [n, body] of [["git", `printf '${tags.map(t => `0123abcd\\trefs/tags/${t}\\n`).join("")}'\nexit ${code}`], ["docker", `echo "$*" >> "${at}/asked"`]])
+        Bun.spawnSync(["chmod", "+x", file(join(bin, n!), `#!/bin/sh\n${body}\n`)]);
+      const r = Bun.spawnSync(["bash", "scripts/image-names.sh", ...args], { cwd: ROOT, env: { PATH: `${bin}:${env.PATH}` } });
+      return { code: r.exitCode ?? -1, out: r.stdout.toString() + r.stderr.toString(), moved: existsSync(join(at, "asked")) ? readFileSync(join(at, "asked"), "utf8").trim().split("\n") : [] };
+    }
+    test("go to the highest version, and never back", () => {
+      const all = ["v0.0.7", "v0.1.0", "v0.1.2", "v0.1.10", "v0.2.0", "v0.10.0", "v1.0.0-rc1", "vnext"];
+      for (const [version, got] of [["0.10.0", "0.10 latest"], ["0.2.0", "0.2"], ["0.1.10", "0.1"], ["0.1.2", ""], ["0.1.0", ""]]) {
+        expect(names(all, [version!]), version).toEqual({ code: 0, out: got + "\n", moved: [] });
+        expect(names(all, [version!, "r/i", DIGEST]).moved, version).toEqual(got!.split(" ").filter(Boolean).map(n => `buildx imagetools create -t r/i:${n} r/i@${DIGEST}`));
+      }
+    });
+    test("don't move when the tags can't be read, or lack this version's own", () => {
+      // What came before the connection broke may leave out the higher ones.
+      for (const [tags, code, why] of [[["v0.1.0"], 128, "the tags can't be read"], [[], 0, "isn't among the tags"], [["v0.1.1", "v0.1.01"], 0, "isn't among the tags"]] as const) {
+        const r = names([...tags], ["0.1.0", "r/i", DIGEST], code);
+        expect(r).toEqual({ code: 1, out: expect.stringContaining(why), moved: [] });
+      }
+      expect(names(["v0.1.0"], ["0.1", "r/i", DIGEST]).code).toBe(2);
+      expect(names(["v0.1.0"], ["0.1.0", "r/i", ""]).code).toBe(2);
+    });
+    test("nothing is pushed when they can't be told", () => {
+      const at = temp(), bin = join(at, "bin");
+      for (const [n, body] of [["git", "exit 128"], ["docker", `touch "${at}/asked"`]]) Bun.spawnSync(["chmod", "+x", file(join(bin, n!), `#!/bin/sh\n${body}\n`)]);
+      const r = Bun.spawnSync(["bash", "scripts/image-push.sh", "r/i", "0.1.0", "c1", at], { cwd: ROOT, env: { PATH: `${bin}:${env.PATH}` } });
+      expect([r.exitCode, existsSync(join(at, "asked"))]).toEqual([1, false]);
+    });
   });
   test("each part of the tests that CI shares out is run", () => {
     const { part } = (workflow("workflows/build.yml").jobs["tests"] as unknown as { strategy: { matrix: { part: number[] } } }).strategy.matrix,

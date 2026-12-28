@@ -283,6 +283,12 @@ jobs:
           gh attestation verify "oci://$IMAGE:$VERSION" --repo canmogol/jharness.dev \
             --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml --source-ref "$GITHUB_REF"
 
+      # Last, as whoever pulls them asks for no version: an image that isn't attested never gets these names.
+      - name: The names X.Y and latest
+        env:
+          BOTH: ${{ steps.push.outputs.both }}
+        run: scripts/image-names.sh "$VERSION" "$IMAGE" "$BOTH"
+
   release:
     name: publish the release
     needs: [check, attest, publish-image]
