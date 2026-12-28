@@ -15,6 +15,7 @@ import { drain, type EscWatcher } from "./escwatcher.ts";
 import type { LineReader } from "./linereader.ts";
 import type { Styler } from "./styler.ts";
 import { escape, text as safe } from "./terminalsafe.ts";
+import { wrapText } from "./wrap.ts";
 
 type Given = Extract<Answer, "once" | "always" | "deny">;
 /** An answer and who gave it; `stop` for a question that ended without one. */
@@ -259,7 +260,7 @@ export class TerminalPrompter {
     if (op.api === "proposePlan") return;
     // Spec 038: why the reviewer made a question of what the mode allows.
     const review = asText(at(detail, "review", "reason"));
-    if (review !== "") say(styler.dim("Reviewer: " + escape(review)));
+    if (review !== "") say(styler.dim(wrapText("Reviewer: " + escape(review), this.reader.terminal.columns)));
     // Spec 069: the whole file as it will be written.
     const file = op.kind === "config" ? asText(detail["text"]) : "", line = styler.dim("┄".repeat(20));
     if (file !== "") say(`${line}\n${safe(shortened(file).replace(/\n$/, ""))}\n${line}`);

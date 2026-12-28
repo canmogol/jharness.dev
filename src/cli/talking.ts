@@ -4,6 +4,7 @@ import type { Session } from "../agent/session.ts";
 import { oneLine } from "../agent/javatext.ts";
 import type { TurnResult } from "../agent/turnstop.ts";
 import { strip } from "../events/paths.ts";
+import { Speaker } from "./abovewriter.ts";
 import { ownName } from "./completion.ts";
 import { EscWatcher } from "./escwatcher.ts";
 import { count, type Tui } from "./tui.ts";
@@ -75,6 +76,7 @@ export class Talking {
     const stopped = Promise.withResolvers<"esc">();
     tui.newTurn();
     tui.followOnly(name);
+    this.#join(name);
     let why: "esc" | "question" | "over";
     try {
       why = await this.watched(() => stopped.resolve("esc"), async () => {
@@ -93,6 +95,11 @@ export class Talking {
       : why === "esc" ? `Stopped following ${name}; it keeps running (/follow ${name} to watch again).` :
         `${name} has ended; /agents ${name} shows its events.`));
   }
+  /** What the subagent writes right now, from where it can be read. */
+  #join(name: string): void {
+    const { tui } = this, text = tui.printer.unseen(name);
+    if (text !== "") Speaker.as(name, () => { if (tui.following === ALL) tui.followAll.stream(name, text); else tui.stream(text); });
+  }
   /** Spec 176: main and every subagent in one stream; the prompt stays. */
   followAll(): void {
     const { tui } = this;
@@ -102,6 +109,7 @@ export class Talking {
     tui.say(already ? "Already following all agents." :
       "Following all agents: main and each subagent, live; a subagent's lines start with its name, such as [sub-1]." +
       (tui.live ? " Esc or /follow main goes back to the main view." : " /follow main goes back to the main view."));
+    if (!already && tui.session !== null) for (const name of running(tui.session)) this.#join(name);
   }
   /** Back to the main view; false when it was there already. */
   unfollowAll(): boolean {
@@ -178,6 +186,7 @@ export class Talking {
         subagents.attend(name);
         tui.say(talkingTo);
         tui.say(`${name} is running; you can type when its turn ends${tui.live ? " (Esc stops it)" : ""}.`);
+        this.#join(name);
         while (subagents.running().includes(name) && !tui.ending) await tui.change();
       });
     } finally {

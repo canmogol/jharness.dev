@@ -17,6 +17,33 @@ export const KEPT_BLOCKS = 200, KEPT_CHARS = 1_000_000;
 /** A code block of a reply: its number in the session, its language and its text as the model wrote it. */
 export interface Block { readonly number: number; readonly lang: string; readonly text: string }
 
+/** The fence that a line of Markdown opens, or null. */
+const opens = (line: string): string | null => FENCE.exec(line)?.[1] ?? null;
+const closes = (line: string, fence: string): boolean => { const t = strip(line); return t.length >= fence.length && t === fence[0]!.repeat(t.length); };
+
+/** A reply that streams while nobody watches: what somebody who comes now must see of it to read on, its open code block from the start and its last line. */
+export class Unseen {
+  #fence: string | null = null;
+  #block = "";
+  #opening = "";
+  #line = "";
+  add(delta: string): void {
+    this.#line += delta;
+    if (!delta.includes("\n")) return;
+    const lines = this.#line.split("\n");
+    this.#line = lines.pop()!;
+    for (const l of lines) {
+      const text = safe(l);
+      if (this.#fence === null) { this.#fence = opens(text); this.#block = ""; this.#opening = l + "\n"; }
+      else if (closes(text, this.#fence)) this.#fence = null;
+      if (this.#fence === null) this.#block = "";
+      // Past what a block keeps its first lines go, as nobody reads back that far.
+      else this.#block = this.#block.length > KEPT_CHARS ? this.#opening : this.#block + l + "\n";
+    }
+  }
+  get text(): string { return this.#block + this.#line; }
+}
+
 // ---- Colors
 
 /** Spec 121: whether the terminal says that it takes 24-bit colors; else a theme's become the nearest of xterm's 256. */
@@ -106,15 +133,14 @@ export class Styler {
   line(raw: string): string {
     const line = safe(raw), c = this.#codes, fence = this.#fence;
     if (fence === null) {
-      const f = FENCE.exec(line)?.[1];
-      if (f !== undefined) {
+      const f = opens(line);
+      if (f !== null) {
         this.#fence = f;
         this.#startBlock(/^[^ \t\n\x0b\f\r]*/.exec(strip(strip(line).slice(f.length)))![0].slice(0, 30));
         return this.color ? c.dim + this.#openLine() + RESET : line;
       }
     } else {
-      const t = strip(line);
-      if (t.length >= fence.length && t === fence[0]!.repeat(t.length)) {
+      if (closes(line, fence)) {
         this.#fence = null;
         this.#endBlock();
         return this.color ? c.dim + "─".repeat(Math.max(3, this.width() - 1)) + RESET : line;

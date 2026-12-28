@@ -65,7 +65,7 @@ Status: In progress · Phase: Bun · Created: 2026-12-27
 | AC-13 | A row of `/agents` fits a window of 100 columns or more |
 | AC-14 | A notice after a reply without a line end, the end line in `/follow NAME`, and with `-p` the next reply of the same run start on a line of their own |
 | AC-15 | The hook's notice, the `[no_action: …]` line and the question's `Reviewer:` line wrap at words |
-| AC-16 | A background agent that failed without a reply shows its error |
+| AC-16 | A background agent that failed shows its error, also when it had written something |
 | AC-17 | The message about user namespaces names the user guide's install section with its address |
 | AC-18 | `/follow NAME` and `/follow all`, begun while a code block streams, show the block from its first line; with `/follow all` its lines fit the window |
 | AC-19 | `/c-NAME` of a file that doesn't load says why |
