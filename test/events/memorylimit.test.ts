@@ -106,7 +106,8 @@ test("the parts of a limit", () => {
 });
 
 // In a container, in a scope with a limit, or on a computer without: what the kernel's own files say, read by hand.
-test.if(LINUX)("the real system's", () => {
+test("the real system's", () => {
+  if (!LINUX) return expect(memoryLimit()).toBeNull();
   const l = memoryLimit(), path = readFileSync("/proc/self/cgroup", "utf8").trim().split("\n").at(-1)!.split(":")[2]!;
   if (l === null) return;
   expect(l.bytes).toBeGreaterThan(MB);

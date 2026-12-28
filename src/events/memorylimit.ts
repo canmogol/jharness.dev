@@ -54,7 +54,6 @@ export const limitNow = (): MemoryLimit | null => forced === undefined ? memoryL
  * @param root for tests: the folder that stands for /
  */
 export function memoryLimit(root = ""): MemoryLimit | null {
-  if (process.platform !== "linux") return null;
   try {
     const groups = (read(root + "/proc/self/cgroup") ?? "").split("\n").flatMap(l => { const g = /^\d+:([^:]*):(\/.*)$/.exec(l); return g ? [{ controllers: g[1]!.split(","), path: g[2]! }] : []; });
     // Where both versions are mounted, memory belongs to one of them.
