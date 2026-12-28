@@ -15,9 +15,12 @@ import { Declined, ModelException, ModelProvider, reply, type ChatReply, type Ch
 import { allowAll } from "../../src/security/permissions.ts";
 import { Gen } from "../support/gen.ts";
 import { SimClock } from "../support/simclock.ts";
+import { Kit } from "../llm/help.ts";
 
 const SYSTEM = "You are a test. ".repeat(20);
 const MINUTE = 60_000, SECOND = 1000;
+/** For the bodies of requests. */
+const ANTHROPIC = new Kit().provider("anthropic", "http://127.0.0.1:1");
 /** A message as it was first, how much of it was printed when it is a result, and the number of its note. */
 interface Msg { readonly role: string; readonly full: string; readonly printed: number | null; note: number | null }
 const tokens = (s: string): number => Math.trunc((s.length * 2 + 6) / 7);
@@ -38,6 +41,8 @@ class World {
   starts = new Map<number, number>();
   given = new Map<number, string>();
   last: number | null = null;
+  /** The last message with a note before results went again, until an answer came. */
+  cached: Msg | null = null;
   /** How many messages the provider has counted, or 0, and the tokens it said. */
   counted = 0;
   known = 0;
@@ -93,6 +98,7 @@ class World {
     const paused = kind.ttl !== null && this.last !== null && now - this.last > (kind.ttl === "5m" ? 5 : 60) * MINUTE, off = kind.ttl === null && kind.provider === "anthropic";
     const least = Math.min(5000, letGoAt), needed = paused || off ? least : Math.max(least, Math.min(letGoAt, Math.floor(kind.window / 4)));
     if (saves < needed) return;
+    this.cached = msgs.findLast(m => m.note !== null) ?? null;
     for (const [i, m] of may.entries()) {
       m.note = first + i;
       this.given.set(first + i, m.full.slice(RESULT_PREFIX.length, RESULT_PREFIX.length + m.printed!));
@@ -140,17 +146,25 @@ class World {
     if (!this.asked) this.#expectLetGo();
     this.asked = false;
     this.check("a request", q.messages);
+    const marks = [...new Set([this.cached, this.msgs.findLast(m => m.note !== null)])].map(m => m ? this.msgs.indexOf(m) : -1).filter(i => i >= 0);
+    expect(q.marks ?? []).toEqual(marks);
+    if (marks.length > 0) {
+      const body = JSON.stringify(ANTHROPIC.body(q)).split('"cache_control"').length - 1;
+      expect(body, "Anthropic takes 4").toBe(1 + marks.length + Math.min(1, 3 - marks.length));
+      this.saw(marks.length + " marks");
+    }
     this.saw("request");
     // A compaction while the turn has notes of its own, which it may keep.
     if (g.below(2) === 0 && this.msgs.slice(this.starts.get(this.loop.turnCounter.current)).some(m => m.note !== null)) [this.loop.autoCompact, this.loop.compactAt] = [true, 0.0001];
     this.clock.advance(g.of([0, SECOND, MINUTE]));
-    const ended = (): void => { this.last = this.clock.millis(); };
-    switch (g.below(24)) {
+    const ended = (): void => { this.last = this.clock.millis(); this.cached = null; };
+    switch (g.below(25)) {
       case 0: this.saw("error"); throw new ModelException("overloaded");
       case 1: this.saw("declined"); throw new Declined("no");
       case 2: onDelta("half a rep"); ended(); this.saw("cut off"); throw new ModelException("the stream was cut off");
-      case 3: this.saw("stopped"); this.loop.interrupt(); ended(); throw new ModelException("interrupted");
+      case 3: this.saw("stopped"); this.loop.interrupt(); throw new ModelException("interrupted");
       case 4: onDelta("half a rep"); this.loop.interrupt(); ended(); this.saw("stopped half way"); this.push("assistant", "half a rep"); throw new ModelException("interrupted");
+      case 5: ended(); this.saw("cut off while it thought"); throw Object.assign(new ModelException("the stream broke"), { streamed: true });
     }
     const names = [...this.given.keys()], code = g.below(8) === 0 ? null : names.length > 0 && g.below(5) === 0 ? "old " + g.of([...names, 999_999])
       : g.below(12) === 0 ? "stop" : "print " + g.of([0, 100, 1990, 1992, 2100, 9000, 20_000, 31_000]);
@@ -211,6 +225,7 @@ class World {
   /** A summary stands for what was there; the turn's own messages stay, notes and all, or only its prompt. */
   #afterCompaction(now: readonly { role: string; content: string }[]): void {
     this.compacted = false;
+    this.cached = null;
     const current = this.loop.turnCounter.current, inTurn = this.turning, start = inTurn ? this.starts.get(current)! : this.msgs.length, tail = this.msgs.slice(start);
     const fits = now.length === 2 + tail.length && tail.length > 0;
     expect(now[0]!.content).toStartWith(SUMMARY_PREFIX);
@@ -242,7 +257,7 @@ class World {
         this.saw("rewind");
         break;
       }
-      case 2: await loop.clear(); this.msgs = []; this.starts.clear(); this.counted = 0; this.through = loop.turnCounter.current; this.saw("clear"); break;
+      case 2: await loop.clear(); this.msgs = []; this.starts.clear(); this.counted = 0; this.cached = null; this.through = loop.turnCounter.current; this.saw("clear"); break;
       case 3: await loop.compact(); if (this.compacted) this.#afterCompaction(loop.conversation); break;
       case 4: case 5: {
         const s = await loop.snapshot(), at = this.clock.millis(), text = write({ version: 1, session: "s-model", workspace: "/w", updated: "x", forkedFrom: null, profile: null, model: null, ...s, conversation: s.conversation });
@@ -251,6 +266,7 @@ class World {
         const older = g.below(5) === 0;
         this.start({ snapshot: { conversation, turn, compactedThrough, firstPrompt, oldResults: older ? null : oldResults }, at });
         this.last = at;
+        this.cached = null;
         this.starts.clear();
         this.counted = 0;
         this.through = turn;
@@ -261,7 +277,7 @@ class World {
         break;
       }
       case 6: this.kind = { ...g.of([{ provider: "anthropic", ttl: "5m" }, { provider: "anthropic", ttl: "1h" }, { provider: "anthropic", ttl: null }, { provider: "openai-compatible", ttl: null }] as const),
-        window: g.of([8000, 32_000, 200_000, 1_000_000]), counts: g.below(2) === 0 }; loop.useProvider(this.provider()); this.saw("model"); break;
+        window: g.of([8000, 32_000, 200_000, 1_000_000]), counts: g.below(2) === 0 }; loop.useProvider(this.provider()); this.cached = null; this.saw("model"); break;
       case 7: loop.letGoAt = this.letGoAt = g.of([0, 1000, 5000, 20_000, 40_000]); break;
       case 8: case 9: this.clock.elapsed += g.of([4 * MINUTE, 5 * MINUTE, 6 * MINUTE, 61 * MINUTE, -30 * MINUTE]); break;
       default: this.turning = true; try { await this.turn(); } finally { this.turning = false; }
@@ -282,5 +298,5 @@ test("random orders of everything that changes a conversation", async () => {
   }
   if (process.env["LETGO_SEEDS"]) console.log([...seen].map(([k, n]) => `${k} ${n}`).join(", "));
   for (const what of ["request", "pause", "size", "copy", "no copy", "compaction", "kept turn", "kept notes", "undo", "rewind", "clear", "resumed", "resumed from 0.0.7", "model", "error", "declined",
-    "cut off", "stopped", "stopped half way", "stopped code", "taken back"]) expect(seen.get(what) ?? 0, what).toBeGreaterThan(0);
+    "cut off", "cut off while it thought", "1 marks", "2 marks", "stopped", "stopped half way", "stopped code", "taken back"]) expect(seen.get(what) ?? 0, what).toBeGreaterThan(0);
 }, 60_000);

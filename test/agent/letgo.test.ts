@@ -3,13 +3,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { RESULT_PREFIX, SUMMARY_PREFIX } from "../../src/agent/agentloop.ts";
+import { estimate, RESULT_PREFIX, SUMMARY_PREFIX } from "../../src/agent/agentloop.ts";
 import * as State from "../../src/agent/sessionstate.ts";
 import type { CacheTtl } from "../../src/config/modelprofiles.ts";
 import { ModelException, ModelProvider, reply, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
 import { allowAll } from "../../src/security/permissions.ts";
 import { cleanUp, file } from "../support/help.ts";
 import { SimClock } from "../support/simclock.ts";
+import { markedBefore, PromptCache } from "../support/promptcache.ts";
 import { StubModel, sse } from "../support/stubmodel.ts";
 import { put } from "./help.ts";
 import { js, open, type Opened, type Setup } from "./opened.ts";
@@ -330,7 +331,7 @@ describe("saved sessions", () => {
 });
 
 describe("long sessions, byte by byte", () => {
-  interface Run { readonly bodies: string[]; readonly gone: Record<string, number>[] }
+  interface Run { readonly bodies: string[]; readonly times: number[]; readonly gone: Record<string, number>[] }
   const TURNS = 24, event = (o: { type: string } & Record<string, unknown>): string => `event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`;
   const says = (text: string): string => event({ type: "message_start", message: { usage: { input_tokens: 0, output_tokens: 0 } } }) + event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }) +
     event({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 0 } }) + event({ type: "message_stop" });
@@ -341,12 +342,14 @@ describe("long sessions, byte by byte", () => {
     await using s = await open({ provider: null, gate: allowAll, clock, settings: JSON.stringify(settings), env: n => n === "TEST_KEY" ? "made-up" : null, before: ({ home }) => put(home, "network.rules", "default deny\nallow 127.0.0.1\n") });
     // The one part that differs from run to run is the folder that the prompt names.
     s.loop.system = ["You act by writing JavaScript.", "The tools.", "The project."];
+    const times: number[] = [];
+    s.bus.subscribe(e => { if (e.type === "model.request") times.push(clock.millis()); });
     for (let i = 0; i < TURNS; i++) {
       if (i % 4 === 3) clock.advance(pause);
       stub.enqueue(...[gives(`t${i}a`, 9000), gives(`t${i}b`, 9000), "done " + i].map(t => sse(says(t))));
       expect(await s.turn("prompt " + i)).toMatchObject({ stopReason: "done", steps: 2 });
     }
-    return { bodies: stub.requests.filter(r => r.method === "POST").map(r => r.body), gone: s.of("context.let_go") as Record<string, number>[] };
+    return { bodies: stub.requests.filter(r => r.method === "POST").map(r => r.body), times, gone: s.of("context.let_go") as Record<string, number>[] };
   }
   const messages = (body: string): string[] => (JSON.parse(body) as { messages: { content: string | { text: string }[] }[] }).messages.map(m => typeof m.content === "string" ? m.content : m.content.map(c => c.text).join(""));
   test("nothing changes until something goes, and then only the results that went", async () => {
@@ -375,6 +378,22 @@ describe("long sessions, byte by byte", () => {
       expect(went).toBe(run.gone.length);
       expect(Buffer.byteLength(run.bodies.at(-1)!)).toBeLessThan(Buffer.byteLength(off.bodies.at(-1)!) / 2);
     }
+  }, 60_000);
+  const texts = (body: string): string[] => [...(JSON.parse(body) as { system: { text: string }[] }).system.map(b => b.text), ...messages(body)];
+  test("after results went again, all that was sent up to the note before is read from the cache", async () => {
+    const run = await long(40_000, 0), cache = new PromptCache(), before = new PromptCache(), went = run.bodies.flatMap((b, i) => i > 0 && notes(messages(b)).length > notes(messages(run.bodies[i - 1]!)).length ? [i] : []);
+    expect(went).toHaveLength(2);
+    const uses = run.bodies.map((b, i) => cache.request(JSON.parse(b), run.times[i]!)), old = run.bodies.map((b, i) => before.request(markedBefore(JSON.parse(b)), run.times[i]!));
+    for (const u of uses) expect(u.marks).toBeLessThanOrEqual(4);
+    const system = texts(run.bodies[0]!).slice(0, 3).reduce((n, t) => n + estimate(t), 0), second = run.bodies[went[1]!]!, all = texts(second);
+    const upTo = all.slice(0, 3 + messages(run.bodies[went[1]! - 1]!).findLastIndex(m => notes([m]).length > 0) + 1).reduce((n, t) => n + estimate(t), 0);
+    expect(uses[went[1]!]!.read).toBe(upTo);
+    expect(upTo - system, "seventeen notes, and their replies and prompts").toBeGreaterThan(3000);
+    expect(old[went[1]!]!.read, "the marks of D-312 alone find nothing but the system prompt").toBe(system);
+    // In every other request only what is new is written, with these marks as with those.
+    for (const [i, u] of uses.entries()) if (i > 0 && !went.includes(i)) expect(u.written, `request ${i}`).toBeLessThan(3000);
+    // The marks alone tell the two apart.
+    expect(run.bodies.map(b => messages(b))).toEqual(run.bodies.map(b => messages(JSON.stringify(markedBefore(JSON.parse(b))))));
   }, 60_000);
   const short9 = (whole: string, n: number): string => { const t = whole.slice(RESULT_PREFIX.length); return `${RESULT_PREFIX}${t.slice(0, 300)}\n[8,400 characters let go to save room. api.oldResult(${n}) gives the whole result as it was; files may have changed since.]\n${t.slice(-300)}`; };
 });

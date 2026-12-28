@@ -16,9 +16,11 @@ export interface ChatRequest {
   readonly maxTokens: number;
   /** Whether the request may mark its prefix for the prompt cache (spec 040); one-off requests, such as a compaction summary, don't. */
   readonly cache: boolean;
+  /** Positions of messages, at most two, up to which the prompt cache should have an entry besides the last one's (D-314). */
+  readonly marks?: readonly number[];
 }
-export const chat = (system: ChatRequest["system"], messages: readonly ChatMessage[], maxTokens = 0, cache = true): ChatRequest =>
-  ({ system, messages: [...messages], maxTokens, cache });
+export const chat = (system: ChatRequest["system"], messages: readonly ChatMessage[], maxTokens = 0, cache = true, marks: readonly number[] = []): ChatRequest =>
+  ({ system, messages: [...messages], maxTokens, cache, ...marks.length > 0 && { marks } });
 
 /** The whole system prompt as one text, the same characters that a provider sends in blocks. */
 export const systemText = (system: ChatRequest["system"]): string => typeof system === "string" ? system : system?.join("") ?? "";
@@ -44,6 +46,8 @@ export const reply = (r: Partial<ChatReply> & Pick<ChatReply, "text" | "stopReas
 
 /** A model call failed: an HTTP error, a provider's error event, a stream cut off or a missing key. */
 export class ModelException extends Error {
+  /** Some of the answer had come, if only thinking, so the model had read the request and its prompt cache was used. */
+  streamed = false;
   /** @param retryable the provider says the request may succeed if it is sent again (an overloaded or rate-limit error event) */
   constructor(message: string, readonly retryable = false) { super(message); }
 }

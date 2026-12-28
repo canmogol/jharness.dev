@@ -86,6 +86,8 @@ export class OldResults {
 
   /** A result that was just added to the conversation; its printed part follows the prefix and has `chars` characters. */
   add(message: ChatMessage, chars: number): void { this.#results.push({ message, chars, old: null }); }
+  /** The last message with a note, or null. */
+  get lastNote(): ChatMessage | null { return this.#results.findLast(r => r.old !== null)?.message ?? null; }
   /** Forgets the results, and their copies, whose messages are no longer in the conversation. */
   keep(conversation: readonly ChatMessage[]): void {
     const there = new Set(conversation);

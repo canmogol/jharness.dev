@@ -232,6 +232,11 @@ export class AgentLoop {
   /** When this conversation's last reply ended, by the wall clock; null before the first. */
   #lastReply: number | null = null;
   #letGone: ContextUsage["letGo"] = null;
+  /**
+   * What was the last message with a note until results went again: the prompt cache has an entry up to there, which the next request is to read. Null once a
+   * request was answered, as the entries after it are found from then on.
+   */
+  #lastCached: ChatMessage | null = null;
   /** Turns still in the conversation, oldest first, with the conversation's size when each started. */
   readonly #liveTurns = new Map<number, number>();
   #system!: readonly string[];
@@ -304,6 +309,8 @@ export class AgentLoop {
   useProvider(next: ModelProvider): void {
     this.#provider = next;
     this.#tierTried = false;
+    // Another model has a cache of its own.
+    this.#lastCached = null;
   }
   /**
    * Spec 171 (D-207): the same, and if a failed request waits to be sent again, that wait ends and the turn sends the request to `next` at once. Says whether
@@ -388,14 +395,28 @@ export class AgentLoop {
   #letGo(): void {
     const p = this.#provider, all = this.#conversation, size = this.#counted ? this.#knownSize : 0, before = this.#tokensNow();
     const counted = { size, scale: size === 0 ? 1 : this.#knownTokens / (estimate(this.#systemText) + estimates(all.slice(0, size))) };
-    const gone = this.#old.letGo(all, { letGoAt: this.letGoAt, window: this.#window(), counted,
+    const note = this.#old.lastNote, gone = this.#old.letGo(all, { letGoAt: this.letGoAt, window: this.#window(), counted,
       cache: cacheAt(p.provider, p.cacheTtl, this.#lastReply, this.#clock.millis()) });
     if (gone === null) return;
+    this.#lastCached ??= note;
     // Until the next reply brings a new count.
     this.#knownTokens -= gone.ofCounted;
     const { results, reason } = gone;
     this.#letGone = { results, tokensBefore: before, tokensAfter: this.#tokensNow() };
     this.#publish("context.let_go", { ...this.#letGone, reason });
+  }
+
+  /**
+   * The messages whose mark in the prompt cache a request keeps or needs besides its last one's (D-314). Entries are only made at marks, and one is found from at
+   * most 20 blocks behind it: the last note's keeps what comes before the next results to go, and the one before it leads there when these are gone.
+   */
+  #marks(): number[] {
+    return [...new Set([this.#lastCached, this.#old.lastNote])].map(m => m === null ? -1 : this.#conversation.indexOf(m)).filter(i => i >= 0);
+  }
+  /** The model has read a request, and its cache is as new as that. */
+  #answered(): void {
+    this.#lastReply = this.#clock.millis();
+    this.#lastCached = null;
   }
 
   /** /compact (spec 039): summarizes the whole conversation between turns. Gives a line for the user. */
@@ -455,7 +476,7 @@ export class AgentLoop {
     this.#compactedThrough = Math.max(this.#compactedThrough, inTurn ? current - 1 : current);
     this.#knownTokens = 0;
     this.#old.keep(all);
-    this.#letGone = null;
+    this.#letGone = this.#lastCached = null;
     // Spec 165: the summary drops the folder files; those in the kept messages stay known.
     this.folders?.forget(this.agent);
     this.folders?.restored(this.agent, all);
@@ -527,7 +548,7 @@ export class AgentLoop {
       const messages = this.#conversation.splice(0).length;
       this.#liveTurns.clear();
       this.#old.keep([]);
-      this.#letGone = null;
+      this.#letGone = this.#lastCached = null;
       this.#undoNote = this.#firstPrompt = null;
       this.#clearedThrough = Math.max(this.#clearedThrough, this.turnCounter.current);
       this.#knownTokens = 0;
@@ -561,7 +582,6 @@ export class AgentLoop {
     this.#firstPrompt = s.firstPrompt;
     this.#old.restore(this.#conversation, s.oldResults);
     this.#lastReply = savedAt;
-    this.#letGone = null;
     this.folders?.restored(this.agent, s.conversation);
   }
   saveState(): Promise<void> { return this.#one.run(() => this.#save()); }
@@ -624,12 +644,11 @@ export class AgentLoop {
       }
       partial = "";
       let reply: ChatReply;
-      try { reply = await this.#stream(chat(this.system, this.#conversation), streamed); }
+      try { reply = await this.#stream(chat(this.system, this.#conversation, 0, true, this.#marks()), streamed); }
       catch (e) {
         if (!(e instanceof ModelException)) throw e;
         const stopped = this.#interrupted, declined = !stopped && e instanceof Declined;
-        // The model had read the request, so its cache is as new as after a whole reply.
-        if (stopped || partial !== "") this.#lastReply = this.#clock.millis();
+        if (e.streamed || partial !== "") this.#answered();
         // Spec 171: the user switched models while this request waited to be sent again; the new one gets it.
         if (this.#switched && !stopped) continue;
         // A refused request leaves the conversation also when some text came: it would be refused again with the next message.
@@ -642,7 +661,7 @@ export class AgentLoop {
           unanswered && takeBack(), kept);
       }
       last = reply.text;
-      this.#lastReply = this.#clock.millis();
+      this.#answered();
       this.#conversation.push(assistant(last));
       if (this.#interrupted) return end("interrupted");
       if (reply.inputTokens > 0) [this.#knownTokens, this.#knownSize] = [reply.inputTokens + reply.outputTokens, this.#conversation.length];
