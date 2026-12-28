@@ -110,14 +110,14 @@ export class OldResults {
     const may = this.#results.slice(0, -KEEP_LAST).filter(r => r.old === null && r.chars >= MIN_CHARS);
     if (may.length === 0) return null;
     const places = new Map(conversation.map((m, i) => [m, i]));
-    let scaled = 0, others = 0;
+    let inCounted = 0, others = 0;
     const next = may.map((r, i) => {
       const { content } = r.message, at = places.get(r.message)!, end = RESULT_PREFIX.length + r.chars, text = content.slice(RESULT_PREFIX.length, end), n = this.#last + 1 + i;
       const message = user(RESULT_PREFIX + shortened(text, n) + content.slice(end)), saves = estimate(content) - estimate(message.content);
-      if (at < counted.size) scaled += saves * counted.scale; else others += saves;
+      if (at < counted.size) inCounted += saves; else others += saves;
       return { r, at, n, text, message };
     });
-    const ofCounted = Math.round(scaled), tokens = ofCounted + others, least = Math.min(MIN_TOKENS, letGoAt);
+    const ofCounted = Math.round(inCounted * counted.scale), tokens = ofCounted + others, least = Math.min(MIN_TOKENS, letGoAt);
     if (tokens < (cache === "kept" ? Math.max(least, Math.min(letGoAt, Math.trunc(window / 4))) : least)) return null;
     for (const { r, at, n, text, message } of next) {
       conversation[at] = message;

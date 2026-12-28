@@ -1,8 +1,10 @@
 // Spec 248 (D-314): the loop lets old results go before a request, and everything that changes a conversation goes on as before. The rules alone are in
 // oldresults.test.ts.
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RESULT_PREFIX, SUMMARY_PREFIX } from "../../src/agent/agentloop.ts";
+import * as State from "../../src/agent/sessionstate.ts";
 import type { CacheTtl } from "../../src/config/modelprofiles.ts";
 import { ModelException, ModelProvider, reply, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
 import { allowAll } from "../../src/security/permissions.ts";
@@ -262,5 +264,66 @@ describe("the rest of the message, and the calls", () => {
     expect(notes(kept)).toEqual([3, 4, 5, 6, 7]);
     expect(sent(s).at(-1), "the note of the kept turn works").toBe(RESULT_PREFIX + ("Result: " + text("n0")));
     expect(() => s.loop.services.oldResults!.get(1), "its message is in the summary").toThrow("is gone");
+  });
+});
+
+describe("saved sessions", () => {
+  const find = (s: { home: string; root: string }): Promise<State.SessionState> => State.find(s.home, s.root, "last");
+  /** A session with eight results, the first three let go in its second turn. */
+  const first = async (): Promise<{ s: Playing; places: Pick<Playing, "home" | "root" | "tmp"> }> => {
+    const s = await play([...EIGHT.map(n => gives(n)), "done", "again"]);
+    await s.turn("go");
+    s.clock.advance(6 * MINUTE);
+    await s.turn("more");
+    await s.close();
+    return { s, places: { home: s.home, root: s.root, tmp: s.tmp } };
+  };
+  test("notes and copies are there after --resume", async () => {
+    const { s, places } = await first();
+    const state = await find(places);
+    await using r = await play([js("api.oldResult(2)"), ...["i", "j", "k"].map(n => gives(n)), "done", "more"], { ...places, clock: s.clock, resume: { state, fork: false } });
+    expect(r.loop.conversation).toEqual(s.loop.conversation);
+    await r.turn("go on");
+    expect(sent(r, 1).at(-1)).toBe(RESULT_PREFIX + "Result: " + text("b"));
+    s.clock.advance(6 * MINUTE);
+    await r.turn("later");
+    expect(notes(sent(r)), "five results are newer than these, and the numbers go on").toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(r.loop.services.oldResults!.get(7)).toBe(text("g"));
+    await r.close();
+    expect((await find(places)).oldResults!.copies).toHaveLength(7);
+  });
+  test("a fork has the copies as its own", async () => {
+    const { s, places } = await first(), state = await find(places);
+    await using f = await play([js("api.oldResult(3)"), "done"], { ...places, clock: s.clock, resume: { state, fork: true } });
+    expect(f.session.id).not.toBe(s.session.id);
+    expect((await State.find(f.home, f.root, f.session.id)).oldResults, "saved at once").toEqual(state.oldResults!);
+    await f.turn("go on");
+    expect(sent(f).at(-1)).toBe(RESULT_PREFIX + "Result: " + text("c"));
+    await f.loop.clear();
+    expect((await State.find(f.home, f.root, s.session.id)).oldResults!.copies, "the first one's stay").toHaveLength(3);
+  });
+  test("the time that the session was saved counts as its last reply", async () => {
+    for (const [minutes, want] of [[4, []], [6, [1, 2, 3]]] as const) {
+      const s = await play([...EIGHT.map(n => gives(n)), "done"]);
+      await s.turn("go");
+      await s.close();
+      s.clock.advance(minutes * MINUTE);
+      await using r = await play(["again"], { home: s.home, root: s.root, tmp: s.tmp, clock: s.clock, resume: { state: await find(s), fork: false } });
+      await r.turn("go on");
+      expect(notes(sent(r))).toEqual([...want]);
+    }
+  });
+  test("a session saved by 0.0.7 opens and keeps its results, and what is saved now has what 0.0.7 reads", async () => {
+    const { places } = await first(), state = await find(places), file = State.pathFor(places.home, places.root, state.session), saved = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    // The fields 0.0.7 reads are as they were, and it skips the one it doesn't know.
+    expect(Object.keys(saved)).toEqual(["version", "session", "workspace", "profile", "model", "turn", "compactedThrough", "forkedFrom", "updated", "firstPrompt", "conversation", "oldResults"]);
+    expect(saved["version"]).toBe(1);
+    const { oldResults: _, ...old } = saved, older = await State.parse(JSON.stringify(old)), whole = older.conversation.map(m => m.content);
+    const clock = new SimClock();
+    clock.advance(1000 * MINUTE);
+    await using r = await play([js("api.oldResult(1)"), "done"], { ...places, clock, resume: { state: older, fork: true } });
+    await r.turn("go on");
+    expect(sent(r, 0).slice(0, whole.length), "nothing of an older session goes").toEqual(whole);
+    expect(sent(r).at(-1)).toContain("the copy of result 1 is gone. Run the code again");
   });
 });

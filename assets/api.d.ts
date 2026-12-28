@@ -441,7 +441,7 @@ declare const api: {
    * commands and options the user types, for when they ask how to do something in JHarness.
    */
   help(name: string | { name: string }): string;
-  /** The whole text of an old result of yours that was let go, by the number that its note gives. */
+  /** An old result of yours, whole, by its note's number. */
   oldResult(number: number): string;
   /**
    * UTF-8 text of a file, up to 1 MB. For a larger file, read a part: {fromLine, lines} (1-based, whole lines; an empty

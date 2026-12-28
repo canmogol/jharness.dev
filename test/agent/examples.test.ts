@@ -34,7 +34,7 @@ describe("CustomAgentTest", () => {
     await s.turn("review my changes");
     const system = systemText(s.replay.requests[0]!.system);
     expect(system).toContain('# You are the agent "reviewer"');
-    for (const part of ["Review the changes in the working tree", "You may use only these api methods: git, grep, help, listFiles, readContext, readFile.", "plan mode", "function changedFiles()"])
+    for (const part of ["Review the changes in the working tree", "You may use only these api methods: git, grep, help, listFiles, oldResult, readContext, readFile.", "plan mode", "function changedFiles()"])
       expect(system).toContain(part);
     for (const part of ["Result: App.java,", "-class App { int add(int a, int b) { return a + b; } }", "+class App { int add(int a, int b) { return a - b; } }"]) expect(s.asked(1)).toContain(part);
     expect(s.asked(2)).toContain("agent reviewer can't use api.writeFile");

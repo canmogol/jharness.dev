@@ -78,7 +78,7 @@ describe("SubagentTest", () => {
     expect(systemText(s.replay.requests[4]!.system), "the agent's helpers are in its prompt").toContain("function hello()");
     expect(text(s)).toBe("old");
     expect(s.of("subagent.started").map(e => [e["customAgent"], e["maxSteps"], e["mode"]])).toEqual([["reader", 3, "ask"], ["planner", 100, "plan"]]);
-    expect([...s.agents.tools("sub-1")!].sort()).toEqual(["help", "readContext", "readFile"]);
+    expect([...s.agents.tools("sub-1")!].sort()).toEqual(["help", "oldResult", "readContext", "readFile"]);
     expect(s.agents.tools("sub-2")).toBeNull();
   });
 
@@ -92,8 +92,8 @@ describe("SubagentTest", () => {
     expect(s.asked(2)).toContain("agent lead can't use api.writeFile");
     expect(s.asked(5)).toContain("agent lead can't use api.writeFile");
     // What it may give an agent that it saves: never more than it has itself.
-    expect([...s.agents.tools("sub-1")!].sort()).toEqual(["help", "readContext", "readFile", "spawnAgent", "tool:maven"]);
-    expect([...s.agents.tools("sub-2")!].sort()).toEqual(["help", "readContext", "readFile", "tool:maven"]);
+    expect([...s.agents.tools("sub-1")!].sort()).toEqual(["help", "oldResult", "readContext", "readFile", "spawnAgent", "tool:maven"]);
+    expect([...s.agents.tools("sub-2")!].sort()).toEqual(["help", "oldResult", "readContext", "readFile", "tool:maven"]);
   });
 
   test("modelsListsTheProfilesAndSpawnTakesOne", async () => {
@@ -283,7 +283,7 @@ describe("AgentsTest", () => {
     const [saved, replaced] = configs(s.ask);
     expect(saved!["summary"], "auto mode still asks").toBe("save the agent reviewer (.jharness/agents/reviewer/)");
     all(String(saved!["text"]), "agent.json:", '"maxSteps" : 5', "prompt.md:\nBe strict.");
-    expect(s.asked(2)).toContain("reviewer project grep+help+readContext+readFile 5 true");
+    expect(s.asked(2)).toContain("reviewer project grep+help+oldResult+readContext+readFile 5 true");
     expect(s.asked(3)).toContain("Looked.");
     all(systemText(s.subs.get("sub-1")!.requests[0]!.system), "Be strict.", "Reviews changes.");
     expect(s.asked(4)).toContain('"change":"replaced"');
