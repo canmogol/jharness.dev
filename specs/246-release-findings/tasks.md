@@ -14,4 +14,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-27
 - [x] T010 The built program: tmux with the region reset from outside, two sessions at once, an engine cut short (AC-01, AC-04, AC-09)
 - [x] T011 Documents: user guide, testing docs, roadmap
 - [x] T012 Independent review, its findings answered in `spec.md` (AC-03 to AC-06, AC-10)
-- [ ] T013 CI on all systems
+- [x] T013 CI on all systems
