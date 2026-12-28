@@ -61,7 +61,7 @@ Status: In progress · Phase: Bun · Created: 2026-12-27
 | AC-09 | An engine whose file is shorter than its headers say is named at the start with the install command, on Linux and macOS; an engine that doesn't start for another reason gives a step that names the install command |
 | AC-10 | A run whose result is a rejected promise fails with its reason and line |
 | AC-11 | Without bubblewrap the notice about the hard memory limit doesn't come |
-| AC-12 | `-p` says on stderr which `@` paths weren't attached and why, in each output format |
+| AC-12 | `-p` says on stderr which `@` paths weren't attached and why, in each output format; those that the file policy refuses are counted and not named, as the output of `-p` often goes to logs |
 | AC-13 | A row of `/agents` fits a window of 100 columns or more |
 | AC-14 | A notice after a reply without a line end, the end line in `/follow NAME`, and with `-p` the next reply of the same run start on a line of their own |
 | AC-15 | The hook's notice, the `[no_action: …]` line and the question's `Reviewer:` line wrap at words |

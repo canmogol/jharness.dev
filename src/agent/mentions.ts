@@ -36,6 +36,9 @@ export interface Result {
   readonly skipped: readonly Skipped[];
 }
 export const NONE: Result = { text: "", attached: [], skipped: [] };
+/** Whether a reason is one of this file's own. The others are refusals of the file policy, and so may be about a file whose name nobody else should read. */
+export const ordinary = (reason: string): boolean =>
+  /^(?:(?:not found|File name too long|not a regular file|a binary file)$|only the first |more than |the attachments reached |can't be read: )/.test(reason);
 /** The prompt.attached body. */
 export const event = (r: Result): Fields => ({ files: r.attached, skipped: r.skipped, chars: r.attached.reduce((n, a) => n + a.chars, 0) });
 

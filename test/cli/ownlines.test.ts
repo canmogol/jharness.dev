@@ -65,9 +65,9 @@ test("-p says which files named with @ weren't attached, in each format", async 
     const c = new Cli();
     file(join(c.ws, "a.txt"), "text");
     file(join(c.ws, ".env"), "KEY=1");
-    expect(await c.run("--replay", c.replay("Read."), "--output", format, "-p", "look at @.env and @a.txt and @nope.txt")).toBe(0);
+    expect(await c.run("--replay", c.replay("Read."), "--output", format, "-p", "look at @.env, @a.txt, @../x and @nope.txt")).toBe(0);
     const said = c.err.split("\n").filter(l => l.includes("not attached"));
-    expect(said, format).toEqual([expect.stringMatching(/^jharness: not attached: @\.env: ./), "jharness: not attached: @nope.txt: not found"]);
+    expect(said, format).toEqual(["jharness: not attached: @nope.txt: not found", "jharness: not attached: 2 paths that the agent may not read"]);
   }
 });
 
