@@ -1,8 +1,9 @@
 // Spec 247: when the watch over a container's memory ends a run, and which: on a made-up container, whose time and memory the test moves, and with real
 // processes for what each of them holds.
 import { afterEach, describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 import { MARGIN, MB, type MemoryLimit } from "../../src/events/memorylimit.ts";
-import { held, MemoryWatch, type Ended, type Eyes, type Run } from "../../src/events/memorywatch.ts";
+import { count, MemoryWatch, rateFor, yields, type Count, type Ended, type Eyes, type Listed, type Run } from "../../src/events/memorywatch.ts";
 import { inFirstNamespace } from "../../src/events/pidnamespace.ts";
 import { SimClock } from "../support/simclock.ts";
 import { until } from "../support/until.ts";
@@ -12,9 +13,9 @@ const LINUX = process.platform === "linux";
 /** A container: what it may use, what others in it hold, and what each run holds; in MB. */
 class Pod implements Eyes {
   readonly clock = new SimClock();
-  readonly watch = new MemoryWatch(this, this.clock);
+  readonly watch: MemoryWatch;
   readonly has = new Map<number, number>();
-  readonly ended: { name: string; at: number; e: Ended }[] = [];
+  readonly ended: { name: string; at: number; held: number; e: Ended }[] = [];
   readonly told: string[] = [];
   /** How many times it looked, and how often at each run. */
   looks = 0;
@@ -23,20 +24,31 @@ class Pod implements Eyes {
   dying = 0;
   lag = 0;
   kills = 0;
-  constructor(public bytes: number | null, public others = 100, public swap = 0) {}
-  limit(): MemoryLimit | null { return this.bytes === null ? null : { bytes: this.bytes * MB, fits: (this.bytes + this.swap) * MB, version: 2, folder: "/", container: true }; }
+  constructor(public bytes: number | null, public others = 100, public swap = 0, processors = 4) { this.watch = new MemoryWatch(this, this.clock, rateFor(processors)); }
+  /** How often the limit was read. */
+  limits = 0;
+  limit(): MemoryLimit | null { this.limits++; return this.bytes === null ? null : { bytes: this.bytes * MB, fits: (this.bytes + this.swap) * MB, version: 2, folder: "/", container: true }; }
+  /** What was given back so far. */
+  get freed(): number { return this.ended.reduce((n, e) => n + e.held, 0) - this.dying; }
   get used(): number { return this.others + this.dying + [...this.has.values()].reduce((a, b) => a + b, 0); }
   use(): number { this.looks++; return this.used * MB; }
-  held(pids: readonly number[]): number[] { this.chose++; return pids.map(p => (this.has.get(p) ?? 0) * MB); }
+  /** Another session's largest run, and whether something is just going. */
+  theirs = 0;
+  leaving = false;
+  count(pids: readonly number[]): Count { this.chose++; return { runs: pids.map(p => (this.has.get(p) ?? 0) * MB), theirs: this.theirs * MB, leaving: this.leaving }; }
+  readonly yielding: number[] = [];
+  yields(pid: number): void { this.yielding.push(pid); }
   oomKills(): number { return this.kills; }
   #pid = 0;
   run(name: string, mb: number): { pid: number; over: () => string | null } {
     const pid = ++this.#pid, r: Run = { name, pid, tell: t => { this.told.push(t); }, end: e => {
-      this.ended.push({ name, at: this.clock.elapsed, e });
-      const gone = (): void => { this.dying -= was; }, was = this.has.get(pid)!;
+      const was = this.has.get(pid)!;
+      this.ended.push({ name, at: this.clock.elapsed, held: was, e });
       this.has.delete(pid);
       this.dying += was;
-      if (this.lag > 0) this.clock.after(this.lag, gone); else gone();
+      // Bit by bit.
+      for (let i = 1; i <= this.lag; i++) this.clock.after(i, () => { this.dying -= was / this.lag; });
+      if (this.lag === 0) this.dying = 0;
       h.over();
     } };
     this.has.set(pid, mb);
@@ -57,10 +69,10 @@ describe("what is ended", () => {
     p.pass(1000, () => { if (p.has.has(big.pid)) p.has.set(big.pid, p.has.get(big.pid)! + 1); });
     expect(p.names()).toEqual(["npm"]);
     const { e } = p.ended[0]!, left = 1024 - e.usedBytes / MB;
-    expect(left).toBeLessThanOrEqual(MARGIN(1024 * MB) / MB);
-    expect(left).toBeGreaterThan(90);
+    expect(left).toBeLessThanOrEqual(MARGIN(1024 * MB) / MB + 4);
+    expect(left).toBeGreaterThan(95);
     expect(e).toMatchObject({ what: "npm", limitBytes: 1024 * MB });
-    expect(e.reason).toBe(`this container may use 1,024 MB of memory, and only ${Math.floor(left)} MB of it were left. JHarness ended npm, which held the most, ${e.heldBytes / MB} MB, before`
+    expect(e.reason).toBe(`this container may use 1,024 MB of memory, and only ${Math.floor(left)} MB of it were left. JHarness ended npm, which held ${e.heldBytes / MB} MB, the most of all that it runs, before`
       + " the system would end everything here. It needs less memory, such as with fewer parallel jobs or a smaller heap, or the container more");
     expect(p.has.has(small.pid)).toBeTrue();
   });
@@ -73,6 +85,23 @@ describe("what is ended", () => {
       expect(most, `${limit} MB at ${rate}`).toBeLessThan(limit - MARGIN(limit * MB) / MB + 5 * rate + 1);
     }
   });
+  // The next look comes after the memory is gone when it is planned for a slower program, and only for some moments of its start, so by luck in a real container.
+  test("before the limit, at any rate up to the fastest expected, whenever it begins, though a kill takes 2 ms to stop it", () => {
+    const missed: string[] = [];
+    for (const limit of [300, 512, 1024, 2048, 8192]) for (const rate of [2, 5, 8, 12, 16, 24, 32]) for (let phase = 0; phase <= 250; phase++) {
+      const p = on(limit), r = p.run("bomb", 20);
+      p.pass(phase);
+      let left = 2, most = 0;
+      while (left > 0 && p.used < limit) {
+        p.has.set(r.pid, (p.has.get(r.pid) ?? 0) + rate);
+        p.clock.advance(1);
+        most = Math.max(most, p.used + p.freed);
+        if (p.ended.length > 0) left--;
+      }
+      if (most >= limit) { missed.push(`${limit} MB at ${rate} MB/ms, begun after ${phase} ms`); break; }
+    }
+    expect(missed).toEqual([]);
+  }, 60_000);
   test("one at a time: what an ended one still gives back isn't the next one's fault", () => {
     const p = on(2048);
     p.lag = 300;
@@ -89,6 +118,28 @@ describe("what is ended", () => {
       expect(p.names()).toHaveLength(i + 1);
       expect(p.ended[i]!.e.usedBytes / MB).toBeLessThan(512 - 64 + 8);
     }
+  });
+  test("the faster it grows the earlier, at most a quarter of the limit, and a slow one no earlier", () => {
+    const at = (rate: number, processors = 4): number => {
+      const p = new Pod(1024, 100, 0, processors), r = p.run("bomb", 0);
+      p.watch.start();
+      while (p.ended.length === 0) { p.has.set(r.pid, p.has.get(r.pid)! + rate); p.clock.advance(1); }
+      return p.ended[0]!.e.usedBytes / MB;
+    };
+    // The mark is at 921.6 MB.
+    expect(at(0.1)).toBeWithin(921, 922.5);
+    expect(at(10)).toBeWithin(921.6 - 40, 921.6 - 40 + 11);
+    // The first look knows of no growth yet, and the second may come right before the mark.
+    expect(at(30)).toBeWithin(921.6 - 120, 921.6);
+    expect(at(80, 64), "64 processors could take more, but no more than a quarter counts").toBeWithin(921.6 - 256, 921.6);
+    expect([1, 4, 8, 9, 64].map(n => rateFor(n) / MB)).toEqual([32, 32, 32, 36, 256]);
+  });
+  test("one that took a lot at once a while ago isn't ended for it", () => {
+    const p = on(1024), r = p.run("java", 100);
+    p.pass(500);
+    p.has.set(r.pid, 700);
+    p.pass(2000);
+    expect(p.names()).toEqual([]);
   });
   test("two that grow at once are both ended, also while the first still goes away", () => {
     const p = on(2048);
@@ -108,6 +159,72 @@ describe("what is ended", () => {
   });
 });
 
+describe("with another JHarness in the same container", () => {
+  test("the larger run is ended by whoever runs it, whenever the two look", () => {
+    for (const first of [0, 1]) for (let phase = 0; phase < 40; phase++) for (const [x, y] of [[4, 1], [1, 4], [3, 2.9]] as const) {
+      const two = [on(1024), on(1024)] as const, [a, b] = two, runs = [a.run("a", 0), b.run("b", 0)] as const;
+      for (const p of two) p.lag = 60;
+      const share = (): void => {
+        for (const [p, q] of [[a, b], [b, a]] as const) {
+          p.others = 100 + q.dying + [...q.has.values()].reduce((n, m) => n + m, 0);
+          p.theirs = Math.max(0, ...q.has.values());
+          p.leaving = q.dying > 0;
+        }
+      };
+      two[first]!.clock.advance(phase / 7);
+      // Until one is ended, and a while longer: then the other takes a little more, less than comes back.
+      for (let i = 0, left = 50; left > 0 && i < 5000; i++) {
+        const over = a.ended.length + b.ended.length > 0;
+        if (over) left--;
+        for (const [p, r, rate] of [[a, runs[0], x], [b, runs[1], y]] as const) if (p.has.has(r.pid)) p.has.set(r.pid, p.has.get(r.pid)! + (over ? 2 : rate));
+        for (const p of [two[first]!, two[1 - first]!]) { share(); p.clock.advance(1); }
+      }
+      expect([a.names(), b.names()], `${x} and ${y}, ${phase}, ${first}`).toEqual(x > y ? [["a"], []] : [[], ["b"]]);
+    }
+  });
+  test("ours is ended when theirs, though larger, isn't, and the reason says so", () => {
+    const p = on(1000), r = p.run("npm", 200);
+    p.theirs = 500;
+    p.others = 100 + 500;
+    p.pass(500);
+    p.has.set(r.pid, 301);
+    p.pass(8);
+    expect(p.names()).toEqual([]);
+    p.pass(8);
+    expect(p.names()).toEqual(["npm"]);
+    expect(p.ended[0]!.e.reason).toContain("JHarness ended npm, which held 301 MB, before the system would end everything here: another JHarness's run holds more, 500 MB, and wasn't ended in time. It needs");
+  });
+  test("as long as the memory of theirs comes back, however slowly, ours stays", () => {
+    const p = on(1000);
+    p.run("npm", 300);
+    p.others = 690;
+    p.leaving = true;
+    p.pass(100, () => { p.others -= 0.5; });
+    expect([p.names(), p.used > 900]).toEqual([[], true]);
+    p.pass(15);
+    expect(p.names()).toEqual(["npm"]);
+  });
+  test("the other gets its moment each time", () => {
+    const p = on(1000), r = p.run("npm", 200);
+    p.theirs = 500;
+    p.others = 600;
+    for (let i = 0; i < 2; i++) {
+      p.pass(300);
+      p.has.set(r.pid, 301);
+      p.pass(8);
+      expect(p.names()).toEqual([]);
+      p.has.set(r.pid, 200);
+    }
+  });
+  test("alone, one that is just going keeps nothing from its end", () => {
+    const p = on(1000), r = p.run("npm", 700);
+    p.pass(300);
+    p.has.set(r.pid, 801);
+    p.pass(2);
+    expect(p.names()).toEqual(["npm"]);
+  });
+});
+
 describe("what isn't", () => {
   test("nothing while others alone are above both marks, and the user is told, not over and over", () => {
     const p = on(1000, 960);
@@ -116,7 +233,7 @@ describe("what isn't", () => {
     p.pass(60_000);
     expect(p.names()).toEqual([]);
     expect(p.told).toHaveLength(1);
-    expect(p.told[0]).toBe("This container's memory is nearly used up: 985 MB of 1,000 MB. What JHarness runs holds only 25 MB of it, so JHarness ends nothing; the system may end everything here.");
+    expect(p.told[0]).toBe("This container's memory is nearly used up: 985 MB of 1,000 MB. What this JHarness runs holds only 25 MB of it, so it ends nothing; the system may end everything here.");
     p.pass(10 * 60_000);
     expect(p.told).toHaveLength(2);
   });
@@ -138,8 +255,9 @@ describe("what isn't", () => {
     p.pass(100);
     p.others = 100;
     const r = p.run("bomb", 0);
-    p.pass(3000, () => { if (p.has.has(r.pid)) p.has.set(r.pid, p.has.get(r.pid)! + 1); });
+    p.pass(140, () => { if (p.has.has(r.pid)) p.has.set(r.pid, p.has.get(r.pid)! + 8); });
     expect(p.names()).toEqual(["bomb"]);
+    expect(p.ended[0]!.e.usedBytes / MB, "at the first mark").toBeLessThan(910);
   });
   test("swap that the container may use is room", () => {
     const p = on(512, 100, 512), r = p.run("npm", 500);
@@ -172,15 +290,15 @@ describe("what it costs", () => {
     expect([p.looks, p.clock.parked]).toEqual([0, 0]);
     const r = p.run("server", 200);
     p.pass(10_000);
-    expect(p.looks).toBeWithin(35, 50);
+    expect(p.looks).toBeWithin(80, 110);
     expect(p.chose, "nobody's processes are counted before it matters").toBe(0);
     r.over();
     const { looks } = p;
     p.pass(5000);
     expect([p.looks, p.clock.parked]).toEqual([looks, 0]);
   });
-  test("the more the closer to the mark: 80 a second with 100 MB of room, one every millisecond right before it", () => {
-    for (const [holds, most] of [[700, 80], [798, 1000]] as const) {
+  test("the more the closer to the mark: 330 a second with 100 MB of room, one every millisecond right before it", () => {
+    for (const [holds, most] of [[700, 330], [798, 1000]] as const) {
       const p = on(1000, 100);
       p.run("server", holds);
       p.pass(1000);
@@ -188,6 +306,26 @@ describe("what it costs", () => {
       expect(p.looks).toBeWithin(most * 0.7, most + 1);
       expect(p.chose).toBe(0);
     }
+  });
+  test("and about once a second while one runs, also after there was none for a while", () => {
+    const p = on(1024), r = p.run("npm", 600);
+    p.pass(3000);
+    expect(p.limits).toBeWithin(3, 5);
+    p.bytes = 640;
+    p.pass(1100);
+    expect(p.names()).toEqual(["npm"]);
+    expect(p.has.has(r.pid)).toBeFalse();
+    const q = on(1024), s = q.run("npm", 600);
+    q.pass(100);
+    q.bytes = null;
+    q.pass(1500);
+    const { looks } = q;
+    q.pass(2000);
+    expect(q.looks).toBe(looks);
+    q.bytes = 640;
+    q.pass(1300);
+    expect(q.names()).toEqual(["npm"]);
+    expect(q.has.has(s.pid)).toBeFalse();
   });
   test("the limit is read again for each run", () => {
     const p = on(512);
@@ -212,6 +350,19 @@ describe("what it costs", () => {
   });
 });
 
+test("a run waits for JHarness when both want a processor, once it is watched, and only there", () => {
+  const none = on(null), early = new Pod(1024), p = on(1024);
+  none.run("a", 1);
+  early.run("a", 1);
+  expect([none.yielding, early.yielding]).toEqual([[], []]);
+  early.watch.start();
+  expect(early.yielding).toEqual([1]);
+  p.run("a", 1);
+  p.run("b", 1);
+  p.pass(3000);
+  expect(p.yielding).toEqual([1, 2]);
+});
+
 test("one that the system killed for want of memory is told so, and no other", () => {
   const p = on(512), a = p.run("a", 100), b = p.run("b", 100);
   expect(a.over()).toBeNull();
@@ -231,7 +382,7 @@ describe.if(LINUX)("what processes hold", () => {
     expect(Buffer.from((await r.read()).value ?? []).toString()).toBe("ready\n");
     return p.pid;
   };
-  const mb = (...pids: number[]): number[] => held(pids).map(b => Math.round(b / MB));
+  const mb = (...pids: number[]): number[] => count(pids).runs.map(b => Math.round(b / MB));
   const BWRAP = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev",
     // A container may refuse a new one.
     ...inFirstNamespace() ? ["--proc", "/proc"] : ["--ro-bind", "/proc", "/proc"], "--tmpfs", "/tmp", "--"];
@@ -254,11 +405,60 @@ describe.if(LINUX)("what processes hold", () => {
     expect(a).toBeWithin(70, 100);
     expect(b).toBeWithin(60, 110);
   }, 20_000);
+  const nice = (pid: number): number => { const t = readFileSync(`/proc/${pid}/stat`, "latin1"); return Number(t.slice(t.lastIndexOf(")") + 2).split(" ")[16]); };
+  const below = (pid: number): number[] => readFileSync(`/proc/${pid}/task/${pid}/children`, "latin1").split(" ").filter(c => c.trim() !== "").map(Number).flatMap(c => [c, ...below(c)]);
+  test("the priority reaches what a run has started already, its threads, and what it starts later", async () => {
+    const more = "import subprocess, threading, time\nthreading.Thread(target=time.sleep, args=(60,), daemon=True).start()\nsubprocess.Popen(['/usr/bin/sleep', '60'])\n"
+      + "def later():\n  time.sleep(0.5); subprocess.Popen(['/usr/bin/sleep', '61'])\nthreading.Thread(target=later).start()", pid = await python(more, ...BWRAP);
+    yields(pid);
+    const all = (): number[] => [pid, ...below(pid)], python3 = below(pid)[1]!;
+    expect(all().length).toBe(4);
+    expect(all().map(nice)).toEqual([19, 19, 19, 19]);
+    for (const t of readdirSync(`/proc/${python3}/task`)) expect(nice(Number(t))).toBe(19);
+    await until("the later one", () => all().length === 5);
+    expect(all().map(nice)).toEqual([19, 19, 19, 19, 19]);
+    expect(nice(process.pid)).toBeLessThan(19);
+  });
+  // The other's is started by a process that isn't below this one, as another session's isn't.
+  test("another JHarness's sandbox is known by its mark", async () => {
+    const [bwrap, ...rest] = BWRAP, mark = ["--unsetenv", "JHARNESS_RUN_" + "0".repeat(32)];
+    const HOLD = "x = b'x' * (45 << 20); open('/tmp/x', 'wb').write(b'x' * (15 << 20)); import os; os.fork() or os._exit(0)", ends: (() => void)[] = [];
+    const beside = async (...more: string[]): Promise<void> => {
+      const p = Bun.spawn(["/bin/sh", "-c", '"$@" & echo $!; wait', "sh", bwrap!, ...more, ...rest.filter(o => o !== "--die-with-parent"), "/usr/bin/python3", "-I", "-c", HOLD + "\nprint('up', flush=True)\nimport time\ntime.sleep(60)"], { env: {}, stdout: "pipe" }), said = p.stdout.getReader();
+      let text = "";
+      // As a session that was started somewhere else: its parent is gone from above it.
+      while (!text.includes("up")) text += Buffer.from((await said.read()).value ?? []).toString();
+      const pid = Number(/\d+/.exec(text)![0]);
+      ends.push(() => { for (const q of [...below(pid), pid]) try { process.kill(q, "SIGKILL"); } catch { /* it went with another */ } });
+      p.kill("SIGKILL");
+      await p.exited;
+    };
+    try {
+      const own = await python(HOLD, bwrap!, ...mark, ...rest), theirs = (): number => count([own]).theirs / MB;
+      expect(theirs(), "ours").toBe(0);
+      await beside();
+      expect(theirs(), "somebody's, without a mark").toBe(0);
+      await beside(...mark);
+      expect(theirs()).toBeWithin(60, 80);
+      await Bun.sleep(100);
+      expect(count([own]).leaving, "its dead child only waits to be asked about").toBeFalse();
+    } finally { ends.forEach(end => end()); }
+    await until("their end", () => count([started[0]!.pid]).theirs === 0);
+  });
+  test("one that is just going counts only while another JHarness is there", () => {
+    const p = (pid: number, parent: number, more: Partial<Listed> = {}): Listed => ({ pid, parent, name: "x", own: 0, shared: 0, going: false, marked: false, ...more }),
+      me = p(9_000_010, 1, { name: "jharness" }), run = p(9_000_011, 9_000_010, { marked: true, own: 5 }), gone = p(9_000_020, 1, { going: true }), other = p(9_000_030, 1, { name: "jharness" });
+    const leaving = (...all: Listed[]): boolean => count([run.pid], [me, run, ...all], me.pid).leaving;
+    expect([leaving(), leaving(gone), leaving(other), leaving(p(9_000_031, 1, { marked: true })), leaving(other, p(3, 2, { going: true }))]).toEqual([false, false, false, false, false]);
+    expect([leaving(gone, other), leaving(gone, p(9_000_031, 1, { marked: true }))]).toEqual([true, true]);
+    expect(leaving(other, p(9_000_012, run.pid, { going: true })), "our own").toBeFalse();
+    expect(leaving(gone, p(9_000_013, me.pid, { name: "jharness" })), "our guard").toBeFalse();
+  });
   test("nothing for one that is gone, or none", async () => {
     const p = await python("pass");
     started[0]!.kill("SIGKILL");
     await until("its end", () => started[0]!.signalCode !== null);
     expect(mb(p, 4_194_999)).toEqual([0, 0]);
-    expect(held([])).toEqual([]);
+    expect(count([]).runs).toEqual([]);
   });
 });

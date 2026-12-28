@@ -61,7 +61,7 @@ describe.if(LINUX)("a run", () => {
     try {
       const r = await e.run(HOLDS, (...a) => { uses(901); return files(...a); });
       expect(r).toMatchObject({ status: "limit", limit: "container.memory", value: null });
-      expect(r.error).toMatch(/^Stopped: this container may use 1,000 MB of memory, and only 99 MB of it were left\. JHarness ended agent code, which held the most, \d+ MB, /);
+      expect(r.error).toMatch(/^Stopped: this container may use 1,000 MB of memory, and only 99 MB of it were left\. JHarness ended agent code, which held \d+ MB, the most of all that it runs, /);
       const [stopped] = events.filter(x => x.type === "memory.stopped");
       expect(stopped!.body).toMatchObject({ what: "agent code", usedBytes: 901 * MB, limitBytes: 1000 * MB, reason: r.error!.slice("Stopped: ".length) });
       expect(Number(stopped!.body["heldBytes"])).toBeGreaterThan(30 * MB);

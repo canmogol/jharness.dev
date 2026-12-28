@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { MARGIN, MB, memoryLimit, OWN, use, type MemoryLimit } from "../../src/events/memorylimit.ts";
+import { MARGIN, MB, memoryLimit, oomKills, OWN, use, type MemoryLimit } from "../../src/events/memorylimit.ts";
+import { inFirstNamespace } from "../../src/events/pidnamespace.ts";
 import { cleanUp, file, temp } from "../support/help.ts";
 
 afterEach(cleanUp);
@@ -100,6 +101,16 @@ describe("what is in use and can't be given back", () => {
   });
 });
 
+test("the kernel's kills are counted in the file of each version", () => {
+  const v1 = memoryLimit(system({ "proc/self/cgroup": "5:memory:/x", [V1 + "memory.limit_in_bytes"]: 512 * MB, [V1 + "memory.oom_control"]: "oom_kill_disable 0\nunder_oom 0\noom_kill 3" }))!;
+  expect(oomKills(v1)).toBe(3);
+  const v2s = memoryLimit(system({ ...v2, "proc/self/cgroup": "0::/", [V2 + "memory.max"]: 512 * MB, [V2 + "memory.events"]: "low 0\nhigh 0\nmax 9\noom 5\noom_kill 2\noom_group_kill 1" }))!;
+  expect(oomKills(v2s)).toBe(2);
+});
+test("whose limit it is shows in the process namespace", () => {
+  const l = memoryLimit(system({ ...v2, "proc/self/cgroup": "0::/", [V2 + "memory.max"]: 512 * MB }))!;
+  expect(l.container).toBe(!inFirstNamespace());
+});
 test("the parts of a limit", () => {
   expect(OWN).toBe(128 * MB);
   expect([200, 640, 1024, 8192].map(l => Math.round(MARGIN(l * MB) / MB))).toEqual([64, 64, 102, 819]);

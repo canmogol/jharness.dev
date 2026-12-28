@@ -28,7 +28,7 @@ test.if(LINUX)("a build and a background process: the model gets the reason, and
   await ended(1);
   await turn;
   expect(s.asked(1)).toContain(`holding\n[${REASON}`);
-  expect(s.asked(1)).toContain("JHarness ended python3, which held the most, ");
+  expect(s.asked(1)).toContain("JHarness ended python3, which held ");
   expect(s.asked(2)).toContain("Result: 42");
   await ended(2);
   await until("its end", () => s.of("process.completed").some(b => "process" in b));

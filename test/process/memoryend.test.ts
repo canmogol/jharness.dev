@@ -45,7 +45,7 @@ describe.if(LINUX)("a program that is ended for want of memory", () => {
     expect(killed(x)).toBeTrue();
     expect(x.output).toStartWith("before\n");
     expect(x.output.trimEnd().split("\n").at(-1)).toStartWith(`[${REASON}`);
-    expect(x.output).toMatch(/JHarness ended npm, which held the most, \d+ MB, before the system would end everything here\. .*\]\n$/);
+    expect(x.output).toMatch(/JHarness ended npm, which held \d+ MB, the most of all that it runs, before the system would end everything here\. .*\]\n$/);
     expect(x.endedFor).toStartWith(REASON);
     expect(of("memory.stopped")).toEqual([{ what: "npm", reason: x.endedFor, heldBytes: expect.any(Number), usedBytes: 900 * MB + 4096, limitBytes: LIMIT }]);
     expect(Number(of("memory.stopped")[0]!["heldBytes"])).toBeWithin(60 * MB, 120 * MB);

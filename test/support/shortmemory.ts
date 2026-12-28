@@ -22,6 +22,7 @@ export function shortMemory(): ShortMemory {
   uses(100 * MB);
   killed(0);
   memoryLimitForTests({ bytes: LIMIT, fits: LIMIT, version: 2, folder, container: true });
+  memoryWatch.forgetForTests();
   memoryWatch.start();
   return { folder, uses, killed, runsShort: () => uses(LIMIT - MARGIN(LIMIT) + 4096) };
 }
