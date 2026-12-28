@@ -163,13 +163,12 @@ export class OldResults {
       if (at <= before || message?.role !== "user" || !message.content.startsWith(RESULT_PREFIX)) continue;
       if (old < 1 && (chars < 0 || RESULT_PREFIX.length + chars > message.content.length)) continue;
       before = at;
-      this.#last = Math.max(this.#last, old);
       this.#results.push({ message, chars: Math.max(0, chars), old: old < 1 ? null : old });
     }
     const there = new Set(this.#results.map(r => r.old));
     for (const c of items(field(saved, "copies"))) {
       const n = whole(c, "n"), text = field(c, "text");
-      if (n <= this.#last && there.has(n) && typeof text === "string") this.#copy(n, text);
+      if (there.has(n) && typeof text === "string") this.#copy(n, text);
     }
   }
 }

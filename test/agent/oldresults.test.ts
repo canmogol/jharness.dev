@@ -59,6 +59,12 @@ describe("which results go", () => {
     const t = small();
     expect(t.old.letGo(t.messages, at({ letGoAt: 4000 })), "3,790 tokens").toBeNull();
   });
+  test("the least is 5,000 tokens to the token", () => {
+    const sizes = [BIG, ...Array(KEEP_LAST).fill(10)], plain = talk(sizes), { tokens } = plain.old.letGo(plain.messages, at({ cache: "gone" }))!;
+    // A model that counts so much less than we estimate that this one result comes to `wanted`.
+    const one = (wanted: number): boolean => { const t = talk(sizes); return t.old.letGo(t.messages, at({ cache: "gone", counted: { size: 100, scale: wanted / tokens } })) !== null; };
+    expect([one(4999), one(5000)]).toEqual([false, true]);
+  });
   test("5,000 tokens are enough when the cache is gone or off", () => {
     for (const [cache, reason] of [["gone", "pause"], ["off", "size"]] as const) {
       const t = talk([BIG, ...Array(KEEP_LAST).fill(100)]);
@@ -223,10 +229,10 @@ describe("saved and restored", () => {
     const a = TALK();
     a.old.letGo(a.messages, at({ cache: "gone" }));
     const wrong: Record<string, unknown>[] = [{ at: 1, chars: 5 }, { at: 0, chars: 1 }, { at: 999, chars: 5 }, { at: -2, chars: 5 }, { at: 8, chars: 1e9 }, { at: 8, chars: -1 }, { at: "8", chars: 5 }, {}];
-    const b = again(a, s => { s.results = wrong as never; s.copies = [{ n: 1, text: 5 }, { n: "x", text: "y" }, null, { n: 99, text: "later" }] as never; });
+    const b = again(a, s => { s.results = wrong as never; s.copies = [{ n: 1, text: 5 }, { n: "x", text: "y" }, null, { n: 99, text: "later" }, { n: 2, text: "of no result" }] as never; });
     expect(b.old.letGo(b.messages, at({ cache: "gone" }))).toBeNull();
     expect(b.messages).toEqual(a.messages);
-    expect(refusal(() => b.old.get(1))).toContain("is gone");
+    for (const n of [1, 2]) expect(refusal(() => b.old.get(n))).toContain("is gone");
     for (const s of [5, "x", [], { results: 5, copies: "x", last: -1 }]) expect(() => new OldResults().restore([user("a")], s as never)).not.toThrow();
   });
 });

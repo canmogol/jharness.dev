@@ -10,11 +10,12 @@ import { ModelException, ModelProvider, reply, type ChatReply, type ChatRequest,
 import { allowAll } from "../../src/security/permissions.ts";
 import { cleanUp, file } from "../support/help.ts";
 import { SimClock } from "../support/simclock.ts";
+import { StubModel, sse } from "../support/stubmodel.ts";
 import { put } from "./help.ts";
 import { js, open, type Opened, type Setup } from "./opened.ts";
 
 afterEach(cleanUp);
-const MINUTE = 60_000;
+const MINUTE = 60_000, SECOND = 1000;
 interface Kind { readonly provider?: string; readonly ttl?: CacheTtl | null; readonly window?: number }
 /** A model that plays its replies in order, as a provider with this cache; one may be a function that runs when it is asked. */
 export class Player extends ModelProvider {
@@ -326,4 +327,54 @@ describe("saved sessions", () => {
     expect(sent(r, 0).slice(0, whole.length), "nothing of an older session goes").toEqual(whole);
     expect(sent(r).at(-1)).toContain("the copy of result 1 is gone. Run the code again");
   });
+});
+
+describe("long sessions, byte by byte", () => {
+  interface Run { readonly bodies: string[]; readonly gone: Record<string, number>[] }
+  const TURNS = 24, event = (o: { type: string } & Record<string, unknown>): string => `event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`;
+  const says = (text: string): string => event({ type: "message_start", message: { usage: { input_tokens: 0, output_tokens: 0 } } }) + event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }) +
+    event({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 0 } }) + event({ type: "message_stop" });
+  /** A session with Anthropic's provider: each turn prints two results of 9,000 characters, and the user pauses before every fourth. */
+  async function long(letGoAt: number, pause: number): Promise<Run> {
+    using stub = new StubModel();
+    const clock = new SimClock(), settings = { model: "c", models: { c: { provider: "anthropic", baseUrl: stub.baseUrl, model: "m", apiKeyEnv: "TEST_KEY", contextWindow: 1_000_000 } }, agent: { letGoAt } };
+    await using s = await open({ provider: null, gate: allowAll, clock, settings: JSON.stringify(settings), env: n => n === "TEST_KEY" ? "made-up" : null, before: ({ home }) => put(home, "network.rules", "default deny\nallow 127.0.0.1\n") });
+    // The one part that differs from run to run is the folder that the prompt names.
+    s.loop.system = ["You act by writing JavaScript.", "The tools.", "The project."];
+    for (let i = 0; i < TURNS; i++) {
+      if (i % 4 === 3) clock.advance(pause);
+      stub.enqueue(...[gives(`t${i}a`, 9000), gives(`t${i}b`, 9000), "done " + i].map(t => sse(says(t))));
+      expect(await s.turn("prompt " + i)).toMatchObject({ stopReason: "done", steps: 2 });
+    }
+    return { bodies: stub.requests.filter(r => r.method === "POST").map(r => r.body), gone: s.of("context.let_go") as Record<string, number>[] };
+  }
+  const messages = (body: string): string[] => (JSON.parse(body) as { messages: { content: string | { text: string }[] }[] }).messages.map(m => typeof m.content === "string" ? m.content : m.content.map(c => c.text).join(""));
+  test("nothing changes until something goes, and then only the results that went", async () => {
+    // One after the other, as the requests of all go through the proxy of the session that opened last.
+    const off = await long(0, 6 * MINUTE), short = await long(1_000_000, 5 * MINUTE - SECOND), pauses = await long(1_000_000, 5 * MINUTE + SECOND), size = await long(40_000, 0);
+    expect(off.bodies).toHaveLength(3 * TURNS);
+    expect(off.gone).toEqual([]);
+    expect(short.gone).toEqual([]);
+    expect(short.bodies, "a second before the cache is gone").toEqual(off.bodies);
+    // Six pauses. At the first one result is older than the last five, which is too little; at the second nine are.
+    expect(pauses.gone.map(e => [e["results"], e["reason"]])).toEqual([[9, "pause"], [8, "pause"], [8, "pause"], [8, "pause"], [8, "pause"]] as never);
+    // 48 results of about 2,360 tokens: seventeen make 40,000.
+    expect(size.gone.map(e => [e["results"], e["reason"]])).toEqual([[17, "size"], [17, "size"]] as never);
+    for (const run of [pauses, size]) {
+      let went = 0;
+      for (const [i, body] of run.bodies.entries()) {
+        const now = messages(body), whole = messages(off.bodies[i]!), n = notes(now).length;
+        expect(now).toHaveLength(whole.length);
+        for (const [k, m] of now.entries()) if (m !== whole[k]) expect(m, "a result that went").toBe(short9(whole[k]!, notes([m])[0]!));
+        // The prompt cache finds what was sent before, but for the few times when results went.
+        const before = i === 0 ? [] : messages(run.bodies[i - 1]!), kept = before.every((m, k) => m === now[k]);
+        if (!kept) went++;
+        expect(kept, `request ${i}`).toBe(i === 0 || n === notes(before).length);
+        if (n === 0) expect(body).toBe(off.bodies[i]!);
+      }
+      expect(went).toBe(run.gone.length);
+      expect(Buffer.byteLength(run.bodies.at(-1)!)).toBeLessThan(Buffer.byteLength(off.bodies.at(-1)!) / 2);
+    }
+  }, 60_000);
+  const short9 = (whole: string, n: number): string => { const t = whole.slice(RESULT_PREFIX.length); return `${RESULT_PREFIX}${t.slice(0, 300)}\n[8,400 characters let go to save room. api.oldResult(${n}) gives the whole result as it was; files may have changed since.]\n${t.slice(-300)}`; };
 });
