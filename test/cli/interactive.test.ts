@@ -327,6 +327,24 @@ describe("the built program on a terminal", () => {
       if (folder !== "") expect(existsSync(folder), "its temp folder is gone").toBe(false);
     }
   }, 60_000);
+  // The system has no character for it then: it is the end of a line that has none, and arrives as a NUL.
+  test("Ctrl-D pressed before the program reads keys ends it at its prompt, and after a text it does nothing", async () => {
+    for (const [typed, ends] of [["\x04", true], ["hel\x04", false]] as const) {
+      const { argv } = made("Hello.");
+      await using p = new Pty(argv);
+      await until("its first question", () => p.text.includes("\x1b[c"));
+      await until("the terminal as the shell had it", () => p.restored);
+      p.type(typed);
+      if (!ends) {
+        await p.shows("/help for commands");
+        p.type("lo\r");
+        await p.shows("Hello.");
+        p.type("\x04");
+      }
+      expect(await p.code()).toBe(0);
+      if (!ends) expect(plain(p.text)).toContain("hello");
+    }
+  }, 30_000);
   test("a key pressed before the program reads keys does what it says: Enter sends, and answers nothing", async () => {
     const { argv } = made("Hello.");
     await using p = new Pty(argv);
@@ -481,11 +499,11 @@ describe("the built program on a terminal", () => {
     expect(readFileSync(f, "utf8")).toBe("{oops");
     expect(p.restored, "the shell has its terminal").toBe(true);
   }, 30_000);
-  /** Presses Ctrl-D until it ends: between two prompts, which a slow machine makes long, a key may find nobody who reads it. */
+  /** Presses Ctrl-D once, at the prompt. */
   async function quits(p: Pty): Promise<number> {
-    const press = (): void => { if (p.process.exitCode === null) p.type("\x04"); }, again = setInterval(press, 500);
-    press();
-    try { return await p.code(); } finally { clearInterval(again); }
+    await until("the prompt", () => p.raw);
+    p.type("\x04");
+    return p.code();
   }
   test("sessions open at once keep each other's answers", async () => {
     const c = new Cli(), all = ["a", "b", "c"].map(n => dir(c.home, "projects", n));
