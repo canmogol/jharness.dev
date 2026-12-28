@@ -154,6 +154,10 @@ describe("what a block starts with", () => {
     expect(await run("(async () => {\n  await null;\n  null.x;\n})()")).toMatchObject({ status: "error", error: expect.stringContaining("TypeError") });
     expect(await run("Promise.reject('no')")).toMatchObject({ status: "error", error: "no", line: 0 });
     expect(await run("Promise.reject(1).catch(() => 2)")).toMatchObject({ status: "ok" });
+    for (const caught of ["const p = Promise.reject(1); p.catch(() => {}); p", "const p = (async () => { null.x })(); (async () => { try { await p } catch {} })(); p"])
+      expect(await run(caught), "the code took care of it").toMatchObject({ status: "ok", value: "{}" });
+    expect(await run("const p = Promise.reject(new Error('one')); p.then(() => 1); p"), "a taker that doesn't catch it").toMatchObject({ status: "error", error: "Error: one" });
+    expect(await run("console.log('x'); Promise.reject(2); Promise.reject(3)"), "only the result's counts").toMatchObject({ error: "3", output: "x\n" });
     expect(await run("(async () => 5)()")).toMatchObject({ status: "ok", value: "{}" });
     expect(await run("new Proxy(Promise.resolve(1), {get() { throw 1; }}); 7")).toMatchObject({ status: "ok", value: "7" });
   });

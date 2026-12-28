@@ -132,11 +132,25 @@ function run(job: Job): Done {
     const v = eval_(job.code, "agent.js");
     drainMicrotasks();
     // Looked at from here, which runs nothing of the script's.
-    if (Bun.peek.status(v) === "rejected") return failed(box, Bun.peek(v));
+    if (Bun.peek.status(v) === "rejected") doubt = { box, promise: v };
     const t = realm.text(v);
     drainMicrotasks();
     return { ok: true, value: typeof t === "string" ? wellFormed(t.length > MAX_RESULT ? t.slice(0, MAX_RESULT) + "\n[cut: a result can have 4 MB]" : t) : null, error: "", line: 0 };
   } catch (e) { return failed(box, e); }
+}
+
+/** The last run's result when that is a promise that failed, and the failures that nobody took care of. */
+let doubt: { readonly box: Box; readonly promise: unknown } | null = null;
+const lost = new Map<unknown, unknown>();
+/** What a run gave, but for a result that failed without anybody catching it: that is the run's error. The runtime tells of those after a turn of its loop. */
+async function settled(d: Done): Promise<Done> {
+  if (doubt === null) return d;
+  const { box, promise } = doubt;
+  doubt = null;
+  await new Promise(go => { setImmediate(go); });
+  const reasons = [...lost].sort(([a], [b]) => Number(b === promise) - Number(a === promise)).map(([, reason]) => reason);
+  lost.clear();
+  return reasons.length === 0 ? d : failed(box, reasons[0]);
 }
 
 function failed({ realm }: Box, e: unknown): Done {
@@ -164,7 +178,8 @@ export function runHere(job: Job, call: (text: string) => string): Done {
   return run(job);
 }
 
-export function worker(options: string): never {
+export async function worker(options: string): Promise<never> {
+  process.on("unhandledRejection", (reason, promise) => { lost.set(promise, reason); });
   // Made once before the lock, so that what the engine loads late is loaded, and code for the first run is warm.
   run({ code: "1", parseOnly: false, outputLimit: 0, errorLimit: 0, functions: [], helpers: null, skillHelpers: [], owned: false });
   new Intl.DateTimeFormat("en-US").format(0);
@@ -174,7 +189,7 @@ export function worker(options: string): never {
   send(Kind.Ready, `${locked} ${VERSION}`);
   for (;;) {
     const job = JSON.parse(receive(Kind.Job)) as Job;
-    const d = run(job);
+    const d = await settled(run(job));
     send(Kind.Done, JSON.stringify([d.ok ? "ok" : "error", d.value, d.error, String(d.line)]));
     prepared ??= fresh(); // only a worker that is kept gets here in time
   }
