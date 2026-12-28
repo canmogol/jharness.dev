@@ -24,8 +24,8 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-27
 | Setting the region again | `Display.#hold` in `src/cli/display.ts`, used by `print`, `draw` and `status`; `redrawStatus` at each prompt (`linereader.ts`) |
 | A size word with the same size | `LineReader.resized` |
 | A terminal that takes rows from the bottom and forgets the region | `Vt.resize` with `bottom`, and `Vt.forget`, in `test/support/vt.ts` |
-| Read, change, write under a lock | `changeJson` and `alone` in `src/events/privatefile.ts`; `truststore.ts`, `projectrules.ts`, `ruleseditor.ts`, `settings.ts` |
-| A test in a folder that is deleted | `isTest` of `src/net/rulechecks.ts`, which `deleteFolder` asks in `src/host/api/files.ts`; the operation's detail has the test as `tests` |
+| Read, change, write under a lock | `changeJson`, `alone` and `aloneNow` in `src/events/privatefile.ts`; `truststore.ts`, `projectrules.ts`, `ruleseditor.ts`, `settings.ts` |
+| A test in a folder that is deleted | `isTest` of `src/net/rulechecks.ts`, which `deleteFolder` asks in `src/host/api/files.ts`, with `FILLED` for what builds make; the operation's detail has the test as `tests` |
 | The line of an error, a rejected result | `src/engine/worker/worker.ts`, `realm.js` |
 | An engine's file that is cut short | `fault` in `src/engine/engine.ts` |
 | Notices below the question | `AboveWriter.silence`, called where `TerminalPrompter` stops a question |
@@ -37,7 +37,7 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-27
 | Case | Answer |
 | --- | --- |
 | A file system without `flock` | The change is made without the lock, from what the file holds then |
-| A program is stopped while it holds the lock | Others wait two seconds, then the change fails and says that the file can't be written |
+| A program is stopped while it holds the lock | Others wait two seconds, a typed command 0.2, then the change fails and says that another jharness is changing files there |
 | The folder of `permissions.json` isn't there yet | It is made first, 0700, as before |
 | A terminal that shows each sequence as it comes | The region goes back within one write, before any text |
 | The size is read as the new one before the signal came | The region isn't touched; the signal follows |

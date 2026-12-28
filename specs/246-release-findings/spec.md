@@ -41,8 +41,8 @@ Status: In progress · Phase: Bun · Created: 2026-12-27
 ## Design
 
 - **The region.** A terminal may drop it at any time without a word. So `display.ts` sets it again right before each line end that could scroll: before text above the prompt, before the prompt's block grows, before the line end of a sent message. The cursor may then stand in the status rows, as xterm.js and tmux take rows from the bottom away when a window shrinks. With the whole screen as the region, moving down as many rows as there are status rows and up again pushes the text up just as far as needed, and does nothing on a screen that is right. Each new prompt also draws the status rows again. A word of the window's size that names the same size means that it changed there and back, and is taken as a new size.
-- **Answers.** `trusted.json` and `permissions.json` are read, changed and written under a lock on their folder (`flock`), which the system gives back when a program ends. What the file holds counts, not what the session read at its start: an answer another session took back stays taken back. The same lock goes around the changes of `network.rules` and of the user's `settings.json`, which read the file right before they write it and left only a moment open. A damaged file isn't written over. Seen beside it: of sessions opened at once in a new home one could end with `EEXIST`, as each made the folders of the prompt's history; whoever comes second now takes them as they are.
-- **Deleted tests.** `deleteFolder` lists what it deletes anyway, and that list is bounded. The first test in it goes along with the question. Tests in a build folder (`node_modules`, `target`) don't count, and a hidden test isn't named.
+- **Answers.** `trusted.json` and `permissions.json` are read, changed and written under a lock on their folder (`flock`), which the system gives back when a program ends. What the file holds counts, not what the session read at its start: an answer another session took back stays taken back. The same lock goes around the changes of `network.rules` and of the user's `settings.json`, which read the file right before they write it and left only a moment open. An answer waits up to two seconds for the lock, with the prompt alive; a typed command (`/network`, `/theme`) 0.2 seconds, and can be typed again. A damaged file isn't written over. Seen beside it: of sessions opened at once in a new home one could end with `EEXIST`, as each made the folders of the prompt's history; whoever comes second now takes them as they are.
+- **Deleted tests.** `deleteFolder` lists what it deletes anyway, and that list is bounded. The first test in it goes along with the question. Tests in what a build fills don't count: `node_modules`, and `target` beside a `pom.xml` or `Cargo.toml`. A `target` elsewhere is an ordinary folder. A hidden test isn't named.
 - **The line of an error.** The stack names the agent's line for every error, so it goes first; the error's own line counts only when it is the agent's code that it is in.
 - **Esc at a question.** From the stop until the question left the screen, everybody's text waits.
 
@@ -53,13 +53,13 @@ Status: In progress · Phase: Bun · Created: 2026-12-27
 | AC-01 | After the terminal dropped the scroll region, without any word to JHarness, a message, a command with a background reply, `/clear` and text above the prompt leave the input row above the status rows, with the cursor on it |
 | AC-02 | The same when the window's size changed there and back, in a terminal that took the bottom rows away, with one SIGWINCH and with none |
 | AC-03 | On a terminal that keeps the region the screen and the lines that scrolled off are the same as before, also with several status rows, long lines, completion lists, questions, `/follow` and `/view` |
-| AC-04 | Trust answers and "always" answers of sessions open at once are all kept; an answer that another session changed meanwhile isn't brought back; a damaged file stops the change with a message that names it, and stays as it is |
+| AC-04 | Trust answers and "always" answers of sessions open at once are all kept; an answer that another session changed meanwhile isn't brought back; a damaged file stays as it is. An "always" that can't be saved counts for this session, the approved call runs, and a notice in the terminal and the log says that it wasn't saved and why; a trust answer that can't be saved ends the start with exit code 2, as in 0.0.7, and says what to do |
 | AC-05 | Processes that change `trusted.json`, `permissions.json`, `network.rules` and `settings.json` at the same moment lose no change, and sessions that open at the same moment in a new home all open |
 | AC-06 | Deleting a folder above tests asks, in the mode `auto` too, with `rule check test-delete` and a test's name, unless the request asks to delete that folder or tests; build folders don't count, and a hidden name isn't shown |
 | AC-07 | An error in a saved function or in the helpers names the line of the agent's code that called it, a `JSON.parse` error included; a syntax error of the agent's code its own line |
 | AC-08 | After Esc at a question every notice prints below the question and its answers row |
 | AC-09 | An engine whose file is shorter than its headers say is named at the start with the install command, on Linux and macOS; an engine that doesn't start for another reason gives a step that names the install command |
-| AC-10 | A run whose result is a rejected promise fails with its reason and line |
+| AC-10 | A run whose result is a rejected promise that the code didn't catch fails with its reason and line |
 | AC-11 | Without bubblewrap the notice about the hard memory limit doesn't come |
 | AC-12 | `-p` says on stderr which `@` paths weren't attached and why, in each output format; those that the file policy refuses are counted and not named, as the output of `-p` often goes to logs |
 | AC-13 | A row of `/agents` fits a window of 100 columns or more |
@@ -70,10 +70,23 @@ Status: In progress · Phase: Bun · Created: 2026-12-27
 | AC-18 | `/follow NAME` and `/follow all`, begun while a code block streams, show the block from its first line; with `/follow all` its lines fit the window |
 | AC-19 | `/c-NAME` of a file that doesn't load says why |
 
+## Independent review
+
+| Finding | Answer |
+| --- | --- |
+| F1, medium: a yes whose rule can't be saved failed the call, and the rule stayed in memory without a word | Fixed (AC-04) |
+| F2, F3: the locks of `settings.json` and of a host's "always" could be taken out unseen | Tests that fail without them (AC-05) |
+| F4: any folder called `target` counted as build output | Only beside its build file (AC-06) |
+| F5: a promise that the code caught failed the step | Fixed: the runtime tells after a turn of its loop which ones nobody caught; only a run with such a result takes that turn (AC-10) |
+| F6: a lock held elsewhere stopped the prompt for two seconds, and the trust question ended the program | Answers wait beside the prompt. The start still ends, as in 0.0.7 when the file couldn't be written, and says what to do (AC-04) |
+| F7: in a window of two rows the first line of a reply was written over the status line | Fixed: one row is no region (AC-03) |
+| `DOWN` in `resize` | Taken out: the status rows are drawn after it, which does the same |
+| The guard in `hold()` | Kept, with a test: a question stopped before it shows |
+
 ## Out of scope
 
 - **F-A06**, the empty rows between the prompt and the status line after the width changed: to close them JHarness must ask the terminal where the cursor is while the user types. The next output closes them.
-- A rejected promise that isn't the code's result, such as `main();` followed by another line: at the run's end nobody can tell whether it would still be handled.
+- A rejected promise that isn't the code's result, such as `main();` followed by another line: the engine could tell of it now, but a step whose result is good would then fail; that is a question of its own.
 - `/c-NAME` of a broken file with `-p`: it goes to the model as text, as in 0.0.6.
 - An answer given in one session isn't used by another that is open already; it asks once more, as before.
 - `await` outside a function, `/network` naming a host twice, and the other remarks in the notes of `findings/v0.0.7.md`: no findings.
