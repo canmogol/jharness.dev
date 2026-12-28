@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { MARGIN, MB, type MemoryLimit } from "../../src/events/memorylimit.ts";
 import { held, MemoryWatch, type Ended, type Eyes, type Run } from "../../src/events/memorywatch.ts";
+import { inFirstNamespace } from "../../src/events/pidnamespace.ts";
 import { SimClock } from "../support/simclock.ts";
 import { until } from "../support/until.ts";
 
@@ -63,8 +64,8 @@ describe("what is ended", () => {
       + " the system would end everything here. It needs less memory, such as with fewer parallel jobs or a smaller heap, or the container more");
     expect(p.has.has(small.pid)).toBeTrue();
   });
-  test("in time, however fast it takes memory, up to 4 MB in a millisecond", () => {
-    for (const [limit, rate] of [[512, 0.2], [512, 1], [512, 4], [2048, 4], [384, 4]] as const) {
+  test("in time, however fast it takes memory, up to 8 MB in a millisecond", () => {
+    for (const [limit, rate] of [[512, 0.2], [512, 1], [512, 4], [2048, 8], [512, 8], [384, 4]] as const) {
       const p = on(limit), r = p.run("bomb", 0);
       let most = 0;
       p.pass(6000, () => { if (p.has.has(r.pid)) p.has.set(r.pid, p.has.get(r.pid)! + rate); most = Math.max(most, p.used); });
@@ -79,6 +80,15 @@ describe("what is ended", () => {
     const r = p.run("bomb", 500);
     p.pass(3000, () => { if (p.has.has(r.pid)) p.has.set(r.pid, p.has.get(r.pid)! + 2); });
     expect(p.names()).toEqual(["bomb"]);
+  });
+  test("a build that starts right after one was ended is ended as early", () => {
+    const p = on(512);
+    for (let i = 0; i < 4; i++) {
+      const r = p.run("bomb" + i, 0);
+      p.pass(150, () => { if (p.has.has(r.pid)) p.has.set(r.pid, p.has.get(r.pid)! + 4); });
+      expect(p.names()).toHaveLength(i + 1);
+      expect(p.ended[i]!.e.usedBytes / MB).toBeLessThan(512 - 64 + 8);
+    }
   });
   test("two that grow at once are both ended, also while the first still goes away", () => {
     const p = on(2048);
@@ -169,12 +179,15 @@ describe("what it costs", () => {
     p.pass(5000);
     expect([p.looks, p.clock.parked]).toEqual([looks, 0]);
   });
-  test("close to the mark at most one every 2 ms", () => {
-    const p = on(1000, 100);
-    p.run("server", 798);
-    p.pass(1000);
-    expect(p.names()).toEqual([]);
-    expect(p.looks).toBeWithin(300, 501);
+  test("the more the closer to the mark: 80 a second with 100 MB of room, one every millisecond right before it", () => {
+    for (const [holds, most] of [[700, 80], [798, 1000]] as const) {
+      const p = on(1000, 100);
+      p.run("server", holds);
+      p.pass(1000);
+      expect(p.names()).toEqual([]);
+      expect(p.looks).toBeWithin(most * 0.7, most + 1);
+      expect(p.chose).toBe(0);
+    }
   });
   test("the limit is read again for each run", () => {
     const p = on(512);
@@ -219,7 +232,9 @@ describe.if(LINUX)("what processes hold", () => {
     return p.pid;
   };
   const mb = (...pids: number[]): number[] => held(pids).map(b => Math.round(b / MB));
-  const BWRAP = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--"];
+  const BWRAP = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev",
+    // A container may refuse a new one.
+    ...inFirstNamespace() ? ["--proc", "/proc"] : ["--ro-bind", "/proc", "/proc"], "--tmpfs", "/tmp", "--"];
 
   test("all below it, also what a thread started and what lost its parent in a sandbox", async () => {
     const one = await python("x = b'x' * (40 << 20)"),

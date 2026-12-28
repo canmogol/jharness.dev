@@ -108,9 +108,9 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 | The memory limit | New `src/events/memorylimit.ts`: own cgroup from `/proc/self/cgroup`, the files under `/sys/fs/cgroup`, upwards; the folder's own file where the path isn't there, as with a hidden cgroup path |
 | The heap limit | In `src/engine/engine.ts`, at each start of a process, so for main, subagents, plugins and hooks, and with the limit as it is then |
 | The watch | New `src/events/memorywatch.ts`, one for the whole program, since the engine and the process runner both start what it watches and neither may import the other (as `kin.ts`). `anon`, `shmem`, `sock` and unreclaimable kernel memory of `memory.stat` (version 1: `total_rss`, `total_shmem`), and swap where the container may use it. Off without a limit, and where systemd gives each engine a cgroup of its own |
-| How often it looks | As soon as the room could be used up at 4 MB in a millisecond, at least every 250 ms and at most every 2 ms. A look costs about 25 µs. Every 50 ms, as first planned, a build with two threads would have taken 140 MB in between |
+| How often it looks | As soon as the room could be used up at 8 MB in a millisecond, at least every 250 ms and at most every millisecond. A look costs about 25 µs. Every 50 ms, as first planned, a build with two threads would have taken 140 MB in between |
 | Who holds the most | One pass over `/proc` at the moment of the choice, 15 µs for a process: the tree below each run's bubblewrap by parents, `RssAnon` and `VmSwap` of each, and the larger of the shared memory of one process and the files in the sandbox's `/tmp` and `/dev`, which lie in memory |
-| Ending a run | The engine's `halt` with a reason of its own. For processes the first process of the sandbox is killed at once, which ends all in it, then what a stop does today. git alone is asked first, for 100 ms, as it leaves its lock files behind otherwise |
+| Ending a run | The engine's `halt` with a reason of its own. For processes what a stop does today, which kills them at once. git alone is asked first, for 100 ms, as it leaves its lock files behind otherwise |
 | Ended by the kernel after all | Where the kernel ends a single process (Docker), the count `oom_kill` of `memory.events` has grown when a run was killed by nobody we know: it gets the reason too |
 | `-p` | `src/cli/headless.ts`: a session that has opened and can run no agent code gives `startFailed`, with the session's id, before the prompt is sent |
 | Notices | `NO_SCOPE` in `engine.ts` gets its other wording from the limit |
@@ -212,7 +212,7 @@ Written before it was built; each row has a test or a measurement in `test/event
 | | An engine that waits for a build is ended and takes the build along | Only when the engine holds the most, which its heap limit keeps below 256 MB |
 | | A limit on a computer: a terminal in a scope with `MemoryMax`, a systemd service | Off where systemd gives each engine a cgroup of its own. The heap rule holds there too |
 | **End too late** | A program takes memory faster than JHarness looks | The look comes earlier the less room there is; the margin has to last for the look, the choice and the kill. Measured, see below |
-| | JHarness's thread is busy: 20 ms are allowed, the collector may take more | Not covered but by the margin |
+| | JHarness's thread is busy: 20 ms are allowed, the collector may take more; or the container may use only a part of a processor, and all in it wait for their turn | Not covered but by the margin |
 | | JHarness was stopped with Ctrl-Z while a build goes on | Not covered: nobody looks |
 | | Several runs grow at once | The largest first, then the next as soon as the use grows on |
 | **Cost time** | Looks while nothing much happens, such as with a language server that runs all day | 4 looks a second with a gigabyte of room, none when nothing runs |
@@ -223,6 +223,24 @@ Written before it was built; each row has a test or a measurement in `test/event
 | **Be turned off or misled** | A build can't write the cgroup's files: they are read-only in a container, and none are in its sandbox | — |
 | | A build hides what it holds: another name, a process group of its own, a parent that ended | The tree goes by the sandbox's first process, which gets every orphan in it |
 | | The files can't be read, or say something odd | No limit is found, as today |
+
+### Measured
+
+Real program, Docker with `memory.oom.group=1`, 4 processors, kernel 7.0, 28 December 2026. "Held" means that JHarness ended the build, the kernel nothing, and the next step worked.
+
+| Build | Takes | 512 MB | 1 GB | 2 GB |
+| --- | --- | --- | --- | --- |
+| One process; Node.js; files in `/tmp`; beside an idle one that holds more | 1 to 2 GB/s | held, 1 round each | held | held |
+| Four processes | 4 to 5 GB/s | 8 of 8, at most 488 MB in use | 8 of 8 | 8 of 8 |
+| The same with one processor | | 8 of 8 | 8 of 8 | 8 of 8 |
+| The same with half a processor | | **5 of 8** | 8 of 8 | 8 of 8 |
+| Four processes that ask the kernel for 16 MB in one call, which no build does | 8 GB/s | 6 of 6, at most 489 MB | 6 of 6 | 6 of 6 |
+| The same with one processor, one round | | **ended by the kernel** | held | held |
+| The same with half a processor, one round | | **ended by the kernel** | **ended by the kernel** | held |
+
+- **The margin** of a tenth, at least 64 MB, holds for what builds do; up to 41 MB of it were used up between the look and the end. Not with half a processor in 512 MB. The guide asks for 1 GB, and 2 GB for builds.
+- **Agent code:** five bombs each at 200, 260, 300, 384 and 512 MB: all ended by the heap limit, at most 111, 177, 218, 303 and 297 MB in use, no kill by the kernel.
+- **128 MB for JHarness itself are too few for a long session.** Its own memory, without files: 104 to 127 MB with 100 steps, 146 MB after 450 steps with a window of 200,000 tokens, 172 MB with 1.2 MB of conversation, 224 to 393 MB with 9 to 13 MB, which is more than a million tokens. The rule still holds, as the watch then ends agent code before the heap limit does: after 100 steps, three bombs at 300 and 384 MB ended with the container's limit, and the kernel killed nothing.
 
 ## Order
 

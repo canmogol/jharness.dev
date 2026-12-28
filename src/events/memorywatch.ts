@@ -26,9 +26,9 @@ export interface Eyes {
   oomKills(l: MemoryLimit): number;
 }
 
-/** The fastest that programs are expected to take memory, in a millisecond: a build with several threads. */
-const RATE = 4 * MB;
-const LEAST_MS = 2, MOST_MS = 250;
+/** The fastest that programs are expected to take memory, in a millisecond: four processes at once that do nothing else. */
+const RATE = 8 * MB;
+const LEAST_MS = 1, MOST_MS = 250;
 const SOON_MS = 5;
 /** How long it holds that others have so much that ending a run wouldn't help: counting what each run holds costs more than a look. */
 const STUCK_MS = 250;
@@ -96,6 +96,8 @@ export class MemoryWatch {
     if (used === null) return MOST_MS;
     if (used <= mark) {
       this.#stuck = -Infinity;
+      // What the last end gave back is back: whatever grows from now on is another.
+      this.#last = null;
       return wait(mark - used);
     }
     const now = this.#clock.now(), last = this.#last;

@@ -1,6 +1,6 @@
 # JHarness in containers and Kubernetes pods
 
-JHarness runs in a container with its full sandbox: agent code in its locked process, git, `rg` and builds in bubblewrap. A container's default rules don't let bubblewrap start, so this has a requirement. It holds for the version after 0.0.7; an image, scripts for the nodes and memory limits that follow the container's are still to come (spec 247).
+JHarness runs in a container with its full sandbox: agent code in its locked process, git, `rg` and builds in bubblewrap. A container's default rules don't let bubblewrap start, so this has a requirement. It holds for the version after 0.0.7; an image and scripts for the nodes are still to come (spec 247).
 
 ## The requirement for nodes
 
@@ -37,13 +37,14 @@ spec:
     securityContext:
       allowPrivilegeEscalation: false
       capabilities: {drop: [ALL]}
+    resources: {requests: {cpu: 500m, memory: 2Gi}, limits: {memory: 2Gi}}
 ```
 
 ## Docker
 
 ```sh
 docker run --rm -it --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=jharness.seccomp.json \
-  --security-opt apparmor=jharness -e ANTHROPIC_API_KEY -v "$PWD:/work" -w /work YOUR-IMAGE jharness
+  --security-opt apparmor=jharness -m 2g -e ANTHROPIC_API_KEY -v "$PWD:/work" -w /work YOUR-IMAGE jharness
 ```
 
 The container runs as the image's user, which must not be root; else add `--user 1000:1000`. That user must be able to write the folder.
@@ -51,6 +52,23 @@ The container runs as the image's user, which must not be root; else add `--user
 ## Your image
 
 It needs glibc (Debian or Ubuntu, not Alpine), `jharness` and `jharness-engine` side by side, `bubblewrap`, `git`, `ripgrep`, `ca-certificates`, and your build tools. Run it as a normal user, not as root, and start JHarness through an init such as `tini` (or `docker run --init`), which collects ended processes. An init or a shell is also the right parent for the prompt's sake: see [below](#what-is-weaker-than-on-a-computer).
+
+## Memory
+
+Give the container **1 GB for work without builds, 2 GB or more with them**, and at least half a processor. Past its limit the system ends a process of its choice, and in a pod the whole container with the session in it. So JHarness keeps all of it below the limit:
+
+| | |
+| --- | --- |
+| Agent code | A run may use what is left beside 128 MB for JHarness, never more than the settings say (256 MB for the main agent) and at least 64 MB. Below 384 MB JHarness says so at its start |
+| Everything together | While something runs JHarness looks at what is in use. When less than a tenth of the limit is left, or less than 64 MB, it ends the run or build that holds the most. Its result, the event `memory.stopped` and the screen say why; the session goes on |
+| What counts | What programs hold, and files in the sandbox's `/tmp`, which lie in memory. Files read from the disk don't: the system gives them up by itself |
+
+- **Builds should fit.** Java and Node.js see the container's limit by themselves. Lower the number of parallel jobs before you raise the limit.
+- **It isn't a wall.** A program that takes several gigabytes a second can still be faster in a container of 1 GB or less, above all with less than one processor.
+- An MCP server that was ended stays away until the next session; a language server starts once more.
+- When other programs in the container hold the memory, JHarness ends nothing, as that wouldn't help, and says so.
+- JHarness itself takes 50 to 150 MB, and up to 400 MB with a conversation of a million tokens.
+- Without a limit nothing of this happens. The event `memory.limit` at a session's start says what was found.
 
 ## What the profiles open
 
@@ -89,8 +107,10 @@ The event `sandbox.os` says `"proc": "shared"` where this holds. With the machin
 | "the /proc here is another process namespace's" | The machine's `/proc` is mounted over the container's; leave it out |
 | "bubblewrap can't mount a /proc of its own" | `hostPID: true` or `--pid=host`; leave it out |
 | "a program above JHarness starts and ends processes or threads so fast …" | Start JHarness from an init or a shell instead |
+| "This container may use … MB of memory. JHarness keeps 128 MB for itself …" | The limit is below 384 MB; see [Memory](#memory) |
+| "… was ended: this container may use … MB of memory …" | A build or run took too much; see [Memory](#memory) |
 
-In the first two cases JHarness doesn't start at all. Where no agent code can run, as in the next four, `jharness -p` ends with exit code 2 before it asks a model. In the last two JHarness says at its start that git, builds and other programs can't run, and refuses each with that message; searches go on without `rg`.
+In the first two cases JHarness doesn't start at all. Where no agent code can run, as in the next four, `jharness -p` ends with exit code 2 before it asks a model. In the two after them JHarness says at its start that git, builds and other programs can't run, and refuses each with that message; searches go on without `rg`.
 
 **Crash dumps.** JHarness sets the engine's core limit to 1, with which the kernel makes no dump. A container that is started with a core limit of 0 (`--ulimit core=0`) can't go up to 1. If `/proc/sys/kernel/core_pattern` on the node starts with `|`, as on Ubuntu, a crashed engine's memory then still goes to that program on the node. So leave the limit as it is by default.
 
