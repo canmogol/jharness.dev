@@ -1,6 +1,6 @@
 # Spec 246 — The findings of the 0.0.7 release test
 
-Status: In progress · Phase: Bun · Created: 2026-12-27
+Status: Done · Phase: Bun · Created: 2026-12-27
 
 ## Summary
 

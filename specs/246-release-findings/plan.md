@@ -1,6 +1,6 @@
 # Plan 246 — The findings of the 0.0.7 release test
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-27
+Spec: `spec.md` · Status: Done · Created: 2026-12-27
 
 ## Constitution check
 
