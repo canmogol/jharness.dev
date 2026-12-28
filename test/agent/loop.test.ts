@@ -322,6 +322,20 @@ describe("PriceTierCompactionTest", () => {
       }
     }
   });
+  test("aTurnIsKeptOnlyWhenItFitsBesideTheSystemPrompt", async () => {
+    // Of the 19,000 tokens the summary may take 4,096 and the system prompt about 8,400: a turn of 3,000 fits beside them, one of 9,000 doesn't.
+    const price = { ...priced(1, 1, 1, 1), tiers: [{ above: 20_000, ...priced(2, 2, 2, 2) }] };
+    for (const [tokens, kept] of [[3_000, true], [9_000, false]] as const) {
+      await using s = await tiered(["hello", counted(js("'one'"), 19_500), "Summary: said hello.", "done"], { price });
+      await s.turn("hi");
+      const prompt = "x".repeat(tokens * 7 / 2);
+      await s.turn(prompt);
+      const texts = s.replay.requests.at(-1)!.messages.map(m => m.content);
+      expect(summaries(s)).toBe(1);
+      expect(texts.includes(prompt), `a turn of ${tokens} tokens`).toBe(kept);
+      expect(texts.some(t => t.includes("Your earlier steps in this turn are in the summary above"))).toBe(!kept);
+    }
+  });
   test("aProfilesOwnCompactAtWins", async () => {
     const late = '{"agent": {"compactAt": 0.9}}';
     await using s = await tiered([counted(js("'one'"), 650_000), "Summary.", "done"], { price: null, compactAt: 0.6 }, late);

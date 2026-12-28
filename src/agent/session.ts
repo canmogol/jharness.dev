@@ -355,7 +355,7 @@ export class Session implements SessionParts {
       return retried;
     });
   }
-  /** Spec 144: a profile with another instruction list gets a system prompt with its files; the next request then misses the prompt cache once. */
+  /** Spec 144: a profile with another instruction list gets a system prompt with its files; the next request then reads only the first block from the prompt cache. */
   #switchInstructions(profile: string): Promise<void> {
     return this.changingPrompt(async () => {
       const before = this.instructions.listed, next = this.models.instructions(profile);

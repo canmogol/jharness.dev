@@ -418,7 +418,7 @@ export class EventPrinter {
       return trouble(x) ? s.error(l) : s.step(l);
     });
     if (out.length === 0) out.push(s.step("▸ MCP servers, tools and instruction files: nothing changed since they loaded"));
-    if (asBool(b["prompt"])) out.push(s.dim("▸ the system prompt was built again; the next request misses the prompt cache once"));
+    if (asBool(b["prompt"])) out.push(s.dim("▸ the system prompt was built again; most of the next request is not in the prompt cache"));
     return out;
   }
 }

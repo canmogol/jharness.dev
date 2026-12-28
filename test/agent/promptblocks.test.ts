@@ -83,9 +83,14 @@ describe("PromptBlocksTest", () => {
 describe("PromptBlocksReadersTest", () => {
   const whole = (s: Opened): string => (s.loop.system as readonly string[]).join("");
   test("theEstimateCountsEveryBlock", async () => {
-    await using s = await openSubs({ trusted: true, before: full });
-    expect(whole(s)).toContain("# Your skills");
-    expect(s.loop.context()).toMatchObject({ tokens: estimate(whole(s)), estimated: true });
+    for (const name of [null, "reviewer"]) {
+      const at = join(temp(), "a"), home = join(at, "home"), root = join(at, "ws");
+      full({ tmp: at, home, root });
+      await using s = await openSubs({ trusted: true, home, root, ...name !== null && { agent: await Agents.resolve(home, root, true, name) } });
+      expect(whole(s)).toContain("# Your skills");
+      expect(s.loop.system, "a custom agent has a block of its own").toHaveLength(name === null ? 2 : 3);
+      expect(s.loop.context()).toMatchObject({ tokens: estimate(whole(s)), estimated: true });
+    }
   });
   test("aReloadSaysThatThePromptWasBuiltAgainOnlyWhenItsTextChanged", async () => {
     await using s = await openSubs({ trusted: true, before: full });
