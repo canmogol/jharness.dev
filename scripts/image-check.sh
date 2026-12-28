@@ -5,6 +5,7 @@
 # - The programs are the archive's, byte for byte, and say the version of package.json; nothing in the image gives its user more rights than it has.
 # - The license text of every Debian package is in it, and JHarness's own notices.
 # - Agent code, git and ripgrep work; nothing that has ended stays behind, which a control without the image's init shows can be seen.
+# - On a terminal, Ctrl-Z stops JHarness only where a shell can go on with it.
 # - SIGTERM ends a session in the middle of a run with 143 within 15 seconds, and the session can be resumed.
 #
 # It needs Docker and, where the machine has AppArmor, the profile loaded: sudo apparmor_parser -r containers/jharness.apparmor. No model is called.
@@ -121,6 +122,13 @@ docker run --rm "${pod[@]}" "$image" --cwd /work/p --resume --replay /home/jharn
   { cat "$work/out" "$work/err" >&2; fail "the session can't be resumed"; }
 [ "$(in_image 'cat /work/p/again.txt')" = "42 | git 0 | rg 1" ] && grep -q "Went on" "$work/out" || { cat "$work/out" "$work/err" >&2; fail "the resumed session did nothing"; }
 ok "SIGTERM ends it with 143 after $took s, and the session goes on when resumed"
+
+# Ctrl-Z on a real terminal, under the image's init and in a shell.
+printf '%s\n' '{"reply":"Heard you."}' '{"reply":"Heard you."}' > "$work/spoken"
+in_image 'cat > /home/jharness/spoken; mkdir -p /home/jharness/.jharness
+  echo "{\"projects\": {\"/work/p\": {\"trusted\": true, \"date\": \"2026-01-01\", \"tools\": {}}}}" > /home/jharness/.jharness/trusted.json' < "$work/spoken"
+python3 -I "$root/scripts/ctrl-z.py" "$name" docker run -it --name "$name" "${pod[@]}" "$image" || fail "Ctrl-Z"
+ok "Ctrl-Z stops nothing under the init, and in a shell of the container it does, until fg"
 
 # The image's own entry point, which the runs above named by hand to have a control.
 [ "$(docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$image")" = '["/usr/bin/tini","--","/usr/local/bin/jharness"] null' ] || fail "another entry point"
