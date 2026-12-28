@@ -1,0 +1,152 @@
+# What works of JHarness's sandbox on your cluster (spec 247): a Job that tries it, with recorded replies in place of a model. It asks nobody for anything outside
+# the pod, and needs no key.
+#
+# 1. The nodes have the two profiles and the label jharness.dev/profiles=1: install-node.sh, or kubernetes/node-profiles.yaml.
+# 2. Put the version that you use in the place of X.Y.Z. On nodes without AppArmor take the line appArmorProfile out.
+# 3. kubectl apply -f check.yaml
+#    kubectl wait --for=condition=complete job/jharness-check --timeout=120s; kubectl logs job/jharness-check
+# 4. kubectl delete -f check.yaml
+#
+# Each line begins with ok, MISS or note, after the facts about the node. With a MISS the Job fails. To try each kind of node that you have, add
+# kubernetes.io/hostname to the nodeSelector. The output names no secret; it has the kernel's version and the names of the profiles.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jharness-check
+data:
+  check.sh: |
+    missed=0
+    ok() { echo "ok   $*"; }
+    no() { echo "MISS $*"; missed=1; }
+    holds() { if grep -qF -- "$2" "$3"; then ok "$1"; else no "$1"; tail -n 5 "$3" | cut -c1-600; fi; }
+    echo "     $(jharness --version), $(bwrap --version), $(uname -m), kernel $(uname -r)"
+    label=$(cat /proc/self/attr/current 2> /dev/null | tr -d '\0') || true
+    echo "     AppArmor: ${label:-none}; seccomp: $(sed -n 's/^Seccomp:\s*//p' /proc/self/status); user $(id -u), on the node $(awk 'NR == 1 { print $2 + 1000 - $1 }' /proc/self/uid_map)"
+    echo "     memory: $(cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes 2> /dev/null | head -n 1), all ended by one kill: $(cat /sys/fs/cgroup/memory.oom.group 2> /dev/null || echo unknown)"
+    echo "     user.max_user_namespaces: $(cat /proc/sys/user/max_user_namespaces); core dumps go to: $(cut -c1-40 /proc/sys/kernel/core_pattern)"
+    case $label in
+      jharness*) ok "the AppArmor profile is on" ;;
+      '' | unconfined*) echo "note no AppArmor here: the kinds of mounts are limited by the kernel only" ;;
+      *) no "the pod runs under another AppArmor profile" ;;
+    esac
+
+    mkdir -p "$HOME/.jharness/tools" /work/project
+    cd /work/project
+    git init -q -b main .
+    echo hello > a.txt
+    cp /check/looks.json "$HOME/.jharness/tools/"
+    echo '{"projects": {"/work/project": {"trusted": true, "date": "2026-01-01", "tools": {}}}}' > "$HOME/.jharness/trusted.json"
+    code=0
+    ANTHROPIC_API_KEY=MADE-UP-KEY jharness --replay /check/replies --mode auto --output stream-json -p "MADE-UP-PROMPT" > /tmp/out 2> /tmp/err || code=$?
+    if [ $code = 0 ]; then ok "a session ends with 0"; else no "a session ends with $code"; tail -n 5 /tmp/err; fi
+    [ -e said.txt ] || echo "nothing was written" > said.txt
+    holds "agent code runs" "code 42" said.txt
+    holds "git runs" "git 0" said.txt
+    holds "ripgrep runs" "rg 1" said.txt
+    holds "a build runs, and finds neither the key nor the prompt in /proc" "build looked and found nothing" said.txt
+    holds "the container's memory limit is known" '"type":"memory.limit"' /tmp/out
+    if grep '"type":"sandbox.os"' /tmp/out | grep -q '"proc":"shared"'; then echo "note builds see the names and arguments of the pod's other processes, as in every restricted pod"; fi
+
+    code=0
+    jharness --replay /check/spin --mode auto --output stream-json -p go > /tmp/spin 2>&1 &
+    p=$!
+    for i in $(seq 50); do if grep -q '"type":"loop.code"\|"type":"sandbox.run_started"' /tmp/spin; then break; fi; sleep 0.2; done
+    kill -TERM $p
+    wait $p || code=$?
+    if [ $code = 143 ]; then ok "SIGTERM ends a run in order"; else no "SIGTERM ended a run with $code"; fi
+
+    # As a hostile build would: with all capabilities in a user namespace of its own. Ubuntu's nodes give those to bubblewrap alone.
+    unshare -Urmn --propagation unchanged perl /check/refused.pl > /tmp/refused 2>&1 || true
+    if ! grep -q "^tmpfs worked" /tmp/refused; then
+      if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2> /dev/null)" = 1 ]; then
+        echo "note only bubblewrap may use user namespaces on this node (kernel.apparmor_restrict_unprivileged_userns), so what else such a one could do isn't tried"
+      else no "a user namespace can't be made: $(tail -n 1 /tmp/refused)"; fi
+    else
+      ok "a user namespace can be made"
+      for k in overlay ramfs sysfs cgroup2 binfmt_misc bpf keyctl io_uring; do
+        if grep -q "^$k refused" /tmp/refused; then ok "$k stays refused"
+        elif [ -z "$label" ] || [ "$label" != "${label#unconfined}" ]; then echo "note $k isn't refused: there is no AppArmor here"
+        else no "$k isn't refused: $(grep "^$k " /tmp/refused)"; fi
+      done
+    fi
+    [ $missed = 0 ] && echo "check: all held" || echo "check: something is missing; see docs/containers.md"
+    exit $missed
+  replies: |
+    {"reply":"```js\nconst said = ['code ' + 6 * 7];\nconst attempt = (name, f) => { try { said.push(name + ' ' + f()); } catch (e) { said.push('NO ' + name + ': ' + e.message); } };\nattempt('git', () => JSON.parse(api.git({op: 'status'})).exitCode);\nattempt('rg', () => JSON.parse(api.grep({pattern: 'hel+o'})).matches.length);\nattempt('build', () => JSON.parse(api.tool('looks', {op: 'run'})).output.trim());\napi.writeFile('said.txt', said.join('\\n') + '\\n');\n```"}
+    {"reply":"Done."}
+  spin: |
+    {"reply":"```js\nwhile (true) {}\n```"}
+  looks.json: |
+    {"description": "looks through /proc", "executable": "perl", "proxy": "none", "operations": {"run": {"args": ["/check/looks.pl"]}}}
+  looks.pl: |
+    my ($read, %found) = (0);
+    for my $n (1 .. 4999) { for my $f ('cmdline', 'environ') {
+      open(my $h, '<', "/proc/$n/$f") or next;
+      local $/; my $t = <$h> // ''; $read++ if length $t;
+      $found{$_}++ for $t =~ /MADE-UP-(KEY|PROMPT)/g;
+    } }
+    print $read > 3 ? 'looked' : 'saw too little', ' and found ', join(' ', sort keys %found) || 'nothing', "\n";
+  refused.pl: |
+    use POSIX ();
+    my $arm = (POSIX::uname())[4] eq 'aarch64';
+    my ($mount, $umount) = $arm ? (40, 39) : (165, 166);
+    sub said { my ($what, $r) = @_; print $what, $r == -1 ? (($!{EPERM} || $!{EACCES} || $!{ENODEV}) ? ' refused' : " not refused: $!") : ' worked', "\n"; }
+    use Errno; mkdir '/tmp/m'; my ($to, $none) = ('/tmp/m', 0);
+    for my $kind ('tmpfs', 'overlay', 'ramfs', 'sysfs', 'cgroup2', 'binfmt_misc') {
+      my $worst;
+      # The flag 32768 is "silent": a parser of AppArmor's once let any kind pass with it.
+      for my $flags ($kind eq 'tmpfs' ? 0 : (0, 1, 6, 32768)) {
+        my ($k, $o) = ($kind, $kind eq 'overlay' ? 'lowerdir=/usr:/etc' : '');
+        my $r = syscall($mount, $k, $to, $k, $flags, $o);
+        my $refused = $r == -1 && ($!{EPERM} || $!{EACCES} || $!{ENODEV});
+        $worst = $r == -1 ? " not refused: $!" : ' worked' if !$refused;
+        syscall($umount, $to, 2) if $r == 0;
+      }
+      print $kind, $worst // ' refused', "\n";
+    }
+    my $b = "\0" x 256;
+    said('bpf', syscall($arm ? 280 : 321, 0, $b, 128));
+    said('keyctl', syscall($arm ? 219 : 250, 0, -3, 0));
+    said('io_uring', syscall(425, 8, $b));
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: jharness-check
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app: jharness-check}
+    spec:
+      restartPolicy: Never
+      nodeSelector: {jharness.dev/profiles: "1"}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostUsers: false # try it without too, if your nodes can't
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: Localhost, localhostProfile: jharness.json}
+        appArmorProfile: {type: Localhost, localhostProfile: jharness} # leave it out on nodes without AppArmor
+      containers:
+      - name: check
+        image: ghcr.io/canmogol/jharness:X.Y.Z
+        command: [/usr/bin/tini, --, /bin/sh, -eu, /check/check.sh]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {memory: 1Gi}}
+        volumeMounts:
+        - {name: check, mountPath: /check, readOnly: true}
+        - {name: work, mountPath: /work}
+        - {name: home, mountPath: /home/jharness}
+        - {name: tmp, mountPath: /tmp}
+      volumes:
+      - {name: check, configMap: {name: jharness-check}}
+      - {name: work, emptyDir: {}}
+      - {name: home, emptyDir: {}}
+      - {name: tmp, emptyDir: {}}

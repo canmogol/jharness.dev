@@ -72,7 +72,7 @@ EOF
 sudo apparmor_parser -r /etc/apparmor.d/bwrap
 ```
 
-In a container or a Kubernetes pod bubblewrap needs two profiles on the machine or node instead: [JHarness in containers](containers.md) has them, the pod's fields, and what differs there.
+**In a container or a Kubernetes pod** bubblewrap needs two profiles on the machine or node instead. [JHarness in containers](containers.md) has the script that installs them, the image `ghcr.io/canmogol/jharness`, examples of a Job and a pod to work in, and what differs there.
 
 To build from source instead, see the README.
 

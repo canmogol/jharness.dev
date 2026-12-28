@@ -1,6 +1,6 @@
 # Plan 247 — JHarness in containers and Kubernetes pods, with its full sandbox
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-28
+Spec: `spec.md` · Status: In progress · Created: 2026-12-28
 
 ## Constitution check
 
@@ -204,7 +204,10 @@ The folder must be writable for user 1000; the guide says what to do where the u
 
 - **All three examples ran as they are,** but for the image, the project's address and the model's, in a namespace that enforces `restricted`. With `hostUsers: false` and without.
 - **The DaemonSet needs less than the spec said:** not `privileged`, only `MAC_ADMIN` and `SYS_CHROOT`, AppArmor off for that one container, and the node's file system read-only but for the two folders. It is as strong as root on the node all the same.
+- **`check.yaml`** ran too: all held, and without the AppArmor profile it says which is missing and fails.
+- **With `hostUsers: false` on a node with Ubuntu's restriction** the pod's label is `jharness//&unconfined`, and only bubblewrap gets rights in a user namespace: `unshare` can't even write its map. That is stricter than Docker, and one more reason for the field.
 - **AppArmor's profile is looked for first:** where both are missing, the pod names that one.
+- **On GitHub's runners** all of `pod-check.py` held on x86-64 and ARM64 (Ubuntu 24.04), started by hand on this branch.
 - **SIGTERM** ends a run with 143 after 0.8 s, and `--resume` goes on. A session started with `kubectl exec` gets no SIGTERM when the pod ends, so the workspace has a `preStop` that sends it; the pod was gone after 2 s, with the end of the turn in the log.
 - **Git refuses a project right at the mount of a volume,** as that folder is root's. So the examples clone into a folder below.
 - **The watch** in pods with `memory.oom.group=1`, at 512 MB and 1 GB, four rounds: every build that decides was ended by JHarness, at 430 to 445 and 905 to 918 MB in use, and the session went on. Four processes without a pace held too, 8 of 8. Four that ask the kernel for 16 MB in one call, which no build does, held at 512 MB (4 of 4); **at 1 GB the kernel ended the container in 3 of 4**.

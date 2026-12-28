@@ -13,7 +13,7 @@ interface Thing { kind: string; metadata: { name: string }; spec?: Pod & { templ
 const things = (f: string): Thing[] => [Bun.YAML.parse(text("containers/" + f))].flat() as Thing[],
   pod = (f: string): Pod => things(f).map(t => t.spec?.template?.spec ?? (t.kind === "Pod" ? t.spec! : null)).find(p => p !== null)!,
   each = (p: Pod): Container[] => [...p.initContainers ?? [], ...p.containers];
-const OURS = ["kubernetes/job.yaml", "kubernetes/workspace.yaml"], script = text("containers/install-node.sh");
+const OURS = ["kubernetes/job.yaml", "kubernetes/workspace.yaml", "check.yaml"], script = text("containers/install-node.sh");
 
 describe("the pods that run JHarness", () => {
   for (const f of OURS) {
@@ -27,7 +27,7 @@ describe("the pods that run JHarness", () => {
       expect(script).toContain("jharness.dev/profiles=1");
       expect(p.automountServiceAccountToken).toBe(false);
       for (const c of each(p)) expect(c.securityContext, c.name).toEqual({ allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } });
-      expect(p.containers.map(c => c.resources?.limits?.memory)).toEqual(["2Gi"]);
+      expect(p.containers.map(c => c.resources?.limits?.memory)).toEqual([f === "check.yaml" ? "1Gi" : "2Gi"]);
       expect(JSON.stringify(p.volumes), "memory that counts as the pod's").not.toContain("medium");
       expect(JSON.stringify(p.volumes), "the node's folders, and Docker's socket (D-152)").not.toContain("hostPath");
     });
@@ -40,6 +40,10 @@ describe("the pods that run JHarness", () => {
   test("a Job is not tried again, and has a limit in money", () => {
     expect(things("kubernetes/job.yaml").find(t => t.kind === "Job")!.spec!.backoffLimit).toBe(0);
     expect(pod("kubernetes/job.yaml").containers[0]!.args).toContain("--max-cost");
+  });
+  test("what check.yaml replays is one reply in each line", () => {
+    const { data } = things("check.yaml").find(t => t.kind === "ConfigMap")!;
+    for (const f of ["replies", "spin"]) for (const l of data![f]!.trim().split("\n")) expect(JSON.parse(l), f).toEqual({ reply: expect.any(String) });
   });
   test("each example names the image by a version to fill in", () => {
     for (const f of [...OURS, "kubernetes/node-profiles.yaml"]) for (const c of each(pod(f))) expect(c.image, f).toBe("ghcr.io/canmogol/jharness:X.Y.Z");

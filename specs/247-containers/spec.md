@@ -62,10 +62,11 @@ Both start from the default profile that the container would have anyway, and ad
 | | Needed | Tried so far |
 | --- | --- | --- |
 | Kubernetes | 1.31, for `appArmorProfile` | 1.37 (k3s) |
+| Nodes | Ubuntu or Debian | Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, with Docker; Kubernetes on Ubuntu 24.04 and 26.04 |
 | Runtime | One with `Localhost` profiles | containerd 2.3, runc 1.6; Docker 29.1 |
 | Kernel | Unprivileged user namespaces not turned off (`user.max_user_namespaces` above 0) | 7.0, with Ubuntu's restriction on and off |
 | `hostUsers: false` (recommended, not needed) | Kubernetes with user namespaces (stable since 1.36), kernel 6.3, containerd 2.0 and runc 1.2; no NFS volumes | The same |
-| Not tried | CRI-O, SELinux nodes, gVisor, Kata, managed clusters, rootless Docker and Podman, ARM64 | |
+| Not tried | CRI-O, SELinux nodes, gVisor, Kata, managed clusters, rootless Docker and Podman, Kubernetes on Debian nodes | |
 
 **Docker and Podman.** The same two files, named with `--security-opt`, with `--cap-drop ALL` and `no-new-privileges`. AppArmor's is loaded on the machine once; no setting of the Docker daemon changes. Podman as root takes the same options; it goes into the guide as untested. A container that runs as root can't start bubblewrap once its capabilities are dropped, so the image has a user of its own.
 

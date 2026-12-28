@@ -176,7 +176,7 @@ Both are the container's default with only what bubblewrap needs added: five sys
 
 | What | Meaning |
 | --- | --- |
-| **Every process in the container may make user namespaces** | In its own namespace it has all capabilities, which reaches parts of the kernel that are closed otherwise. Faults there have led out of containers before. Keep the kernel updated, use `hostUsers: false`, and give JHarness nodes of its own where other tenants matter |
+| **Every process in the container may make user namespaces** | In its own namespace it has all capabilities, which reaches parts of the kernel that are closed otherwise. Faults there have led out of containers before. Keep the kernel updated, use `hostUsers: false`, and give JHarness nodes of its own where other tenants matter. On Ubuntu nodes with `kernel.apparmor_restrict_unprivileged_userns=1`, their default from 24.04 on, a pod with `hostUsers: false` gives such rights to bubblewrap alone |
 | Mounts | Only inside such a namespace. AppArmor allows `tmpfs`, `proc`, `devpts` and bind mounts; on a node without AppArmor, all kinds that the kernel allows there |
 | **Any pod may name them** | A profile on a node is there for each pod that names it, also in a `restricted` namespace. Where that matters, let an admission policy say who may |
 | Bind mounts, of anything to anywhere | AppArmor's `deny` rules go by path, the default profile's too, so a bind gets round them. `/proc/kcore` and the like stay closed because the runtime mounts its own covers over them, which nobody in the container can take off. So don't turn those off (`procMount: Unmasked`, `systempaths=unconfined`) |
@@ -200,8 +200,9 @@ The event `sandbox.os` says `"proc": "shared"` where this holds. With the machin
 
 | What you see | Cause |
 | --- | --- |
-| The pod stays at `CreateContainerError`, "cannot load seccomp profile …" | The node lacks the seccomp file |
-| The same, "apparmor profile not found jharness" | The node hasn't loaded the AppArmor profile |
+| The pod stays at `Pending`, "didn't match Pod's node affinity/selector" | No node has the label `jharness.dev/profiles=1` |
+| The pod stays at `CreateContainerError`, "apparmor profile not found jharness" | The node hasn't loaded the AppArmor profile: `install-node.sh --check` there |
+| The same, "cannot load seccomp profile …" | The node lacks the seccomp file |
 | "this container's seccomp … profile doesn't let bubblewrap start" | The pod or the `docker run` line doesn't name JHarness's profiles |
 | "this machine lets nobody make user namespaces" | `user.max_user_namespaces` or `kernel.unprivileged_userns_clone` is 0 on the node |
 | "bubblewrap can't start as root in this container" | Run it as a normal user |
@@ -211,7 +212,7 @@ The event `sandbox.os` says `"proc": "shared"` where this holds. With the machin
 | "This container may use … MB of memory. JHarness keeps 128 MB for itself …" | The limit is below 384 MB; see [Memory](#memory) |
 | "… was ended: this container may use … MB of memory …" | A build or run took too much; see [Memory](#memory) |
 
-In the first two cases JHarness doesn't start at all. Where no agent code can run, as in the next four, `jharness -p` ends with exit code 2 before it asks a model. In the two after them JHarness says at its start that git, builds and other programs can't run, and refuses each with that message; searches go on without `rg`.
+In the first three cases JHarness doesn't start at all. Where no agent code can run, as in the next four, `jharness -p` ends with exit code 2 before it asks a model. In the two after them JHarness says at its start that git, builds and other programs can't run, and refuses each with that message; searches go on without `rg`.
 
 **Crash dumps.** JHarness sets the engine's core limit to 1, with which the kernel makes no dump. A container that is started with a core limit of 0 (`--ulimit core=0`) can't go up to 1. If `/proc/sys/kernel/core_pattern` on the node starts with `|`, as on Ubuntu, a crashed engine's memory then still goes to that program on the node. So leave the limit as it is by default.
 
@@ -219,5 +220,10 @@ In the first two cases JHarness doesn't start at all. Where no agent code can ru
 
 | | |
 | --- | --- |
-| Tried | Kubernetes 1.37 (k3s) with containerd 2.3, and Docker 29.1, on Ubuntu with kernel 7.0, x86-64; bubblewrap 0.9, 0.11 and 0.12. The sandbox's test suites run in a Docker container on Ubuntu 24.04, x86-64 and ARM64, for every pull request |
-| Not tried | CRI-O, SELinux nodes, gVisor, Kata, managed clusters, rootless Docker, Podman, Windows nodes |
+| Nodes, with the profiles and their script | Ubuntu 22.04 (kernel 5.15, AppArmor 3.0), 24.04 (6.8, 4.0) and 26.04 (7.0, 5.0); Debian 12 (6.1, 3.0) and 13 (6.12, 4.1); each with Docker, x86-64. Debian 12 and 13 and Ubuntu 22.04 again every night |
+| Kubernetes | 1.37 (k3s) with containerd 2.3, on Ubuntu 24.04, x86-64 and ARM64: the three examples and `check.yaml`, every night and for each release |
+| The sandbox's own test suites | In a Docker container on Ubuntu 24.04, x86-64 and ARM64, for every pull request |
+| bubblewrap | 0.12, which is in the image; 0.9 and 0.11. 0.6 (Ubuntu 22.04's own) works, but JHarness doesn't come to an end of its start where the machine's `/proc` is mounted over the container's |
+| **Not tried** | Kubernetes older than 1.37, though 1.31 should do; Kubernetes on Debian or Ubuntu 22.04 nodes; nodes without AppArmor; CRI-O; SELinux nodes; gVisor and Kata; managed clusters (GKE, EKS, AKS); rootless Docker; Podman; NFS volumes; Windows nodes |
+
+**On your own cluster** [`containers/check.yaml`](../containers/check.yaml) says what works: a Job that needs no key and asks no model. Each line of its log begins with `ok`, `MISS` or `note`. Its head says how to run it.

@@ -45,11 +45,11 @@ for n in $(seq 60); do
   sleep 3
 done
 
-# Debian 13 has Docker's command in a package of its own.
+# Debian 13 has Docker's command in a package of its own, which Debian 12 only knows by name.
 node 'set -e; export DEBIAN_FRONTEND=noninteractive; mkdir jh
   sudo cloud-init status --wait > /dev/null || true
   sudo apt-get update -qq
-  more=$(apt-cache show docker-cli > /dev/null 2>&1 && echo docker-cli || true)
+  more=$(apt-cache madison docker-cli | grep -o docker-cli | head -n 1)
   sudo -E apt-get install -y -qq --no-install-recommends docker.io $more apparmor bubblewrap git ripgrep python3 > /dev/null
   sudo usermod -aG docker check; sudo systemctl start docker' < /dev/null
 tar -cf - containers scripts package.json bin/here bin/linux-x64 | node 'tar -xf - -C jh'

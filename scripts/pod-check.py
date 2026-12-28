@@ -12,6 +12,7 @@ the image, the project's address and the model's: that is a server of this scrip
   prompt; the Job's pod ends with 0, 1 and 2, and 2 without a request to the model (AC-01, AC-16).
 - term: the end of a pod in the middle of a run: 143 within 15 seconds, and the session goes on when resumed (AC-17).
 - workspace: workspace.yaml: a terminal, a connection that breaks, the browser view through port-forward and from nowhere else, the end of the pod (AC-16, AC-18).
+- check: containers/check.yaml, which users run on their own clusters, finds what is there and what is missing.
 - memory: one kill by the kernel ends a pod's container; builds that take all they can get, in pods of 512 MB and 1 GB, are ended by JHarness (AC-12).
 
 It needs k3s (scripts/k3s.sh), whose node must not have the profiles yet, and sudo. For CI's runners and other machines nobody else uses.
@@ -224,7 +225,7 @@ def clone():
 
 def dead(kind, name, space=SPACE):
     kubectl("delete", kind, name, "--ignore-not-found", "--grace-period=0", "--force", space=space, must=False)
-    until(60, lambda: not got(kind, name, space))
+    until(60, lambda: not got(kind, name, space) and (kind != "job" or not pod_of(name)))
 
 
 def pod_of(job):
@@ -239,7 +240,6 @@ def state(pod, which="containerStatuses"):
 def job(prompt, image, *changes, wait=240):
     """job.yaml with this prompt until its container has ended: the exit code, what it printed, the Job's end."""
     dead("job", "jharness")
-    until(60, lambda: not pod_of("jharness"))
     kubectl("apply", "-f", "-", text=example("job.yaml", image, *here(), *clone(), ("Run the tests, and fix what fails.", prompt), *changes))
     end = until(wait, lambda: state(pod_of("jharness")).get("terminated") or state(pod_of("jharness"), "initContainerStatuses").get("terminated", {}).get("exitCode"))
     if not isinstance(end, dict):
@@ -275,7 +275,6 @@ def nodes():
     kubectl("apply", "-f", "-", text=plain)
     check("nodes: without the seccomp file the pod says so", until(60, lambda: message("cannot load seccomp profile")), kubectl("describe", "pods", "-l", "job-name=jharness"))
     dead("job", "jharness")
-    until(60, lambda: not pod_of("jharness"))
     subprocess.run(["sudo", "-n", SCRIPT, "--remove"], check=True, capture_output=True)
 
     kubectl("apply", "-f", "-", text=example("node-profiles.yaml", options.image), space=NODES)
@@ -454,6 +453,35 @@ def forwarded(link):
         check("workspace: the view listens inside the pod only", isinstance(e, ConnectionRefusedError), e)
 
 
+def own():
+    """containers/check.yaml, which users run on their own clusters."""
+    dead("job", "jharness-check")
+    kubectl("apply", "-f", "-", text=example("../check.yaml", options.image))
+    end = until(120, lambda: state(pod_of("jharness-check")).get("terminated"))
+    out = kubectl("logs", "job/jharness-check", must=False).stdout
+    print(out)
+    check("check: check.yaml finds everything there", end and end["exitCode"] == 0 and out.count("\nok ") >= 8 and "MISS" not in out, (end, out))
+    # The rest of it runs only where any program may use a user namespace, which Ubuntu restricts.
+    switch = "kernel.apparmor_restrict_unprivileged_userns"
+    before = subprocess.run(["sysctl", "-n", switch], capture_output=True, text=True, check=False).stdout.strip()
+    if before == "1":
+        subprocess.run(["sudo", "-n", "sysctl", "-q", switch + "=0"], check=True)
+    try:
+        dead("job", "jharness-check")
+        kubectl("apply", "-f", "-", text=example("../check.yaml", options.image))
+        end = until(120, lambda: state(pod_of("jharness-check")).get("terminated"))
+        out = kubectl("logs", "job/jharness-check", must=False).stdout
+        check("check: and what stays refused, where any program may try", end and end["exitCode"] == 0 and out.count(" stays refused") == 8, (end, out))
+    finally:
+        if before == "1":
+            subprocess.run(["sudo", "-n", "sysctl", "-q", switch + "=1"], check=True)
+    dead("job", "jharness-check")
+    kubectl("apply", "-f", "-", text=example("../check.yaml", options.image, (ARMOR, "appArmorProfile: {type: RuntimeDefault}")))
+    end = until(120, lambda: state(pod_of("jharness-check")).get("terminated"))
+    out = kubectl("logs", "job/jharness-check", must=False).stdout
+    check("check: without the AppArmor profile it fails and says so", end and end["exitCode"] == 1 and "MISS the pod runs under another AppArmor profile" in out and "MISS agent code runs" in out, (end, out))
+
+
 def memory():
     m = memory_check
     settings = {"take.json": {**m.TOOL, "executable": "python3", "operations": {m.op(k): {"args": ["-I", "-c", c]} for k, c in {**m.BUILDS, **m.FREE}.items()}},
@@ -495,7 +523,7 @@ def main():
     a.add_argument("--only", default="")
     a.add_argument("--rounds", type=int, default=1, help="of each build in the part memory")
     options = a.parse_args()
-    parts = {"nodes": nodes, "job": jobs, "term": term, "workspace": workspace, "memory": memory}
+    parts = {"nodes": nodes, "job": jobs, "term": term, "workspace": workspace, "check": own, "memory": memory}
     if not any(options.only in name for name in parts):
         a.error("no part has that name")
     address = json.loads(kubectl("get", "nodes", "-o", "json"))["items"][0]["status"]["addresses"]
