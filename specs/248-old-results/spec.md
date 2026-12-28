@@ -1,6 +1,6 @@
 # Spec 248 — Letting go of old results
 
-Status: Draft, waits for the user's answers (Q-1 to Q-4) · Phase: Bun · Created: 2026-12-28
+Status: Accepted by the user, 2026-12-28 (Q-1 to Q-4) · Phase: Bun · Created: 2026-12-28
 
 ## Summary
 
@@ -55,16 +55,16 @@ Result of your code:
 | What may go | Only what the agent's code printed or returned, from 2,000 characters on | Shorter ones save less than the note costs |
 | What stays | The user's messages with their attached files, the agent's replies and code, instruction files of folders, results of checks, hook notes, user notes | They are requests and rules, or short |
 | How old | Never one of the agent's last 5 results | Those are what it is working with |
-| How much at once | At least 5,000 tokens, or nothing happens | Rarely, and in large steps |
-| After a pause | When the last request of this agent is longer ago than its cache lasts, before the next one goes out | See above |
+| How much at once | At least 5,000 tokens (or `letGoAt`, when it is set lower), or nothing happens | Rarely, and in large steps |
+| After a pause | When this agent's last reply ended longer ago than its cache lasts, before the next request goes out. After `--resume`, the time the session was saved counts | See above |
 | By size | When the results that may go reach `agent.letGoAt` tokens (40,000), but at most a quarter of the context window | A local model with 32,000 tokens gets the benefit too |
 | Cache off | With `"promptCache": false` the 5,000 are enough | Every request pays for everything |
 | A server that caches by itself (`openai-compatible`) | By size only | JHarness doesn't know how long its cache lasts |
-| Subagents | The same rules, each with its own conversation | An idle one that is asked again after a pause gains most |
+| Subagents | The same rules, each with its own conversation | An idle one that is asked again after a pause gains most. Their copies live as long as they do |
 | Compaction | Unchanged. It comes later, and works on what is there | |
 | Undo and rewind | Unchanged: no message is added or removed | |
 
-**The copies.** JHarness keeps each result it let go, for this agent only, up to 8 MB in all; beyond that the oldest is dropped, and `api.oldResult` then says to run the code again. The main agent's copies are saved with the session (the same private file that holds the conversation today), so they are there after `--resume` and in a `--fork`. `/clear` and a compaction drop them.
+**The copies.** JHarness keeps each result it let go, for this agent only, up to 8 MB in all; beyond that the oldest is dropped, and `api.oldResult` then says to run the code again. The main agent's copies are saved with the session (the same private file that holds the conversation today), so they are there after `--resume` and in a `--fork`. `/clear`, a compaction, `/undo` and `/rewind` drop those whose messages they remove. Numbers are never used twice in a session.
 
 **What the user sees.** A dim line, `▸ let go of 14 old results: about 82,000 → 31,000 tokens`, a row in `/context`, and the event `context.let_go` with the count, the tokens before and after, and the reason (`pause` or `size`).
 
@@ -85,10 +85,10 @@ Result of your code:
 | --- | --- |
 | AC-01 | After a pause longer than the cache lasts, the next request has the results of the rules above replaced; one second before that, it is byte for byte what it is today. The clock is the test's. |
 | AC-02 | Without a pause nothing is replaced until the results that may go reach `letGoAt` or a quarter of the window; then all that may go are replaced at once. |
-| AC-03 | Fewer than 5,000 tokens are never let go, nor any of the last 5 results, nor one under 2,000 characters. |
+| AC-03 | Fewer than 5,000 tokens (or a lower `letGoAt`) are never let go, nor any of the last 5 results, nor one under 2,000 characters. |
 | AC-04 | In a replaced message only the printed part changes. Instruction files, checks, hook notes and user notes in the same message stay, byte for byte. |
 | AC-05 | `api.oldResult(n)` gives the result exactly as the model first got it, to the agent that made it and to no other. For a number never let go, or dropped, it says what to do instead. |
-| AC-06 | After `--resume` and in a `--fork` the notes and copies are there. A session saved by 0.0.7 opens; 0.0.7 opens one saved by this version, without the copies. |
+| AC-06 | After `--resume` and in a `--fork` the notes and copies are there. A session saved by 0.0.7 opens, and its results stay as they are; 0.0.7 opens one saved by this version, without the copies. |
 | AC-07 | `/undo`, `/rewind`, `/clear` and compaction do what they do today, also right after results were let go. |
 | AC-08 | A copy goes nowhere else: not into the session log, events, or another agent's answers. The canary leak test covers `api.oldResult`. |
 | AC-09 | `"letGoAt": 0` turns all of it off, and requests are then byte for byte today's. |
@@ -108,9 +108,11 @@ Result of your code:
 - D-007, D-077, D-078, D-081, D-233, D-234, D-312. Built after spec 245 is merged.
 - The prices are those of Anthropic's list for Opus 5.6. With a model whose cache reads cost a tenth of the input price, letting go pays sooner.
 
-## Questions for the user
+## Questions
 
-| # | Question | Recommended |
+The user accepted all four recommendations on 2026-12-28 (Q287 to Q290, D-314).
+
+| # | Question | Answer |
 | --- | --- | --- |
 | Q-1 | On by default, with a setting to turn it off? | Yes. The agent can read each result again, and only long sessions change |
 | Q-2 | Keep the copies, with the new call `api.oldResult(n)`? The other way is a note that says "run the code above again", with nothing stored | Yes. A build or a commit must not run twice just to read its output, and a file may have changed since |
