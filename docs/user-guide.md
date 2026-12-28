@@ -910,7 +910,7 @@ jharness -p "fix the build" --max-cost 2                       # stop once it ha
 - **Exit codes.**
   - 0: the turn finished.
   - 1: it failed, stopped early (such as at `agent.maxSteps`), or its last reply's code never ran (`stopReason` `no_action`; `error` says why). A plain answer is 0.
-  - 2: bad flags or settings.
+  - 2: bad flags or settings, or a system on which no agent code can run; then no model is asked.
   - 3: JHarness crashed.
 - **Permissions.** `--mode` sets the mode; anything still left to ask is denied.
 - **Spend limit.** `--max-cost USD` adds up what each model request costs, subagents' too, and once the total reaches the limit no agent sends another request: the run ends with `stopReason` `max_cost`, exit code 1, and a `cost.limit_reached` event. Requests already under way finish and count, so the total can pass the limit by those. The profile needs a `price` (see Cost under [Models and keys](#models-and-keys)); without one the run doesn't start (exit 2), and a request that comes back without a price, such as from a subagent's unpriced profile, ends the run too. A reply that is stopped or breaks off isn't counted, though the provider may bill it.

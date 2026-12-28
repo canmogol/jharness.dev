@@ -8,7 +8,7 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-28
 - [x] T004 `/proc` for children: tests of what they see first, then the choice and the covers; `sandbox.os` (AC-06 to AC-08)
 - [ ] T005 The security suite, the leak test and `test/process` in the container job, with a check of what was skipped (AC-20)
 - [x] T006 Messages for a missing profile, a node without user namespaces, and root (AC-13)
-- [ ] T007 `-p` ends with 2 before a request, after Q-2 (AC-14)
+- [x] T007 `-p` ends with 2 before a request, after Q-2 (AC-14)
 - [ ] T008 Finding the memory limit, on made-up cgroup folders and real containers (AC-09)
 - [ ] T009 Heap limits and notices from it; the bombs (AC-10, AC-11)
 - [ ] T010 The watch over the whole pod; builds that eat memory (AC-12)

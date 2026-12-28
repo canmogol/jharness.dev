@@ -23,7 +23,7 @@ import { descendants, stillRuns } from "../../src/process/runner.ts";
 import { seed } from "../../src/process/tooldefinitions.ts";
 import { ProjectRules } from "../../src/security/projectrules.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
-import { js } from "../agent/opened.ts";
+import { js, TEST_ENGINE } from "../agent/opened.ts";
 import { bubblewrap } from "../support/bubblewraps.ts";
 import { cleanUp, file, MAC, mode } from "../support/help.ts";
 import { Gen } from "../support/gen.ts";
@@ -388,10 +388,39 @@ describe("MainTest", () => {
     const c = new Cli();
     bubblewrapForTests(bubblewrap("0.4.1", []));
     try {
-      expect(await c.run("--replay", c.replay("Hi."), "-p", "hi")).toBe(0);
+      expect(await c.run("--replay", c.replay("Hi."), "-p", "hi")).toBe(2);
       expect(c.err).toContain("jharness: The agent can't run any code here, so it can't do its work: bubblewrap 0.4 has no --clearenv, which agent code's sandbox needs; "
         + "install bubblewrap 0.5 or later");
     } finally { bubblewrapForTests(); }
+  });
+  // Spec 247, Q-2: a reply that can't be acted on isn't worth its price, and a job's exit code tells a wrong setup from a failed task.
+  test("where no agent code can run, no model is asked and the run ends with 2", async () => {
+    const asked: string[] = [], server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: r => {
+      // The model's requests, not the context probe's, which costs nothing.
+      const { pathname } = new URL(r.url);
+      if (/\/(messages|chat\/completions)$/.test(pathname)) asked.push(pathname);
+      return new Response(null, { status: 500 });
+    } });
+    const WHY = "The agent can't run any code here, so it can't do its work: a reason \x1b[31mmade up", session = { engine: { ...TEST_ENGINE, without: "a reason \x1b[31mmade up" } };
+    try {
+      const c = new Cli();
+      c.settings(model(`http://127.0.0.1:${server.port}`, { provider: "anthropic", apiKeyEnv: "PATH" }));
+      file(join(c.ws, ".jharness/commands/x.js"), "'never run'");
+      for (const prompt of ["hi", "/c-x", "/s-none"]) for (const format of ["text", "json", "stream-json"]) {
+        expect(await c.bare(["--home", c.home, "--cwd", c.ws, "--output", format, "-p", prompt], { session }), format).toBe(2);
+        expect(c.err.split("The agent can't run any code here"), "said once").toHaveLength(2);
+        expect(c.err).toContain("a reason ");
+        expect(c.err).not.toContain("\x1b");
+        if (format === "text") expect(c.out).toBe("");
+        else expect(c.result).toEqual({ type: "result", session: expect.stringMatching(/^s-/), stopReason: "error", error: WHY, exitCode: 2 } as never);
+        const lines = c.out.split("\n").filter(Boolean).map(l => (JSON.parse(l) as Fields)["type"]);
+        if (format === "json") expect(lines).toEqual(["result"]);
+        if (format === "stream-json") expect(lines).toEqual(expect.arrayContaining(["session.started", "sandbox.os", "result"]));
+      }
+      expect(asked).toEqual([]);
+      expect([...c.logged("model.request"), ...c.logged("turn.started")]).toEqual([]);
+      expect(c.logged("session.started")).toHaveLength(9);
+    } finally { await server.stop(true); }
   });
   test.skipIf(!MAC)("aFolderByAReservedNameEndsWithAPlainMessage", async () => {
     const c = new Cli(), r = c.replay("hi");
