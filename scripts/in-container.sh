@@ -2,7 +2,7 @@
 # Runs a command in a container as a pod would have it: no capability, no new privileges, a normal user, Docker's own limits on /proc and
 # /sys, and the two profiles of containers/ (spec 247). For the job `container` and for scripts/container-check.py.
 #
-#   scripts/in-container.sh [--seccomp FILE|default] [--apparmor NAME|default] [--as USER] [--memory SIZE] [--pid host] [--env NAME=VALUE]... COMMAND...
+#   scripts/in-container.sh [--seccomp FILE|default] [--apparmor NAME|default] [--as USER] [--memory SIZE] [--pid host] [--mount FROM:TO] [--env NAME=VALUE]... COMMAND...
 #
 # The programs in it are this machine's: /usr, but for /usr/sbin, and /opt are mounted read-only, so that a test finds the same tools inside as outside, and is
 # skipped in neither or in both. The image only gives the rest of a system's folders. The home and this checkout are the same too; /tmp and
@@ -20,6 +20,7 @@ while [ $# -gt 1 ]; do
     --as) user=$2 ;;
     --memory) memory=$2 ;;
     --pid) more+=(--pid "$2") ;;
+    --mount) more+=(-v "$2") ;;
     --env) env+=(-e "$2") ;;
     *) break ;;
   esac

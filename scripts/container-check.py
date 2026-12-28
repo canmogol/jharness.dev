@@ -141,11 +141,20 @@ def works():
 
 
 def machine_proc():
-    """With the machine's processes in sight nothing of it is shared: agent code runs, and what needs a child says why it doesn't."""
-    code, events, _, err = session("--pid", "host")
-    box = (events.get("sandbox.os") or [{}])[0]
-    check("--pid=host: agent code runs, and no build sees the machine's /proc", code == 0 and "SAID 42 | NO git" in err and "NO tool" in err, err)
-    check("--pid=host: sandbox.os says why", box.get("available") is False and "proc" not in box and "can't mount a /proc of its own" in box.get("reason", ""), box)
+    """With the machine's processes in sight nothing of it is shared, and what needs a child says why it doesn't run."""
+    for name, option, why in (("--pid=host", ("--pid", "host"), "the machine's, which has every user's"),
+                              ("the machine's /proc mounted", ("--mount", "/proc:/proc"), "another process namespace's")):
+        code, events, _, err = session(*option)
+        box = (events.get("sandbox.os") or [{}])[0]
+        reason = box.get("reason", "")
+        check(f"{name}: sandbox.os says why no child gets it", box.get("available") is False and "proc" not in box and why in reason, box)
+        # Without numbers of its own in /proc JHarness doesn't find its engine's processes either.
+        if name == "--pid=host":
+            check(f"{name}: agent code runs, and git and tools say why they don't", code == 0 and "SAID 42 | NO git: cannot run git: no OS sandbox (" in err
+                  and "NO tool: cannot run peek: no OS sandbox (" in err, err)
+        else:
+            check(f"{name}: no tool ran", "read some" not in err, err)
+        check(f"{name}: the start says it", "Git, builds and other programs can't run here" in err, err)
 
 
 def needed():
