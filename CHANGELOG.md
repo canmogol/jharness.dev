@@ -1,6 +1,13 @@
 # Changelog
 
-<!-- last-commit: 5858591674123b89df463cb62000388bd383f0b2 -->
+<!-- last-commit: 3571f7e5a006abef7d23469ccc17ee05266811cb -->
+
+## 2026-12-28 · 244 The local reviewer without Java
+
+- The local reviewer (`"model": "local"`) runs its model in a mode of `jharness` itself. The third program, `jharness-model-helper`, is no longer shipped: an install is 54 MB smaller, and nothing of JHarness is written in Java any more.
+- A review takes about a third of the time and a quarter of the memory. The scores are the same, so what it asks about stays the same. Reviewers behind a server, such as Jev, work as before.
+- The model's file is checked in full each time it is loaded, which takes about a second. A damaged or changed file is refused, with what to do.
+- An update removes the old `jharness-model-helper` when its checksum is that of one we released. Any other file of that name stays.
 
 ## 2026-12-27 · v0.0.7
 

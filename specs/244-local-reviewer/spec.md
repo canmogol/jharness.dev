@@ -1,6 +1,6 @@
 # Spec 244 — The local reviewer as a mode of `jharness`
 
-Status: In progress · Phase: Bun · Created: 2026-12-27
+Status: Done · Phase: Bun · Created: 2026-12-27
 
 ## Summary
 
