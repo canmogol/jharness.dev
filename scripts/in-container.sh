@@ -36,6 +36,7 @@ for d in /usr/*/ /opt /etc/passwd /etc/group /etc/alternatives /etc/ssl /etc/jav
   d=${d%/}
   [ ! -e "$d" ] || [ "$d" = /usr/sbin ] || mounts+=(-v "$d:$d:ro")
 done
-# The volumes for the temporary folders get the image's own mode, and go with the container.
+# The volumes for the temporary folders get the image's own mode, and go with the container. A user's runtime folder is there as on the machine: a test asks
+# what of it a child sees.
 exec docker run --rm --init --cap-drop ALL "${options[@]}" --user "$user" --memory "$memory" --memory-swap "$memory" \
-  "${mounts[@]}" -v /tmp -v /var/tmp -w "$PWD" -e HOME="$HOME" -e PATH="$PATH" -e CI="${CI:-}" "${env[@]}" "$IMAGE" "$@"
+  --tmpfs "/run/user/${user%%:*}:mode=700,uid=${user%%:*},gid=${user##*:}" "${mounts[@]}" -v /tmp -v /var/tmp -w "$PWD" -e HOME="$HOME" -e PATH="$PATH" -e CI="${CI:-}" "${env[@]}" "$IMAGE" "$@"

@@ -122,8 +122,8 @@ all_ways('in a namespace')
 if libc.mount(b'p', b'/proc', b'proc', 0, None) != 0: empty('at last')
 P`);
     expect(o).not.toMatch(/WORKED|FOUND/);
-    // Under the profiles of a container; a computer may refuse that too.
-    if (!NEW) expect(o).toContain("namespace of its own");
+    // Under the profiles of a container it got one to try in. A computer may refuse that, and so does the profile of Ubuntu's for bubblewrap, stacked in a pod.
+    if (!NEW && !readFileSync("/proc/self/attr/current", "latin1").includes("//&")) expect(o).toContain("namespace of its own");
     for (const p of covered.filter(p => existsSync("/proc/" + p))) expect(o).toContain("covered " + p);
   });
 
