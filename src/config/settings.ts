@@ -18,6 +18,7 @@ import * as Permissions from "./permissionsettings.ts";
 import * as Plugins from "./pluginsettings.ts";
 import * as Processes from "./processsettings.ts";
 import * as ProjectFolder from "./projectfolder.ts";
+import { alone } from "../events/privatefile.ts";
 import { NotText, readText, reason } from "../events/readtext.ts";
 import * as Reviewer from "./reviewersettings.ts";
 import * as Sandbox from "./sandboxsettings.ts";
@@ -206,15 +207,18 @@ export function setUserValue(home: string, section: string, key: string, value: 
     try { f = F.toRealPath(f); }
     catch { fail(`${f} is a link to ${to}, which doesn't exist; not written`); }
   }
+  const dir = dirname(f);
+  try { mkdirSync(dir, { recursive: true }); } catch (e) { fail(`cannot write ${f}: ${reason(e, f)}`); }
+  alone(dir, () => put(f, section, key, value));
+}
+function put(f: string, section: string, key: string, value: unknown): void {
   const root = read(f), s = root.get(section) ?? (root.has(section) ? null : new Map());
   if (!isObject(s)) fail(`${f}: "${section}" must be an object`);
   root.set(section, s.set(key, from(value)));
   parseLayer(root, f, false);
-  const text = writeIndented(root) + "\n", dir = dirname(f);
-  const tmp = join(dir, `settings${crypto.randomUUID()}.tmp`);
+  const text = writeIndented(root) + "\n", tmp = join(dirname(f), `settings${crypto.randomUUID()}.tmp`);
   try {
     if (!text.isWellFormed()) throw new NotText();
-    mkdirSync(dir, { recursive: true });
     writeFileSync(tmp, text, { mode: 0o600, flag: "wx" });
     if (F.exists(f)) chmodSync(tmp, statSync(f).mode & 0o777);
     renameSync(tmp, f);

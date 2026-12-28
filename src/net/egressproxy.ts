@@ -15,6 +15,7 @@ import { exists } from "../events/files.ts";
 import type { Fields } from "../events/json.ts";
 import { Mutex } from "../events/mutex.ts";
 import * as P from "../events/paths.ts";
+import { alone } from "../events/privatefile.ts";
 import { readText, reason as fileReason } from "../events/readtext.ts";
 import { noPrompter, type Answer, type Prompter, type Reply } from "../security/permissions.ts";
 import type { Operation } from "../security/operation.ts";
@@ -551,10 +552,12 @@ export function lineFor(host: string, port: number): string | null {
 /** Appends a line to the project's rules file (D-047); never through a link, which a project could bring. */
 function appendRule(file: string, line: string): void {
   mkdirSync(dirname(file), { recursive: true });
-  const text = exists(file) ? readText(file) : "";
-  const fd = openSync(file, c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_NOFOLLOW, 0o666);
-  try { writeSync(fd, `${text !== "" && !text.endsWith("\n") ? "\n" : ""}${line}\n`); }
-  finally { closeSync(fd); }
+  alone(dirname(file), () => {
+    const text = exists(file) ? readText(file) : "";
+    const fd = openSync(file, c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_NOFOLLOW, 0o666);
+    try { writeSync(fd, `${text !== "" && !text.endsWith("\n") ? "\n" : ""}${line}\n`); }
+    finally { closeSync(fd); }
+  });
 }
 
 /**

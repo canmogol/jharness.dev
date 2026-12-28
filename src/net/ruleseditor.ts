@@ -1,8 +1,9 @@
 // Edits a rules file for /network allow|deny|remove (spec 011 AC-09), keeping other lines and comments.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { link } from "../config/projectfolder.ts";
 import { isNotFound } from "../events/files.ts";
+import { alone } from "../events/privatefile.ts";
 import { readText, reason } from "../events/readtext.ts";
 import { line, rule, targetText, words, type Action, type Rule } from "./networkrules.ts";
 
@@ -18,14 +19,20 @@ export function refuseLink(file: string): void {
 export function add(file: string, action: Action, target: string): string {
   const written = line(rule(action, target, file));
   mkdirSync(dirname(file), { recursive: true });
-  const text = read(file);
-  writeFileSync(file, `${text}${text !== "" && !text.endsWith("\n") ? "\n" : ""}${written}\n`);
+  alone(dirname(file), () => {
+    const text = read(file);
+    writeFileSync(file, `${text}${text !== "" && !text.endsWith("\n") ? "\n" : ""}${written}\n`);
+  });
   return written;
 }
 /** Removes every allow or deny line that names X, with the same port; says how many. */
 export function remove(file: string, target: string): number {
-  const wanted = rule("allow", target, file), text = read(file), lines = text.split("\n");
-  const kept = lines.filter(l => {
+  const wanted = rule("allow", target, file);
+  // Without a folder there is no file, and nothing to remove.
+  return existsSync(dirname(file)) ? alone(dirname(file), () => without(file, wanted)) : 0;
+}
+function without(file: string, wanted: Rule): number {
+  const lines = read(file).split("\n"), kept = lines.filter(l => {
     const [word = "", x = "", ...more] = words(l);
     if (more.length > 0 || !/^(allow|deny)$/i.test(word) || x === "") return true;
     let r: Rule;

@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import type { Fields, Kind, Operation } from "./operation.ts";
 import { projectFolder } from "../events/sessionlog.ts";
-import { readJson, writeJson } from "../events/privatefile.ts";
+import { changeJson, readJson } from "../events/privatefile.ts";
 
 /** The field a rule's key is in: the path for writes and deletes, else the git operation, "<tool> <op>" or "<METHOD> <host>". */
 const FIELD: Partial<Record<Kind, "path" | "op">> =
@@ -38,14 +38,8 @@ export class ProjectRules {
     return join(home, ".jharness", "projects", projectFolder(workspace), "permissions.json");
   }
   static load(home: string, workspace: string): ProjectRules {
-    const r = new ProjectRules(ProjectRules.fileFor(home, workspace)), root = readJson(r.#file);
-    const allow = object(root) ? root["allow"] : null;
-    for (const n of object(allow) ? Object.values(allow) : []) {
-      const kind = object(n) ? n["kind"] as Kind : null, field = kind !== null && Object.hasOwn(FIELD, kind) ? FIELD[kind] : undefined;
-      const key = field && (n as Fields)[field];
-      if (typeof key !== "string") throw new Error(`${r.#file}: unknown rule ${JSON.stringify(n)}`);
-      r.#rules.push({ kind: kind!, key });
-    }
+    const r = new ProjectRules(ProjectRules.fileFor(home, workspace));
+    r.#rules.push(...rulesIn(r.#file, readJson(r.#file)));
     return r;
   }
   #has(kind: Kind, key: unknown): boolean { return this.#rules.some(r => r.kind === kind && r.key === key); }
@@ -60,10 +54,23 @@ export class ProjectRules {
     const r = ruleFor(op);
     return r !== null && this.#has(r.kind, r.key);
   }
-  /** Adds the rule and writes the file (0700 folders, 0600 file, written atomically). */
+  /** Adds the rule here and in the file, to those that other sessions saved; a rule that somebody took out of the file since stays out. */
   add(rule: Rule): void {
     if (this.#has(rule.kind, rule.key)) return;
     this.#rules.push(rule);
-    writeJson(this.#file, { allow: this.#rules.map(ruleJson) });
+    changeJson(this.#file, root => {
+      const now = rulesIn(this.#file, root);
+      return now.some(r => r.kind === rule.kind && r.key === rule.key) ? undefined : { allow: [...now, rule].map(ruleJson) };
+    });
   }
+}
+/** The rules in the file's JSON; one that isn't known is an error, so that nobody takes the file for a shorter one. */
+function rulesIn(file: string, root: unknown): Rule[] {
+  const allow = object(root) ? root["allow"] : null;
+  return (object(allow) ? Object.values(allow) : []).map(n => {
+    const kind = object(n) ? n["kind"] as Kind : null, field = kind !== null && Object.hasOwn(FIELD, kind) ? FIELD[kind] : undefined;
+    const key = field && (n as Fields)[field];
+    if (typeof key !== "string") throw new Error(`${file}: unknown rule ${JSON.stringify(n)}`);
+    return { kind: kind!, key };
+  });
 }
