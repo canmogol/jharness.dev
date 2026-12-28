@@ -77,6 +77,7 @@ For whoever has to approve them:
 | --- | --- | --- |
 | Making user namespaces | **Every process in the container may.** In its own namespace it has all capabilities, which reaches kernel code that is closed otherwise: mounts, network setup, packet filters. Faults in that code have led out of containers before | This is the real price. Only pods that name the profiles pay it. Keep the kernel updated, use `hostUsers: false`, and give JHarness nodes of its own where other tenants matter |
 | `mount`, `pivot_root` | Inside such a namespace only; the pod itself has no capability | AppArmor allows three kinds of file system. **On a node without AppArmor all kinds** that the kernel allows there |
+| Binding a file or folder to another place | Inside such a namespace, any to any: that is what bubblewrap does, for whoever starts it | AppArmor's `deny` rules, the default's too, go by path, so a bind gets round them. What keeps `/proc/kcore` and the like closed is the runtime's own covers over them, which go along with a bind; the kernel lets nobody take them off. Narrower rules for binds were tried and stop nobody, as bubblewrap itself makes the bind |
 | Signals and tracing between profiles | Between `jharness` and what is stacked on it | As in the default otherwise |
 | Everything else | As the default: no kernel keyring, no `bpf`, no `io_uring`, no modules | The base is the default itself |
 
@@ -88,7 +89,13 @@ For whoever has to approve them:
 
 A pod refuses a new `/proc`, so git and builds can't start as they do elsewhere. JHarness asks for a new one first. Where that alone is refused, a child gets the container's own, read-only, with the folders of JHarness and of all processes above it covered.
 
-Covers alone aren't enough: `/proc/NUMBER` answers for threads too, also for one that starts later, though no listing names it. So JHarness empties its own arguments in memory before the first such child, as it does on macOS; if that fails, no process runs. For the processes above it the threads they have at that moment are covered as well (found while building).
+**Only a container's.** A systemd service with `ProtectKernelTunables=yes`, or a container with the machine's processes (`--pid=host`), refuses a new `/proc` too, and there the shared one would hold every user's command lines. So nothing is shared where JHarness is in the machine's first process namespace, which has a fixed number in the kernel. Agent code runs there, builds don't, and the message names the cause.
+
+Covers alone aren't enough: `/proc/NUMBER` answers for threads too, also for one that starts later, though no listing names it. So JHarness empties its own arguments in memory before the first such child, as it does on macOS; if that fails, no process runs. It does so first thing at its start in any process namespace but the first, as another JHarness in the container may be running a build already. For the processes above it the threads they have at that moment are covered as well (found while building).
+
+**What the covers don't reach:** a process above JHarness that starts a thread *after* a build has started shows its arguments to that build under the new thread's number. Nothing can prevent it: a mount needs an entry to go on, and there is none yet. `tini`, `docker-init` and a shell have one thread, so with them it can't happen. A launcher written in Go, Java or Node.js has several; one that gets the prompt in its own arguments must not start JHarness directly.
+
+A thread that ends before its cover is mounted is skipped, as nothing is left to cover. A process that ends just then stops the start, which is made again with a new list, six times at most. Then the run fails with a message of its own. A start that never happened is never taken for the program's answer: bubblewrap ends with 1 then, which `rg` and git use for "nothing found".
 
 - The covers can't be taken off from inside, and Java, Node.js and git ran with them.
 - **What is weaker:** a build sees which other processes run in the pod, and their command lines, so also a token in the arguments of an MCP server; the pod's network tables and lists of mounts; and, by thread numbers, JHarness's own status and limits. The environment, memory and files of others stay closed, as they belong to another user namespace. This changes row T-72 of the threat model. The prompt of `jharness -p "…"` stays hidden, also in the arguments of the init process.

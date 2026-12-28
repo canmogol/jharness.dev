@@ -72,6 +72,8 @@ EOF
 sudo apparmor_parser -r /etc/apparmor.d/bwrap
 ```
 
+In a container or a Kubernetes pod bubblewrap needs two profiles on the machine or node instead: [JHarness in containers](containers.md) has them, the pod's fields, and what differs there.
+
 To build from source instead, see the README.
 
 ## Models and keys
@@ -919,7 +921,7 @@ jharness -p "fix the build" --max-cost 2                       # stop once it ha
 
 | Symptom | Cause and fix |
 | --- | --- |
-| "The agent can't run any code here", "bubblewrap is not installed", "has no --clearenv" or "needs unprivileged user namespaces" | Install bubblewrap, 0.5 or later; on Ubuntu 24.04 also add the AppArmor profile under [Install](#install) |
+| "The agent can't run any code here", "bubblewrap is not installed", "has no --clearenv" or "needs unprivileged user namespaces" | Install bubblewrap, 0.5 or later; on Ubuntu 24.04 also add the AppArmor profile under [Install](#install); in a container see [JHarness in containers](containers.md#when-something-is-missing) |
 | "jharness-engine is missing in …" | `jharness` was copied alone, or an installer of 0.0.6 or earlier put it there. Copy `jharness-engine` from the same archive beside it, or run the command under [Install](#install) |
 | "jharness-engine is cut short: it has … bytes of at least …" | A full disk or a broken download left only a part of the program. Run the command that the message names |
 | "the engine's process did not start" | Once: the machine was busy, so try again. Each time: `jharness-engine` is damaged or another program; the message names the command that installs it again |

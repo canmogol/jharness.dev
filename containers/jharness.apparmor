@@ -33,6 +33,8 @@ profile jharness flags=(attach_disconnected,mediate_deleted) {
 
   # Ours: what bubblewrap does, and no more. Only in a user namespace of its own does a process without capabilities get to mount anything.
   # A new file system may be of these three kinds alone; the kernel lets such a namespace mount others too, which this keeps closed.
+  # The "deny" rules below go by path, and a bind mount gives a file another path. Limiting the binds to bubblewrap's own places would stop nobody, as anybody may
+  # have bubblewrap bind anything anywhere. So what keeps /proc/kcore and the like closed is the runtime's covers over them, which go along with a bind.
   userns,
   pivot_root,
   mount options=(rw,silent,rslave),

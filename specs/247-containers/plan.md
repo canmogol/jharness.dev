@@ -53,6 +53,8 @@ profile jharness flags=(attach_disconnected,mediate_deleted) {
 
   # Ours: what bubblewrap does, and no more. Only in a user namespace of its own does a process without capabilities get to mount anything.
   # A new file system may be of these three kinds alone; the kernel lets such a namespace mount others too, which this keeps closed.
+  # The "deny" rules below go by path, and a bind mount gives a file another path. Limiting the binds to bubblewrap's own places would stop nobody, as anybody may
+  # have bubblewrap bind anything anywhere. So what keeps /proc/kcore and the like closed is the runtime's covers over them, which go along with a bind.
   userns,
   pivot_root,
   mount options=(rw,silent,rslave),
@@ -97,8 +99,10 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 | Piece | Where |
 | --- | --- |
 | The choice of `/proc` | `ChildSandbox.detect` tries the probe with `--proc`; when that fails and the same without `/proc` starts, with the bound one. The answer is a part of the sandbox, given to `bubblewrapArgs` |
-| The covers | `src/process/sharedproc.ts`: `--ro-bind /proc /proc`, then an empty, read-only `tmpfs` on `/proc/N` for JHarness, each process above it with the threads it has, and process 1, which isn't above it after `kubectl exec`. The list is made for each run. Should one of them end before its mount, the start fails and is made again once with a new list. Not made again: what runs in the background, servers, and ripgrep's searches, whose output is filtered as it comes; those fail |
-| JHarness's own arguments | A cover isn't enough for them: a thread's number leads to the same arguments, also for a thread that starts later. So JHarness clears them in its memory before the first child that shares `/proc`, as it does on macOS (`hideArguments`). If it can't, no process runs |
+| The covers | `src/process/sharedproc.ts`: `--ro-bind /proc /proc`, then an empty, read-only `tmpfs` on `/proc/N` for JHarness, each process above it, and process 1, which isn't above it after `kubectl exec`. For each thread of those above `--ro-bind-try /proc/T/map_files /proc/T`: a folder that nobody in another user namespace may look into, and whose absence makes bubblewrap skip the cover when the thread is gone. At 400 threads a second 2 of 60 starts fail that way, with a `tmpfs` 59. The list is made for each run |
+| A start that never happened | `ProcessRunner` waits, only where `/proc` is shared, until bubblewrap has started the program or has ended (`Child.notStarted`), before anybody reads the output. A failed cover means a new start, six at most, then an `OperationException`; for every way to start a program. The sandbox's detection does the same |
+| The machine's own `/proc` | `inFirstNamespace` in `src/process/confined.ts`: `/proc/self/ns/pid` is `pid:[4026531836]`, `PROC_PID_INIT_INO` in the kernel |
+| JHarness's own arguments | A cover isn't enough for them: a thread's number leads to the same arguments, also for a thread that starts later. So JHarness clears them in its memory, as it does on macOS (`hideArguments`): first thing in `main` in any process namespace but the first, and at the latest before the first child that shares `/proc`. If it can't, no such child runs |
 | Which `/proc` was found | Only bubblewrap's own message on `/proc` counts as a refusal: a machine without room for another process doesn't lead to the shared one |
 | Why it can't start | New `src/process/confined.ts`: reads `Seccomp:` of `/proc/self/status` and `/proc/self/attr/current` once, and turns bubblewrap's message into the text of section 6. Used by `noEngine` and `detect` in place of the fixed `NAMESPACES` |
 | The memory limit | New `src/events/memorylimit.ts`: own cgroup from `/proc/self/cgroup`, the files under `/sys/fs/cgroup`, upwards; the folder's own file where the path isn't there, as with a hidden cgroup path |
@@ -174,6 +178,8 @@ The folder must be writable for user 1000; the guide says what to do where the u
 | Case | Answer |
 | --- | --- |
 | A bubblewrap message changes its words | The text falls back to bubblewrap's own words with the guide's address; the container job checks each case |
+| A process above JHarness starts a thread after the build did | Its arguments show under that thread's number (spec, section 2). The guide says to start JHarness through an init or a shell |
+| A desktop app or a systemd service holds JHarness, not a container | Then no pod is named: `Confined.container` is false in the first process namespace and in a Flatpak app, and the message names the filter or the profile, or gives the advice for a computer |
 | A kernel refuses a mount on `/proc/N` | Then the child doesn't start and the sandbox counts as missing: closed, never open |
 | JHarness is started by a process that ends before it | Its parent is then process 1, which is covered |
 | A build grows faster than the watch looks | The pod is ended, as today. AC-12 measures it with a program that takes memory as fast as it can; if a tenth isn't enough, the margin grows |
