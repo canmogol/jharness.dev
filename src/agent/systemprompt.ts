@@ -35,8 +35,9 @@ export interface Parts {
 }
 /**
  * The prompt's blocks (D-312), from what never changes to what changes most, as a prompt cache finds only an exact beginning: JHarness's own part, which must
- * hold nothing of a project, a session or an agent; the project's; one agent's, left out when it is empty. Each section starts with its own line break, so
- * the blocks joined are one text.
+ * hold nothing of a project, a session or an agent; the tools of this machine; the project's; what is saved, and one agent's own. Each section starts with its
+ * own line break, so the blocks joined are one text. The last block is never one that agents share: Anthropic's cache doesn't find the system prompt's last
+ * block again in a request where another follows it.
  *
  * Spec 144: the project's instruction files go in the order given (the listed ones, then JHARNESS.md), each under a heading that names it, and the user's own
  * file after them.
@@ -44,10 +45,10 @@ export interface Parts {
 export function build({ context, tools = "", files = [], userMd = null, saved = "", agent = null, subagent = false }: Parts): readonly string[] {
   // Spec 086: the rarely used types and the user's guide are behind api.help.
   const host = promptText.replaceAll("{{API}}", () => strip(ApiDocs.shipped().prompt())).replaceAll("{{EXAMPLES}}", () => strip(examplesText));
-  const project = tools + files.filter(f => !isBlank(f.text)).map(f => `\n# Project instructions (${f.name})\n\n${strip(f.text)}\n`).join("")
+  const project = files.filter(f => !isBlank(f.text)).map(f => `\n# Project instructions (${f.name})\n\n${strip(f.text)}\n`).join("")
     + (userMd === null || isBlank(userMd) ? "" : `\n# Your user's instructions (~/.jharness/JHARNESS.md)\n\n${cut(userMd)}\n`)
-    + `\n# Workspace\n\nThe workspace at the session's start:\n\n\`\`\`json\n${context ?? "{}"}\n\`\`\`\n` + saved;
-  return [host, project, (agent === null ? "" : agentPart(agent)) + (subagent ? SUBAGENT_NOTE : "")].filter(b => b !== "");
+    + `\n# Workspace\n\nThe workspace at the session's start:\n\n\`\`\`json\n${context ?? "{}"}\n\`\`\`\n`;
+  return [host, tools, project, saved + (agent === null ? "" : agentPart(agent)) + (subagent ? SUBAGENT_NOTE : "")].filter(b => b !== "");
 }
 const SUBAGENT_NOTE = `
 # You are a subagent

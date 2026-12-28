@@ -18,13 +18,14 @@ export const BLOCKS: readonly (readonly (readonly [name: string, start: string])
   ], [
     ["Tools", "\n# Tools\n\nRun these with"],
     ["MCP servers", "\n# MCP servers\n\nCall these with"],
+  ], [
     ["Project instructions (AGENTS.md)", "\n# Project instructions (AGENTS.md)\n\nUse tabs."],
     ["Project instructions (JHARNESS.md)", "\n# Project instructions (JHARNESS.md)\n\nBuild with make."],
     ["Your user's instructions", "\n# Your user's instructions (~/.jharness/JHARNESS.md)\n\n"],
     ["Workspace", "\n# Workspace\n\nThe workspace at the session's start"],
+  ], [
     ["Your functions", "\n# Your functions\n\nFunctions you or the user"],
     ["Your skills", "\n# Your skills\n\nInstructions the user"],
-  ], [
     ["The custom agent", '\n# You are the agent "reviewer"\n\nReviews changes.'],
     ["The note for subagents", "\n# You are a subagent\n\nAnother agent gave you"],
   ],

@@ -168,24 +168,24 @@ describe("ProvidersTest", () => {
 });
 
 describe("PromptBlocksRequestTest", () => {
-  const BLOCKS = ["You write JS.\n", "\n# Workspace\n\nhere\n", "\n# You are a subagent\n"], TALK = [user("read a"), assistant("ok"), user("result")];
+  const BLOCKS = ["You write JS.\n", "\n# Tools\n\nnpm\n", "\n# Workspace\n\nhere\n", "\n# Your functions\n\nNone\n"], TALK = [user("read a"), assistant("ok"), user("result")];
   const marks = (body: string): number => body.split('"cache_control"').length - 1;
   const text = (text: string, mark?: object): object => ({ type: "text", text, ...mark && { cache_control: mark } });
-  test("theFirstTwoBlocksAndTheLastMessageAreMarked", async () => {
+  test("theFirstThreeBlocksAndTheLastMessageAreMarked", async () => {
     for (const [profile, mark] of [[{}, { type: "ephemeral" }], [{ promptCacheTtl: "5m" }, { type: "ephemeral" }], [{ promptCacheTtl: "1h" }, { type: "ephemeral", ttl: "1h" }]] as const)
-      for (const n of [1, 2, 3]) {
+      for (const n of [1, 2, 3, 4]) {
         stub.requests.length = 0;
         stub.enqueue(sse(S.ANTHROPIC_OK));
         await claude(profile).stream(chat(BLOCKS.slice(0, n), TALK), nothing);
-        expect(sent().system).toEqual(BLOCKS.slice(0, n).map((b, i) => text(b, i < 2 ? mark : undefined)));
+        expect(sent().system).toEqual(BLOCKS.slice(0, n).map((b, i) => text(b, i < 3 ? mark : undefined)));
         expect(sent().messages.map((m: any) => m.content)).toEqual(["read a", "ok", [text("result", mark)]]);
-        expect(marks(stub.requests[0]!.body), "Anthropic takes 4").toBe(Math.min(n, 2) + 1);
+        expect(marks(stub.requests[0]!.body), "Anthropic takes 4").toBe(Math.min(n, 3) + 1);
       }
   });
   test("neverMoreThanFourMarksHoweverManyBlocksAndMessages", async () => {
     stub.enqueue(sse(S.ANTHROPIC_OK));
     await claude({ promptCacheTtl: "1h", price: { input: 4, output: 20 } }).stream(chat([...BLOCKS, ...BLOCKS], Array(30).fill(TALK).flat()), nothing);
-    expect(marks(stub.requests[0]!.body)).toBe(3);
+    expect(marks(stub.requests[0]!.body)).toBe(4);
   });
   test("withoutTheCacheTheSystemPromptIsOneTextAsItWas", async () => {
     stub.enqueue(sse(S.ANTHROPIC_OK));

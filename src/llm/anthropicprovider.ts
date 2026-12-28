@@ -14,8 +14,11 @@ const RETRYABLE_ERRORS = ["overloaded_error", "rate_limit_error", "api_error"];
  * what they were; all breakpoints share one TTL, so a longer one never follows a shorter one.
  */
 const cached = (text: string, ttl: CacheTtl): Fields[] => [{ type: "text", text, cache_control: { type: "ephemeral", ...ttl === "1h" && { ttl } } }];
-/** The prompt's blocks that others share, each marked; the block after them belongs to one agent, whose last message's mark covers it (D-312). */
-const SHARED_BLOCKS = 2;
+/**
+ * The prompt's blocks that others share, each marked; the block after them belongs to one agent, whose last message's mark covers it (D-312). With that one
+ * these are the 4 marks that Anthropic takes.
+ */
+const SHARED_BLOCKS = 3;
 const system = (blocks: readonly string[], ttl: CacheTtl): Fields[] =>
   blocks.flatMap((text, i) => i < SHARED_BLOCKS ? cached(text, ttl) : [{ type: "text", text }]);
 const set = (v: unknown): boolean => v !== undefined && v !== null;

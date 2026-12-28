@@ -26,14 +26,15 @@ describe("PromptBlocksTest", () => {
   test("everySectionHasItsTextAndItsPlace", async () => {
     await using s = await fullSession();
     const main = blocks(s), plain = blocks(s, "sub-1"), custom = blocks(s, "sub-2");
-    expect([main.length, plain.length, custom.length]).toEqual([2, 3, 3]);
+    expect([main.length, plain.length, custom.length]).toEqual([4, 4, 4]);
     check(import.meta.dir, REFERENCE, JSON.stringify(Object.fromEntries(custom.flatMap((b, i) => Object.entries(cut(b, BLOCKS[i]!))).map(([name, text]) =>
       [name, text.split("\n")])), null, 1) + "\n");
     const sections = JSON.parse(readFileSync(join(import.meta.dir, REFERENCE), "utf8")) as Record<string, string[]>,
-      [host, project, agent] = BLOCKS.map(b => b.map(([name]) => sections[name]!.join("\n")).join("")), note = sections["The note for subagents"]!.join("\n");
-    expect(main).toEqual([host!, project!]);
-    expect(plain).toEqual([host!, project!, note]);
-    expect(custom).toEqual([host!, project!, agent!]);
+      of = (...names: string[]): string => names.map(n => sections[n]!.join("\n")).join(""), saved = of("Your functions", "Your skills"),
+      shared = BLOCKS.slice(0, 3).map(b => of(...b.map(([name]) => name)));
+    expect(main).toEqual([...shared, saved]);
+    expect(plain).toEqual([...shared, saved + of("The note for subagents")]);
+    expect(custom).toEqual([...shared, saved + of("The custom agent", "The note for subagents")]);
   });
   test("emptyPartsLeaveNoBlock", () => {
     const [host, project, ...more] = Prompt.build({ context: null });
@@ -58,24 +59,29 @@ describe("PromptBlocksTest", () => {
     await bare.turn("something else");
     const all = [rich, bare].flatMap(s => ["main", "sub-1", "sub-2"].map(name => blocks(s, name)));
     expect(new Set(all.map(b => b[0])).size, "block 1").toBe(1);
-    expect(new Set(all.map(b => b[1])).size, "block 2 is each project's own").toBe(2);
-    expect(all.map(b => b.length), "a main agent that runs as a custom agent has a third block").toEqual([3, 3, 3, 2, 3, 3]);
+    expect(new Set(all.map(b => b[1])).size, "block 2 is that of each project's tools").toBe(2);
+    expect(new Set(all.map(b => b[2])).size, "block 3 is each project's own").toBe(2);
+    expect(all.map(b => b.length)).toEqual([4, 4, 4, 4, 4, 4]);
     for (const own of [root, "Use tabs.", "Short lines.", "Answer briefly.", "fn.greet", "- polite:", "- gitv:", "- gone (", "Leads the others."]) {
       expect(all[0]!.slice(1).join(""), own).toContain(own);
       expect(all[0]![0], own).not.toContain(own);
     }
   });
-  test("aSubagentSharesTheMainAgentsFirstTwoBlocks", async () => {
+  test("aSubagentSharesTheMainAgentsFirstThreeBlocks", async () => {
     await using s = await openSubs({ trusted: true, before: full, subs: {}, replies: [spawn({}, { agent: "reviewer" }), "done",
       js("api.saveFunction({name: 'more', description: 'More.', code: 'function more() { return 1; }', scope: 'user'});"), spawn({}), "done"] });
     await s.turn("go");
-    for (const name of ["sub-1", "sub-2"]) expect(blocks(s, name).slice(0, 2), name).toEqual([...blocks(s)]);
-    expect(blocks(s, "sub-1")[2]).toStartWith("\n# You are a subagent\n");
-    expect(blocks(s, "sub-2")[2]).toMatch(/^\n# You are the agent "reviewer"\n[^]*\n# You are a subagent\n/);
+    for (const name of ["sub-1", "sub-2"]) {
+      expect(blocks(s, name).slice(0, 3), name).toEqual(blocks(s).slice(0, 3));
+      // Anthropic doesn't find the system prompt's last block again once another follows it, so what is shared must never be the last.
+      expect([blocks(s).length, blocks(s, name).length], name).toEqual([4, 4]);
+    }
+    expect(blocks(s, "sub-1")[3]).toBe(blocks(s)[3]! + blocks(s, "sub-1")[3]!.slice(blocks(s)[3]!.length));
+    expect(blocks(s, "sub-1")[3]!.slice(blocks(s)[3]!.length)).toStartWith("\n# You are a subagent\n");
+    expect(blocks(s, "sub-2")[3]!.slice(blocks(s)[3]!.length)).toMatch(/^\n# You are the agent "reviewer"\n[^]*\n# You are a subagent\n/);
     await s.turn("save one");
-    const [host, project] = blocks(s, "sub-3");
-    expect(host, "a new function leaves block 1 as it is").toBe(blocks(s)[0]!);
-    expect(project).toContain("- fn.more() — More.");
+    expect(blocks(s, "sub-3").slice(0, 3), "a new function leaves what is shared as it is").toEqual(blocks(s).slice(0, 3));
+    expect(blocks(s, "sub-3")[3]).toContain("- fn.more() — More.");
     expect(blocks(s, "main", 4), "the main agent's own prompt stays").toEqual([...blocks(s)]);
   });
 });
@@ -88,7 +94,7 @@ describe("PromptBlocksReadersTest", () => {
       full({ tmp: at, home, root });
       await using s = await openSubs({ trusted: true, home, root, ...name !== null && { agent: await Agents.resolve(home, root, true, name) } });
       expect(whole(s)).toContain("# Your skills");
-      expect(s.loop.system, "a custom agent has a block of its own").toHaveLength(name === null ? 2 : 3);
+      expect(s.loop.system.at(-1)!.includes("# You are the agent"), "the custom agent's part is in the last block").toBe(name !== null);
       expect(s.loop.context()).toMatchObject({ tokens: estimate(whole(s)), estimated: true });
     }
   });
