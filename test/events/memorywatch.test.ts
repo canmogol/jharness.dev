@@ -446,7 +446,9 @@ describe.if(LINUX)("what processes hold", () => {
   // The other's is started by a process that isn't below this one, as another session's isn't.
   test("another JHarness's sandbox is known by its mark", async () => {
     const [bwrap, ...rest] = BWRAP, mark = ["--unsetenv", "JHARNESS_RUN_" + "0".repeat(32)];
-    const HOLD = "x = b'x' * (45 << 20); open('/tmp/x', 'wb').write(b'x' * (15 << 20)); import os; os.fork() or os._exit(0)", ends: (() => void)[] = [];
+    // Its child has ended before it says so, or what both hold would count twice; nobody has asked how it ended.
+    const HOLD = "x = b'x' * (45 << 20); open('/tmp/x', 'wb').write(b'x' * (15 << 20)); "
+      + "import os; c = os.fork() or os._exit(0); os.waitid(os.P_PID, c, os.WEXITED | os.WNOWAIT)", ends: (() => void)[] = [];
     const beside = async (more: readonly string[], around: readonly string[] = []): Promise<void> => {
       const p = Bun.spawn([...around, "/bin/sh", "-c", '"$@" & echo $!; wait', "sh", bwrap!, ...more, ...rest.filter(o => o !== "--die-with-parent"), "/usr/bin/python3", "-I", "-c", HOLD + "\nprint('up', flush=True)\nimport time\ntime.sleep(60)"], { env: { ...process.env }, stdout: "pipe" }), said = p.stdout.getReader();
       let text = "";

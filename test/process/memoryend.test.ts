@@ -111,8 +111,8 @@ describe.if(LINUX)("a program that is ended for want of memory", () => {
   test("one that is being stopped already isn't ended once more, nor its end put down to the system's kills", async () => {
     // Out of time first: a git that takes its two seconds.
     r.waiting = async ended => { await Promise.race([ended, holding()]); return false; };
-    const git = r.run(script(b.ws, `trap '' TERM; ${HOLDS}`, "git"), [], b.ws, 20_000, { askFirst: true });
-    await holding();
+    const asked = join(b.ws, "asked"), git = r.run(script(b.ws, `trap 'touch asked' TERM; ${HOLDS} & wait; wait`, "git"), [], b.ws, 20_000, { askFirst: true });
+    await until("the stop", () => existsSync(asked));
     m.runsShort();
     m.killed(1);
     const x = await git;
