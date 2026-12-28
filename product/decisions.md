@@ -5320,7 +5320,7 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 - *A mark on the last block:* the last message's mark covers it.
 - *Three blocks (JHarness, the project with functions and skills, the agent), the shape accepted first:* the main agent's prompt ended with the project's block, and Anthropic's cache doesn't find a prompt's last block again when another follows it. A session's first subagent read 74 % of its prompt from the cache, not the 95 % wanted (live eval, 2026-12-28).
 
-**Changes:** D-078's one mark on the system prompt becomes three, one after each of the first three blocks.
+**Changes:** D-078's one mark on the system prompt becomes three, one after each of the first three blocks. Once old results were let go, one or two of the three move to messages (D-314).
 
 ## D-313 — JHarness in containers and Kubernetes pods
 **Status: Accepted by the user, 2026-12-28.** Spec 247, which is being built.
@@ -5356,9 +5356,13 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 | When | After a pause longer than the prompt cache lasts, when it costs nothing; or once about 40,000 tokens (at most a quarter of the window) can go |
 | What | Only what code printed or returned, from 2,000 characters on; never the last 5 results; at least 5,000 tokens at once |
 | Copies | Up to 8 MB for each agent, the main agent's in its private session file |
+| Compaction | The summary is written from the results as they were, from their copies |
+| Cache marks (changes D-312) | Once there is a note, the last message that has one is marked; after a letting go, until the next answer, the one that was the last before too. Of the system prompt's three marks those stay for which the 4 leave room: the project's block, then the host's, then the tools'. Without a note nothing changes |
 | Setting | `agent.letGoAt`; 0 turns it off |
 
-**Why:** results were 68 % of all characters in the live eval's conversations, most are used once, and each request sends them again. A token read from the cache costs a twenty-fifth of one written, so letting go pays only rarely and in large steps.
+**Why:** results were 68 % of all characters in the live eval's conversations, most are used once, and each request sends them again. A token read from the cache costs a twenty-fifth of one written, so letting go pays only rarely and in large steps. An entry is made only at a mark and found from at most 20 blocks behind it, so without a mark at the last note everything after the system prompt would be written again each time.
+
+**What it costs, estimated** (a simulation with the documented cache rules, spec 248): in a window of 1,000,000 tokens 22 % to 66 % less, in one of 200,000 with pauses 6 % to 37 % less. In a window of 200,000 without pauses 5 % to 15 % more than compacting, when a fifth of the results is read again; there the gain is that no summary replaces the conversation.
 
 **Rejected:**
 - *A note that says "run the code again", without copies:* a build or a commit would run twice, and a file may have changed.

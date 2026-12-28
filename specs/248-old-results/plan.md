@@ -21,6 +21,7 @@ Spec: `spec.md` · Status: Accepted · Created: 2026-12-28
 | --- | --- |
 | `src/agent/oldresults.ts` (new) | Everything about it: which messages are results and how long their printed part is, what may go, when, the note, the copies and their limit, `get(n)`. No clock and no provider inside: it is told the time, the limit and the reason, so it can be tested alone |
 | `src/agent/agentloop.ts` | `#step` registers each result with the length of its printed part. Before `#compactIfFull`, each round asks `oldresults` whether something goes. Clear, rewind, compaction, snapshot and restore tell it what stayed |
+| `src/llm/` | `ChatRequest.marks` names messages; the Anthropic provider marks them besides the last one, and gives the system prompt what is left of the 4. An error says whether an answer had begun |
 | `src/agent/sessionstate.ts` | One more field beside the conversation, `oldResults`: the results' positions, numbers and lengths, and the copies. `version` stays 1, as older versions skip fields they don't know |
 | `src/agent/sessionopen.ts`, `subagentrunner.ts` | Set `letGoAt` on each loop and give each agent's services its own copies; a resumed session also gives the time it was saved |
 | `src/host/api/`, `hostapi.ts`, `apiservices.ts`, `assets/api.d.ts` | `api.oldResult(n)`; plugins and hooks don't have it |
@@ -34,6 +35,8 @@ Spec: `spec.md` · Status: Accepted · Created: 2026-12-28
 - **Providers.** `cacheTtl` says how long the cache lasts. Without one, Anthropic with the cache off uses the smallest amount, any other server goes by size.
 - **Order.** Letting go comes before compaction, and compaction then sees the smaller size. A one-off request, such as a compaction's, doesn't count as this conversation's last.
 - **Results read again** are results like any other, and may go again.
+
+- **The prompt cache.** The loop knows the last message with a note, and between a letting go and the next answer the one before; undo, rewind, compaction, resume and another model leave them right or none. `test/support/promptcache.ts` has the documented rules and counts what each request reads.
 
 ## What can go wrong
 

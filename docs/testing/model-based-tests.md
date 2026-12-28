@@ -8,7 +8,7 @@ the real terminal UI and session through random sequences of steps, and TLC chec
 | `SessionFlowModelTest` | Random step sequences from a seed against the live terminal UI, session, agent loop, subagents and questions, the real state compared with the model's after every step; fixed sequences for the bugs it found | `test/cli/sessionflow.test.ts` |
 | `InterruptRaceTest` | A late Esc neither cancels nor marks the next turn | `test/agent/loop.test.ts` |
 | `test/agent/orders.test.ts` | What the model leaves out: prompts, Esc, answers, other models and modes, reloads, compactions, undo and the session's end in random orders, against a model that is slow, fails or never answers. It has no model of the states, but checks what must hold in each | the same file |
-| `test/agent/letgomodel.test.ts` | What each request must hold when old results are let go (spec 248): turns, stops, errors, compactions, undo, rewind, clear, resume and other models in random orders, against a model that keeps every message as it was. The loop is real, its engine and provider are not, so thousands of orders take seconds | the same file |
+| `test/agent/letgomodel.test.ts` | What each request must hold when old results are let go (spec 248): turns, stops, errors, compactions, undo, rewind, clear, resume and other models in random orders, against a model that keeps every message as it was. It checks the cache marks and what a compaction's request holds too. The loop is real, its engine and provider are not, so thousands of orders take seconds | the same file |
 | `scripts/tlc-check.sh` | TLC on `tla/SessionFlow.tla`: every invariant and property holds; the flow before the spec's fixes breaks them | `ci.yml`'s `tla` job, every PR |
 
 ## The flow

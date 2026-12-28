@@ -18,17 +18,22 @@ A token read from the cache costs a twenty-fifth of one written (Opus 5.6: $0.20
 | **In the middle of work, once about 40,000 tokens of old results have piled up** | What follows the first replaced result is written once more | The old results in every later request, and a compaction later or not at all |
 | In the middle of work, for less | The same | Less than it costs |
 
-A simulation with step sizes from the live eval and Opus 5.6's prices, in which a fifth of what was let go is read again. **These are estimates, not measurements:**
+A simulation with JHarness's own loop and requests against a cache that follows Anthropic's documented rules, at Opus 5.6's prices: turns of 1 to 8 steps, 24 random sessions a row, and a fifth of what was let go is read again. **These are estimates, not measurements:**
 
-| Session | Context window | Today | With this spec |
+| Session | Context window | Without letting go | With it |
 | --- | --- | --- | --- |
-| 25 turns, a pause before about every third | either | $4.50 | $3.79 |
-| 40 turns, results three times as large, pauses | 1,000,000 | $23.09 | $10.87 |
-| The same | 200,000 | $11.66, 2.2 compactions | $10.75, 0.4 compactions |
-| The same without pauses | 1,000,000 | $10.91 | $7.18 |
-| The same without pauses | 200,000 | $7.20, 2.2 compactions | $7.27, 0.6 compactions |
+| 25 turns, results of about 5,000 characters, a pause before every third turn | 1,000,000 | $6.71 | $4.21 |
+| The same | 200,000 | $6.64, 0.6 compactions | $4.21, none |
+| 40 turns without pauses, the same results | 1,000,000 | $7.74 | $6.05 |
+| The same | 200,000 | $5.77, 1.0 compactions | $6.05, none |
+| 40 turns, results of about 15,000 characters, pauses | 1,000,000 | $38.84 | $13.36 |
+| The same | 200,000 | $14.23, 4.2 compactions | $13.36, none |
+| The same without pauses | 1,000,000 | $18.38 | $10.26 |
+| The same | 200,000 | $8.92, 4.2 compactions | $10.28, none |
 
-Short sessions stay as they are. With a small window the gain isn't money but fewer compactions, each of which replaces the conversation by a summary.
+- In a window of 1,000,000 tokens letting go saves 22 % to 66 %. In one of 200,000 it saves 6 % to 37 % when there are pauses. Short sessions stay as they are.
+- In a window of 200,000 tokens and without pauses it costs 5 % to 15 % **more** than compacting. If nothing is read again it costs the same or a little less ($5.26 against $5.83, and $8.87 against $9.02). What it buys there is that the conversation isn't replaced by a summary; what the agent has to find out again after one isn't in these figures.
+- Limits of 20,000, 60,000 and 80,000 tokens cost within 15 % of 40,000 in every row.
 
 ## What the model sees
 
@@ -61,7 +66,8 @@ Result of your code:
 | Cache off | With `"promptCache": false` the 5,000 are enough | Every request pays for everything |
 | A server that caches by itself (`openai-compatible`) | By size only | JHarness doesn't know how long its cache lasts |
 | Subagents | The same rules, each with its own conversation | An idle one that is asked again after a pause gains most. Their copies live as long as they do |
-| Compaction | Unchanged. It comes later, and works on what is there | |
+| Compaction | It comes later. The summary is written from the results as they were, from their copies, as these go with the messages | A fact in the middle of a result would be lost for good |
+| The prompt cache (`anthropic`) | The last message with a note has a cache mark, and until the next answer the one that was the last before it too. The system prompt has the marks that are left: first the project's block, then JHarness's, then the tools' | Anthropic makes entries only at marks and looks back 20 blocks from each. Without these, everything after the system prompt would be written again each time results go |
 | Undo and rewind | Unchanged: no message is added or removed | |
 
 **The copies.** JHarness keeps each result it let go, for this agent only, up to 8 MB in all; beyond that the oldest is dropped, and `api.oldResult` then says to run the code again. The main agent's copies are saved with the session (the same private file that holds the conversation today), so they are there after `--resume` and in a `--fork`. `/clear`, a compaction, `/undo` and `/rewind` drop those whose messages they remove. Numbers are never used twice in a session.
@@ -89,11 +95,12 @@ Result of your code:
 | AC-04 | In a replaced message only the printed part changes. Instruction files, checks, hook notes and user notes in the same message stay, byte for byte. |
 | AC-05 | `api.oldResult(n)` gives the result exactly as the model first got it, to the agent that made it and to no other. For a number never let go, or dropped, it says what to do instead. |
 | AC-06 | After `--resume` and in a `--fork` the notes and copies are there. A session saved by 0.0.7 opens, and its results stay as they are; 0.0.7 opens one saved by this version, without the copies. |
-| AC-07 | `/undo`, `/rewind`, `/clear` and compaction do what they do today, also right after results were let go. |
+| AC-07 | `/undo`, `/rewind`, `/clear` and compaction do what they do today, also right after results were let go. A summary is written from the results as they were. |
 | AC-08 | A copy goes nowhere else: not into the session log, events, or another agent's answers. The canary leak test covers `api.oldResult`. |
 | AC-09 | `"letGoAt": 0` turns all of it off, and the messages of each request are then byte for byte today's. (The system prompt has one more line for everybody, the description of `api.oldResult`.) |
 | AC-10 | The line, the row in `/context` and the event have the same numbers. |
-| AC-11 | In a live eval with `letGoAt` set low, Opus 5.6 and Sonnet 5.6 solve a new, longer task, which needs an early result again at its end, as often as without letting go. The other 24 tasks are too short for it: in the 48 conversations of the last full eval nothing would have gone at any setting, so they stay as they are. |
+| AC-11 | In a live eval with `letGoAt` set low, Opus 5.6 and Sonnet 5.6 solve a new, longer task, which needs an early result again at its end, as often as without letting go. The other 24 tasks are too short for it: in the 48 conversations of the last full eval nothing would have gone at any setting, so they stay as they are. Three runs for each model and setting can show only a gross difference. |
+| AC-12 | A request has at most 4 cache marks. After results went a second time, all that was sent up to the last note before is read from a cache with Anthropic's documented rules. With no note in the conversation the marks are today's. |
 
 ## Out of scope
 
@@ -101,6 +108,7 @@ Result of your code:
 - **Asking a model what is still needed.** It costs a request each time.
 - **Anthropic's own way of clearing tool results.** It works on tool calls, which JHarness doesn't use.
 - **Warming the cache during a pause** with empty requests.
+- **Letting go when the user switches models.** Another model has no cache of this conversation, so that would cost nothing either; to be looked at when it turns out to matter.
 - **Message threads:** the next item. A thread ends whenever earlier messages change, which fits, as that happens rarely.
 
 ## Dependencies and assumptions
