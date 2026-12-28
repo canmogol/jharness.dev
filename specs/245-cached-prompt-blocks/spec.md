@@ -1,6 +1,6 @@
 # Spec 245 — The system prompt in cached blocks
 
-Status: Draft · Phase: Bun · Created: 2026-12-27
+Status: Done · Phase: Bun · Created: 2026-12-27
 
 ## Summary
 

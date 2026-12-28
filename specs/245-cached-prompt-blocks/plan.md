@@ -1,6 +1,6 @@
 # Plan 245 — The system prompt in cached blocks
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-27
+Spec: `spec.md` · Status: Done · Created: 2026-12-27
 
 ## Constitution check
 
