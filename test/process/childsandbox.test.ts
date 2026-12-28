@@ -13,12 +13,14 @@ import { deniedInWorkspace, hidden, hides, hidesWorkspace, jharnessFolder, pins,
 import { sorted, TMP, userHome, userHomeForTests } from "../../src/process/hostpaths.ts";
 import { HostSockets } from "../../src/process/hostsockets.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
+import { modeArgs } from "../../src/reviewer/mode.ts";
+import { HELPER_GRANTS } from "../../src/process/modelhelper.ts";
 import { DENIED_FILES, grants, MAX_HIDDEN_FILES, NO_GRANTS, policy, ProxyRoute, sessionPolicy, type Grants, type Policy, type Reads } from "../../src/process/policy.ts";
 import { RootAllowlist } from "../../src/process/rootallowlist.ts";
 import { machRule, quote, seatbeltProfile, userTemp } from "../../src/process/seatbelt.ts";
 import { bubblewrap, NEW } from "../support/bubblewraps.ts";
 import { cleanUp, dir, file, link, temp } from "../support/help.ts";
-import { box, failure, helperGrants, host, LINUX, MAC, output, policyOf, runner, runs, sandbox, script, type Box } from "../support/sandbox.ts";
+import { box, failure, host, LINUX, MAC, output, policyOf, runner, runs, sandbox, script, type Box } from "../support/sandbox.ts";
 
 afterEach(cleanUp);
 afterAll(() => rmSync(dirname(emptyFile()), { recursive: true })); // bun test ends without telling the program
@@ -58,7 +60,7 @@ describe("ChildSandboxTest", () => {
   // them; trustd stays reachable for TLS trust.
   test("seatbeltProfileDeniesTheKeychain", () => {
     const keychains = userHome() + "/Library/Keychains";
-    const all = grants({ writable: [keychains], network: true, loopback: true, semaphores: true, userTemp: true });
+    const all = grants({ writable: [keychains], network: true, loopback: true, userTemp: true });
     const services = ["SecurityServer", "securityd", "securityd.systemkeychain", "securityd.xpc", "securityd.general", "securityd.ckks", "securityd.sos",
       "securityd.aps", "security.octagon", "security.kcsharing", "security.escrow-update", "security.KeychainStasher", "security.cloudkeychainproxy3",
       "keychainsharingmessagingd", "security.agent", "security.agent.login", "ctkd.token-client", "ctkd.slot-client"];
@@ -73,12 +75,9 @@ describe("ChildSandboxTest", () => {
     }
   });
 
-  test("semaphoresOnlyForTheModelHelper", () => {
-    const kernels = b.home + "/.cache/jharness/models/kernels", helper = seatbeltProfile(policyOf(b), grants({ writable: [kernels], semaphores: true }));
-    has(helper, "(allow ipc-posix-sem)");
-    lacks(helper, "network-outbound");
-    lacks(seatbeltProfile(policyOf(b), grants({ writable: [kernels] })), "ipc-posix-sem");
-    lacks(seatbeltProfile(policyOf(b)), "ipc-posix-sem");
+  test("noChildGetsSemaphores", () => {
+    for (const g of [NO_GRANTS, HELPER_GRANTS, grants({ network: true, loopback: true, userTemp: true, serves: 8080 })])
+      lacks(seatbeltProfile(policyOf(b), g, g.network ? route() : null), "ipc-posix-sem");
   });
 
   test("buildGrantsAddCachesAndOnlyTheProxyPort", () => {
@@ -197,40 +196,42 @@ describe("ChildSandboxTest", () => {
   });
 
   test("theModelHelperGetsNoWorkspace", () => {
-    const { ws, base, childTmp } = b, kernels = base + "/models/kernels", exe = base + "/bin/jharness-model-helper", g = helperGrants(kernels);
-    const argv = [exe, "serve", "--weights", base + "/models/laya-q8_0.gguf", "--kernel-cache", kernels];
+    const { ws, base, childTmp } = b, exe = base + "/bin/jharness", g = HELPER_GRANTS;
+    const argv = [exe, ...modeArgs(base + "/models/laya-q8_0.gguf")];
+    expect(g).toEqual({ ...NO_GRANTS, noWorkspace: true });
     expect(hidesWorkspace(policyOf(b), g, argv, base + "/models")).toBeTrue();
     const a = joined(policyOf(b), base + "/models", g, null, { hideWorkspace: true });
     lacks(a, `--bind ${ws} `);
-    has(a, `--tmpfs ${ws} --remount-ro ${ws}`, `--bind ${kernels} ${kernels}`, `--bind ${childTmp} ${childTmp}`);
+    has(a, `--tmpfs ${ws} --remount-ro ${ws}`, `--bind ${childTmp} ${childTmp}`);
+    expect(a.match(/ --bind /g), "the only folder it can write to").toHaveLength(1);
     const lines = seatbeltProfile(policyOf(b), g, null, { hideWorkspace: true }).split("\n"), writes = lines.find(l => l.startsWith("(allow file-write*"))!;
     lacks(writes, `"${ws}"`);
-    has(writes, `"${kernels}"`, `"${childTmp}"`);
+    expect(writes).toStartWith(`(allow file-write* (subpath ${quote(childTmp)}) (literal "/dev/null")`);
     expect(lines.some(l => l.startsWith("(deny file-read*") && l.includes(`"${ws}"`))).toBeTrue();
     // Something it needs inside the workspace (a build from source run there): readable, still not writable.
-    expect(hidesWorkspace(policyOf(b), g, [ws + "/target/jharness-model-helper", "serve"], base)).toBeFalse();
+    expect(hidesWorkspace(policyOf(b), g, [ws + "/target/jharness"], base)).toBeFalse();
     const kept = joined(policyOf(b), base, g);
     has(kept, `--ro-bind ${ws} ${ws}`);
     lacks(kept, `--bind ${ws} `.replace("--", " --"));
     // Every other child still gets the workspace.
-    expect(hidesWorkspace(policyOf(b), grants({ writable: [kernels] }), argv, base)).toBeFalse();
+    expect(hidesWorkspace(policyOf(b), NO_GRANTS, argv, base)).toBeFalse();
     has(joined(policyOf(b), ws), ` --bind ${ws} ${ws}`);
   });
 
   test("aChildWithTheHelpersGrantsCantTouchTheWorkspace", async () => {
-    const s = await sandbox(policyOf(b)), kernels = dir(b.base, "kernels");
+    const s = await sandbox(policyOf(b)), models = dir(b.base, "models");
     file(b.ws + "/secret.txt", "PROJECT-SECRET\n");
     const probe = script(b.outside, [`echo bad > ${b.ws}/planted.txt 2>/dev/null || echo ws-write-denied`, `cat ${b.ws}/secret.txt 2>/dev/null || echo ws-read-denied`,
-      `echo ok > ${kernels}/k.bin && echo kernels-ok`, "echo ok > \"$TMPDIR/t\" && echo tmp-ok"].join("\n"));
-    const l = await runner(s).start(probe, [], kernels, { grants: helperGrants(kernels) });
+      `echo bad > ${models}/planted.bin 2>/dev/null || echo models-write-denied`, "echo ok > \"$TMPDIR/t\" && echo tmp-ok"].join("\n"));
+    const l = await runner(s).start(probe, [], "/", { grants: HELPER_GRANTS });
     await l.stdin.end();
     const o = await new Response(l.stdout).text();
     await l.awaitExit(10_000);
     await l.close();
-    has(o, "ws-write-denied", "ws-read-denied", "kernels-ok", "tmp-ok");
+    has(o, "ws-write-denied", "ws-read-denied", "models-write-denied", "tmp-ok");
     lacks(o, "PROJECT-SECRET");
     expect(existsSync(b.ws + "/planted.txt")).toBeFalse();
-    expect(existsSync(kernels + "/k.bin")).toBeTrue();
+    expect(existsSync(models + "/planted.bin")).toBeFalse();
   });
 
   test("noSandboxNoProcess", async () => {

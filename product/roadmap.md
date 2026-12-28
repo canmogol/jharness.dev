@@ -337,7 +337,7 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [ ] Nightly and weekly runs: soak, load, Linux against macOS, live evals; bounds measured with the Bun programs, engines included
 - [ ] An alert when a new Bun version is out, and Dependabot for the actions and development packages
 - [ ] Speed: benchmarks with limits, and a small turn that doesn't take twice as long as in 0.0.6
-- [ ] The local reviewer without a Java program: a study of what can run the Laya model in place of 0.0.6's `jharness-model-helper`, measured on the same 146 cases, then its replacement; whoever doesn't use the reviewer shouldn't have to download it (user, 2026-12-27)
+- [x] The local reviewer without a Java program: a mode of `jharness` runs Laya with the same scores, three times as fast and in a quarter of the memory; 54 MB less in each install, and nothing to download for whoever doesn't use it (D-311, spec 244)
 - [ ] The file rules agree everywhere: a home, a folder above it or `/` in `files.mounts` is refused as `/mount` refuses it; deny-listed links that lead upwards or to system folders don't stop processes; an unreadable folder is named as that; a test that all places agree on what is hidden (from spec 236)
 - [ ] A deny-listed link and the file it leads to are one (D-257; specs 236 and 237 as planned for Java, in one)
 - [ ] One check for every word of git's that may name a hidden file, with the word tables of spec 235's tests

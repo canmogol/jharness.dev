@@ -16,7 +16,7 @@
 | `VersionTest.theModulesKeepTheirInternalVersion` | There are no Maven modules |
 | `SessionViewerTest.everyPageFileIsInTheNativeResourceList` | The page's files are imports, so a missing one fails the build |
 | `ModelHelperTest.theStartingThreadLivesAsLongAsTheHelper` | bubblewrap's `--die-with-parent` follows the thread that started it, and there is one thread, which lives as long as the program |
-| `LocalReviewerTest.theScriptShortensTheSameWay` | `scripts/helper-cases.py` measures the model with the original and isn't here; `compare/net` compares the shortening with the original's |
+| `LocalReviewerTest.theScriptShortensTheSameWay` | `scripts/reviewer-cases.py` sends the stored cases as they are, and shortens none; `compare/net` compares the shortening with the original's |
 | `ApiContractTest.nativeMetadataListsEveryHostMethod` | Nothing is found by reflection, so there is no list for a native build |
 | `WriteHookTest.aPathWithoutAHooksFolderIsRefused` | A hook is written by its name into a home or a workspace, never by a path |
 | `HomeWorkspaceTest.theHandOverToTheScreenLosesNoNotice` | Thirty rounds of a race between threads; taking the kept notices and listening is one step here, which `HomeWorkspaceTest` checks once |
@@ -28,8 +28,8 @@
 | `StatusAreaTest.jlineAloneLeavesTheUnchangedRowBlankWhenTheAreaGrows` | It shows a mistake of JLine's, which isn't here |
 | `TuiReaderTest.whenNotReadingRefusesWhileReading` | Rows are drawn by the one thread, while the prompt reads or not |
 | `TuiDictationTest.escWhileTheRowsAreBeingDrawnNeverBlocksThePrompt` | There are no locks: the rows are drawn and Esc is taken by the one thread, one after the other |
-| `HelperTest.all` | `jharness-model-helper` is the original's own program (D-108), whose tests are there |
-| `ArchitectureTest.theModelHelperHasNoNetworkAndStartsNoProcess` | The same; its sandbox is tested here |
+| `ExecutablesTest.theModelHelperComesOnlyFromNextToJharness`, `ReviewerSessionTest.withoutTheHelperEveryReviewAsks`, `ChildSandboxTest.semaphoresOnlyForTheModelHelper` | There is no such program any more (D-311): `theReviewersProgramIsTheRunningJharnessOnly`, `withoutAProgramForItEveryReviewAsks` and `noChildGetsSemaphores` took their places |
+| `HelperTest.theCaseSetsUseRealActions`, `HelperTest.layaRanksFittingActionsAboveMisfits` | The cases are the original's, with the scores it gave them; `scripts/reviewer-cases.py` holds the built program to those scores |
 | `ArchitectureTest.testsSleepOnlyWithAReason`, `ArchitectureTest.theSleepRuleCatchesASleepWithoutAReason` | A rule for Java's tests, whose sleeps held a thread; tests here wait with `until`, or for a time that they are about |
 | `ModelContractTest.theChaosPassRepliesFitTheContract` | `scripts/chaos-check.py` writes its replies itself, and no test here reads them; the chaos tests in `test/` use the checked ones |
 | `LspConnectionTest.theConnectionOutlivesTheThreadThatWroteLast` (0.0.6) | A fault of the fake server's Java pipe, which broke when the thread that wrote to it had ended; there are no threads |

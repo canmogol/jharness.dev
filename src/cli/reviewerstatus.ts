@@ -138,7 +138,7 @@ export class ReviewerStatus {
     switch (this.#helper) {
       case null: return [["code", asText(r["model"])], " at " + asText(r["url"])];
       case "missing": return missing.startsWith("Laya is not downloaded") ?
-        [...laya, ["warning", "not downloaded"], " (run ", ["code", "jharness models pull laya"], ")"] : [...laya, ["error", "can't run: " + missing]];
+        [...laya, ["warning", "not downloaded"], " (run ", ["code", "jharness models pull laya"], ")"] : [...laya, ["error", "can't run: " + missing.replace(/^Laya can't run: /, "")]];
       case "ready": {
         const ms = number(this.#started["loadMs"], -1), mb = number(this.#started["rssMb"], -1);
         const how = [...ms >= 0 ? ["loaded in " + seconds(ms)] : [], ...mb >= 0 ? [grouped(mb) + " MB"] : []];

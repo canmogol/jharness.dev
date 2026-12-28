@@ -41,7 +41,7 @@ bun check && bun test ./test
 ./build.sh linux-x64 linux-arm64 darwin-arm64       # for all three
 ```
 
-`jharness` looks for `jharness-engine`, and for the local reviewer's `jharness-model-helper`, only in its own folder: put them side by side, in a folder that only you can write. The helper is the last Java version's own program; `scripts/model-helper.sh` fetches it by its checksum.
+`jharness` looks for `jharness-engine` only in its own folder: put them side by side, in a folder that only you can write.
 
 ## Where things are
 

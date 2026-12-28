@@ -76,6 +76,18 @@ jobs:
           . ./env.sh
           bun check
 
+      # Spec 244, D-311: the local reviewer's WebAssembly module is checked in; its source, built again by the pinned Zig, gives
+      # the same bytes. Zig's archive is kept by its checksum, so that its site is asked only for a new version.
+      - name: Zig's checksum
+        id: zig
+        run: echo "sha256=$(sed -n 's/  zig-x86_64-linux-.*//p' scripts/zig.sha256)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/dl/zig-*.tar.xz
+          key: zig-${{ steps.zig.outputs.sha256 }}
+      - name: kernel check
+        run: scripts/kernel-check.sh
+
       # Spec 156, D-192: every uses: outside this repository is pinned to a full commit SHA with its release as a
       # comment; the checker's own cases run first.
       - name: action pins

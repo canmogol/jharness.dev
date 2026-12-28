@@ -52,8 +52,8 @@ export const missingRules = (rules: RulesFile): string[] =>
   HOSTS.filter(h => !rules.rules.some(r => r.action === "allow" && r.port === 0 && targetText(r.target) === targetText(rule("allow", h, "models").target)));
 
 export const folderOf = (home: string): string => join(home, ".cache", "jharness", "models");
-/** Where the model helper unpacks its kernel library: the only folder it may write to (AC-04). */
-export const kernelCache = (home: string): string => join(folderOf(home), "kernels");
+/** What the Java model helper of 0.0.7 and earlier unpacked in this folder. */
+const OLD_KERNELS = "kernels";
 const MAX_REDIRECTS = 5;
 /** How long a server may take to begin its answer, and then, unlike in the original, to send more of it, in milliseconds. */
 export const WAITS = { head: 30_000, more: 60_000 };
@@ -106,11 +106,12 @@ export class ModelStore {
       if (tmp !== null) rmSync(tmp, { force: true });
     }
   }
-  /** Deletes the model's file; says whether there was one. */
+  /** Deletes the model's file, and what an earlier version kept beside it for that model; says whether there was a file. */
   remove(m: LocalModel, bus: EventBus, origin: Origin): boolean {
     const path = this.path(m);
     try { unlinkSync(path); }
     catch (e) { if (isNotFound(e)) return false; throw e; }
+    if (m.name === LAYA.name) rmSync(join(this.folder, OLD_KERNELS), { recursive: true, force: true });
     bus.publish(origin, "model.removed", { model: m.name, path });
     return true;
   }

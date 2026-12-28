@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { readFileSync, renameSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { EventBus, type Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
+import * as P from "../../src/events/paths.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { Executable } from "../../src/process/executables.ts";
-import { helperGrants, lastLines, ModelHelper, modelHelperOf, signalName, STDERR_CHARS, type HelperProcess } from "../../src/process/modelhelper.ts";
+import { lastLines, ModelHelper, modelHelperOf, signalName, STDERR_CHARS, type HelperProcess } from "../../src/process/modelhelper.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import { ProcessRunner } from "../../src/process/runner.ts";
 import { CEILING, expectedMs, FLOOR, LONG_CHARS, reviewBudget, SHORT_CHARS, TARGET_MS, UNCALIBRATED } from "../../src/process/reviewbudget.ts";
-import { cleanUp } from "../support/help.ts";
+import { KNOWN, SMALL } from "../reviewer/small.ts";
+import { cleanUp, dir } from "../support/help.ts";
 import { box, failure, main, policyOf, PYTHON, sandbox, until } from "../support/sandbox.ts";
 
 setDefaultTimeout(30_000);
+const BUILT = join(import.meta.dir, "../../bin/here/jharness");
 
 describe("ReviewBudgetTest", () => {
   // The macOS arm64 reference machine's times: about 1.2 s short, 2.4 s with 400 characters.
@@ -38,7 +42,7 @@ describe("ReviewBudgetTest", () => {
 
 /** What a fake helper does. A request whose state has `delayMs` takes that long instead of `answerMs`. */
 interface Script { readonly load?: string | null; readonly loadMs?: number; readonly answerMs?: number; readonly dieAfter?: number }
-const LOAD = "{\"event\":\"load\",\"status\":\"ok\",\"model\":\"laya-q8_0\",\"kernel\":\"rust test\",\"loadMs\":5}";
+const LOAD = "{\"event\":\"load\",\"status\":\"ok\",\"model\":\"laya-q8_0\",\"kernel\":\"test\",\"loadMs\":5}";
 /** Answers each request line with a noul of 0.7, echoing its id. */
 class Fake implements HelperProcess {
   readonly stderr = "";
@@ -122,7 +126,7 @@ describe("ModelHelperTest", () => {
     expect(await ask(h)).toMatchObject({ id: 1, answers: { fits: { noul: 0.7 } } });
     expect((await ask(h)).id).toBe(2);
     expect(h.ready).toBeTrue();
-    expect(bodies("started")).toEqual([{ model: "laya-q8_0", kernel: "rust test", loadMs: 5, rssMb: -1 }]);
+    expect(bodies("started")).toEqual([{ model: "laya-q8_0", kernel: "test", loadMs: 5, rssMb: -1 }]);
     await h.close();
     expect([types(), fakes.length]).toEqual([["started", "stopped"], 1]);
   });
@@ -191,10 +195,10 @@ describe("ModelHelperTest", () => {
   });
 
   /** A real process: a Python program in the OS sandbox. */
-  async function real(code: string): Promise<{ h: ModelHelper; runner: ProcessRunner; kernels: string }> {
-    const b = box(), runner = new ProcessRunner(bus, () => main, 30_000, await sandbox(policyOf(b))), kernels = b.base + "/kernels";
-    return { h: made(new ModelHelper({ launch: () => runner.start(new Executable("jharness-model-helper", PYTHON), ["-I", "-c", code], b.ws), args: [], bus,
-      origin: () => main, calibrates: false })), runner, kernels };
+  async function real(code: string): Promise<{ h: ModelHelper; runner: ProcessRunner }> {
+    const b = box(), runner = new ProcessRunner(bus, () => main, 30_000, await sandbox(policyOf(b)));
+    return { h: made(new ModelHelper({ launch: () => runner.start(new Executable("jharness", PYTHON), ["-I", "-c", code], b.ws), args: [], bus,
+      origin: () => main, calibrates: false })), runner };
   }
   // Spec 153, AC-05: its exit code, the signal when one killed it, and its last lines of stderr, not one start-up line; its process record is closed with the
   // exit code.
@@ -285,10 +289,10 @@ os._exit(137)`);
     expect(["started", "failed"].map(t => bodies(t).length)).toEqual([2, 2]);
   });
   test("aHelperThatCantStartFails", async () => {
-    const h = made(new ModelHelper({ launch: () => { throw new OperationException("cannot run jharness-model-helper: no OS sandbox (bwrap is missing)"); },
+    const h = made(new ModelHelper({ launch: () => { throw new OperationException("cannot run jharness: no OS sandbox (bwrap is missing)"); },
       args: [], bus, origin: () => main }));
     h.start();
-    expect(await fails(h)).toStartWith("cannot start the model helper: cannot run jharness-model-helper: no OS sandbox (bwrap is missing)");
+    expect(await fails(h)).toStartWith("cannot start the model helper: cannot run jharness: no OS sandbox (bwrap is missing)");
   });
   test("closingStopsIt", async () => {
     const h = started();
@@ -328,13 +332,40 @@ os._exit(137)`);
   });
 
   test("startsTheHelperWithTypedArguments", async () => {
-    const { runner, kernels } = await real(""), weights = "/models/laya-q8_0.gguf",
-      h = made(modelHelperOf(runner, new Executable("jharness-model-helper", "/usr/bin/true"), { weights, kernelCache: kernels, cwd: "/" }, bus, () => main));
-    expect(h.args).toEqual(["serve", "--weights", weights, "--kernel-cache", kernels]);
-    // No network; the kernel cache only; semaphores for the native image's signal dispatcher on macOS; no workspace (spec 153).
-    expect(helperGrants(kernels)).toMatchObject({ writable: [kernels], network: false, loopback: false, semaphores: true, noWorkspace: true });
+    const { runner } = await real(""), weights = "/models/laya-q8_0.gguf", h = made(modelHelperOf(runner, new Executable("jharness", "/usr/bin/true"), weights, bus, () => main));
+    expect(h.args).toEqual(["__reviewer", "--weights", weights]);
+  });
+
+  const renamed = (from: string, to: string): string => { renameSync(from, to); return to; };
+  /** The built program in the sandbox, with the small model as its weights. */
+  const built = async (path = "laya-q8_0.gguf"): Promise<{ h: ModelHelper; weights: string }> => {
+    const b = box(), weights = `${dir(b.base, "models")}/laya-q8_0.gguf`;
+    writeFileSync(weights, readFileSync(SMALL));
+    const real = new ProcessRunner(bus, () => main, 30_000, await sandbox(policyOf(b)));
+    // JHarness never says which weights are the right ones: the program knows Laya's. These are others.
+    const runner = { start: (...[exe, args, ...more]: Parameters<ProcessRunner["start"]>) => real.start(exe, [...args, ...KNOWN()], ...more) };
+    return { h: made(modelHelperOf(runner, new Executable("jharness", BUILT), P.resolve(P.parent(weights)!, path), bus, () => main)), weights };
+  };
+  test("the built program runs the model in the sandbox, without network, project or a folder of its own", async () => {
+    const { h, weights } = await built();
     h.start();
-    await until("the failed load", () => bodies("failed").length > 0);
-    expect(existsSync(kernels)).toBeTrue(); // made for the sandbox to bind
+    expect(await ask(h)).toMatchObject({ id: expect.any(Number), answers: { fits: { noul: expect.any(Number) } } });
+    await until("the calibration", () => bodies("calibrated").length > 0);
+    expect(bodies("started")).toMatchObject([{ model: "laya-q8_0", kernel: "wasm simd128" }]);
+    expect(events.find(e => e.type === "process.started")!.body).toMatchObject({ executable: "jharness", network: false, loopback: false, args: ["__reviewer", "--weights", weights, ...KNOWN()] });
+    await h.close();
+    expect(events.filter(e => e.type === "process.started"), "and starts nothing").toHaveLength(1);
+    expect(types().at(-1)).toBe("stopped");
+  });
+  test("weights that are gone or damaged are a load that fails, with the reason", async () => {
+    const { h } = await built("none.gguf");
+    expect(await fails(h)).toStartWith("the model helper could not load Laya: no weights at /");
+    // A model kept elsewhere, as on another disk, with a link in its place.
+    const { h: linked, weights: at } = await built("linked.gguf");
+    symlinkSync(renamed(at, P.resolve(P.parent(P.parent(at)!)!, "elsewhere.gguf")), P.resolve(P.parent(at)!, "linked.gguf"));
+    expect(await ask(linked)).toHaveProperty("answers");
+    const { h: other, weights } = await built();
+    truncateSync(weights, 3000);
+    expect(await fails(other)).toBe("the model helper could not load Laya: the weights file is damaged: it ends inside its header");
   });
 });

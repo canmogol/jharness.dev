@@ -1,7 +1,7 @@
-// The local reviewer's model process (spec 075, AC-04, AC-05): `jharness-model-helper serve`, started through the runner in the OS sandbox with no network, the
-// kernel cache as its only writable folder.
+// The local reviewer's model process, the model helper (spec 075, D-311): jharness itself in a mode of its own (reviewer/serve.ts), started through the runner
+// in the OS sandbox with no network, no project folder and nothing to write to but the session's temp folder.
 //
-// `start` loads it in the background, so the 2 s load overlaps the session's start. A review that comes while it loads waits for the load (up to LOAD_WAIT);
+// `start` loads it in the background, so the load overlaps the session's start. A review that comes while it loads waits for the load (up to LOAD_WAIT);
 // its own timeout then bounds the answer. Requests go one at a time, each with an id that the helper echoes, so an answer that arrives after its review gave up
 // is dropped instead of answering the next one. If the helper stops, the next review starts it once more; after a second stop, reviews fail and follow the
 // user's onError.
@@ -9,18 +9,16 @@
 // Spec 153: a review that times out restarts the helper, which would otherwise go on computing the abandoned request while the next ones wait behind it and
 // time out too. After each load, two short calibration reviews measure how fast this machine answers, and `budget` says how much request text fits in about 3
 // s. They run only while no review waits, so a review that comes during them waits at most for the one running.
-import { mkdirSync } from "node:fs";
 import type { EventBus, Origin } from "../events/bus.ts";
 import { Bell, SYSTEM, within } from "../events/clock.ts";
 import type { HostType } from "../events/eventtypes.ts";
-import * as F from "../events/files.ts";
 import { isObject, parse, write, type Fields } from "../events/json.ts";
 import { Mutex } from "../events/mutex.ts";
 import * as P from "../events/paths.ts";
+import { modeArgs } from "../reviewer/mode.ts";
 import { Cancel } from "./cancel.ts";
 import type { Executable } from "./executables.ts";
-import { OperationException } from "./operationexception.ts";
-import { grants, type Grants } from "./policy.ts";
+import { grants } from "./policy.ts";
 import { FLOOR, LONG_CHARS, reviewBudget, SHORT_CHARS, TARGET_MS, UNCALIBRATED, type ReviewBudget } from "./reviewbudget.ts";
 import type { Live, ProcessRunner } from "./runner.ts";
 
@@ -84,28 +82,14 @@ async function cancellable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
 }
 
 /**
- * No network; the kernel cache is the only folder it may write to besides the session's temp folder (AC-04). On macOS it may open POSIX semaphores, which a
- * native image's signal dispatcher needs. Spec 153: no workspace, so it can't write the project and, unless the helper or its weights lie inside it, can't read
- * it either: its requests come on stdin.
+ * No network, and the session's temp folder is all it may write to. No workspace either (spec 153), so it can't write the project and, unless its weights lie
+ * inside it, can't read it: its requests come on stdin.
  */
-export const helperGrants = (kernelCache: string): Grants => grants({ writable: [kernelCache], semaphores: true, noWorkspace: true });
+export const HELPER_GRANTS = grants({ noWorkspace: true });
 
-export interface HelperFiles {
-  /** Laya's file, as `jharness models pull laya` wrote it. */
-  readonly weights: string;
-  /** The folder the helper unpacks its Rust kernel into, and the only one it may write to. */
-  readonly kernelCache: string;
-  readonly cwd: string;
-}
-export const modelHelperOf = (runner: ProcessRunner, exe: Executable, { weights, kernelCache, cwd }: HelperFiles, bus: EventBus,
-  origin: () => Origin): ModelHelper => new ModelHelper({
-  bus, origin, args: ["serve", "--weights", weights, "--kernel-cache", kernelCache],
-  launch(args) {
-    // The sandbox binds it, so it must exist first.
-    try { mkdirSync(kernelCache, { recursive: true }); }
-    catch (e) { throw new OperationException(`cannot create ${kernelCache}: ${F.reason(e)}`); }
-    return runner.start(exe, args, cwd, { grants: helperGrants(kernelCache) });
-  },
+/** @param weights Laya's file, as `jharness models pull laya` wrote it, or a link to it */
+export const modelHelperOf = (runner: Pick<ProcessRunner, "start">, exe: Executable, weights: string, bus: EventBus, origin: () => Origin): ModelHelper => new ModelHelper({
+  bus, origin, args: modeArgs(weights), launch: args => runner.start(exe, args, "/", { grants: HELPER_GRANTS }),
 });
 
 export class ModelHelper {

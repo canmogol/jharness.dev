@@ -240,7 +240,6 @@ function refuseReadsInWritable(tools: Map<string, ToolDefinition>, errors: Map<s
   others: readonly Writes[]): void {
   const writes = [
     ...others, { who: "the workspace", folder: workspace }, { who: "the language servers' caches", folder: "~/.cache/jharness/lsp" },
-      { who: "the model helper", folder: "~/.cache/jharness/models/kernels" },
     ...[...tools.values()].flatMap(d => d.writable.map(w => ({ who: "the tool " + d.name, folder: "~/" + w }))),
   ];
   for (const [n, d] of [...tools]) {

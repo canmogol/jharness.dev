@@ -20,7 +20,7 @@ export const NO_PROBE: Readonly<Record<string, string>> = {
   "api.models": "lists the profiles of the settings", "api.waitAgent": "was removed; it only says so",
   "git.pr": "asks the host's API, not git; it sends the title and text the agent wrote and branch names", "git.prList": "asks the host's API, not git",
   "git.prView": "asks the host's API, not git",
-  "process.model-helper": "judges a call's summary; it gets no workspace and no home",
+  "process.model-helper": "judges a call's summary; it gets no workspace and no home, and reads only the model's weights",
   "process.dictation": "turns a recording the user made into text; it gets no workspace and no home",
 };
 /** Each file below src/ that starts a program through ProcessRunner, with the method where one has two kinds, and the kind its probes are listed under. */

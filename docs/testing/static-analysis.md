@@ -54,7 +54,7 @@ check and license allowlist have nothing to check here. What is fetched is check
 | Bun, by `scripts/setup.sh` | Its SHA-256 in `scripts/bun.sha256`, before it is unpacked (`WorkflowSafetyTest#whatIsFetchedToBuildWithIsChecked`) |
 | Bun for another system, by `./build.sh TARGET` | Bun itself, not us (F-36 in [threat-model.md](threat-model.md)). Releases build each system's programs on that system |
 | The development packages: `@types/bun` and what it needs | `bun.lock`; `scripts/setup.sh` installs with `--frozen-lockfile` |
-| The model helper, by `scripts/model-helper.sh` | The SHA-256 of 0.0.6's archives in `scripts/model-helper.sha256` |
+| Zig, by `scripts/kernel-check.sh`, which only that check and a change of the module need | Its SHA-256 in `scripts/zig.sha256`, before it is unpacked |
 | 0.0.6's source, for the comparisons | Its commit, in `scripts/setup.sh` |
 
 To move to another Bun: the version in `scripts/setup.sh`, its checksums in `scripts/bun.sha256`, `@types/bun` in `package.json`,
@@ -67,9 +67,18 @@ Read the difference: a library under a new license may ask for something else th
 table in `THIRD-PARTY-NOTICES.md` up to date by hand. `test/release.test.ts` fails until the texts are the pinned version's.
 
 `scripts/sbom.py` writes the bill of materials of each archive from these files, and `THIRD-PARTY-NOTICES.md` is written by hand (spec 199,
-D-230): Bun and what it holds, the themes and the model helper, with the license texts in `third-party-licenses/`.
+D-230): Bun and what it holds, the works that our own code follows and the themes, with the license texts in `third-party-licenses/`.
 `test/release.test.ts` checks that both name the pinned Bun, that every theme and every work whose code was followed is credited, that each
 component has its texts, that the archive holds each of them, and that none is a template to fill in.
+
+## The local reviewer's module
+
+`src/reviewer/kernel.wasm` is the one built file in the repository (spec 244, D-311): 8 kB, from `src/reviewer/kernel.c` beside it. `scripts/kernel-check.sh`
+builds it again with Zig 0.17.1 and compares the bytes; the `lint` job runs it. After a change of `kernel.c`: `scripts/kernel-check.sh write`, then the tests in
+`test/reviewer` and all stored cases (`scripts/reviewer-cases.py`), as another order of additions gives other scores.
+
+- **Another Zig:** its version in the script, its checksums from ziglang.org/download/index.json in `scripts/zig.sha256`, and `write`. Other bytes are expected then; other scores aren't.
+- **What it needs:** WebAssembly's 128-bit SIMD, atomics and bulk memory, none of the relaxed instructions. Bun's engine has them on every ARM64 processor and on x86-64 with AVX, and the Bun in `jharness` needs AVX2 itself. An engine that refuses the module is a load that fails with that reason, and every review asks.
 
 ## Builds aren't reproducible
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
-import { BUILT_IN, MODEL_HELPER, modelHelper, resolve } from "../../src/process/executables.ts";
+import { resolve, reviewerProgram, type Executable } from "../../src/process/executables.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import { cleanUp, dir, file, link, MAC, SecondPath, temp } from "../support/help.ts";
 
@@ -65,25 +65,25 @@ describe("ExecutablesTest", () => {
     expect(resolve("rg", tmp, "")).toBeNull();
   });
 
-  test("theModelHelperComesOnlyFromNextToJharness", () => {
-    const bin = dir(tmp, "opt/jharness/bin"), jharness = file(bin + "/jharness", ""), ws = dir(tmp, "ws"), helper = `${bin}/${MODEL_HELPER}`;
-    expect(modelHelper(ws, jharness)).toBeNull(); // no helper yet
-    program(helper, 0o644);
+  test("theReviewersProgramIsTheRunningJharnessOnly", () => {
+    const bin = dir(tmp, "opt/jharness/bin"), jharness = program(bin + "/jharness", 0o755), ws = dir(tmp, "ws"), why = (binary: string | null): string => reviewerProgram(ws, binary) as string;
     chmodSync(bin, 0o755);
-    expect(modelHelper(ws, jharness)).toBeNull(); // not executable
-    chmodSync(helper, 0o755);
-    const e = modelHelper(ws, jharness)!;
-    expect([e.path, e.name]).toEqual([helper, MODEL_HELPER]);
-    // A symlinked jharness (as Homebrew installs it) finds the helper next to the real file, not next to the link.
+    const e = reviewerProgram(ws, jharness) as Executable;
+    expect([e.path, e.name]).toEqual([jharness, "jharness"]);
+    // Through a link, as Homebrew installs it: the real file, and nothing beside the link.
     const links = dir(tmp, "usr/local/bin");
-    program(`${links}/${MODEL_HELPER}`, 0o755);
-    expect(modelHelper(ws, link(links + "/jharness", jharness))!.path).toBe(helper);
-    chmodSync(helper, 0o757);
-    expect(modelHelper(ws, jharness)).toBeNull(); // writable by others
-    program(`${ws}/bin/${MODEL_HELPER}`, 0o755);
-    expect(modelHelper(ws, file(ws + "/bin/jharness", ""))).toBeNull(); // never from inside the workspace
-    expect(modelHelper(ws)).toBeNull(); // the running program is Bun, not jharness
-    expect(BUILT_IN).not.toContain(MODEL_HELPER as typeof BUILT_IN[number]); // PATH lookups never name it
+    expect((reviewerProgram(ws, link(links + "/jharness", jharness)) as Executable).path).toBe(jharness);
+    expect(why(bin + "/gone")).toBe(`${bin}/gone isn't there any more; JHarness was updated or removed while it ran, so start it again`);
+    chmodSync(jharness, 0o757);
+    expect(why(jharness)).toStartWith(`others can change ${jharness} or its folder`);
+    chmodSync(jharness, 0o755);
+    chmodSync(bin, 0o777);
+    expect(why(jharness)).toStartWith("others can change ");
+    expect(why(program(ws + "/bin/jharness", 0o755))).toBe(`${ws}/bin/jharness is in the project folder, from which JHarness starts no program of its own`);
+    expect(why(link(links + "/other", ws + "/bin/jharness"))).toContain("is in the project folder");
+    // The running program is Bun here, not jharness, and what it is called with chooses nothing.
+    expect(reviewerProgram(ws)).toStartWith("JHarness runs from its source");
+    expect(resolve("jharness", ws, ws + "/bin"), "PATH leads to none in the workspace").toBeNull();
   });
 
   // A PATH entry that starts with a name the system reserves finds nothing, in the workspace or out of it.

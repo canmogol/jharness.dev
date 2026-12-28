@@ -1,4 +1,4 @@
-// The action reviewer on this machine (spec 075, D-108): Laya in jharness-model-helper, reached over its stdio through a Link.
+// The action reviewer on this machine (spec 075, D-108): Laya in a process of its own (process/modelhelper.ts), reached over its stdio through a Link.
 // Nothing leaves the machine. No answer in time (also while the helper is still loading), a helper that stopped, an error line and
 // an answer without a usable noul are failures, which follow onError.
 //
@@ -24,7 +24,7 @@ export interface Link {
 }
 /**
  * The least request text the model gets, also before the calibration and where 3 s can't be reached, and the most, however fast the
- * machine. The same as the helper's own (its ReviewBudget).
+ * machine. The same as process/reviewbudget.ts has them.
  */
 export const FLOOR_CHARS = 200, CEILING_CHARS = 1000;
 

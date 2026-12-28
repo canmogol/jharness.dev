@@ -11,8 +11,8 @@ import { EXECUTABLE, REFUSED } from "./tooldefinition.ts";
 
 /** The tools JHarness runs itself; the rest come from tool definitions (D-066). */
 export const BUILT_IN = ["git", "rg"] as const;
-/** The local reviewer's model process (spec 075, D-108), shipped next to jharness. */
-export const MODEL_HELPER = "jharness-model-helper";
+/** The program this is. */
+const JHARNESS = "jharness";
 
 /** What the disk says a file is now, to know it again. */
 function pin(p: string): string | null {
@@ -88,15 +88,18 @@ export function resolve(name: string, workspace: string | null, pathEnv = Enviro
 }
 
 /**
- * jharness-model-helper next to `binary`, the running jharness, after its symlinks (spec 075, AC-04): present, executable, outside
- * the workspace, and neither it nor its folder writable by others. Never from PATH or the workspace. Null when this process isn't
- * a jharness binary.
+ * The local reviewer's model runs in the running jharness itself, started in a mode of its own (D-311): its real file, after its links. Never one from PATH,
+ * from a setting or from inside the workspace, and none that others can change. A text says why it can't be started.
+ *
+ * @param binary the running jharness, or null when this process isn't one
  */
-export function modelHelper(workspace: string, binary: string | null = P.fileName(process.execPath) === "jharness" ? process.execPath : null): Executable | null {
-  const real = binary === null ? null : place(binary), dir = real === null ? null : P.parent(real);
-  if (dir === null) return null;
-  const candidate = P.resolve(dir, MODEL_HELPER);
-  if (!isPlainFile(candidate) || !isExecutable(candidate)) return null;
-  const file = place(candidate), ws = RealPath.orAbsolute(workspace);
-  return file === null || P.startsWith(file, ws) || othersCanWrite(file) || othersCanWrite(P.parent(file)!) ? null : new Executable(MODEL_HELPER, file, dir);
+export function reviewerProgram(workspace: string, binary: string | null = P.fileName(process.execPath) === JHARNESS ? process.execPath : null,
+): Executable | string {
+  if (binary === null) return "JHarness runs from its source, and only the built program can run the model (./build.sh makes it)";
+  const file = place(binary);
+  if (file === null || !isPlainFile(file) || !isExecutable(file))
+    return `${binary} isn't there any more; JHarness was updated or removed while it ran, so start it again`;
+  if (P.startsWith(file, RealPath.orAbsolute(workspace))) return `${file} is in the project folder, from which JHarness starts no program of its own`;
+  if (othersCanWrite(file) || othersCanWrite(P.parent(file)!)) return `others can change ${file} or its folder (chmod o-w takes that from them)`;
+  return new Executable(JHARNESS, file);
 }

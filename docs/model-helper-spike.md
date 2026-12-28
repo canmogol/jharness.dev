@@ -1,6 +1,6 @@
 # Model helper spike: results
 
-> A record of the Java version, which ended with 0.0.6 (D-310): its files, commands and classes are on branch `java` and at tag `v0.0.6`. The helper that came of it still ships, unchanged ([local-reviewer.md](local-reviewer.md)).
+> A record of the Java version, which ended with 0.0.6 (D-310): its files, commands and classes are on branch `java` and at tag `v0.0.6`. The helper that came of it shipped until 0.0.7; a mode of `jharness` took its place (D-311, [local-reviewer.md](local-reviewer.md)).
 
 Spec 074, 2026-12-01. The question from D-035: can a separate native helper binary run a small reviewer model with ModelJars' Rust backend, started over stdio, so the action reviewer (D-031) works without a System One server?
 

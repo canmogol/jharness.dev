@@ -3,8 +3,7 @@
 
 jharness and jharness-engine hold no package: they are this repository's source and the Bun that ./build.sh compiles it into, whose
 version and checksums are pinned in scripts/setup.sh and scripts/bun.sha256. test/release.test.ts checks that the
-source imports nothing else. With them comes jharness-model-helper, JHarness 0.0.6's own program, by the checksum of the archive
-in scripts/model-helper.sha256; what it holds is listed in that release's notices.
+source imports nothing else. The WebAssembly module of the local reviewer (src/reviewer/kernel.wasm) is this repository's own too.
 
   python3 -I scripts/sbom.py write TARGET   prints it; TARGET is linux-amd64, linux-aarch64 or macos-aarch64
   python3 -I scripts/sbom.py check FILE     fails unless FILE is what `write` gives now
@@ -33,23 +32,15 @@ def sbom(target):
     zipped = next((s for f, s in sums.items() if re.fullmatch(re.escape(BUN[target]) + r"(\.zip)?", os.path.basename(f.lstrip("*")))), None)
     if zipped is None:
         raise SystemExit(f"sbom: scripts/bun.sha256 has no {BUN[target]}")
-    archives = dict(reversed(line.split()) for line in text("scripts/model-helper.sha256").splitlines() if line.strip())
     main, runtime = f"pkg:github/canmogol/jharness.dev@v{version}", f"pkg:github/oven-sh/bun@bun-v{bun}"
-    source = "https://github.com/canmogol/jharness.dev"
-    helper = "pkg:github/canmogol/jharness.dev@v0.0.6"
     return {
         "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
         "metadata": {"component": {"type": "application", "bom-ref": main, "name": "jharness", "version": version, "purl": main,
                                    "licenses": [{"license": {"id": "MIT"}}]}},
         "components": [{"type": "platform", "bom-ref": runtime, "name": "bun", "version": bun, "purl": runtime,
                         "hashes": [{"alg": "SHA-256", "content": zipped}], "licenses": [{"license": {"id": "MIT"}}],
-                        "externalReferences": [{"type": "license", "url": f"https://github.com/oven-sh/bun/blob/bun-v{bun}/LICENSE.md"}]},
-                       {"type": "application", "bom-ref": helper, "name": "jharness-model-helper", "version": "0.0.6", "purl": helper,
-                        "licenses": [{"license": {"id": "MIT"}}],
-                        "externalReferences": [{"type": "distribution", "url": f"{source}/releases/download/v0.0.6/jharness-{target}.tar.gz",
-                                                "hashes": [{"alg": "SHA-256", "content": archives[f"jharness-{target}.tar.gz"]}]},
-                                               {"type": "license", "url": f"{source}/blob/v0.0.6/THIRD-PARTY-NOTICES.md"}]}],
-        "dependencies": [{"ref": main, "dependsOn": [runtime, helper]}, {"ref": runtime, "dependsOn": []}, {"ref": helper, "dependsOn": []}],
+                        "externalReferences": [{"type": "license", "url": f"https://github.com/oven-sh/bun/blob/bun-v{bun}/LICENSE.md"}]}],
+        "dependencies": [{"ref": main, "dependsOn": [runtime]}, {"ref": runtime, "dependsOn": []}],
     }
 
 

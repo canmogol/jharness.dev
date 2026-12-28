@@ -121,7 +121,7 @@ Last updated: 2026-12-27
 | D-105 | `/a-NAME TASK` starts a custom agent as a background subagent whose reply goes to the user only; a custom agent's name stands for its subagent in `/follow`, `/switch`, `/stop`, `/answer` and `/agents` | Accepted |
 | D-106 | Colored event lines in `/events all`, `jharness log` and `jharness view` on a terminal; failures in red; plain when piped or with `NO_COLOR` | Accepted |
 | D-107 | Model helper spike: go for a native helper running Laya with the Rust kernel over stdio for the reviewer; adoption needs downloads through the proxy, a `ProcessRunner` entry, a short question and new thresholds | Accepted |
-| D-108 | Local reviewer: `"model": "local"` runs Laya in `jharness-model-helper`, shipped next to `jharness` and started through `ProcessRunner` with no network; `jharness models pull laya` downloads through the user's rules file; one short question for every reviewer | Accepted |
+| D-108 | Local reviewer: `"model": "local"` runs Laya in `jharness-model-helper`, shipped next to `jharness` and started through `ProcessRunner` with no network; `jharness models pull laya` downloads through the user's rules file; one short question for every reviewer | Accepted; the helper program changed by D-311 |
 | D-109 | Reviewer calibration: `askBelowByKind`; the local reviewer asks below 0.60, 0.15 for writes and builds, and denies below 0.02, measured on 146 cases with JHarness's real summaries | Accepted |
 | D-110 | Rule checks: with the reviewer on, plain rules ask before the model about CI configuration, hooks and setup scripts, build manifests, deleted tests, pushes and destructive MCP tools the request doesn't mention; `reviewer.checks` turns them off; `review.check` | Accepted |
 | D-111 | TUI output fixes: a background line never flushes the main reply's partial line; every thread's partial line ends at a turn's end, and output goes above the prompt whenever it reads; the status line counts `waiting for the model Ns` and `working Ns`, painted in order; the screen is cleared at start (supersedes that part of D-091) | Accepted |
@@ -285,6 +285,7 @@ Last updated: 2026-12-27
 | D-308 | Our own line editor and terminal, behaving as JLine did | Accepted |
 | D-309 | What a project's deny list decides | Accepted |
 | D-310 | JHarness goes on in TypeScript on Bun, in this repository; the Java version ends with 0.0.6 | Accepted |
+| D-311 | The local reviewer is a mode of `jharness`: the model's arithmetic in TypeScript and WebAssembly; the Java helper is no longer shipped | Accepted; changes D-108 and Articles I, IV and IX |
 
 ---
 
@@ -5191,6 +5192,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q276 | What happens when a model's code lacks only its opening js line, and when its code never runs? | The first runs; other code gets two reminders, then the turn ends with `no_action` and `-p` exits with 1; a plain answer stays `done` | The user, 2026-12-21 and 2026-12-25 | D-265 |
 | Q277 | May git get up to 2 seconds to clean up its lock files on a time limit or Esc, before it is killed? | Yes, git only; other tools are killed at once | The user, 2026-12-25, spec 232 | D-028 |
 | Q280 | Does JHarness go on in Java or on Bun, where does its code live, and what is the first release called? | On Bun, in this repository; 0.0.7; #396 and #397 are closed, and `bun-jharness` is archived afterwards | The user, 2026-12-27, spec 240 | D-310 |
+| Q281 | May the local reviewer's Java helper be replaced by a mode of `jharness`, with a small WebAssembly kernel built from C by a pinned Zig during development? | Yes, right after 0.0.7; hosted System One models such as Jev stay a full choice | The user, 2026-12-27, after a study | D-311 |
 
 ---
 
@@ -5266,3 +5268,25 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 - *Copying the code without its history:* the reasons for many lines are in its commits.
 
 **Changes:** D-001, D-002, D-021 and D-140 no longer hold (D-300, D-301); D-304 and D-305 end with the move. What these decided for Java's tools is gone with them or comes back with a spec of its own: D-136, D-218 and D-225 (coverage floors, mutation tests, formatter, unused code, the gate for skipped sandbox tests), D-141 and D-196 (dependency-check, SpotBugs, Checkstyle), D-214 and D-223 (Maven's pins, reproducible jars, requests to Maven Central; the installer's attestation check holds on), D-230 (notices written from the Maven build). `docs/testing/README.md` says what became of each check. D-095, D-137, D-186, D-215, D-224 and D-252 (releases, merging, reviews, live evals) hold on.
+
+## D-311 — The local reviewer is a mode of `jharness`
+**Status: Accepted by the user, 2026-12-27.** Spec 244.
+
+**Decision:**
+- The local reviewer runs Laya in a process of `jharness` itself, started in a mode of its own. `jharness-model-helper`, the last Java program, is no longer built or shipped.
+- The process stays what D-108 made of the helper: started only by the process runner, in the OS sandbox, with no network, no other process and no project folder, spoken to by System One requests over stdio.
+- The model's forward pass, its tokenizer and the protocol are TypeScript. The quantized matrix products are a small WebAssembly SIMD module. Its source is C, built by a Zig pinned by checksum; the built module is checked in, and a check in CI builds it again and compares the bytes. Neither a build of JHarness nor a user needs Zig.
+- Its scores are those of the Java helper, so the thresholds of D-109 stay.
+- Unchanged: Laya, its pinned weights and `jharness models pull laya`; the question, the state, the thresholds and `onError`; reviewers behind a System One server, such as Jev, which use the same requests and need no local program or model.
+
+**Why:**
+- The user: "We don't want the java app if possible."
+- Measured on all 184 cases, the scores are equal (largest difference 4.2e-8, no decision changes). A review takes 0.7 s instead of 2.1 on Linux x86-64 and 0.5 s instead of 1.7 on an M1 Mac, with about 100 MB of memory instead of 450.
+- 54 MB fewer in each install, one program fewer to sign, and no GraalVM terms.
+
+**Rejected:**
+- *llama.cpp's own program:* 16 of 146 decisions change, and it brings about 20 libraries.
+- *A program of our own on ggml, or in C, Rust or Zig:* a second native program to build and sign for three systems.
+- *ONNX Runtime:* a package or a native library at run time, against Article IX.
+
+**Constitution:** version 2.2. Article I loses the exception for the helper; Article IV names the mode instead of the helper; Article IX allows development tools for the WebAssembly module, pinned by checksum, with the built file checked in.

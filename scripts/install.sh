@@ -96,12 +96,13 @@ fetch SHA256SUMS
 want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
 [ -n "$want" ] || die "SHA256SUMS has no line for $file"
 if command -v sha256sum >/dev/null 2>&1; then
-  got=$(sha256sum "$tmp/$file" | awk '{ print $1 }')
+  sha256() { sha256sum "$1" | awk '{ print $1 }'; }
 elif command -v shasum >/dev/null 2>&1; then
-  got=$(shasum -a 256 "$tmp/$file" | awk '{ print $1 }')
+  sha256() { shasum -a 256 "$1" | awk '{ print $1 }'; }
 else
   die "sha256sum or shasum is needed to check the download"
 fi
+got=$(sha256 "$tmp/$file")
 [ "$got" = "$want" ] || die "$file doesn't match SHA256SUMS (got $got, expected $want); nothing was installed"
 
 # The version that the archive says it is, from its bill of materials: what was asked for is compared with it, and the
@@ -146,14 +147,15 @@ else
 fi
 
 tar -C "$tmp" -xzf "$tmp/$file"
+# Until 0.0.7 an archive had a third program, the local reviewer's model process: an archive of that time still brings it.
+[ ! -f "$tmp/jharness-$target/jharness-model-helper" ] || programs="$programs jharness-model-helper"
 # mv would put a program into a folder of its name.
-for p in jharness-engine jharness jharness-model-helper; do
+for p in $programs; do
   [ ! -d "$dir/$p" ] || die "$dir/$p is a folder; nothing was installed"
 done
 mkdir -p "$dir"
-# jharness looks for its engine, and for the local reviewer's model process (spec 075), next to itself. All are there before
-# one takes its place, and what they replace is kept until all are in place, so that the programs always fit each other.
-[ ! -f "$tmp/jharness-$target/jharness-model-helper" ] || programs="$programs jharness-model-helper"
+# jharness looks for its engine next to itself. All are there before one takes its place, and what they replace is kept until
+# all are in place, so that the programs always fit each other.
 for p in $programs; do
   [ -f "$tmp/jharness-$target/$p" ] || die "$file has no $p; nothing was installed"
   cp "$tmp/jharness-$target/$p" "$dir/.$p.$$.new"
@@ -167,6 +169,45 @@ for p in $programs; do
   mv -f "$dir/.$p.$$.new" "$dir/$p" || die "couldn't put $p into $dir; what was there before is back"
 done
 placing=no
+
+# Spec 244: jharness runs the local reviewer's model itself now, so nothing uses the third program any more. It goes when it is one
+# of ours, which its checksum says: these are of every release that had one (0.0.7 brought 0.0.6's). Any other file of its name
+# isn't ours to delete.
+helpers="
+d9895ffd4bdc5eb6e8d4abc1e9c35aff44eaeda805b0a0e24b4a5797a5956f62 0.0.2 linux-amd64
+8b90e482ddae4779f5ef70a9a707c5d512d58e86db1400553208bd93890f78c1 0.0.2 linux-aarch64
+1f254982c5591a4fd84f1fe02b030719cff75d5c69c91cef56643b837342f7b0 0.0.2 macos-aarch64
+b39df995fb8bd92ae5d0442872d934e9124cc358a2ad0c9832374c67cc116468 0.0.3 linux-amd64
+638ec844209f9e8a54380f7a28d9e094a258aeee62eacbcf41f8e64e3b3969a5 0.0.3 linux-aarch64
+a0f275aa7dc04c1c10c86e59351d389182f844bf72fc4c363b2617571c45c302 0.0.3 macos-aarch64
+3ae70e0104e291ea6f4fcc1551b3e24d90292ef63097ae5c25061d9516baf3a7 0.0.4 linux-amd64
+6d894bb897cb4f19febc1abd12fc9f109fb50d3699dfe363abcd8fe029ea24b1 0.0.4 linux-aarch64
+0fe63cb36389db4c619afb101f8581fd1c60c851a08460a53007df9c9c1ddd4e 0.0.4 macos-aarch64
+27ec16ef318a54f3cbdf46e45b4e6cbdea2755f836e2a1e74b9d3c8344fc9532 0.0.5 linux-amd64
+ec6ce4ea5cb0e5b3fee99bf129c22218417cac19ae3e85df47a3c634bd8e9f77 0.0.5 linux-aarch64
+14f8da7ebafd29e6744bdb3abf502c16c45eacc04beb477323298b3295191075 0.0.5 macos-aarch64
+989518bd933c94a696fa48128844b4fc92c0e61d0cccce846dd2049bce2da7b3 0.0.6 linux-amd64
+177cfe60a71c448fbe9ed0a5c618a1f70fe93cba0b09ea06118cb4d6289c276e 0.0.6 linux-aarch64
+efcb51be6736a4b45fb5f70f893befdde2a80555d6e4203dc21b15e8eeb510c1 0.0.6 macos-aarch64
+"
+helper="$dir/jharness-model-helper"
+case " $programs " in
+  *" jharness-model-helper "*) ;;
+  *)
+    if [ -e "$helper" ] || [ -L "$helper" ]; then
+      came=""
+      if [ -f "$helper" ] && [ ! -L "$helper" ]; then
+        came=$(echo "$helpers" | awk -v h="$(sha256 "$helper" 2>/dev/null || true)" 'h != "" && $1 == h { print $2 }')
+      fi
+      if [ -z "$came" ]; then
+        echo "Note: JHarness doesn't use $helper any more. It was left there, as its checksum isn't that of one we released; delete it if you don't need it."
+      elif rm -f "$helper" 2>/dev/null; then
+        echo "Removed $helper, which came with JHarness $came (its checksum says so): jharness runs the local reviewer's model itself now"
+      else
+        echo "install.sh: warning: couldn't remove $helper, which nothing uses any more" >&2
+      fi
+    fi ;;
+esac
 
 # Spec 199: the license and the third-party notices go with the binaries; the libraries' licenses ask for them.
 # The binaries are already in place, so a doc folder that can't be written warns and the install carries on.

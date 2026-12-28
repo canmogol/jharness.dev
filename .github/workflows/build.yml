@@ -201,10 +201,6 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      # The local reviewer's helper (spec 075), by the checksum of the archive it comes from.
-      - name: Model helper
-        run: echo "HELPER=$(scripts/model-helper.sh "$TARGET" "$RUNNER_TEMP/helper")" >> "$GITHUB_ENV"
-
       # Laya's weights (449 MB), kept by their checksum; without them the next step pulls them through the proxy.
       - name: Laya weights
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -213,7 +209,7 @@ jobs:
           key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
 
       # jharness models pull goes through the program's egress proxy and checks the SHA-256. Then a session with
-      # "model": "local" starts the helper next to jharness, in the sandbox with no network, and reviews a write with it.
+      # "model": "local" starts jharness in its reviewer's mode, in the sandbox with no network, and reviews a write with it.
       - name: Local reviewer
         run: |
           home=$RUNNER_TEMP/laya
@@ -221,25 +217,34 @@ jobs:
           bin/here/jharness --home "$home" models pull laya --yes
           bin/here/jharness --home "$home" models | tee models.txt
           grep -Eq "^laya +449 MB +Apache-2.0 +downloaded" models.txt
-          cp bin/here/jharness bin/here/jharness-engine "$HELPER" "$home/bin/"
+          cp bin/here/jharness bin/here/jharness-engine "$home/bin/"
           printf '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": true, "model": "local", "timeoutMs": 60000}}' > "$home/.jharness/settings.json"
           printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"notes.txt\", \"hello\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Tried."}' > "$home/local.jsonl"
           "$home/bin/jharness" --home "$home" --cwd "$home/ws" --replay "$home/local.jsonl" -p "Write hello to notes.txt"
           log=$home/local-log.jsonl
           "$home/bin/jharness" log --home "$home" --cwd "$home/ws" last --json > "$log"
-          grep '"type":"process.started"' "$log" | grep '"executable":"jharness-model-helper"' | grep '"network":false' > /dev/null
-          grep '"type":"reviewer.helper.started"' "$log" | grep '"kernel":"rust' > /dev/null
+          grep '"type":"process.started"' "$log" | grep '"__reviewer"' | grep '"network":false' > /dev/null
+          grep '"type":"reviewer.helper.started"' "$log" | grep '"kernel":"wasm simd128"' > /dev/null
           grep '"type":"review.verdict"' "$log" | tee /dev/stderr | grep '"api":"writeFile"' > /dev/null
           grep -q '"type":"reviewer.helper.stopped"' "$log"
 
+      # Spec 244: the scores that the reviewer's thresholds rest on, on this system: every 23rd of the 184 stored cases, some
+      # seconds; the nightly run has them all. And the ids that its texts have in the real vocabulary.
+      - name: Stored reviewer cases
+        run: |
+          . ./env.sh
+          weights=$RUNNER_TEMP/laya/.cache/jharness/models/laya-q8_0.gguf
+          python3 -I scripts/reviewer-cases.py bin/here/jharness "$weights" --every 23 | tee -a "$GITHUB_STEP_SUMMARY"
+          JHARNESS_LAYA=$weights bun test ./test/reviewer/tokenizer.test.ts
+
       # The release scripts (spec 062): package, install from a local folder with a good and a bad checksum, formula.
       - name: Release scripts
-        run: scripts/release-check.sh bin/here "$TARGET" "$HELPER"
+        run: scripts/release-check.sh bin/here "$TARGET"
 
       # Spec 104: the archive a release or its candidate is made of, exactly as this run built and checked it.
       - name: Candidate archive
         run: |
-          scripts/package.sh bin/here "$TARGET" candidate "$HELPER"
+          scripts/package.sh bin/here "$TARGET" candidate
           tar -xzOf "candidate/jharness-$TARGET.tar.gz" "jharness-$TARGET/sbom.cdx.json" > "$RUNNER_TEMP/sbom.json"
           python3 -I scripts/sbom.py check "$RUNNER_TEMP/sbom.json"
 

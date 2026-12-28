@@ -1,16 +1,19 @@
 // The program's first lines. Inside the Linux sandbox it is the proxy's bridge (D-049), which runs with an environment of its own and needs nothing else of
-// JHarness; as the guard it only waits (process/guard.ts); started as the microphone of its own dictation it only records; everywhere else it first hides what
-// it was started with from other processes (D-262), before anything can start one.
+// JHarness; as the guard it only waits (process/guard.ts); started as the microphone of its own dictation it only records; as the local reviewer's process
+// it only runs that model (reviewer/serve.ts); everywhere else it first hides what it was started with from other processes (D-262), before anything can start
+// one.
 import { guardWith } from "../events/kin.ts";
 import { hide } from "../config/processblock.ts";
 import { FLAG, run as bridge } from "../process/bridge.ts";
 import * as Guard from "../process/guard.ts";
+import { FLAG as REVIEWER } from "../reviewer/mode.ts";
 import { RECORD } from "./recorder.ts";
 
 async function start(args: readonly string[]): Promise<void> {
   if (args[0] === FLAG) process.exit(await bridge(args.slice(1)));
   if (args[0] === Guard.FLAG) { await Guard.run(); process.exit(); }
   if (args[0] === RECORD) process.exit(await (await import("./recording.ts")).run());
+  if (args[0] === REVIEWER) process.exit(await (await import("../reviewer/serve.ts")).run(args.slice(1)));
   try { hide(); }
   catch (e) {
     console.error("jharness: " + (e as Error).message);
