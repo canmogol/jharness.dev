@@ -3,7 +3,7 @@
 | Folder | Java module | Holds | May import |
 | --- | --- | --- | --- |
 | `src/engine` | the isolate half of `jharness-sandbox` | Starting, locking, watching and stopping the engine; `worker/` is the engine's own program | `events` |
-| `src/events` | `jharness-events` | Events, bus, session log, body log, real paths, clock, JSON, safe file opening, lines in colored pieces | nothing |
+| `src/events` | `jharness-events` | Events, bus, session log, body log, real paths, clock, JSON, safe file opening, lines in colored pieces, a container's memory limit and the watch over it | nothing |
 | `src/reviewer` | `jharness-model-helper` | The local reviewer's model: a process of its own, `jharness __reviewer` (D-311). It reads its input and the weights and nothing else | `events` |
 | `src/config` | `jharness-config` | Settings, profiles, themes, secrets | `events` |
 | `src/security` | `jharness-security` | File policy, permissions, trust | `config`, `events` |
@@ -29,4 +29,5 @@ The host has one thread for everything. Only the local reviewer's model, in its 
 - Anything that can take longer than about 20 ms on 5 MB of input (diffs, pattern search, parsing big files) must yield, stream, or run in a child or the engine, so that the prompt stays live.
 - An untrusted regular expression never becomes a `RegExp` in the host, as those can't be stopped. Use `rg`, the engine, or `src/events/javapattern.ts`, which reads Java's patterns and takes linear time.
 - Every process starts through `src/process/runner.ts` or `src/engine/engine.ts`, and both tell `src/events/kin.ts`: the guard (`src/process/guard.ts`) finds by its mark what a jharness that is gone left running.
+- Both also tell `src/events/memorywatch.ts` of each run. In a container with a memory limit it ends the one that holds the most before the limit is reached; it has to look within milliseconds then, one more reason not to hold the thread.
 - Other agents' calls go on whenever a call of `api` waits. So it holds a change to the text it was made from right before it writes, with no wait in between, and a run that ends takes its call along: `Call.live()` before each change, `Cancel` for processes, the signal for requests (`src/host/api/call.ts`).
