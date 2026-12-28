@@ -499,9 +499,9 @@ describe("the built program on a terminal", () => {
     expect(readFileSync(f, "utf8")).toBe("{oops");
     expect(p.restored, "the shell has its terminal").toBe(true);
   }, 30_000);
-  /** Presses Ctrl-D once, at the prompt. */
+  /** Presses Ctrl-D once, at the prompt: the terminal reads keys for others too, such as for an Esc right after a question, and they don't keep it. */
   async function quits(p: Pty): Promise<number> {
-    await until("the prompt", () => p.raw);
+    await until("the prompt", () => p.raw && p.text.lastIndexOf("\x1b[?2004h") > p.text.lastIndexOf("\x1b[?2004l"));
     p.type("\x04");
     return p.code();
   }
