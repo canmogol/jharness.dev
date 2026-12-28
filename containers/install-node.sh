@@ -9,7 +9,9 @@
 #   --root FOLDER               the node's file system, if this runs in a container that has it there (kubernetes/node-profiles.yaml)
 set -eu
 PATH=$PATH:/usr/sbin:/sbin # where a normal user's sudo or cloud-init may not look
-here=$(cd "$(dirname "$0")" && pwd)
+umask 022
+# Started through a link, the two files are still beside the script itself.
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 do=install kubelet=/var/lib/kubelet root=''
 while [ $# -gt 0 ]; do
   case $1 in
@@ -25,12 +27,19 @@ while [ $# -gt 0 ]; do
 done
 fail() { echo "install-node.sh: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || fail "run it as root"
+for f in jharness.seccomp.json jharness.apparmor; do
+  [ -r "$here/$f" ] || fail "$here/$f isn't there: the script needs the two files beside it, all three of one version"
+done
 
 seccomp=$kubelet/seccomp/jharness.json
 profile=/etc/apparmor.d/jharness
 securityfs=$root/sys/kernel/security/apparmor
 new=''
 trap 'rm -f "$new"' EXIT
+# A shell that a signal ends does nothing at its end, unless it ends itself.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 # The node's own parser, as it fits the node's kernel.
 parser() { if [ -n "$root" ]; then chroot "$root" apparmor_parser "$@"; else apparmor_parser "$@"; fi; }
 apparmor=no

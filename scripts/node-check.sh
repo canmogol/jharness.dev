@@ -108,5 +108,29 @@ if [ $apparmor = yes ]; then
   ! loaded || fail "it loaded something"
 fi
 run 2 --kubelet
+mkdir "$work/links" "$work/alone"
+ln -s "$script" "$work/links/install"
+"$work/links/install" --root "$work/node" > "$work/out" 2>&1 || fail "it doesn't work through a link"
+cp "$script" "$work/alone/"
+code=0
+"$work/alone/install-node.sh" > "$work/out" 2>&1 || code=$?
+[ $code = 1 ] || fail "without its files it ended with $code"
+says "jharness.seccomp.json isn't there: the script needs the two files beside it"
+# A signal in the middle of writing: this cmp stands in for a slow one.
+printf '#!/bin/sh\nsleep 1\nexit 1\n' > "$work/bin/cmp"
+chmod +x "$work/bin/cmp"
+for s in HUP:129 INT:130 TERM:143; do
+  # Python, as a shell has a program in the background ignore INT.
+  code=0
+  PATH=$work/bin:$PATH python3 -I -c 'import signal, subprocess, sys, time
+p = subprocess.Popen(sys.argv[2:])
+time.sleep(0.5)
+p.send_signal(getattr(signal, "SIG" + sys.argv[1]))
+sys.exit(p.wait())' "${s%:*}" "$script" --root "$work/node" > "$work/out" 2>&1 || code=$?
+  [ "$code" = "${s#*:}" ] || fail "SIG${s%:*} ended it with $code"
+  [ -z "$(find "$work/node" -name '.jharness.*')" ] || fail "SIG${s%:*} left a temporary file"
+done
+rm "$work/bin/cmp"
+echo "ok   through a link, without its files, and ended by a signal"
 echo "ok   nodes without AppArmor, or with one that is too old"
 echo "node-check: pass ($([ $apparmor = no ] && echo "no AppArmor" || apparmor_parser --version | head -n 1), kernel $(uname -r))"
