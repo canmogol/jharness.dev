@@ -7,7 +7,10 @@ const each = Number(process.argv[3] ?? 3);
  * Without what is another each time: ids, times and how long something took, in events and in texts that hold their JSON. The turn of an event that comes after
  * a held question is the call's own here, and the latest one there.
  */
-const same = (s: string): string => tail(s.replace(/(\\*"(?:durationMs|idleMs|contextTokens)\\*":)\d+/g, "$10").replace(/(\\*"ts\\*":\\*")[^"\\]*/g,
+const same = (s: string): string => tail(s
+  // The api method that only the port has (D-314).
+  .replace(/ {2}\/\*\* An old result of yours[^;]*;(?:\\+n|\n)/g, "").replace(/\\*"?\boldResult\b\\*"?(?:, ?|\+)/g, "")
+  .replace(/(\\*"(?:durationMs|idleMs|contextTokens)\\*":)\d+/g, "$10").replace(/(\\*"ts\\*":\\*")[^"\\]*/g,
   "$1TIME").replace(/(\\*"id\\*":\\*")[0-9a-f]{22}/g, "$1ID")
   .replace(/^(events of (?!main:)\S+: )\d+ /, "$1")
   .replace(/s-\d{4}-\d\d-\d\dT\d{6}Z-[0-9a-f]{4}/g, "SESSION").replace(/\bok [0-9a-f]{22}\b/g, "ok ID")
