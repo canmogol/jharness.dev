@@ -194,6 +194,17 @@ describe("with another JHarness in the same container", () => {
     expect(p.names()).toEqual(["npm"]);
     expect(p.ended[0]!.e.reason).toContain("JHarness ended npm, which held 301 MB, before the system would end everything here: another JHarness's run holds more, 500 MB, and wasn't ended in time. It needs");
   });
+  test("above the second mark nobody is waited for", () => {
+    const p = on(1000), r = p.run("npm", 200);
+    p.theirs = 500;
+    p.others = 600;
+    p.pass(500);
+    // The marks are at 900 and 950.
+    p.has.set(r.pid, 351);
+    p.pass(2);
+    expect(p.names()).toEqual(["npm"]);
+    expect(p.ended[0]!.e.reason).toContain("another JHarness's run holds more, 500 MB, and wasn't ended in time");
+  });
   test("as long as the memory of theirs comes back, however slowly, ours stays", () => {
     const p = on(1000);
     p.run("npm", 300);
@@ -249,6 +260,19 @@ describe("what isn't", () => {
     expect(p.ended[0]!.e.usedBytes / MB).toBeWithin(950, 960);
     expect(p.chose, "what each holds isn't counted at every look").toBeLessThan(45);
   });
+  // The mark that comes earlier with the growth says when to act, not whether that helps.
+  test("a build that grows fast beside others right below the mark is ended in time, and nobody is told that nothing helps", () => {
+    const wrong: string[] = [];
+    for (const limit of [512, 1024, 2048]) for (const below of [5, 10, 20, 35, 50]) for (const rate of [2, 4, 8, 12, 15]) for (let phase = 0; phase < 40; phase++) {
+      const p = on(limit, limit - MARGIN(limit * MB) / MB - below), r = p.run("npm", 0), at = `${limit} MB, others ${below} MB below, ${rate} MB/ms, after ${phase} ms`;
+      p.pass(phase);
+      while (p.ended.length === 0 && p.used < limit) { p.has.set(r.pid, p.has.get(r.pid)! + rate); p.clock.advance(1); }
+      // Two looks at most after the second mark, or the kernel would be there first.
+      if (p.told.length > 0) wrong.push("told: " + at);
+      if (p.ended.length === 0 || p.ended[0]!.e.usedBytes / MB > limit - MARGIN(limit * MB) / MB / 2 + 2 * rate) wrong.push("late: " + at);
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  }, 30_000);
   test("room comes back: a run is judged anew", () => {
     const p = on(1000, 960);
     p.run("npm", 20);

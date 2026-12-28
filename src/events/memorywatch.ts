@@ -146,13 +146,13 @@ export class MemoryWatch {
   #wait(left: number): number { return Math.max(LEAST_MS, Math.min(MOST_MS, left / this.#rate)); }
   /** One look; says when the next is due. */
   #look(l: MemoryLimit): number {
-    const used = this.#eyes.use(l), now = this.#clock.now(), margin = MARGIN(l.bytes), high = l.fits - margin / 2;
+    const used = this.#eyes.use(l), now = this.#clock.now(), margin = MARGIN(l.bytes), base = l.fits - margin, high = base + margin / 2;
     if (used === null) return MOST_MS;
     // The faster it grows, the earlier: what comes until the kill works has to fit too.
     const before = this.#seen,
       grows = before === null ? 0 : Math.max(0, used - before.used) / Math.max(1, now - before.at);
     this.#seen = { at: now, used };
-    const mark = l.fits - margin - Math.min(AHEAD_MS * Math.min(grows, this.#rate), l.bytes / 4);
+    const mark = base - Math.min(AHEAD_MS * Math.min(grows, this.#rate), l.bytes / 4);
     if (used <= mark) {
       this.#stuck = -Infinity;
       // What the last end gave back is back: whatever grows from now on is another.
@@ -165,13 +165,15 @@ export class MemoryWatch {
     const runs = [...this.#runs].filter(r => !this.#going.has(r)), { runs: has, theirs, leaving } = this.#eyes.count(runs.map(r => r.pid)),
       most = has.indexOf(Math.max(...has)), holds = has[most] ?? 0;
     // Another JHarness's run is larger, or it has just ended one: that is its to do. As long as the use falls it is doing it.
+    // Above the second mark there is only time for one look, to see whether it falls.
     if (theirs > holds || leaving) {
-      const w = this.#theirs, t = w === null || used < w.used ? { used, until: now + THEIRS_MS } : w;
-      this.#theirs = t;
-      if (now < t.until) return LEAST_MS;
+      const w = this.#theirs, falls = w === null || used < w.used;
+      if (falls) this.#theirs = { used, until: now + THEIRS_MS };
+      if (falls || used <= high && now < w.until) return LEAST_MS;
     }
     // Where others hold so much that this wouldn't bring the use below one of the marks, a run would be ended for nothing, and the next one too.
-    if (![mark, high].some(m => used > m && used - holds <= m)) {
+    // By the marks that stay: the one that comes earlier says when to act, not how much there is room for.
+    if (used - holds > base && (used <= high || used - holds > high)) {
       if (now - this.#told >= AGAIN_MS && runs.length > 0) {
         this.#told = now;
         runs[most]!.tell(`${l.container ? "This container's memory" : "The memory of this session"} is nearly used up: ${inMb(used)} of ${inMb(l.fits)}. `
