@@ -260,12 +260,12 @@ jobs:
           scripts/in-container.sh python3 test/engine/escape.py --no-scope | tail -40
           scripts/in-container.sh python3 test/engine/hostile.py --no-cgroup --no-scope
 
-      - name: Security suite, canary leak test and processes
+      - name: The lock, security suite, canary leak test and processes
         run: |
           . ./env.sh
           mkdir -p work/reports
           failed=0
-          for f in security process; do
+          for f in engine security process; do
             scripts/in-container.sh bun test "./test/$f" --reporter=junit --reporter-outfile="work/reports/TEST-$f.xml" || failed=1
           done
           exit "$failed"
@@ -281,4 +281,4 @@ jobs:
       - name: Nothing is skipped only in the container
         run: |
           python3 -I scripts/test-files.py skipped work/reports | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 -I scripts/test-files.py contained work/reports "$RUNNER_TEMP/outside" test/security test/process
+          python3 -I scripts/test-files.py contained work/reports "$RUNNER_TEMP/outside" test/engine test/security test/process
