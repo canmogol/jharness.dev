@@ -1,9 +1,11 @@
 // The files of containers/ that a cluster's administrator copies (spec 247), against each other and the image. That the examples work is scripts/pod-check.py's, that
 // the profiles hold scripts/container-check.py's and node-check.sh's.
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { cleanUp, file, temp } from "./support/help.ts";
 
+afterEach(cleanUp);
 const ROOT = join(import.meta.dir, ".."), text = (f: string): string => readFileSync(join(ROOT, f), "utf8");
 interface Security { [k: string]: unknown; capabilities?: { drop?: string[]; add?: string[] }; seccompProfile?: { type: string; localhostProfile?: string }; appArmorProfile?: unknown }
 interface Container { name: string; image: string; command?: string[]; args?: string[]; securityContext: Security; resources?: { limits?: { memory?: string } }; env?: { name: string; value?: string }[] }
@@ -49,10 +51,24 @@ describe("the pods that run JHarness", () => {
     for (const f of [...OURS, "kubernetes/node-profiles.yaml"]) for (const c of each(pod(f))) expect(c.image, f).toBe("ghcr.io/canmogol/jharness:X.Y.Z");
   });
 });
+test("ending the workspace's pod deletes no project and no session", () => {
+  const pvc = (f: string): string[] => things(f).filter(t => t.kind === "PersistentVolumeClaim").map(t => t.metadata.name);
+  expect(pvc("kubernetes/workspace.yaml")).toEqual([]);
+  expect(pvc("kubernetes/workspace-storage.yaml")).toEqual(things("kubernetes/workspace-storage.yaml").map(t => t.metadata.name));
+  expect(pvc("kubernetes/workspace-storage.yaml")).toEqual(pod("kubernetes/workspace.yaml").volumes!.flatMap(v => (v["persistentVolumeClaim"] as { claimName: string } | undefined)?.claimName ?? []));
+});
+test("every pod gets onto the nodes that are kept for JHarness", () => {
+  for (const f of [...OURS, "kubernetes/node-profiles.yaml"]) expect((pod(f) as unknown as { tolerations: unknown }).tolerations, f).toEqual([{ key: "jharness.dev/only", operator: "Exists" }]);
+});
+test("the kubelet's folder is marked wherever it is named", () => {
+  const lines = text("containers/kubernetes/node-profiles.yaml").split("\n").filter(l => !l.startsWith("#"));
+  expect(lines.filter(l => l.includes("/var/lib/kubelet")).map(l => l.endsWith(" # kubelet"))).toEqual([true, true, true]);
+});
 test("the pod that installs the profiles has two capabilities and no more, and what stays of it has none", () => {
   const p = pod("kubernetes/node-profiles.yaml"), [install] = p.initContainers!, [stays] = p.containers;
   expect(install!.securityContext).toMatchObject({ allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"], add: ["MAC_ADMIN", "SYS_CHROOT"] } });
-  expect(install!.command).toEqual(["/usr/local/share/jharness/install-node.sh", "--root", "/node"]);
+  expect(install!.command).toEqual(["/usr/local/share/jharness/install-node.sh", "--root", "/node", "--kubelet", "/var/lib/kubelet"]);
+  expect((install as unknown as { volumeMounts: unknown[] }).volumeMounts[0]).toEqual({ name: "node", mountPath: "/node", readOnly: true, recursiveReadOnly: "IfPossible" });
   expect(stays!.securityContext).toMatchObject({ runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } });
   expect(stays).not.toHaveProperty("volumeMounts");
   expect(p.automountServiceAccountToken).toBe(false);
@@ -76,9 +92,53 @@ test("the deny rule for mounts matches every kind but the three", () => {
 });
 test("the image is made of a base by its digest and of packages of one moment", () => {
   const d = text("containers/Dockerfile");
-  expect([...d.matchAll(/^FROM (.*)$/gm)].map(m => m[1])).toEqual([expect.stringMatching(/^debian:13-slim@sha256:[0-9a-f]{64}$/)]);
+  expect([...d.matchAll(/^FROM (.*)$/gm)].map(m => m[1])).toEqual([expect.stringMatching(/^debian:13-slim@sha256:[0-9a-f]{64} AS packages$/), "$PACKAGES"]);
   expect(d).toMatch(/^ARG SNAPSHOT=20\d{6}T\d{6}Z$/m);
-  expect(d).toContain("at=http://snapshot.debian.org/archive;");
+  expect(text("containers/packages.sh")).toContain("at=http://snapshot.debian.org/archive\n");
+  // Only pull requests and master take a kept part; what a release or the nightly makes is made anew.
+  for (const f of ["image", "release", "nightly"]) expect(text(`.github/workflows/${f}.yml`), f).not.toMatch(/ci-images|path: .*\/images$/m);
   expect(d.match(/^USER .*$/gm)).toEqual(["USER 1000:1000"]);
   for (const [, from] of text("containers/build-tools.Dockerfile").matchAll(/^FROM (.*)$/gm)) expect(from).toMatch(/^node:24-trixie-slim@sha256:[0-9a-f]{64} AS node$|^\$JHARNESS$/);
+});
+describe("Debian's lists are those of the moment that the image names", () => {
+  const LISTS = { trixie: ["Sat, 21 Nov 2026 09:15:44 UTC", null], "trixie-updates": ["Sun, 27 Dec 2026 20:25:17 UTC", "Sun, 03 Jan 2027 20:25:17 UTC"],
+    "trixie-security": ["Sun, 27 Dec 2026 17:16:14 UTC", "Sun, 03 Jan 2027 17:16:14 UTC"] } as const;
+  function checked(changes: Partial<Record<keyof typeof LISTS, readonly [string, string | null] | null>> = {}, release = "13.8", moment = "20261228T000000Z", base = "13.8"): string {
+    const at = temp();
+    for (const [suite, l] of Object.entries({ ...LISTS, ...changes })) if (l !== null) file(join(at, `snapshot.debian.org_archive_debian_X_dists_${suite}_InRelease`),
+      `-----BEGIN PGP SIGNED MESSAGE-----\nSuite: x\nVersion: ${release}\nDate: ${l[0]}\n${l[1] === null ? "" : `Valid-Until: ${l[1]}\n`}Hash: SHA256\n`);
+    const r = Bun.spawnSync(["sh", join(ROOT, "containers/packages.sh"), "check", moment, at, base]);
+    return r.exitCode === 0 ? "right" : `${r.exitCode}: ${r.stderr}`;
+  }
+  test("the real ones of 28 December 2026 are", () => {
+    expect(checked()).toBe("right");
+    expect(checked({}, "13.8", undefined, "13.7"), "the base is older").toBe("right");
+    expect(checked({}, "13.10", undefined, "13.9"), "by number, not by letter").toBe("right");
+  });
+  test("signed ones of another time aren't", () => {
+    expect(checked({ "trixie-security": ["Sun, 13 Dec 2026 17:16:14 UTC", "Sun, 20 Dec 2026 17:16:14 UTC"] })).toContain("1: packages.sh: the list of trixie-security had run out by 20261228T000000Z");
+    expect(checked({ "trixie-updates": ["Tue, 29 Dec 2026 20:25:17 UTC", "Tue, 05 Jan 2027 20:25:17 UTC"] })).toContain("trixie-updates is newer than");
+    expect(checked({ trixie: ["Sat, 02 Jan 2027 09:15:44 UTC", null] })).toContain("trixie is newer than");
+    expect(checked({}, "13.7")).toContain("of 13.7, older than the base's 13.8");
+    expect(checked({ "trixie-security": ["Sun, 27 Dec 2026 17:16:14 UTC", null] })).toContain("doesn't say how long");
+    expect(checked({ "trixie-security": null })).toContain("no list of trixie-security");
+    expect(checked({}, "13.8", "yesterday")).toStartWith("1: ");
+  });
+});
+describe("a server that doesn't answer is told apart from an image that isn't right", () => {
+  /** With a docker that has no image yet and whose build ends as given. */
+  function built(...lines: string[]): { code: number; err: string; builds: number } {
+    const at = temp(), docker = file(join(at, "docker"), `#!/bin/sh\n[ "$1" = build ] || exit 1\necho >> "${at}/builds"\ncat <<'EOF'\n${lines.join("\n")}\nEOF\nexit 1\n`);
+    Bun.spawnSync(["chmod", "+x", docker]);
+    const r = Bun.spawnSync(["bash", join(ROOT, "scripts/image.sh"), "--packages"], { env: { PATH: `${at}:${process.env["PATH"]}`, JHARNESS_RETRY_SECONDS: "0" } });
+    return { code: r.exitCode ?? -1, err: r.stderr.toString(), builds: existsSync(join(at, "builds")) ? readFileSync(join(at, "builds"), "utf8").length : 0 };
+  }
+  test("it is asked three times, and then says that nothing was checked", () => {
+    for (const l of [["ERROR: failed to resolve source metadata for docker.io/library/debian:13-slim: 503 Service Unavailable"],
+      ['ERROR: failed to solve: process "/bin/sh -c x" did not complete successfully: exit code: 75'], ["The command '/bin/sh -c x' returned a non-zero code: 75"]])
+      expect(built(...l), l[0]).toEqual({ code: 75, err: expect.stringContaining("Nothing was checked"), builds: 3 });
+  });
+  test("what is wrong is wrong at once", () => {
+    expect(built("packages.sh: a list isn't signed by Debian", 'process "/bin/sh -c x" did not complete successfully: exit code: 1')).toEqual({ code: 1, err: expect.stringContaining("isn't right"), builds: 1 });
+  });
 });

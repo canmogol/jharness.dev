@@ -3,10 +3,13 @@
 # 1. The nodes have the two profiles and the label jharness.dev/profiles=1: containers/install-node.sh, or node-profiles.yaml.
 # 2. Put the version that you use in the place of X.Y.Z, twice.
 # 3. kubectl create secret generic jharness --from-literal=anthropic="$ANTHROPIC_API_KEY"
-# 4. kubectl apply -f workspace.yaml, then:
+# 4. kubectl apply -f workspace-storage.yaml, once: the claims that hold your projects and sessions. Then kubectl apply -f workspace.yaml, and:
 #      kubectl exec -it jharness -- git clone https://github.com/OWNER/PROJECT.git /work/project
 #      kubectl exec -it jharness -- env TERM="$TERM" jharness --cwd /work/project
 # 5. The browser view, with the same number on both sides: kubectl port-forward pod/jharness 7341:7341, then /view in JHarness gives the link.
+#
+# To end the pod: kubectl delete -f workspace.yaml. Projects and sessions stay in the claims, and applying this again goes on with them. What deletes them is
+# kubectl delete -f workspace-storage.yaml, or deleting the namespace.
 #
 # When the connection breaks, the session goes on in the pod. Start JHarness again with --resume after ending the old one:
 #      kubectl exec jharness -- sh -c 'kill $(cat /proc/[0-9]*/stat | sed -n "s/^\([0-9]*\) (jharness) .*/\1/p")'
@@ -24,23 +27,6 @@ data:
       "web": {"port": 7341}
     }
 ---
-# The projects and the home, with the sessions and the answers to "do you trust this folder", outlive the pod.
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: jharness-work
-spec:
-  accessModes: [ReadWriteOnce]
-  resources: {requests: {storage: 10Gi}}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: jharness-home
-spec:
-  accessModes: [ReadWriteOnce]
-  resources: {requests: {storage: 1Gi}}
----
 apiVersion: v1
 kind: Pod
 metadata:
@@ -49,6 +35,8 @@ metadata:
   annotations: {kubectl.kubernetes.io/default-container: jharness}
 spec:
   nodeSelector: {jharness.dev/profiles: "1"}
+  # Nodes that take nothing but JHarness: kubectl taint node NAME jharness.dev/only=1:NoSchedule. If your nodes have other taints, name them here too.
+  tolerations: [{key: jharness.dev/only, operator: Exists}]
   automountServiceAccountToken: false
   enableServiceLinks: false
   hostUsers: false # recommended; leave it out where the nodes can't, or with an NFS volume

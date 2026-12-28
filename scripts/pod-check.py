@@ -7,8 +7,8 @@ IMAGE is JHarness's own and the one with build tools (containers/build-tools.Doc
 the image, the project's address and the model's: that is a server of this script, which answers from a list. No real model is asked.
 
 - nodes: a pod on a node without the label waits; without a profile it says which is missing, in the words that the guide has; node-profiles.yaml installs both,
-  as containers/install-node.sh --check says too (AC-05).
-- job: job.yaml in a namespace that enforces `restricted`: agent code, git, ripgrep and an npm build through the proxy, which finds neither the key nor the
+  as containers/install-node.sh --check says too (AC-05), on a node with a taint as well, and can write nothing else there.
+- job: the commands in the head of job.yaml; then job.yaml in a namespace that enforces `restricted`: agent code, git, ripgrep and an npm build through the proxy, which finds neither the key nor the
   prompt; the Job's pod ends with 0, 1 and 2, and 2 without a request to the model (AC-01, AC-16).
 - term: the end of a pod in the middle of a run: 143 within 15 seconds, and the session goes on when resumed (AC-17).
 - workspace: workspace.yaml: a terminal, a connection that breaks, the browser view through port-forward and from nowhere else, the end of the pod (AC-16, AC-18).
@@ -251,6 +251,20 @@ def job(prompt, image, *changes, wait=240):
 SECCOMP, ARMOR = "seccompProfile: {type: Localhost, localhostProfile: jharness.json}", "appArmorProfile: {type: Localhost, localhostProfile: jharness}"
 
 
+TAINT = "jharness.dev/only=1:NoSchedule"
+
+
+def written():
+    """What the installing container of the DaemonSet can write of the node, by its own mounts; and that it says so where the runtime can't do better."""
+    probe = "for d in / /run /tmp /dev/shm /var/lib/kubelet /etc /sys/fs/cgroup /var/lib/kubelet/seccomp /etc/apparmor.d; do f=/node$d/.jharness-check; if touch $f 2> /dev/null; then rm $f; echo WRITES $d; fi; done"
+    kubectl("apply", "-f", "-", space=NODES, text=example("node-profiles.yaml", options.image, (
+        "[/usr/local/share/jharness/install-node.sh, --root, /node, --kubelet, /var/lib/kubelet]", json.dumps(["/bin/sh", "-c", probe]))))
+    kubectl("rollout", "status", "daemonset/profiles", "--timeout=120s", space=NODES)
+    said = sorted(line.split()[1] for line in kubectl("logs", "daemonset/profiles", "-c", "install", space=NODES).splitlines() if line.startswith("WRITES"))
+    check("nodes: nothing else on the node can be written than the two folders", said == ["/etc/apparmor.d", "/var/lib/kubelet/seccomp"], said)
+    kubectl("delete", "namespace", NODES, "--timeout=60s", space="default")
+
+
 def nodes():
     if subprocess.run(["sudo", "-n", SCRIPT, "--check"], capture_output=True, check=False).returncode == 0:
         raise SystemExit("pod-check: this node has the profiles already; take them away first: containers/install-node.sh --remove")
@@ -277,6 +291,9 @@ def nodes():
     dead("job", "jharness")
     subprocess.run(["sudo", "-n", SCRIPT, "--remove"], check=True, capture_output=True)
 
+    written()
+    # A node kept for JHarness.
+    kubectl("taint", "node", node, TAINT)
     kubectl("apply", "-f", "-", text=example("node-profiles.yaml", options.image), space=NODES)
     p = kubectl("rollout", "status", "daemonset/profiles", "--timeout=120s", space=NODES, must=False)
     log = kubectl("logs", "daemonset/profiles", "-c", "install", space=NODES, must=False)
@@ -288,12 +305,39 @@ def nodes():
     p = kubectl("rollout", "status", "daemonset/profiles", "--timeout=120s", space=NODES, must=False)
     log = kubectl("logs", "daemonset/profiles", "-c", "install", space=NODES, must=False)
     check("nodes: a second time it changes nothing", p.returncode == 0 and log.stdout.count("is there: ") == 2, (p.stderr, log.stdout))
+    code, out, _ = job("[[job]]", options.tools)
+    check("nodes: the DaemonSet and a Job get onto a node that is kept for JHarness", code == 0, (code, out))
+    dead("job", "jharness")
+    kubectl("taint", "node", node, TAINT + "-")
     kubectl("delete", "namespace", NODES, "--timeout=60s", space="default")
     c = subprocess.run(["sudo", "-n", SCRIPT, "--check"], capture_output=True, text=True, check=False)
     check("nodes: without the DaemonSet the profiles stay", c.returncode == 0, c.stdout + c.stderr)
 
 
+def guide_job():
+    """The lines of job.yaml's head, one after another: a Job, waiting for it and its log; a clone that fails; and a second Job."""
+    with open(EXAMPLES + "job.yaml", encoding="utf-8") as f:
+        head = f.read()
+    wait, follow, failed, again = (re.search(p, head).group(1).split() for p in (r"#      kubectl (wait .*)\n", r"#      kubectl (logs -f .*)\n", r"Init:Error.*: kubectl (logs .*)\n", r"next run: kubectl (delete job \S+)\."))
+    dead("job", "jharness")
+    text = example("job.yaml", options.image, *here(), *clone(), ("Run the tests, and fix what fails.", "[[resumed]]"))
+    kubectl("apply", "-f", "-", text=text)
+    until(20, lambda: pod_of("jharness"))
+    kubectl(*wait, timeout=400)
+    check("job: waiting and reading, as its head says", "Went on." in kubectl(*follow), kubectl("describe", "pods", "-l", "job-name=jharness"))
+    p = kubectl("apply", "-f", "-", text=text.replace("[[resumed]]", "[[job]]"), must=False)
+    check("job: a second one is refused while the first is there", p.returncode != 0 and "field is immutable" in p.stderr, (p.stdout, p.stderr))
+    kubectl(*again)
+    until(60, lambda: not pod_of("jharness"))
+    kubectl("apply", "-f", "-", text=text.replace("/project.git", "/nothing.git"))
+    status = until(60, lambda: state(pod_of("jharness"), "initContainerStatuses").get("terminated", {}).get("exitCode"))
+    check("job: a clone that fails can be read", status and "nothing.git" in kubectl(*failed) and "fatal:" in kubectl(*failed), status)
+    dead("job", "jharness")
+
+
 def jobs():
+    guide_job()
+    host.results.pop("resumed", None)
     code, out, done = job("[[job]]", options.tools)
     result = json.loads(out.strip().splitlines()[-1]) if code is not None and out.strip() else {}
     said = (host.results.get("job") or [""])[0]
@@ -338,7 +382,12 @@ def term():
     took = time.monotonic() - began
     out = kubectl("logs", name, "-c", "jharness", must=False).stdout
     check(f"term: the end of the pod ends the run with 143, here after {took:.1f} s", end and end["exitCode"] == 143 and took <= 15, (end, took, out))
-    kubectl("patch", "pod", name, "--type=merge", "-p", '{"metadata": {"finalizers": null}}', must=False)
+    time.sleep(3)
+    pods = json.loads(kubectl("get", "pods", "-l", "job-name=jharness", "-o", "json"))["items"]
+    check("term: no other pod takes its place, which would ask the model again", [p["metadata"]["name"] for p in pods] == [name], [p["metadata"]["name"] for p in pods])
+    # Only the one of this check: with the Job's own gone too, Kubernetes doesn't count the pod and starts another.
+    keeps = got("pod", name)["metadata"].get("finalizers", [])
+    kubectl("patch", "pod", name, "--type=merge", "-p", json.dumps({"metadata": {"finalizers": [f for f in keeps if f != "jharness.dev/check"]}}), must=False)
     code, out, _ = job("[[resumed]]", options.image, *CLAIMS, ('git clone --depth 1 "$PROJECT" /work/project', 'test -e /work/project/began.txt'), ("args: [--cwd,", "args: [--resume, --cwd,"))
     check("term: the session goes on when resumed", code == 0 and "Went on." in out and "yes" in (host.results.get("resumed") or [""])[0], (code, out, host.results.get("resumed")))
     dead("job", "jharness")
@@ -389,6 +438,9 @@ RUNNING = r"""cat /proc/[0-9]*/stat 2> /dev/null | sed -n 's/^\([0-9]*\) (jharne
 def workspace():
     text = example("workspace.yaml", options.image, *here())
     guide = re.search(r"kubectl exec jharness -- sh -c '(.*)'\n", text).group(1)
+    with open(EXAMPLES + "workspace-storage.yaml", encoding="utf-8") as f:
+        storage = f.read()
+    kubectl("apply", "-f", "-", text=storage)
     kubectl("apply", "-f", "-", text=text)
     ready = kubectl("wait", "--for=condition=Ready", "pod/jharness", "--timeout=180s", must=False)
     if not check("workspace: the pod starts and stays", ready.returncode == 0, kubectl("describe", "pod", "jharness")):
@@ -399,6 +451,11 @@ def workspace():
     asked = t.see(r"Do you trust /work/project\?[\s\S]*don't trust: ")
     t.type("y\r")
     t.see("Session log", 30)
+    # The parent is outside the container, so no shell could go on with it.
+    t.type("\x1a")
+    time.sleep(1)
+    states = re.findall(r"\(jharness\) (\S)", kubectl("exec", "jharness", "--", "sh", "-c", "cat /proc/[0-9]*/stat"))
+    check("workspace: Ctrl-Z stops nothing", states and "T" not in states, states)
     t.type("[[tui]] look around\r")
     check("workspace: a terminal, the trust question and an answer", asked and t.see("Seen from inside the pod"), t.text[-3000:])
     t.type("/view\r")
@@ -417,7 +474,7 @@ def workspace():
     until(30, lambda: host.asked.get("spin"))
     time.sleep(2)
     began = time.monotonic()
-    kubectl("delete", "pod", "jharness", "--timeout=60s")
+    kubectl("delete", "-f", "-", "--timeout=60s", text=text)
     took = time.monotonic() - began
     t.end()
     kubectl("apply", "-f", "-", text=text)

@@ -4,7 +4,11 @@
 # 2. Put the version that you use in the place of X.Y.Z, twice, and your project, task and spending limit where they are named below. The price of the model, in
 #    US dollars for a million tokens, is what the limit is counted with: take it from your provider's price list.
 # 3. kubectl create secret generic jharness --from-literal=anthropic="$ANTHROPIC_API_KEY"
-# 4. kubectl apply -f job.yaml, then: kubectl logs -f job/jharness
+# 4. kubectl apply -f job.yaml, then wait until the project is cloned, and read:
+#      kubectl wait --for=condition=Initialized pod -l job-name=jharness --timeout=5m
+#      kubectl logs -f job/jharness
+#    If the pod stays at Init:Error, the clone failed: kubectl logs job/jharness -c prepare
+# 5. Before the next run: kubectl delete job jharness. A Job can't be changed or started again; or give each its own name.
 #
 # The Job's pod ends with JHarness's own code: 0 done, 1 failed or stopped early, 2 a wrong setup (no model was asked then), 143 ended from outside.
 # What it changed goes away with the pod. To keep it, name a claim for "work" instead of the emptyDir, or have the task end in something that leaves the pod.
@@ -46,6 +50,8 @@ spec:
     spec:
       restartPolicy: Never
       nodeSelector: {jharness.dev/profiles: "1"}
+      # Nodes that take nothing but JHarness: kubectl taint node NAME jharness.dev/only=1:NoSchedule. If your nodes have other taints, name them here too.
+      tolerations: [{key: jharness.dev/only, operator: Exists}]
       automountServiceAccountToken: false
       enableServiceLinks: false
       hostUsers: false # recommended; leave it out where the nodes can't

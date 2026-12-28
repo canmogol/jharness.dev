@@ -121,6 +121,8 @@ spec:
     spec:
       restartPolicy: Never
       nodeSelector: {jharness.dev/profiles: "1"}
+      # Nodes that take nothing but JHarness: kubectl taint node NAME jharness.dev/only=1:NoSchedule. If your nodes have other taints, name them here too.
+      tolerations: [{key: jharness.dev/only, operator: Exists}]
       automountServiceAccountToken: false
       enableServiceLinks: false
       hostUsers: false # try it without too, if your nodes can't
