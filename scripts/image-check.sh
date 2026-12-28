@@ -124,7 +124,7 @@ docker run --rm "${pod[@]}" "$image" --cwd /work/p --resume --replay /home/jharn
 ok "SIGTERM ends it with 143 after $took s, and the session goes on when resumed"
 
 # Ctrl-Z on a real terminal, under the image's init and in a shell.
-printf '%s\n' '{"reply":"Heard you."}' '{"reply":"Heard you."}' > "$work/spoken"
+printf '%s\n' '{"reply":"Heard you, José."}' '{"reply":"Heard you, José."}' > "$work/spoken"
 in_image 'cat > /home/jharness/spoken; mkdir -p /home/jharness/.jharness
   echo "{\"projects\": {\"/work/p\": {\"trusted\": true, \"date\": \"2026-01-01\", \"tools\": {}}}}" > /home/jharness/.jharness/trusted.json' < "$work/spoken"
 python3 -I "$root/scripts/ctrl-z.py" "$name" docker run -it --name "$name" "${pod[@]}" "$image" || fail "Ctrl-Z"

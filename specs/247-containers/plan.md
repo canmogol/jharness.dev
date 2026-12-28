@@ -150,9 +150,10 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 
 `containers/Dockerfile`; `scripts/image.sh ARCHIVE TAG` builds it, `scripts/image-check.sh IMAGE ARCHIVE` tests it.
 
-- **Two pins decide Debian's part.** The base by its digest, moved by Dependabot; and `SNAPSHOT`, a moment of snapshot.debian.org, from which the packages come and to which the base's own are brought up. So both processors get the same versions, a build can be repeated, and a security fix doesn't wait for a new base. The archive's signatures are checked, their date isn't, as an old moment's has run out.
+- **Two pins decide Debian's part.** The base by its digest, moved by Dependabot; and `SNAPSHOT`, a moment of snapshot.debian.org, from which the packages come and to which the base's own are brought up. So both processors get the same versions, a build can be repeated, and a security fix doesn't wait for a new base. The archive's signatures are checked by apt. Their age is checked against `SNAPSHOT` by `containers/packages.sh`: no list may be newer than it, or have run out by then, and the main one, which has no end, may not be of an older Debian release than the base. So a server can give a list that is a few days older than the moment's, not one of months ago.
 - **Whoever builds on the image** gets Debian's usual, current package sources.
 - **No program keeps its set-user-ID bit;** none would work without capabilities.
+- **A download isn't a check.** Debian's part is a build of its own and an image of its own, `jharness-packages:KEY`. When it can't be fetched, three times over, the script ends with 75 and says that nothing was checked; what came and isn't right ends it with 1 at once. Both are red. CI keeps that image, and the one of `in-container.sh`, by their pins (`scripts/ci-images.sh`), so that an outage of snapshot.debian.org or Docker Hub holds up only a change of the pins, or a day on which the cache lost them. All checks run on a kept image as on a new one. The nightly and a release always make it anew. The nightly warns when `SNAPSHOT` is older than 30 days.
 - **License texts:** the slim base keeps each package's copyright file, and base-files has the texts they refer to. The check looks at every package.
 - The build context is the unpacked archive, and the two profiles with `install-node.sh`, which the image has in `/usr/local/share/jharness`: so a node gets them in the version of the image, and the DaemonSet needs no ConfigMap.
 
@@ -203,7 +204,7 @@ The folder must be writable for user 1000; the guide says what to do where the u
 `scripts/pod-check.py`, on k3s 1.37 with containerd 2.3, x86-64, kernel 7.0, 28 December 2026:
 
 - **All three examples ran as they are,** but for the image, the project's address and the model's, in a namespace that enforces `restricted`. With `hostUsers: false` and without.
-- **The DaemonSet needs less than the spec said:** not `privileged`, only `MAC_ADMIN` and `SYS_CHROOT`, AppArmor off for that one container, and the node's file system read-only but for the two folders. It is as strong as root on the node all the same.
+- **The DaemonSet needs less than the spec said:** not `privileged`, only `MAC_ADMIN` and `SYS_CHROOT`, AppArmor off for that one container, and the node's file system read-only but for the two folders. With `readOnly` alone that held for the root mount only, and `/run`, `/tmp` and `/dev/shm` could be written; `recursiveReadOnly: IfPossible` closes them (Kubernetes 1.31, containerd 2.0, runc 1.1, kernel 5.12; older ones run the pod without it). It is as strong as root on the node all the same.
 - **`check.yaml`** ran too: all held, and without the AppArmor profile it says which is missing and fails.
 - **With `hostUsers: false` on Ubuntu 26.04** (kernel 7.0), with its restriction on, the pod's label is `jharness//&unconfined`, and only bubblewrap gets rights in a user namespace: `unshare` can't even write its map. On 24.04's runners the label is `jharness`, and any program may.
 - **AppArmor's profile is looked for first:** where both are missing, the pod names that one.
@@ -344,8 +345,8 @@ What somebody could try against the image, the profiles, the script, the DaemonS
 | W1 | A pull request pushes an image or gets the right to | `packages: write` is in one job of `release.yml`, which runs for a pushed tag only; a test holds the list of jobs that may write |
 | W2 | What is pushed isn't what was tested | The tested image is saved, handed on as an artifact of the same run and pushed; its architecture, version and commit are compared. **To look at:** an artifact of the same name from a job that ran again |
 | W3 | A tag is moved to another commit and the image replaced | `image-push.sh` refuses a version that is there from another commit. The label it compares was written by the same workflow |
-| W4 | `latest` goes back to an older version when an old line gets a patch | It moves only for the highest tag |
-| W5 | Debian's mirror or snapshot gives other packages | Signatures are checked against the base's own keys; only their date isn't. **A snapshot that is old and signed is accepted:** the date is in the Dockerfile, for a reader to see |
+| W4 | `latest` goes back to an older version when an old line gets a patch | `scripts/image-names.sh` moves it only for the highest tag, as the last step, after the attestation was checked. It fails when the tags can't be read or lack the version's own |
+| W5 | Debian's mirror or snapshot gives other packages | Signatures are checked against the base's own keys, and their dates against `SNAPSHOT` (`containers/packages.sh`): what had run out by then is refused. **A list a few days older than the moment's passes,** as Debian's hold for a week |
 | W6 | The base image is replaced | By its digest |
 | W7 | Grype, k3s, QEMU's cloud images: a download runs on the runner | By checksum. Grype's database isn't, and decides whether a release goes on: a false one could hide a hole or hold a release up. Those jobs have no right to write anything |
 | W8 | A hole is known, but Debian has no fix, so the release goes out with it | Meant so; the run's summary lists it |

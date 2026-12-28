@@ -26,19 +26,19 @@ The node must also allow user namespaces: `user.max_user_namespaces` above 0, as
 The script and the two files are in the image, of the same version, and in [`containers/`](../containers) at the version's tag:
 
 ```sh
-docker create --name jh ghcr.io/canmogol/jharness:X.Y.Z && docker cp jh:/usr/local/share/jharness . && docker rm jh
-sudo jharness/install-node.sh            # install, or bring up to date
-sudo jharness/install-node.sh --check    # says what is missing, and ends with 1 then
-sudo jharness/install-node.sh --remove   # takes both away
+docker create --name jh ghcr.io/canmogol/jharness:X.Y.Z && docker cp jh:/usr/local/share/jharness ~/jharness-profiles && docker rm jh
+sudo ~/jharness-profiles/install-node.sh            # install, or bring up to date
+sudo ~/jharness-profiles/install-node.sh --check    # says what is missing, and ends with 1 then
+sudo ~/jharness-profiles/install-node.sh --remove   # takes both away
 ```
 
 - **Run it from what sets your nodes up:** cloud-init, Ansible, a node image. It asks nothing of the network and restarts nothing. Running it again changes nothing.
 - It asks the node's AppArmor for its version, and writes the form that this version takes. AppArmor 3 (Ubuntu 22.04, Debian 12) needs two lines changed: **don't copy the file there by hand.** On a node without AppArmor it installs the seccomp file alone.
 - What is in `/etc/apparmor.d` is loaded again at each start of the node.
 - `--remove` refuses while a container runs under the profile, as its processes would go on without one.
-- Where the kubelet's folder is another, add `--kubelet FOLDER`.
+- Where the kubelet's folder is another, add `--kubelet FOLDER`. In `node-profiles.yaml` change it in the three places marked `# kubelet`: the command, the mount and the volume.
 
-**Nobody logs in to your nodes?** [`containers/kubernetes/node-profiles.yaml`](../containers/kubernetes/node-profiles.yaml) runs the same script on each node by a DaemonSet. Its pod reads the node's whole file system and may load AppArmor profiles, so it is as strong as root on the node. It has a namespace of its own; let nobody but administrators use that.
+**Nobody logs in to your nodes?** [`containers/kubernetes/node-profiles.yaml`](../containers/kubernetes/node-profiles.yaml) runs the same script on each node by a DaemonSet. Its pod reads the node's whole file system and may load AppArmor profiles, so it is as strong as root on the node. It has a namespace of its own; let nobody but administrators use that. It writes two folders; the file's head says from which versions on all else of the node's is read-only for it.
 
 **Clusters with the Security Profiles Operator** can install the seccomp file with it. Its AppArmor kind only knows "all mounts or none", which is wider than this profile. We don't test it.
 
@@ -50,6 +50,8 @@ kubectl label node NAME jharness.dev/profiles=1
 
 The examples ask for this label, so a pod waits for a node that has the profiles instead of failing on one that hasn't.
 
+**Nodes with taints.** To keep nodes for JHarness alone: `kubectl taint node NAME jharness.dev/only=1:NoSchedule`. The DaemonSet and the examples tolerate this taint and no other. For your own taints, control-plane nodes' too, add them to `tolerations` in the DaemonSet and in the pods; without that such a node gets neither.
+
 ## Kubernetes
 
 Kubernetes 1.31 or later. The examples go with a namespace that enforces the `restricted` standard:
@@ -57,7 +59,7 @@ Kubernetes 1.31 or later. The examples go with a namespace that enforces the `re
 | File | What it is |
 | --- | --- |
 | [`job.yaml`](../containers/kubernetes/job.yaml) | One headless run: it clones a project, does a task and ends |
-| [`workspace.yaml`](../containers/kubernetes/workspace.yaml) | A pod that stays, to work in by hand |
+| [`workspace-storage.yaml`](../containers/kubernetes/workspace-storage.yaml), [`workspace.yaml`](../containers/kubernetes/workspace.yaml) | A pod that stays, to work in by hand, and what outlives it |
 | [`node-profiles.yaml`](../containers/kubernetes/node-profiles.yaml) | The profiles on each node |
 
 Put your version in the place of `X.Y.Z`; a digest (`ghcr.io/canmogol/jharness@sha256:…`) is stronger still. Make the key once: `kubectl create secret generic jharness --from-literal=anthropic="$ANTHROPIC_API_KEY"`.
@@ -83,6 +85,15 @@ Put your version in the place of `X.Y.Z`; a digest (`ghcr.io/canmogol/jharness@s
 
 ### A Job
 
+```sh
+kubectl apply -f job.yaml
+kubectl wait --for=condition=Initialized pod -l job-name=jharness --timeout=5m    # the project is cloned
+kubectl logs -f job/jharness
+kubectl delete job jharness                                                       # before the next one
+```
+
+- **A Job can't be changed or started again.** The next one needs the first deleted, or a name of its own; else kubectl says "field is immutable".
+- **`Init:Error`** means that the init container failed, mostly the clone: `kubectl logs job/jharness -c prepare` has git's words. A private repository needs credentials there.
 - **Its pod ends with JHarness's code:** 0 done, 1 failed or stopped early, 2 a wrong setup (no model was asked), 143 ended from outside.
 - `kubectl logs job/jharness` has the result as one JSON object. The cluster keeps such logs: what the agent says is in them.
 - What it changed goes away with the `emptyDir`. Use a claim, or let the task end in something that leaves the pod.
@@ -91,8 +102,14 @@ Put your version in the place of `X.Y.Z`; a digest (`ghcr.io/canmogol/jharness@s
 ### A workspace
 
 ```sh
+kubectl apply -f workspace-storage.yaml    # once: the claims
+kubectl apply -f workspace.yaml
+kubectl exec -it jharness -- git clone https://github.com/OWNER/PROJECT.git /work/project
 kubectl exec -it jharness -- env TERM="$TERM" jharness --cwd /work/project
 ```
+
+- **To end the pod:** `kubectl delete -f workspace.yaml`. Projects and sessions stay in the claims, and applying it again goes on with them.
+- **What deletes your projects and sessions:** `kubectl delete -f workspace-storage.yaml`, or deleting the namespace. Push your work first.
 
 - `env TERM=…` is there because kubectl passes no terminal type on.
 - **When the connection breaks, the session goes on in the pod**, and nobody can get back into it. End it with the command in the file's head, then start again with `--resume`.
@@ -101,14 +118,44 @@ kubectl exec -it jharness -- env TERM="$TERM" jharness --cwd /work/project
 
 ## Docker
 
+**1. The profiles, once on this machine.** Take them from the image into a folder of their own, not into a project:
+
 ```sh
-sudo jharness/install-node.sh     # once, as above
-docker run --rm -it --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=jharness/jharness.seccomp.json \
-  --security-opt apparmor=jharness -m 2g -e ANTHROPIC_API_KEY -v "$PWD:/work" -v jharness-home:/home/jharness ghcr.io/canmogol/jharness:X.Y.Z
+docker create --name jh ghcr.io/canmogol/jharness:X.Y.Z
+docker cp jh:/usr/local/share/jharness ~/jharness-profiles
+docker rm jh
+sudo ~/jharness-profiles/install-node.sh
 ```
 
+Keep the folder: `docker run` reads the seccomp file from it each time. The AppArmor profile is loaded now, and at each start of the machine. The copy of the seccomp file below `/var/lib/kubelet`, and the script's last line on a label, are for Kubernetes.
+
+**2. The model, once.** The home is a volume, `jharness-home`, which keeps the settings and the sessions. Put a model into its settings; without one JHarness says "no model selected" and ends:
+
+```sh
+docker run --rm -i -v jharness-home:/home/jharness --entrypoint sh ghcr.io/canmogol/jharness:X.Y.Z \
+  -c 'mkdir -p ~/.jharness && cat > ~/.jharness/settings.json' <<'EOF'
+{
+  "model": "claude",
+  "models": {
+    "claude": {"provider": "anthropic", "model": "claude-opus-5-6", "apiKeyEnv": "ANTHROPIC_API_KEY"}
+  }
+}
+EOF
+```
+
+**3. In a project's folder,** with the key in the environment (`export ANTHROPIC_API_KEY=…`):
+
+```sh
+docker run --rm -it --cap-drop ALL --security-opt no-new-privileges \
+  --security-opt seccomp="$HOME/jharness-profiles/jharness.seccomp.json" --security-opt apparmor=jharness \
+  -m 2g -e ANTHROPIC_API_KEY -v "$PWD:/work" -v jharness-home:/home/jharness ghcr.io/canmogol/jharness:X.Y.Z
+```
+
+For a run without a terminal leave `-it` out and add, at the end, `-p "Explain this project"`.
+
 - No setting of Docker's daemon changes. On a machine without AppArmor leave `apparmor=jharness` out.
-- **Files belong to user 1000,** the image's. `id -u` says yours. With another number add `--user "$(id -u):$(id -g)"`, and in place of the volume a folder of yours for the home: `mkdir -p ~/jharness-home`, then `-v ~/jharness-home:/home/jharness`.
+- **Files belong to user 1000,** the image's. `id -u` says yours. With another number take a folder of yours for the home, `mkdir -p ~/jharness-home`, and in steps 2 and 3 `--user "$(id -u):$(id -g)" -v ~/jharness-home:/home/jharness` in place of `-v jharness-home:/home/jharness`.
+- **Ctrl-Z does nothing here,** as no shell could go on with JHarness afterwards. Started from a shell in the container (`--entrypoint bash`) it stops as elsewhere, and `fg` brings it back. While it is stopped, nobody watches the memory.
 - The browser view can't be reached: a published port doesn't lead to the container's 127.0.0.1.
 - Podman as root takes the same options; we don't test it. Rootless Docker and Podman are untested too.
 
@@ -131,6 +178,12 @@ gh attestation verify oci://ghcr.io/canmogol/jharness:X.Y.Z --repo canmogol/jhar
   --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml --source-ref refs/tags/vX.Y.Z
 gh attestation verify oci://ghcr.io/canmogol/jharness:X.Y.Z-amd64 --repo canmogol/jharness.dev --predicate-type https://cyclonedx.org/bom --format json
 ```
+
+**Known vulnerabilities.** Debian doesn't mend every known hole at once, and some never. So the image has packages with known vulnerabilities, rated high and critical among them, for which Debian has no fix yet; git brings most of them, with curl's library and Perl.
+
+- **What stops a release:** one that is rated high or critical and has a fix. What has no fix is listed and goes out.
+- **The list:** in the summary of the release's run on GitHub, as of that day. For today, with [Grype](https://github.com/anchore/grype): `grype ghcr.io/canmogol/jharness:X.Y.Z`, and `--only-fixed` for those with a fix.
+- **After a release** the newest image is looked at every night. When a fix comes out, the answer is a new patch release; an image that is out never changes.
 
 ### Your build tools
 
@@ -201,8 +254,10 @@ The event `sandbox.os` says `"proc": "shared"` where this holds. With the machin
 | What you see | Cause |
 | --- | --- |
 | The pod stays at `Pending`, "didn't match Pod's node affinity/selector" | No node has the label `jharness.dev/profiles=1` |
+| The same, "had untolerated taint" | The node's taint isn't in the pod's `tolerations` |
 | The pod stays at `CreateContainerError`, "apparmor profile not found jharness" | The node hasn't loaded the AppArmor profile: `install-node.sh --check` there |
 | The same, "cannot load seccomp profile …" | The node lacks the seccomp file |
+| The pod ends with `Init:Error` | The init container failed, mostly the clone: `kubectl logs job/jharness -c prepare` |
 | "this container's seccomp … profile doesn't let bubblewrap start" | The pod or the `docker run` line doesn't name JHarness's profiles |
 | "this machine lets nobody make user namespaces" | `user.max_user_namespaces` or `kernel.unprivileged_userns_clone` is 0 on the node |
 | "bubblewrap can't start as root in this container" | Run it as a normal user |
@@ -211,8 +266,9 @@ The event `sandbox.os` says `"proc": "shared"` where this holds. With the machin
 | "a program above JHarness starts and ends processes or threads so fast …" | Start JHarness from an init or a shell instead |
 | "This container may use … MB of memory. JHarness keeps 128 MB for itself …" | The limit is below 384 MB; see [Memory](#memory) |
 | "… was ended: this container may use … MB of memory …" | A build or run took too much; see [Memory](#memory) |
+| "no model selected" | The settings name no model: [step 2 under Docker](#docker), or the ConfigMap |
 
-In the first three cases JHarness doesn't start at all. Where no agent code can run, as in the next four, `jharness -p` ends with exit code 2 before it asks a model. In the two after them JHarness says at its start that git, builds and other programs can't run, and refuses each with that message; searches go on without `rg`.
+In the first five cases JHarness doesn't start at all. Where no agent code can run, as in the next four, `jharness -p` ends with exit code 2 before it asks a model. In the two after them JHarness says at its start that git, builds and other programs can't run, and refuses each with that message; searches go on without `rg`.
 
 **Crash dumps.** JHarness sets the engine's core limit to 1, with which the kernel makes no dump. A container that is started with a core limit of 0 (`--ulimit core=0`) can't go up to 1. If `/proc/sys/kernel/core_pattern` on the node starts with `|`, as on Ubuntu, a crashed engine's memory then still goes to that program on the node. So leave the limit as it is by default.
 

@@ -60,7 +60,7 @@ def main(name, *command):
     if "T" in states(name):
         raise SystemExit("ctrl-z: JHarness stopped under an init, and nobody can go on with it")
     t.type("hello\r")
-    t.see("Heard you", "the reply after Ctrl-Z")
+    t.see("Heard you, José", "the reply after Ctrl-Z")
     began = time.monotonic()
     docker("stop", "--time", "20", name)
     took, code = time.monotonic() - began, docker("inspect", "-f", "{{.State.ExitCode}}", name)
@@ -79,7 +79,7 @@ def main(name, *command):
     t.type("fg\r")
     t.see(r"\n?>", "the prompt again")
     t.type("hello\r")
-    t.see("Heard you", "the reply after fg")
+    t.see("Heard you, José", "the reply after fg")
     docker("rm", "-f", name)
 
 
