@@ -18,8 +18,8 @@ This spec sends the prompt as up to three blocks, from what never changes to wha
 
 | Block | Holds, in this order | Characters | The same for |
 | --- | --- | --- | --- |
-| 1 JHarness | Opening line, How you act, The api, Examples, JHarness itself, The project | 25,324 | Every agent, project and session of one JHarness version |
-| 2 Project | Tools, MCP servers, instruction files, the user's `JHARNESS.md`, Workspace, Your functions, skills | 4,218 | The agents of one session |
+| 1 JHarness | Opening line, How you act, The api, Examples, JHarness itself, The project | 25,323 | Every agent, project and session of one JHarness version |
+| 2 Project | Tools, MCP servers, instruction files, the user's `JHARNESS.md`, Workspace, Your functions, skills | 4,219 | The agents of one session |
 | 3 Agent | A custom agent's part, then the note for subagents | 258 | One kind of agent; left out when empty |
 
 The characters are those of a small Maven project without a custom agent.
@@ -35,8 +35,8 @@ A subagent's first request; `…` stands for text left out here.
   "stream": true,
   "system": [
     { "type": "text", "text": "You are JHarness, …\n\n# How you act\n…\n\n# The project\n…", "cache_control": { "type": "ephemeral" } },
-    { "type": "text", "text": "# Tools\n…\n\n# Project instructions (AGENTS.md)\n…\n\n# Workspace\n…\n\n# Your functions\n…", "cache_control": { "type": "ephemeral" } },
-    { "type": "text", "text": "# You are a subagent\n…" }
+    { "type": "text", "text": "\n# Tools\n…\n\n# Project instructions (AGENTS.md)\n…\n\n# Workspace\n…\n\n# Your functions\n…", "cache_control": { "type": "ephemeral" } },
+    { "type": "text", "text": "\n# You are a subagent\n…" }
   ],
   "messages": [
     { "role": "user", "content": [{ "type": "text", "text": "Run the Maven tests …", "cache_control": { "type": "ephemeral" } }] }
@@ -88,3 +88,13 @@ The main agent's request has the same first two blocks and no third.
 ## Open questions
 
 None. The user approved the shape on 2026-12-27.
+
+Answered by the builder:
+
+| Question | Answer |
+| --- | --- |
+| To which block does the empty line between two blocks belong? | To the later one: every section keeps the line break before its heading (plan, "Joining"). So blocks 2 and 3 start with a line break, and the counts above differ by one from the first draft's |
+| What does an `anthropic` profile with `"promptCache": false` send? | The same blocks without marks, as the plan says. Until now it was one string; a one-off request still is |
+| Has a main agent started with `--agent` a third block? | Yes, with the custom agent's part. Its subagents share its first two blocks like any other's |
+| How is "the text it has today" checked? | `test/agent/prompt-sections.json` holds every section, written from the output of the builder before this spec. It is a golden file: a later change of a section is written there on purpose |
+| How does the comparison with 0.0.6 go on? | The order of the sections is an intended difference. `compare/promptorder.ts` puts them back into 0.0.6's order before `compare/agent` and `compare/subagents` compare the texts |
