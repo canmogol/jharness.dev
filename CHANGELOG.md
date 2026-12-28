@@ -1,6 +1,13 @@
 # Changelog
 
-<!-- last-commit: 07d0c26f689813d14125f6b0f4f682f5e4a8d5f3 -->
+<!-- last-commit: ff04c3b20e841c6f1b2b7b9f797634fffadbc00c -->
+
+## 2026-12-28 · 245 The system prompt in cached blocks
+
+- With Claude models a session's first subagent, and a session that starts soon after another, no longer pay again for the system prompt. In a live eval they read 98 % and 97 % of it from Anthropic's cache; before, both read nothing. The eval's 24 tasks cost $2.17 with both models instead of $4.03 for 0.0.7.
+- The prompt's text is the same; only the order of its sections changed. The user guide's "Prompt cache" says what is shared, and by whom.
+- In the mode `auto` the reviewer no longer asks about deleted tests when a folder with Gradle's `build` beside its build file is deleted, as with Maven's `target`.
+- Decided, being built: JHarness in containers and Kubernetes pods with its full sandbox (D-313).
 
 ## 2026-12-28 · 246 Fixes from the 0.0.7 release test
 

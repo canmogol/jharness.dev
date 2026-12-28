@@ -287,6 +287,7 @@ Last updated: 2026-12-28
 | D-310 | JHarness goes on in TypeScript on Bun, in this repository; the Java version ends with 0.0.6 | Accepted |
 | D-311 | The local reviewer is a mode of `jharness`: the model's arithmetic in TypeScript and WebAssembly; the Java helper is no longer shipped | Accepted; changes D-108 and Articles I, IV and IX |
 | D-312 | The system prompt goes to Claude as up to four blocks, from what never changes to what changes most, with a cache mark after the first three | Accepted; changes D-078; amended 2026-12-28 |
+| D-313 | JHarness in containers and pods: two security profiles as a requirement for each node, builds that see the pod's `/proc`, limits that respect the container's memory, a published image, and `-p` that ends with 2 where no agent code can run | Accepted |
 
 ---
 
@@ -5195,6 +5196,10 @@ Questions raised during design, the answers given, and why each mattered.
 | Q280 | Does JHarness go on in Java or on Bun, where does its code live, and what is the first release called? | On Bun, in this repository; 0.0.7; #396 and #397 are closed, and `bun-jharness` is archived afterwards | The user, 2026-12-27, spec 240 | D-310 |
 | Q281 | May the local reviewer's Java helper be replaced by a mode of `jharness`, with a small WebAssembly kernel built from C by a pinned Zig during development? | Yes, right after 0.0.7; hosted System One models such as Jev stay a full choice | The user, 2026-12-27, after a study | D-311 |
 | Q282 | May the system prompt be sent in blocks, the fixed ones first, so that a change in one doesn't lose the cache for the others? | Yes, in blocks: JHarness, the tools, the project, the agent (three at first, four since the live eval); message threads are looked at later | The user, 2026-12-27, after an example request, and 2026-12-28 | D-312 |
+| Q283 | May releases publish a container image to `ghcr.io/canmogol/jharness`? | Yes, for everybody, with the license texts of Debian's packages in it | The user, 2026-12-28 | D-313 |
+| Q284 | May `-p` end with exit code 2, before it asks a model, wherever no agent code can run? | Yes, outside containers too | The user, 2026-12-28 | D-313 |
+| Q285 | Which nodes does the first version for pods claim? | Ubuntu and Debian with containerd; others are tested before they are claimed | The user, 2026-12-28 | D-313 |
+| Q286 | May builds in a pod see the command lines of the pod's other processes? | Yes: Kubernetes' `restricted` standard leaves no other way, and the pod is JHarness's own | The user, 2026-12-28 | D-313 |
 
 ---
 
@@ -5311,3 +5316,27 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 - *Three blocks (JHarness, the project with functions and skills, the agent), the shape accepted first:* the main agent's prompt ended with the project's block, and Anthropic's cache doesn't find a prompt's last block again when another follows it. A session's first subagent read 74 % of its prompt from the cache, not the 95 % wanted (live eval, 2026-12-28).
 
 **Changes:** D-078's one mark on the system prompt becomes three, one after each of the first three blocks.
+
+## D-313 — JHarness in containers and Kubernetes pods
+**Status: Accepted by the user, 2026-12-28.** Spec 247, which is being built.
+
+**Decision:**
+
+| Part | Choice |
+| --- | --- |
+| Profiles | JHarness runs in a pod with its full sandbox, under Kubernetes' `restricted` standard, without privilege or added capability. For that an administrator installs a seccomp profile on each node, and an AppArmor profile where the node has AppArmor. **This is a requirement, and the guide documents it as one** |
+| What they add | Only what bubblewrap needs, on top of the default that the container would have anyway. Every process in the container may then make user namespaces; the guide names this price |
+| `/proc` | Where a new one is refused, builds and git get the container's own, read-only, with JHarness and the processes above it covered. They see the command lines of the pod's other processes, not their environment, memory or files |
+| Memory | JHarness's limits follow the container's. It ends the run or build that holds the most before the kernel ends the whole container |
+| Image | Releases publish `ghcr.io/canmogol/jharness` for x86-64 and ARM64, tested, scanned and attested |
+| `-p` | Ends with 2 before a request goes to a model, wherever no agent code can run |
+| First claim | Ubuntu and Debian nodes with containerd |
+
+**Why:** the user wants to run JHarness in pods and controls the nodes. In a container with the default profiles bubblewrap can't start, so no agent code runs at all; with the two profiles the sandbox is the one that a computer has, but for the process list.
+
+**Rejected:**
+- *A privileged pod, `CAP_SYS_ADMIN` or `Unconfined`:* the standards refuse them, and they open far more.
+- *The pod as the only wall:* agent code and builds could then reach the key, the home and the network of JHarness.
+- *A sandbox that needs no profiles:* later, if there are clusters whose nodes nobody controls.
+
+**Constitution:** version 2.3. Article III says that in a container the container's own memory limit holds for JHarness and agent code together. No article is loosened.

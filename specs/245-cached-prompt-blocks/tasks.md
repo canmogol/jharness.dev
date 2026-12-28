@@ -8,5 +8,5 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-27
 - [x] T004 The request type and both providers (AC-04 to AC-06)
 - [x] T005 Estimates, `/context`, the body log, `/model` and `/extensions reload` (AC-07)
 - [x] T006 Documents: user guide, extensions guide where it speaks of the cache (AC-10)
-- [ ] T007 Independent review; CI on all systems
+- [x] T007 Independent review; CI on all systems
 - [x] T008 One live eval with both models: tasks solved, tokens read from the cache by first subagents and by sessions that follow another (AC-08, AC-09); after it four blocks instead of three, and a small second run
