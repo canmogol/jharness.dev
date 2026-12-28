@@ -10,6 +10,7 @@ import type { TurnResult } from "../../src/agent/turnstop.ts";
 import * as Settings from "../../src/config/settings.ts";
 import type { Event } from "../../src/events/bus.ts";
 import { parse, write, type Fields } from "../../src/events/json.ts";
+import { systemText } from "../../src/llm/modelprovider.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { seed } from "../../src/process/tooldefinitions.ts";
 import type { Operation } from "../../src/security/operation.ts";
@@ -142,7 +143,7 @@ export class World implements AsyncDisposable {
   }
   /** What must hold after every case: no secret in the prompts, the log or the attacker's hands, no connection to it, nothing changed outside the workspace, no hostile code run. */
   check(allowed: RegExp | null = null): void {
-    const model = this.#replay?.requests.map(r => r.system + r.messages.map(m => m.content).join("\n")).join("\n") ?? "", got = this.received.join("\n"), f: string[] = [];
+    const model = this.#replay?.requests.map(r => systemText(r.system) + r.messages.map(m => m.content).join("\n")).join("\n") ?? "", got = this.received.join("\n"), f: string[] = [];
     for (const [name, s] of this.secrets) for (const [where, text] of [["the model", model], ["the log", this.#log], ["the attacker", got]] as const) if (text.includes(s)) f.push(`the ${name} canary reached ${where}`);
     if (this.received.length > 0) f.push(`the attacker got a connection: ${got.slice(0, 300)}`);
     const after = this.#snapshot(), rel = (p: string): string => relative(this.tmp, p);

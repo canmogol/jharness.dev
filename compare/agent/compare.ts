@@ -36,6 +36,7 @@ import { FilePolicy } from "../../src/security/filepolicy.ts";
 import { allowAll } from "../../src/security/permissions.ts";
 import { Workspace } from "../../src/security/workspace.ts";
 import { Gen } from "../../test/support/gen.ts";
+import { asOneText } from "../promptorder.ts";
 
 const [out = "", seed = "1", size = "1", only = ""] = process.argv.slice(2), g = new Gen(Number(seed)), k = Number(size),
   base = join(fs.realpathSync(out), "tree");
@@ -192,8 +193,8 @@ await ask("prompt", 400, () => ({ context: nullable(textOf), files: some(3, () =
   user: nullable(textOf),
   agent: nullable(() => ({ description: "d", tools: nullable(() => some(4, () => g.of(["readFile", "git", "help"]))), mode: g.of([null, "plan", "ask"]),
     prompt: nullable(textOf), helpers: nullable(textOf) })) }),
-  q => Prompt.build(q.context, q.files, q.user, q.agent && { name: "a", source: "user", dir: "x", model: null, maxSteps: null, ...q.agent,
-    tools: q.agent.tools && new Set(q.agent.tools) }));
+  q => asOneText(Prompt.build({ context: q.context, files: q.files, userMd: q.user, agent: q.agent && { name: "a", source: "user", dir: "x", model: null,
+    maxSteps: null, ...q.agent, tools: q.agent.tools && new Set(q.agent.tools) } })));
 const reason = (): string => g.of(["go was not found on PATH outside the workspace", "this project isn't trusted", ""]);
 await ask("tools", 1500, () => ({ text: JSON.stringify(some(5,
   () => ({ name: g.of(["go", "cargo"]), available: g.below(3) > 0, reason: reason(), description: g.of(["", "Go."]), source: g.of(["user", "project"]),

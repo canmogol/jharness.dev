@@ -167,6 +167,51 @@ describe("ProvidersTest", () => {
   });
 });
 
+describe("PromptBlocksRequestTest", () => {
+  const BLOCKS = ["You write JS.\n", "\n# Tools\n\nnpm\n", "\n# Workspace\n\nhere\n", "\n# Your functions\n\nNone\n"], TALK = [user("read a"), assistant("ok"), user("result")];
+  const marks = (body: string): number => body.split('"cache_control"').length - 1;
+  const text = (text: string, mark?: object): object => ({ type: "text", text, ...mark && { cache_control: mark } });
+  test("theFirstThreeBlocksAndTheLastMessageAreMarked", async () => {
+    for (const [profile, mark] of [[{}, { type: "ephemeral" }], [{ promptCacheTtl: "5m" }, { type: "ephemeral" }], [{ promptCacheTtl: "1h" }, { type: "ephemeral", ttl: "1h" }]] as const)
+      for (const n of [1, 2, 3, 4]) {
+        stub.requests.length = 0;
+        stub.enqueue(sse(S.ANTHROPIC_OK));
+        await claude(profile).stream(chat(BLOCKS.slice(0, n), TALK), nothing);
+        expect(sent().system).toEqual(BLOCKS.slice(0, n).map((b, i) => text(b, i < 3 ? mark : undefined)));
+        expect(sent().messages.map((m: any) => m.content)).toEqual(["read a", "ok", [text("result", mark)]]);
+        expect(marks(stub.requests[0]!.body), "Anthropic takes 4").toBe(Math.min(n, 3) + 1);
+      }
+  });
+  test("neverMoreThanFourMarksHoweverManyBlocksAndMessages", async () => {
+    stub.enqueue(sse(S.ANTHROPIC_OK));
+    await claude({ promptCacheTtl: "1h", price: { input: 4, output: 20 } }).stream(chat([...BLOCKS, ...BLOCKS], Array(30).fill(TALK).flat()), nothing);
+    expect(marks(stub.requests[0]!.body)).toBe(4);
+  });
+  test("withoutTheCacheTheSystemPromptIsOneTextAsItWas", async () => {
+    stub.enqueue(sse(S.ANTHROPIC_OK));
+    await claude({ promptCache: false }).stream(chat(BLOCKS, TALK), nothing);
+    expect(marks(stub.requests[0]!.body)).toBe(0);
+    expect(sent()).toMatchObject({ system: BLOCKS.join(""), messages: TALK });
+  });
+  test("aOneOffRequestIsByteForByteWhatItWas", async () => {
+    stub.enqueue(sse(S.ANTHROPIC_OK), sse(S.OPENAI_OK));
+    const once = chat("You write summaries.", [user("the talk")], 10, false);
+    await claude().stream(once, nothing);
+    await openAi().stream(once, nothing);
+    expect(stub.requests.map(r => r.body)).toEqual([
+      '{"model":"m-1","max_tokens":10,"stream":true,"system":"You write summaries.","messages":[{"role":"user","content":"the talk"}]}',
+      '{"model":"m-1","stream":true,"max_tokens":10,"stream_options":{"include_usage":true},"messages":[{"role":"system","content":"You write summaries."},{"role":"user","content":"the talk"}]}']);
+  });
+  test("openAiGetsOneSystemMessageWithTheSameText", async () => {
+    stub.enqueue(sse(S.OPENAI_OK), sse(S.OPENAI_OK), sse(S.ANTHROPIC_OK));
+    await openAi().stream(chat(BLOCKS, TALK), nothing);
+    await openAi().stream(chat(BLOCKS.join(""), TALK), nothing);
+    await claude().stream(chat(BLOCKS, TALK), nothing);
+    expect(stub.requests[0]!.body, "as if it were one text").toBe(stub.requests[1]!.body);
+    expect(sent().messages).toEqual([{ role: "system", content: sent(2).system.map((b: any) => b.text).join("") }, ...TALK]);
+  });
+});
+
 describe("PromptCacheTtlTest", () => {
   /** What a 5-minute profile sent before spec 205, byte for byte, so that caches written by an older JHarness keep hitting. */
   const STORED = '{"model":"claude-opus-5-5","max_tokens":100,"stream":true,"system":[{"type":"text","text":"You write JS.","cache_control":{"type":"ephemeral"}}],'
@@ -536,6 +581,13 @@ describe("ModelBodyLogTest", () => {
     expect(readFileSync(log.path, "utf8")).not.toContain("TESTKEY");
     expect(kit.says(KEY)).toBe(false);
   }
+  test("everyBlockOfThePromptIsLogged", async () => {
+    stub.enqueue(sse(S.ANTHROPIC_OK));
+    await logged(ANTHROPIC).stream(chat(["one\n", "\ntwo\n", "\nthree\n"], [user("hi")]), nothing);
+    const { body } = lines()[0];
+    expect(typeof body === "string" ? parse(body) : body).toEqual(sent());
+    expect(sent().system.map((b: any) => b.text)).toEqual(["one\n", "\ntwo\n", "\nthree\n"]);
+  });
   test("anAnthropicExchangeIsLoggedAsSentAndReceived", async () => {
     const all = `event: ping\ndata: {"type":"ping","echo":"${KEY}"}\n\n` + S.ANTHROPIC_OK;
     stub.enqueue(sse(all, { "x-echo": "key " + KEY, "request-id": "req_9" }));

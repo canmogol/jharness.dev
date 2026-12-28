@@ -34,7 +34,7 @@ export interface ModelProfile {
   readonly contextWindowSet: boolean;
   /** Whether requests mark the stable prefix for the provider's prompt cache (spec 040); only Anthropic's API uses it. */
   readonly promptCache: boolean;
-  /** Spec 205 (D-234): the TTL both cache breakpoints ask for; requests with 5m carry no ttl key. */
+  /** Spec 205 (D-234): the TTL every cache breakpoint asks for; requests with 5m carry no ttl key. */
   readonly promptCacheTtl: CacheTtl;
   /** What the tokens cost (spec 049), or null when the profile sets no price. */
   readonly price: Price.ModelPrice | null;

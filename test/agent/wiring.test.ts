@@ -14,6 +14,7 @@ import { load as secrets } from "../../src/config/secrets.ts";
 import { userName } from "../../src/events/files.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { words } from "../../src/events/pieces.ts";
+import { systemText } from "../../src/llm/modelprovider.ts";
 import { decide } from "../../src/net/networkrules.ts";
 import { parse as address } from "../../src/net/address.ts";
 import { folderOf, LAYA, ModelStore } from "../../src/net/modelstore.ts";
@@ -214,17 +215,19 @@ done
     expect(s.of("review.check")).toMatchObject([{ api: "deleteFolder", check: "test-delete" }]);
   });
   test("onlyWhatABuildMakesDoesntCountAsTests", async () => {
-    const made = { "mvn/pom.xml": "mvn/target/test-classes/test/a.txt", "rs/Cargo.toml": "rs/target/debug/build/x/tests/a.rs", "web/a.js": "web/node_modules/x/test/a.js" },
-      own = ["a/com/x/target/test/CartTest.java", "b/target/tests/a.rs"], folders = [...Object.keys(made).map(f => f.split("/")[0]!), "a", "b"];
+    const made = { "mvn/pom.xml": "mvn/target/test-classes/test/a.txt", "rs/Cargo.toml": "rs/target/debug/build/x/tests/a.rs", "web/a.js": "web/node_modules/x/test/a.js",
+      "gr/build.gradle": "gr/build/classes/java/test/a.txt", "kt/build.gradle.kts": "kt/build/resources/test/a.txt" },
+      own = ["a/com/x/target/test/CartTest.java", "b/target/tests/a.rs", "c/build/test/a.js"],
+      folders = [...Object.keys(made).map(f => f.split("/")[0]!), "a", "b", "c"];
     const drops = folders.map(d => `try { api.deleteFolder('${d}') } catch {}`).join("\n");
     // A build file further up makes its own target folder, and not every one below it.
     const [opened, ask] = await local("deny", drops, { sure: 0.99, before: p => {
-      for (const f of [...Object.entries(made).flat(), ...own, "pom.xml", "a/com/pom.xml", "b/pom.xml.bak"]) file(join(p.root, f));
+      for (const f of [...Object.entries(made).flat(), ...own, "pom.xml", "a/com/pom.xml", "b/pom.xml.bak", "build.gradle", "c/package.json"]) file(join(p.root, f));
     } });
     await using s = opened;
     expect(ask.ops.map(o => (o.detail?.["review"] as Fields)["reason"])).toEqual(own.map(f =>
       `rule check test-delete: this deletes ${f[0]}/, which holds tests (${f}), and the request doesn't ask to delete tests`));
-    expect(folders.map(d => existsSync(join(s.root, d)))).toEqual([false, false, false, true, true]);
+    expect(folders.map(d => existsSync(join(s.root, d)))).toEqual([false, false, false, false, false, true, true, true]);
   });
   test("withoutWeightsEveryReviewAsks", async () => {
     const [opened, ask] = await local("deny", WRITE, { weights: false });
@@ -293,7 +296,7 @@ describe("McpSessionTest", () => {
   test("aServerThatCantStartIsListedWithItsError", async () => {
     await using s = await run('{"mcp": {"servers": {"gone": {"command": "no-such-mcp-server"}, "secret": {"url": "https://mcp.example.com/mcp", "tokenSecret": "JH_TEST_UNSET_SECRET"}}}}', LIST);
     all(s.asked(1), ["gone false no-such-mcp-server was not found on PATH", "secret false secret JH_TEST_UNSET_SECRET is not set"]);
-    expect(s.replay.requests[0]!.system, "the prompt says so").toContain("- gone (not available:");
+    expect(systemText(s.replay.requests[0]!.system), "the prompt says so").toContain("- gone (not available:");
     expect(s.of("mcp.connected").filter(e => "error" in e)).toHaveLength(2);
   });
   test.skipIf(NO_PYTHON)("aFailedHandshakeGetsTheKeychainNoteOnMacOsOnly", async () => {
@@ -424,15 +427,15 @@ describe("ToolApiTest", () => {
     const list = JSON.parse(s.asked(1).slice(s.asked(1).indexOf("["))) as { name: string; source: string; available: boolean; operations: Fields }[];
     expect(list.map(t => `${t.name}:${t.source}`)).toEqual(["cargo:user", "gitv:project", ...["go", "gofmt", "gradle", "maven", "npm", "pip", "pnpm", "pytest", "uv", "yarn"].map(n => n + ":user")]);
     expect(list[1]).toMatchObject({ available: true, operations: { version: [] } });
-    const { system } = s.replay.requests[0]!;
-    all(system!, ["# Tools", "api.tool(name, {op, ...fields})", list.find(t => t.name === "maven")!.available ? "package (module, skipTests, profiles, threads)"
+    const system = systemText(s.replay.requests[0]!.system);
+    all(system, ["# Tools", "api.tool(name, {op, ...fields})", list.find(t => t.name === "maven")!.available ? "package (module, skipTests, profiles, threads)"
       : "- maven (not available: mvn was not found on PATH outside the workspace)\n\n", "- gitv: git's version [defined by the project]"]);
   });
   test("untrustedProjectsListToolsAsUnavailableAndIgnoreTheProjects", async () => {
     await using s = await session(false, js("JSON.parse(api.tools()).map(t => t.name + ' ' + t.available + ' ' + (t.reason || '')).join('\\n')"));
     expect(s.asked(1)).not.toContain("gitv");
     expect(s.asked(1)).toContain("maven false this project isn't trusted");
-    expect(s.replay.requests[0]!.system).toContain("- maven (not available: this project isn't trusted)");
+    expect(systemText(s.replay.requests[0]!.system)).toContain("- maven (not available: this project isn't trusted)");
   });
   test("anAgentsToolsCanNameOneTool", async () => {
     const tmp = temp(), { home, root } = at(tmp), agent = (tools: string): string => put(home, "agents/one/agent.json", `{"description":"one tool","tools":[${tools}]}`);

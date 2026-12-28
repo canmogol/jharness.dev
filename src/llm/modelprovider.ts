@@ -9,15 +9,19 @@ export const user = (content: string): ChatMessage => ({ role: "user", content }
 export const assistant = (content: string): ChatMessage => ({ role: "assistant", content });
 
 export interface ChatRequest {
-  readonly system: string | null;
+  /** The prompt's blocks, from what never changes to what changes most (D-312); one text for a one-off request. */
+  readonly system: readonly string[] | string | null;
   readonly messages: readonly ChatMessage[];
   /** 0 means the profile's maxTokens. */
   readonly maxTokens: number;
   /** Whether the request may mark its prefix for the prompt cache (spec 040); one-off requests, such as a compaction summary, don't. */
   readonly cache: boolean;
 }
-export const chat = (system: string | null, messages: readonly ChatMessage[], maxTokens = 0, cache = true): ChatRequest =>
+export const chat = (system: ChatRequest["system"], messages: readonly ChatMessage[], maxTokens = 0, cache = true): ChatRequest =>
   ({ system, messages: [...messages], maxTokens, cache });
+
+/** The whole system prompt as one text, the same characters that a provider sends in blocks. */
+export const systemText = (system: ChatRequest["system"]): string => typeof system === "string" ? system : system?.join("") ?? "";
 
 export interface ChatReply {
   /** The reply; the only part searched for code (D-046). */

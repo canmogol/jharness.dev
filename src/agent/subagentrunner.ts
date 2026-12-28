@@ -40,12 +40,6 @@ const MAX_TASK_CHARS = 20_000;
 export const MAX_OPEN = 16;
 /** How long the browser card's current step and reply preview may be (spec 131). */
 const CARD_LINE = 200;
-const NOTE = `
-# You are a subagent
-
-Another agent gave you the task in the first message. It reads only your final reply, so end with a reply without a code block that holds everything it needs: ` +
-  `what you found or did, with file paths. You can't start subagents yourself.
-`;
 /** Put before a message, so that it knows who is asking now. */
 export const FROM_USER = "The user is talking to you directly now (not the agent that gave you the task). They say:\n\n";
 export const FROM_AGENT = "The agent that gave you your task has a follow-up for you. It says:\n\n";
@@ -197,7 +191,7 @@ export class SubagentRunner implements SessionSubagents {
     };
     // Before the work for the prompt, and again when it is done, as others may have started meanwhile.
     room();
-    const profile = model as string | null ?? def?.model ?? s.profile, system = await s.prompt(profile, def) + NOTE;
+    const profile = model as string | null ?? def?.model ?? s.profile, system = await s.prompt(profile, def);
     this.#alive();
     room();
 

@@ -3,7 +3,7 @@ import type { Header } from "../net/conn.ts";
 import { asCount, asText, at, str } from "../net/jsonfields.ts";
 import * as Probe from "./contextprobe.ts";
 import { HttpProvider, shown } from "./httpprovider.ts";
-import { ModelException, reply, type ChatReply, type ChatRequest, type OnDelta } from "./modelprovider.ts";
+import { ModelException, reply, systemText, type ChatReply, type ChatRequest, type OnDelta } from "./modelprovider.ts";
 import * as Sse from "./sse.ts";
 import { ThinkSplitter } from "./thinksplitter.ts";
 
@@ -19,9 +19,10 @@ export class OpenAiCompatibleProvider extends HttpProvider {
   }
 
   body(req: ChatRequest): Fields {
+    const system = systemText(req.system);
     return {
       model: this.model, stream: true, max_tokens: req.maxTokens > 0 ? req.maxTokens : this.maxTokens, stream_options: { include_usage: true },
-      messages: [...req.system ? [{ role: "system", content: req.system }] : [], ...req.messages.map(({ role, content }) => ({ role, content }))],
+      messages: [...system ? [{ role: "system", content: system }] : [], ...req.messages.map(({ role, content }) => ({ role, content }))],
     };
   }
 

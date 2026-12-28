@@ -17,6 +17,7 @@ import { yesNoOnly } from "../../src/security/operation.ts";
 import type { Answer } from "../../src/security/permissions.ts";
 import { Gen } from "../../test/support/gen.ts";
 import { SimClock } from "../../test/support/simclock.ts";
+import { asOneText } from "../promptorder.ts";
 
 const [out = "", seed = "1", size = "1", only = ""] = process.argv.slice(2), g = new Gen(Number(seed)), k = Number(size), tree = join(fs.realpathSync(out),
   "tree");
@@ -314,7 +315,7 @@ async function answer(q: Question, at: string): Promise<string[]> {
   for (const x of given.map((x, i) => [x, i] as const).sort(([a, i], [b, j]) => of(a) < of(b) ? -1 : of(a) > of(b) ? 1 : i - j)) said.push("given: " + x[0]);
   for (const r of main.requests) said.push("main read: " + r.messages.at(-1)!.content);
   for (const [n, p] of [...subs].sort(([a], [b]) => a < b ? -1 : 1)) {
-    if (p.requests.length > 0) said.push(`${n} is: ${p.requests[0]!.system}`);
+    if (p.requests.length > 0) said.push(`${n} is: ${asOneText(p.requests[0]!.system as readonly string[])}`);
     for (const r of p.requests) said.push(`${n} read: ${r.messages.at(-1)!.content}`);
   }
   return said;
