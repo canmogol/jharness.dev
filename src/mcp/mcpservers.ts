@@ -194,6 +194,8 @@ export class McpServers {
     const s = this.#servers.get(server);
     if (!s) throw new RangeError(this.#unknown(server));
     if (s.error !== null) throw new RangeError(`MCP server ${server} isn't available: ${s.error}`);
+    const ended = s.process?.endedFor ?? null;
+    if (ended !== null) throw new RangeError(`MCP server ${server} isn't available: it was ended, as ${ended}. It starts again with the next session`);
     if (!s.tools.some(t => asText(at(t, "name")) === tool))
       throw new RangeError(said(`${server} has no tool "${tool}" (tools: ${s.tools.map(t => asText(at(t, "name"))).join(", ")}`) + ")");
     return s;
@@ -209,8 +211,9 @@ export class McpServers {
       called({ isError: asBool(at(r, "isError")) });
       return r;
     } catch (e) {
-      if (e instanceof McpException) called({ isError: true, error: e.message });
-      throw e;
+      const ended = s.process?.endedFor ?? null, why = e instanceof McpException && ended !== null ? new McpException(`${e.message}: it was ended, as ${ended}`) : e;
+      if (why instanceof McpException) called({ isError: true, error: why.message });
+      throw why;
     }
   }
 

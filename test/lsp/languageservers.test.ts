@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync, rmSync, symlinkSync } from "node:f
 import { join } from "node:path";
 import { MINUTE } from "../../src/config/units.ts";
 import { parseExact, write } from "../../src/events/json.ts";
+import { memoryLimitForTests } from "../../src/events/memorylimit.ts";
 import { words } from "../../src/events/pieces.ts";
 import { Failed, type Project } from "../../src/lsp/codeedits.ts";
 import { diagnostic, GET_MISSING, missesFromMaven, type Diagnostic } from "../../src/lsp/diagnostics.ts";
@@ -16,6 +17,7 @@ import { descendants, stillRuns } from "../../src/process/runner.ts";
 import { Caller } from "../../src/security/permissions.ts";
 import { cleanUp, dir, file, mode } from "../support/help.ts";
 import { failure, outsideTmp, processesWith } from "../support/sandbox.ts";
+import { REASON, shortMemory } from "../support/shortmemory.ts";
 import { until } from "../support/until.ts";
 import { Kit, settings, wordSearch } from "./help.ts";
 
@@ -127,6 +129,19 @@ describe("LanguageServersTest", () => {
     expect(l.describe().flat()).toContainEqual(["error", expect.stringContaining("off for this session: it stopped twice")]);
   });
 
+  // Spec 247: in a container whose memory runs out.
+  test.if(process.platform === "linux")("a server that is ended for want of memory says so, and starts once more", async () => {
+    const m = shortMemory();
+    try {
+      const l = k.servers();
+      await k.step(l, 1, "a.fake", "fine\n");
+      m.runsShort();
+      await until("its end", () => k.of("lsp.stopped").length > 0);
+      m.uses(100 << 20);
+      expect(k.of("lsp.stopped")).toMatchObject([{ restarting: true, reason: "crashed", message: expect.stringContaining("it was ended: " + REASON) }]);
+      expect(await k.step(l, 2, "a.fake", "an ERROR\n")).toContain("1 error");
+    } finally { memoryLimitForTests(undefined); }
+  });
   test("aServerThatNeverAnswersFailsItsStart", async () => {
     await k.step(k.servers({ start: "5s", wait: "1s" }, ["--no-init"]), 1, "a.fake", "x\n");
     await until("the failed start", () => k.of("lsp.stopped").length > 0);

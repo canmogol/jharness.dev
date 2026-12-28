@@ -1,12 +1,15 @@
 // Spec 247: in a container with a memory limit agent code gets what JHarness doesn't keep for itself, whoever it runs for, and never more than the settings say.
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Engine, heapWithin, NO_SCOPE, noScope, PROFILES } from "../../src/engine/engine.ts";
 import { MB, memoryLimitForTests, type MemoryLimit } from "../../src/events/memorylimit.ts";
-import { ENGINE, files } from "../support/engine.ts";
+import { ENGINE, engine, files } from "../support/engine.ts";
+import { cleanUp, temp } from "../support/help.ts";
 
 const LINUX = process.platform === "linux";
-export const limited = (mb: number, container = true): MemoryLimit => ({ bytes: mb * MB, fits: mb * MB, version: 2, folder: "/nowhere", container });
-afterEach(() => memoryLimitForTests(undefined));
+const limited = (mb: number, container = true): MemoryLimit => ({ bytes: mb * MB, fits: mb * MB, version: 2, folder: "/nowhere", container });
+afterEach(() => { memoryLimitForTests(undefined); cleanUp(); });
 
 test("the heap limit is the smaller of the setting and what is left, and at least 64 MB", () => {
   const heap = (mb: number | null, setting: number): number => heapWithin(setting * MB, mb === null ? null : limited(mb)) / MB;
@@ -44,4 +47,49 @@ describe.if(LINUX)("a run", () => {
       NO_SCOPE]);
     expect(noScope(null)).toBe(NO_SCOPE);
   });
+  /** A container of 1,000 MB, of which this much is in use from now on. */
+  function container(): { uses: (mb: number) => void; folder: string } {
+    const folder = temp(), uses = (mb: number): void => writeFileSync(join(folder, "memory.stat"), `anon ${mb * MB}\nshmem 0\nkernel 0\n`);
+    uses(100);
+    writeFileSync(join(folder, "memory.events"), "oom_kill 0\n");
+    memoryLimitForTests({ bytes: 1000 * MB, fits: 1000 * MB, version: 2, folder, container: true });
+    return { uses, folder };
+  }
+  const HOLDS = "const a = new Array(4e6).fill(1.5); api.stat('a.txt'); for (;;) a[0]++;";
+  test("is ended before the container's memory runs out, and says so; the next one works", async () => {
+    const { uses } = container(), { e, events } = engine({}, {}, { cgroup: undefined, scopeProgram: "/no/such/program" });
+    try {
+      const r = await e.run(HOLDS, (...a) => { uses(901); return files(...a); });
+      expect(r).toMatchObject({ status: "limit", limit: "container.memory", value: null });
+      expect(r.error).toMatch(/^Stopped: this container may use 1,000 MB of memory, and only 99 MB of it were left\. JHarness ended agent code, which held the most, \d+ MB, /);
+      const [stopped] = events.filter(x => x.type === "memory.stopped");
+      expect(stopped!.body).toMatchObject({ what: "agent code", usedBytes: 901 * MB, limitBytes: 1000 * MB, reason: r.error!.slice("Stopped: ".length) });
+      expect(Number(stopped!.body["heldBytes"])).toBeGreaterThan(30 * MB);
+      expect(events.filter(x => x.type === "sandbox.limit_exceeded")).toHaveLength(1);
+      uses(100);
+      expect(await e.run("6 * 7", files)).toMatchObject({ status: "ok", value: "42" });
+    } finally { e.close(); }
+  }, 30_000);
+  test("that the system killed names the container's limit, not one that nobody set", async () => {
+    const { folder } = container(), { e } = engine({}, {}, { cgroup: undefined, scopeProgram: "/no/such/program" });
+    try {
+      const r = await e.run(HOLDS, (...a) => {
+        writeFileSync(join(folder, "memory.events"), "oom_kill 1\n");
+        for (const p of locked()) process.kill(p, "SIGKILL");
+        return files(...a);
+      });
+      expect(r).toMatchObject({ status: "limit", limit: "container.memory" });
+      expect(r.error).toStartWith("Stopped: this container may use 1,000 MB of memory, and all of it was used up, so the system ended agent code.");
+    } finally { e.close(); }
+  }, 30_000);
+  /** The engines of this process that agent code may be running in. */
+  function locked(): number[] {
+    const ps = Bun.spawnSync(["/bin/ps", "-axww", "-o", "pid=,comm=,args="], { env: {} }).stdout.toString().split("\n");
+    return ps.filter(l => /^\s*\d+ \S*\s+\/engine cpu=/.test(l)).map(l => parseInt(l, 10)).filter(p => above(p).includes(process.pid));
+  }
+  function above(pid: number): number[] {
+    let p;
+    try { p = Number(/^PPid:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]); } catch { return []; } // another test's, which has just ended
+    return p <= 1 ? [p] : [p, ...above(p)];
+  }
 });

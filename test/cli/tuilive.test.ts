@@ -396,6 +396,15 @@ describe("TuiChaosTest", () => {
     expect(sc).toContain("▸ cannot write the session log x.jsonl: No space left on device");
     expect(sc).toContain("▸ cannot save the session for --resume: ");
   });
+  // Spec 247. Agent code's own end is the error of its step, which shows anyway.
+  test("what was ended for want of memory shows with its reason", async () => {
+    const body = { reason: "this container may use 512 MB", heldBytes: 1, usedBytes: 2, limitBytes: 3 };
+    const [sc] = await run((await ChaosServer.start()).enqueue(sse(answers("Fine."))), "hi\n/exit\n", "", { before: ({ session: s }) => {
+      s.bus.subscribe(e => { if (e.type === "model.request") setImmediate(() => { for (const what of ["npm", "agent code"]) s.publish("memory.stopped", { what, ...body }); }); });
+    } });
+    expect(sc).toContain("▸ npm was ended: this container may use 512 MB");
+    expect(sc).not.toContain("agent code was ended");
+  });
 });
 
 /**

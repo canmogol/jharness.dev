@@ -263,6 +263,7 @@ export class EventPrinter {
           "" + url(asInt(b["serves"])) : ""}`);
         break;
       case "process.completed": this.#completed(agent, b, who); break;
+      case "memory.stopped": wrapped(`▸ ${who}${text("what")} was ended: ${text("reason")}`); break;
       case "todo.updated": {
         const all = items(b["items"]).map(i => ({ status: asText(at(i, "status")), text: asText(at(i, "text")) }));
         gap();

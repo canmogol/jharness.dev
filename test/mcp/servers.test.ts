@@ -1,13 +1,14 @@
 // The session's servers in the real sandbox, and what a hostile one may do: things the original leaves to its agent tests, or that only
 // one thread makes a question.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as settings } from "../../src/config/mcpsettings.ts";
 import { from, type Obj } from "../../src/config/jsonread.ts";
 import { EventBus, toLine, type Event } from "../../src/events/bus.ts";
 import { plain, write, type Exact, type Fields } from "../../src/events/json.ts";
-import { McpClient, texts } from "../../src/mcp/mcpclient.ts";
+import { memoryLimitForTests } from "../../src/events/memorylimit.ts";
+import { McpClient, McpException, texts } from "../../src/mcp/mcpclient.ts";
 import { McpServers, type Session } from "../../src/mcp/mcpservers.ts";
 import { client as http } from "../../src/net/httpclient.ts";
 import { Cancel } from "../../src/process/cancel.ts";
@@ -18,6 +19,7 @@ import { cleanUp, dir, exists, file } from "../support/help.ts";
 import { fair, longestWait } from "../support/holds.ts";
 import { proxied } from "../support/proxied.ts";
 import { box, failure, main, policyOf, processesWith, sandbox } from "../support/sandbox.ts";
+import { REASON, shortMemory } from "../support/shortmemory.ts";
 import { TestProxy } from "../support/testproxy.ts";
 import { fails, INFO, stdio } from "./help.ts";
 
@@ -101,6 +103,25 @@ describe("servers in the sandbox", () => {
     expect(m.servers.get("a")!.error).toBe(`cannot run python3: no OS sandbox (${none.reason})`);
     await m.close();
   });
+
+  // Spec 247: in a container whose memory runs out.
+  test.if(process.platform === "linux")("one that is ended for want of memory says so, in the call under way and in later ones", () => session(async (s, start, events) => {
+    const m = shortMemory(), hangs = readFileSync(s.workspace + "/server.py", "utf8").replace('text = str(args', 'import time; time.sleep(60); text = str(args');
+    try {
+      file(s.workspace + "/hangs.py", hangs);
+      const all = await start({ a: { command: "python3", args: ["-I", s.workspace + "/hangs.py", s.workspace + "/server.py"] } }), call = failure(() => all.call("a", "add", { a: 1, b: 2 }));
+      await Bun.sleep(300);
+      m.runsShort();
+      const e = await call;
+      expect(e).toBeInstanceOf(McpException);
+      expect(e.message).toContain(": it was ended, as " + REASON);
+      expect(events.at(-1)!.body).toMatchObject({ tool: "add", isError: true, error: e.message });
+      expect((await failure(() => all.check("a", "add"))).message).toStartWith("MCP server a isn't available: it was ended, as " + REASON);
+      m.uses(100 * MB);
+      // The one that is left for `session` to find.
+      await start({ b: python(s.workspace) });
+    } finally { memoryLimitForTests(undefined); }
+  }), 60_000);
 
   test("two reloads at once lose no server", () => session(async (s, start) => {
     const m = await start({}), a = parse({ a: python(s.workspace) }), both = parse({ a: python(s.workspace), b: python(s.workspace) });

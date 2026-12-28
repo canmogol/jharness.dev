@@ -325,7 +325,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   loop.notes = () => [plans.note(), s.subagents?.drainFinished() ?? "", plans.drainAgentNotes("main")].filter(n => n !== "").join("\n\n");
   loop.stepNotes = () => plans.drainAgentNotes("main");
   // Spec 092: who started a background process is told when it ends by itself.
-  builds.onProcessExit = p => plans.addAgentNote(p.agent, `[Background process ${p.id} (${p.summary}) ended by itself with exit code ${p.process.exitCode}; ` +
+  builds.onProcessExit = p => plans.addAgentNote(p.agent, `[Background process ${p.id} (${p.summary}) ${p.process.endedFor === null ? "ended by itself" : `was ended, as ${p.process.endedFor},`} with exit code ${p.process.exitCode}; ` +
     `api.processOutput({id: "${p.id}"}) shows its output.]`);
 
   // ---- The saved state

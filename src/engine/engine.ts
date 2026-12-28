@@ -10,6 +10,7 @@ import * as Environment from "../events/environment.ts";
 import type { Fields } from "../events/json.ts";
 import * as Kin from "../events/kin.ts";
 import { inMb, limitNow, OWN as KEPT, type MemoryLimit } from "../events/memorylimit.ts";
+import { memoryWatch, type Ended } from "../events/memorywatch.ts";
 import { VERSION } from "../events/version.ts";
 import { usage } from "./mac.ts";
 import { outer } from "./seccomp.ts";
@@ -66,6 +67,8 @@ export interface Result {
   peakMB: number;
   /** No worker started, so none of the code ran. */
   unstarted?: true;
+  /** What it held when it was ended for want of memory in the container. */
+  memory?: Ended;
 }
 
 export interface Options {
@@ -415,7 +418,7 @@ function below(pid: number): number[] {
 
 class Refused extends Error {}
 
-type Stop = "cpu" | "wall" | "output" | "errors" | "heap" | "threads" | "cancel";
+type Stop = "cpu" | "wall" | "output" | "errors" | "heap" | "threads" | "memory" | "cancel";
 
 /** One agent's engine. One run at a time; cancel() may be called whenever. */
 export class Engine {
@@ -445,7 +448,10 @@ export class Engine {
   /** Says once that the hard memory limit is missing. */
   #notice(): void {
     // Where nothing runs there is no memory to limit, and the reason has been told.
-    if (this.#noticed || MAC || scopes || this.#o.without || this.#o.bare || this.#o.cgroup === "none") return;
+    if (MAC || scopes || this.#o.without || this.#o.bare || this.#o.cgroup === "none") return;
+    // Then the container's limit, if there is one, is the only hard one for all that runs.
+    memoryWatch.start();
+    if (this.#noticed) return;
     this.#noticed = true;
     this.#o.onNotice?.(noScope(limitNow()));
   }
@@ -507,7 +513,7 @@ export class Engine {
     if (this.#halt) throw new Error("this engine is running");
     this.#halt = halt;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let done: Done | null = null;
+    let done: Done | null = null, watched: { over(): string | null } | null = null, bySystem: string | null = null;
     try {
       // A spare that died while it waited is replaced once, and so is one that failed for want of systemd.
       for (let i = 0; i < 2 && !w && !why; i++) {
@@ -529,6 +535,7 @@ export class Engine {
         : "agent code needs bubblewrap, and /usr/bin/bwrap isn't there; install it with your system's package manager");
       if (w && !why) {
         const cpu0 = w.cpuMs(), box: Worker = w;
+        watched = memoryWatch.add({ name: "agent code", pid: box.proc.pid, tell: notice => this.#o.onNotice?.(notice), end: e => { if (!why) r.memory = e; halt("memory"); } });
         const watch = (): void => {
           r.cpuMs = Math.max(r.cpuMs, box.cpuMs() - cpu0);
           const mb = box.memory();
@@ -573,6 +580,7 @@ export class Engine {
     } finally {
       clearTimeout(timer);
       this.#halt = null;
+      bySystem = watched?.over() ?? null;
     }
     r.output = output.join("");
     if (why) {
@@ -587,7 +595,8 @@ export class Engine {
     } else if (!r.error && w) {
       await Promise.race([w.proc.exited, Bun.sleep(500)]);
       // Nobody but the kernel's memory limit kills the worker with SIGKILL when the host didn't.
-      if (w.ended === "SIGKILL") limit(r, "engine.MaxIsolateMemory", `Maximum engine memory of ${l.memory} bytes exceeded.`);
+      if (w.ended === "SIGKILL" && bySystem !== null) limit(r, CONTAINER, "Stopped: " + bySystem);
+      else if (w.ended === "SIGKILL") limit(r, "engine.MaxIsolateMemory", `Maximum engine memory of ${l.memory} bytes exceeded.`);
       else r.error = `the engine's process ended (${w.ended || "no answer"})`;
     }
     // Nothing of a run reaches the next one: the process goes, unless it is kept for a measurement.
@@ -607,10 +616,13 @@ function limit(r: Result, name: string, message: string): void {
   r.error = message;
 }
 
+/** Spec 247: the name of the limit that isn't in the settings. */
+const CONTAINER = "container.memory";
 /** A stopped run, with GraalJS's names for the limits. */
 function name(r: Result, why: Stop, l: Limits): void {
   if (why === "cpu") limit(r, "sandbox.MaxCPUTime", `Maximum CPU time limit of ${l.cpuMs / 1000}s exceeded.`);
   else if (why === "heap") limit(r, "sandbox.MaxHeapMemory", `Maximum heap memory limit of ${l.heap} bytes exceeded.`);
+  else if (why === "memory") limit(r, CONTAINER, "Stopped: " + r.memory!.reason);
   else if (why === "threads") r.error = `the engine's process started more than ${MAX_THREADS} threads and was stopped`;
   else if (why === "output") limit(r, "sandbox.MaxOutputStreamSize", `Maximum output stream size of ${l.output} exceeded.`);
   else if (why === "errors") limit(r, "sandbox.MaxErrorStreamSize", `Maximum error stream size of ${l.errors} exceeded.`);

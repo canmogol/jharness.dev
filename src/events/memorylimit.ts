@@ -94,3 +94,5 @@ export function use(l: MemoryLimit): number | null {
   const kernel = n("kernel") > 0 ? n("kernel") - n("slab_reclaimable") : n("kernel_stack") + n("pagetables") + n("percpu") + n("slab_unreclaimable");
   return n("anon") + n("shmem") + kernel + n("sock") + swap;
 }
+/** How many processes the kernel has killed there so far for want of memory. */
+export const oomKills = (l: MemoryLimit): number => field(read(l.folder + (l.version === 1 ? "/memory.oom_control" : "/memory.events")) ?? "", "oom_kill");
