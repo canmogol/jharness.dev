@@ -193,6 +193,14 @@ describe("LanguageServersTest", () => {
     } finally { expect(await net.close()).toEqual([]); await proxy.close(); }
   });
 
+  // Without a sandbox there is no route to the proxy either, which is what it would say then.
+  test("without an OS sandbox the reason is the sandbox's, also for a server with network", async () => {
+    const { k: none, reason } = await Kit.withoutSandbox();
+    const out = await none.step(none.servers({ network: true }), 1, "a.fake", "x\n");
+    expect(out).toContain(`it couldn't start: cannot run python3: no OS sandbox (${reason})`);
+    expect(await none.close()).toEqual([]);
+  });
+
   test("a server's cache folder is its owner's alone", () => {
     const l = k.servers(), before = process.umask(0);
     try { expect(mode(l.cacheFor("fake", k.ws))).toBe("700"); }

@@ -293,6 +293,12 @@ describe.if(LINUX)("which machine", () => {
     expect(s.reason).toContain("/proc here is another process namespace's");
     expect(s.reason).toContain("-v /proc:/proc");
   });
+  // unshare --pid without --mount-proc: a stop would look for the program's processes under numbers that are others'.
+  test("nothing runs beside one, even where a new one can be mounted", async () => {
+    newProcForTests(true, true, false);
+    const s = await ChildSandbox.detect(policyOf(b));
+    expect([s.available, s.reason]).toEqual([false, expect.stringContaining("/proc here is another process namespace's")]);
+  });
   test("whose /proc it is shows in the numbers it has for JHarness", () => {
     expect(procIsOurs()).toBeTrue();
     const code = `import { procIsOurs } from ${JSON.stringify(import.meta.dir + "/../../src/process/confined.ts")}; console.log(procIsOurs());`;

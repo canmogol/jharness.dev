@@ -75,7 +75,7 @@ It can't read the environment, memory or open files of other processes, nor the 
 
 `/proc` is read-only there, so a build that sets up user namespaces of its own (some test browsers and build sandboxes) will probably fail.
 
-The event `sandbox.os` says `"proc": "shared"` where this holds. With the machine's own processes in sight (`hostPID: true`, `--pid=host`), or its `/proc` mounted over the container's (`-v /proc:/proc`), JHarness never shares `/proc`: git and builds don't run then.
+The event `sandbox.os` says `"proc": "shared"` where this holds. With the machine's own processes in sight (`hostPID: true`, `--pid=host`), or its `/proc` mounted over the container's (`-v /proc:/proc`), JHarness never shares `/proc`: git and builds don't run then, and with the mounted one agent code doesn't either.
 
 ## When something is missing
 
@@ -86,11 +86,11 @@ The event `sandbox.os` says `"proc": "shared"` where this holds. With the machin
 | "this container's seccomp … profile doesn't let bubblewrap start" | The pod or the `docker run` line doesn't name JHarness's profiles |
 | "this machine lets nobody make user namespaces" | `user.max_user_namespaces` or `kernel.unprivileged_userns_clone` is 0 on the node |
 | "bubblewrap can't start as root in this container" | Run it as a normal user |
+| "the /proc here is another process namespace's" | The machine's `/proc` is mounted over the container's; leave it out |
 | "bubblewrap can't mount a /proc of its own" | `hostPID: true` or `--pid=host`; leave it out |
-| "the /proc here is another process namespace's" | The machine's `/proc` is mounted over the container's; leave it out. Agent code may not run there either |
 | "a program above JHarness starts and ends processes or threads so fast …" | Start JHarness from an init or a shell instead |
 
-In the first two cases JHarness doesn't start at all. Where no agent code can run, as in the next three, `jharness -p` ends with exit code 2 before it asks a model. In the last three JHarness says at its start that git, builds and other programs can't run, and refuses each with that message; searches go on without `rg`.
+In the first two cases JHarness doesn't start at all. Where no agent code can run, as in the next four, `jharness -p` ends with exit code 2 before it asks a model. In the last two JHarness says at its start that git, builds and other programs can't run, and refuses each with that message; searches go on without `rg`.
 
 **Crash dumps.** JHarness sets the engine's core limit to 1, with which the kernel makes no dump. A container that is started with a core limit of 0 (`--ulimit core=0`) can't go up to 1. If `/proc/sys/kernel/core_pattern` on the node starts with `|`, as on Ubuntu, a crashed engine's memory then still goes to that program on the node. So leave the limit as it is by default.
 

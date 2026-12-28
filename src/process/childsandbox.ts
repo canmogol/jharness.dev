@@ -86,9 +86,12 @@ export function newProcForTests(allowed: boolean | null, container = true, ours 
 const notHere = (output: string): string => `bubblewrap can't mount a /proc of its own (${clip(output)}), and JHarness doesn't show builds the machine's, which has every user's`
   + " command lines. What started JHarness covers parts of /proc: a systemd service with ProtectKernelTunables=yes, ProtectKernelLogs=yes or InaccessiblePaths=, or a container"
   + " with the machine's processes (--pid=host, hostPID: true). Start it without that";
-/** Nor one of another process namespace: it shows what lies outside the container, and JHarness's own entry isn't where it would be covered. */
-const NOT_OURS = "bubblewrap can't work here: the /proc here is another process namespace's, such as the machine's, and it can't mount one of its own. That comes from docker run"
-  + " -v /proc:/proc, a pod that mounts the node's /proc over its own, or unshare --pid without --mount-proc, and JHarness doesn't show builds that one. Start it without that";
+/**
+ * With one of another process namespace nothing runs: it has other numbers for the processes that JHarness starts, the engine's too, so that they are neither
+ * found, to watch and to end them, nor covered.
+ */
+const NOT_OURS = "the /proc here is another process namespace's, such as the machine's, and JHarness can't find the processes in it that it starts. That comes from docker run"
+  + " -v /proc:/proc, a pod that mounts the node's /proc over its own, or unshare --pid without --mount-proc. Start it without that";
 const ours = (): boolean => newProc?.ours ?? procIsOurs();
 
 interface Parts {
@@ -119,8 +122,9 @@ function notStarted(exitCode: number, output: string): string {
 export async function noEngine(bwrap = BWRAP, ms = PROBE_MS): Promise<string | null> {
   if (!isExecutable(bwrap)) return NOT_INSTALLED;
   const { exitCode, output } = await probe([bwrap, "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", TRUE], "/", ms);
-  if (exitCode === 0) return (await ask(bwrap)).engine;
-  return exitCode < 0 ? null : notStarted(exitCode, output);
+  if (exitCode > 0) return notStarted(exitCode, output);
+  if (!ours()) return NOT_OURS;
+  return exitCode === 0 ? (await ask(bwrap)).engine : null;
 }
 
 export class ChildSandbox {
@@ -191,6 +195,7 @@ export class ChildSandbox {
     if (ran.lost) return unavailable(CHURN);
     if (ran.exitCode !== 0) return unavailable(m === "bubblewrap" ? notStarted(ran.exitCode, ran.output)
       : `${m} did not start a process (exit ${ran.exitCode}): ${clip(ran.output)}`);
+    if (m === "bubblewrap" && !ours()) return unavailable(NOT_OURS);
     // Spec 101: under bubblewrap the session's folder is inside the child's private /tmp, where a write succeeds and vanishes; the
     // workspace's read-only .jharness folder is the write it must refuse there.
     const outside = P.resolve(m === "bubblewrap" ? project : P.parent(p.tmp)!, "jharness-probe-" + crypto.randomUUID());

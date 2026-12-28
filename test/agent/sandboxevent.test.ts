@@ -40,6 +40,12 @@ test.if(LINUX)("where agent code runs and programs can't, the start says so once
   const about = s.session.takeStartNotices().filter(n => n.includes(reason));
   expect(about).toEqual(["Git, builds and other programs can't run here, though the agent's code can: " + reason]);
 });
+test.if(LINUX)("with another process namespace's /proc nothing can run, and that is the reason", async () => {
+  newProcForTests(false, true, false);
+  await using s = await open({ replies: ["Ended."], engine: { ...TEST_ENGINE } });
+  expect(s.session.cantWork).toContain("the /proc here is another process namespace's");
+  expect(s.session.takeStartNotices().filter(n => /can't run/.test(n))).toEqual([s.session.cantWork!]);
+});
 test("where nothing can run, only that is said", async () => {
   if (LINUX) newProcForTests(false, false);
   await using s = await open({ replies: ["Ended."], engine: { ...TEST_ENGINE, without: "a reason" } });

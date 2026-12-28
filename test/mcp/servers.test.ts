@@ -11,6 +11,7 @@ import { McpClient, texts } from "../../src/mcp/mcpclient.ts";
 import { McpServers, type Session } from "../../src/mcp/mcpservers.ts";
 import { client as http } from "../../src/net/httpclient.ts";
 import { Cancel } from "../../src/process/cancel.ts";
+import { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { ProcessRunner } from "../../src/process/runner.ts";
 import * as Chaos from "../support/chaosserver.ts";
 import { cleanUp, dir, exists, file } from "../support/help.ts";
@@ -90,6 +91,14 @@ describe("servers in the sandbox", () => {
     const b = box(), bus = new EventBus("s-mcp"), runner = new ProcessRunner(bus, () => main, 4000, await sandbox(policyOf(b)));
     const m = await McpServers.start(parse({ a: python(b.ws) }), { runner, workspace: b.ws, home: b.home, secrets: () => null }, bus, () => main);
     expect(m.servers.get("a")!.error).toBe("stdio servers need the egress proxy, and this session has none");
+    await m.close();
+  });
+
+  // Without a sandbox there is no route to the proxy either, which is what it would say then.
+  test("without an OS sandbox the reason is the sandbox's", async () => {
+    const b = box(), bus = new EventBus("s-mcp"), none = await ChildSandbox.detect(policyOf(b), "an unknown system"), runner = new ProcessRunner(bus, () => main, 4000, none);
+    const m = await McpServers.start(parse({ a: python(b.ws) }), { runner, workspace: b.ws, home: b.home, secrets: () => null }, bus, () => main);
+    expect(m.servers.get("a")!.error).toBe(`cannot run python3: no OS sandbox (${none.reason})`);
     await m.close();
   });
 

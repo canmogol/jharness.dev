@@ -98,6 +98,12 @@ test.if(LINUX)("another namespace's /proc is named as the cause, whatever bubble
   }
   newProcForTests(false, true, false);
   expect(await noEngine(says(NO_NAMESPACE)), "the first thing in the way").toStartWith("this container's seccomp profile");
+  // The engine alone needs no /proc of its own, so bubblewrap starts. But JHarness finds the engine's processes by their numbers.
+  const starts = file(join(temp(), "bwrap"), "#!/bin/sh\necho 'bubblewrap 0.11.0'; echo '    --clearenv  Unset all'\n");
+  chmodSync(starts, 0o755);
+  expect(await noEngine(starts)).toContain("the /proc here is another process namespace's");
+  newProcForTests(null);
+  expect(await noEngine(starts)).toBeNull();
 });
 
 test("what holds this process is looked at once", () => {

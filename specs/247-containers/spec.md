@@ -190,6 +190,7 @@ What JHarness says at the start:
 | Only AppArmor named | Seccomp refuses the namespace | Seccomp's named |
 | Both named, namespaces turned off on the node | Refused | `user.max_user_namespaces` named |
 | Runs as root | Refused | "Run it as a normal user" |
+| The machine's `/proc` mounted over the container's (`-v /proc:/proc`) | Nothing runs: JHarness finds neither the engine's processes nor a build's in it, to watch and to end them | The mount named |
 
 The text, where agent code can't run:
 
