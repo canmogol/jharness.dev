@@ -126,17 +126,13 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 
 ### The image
 
-```dockerfile
-FROM debian:13-slim@sha256:…
-RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap ca-certificates git ripgrep tini \
- && rm -rf /var/lib/apt/lists/* \
- && groupadd -g 1000 jharness && useradd -u 1000 -g 1000 -m jharness && install -d -o 1000 -g 1000 /work
-COPY jharness jharness-engine /usr/local/bin/
-USER 1000:1000
-ENV HOME=/home/jharness
-WORKDIR /work
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/jharness"]
-```
+`containers/Dockerfile`; `scripts/image.sh ARCHIVE TAG` builds it, `scripts/image-check.sh IMAGE ARCHIVE` tests it.
+
+- **Two pins decide Debian's part.** The base by its digest, moved by Dependabot; and `SNAPSHOT`, a moment of snapshot.debian.org, from which the packages come and to which the base's own are brought up. So both processors get the same versions, a build can be repeated, and a security fix doesn't wait for a new base. The archive's signatures are checked, their date isn't, as an old moment's has run out.
+- **Whoever builds on the image** gets Debian's usual, current package sources.
+- **No program keeps its set-user-ID bit;** none would work without capabilities.
+- **License texts:** the slim base keeps each package's copyright file, and base-files has the texts they refer to. The check looks at every package.
+- The build context is the unpacked archive and nothing else.
 
 Not `tini -g`: a signal then goes to git and builds at the same moment, while JHarness ends them in an order that leaves no lock files.
 

@@ -274,6 +274,19 @@ jobs:
           done
           exit "$failed"
 
+      # Spec 247: the image that a release publishes, made from this run's archive. It goes nowhere.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-${{ matrix.target }}
+          path: ${{ runner.temp }}/candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+
+      - name: The image
+        run: |
+          scripts/image.sh "$RUNNER_TEMP/candidate/jharness-$TARGET.tar.gz" jharness:check
+          scripts/image-check.sh jharness:check "$RUNNER_TEMP/candidate/jharness-$TARGET.tar.gz"
+
       # With the run's id: after "Re-run failed jobs" the tests jobs that passed have their reports in an earlier attempt.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

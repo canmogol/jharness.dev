@@ -12,7 +12,7 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-28
 - [x] T008 Finding the memory limit, on made-up cgroup folders and real containers (AC-09)
 - [x] T009 Heap limits and notices from it; the bombs (AC-10, AC-11)
 - [x] T010 The watch over the whole pod; builds that eat memory (AC-12)
-- [ ] T011 The image, its script and check (AC-15)
+- [x] T011 The image, its script and check (AC-15)
 - [ ] T012 `install-node.sh`, its check on Ubuntu 22.04, 24.04 and Debian 13, and the DaemonSet (AC-05)
 - [ ] T013 The three pod examples and the job `pod` on k3s (AC-01, AC-16 to AC-18)
 - [ ] T014 The release workflow: image, scan, bill of materials, a trial; publishing and attesting after Q-1 (AC-19)
