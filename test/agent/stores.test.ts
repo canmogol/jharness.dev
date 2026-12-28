@@ -104,7 +104,7 @@ describe("CustomAgentTest", () => {
   test("the shipped example loads and goes into the prompt", async () => {
     const { home, workspace: ws } = setup();
     for (const f of Agents.FILES) put(ws, "agents/reviewer/" + f, readFileSync(EXAMPLES + "agents/reviewer/" + f, "utf8"));
-    const p = Prompt.build("{}", [], null, await Agents.resolve(home, ws, true, "reviewer"));
+    const p = Prompt.build({ context: "{}", agent: await Agents.resolve(home, ws, true, "reviewer") }).join("");
     for (const says of ['# You are the agent "reviewer"', "Review the changes in the working tree",
       "You may use only these api methods: git, grep, help, listFiles, readContext, readFile.", "plan mode",
       "function changedFiles()"]) expect(p).toContain(says);
@@ -208,7 +208,7 @@ describe("SkillsTest", () => {
     expect(p, "the body stays out of the prompt").not.toContain("SECRET BODY");
     expect(p, "a skill approves nothing").toContain("not permission");
     expect(p.length).toBeLessThan(4000);
-    expect(Prompt.build("{}").length + p.length).toBeLessThan(29_000);
+    expect(Prompt.build({ context: "{}" }).join("").length + p.length).toBeLessThan(29_000);
   });
   test("a skill is loaded with its files, and only its own", async () => {
     const s = setup(), l = library(s), at = join(s.home, ".jharness/skills/greet"), helpers = "function hello(n) { return 'hello ' + n; }\n";

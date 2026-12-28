@@ -4,16 +4,23 @@ import type { Header } from "../net/conn.ts";
 import { asCount, asText, at } from "../net/jsonfields.ts";
 import * as Probe from "./contextprobe.ts";
 import { HttpProvider, shown } from "./httpprovider.ts";
-import { ModelException, reply, type ChatReply, type ChatRequest, type OnDelta } from "./modelprovider.ts";
+import { ModelException, reply, systemText, type ChatReply, type ChatRequest, type OnDelta } from "./modelprovider.ts";
 import * as Sse from "./sse.ts";
 
 /** Stream error types that may succeed if the request is sent again (spec 020). */
 const RETRYABLE_ERRORS = ["overloaded_error", "rate_limit_error", "api_error"];
 /**
  * A text block that ends a cached prefix. Spec 205: the 5-minute cache sends no ttl, so that its requests stay byte for byte
- * what they were; both breakpoints share one TTL, so a longer one never follows a shorter one.
+ * what they were; all breakpoints share one TTL, so a longer one never follows a shorter one.
  */
 const cached = (text: string, ttl: CacheTtl): Fields[] => [{ type: "text", text, cache_control: { type: "ephemeral", ...ttl === "1h" && { ttl } } }];
+/**
+ * The prompt's blocks that others share, each marked; the block after them belongs to one agent, whose last message's mark covers it (D-312). With that one
+ * these are the 4 marks that Anthropic takes.
+ */
+const SHARED_BLOCKS = 3;
+const system = (blocks: readonly string[], ttl: CacheTtl): Fields[] =>
+  blocks.flatMap((text, i) => i < SHARED_BLOCKS ? cached(text, ttl) : [{ type: "text", text }]);
 const set = (v: unknown): boolean => v !== undefined && v !== null;
 
 /** A streaming client of Anthropic's own Messages API, for Claude (D-013). */
@@ -22,11 +29,12 @@ export class AnthropicProvider extends HttpProvider {
   protected headers(): Header[] { return [["x-api-key", this.apiKey(true)!], ["anthropic-version", Probe.VERSION]]; }
 
   body(req: ChatRequest): Fields {
-    const ttl = this.ttl(req), last = req.messages.length - 1;
+    const ttl = this.ttl(req), last = req.messages.length - 1, prompt = systemText(req.system);
     return {
       model: this.model, max_tokens: req.maxTokens > 0 ? req.maxTokens : this.maxTokens, stream: true,
-      ...req.system && { system: ttl ? cached(req.system, ttl) : req.system },
-      // The second breakpoint: the next request reads everything up to here from the cache (spec 040).
+      // Without the cache one text: blocks would gain nothing, and a server like Anthropic's may take nothing else.
+      ...prompt && { system: ttl ? system(typeof req.system === "string" ? [prompt] : req.system!, ttl) : prompt },
+      // The last breakpoint: the next request reads everything up to here from the cache (spec 040).
       messages: req.messages.map(({ role, content }, i) => ({ role, content: ttl && i === last ? cached(content, ttl) : content })),
     };
   }

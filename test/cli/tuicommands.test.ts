@@ -152,7 +152,7 @@ describe("TuiTest", () => {
       "New instruction file AGENTS.md (project) added after start, not loaded yet; /extensions reload loads it.",
       "▸ hook guard (user) changed; hooks load only at start: restart jharness to use it",
       "MCP servers, tools and instruction files: reloading; a line says what changed.", "▸ new instruction file AGENTS.md (project), loaded",
-      "▸ the system prompt was built again; the next request misses the prompt cache once",
+      "▸ the system prompt was built again; most of the next request is not in the prompt cache",
       "▸ MCP servers, tools and instruction files: nothing changed since they loaded");
   });
   test("modeCommand", async () => {

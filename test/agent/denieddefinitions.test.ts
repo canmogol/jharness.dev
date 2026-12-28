@@ -9,6 +9,7 @@ import { openSession } from "../../src/agent/sessionopen.ts";
 import { Kept } from "../../src/cli/output.ts";
 import { run as program } from "../../src/cli/program.ts";
 import { layered } from "../../src/config/settings.ts";
+import { systemText } from "../../src/llm/modelprovider.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
 import { until } from "../support/until.ts";
@@ -35,7 +36,7 @@ async function session({ tmp }: Folders, deny: string[], code: string, body: (s:
   await using s = await open({ tmp, trusted: true, prompter: user.prompter, settings: JSON.stringify({ files: { deny } }), replies: [js(code), "done"] });
   await s.turn("go");
   const { requests } = s.replay;
-  await body({ ...s, model: requests.map(r => r.system + JSON.stringify(r.messages)).join("\n"), result: requests.at(-1)!.messages.at(-1)!.content,
+  await body({ ...s, model: requests.map(r => systemText(r.system) + JSON.stringify(r.messages)).join("\n"), result: requests.at(-1)!.messages.at(-1)!.content,
     asked2: user.ops.map(o => o.summary + JSON.stringify(o.detail)).join("\n") });
 }
 /** The kinds of which a definition called `name` loads. */

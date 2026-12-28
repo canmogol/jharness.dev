@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { API, resolve } from "../../src/agent/agentdefinition.ts";
+import { systemText } from "../../src/llm/modelprovider.ts";
 import { commitFile, repository } from "../support/git.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { Asking, jh, js, open } from "./opened.ts";
@@ -31,7 +32,7 @@ describe("CustomAgentTest", () => {
     await using s = await open({ tmp, home, root, trusted: true, prompter: user, agent, replies: [js("changedFiles().join(',') + ' | ' + diffOf('App.java')"), js("api.writeFile('App.java', 'x')"), js("api.tool('npm', {op: 'test'})"),
       "App.java line 1: add subtracts."] });
     await s.turn("review my changes");
-    const { system } = s.replay.requests[0]!;
+    const system = systemText(s.replay.requests[0]!.system);
     expect(system).toContain('# You are the agent "reviewer"');
     for (const part of ["Review the changes in the working tree", "You may use only these api methods: git, grep, help, listFiles, readContext, readFile.", "plan mode", "function changedFiles()"])
       expect(system).toContain(part);
