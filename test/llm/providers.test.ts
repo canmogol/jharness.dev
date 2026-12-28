@@ -187,11 +187,11 @@ describe("PromptBlocksRequestTest", () => {
     await claude({ promptCacheTtl: "1h", price: { input: 4, output: 20 } }).stream(chat([...BLOCKS, ...BLOCKS], Array(30).fill(TALK).flat()), nothing);
     expect(marks(stub.requests[0]!.body)).toBe(3);
   });
-  test("withoutTheCacheTheBlocksHaveNoMarks", async () => {
+  test("withoutTheCacheTheSystemPromptIsOneTextAsItWas", async () => {
     stub.enqueue(sse(S.ANTHROPIC_OK));
     await claude({ promptCache: false }).stream(chat(BLOCKS, TALK), nothing);
     expect(marks(stub.requests[0]!.body)).toBe(0);
-    expect(sent()).toMatchObject({ system: BLOCKS.map(b => text(b)), messages: TALK });
+    expect(sent()).toMatchObject({ system: BLOCKS.join(""), messages: TALK });
   });
   test("aOneOffRequestIsByteForByteWhatItWas", async () => {
     stub.enqueue(sse(S.ANTHROPIC_OK), sse(S.OPENAI_OK));

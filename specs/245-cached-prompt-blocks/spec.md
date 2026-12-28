@@ -65,7 +65,7 @@ The main agent's request has the same first two blocks and no third.
 | AC-02 | Block 1 is the same, byte for byte, for the main agent, a subagent and a custom agent, in two projects with different files, tools, instruction files, functions and trust. |
 | AC-03 | Blocks 1 and 2 of a subagent are the main agent's, byte for byte, while neither the functions, the skills nor the instruction files have changed since the main agent's prompt was built and both use the same instruction list. |
 | AC-04 | With the cache on, an `anthropic` request marks blocks 1 and 2 and the last message, and nothing else. All marks have the profile's `promptCacheTtl`. A request never has more than 4 marks. |
-| AC-05 | With `"promptCache": false` nothing is marked. A one-off request, such as a compaction summary, is byte for byte what it is today. |
+| AC-05 | With `"promptCache": false` nothing is marked, and the system prompt is one text, as today. A one-off request, such as a compaction summary, is byte for byte what it is today. |
 | AC-06 | An `openai-compatible` request has one `system` message: the blocks joined, byte for byte the text a Claude model gets. |
 | AC-07 | The token estimate, the compaction threshold, `/context` and `--log-model-bodies` count and show the whole prompt. `/model` with another instruction list and `/extensions reload` still rebuild it, and the "built again" line shows only when its text changed. |
 | AC-08 | In a live eval the first subagent of a session reads at least 95 % of its prompt's tokens from the cache, and a session that starts within 5 minutes of another reads at least 80 %. The figures go into the pull request. |
@@ -94,7 +94,7 @@ Answered by the builder:
 | Question | Answer |
 | --- | --- |
 | To which block does the empty line between two blocks belong? | To the later one: every section keeps the line break before its heading (plan, "Joining"). So blocks 2 and 3 start with a line break, and the counts above differ by one from the first draft's |
-| What does an `anthropic` profile with `"promptCache": false` send? | The same blocks without marks, as the plan says. Until now it was one string; a one-off request still is |
+| What does an `anthropic` profile with `"promptCache": false` send? | One text, as until now: blocks gain nothing without marks, and a server that follows Anthropic's API may take only a text |
 | Has a main agent started with `--agent` a third block? | Yes, with the custom agent's part. Its subagents share its first two blocks like any other's |
 | How is "the text it has today" checked? | `test/agent/prompt-sections.json` holds every section, written from the output of the builder before this spec. It is a golden file: a later change of a section is written there on purpose |
 | How does the comparison with 0.0.6 go on? | The order of the sections is an intended difference. `compare/promptorder.ts` puts them back into 0.0.6's order before `compare/agent` and `compare/subagents` compare the texts |

@@ -24,7 +24,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-27
 | `src/agent/extensionreload.ts` | "Rebuilt" compares the joined texts |
 | `src/agent/agentloop.ts` | Holds the blocks; its estimates use the joined text, kept beside them |
 | `src/llm/modelprovider.ts` | `ChatRequest.system` is a list of blocks, a plain string for one-off requests, or null |
-| `src/llm/anthropicprovider.ts` | One text block for each, the first two marked when the cache is on |
+| `src/llm/anthropicprovider.ts` | With the cache on, one text block for each, the first two marked; without it one text |
 | `src/llm/openaicompatibleprovider.ts` | One `system` message with the blocks joined |
 
 - **Which blocks are marked** is the provider's rule: all but the third. The third needs no mark, since the last message's covers it.
