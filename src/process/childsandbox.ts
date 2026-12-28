@@ -11,7 +11,7 @@ import { atOnce, inSlices } from "../events/slices.ts";
 import { Caller } from "../security/permissions.ts";
 import { AUTH, CHECKED, SERVE } from "./bridge.ts";
 import { BWRAP, bubblewrapArgs, namedUnder, writableAsGiven } from "./bubblewrap.ts";
-import { confined, heldBack } from "./confined.ts";
+import { confined, heldBack, inFirstNamespace } from "./confined.ts";
 import { hidesWorkspace, hiding, type Hidden } from "./hiding.ts";
 import { isExecutable, realOrAbsolute, underAny, userHome } from "./hostpaths.ts";
 import { HostSockets, RUN, runtimeFolders } from "./hostsockets.ts";
@@ -21,7 +21,7 @@ import { ReadsDescriptors } from "./readsdescriptors.ts";
 import { OWN, RootAllowlist } from "./rootallowlist.ts";
 import { probe } from "./runner.ts";
 import { quote, seatbeltProfile, userTemp } from "./seatbelt.ts";
-import { above, type Proc } from "./sharedproc.ts";
+import { above, CHURN, lostCover, STARTS, type Proc } from "./sharedproc.ts";
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec", TRUE = "/usr/bin/true", TOUCH = "/usr/bin/touch";
 const PROBE_MS = 15_000;
@@ -35,7 +35,7 @@ export interface Launch extends Disposable {
   readonly argv: readonly string[];
   readonly descriptors: readonly number[];
   readonly hidden: Hidden;
-  /** The entries of the container's /proc that it covers; none with a /proc of its own. */
+  /** The numbers of the entries in the container's /proc that it covers; none with a /proc of its own. */
   readonly covers: readonly string[];
 }
 
@@ -76,9 +76,13 @@ export function bubblewrapForTests(program = BWRAP): void { asked = program; ans
 
 /** Whether bubblewrap started but for a new /proc: its own message, not a time that ran out or a machine without room for another process. */
 export const refusesProc = ({ exitCode, output }: { exitCode: number; output: string }): boolean => exitCode > 0 && output.startsWith("bwrap: Can't mount proc on ");
-let newProc: boolean | null = null;
-/** For tests: false as if a new /proc were refused; null asks the system again. */
-export function newProcForTests(allowed: boolean | null): void { newProc = allowed; }
+let newProc: { allowed: boolean; container: boolean } | null = null;
+/** For tests: as if a new /proc were refused, in a container or on the machine itself; null asks the system again. */
+export function newProcForTests(allowed: boolean | null, container = true): void { newProc = allowed === null ? null : { allowed, container }; }
+/** Spec 247: only a container's /proc is shared. The machine's own has the command lines of every user. */
+const notHere = (output: string): string => `bubblewrap can't mount a /proc of its own (${clip(output)}), and JHarness doesn't show builds the machine's, which has every user's`
+  + " command lines. What started JHarness covers parts of /proc: a systemd service with ProtectKernelTunables=yes, ProtectKernelLogs=yes or InaccessiblePaths=, or a container"
+  + " with the machine's processes (--pid=host, hostPID: true). Start it without that";
 
 interface Parts {
   readonly route: ProxyRoute | null;
@@ -97,7 +101,7 @@ const NAMESPACES = "; bubblewrap needs unprivileged user namespaces. On Ubuntu 2
 /** Why bubblewrap didn't start: in a container what holds it back, elsewhere what it said and the advice for a computer. */
 function notStarted(exitCode: number, output: string): string {
   const c = confined();
-  return c !== null && exitCode > 0 ? heldBack(c, clip(output)) : `bubblewrap did not start a process (exit ${exitCode}): ${clip(output)}` + NAMESPACES;
+  return (c !== null && exitCode > 0 ? heldBack(c, clip(output)) : null) ?? `bubblewrap did not start a process (exit ${exitCode}): ${clip(output)}` + NAMESPACES;
 }
 /**
  * Why no agent code can run on this Linux, or null when bubblewrap starts and has what the engine needs, as it starts through it too. Asked when the sandbox for
@@ -148,18 +152,22 @@ export class ChildSandbox {
     // The probes read nothing, so they skip the walk for deny-listed files (spec 177): too many of them refuse a run, not the
     // sandbox.
     const probing = grants({ reads: DENIED_FILES });
-    const attempt = (argv: string[], box = s): ReturnType<typeof probe> => probe(box.wrap(argv, p.workspace, probing), p.workspace, PROBE_MS);
-    let ran: Awaited<ReturnType<typeof probe>>;
+    const attempt = async (argv: string[], box = s): Promise<Awaited<ReturnType<typeof probe>> & { readonly lost: boolean }> => {
+      for (let i = 1; ; i++) {
+        const l = atOnce(box.#launch(argv, p.workspace, probing, {}, null, false)), r = await probe(l.argv, p.workspace, PROBE_MS), lost = lostCover(l.covers, r.exitCode, r.output);
+        if (!lost || i >= STARTS) return { ...r, lost };
+      }
+    };
+    let ran: Awaited<ReturnType<typeof attempt>>;
     try {
       ran = await attempt([TRUE]);
       // Spec 247: a container refuses a new /proc and nothing else. Children then share its own, never without the covers.
-      if (m === "bubblewrap" && (newProc === false || refusesProc(ran)) && (await attempt([TRUE], s.#with({ proc: "none" }))).exitCode === 0) {
+      if (m === "bubblewrap" && (newProc?.allowed === false || refusesProc(ran)) && (await attempt([TRUE], s.#with({ proc: "none" }))).exitCode === 0) {
+        if (!(newProc?.container ?? !inFirstNamespace())) return unavailable(notHere(ran.output));
         try { hideArguments(); }
         catch (e) { return unavailable(message(e)); }
         s = s.#with({ proc: "shared" });
         ran = await attempt([TRUE]);
-        // One above JHarness may have ended just then.
-        if (ran.exitCode !== 0) ran = await attempt([TRUE]);
       }
     }
     catch (e) {
@@ -167,12 +175,15 @@ export class ChildSandbox {
       if (e instanceof OperationException) return unavailable(e.message);
       throw e;
     }
+    if (ran.lost) return unavailable(CHURN);
     if (ran.exitCode !== 0) return unavailable(m === "bubblewrap" ? notStarted(ran.exitCode, ran.output)
       : `${m} did not start a process (exit ${ran.exitCode}): ${clip(ran.output)}`);
     // Spec 101: under bubblewrap the session's folder is inside the child's private /tmp, where a write succeeds and vanishes; the
     // workspace's read-only .jharness folder is the write it must refuse there.
     const outside = P.resolve(m === "bubblewrap" ? project : P.parent(p.tmp)!, "jharness-probe-" + crypto.randomUUID());
     const wrote = await attempt([TOUCH, outside]);
+    // It never tried.
+    if (wrote.lost) return unavailable(CHURN);
     // Checked once, at start, so the session can say what it means.
     if (m === "bubblewrap") await lacks();
     if (wrote.exitCode === 0 || F.exists(outside)) {
@@ -260,7 +271,8 @@ export class ChildSandbox {
     // Spec 197: the child's root, from what this run starts (the bridge included), its environment and grants.
     const root = this.#root(given, argv, env, sockets.folders);
     // Spec 247: as late as can be, since a process that ends after this stops the start.
-    const proc: Proc = this.#parts.proc === "shared" ? { covers: covers = above() } : this.#parts.proc;
+    const proc: Proc = this.#parts.proc === "shared" ? above() : this.#parts.proc;
+    if (typeof proc !== "string") covers = [...proc.processes, ...proc.threads];
     const wrapper = bubblewrapArgs(p, cwd, given, route, { proc, named: namedUnder(argv, sockets.folders, g.confined.args), hideWorkspace, sockets, root, fds, byDescriptor, hidden });
     if (throughBridge) {
       wrapper.push("--", ...bridge, ...g.network ? [route!.socket, String(route!.port), AUTH, route!.authFile] : ["-", "0"]);

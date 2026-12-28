@@ -1,5 +1,5 @@
 // The host's calls into the C library that Bun has no function for.
-import { closeSync, readFileSync } from "node:fs";
+import { closeSync, readFileSync, readSync } from "node:fs";
 import { dlopen, FFIType, ptr, read, toArrayBuffer, toBuffer, type Pointer } from "bun:ffi";
 
 let make: ((at: Int32Array) => number) | null = null;
@@ -22,6 +22,18 @@ export function pipe(): [read: number, write: number] {
   const at = new Int32Array(2);
   if (make(at) !== 0) throw new Error("cannot make a pipe: too many open files");
   return [at[0]!, at[1]!];
+}
+
+let tee: ((from: number, to: number) => bigint | number) | null = null;
+/** Linux: what is in a pipe, up to 4 KB, which stays in it; empty when that is nothing. */
+export function peek(fd: number): Buffer {
+  tee ??= ((c) => (from: number, to: number) => c.tee(from, to, 4096n, 2))( // SPLICE_F_NONBLOCK
+    dlopen("libc.so.6", { tee: { args: ["i32", "i32", "u64", "u32"], returns: "i64" } }).symbols);
+  const [r, w] = pipe();
+  try {
+    const n = Number(tee(fd, w)), b = Buffer.alloc(4096);
+    return n > 0 ? b.subarray(0, readSync(r, b, 0, n, null)) : b.subarray(0, 0);
+  } finally { closeSync(r); closeSync(w); }
 }
 
 /** Whether this program was started to ignore a signal, as `nohup` does for a hangup. Asked before Bun is told to listen for it. */

@@ -1,15 +1,18 @@
 // Spec 247: in a container that refuses a new /proc, a child gets the container's own. What it finds there, and that nothing changes where a new one is
 // allowed. The tests make detection believe that a new one is refused, so that they run on any Linux; in a container it is.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import { BWRAP, bubblewrapArgs, emptyFile } from "../../src/process/bubblewrap.ts";
 import { ChildSandbox, newProcForTests, refusesProc } from "../../src/process/childsandbox.ts";
+import { inFirstNamespace } from "../../src/process/confined.ts";
+import { Executable } from "../../src/process/executables.ts";
 import { userHomeForTests } from "../../src/process/hostpaths.ts";
 import { HostSockets } from "../../src/process/hostsockets.ts";
 import { grants, ProxyRoute } from "../../src/process/policy.ts";
 import { RootAllowlist } from "../../src/process/rootallowlist.ts";
-import { above, lostCover } from "../../src/process/sharedproc.ts";
+import { Child, TOO_SLOW } from "../../src/process/runner.ts";
+import { above, lostCover, procArgs } from "../../src/process/sharedproc.ts";
 import { cleanUp, file } from "../support/help.ts";
 import { box, LINUX, output, policyOf, PYTHON, runner, sandbox, script, type Box } from "../support/sandbox.ts";
 
@@ -60,7 +63,7 @@ describe.if(LINUX)("which /proc", () => {
     expect(s.proc).toBe("shared");
     expect(argv).not.toContain("--proc");
     expect(argv.slice(at - 1, at + 2)).toEqual(["--ro-bind", "/proc", "/proc"]);
-    for (const p of [process.pid, process.ppid, 1]) {
+    for (const p of new Set([process.pid, process.ppid, 1])) {
       const cover = argv.indexOf("/proc/" + p);
       expect(argv.slice(cover - 1, cover + 3), String(p)).toEqual(["--tmpfs", "/proc/" + p, "--remount-ro", "/proc/" + p]);
       expect(cover).toBeGreaterThan(at);
@@ -90,7 +93,7 @@ describe.if(LINUX)("a shared /proc", () => {
   });
 
   test("a child finds nothing under JHarness's entry or those above it, and can't take the covers off", async () => {
-    const covered = above(), o = await output(s, `${PYTHON} -I - ${covered.join(" ")} <<'P'
+    const { processes, threads } = above(), covered = [...processes, ...threads], o = await output(s, `${PYTHON} -I - ${covered.join(" ")} <<'P'
 import ctypes, os, sys
 libc = ctypes.CDLL(None, use_errno=True)
 def tries(name, f):
@@ -98,6 +101,7 @@ def tries(name, f):
 def empty(when, root='/proc'):
     for p in sys.argv[1:]:
         try: found = os.listdir(root + '/' + p)
+        except PermissionError: found = []
         except OSError: continue
         if found: print('FOUND', when, root, p, found[:3])
         elif root == '/proc': print('covered', p)
@@ -146,6 +150,8 @@ ls -l /proc/${p.pid}/fd /proc/${p.pid}/exe /proc/${p.pid}/ns 2>/dev/null | grep 
 // thread too, though no listing names it, and a cover on the process's entry doesn't reach it.
 describe.if(LINUX)("the prompt", () => {
   /** Runs sharedproc.probe.ts below a shell and a program with threads, each with the prompt in its arguments. */
+  const CHURN = "import subprocess, sys, threading, time\nstop = []\ndef more():\n  while not stop:\n    threading.Thread(target=time.sleep, args=(0.02,)).start(); time.sleep(0.0025)\n"
+    + "threading.Thread(target=more, daemon=True).start()\nr = subprocess.run(sys.argv[2:]); stop.append(1); sys.exit(r.returncode)";
   const started = (mode: string, launcher = [PYTHON, "-c", "import subprocess, sys, threading, time\nfor i in range(3): threading.Thread(target=time.sleep, args=(60,), daemon=True).start()\nsys.exit(subprocess.run(sys.argv[2:]).returncode)", PROMPT]) =>
     Bun.spawn(["/bin/bash", "-c", '"${@:2}"; exit $?', "bash", PROMPT, ...launcher, process.execPath, import.meta.dir + "/sharedproc.probe.ts", mode, b.ws, b.childTmp, b.home, PROMPT],
       { env: { PATH: process.env["PATH"], HOME: b.home }, stdio: ["ignore", "pipe", "inherit"] });
@@ -163,16 +169,89 @@ describe.if(LINUX)("the prompt", () => {
     const p = started("orphan", []), said = await new Response(p.stdout).text();
     expect(JSON.parse(said)).toEqual({ exitCode: 0, output: "ran\n", starts: 2, failed: expect.stringMatching(/^bwrap: Can't .*\/proc\/\d+: No such file/) });
   });
+  // rg says "no matches" with the exit code that bubblewrap gives when it can't start it.
+  test("a start that never happens is no result, for no way to start a program", async () => {
+    const p = started("lost", []), said = await new Response(p.stdout).text();
+    const no = expect.stringMatching(/^cannot run \w+: a program above JHarness/);
+    expect(JSON.parse(said)).toEqual({ run: no, filtered: no, separate: no, server: no, background: no, search: no, fed: 0, left: 0, exits: 0 });
+  });
+  test("threads that come and go above JHarness stop nothing", async () => {
+    const p = started("churn", [PYTHON, "-c", CHURN, PROMPT]), said = await new Response(p.stdout).text();
+    expect(JSON.parse(said)).toEqual({ available: 5, found: 60 });
+  }, 120_000);
 });
 
-test("a start that failed for another reason isn't made again", () => {
-  const gone = "4194999", out = `bwrap: Can't mkdir /proc/${gone}: No such file or directory\n`;
-  expect(lostCover([gone], 1, out)).toBeTrue();
-  expect(lostCover([gone], 0, out)).toBeFalse();
-  expect(lostCover([gone], 1, "tests failed\n" + out), "the program ran").toBeFalse();
-  expect(lostCover(["12"], 1, out), "not one of the covers").toBeFalse();
-  if (LINUX) expect(lostCover([String(process.pid)], 1, out.replace(gone, String(process.pid))), "it is still there").toBeFalse();
+test("a thread's cover may be skipped only where the system has what it is made from", () => {
+  const proc = { processes: ["7"], threads: ["8"] }, start = ["--ro-bind", "/proc", "/proc", "--tmpfs", "/proc/7", "--remount-ro", "/proc/7"];
+  expect(procArgs(proc, true)).toEqual([...start, "--ro-bind-try", "/proc/8/map_files", "/proc/8"]);
+  expect(procArgs(proc, false), "else it would always be").toEqual([...start, "--tmpfs", "/proc/8", "--remount-ro", "/proc/8"]);
+});
+test("bubblewrap's word on a cover, first and with its exit code, says that nothing started", () => {
+  const out = "bwrap: Can't mkdir /proc/12: No such file or directory\n";
+  expect(lostCover(["12"], 1, out)).toBeTrue();
+  expect(lostCover(["12"], 1, "bwrap: Can't bind mount /oldroot/proc/12/map_files on /newroot/proc/12: Unable to remount destination")).toBeTrue();
+  expect(lostCover(["12"], 0, out)).toBeFalse();
+  expect(lostCover(["12"], 1, "tests failed\n" + out), "the program ran").toBeFalse();
+  expect(lostCover(["1", "2"], 1, out), "not one of the covers").toBeFalse();
   expect(lostCover([], 1, out)).toBeFalse();
+});
+
+describe.if(LINUX)("a start that is waited for", () => {
+  const child = (code: string): Child => new Child(["/bin/bash", "-c", code], { cwd: "/", env: {}, merge: false }), yes = (): boolean => true;
+  test("ends when nothing starts in time, or nobody wants it any more", async () => {
+    const slow = child("exec sleep 60"), unwanted = child("exec sleep 60");
+    expect(await slow.notStarted(["1"], yes, 100)).toBe(TOO_SLOW);
+    expect(slow.alive).toBeFalse();
+    expect(await unwanted.notStarted(["1"], () => false)).toBeNull();
+    expect(unwanted.alive, "whoever called it off ends it").toBeTrue();
+    await unwanted.killTree(false);
+    for (const c of [slow, unwanted]) c.drop();
+  });
+  // It has ended before the wait for its start is over.
+  test("loses no program that is quick", async () => {
+    newProcForTests(false);
+    const r = runner(await sandbox(policyOf(b))), exe = new Executable("echo", "/usr/bin/echo");
+    // The thread is held for as long as the program takes.
+    r.beforeStart = () => { setTimeout(() => Bun.sleepSync(150), 0); };
+    for (let i = 0; i < 3; i++) {
+      expect(await r.run(exe, ["quick"], b.ws, 20_000)).toMatchObject({ exitCode: 0, output: "quick\n" });
+      expect((await r.runSeparate(exe, ["quick"], b.ws, 20_000)).stdout.toString()).toBe("quick\n");
+      const live = await r.start(exe, ["quick"], b.ws);
+      expect(await new Response(live.stdout).text()).toBe("quick\n");
+      await live.close();
+      const back = await r.startBackground("p1", exe, ["quick"], b.ws, { keepChars: 100 });
+      await back.ended;
+      expect([back.exitCode, back.tail(100)]).toEqual([0, "quick\n"]);
+    }
+  });
+  test("leaves what a program wrote to its reader", async () => {
+    const c = child("echo \"bwrap: Can't find it\" >&2; exit 1");
+    expect(await c.notStarted(["1"], yes)).toBeNull();
+    expect(readFileSync(c.stderr!, "utf8")).toBe("bwrap: Can't find it\n");
+    c.drop();
+  });
+});
+
+describe.if(LINUX)("which machine", () => {
+  // A systemd service with ProtectKernelTunables=yes refuses a new /proc too; there the machine's has every user's command lines.
+  test("never shares the machine's own /proc", async () => {
+    newProcForTests(false, false);
+    const s = await ChildSandbox.detect(policyOf(b));
+    expect(s.available).toBeFalse();
+    expect(s.proc).toBe("new");
+    expect(s.reason).toContain("can't mount a /proc of its own");
+    expect(s.reason).toContain("ProtectKernelTunables");
+    expect(s.reason).toContain("--pid=host");
+    expect(s.reason).not.toMatch(/apparmor_restrict_unprivileged_userns|containers\.md/);
+  });
+  test("the first process namespace is known by its number", () => {
+    const first = readlinkSync("/proc/self/ns/pid") === "pid:[4026531836]";
+    expect(inFirstNamespace()).toBe(first);
+    // One below it is another.
+    const code = `import { inFirstNamespace } from ${JSON.stringify(import.meta.dir + "/../../src/process/confined.ts")}; console.log(inFirstNamespace());`;
+    const r = Bun.spawnSync([BWRAP, "--unshare-pid", "--dev-bind", "/", "/", process.execPath, "-e", code], { env: {}, stderr: "pipe" });
+    expect(r.stdout.toString() + r.stderr.toString()).toBe("false\n");
+  });
 });
 
 describe.if(LINUX)("a failed program", () => {

@@ -1,20 +1,32 @@
 // Spec 247: why bubblewrap can't start here, in words for whoever can change it. In a container that is the node's administrator or whoever writes the pod,
-// and the advice for a computer (a sysctl, a profile for Ubuntu) would lead them nowhere. JHarness counts itself as held by a container when a system call
-// filter is on it already, or an AppArmor profile: both come from what started it.
-import { readFileSync } from "node:fs";
+// and the advice for a computer (a sysctl, a profile for Ubuntu) would lead them nowhere. JHarness counts itself as held when a system call filter is on it
+// already, or an AppArmor profile: both come from what started it. That may be a container, and as well a systemd service or a Flatpak app on a computer.
+import { existsSync, readFileSync, readlinkSync } from "node:fs";
 
 /** What holds this process from outside. */
 export interface Confined {
   readonly seccomp: boolean;
   /** The name of the AppArmor profile that is enforced, or null. */
   readonly apparmor: string | null;
+  /** Whether it looks like a container's doing. */
+  readonly container: boolean;
+}
+/** The kernel's own number for the process namespace that the machine starts with (PROC_PID_INIT_INO in its proc_ns.h). */
+const FIRST = "pid:[4026531836]";
+/** Whether this process sees every process of the machine; also when that can't be told. */
+export function inFirstNamespace(): boolean {
+  try { return readlinkSync("/proc/self/ns/pid") === FIRST; }
+  catch { return true; }
 }
 const read = (path: string): string => { try { return readFileSync(path, "utf8").trim(); } catch { return ""; } };
 
-/** The profile in a label of the kernel's: "docker-default (enforce)", "jharness//&unconfined (enforce)" in a pod, "unconfined". One that only complains holds nobody. */
+/**
+ * The profile in a label of the kernel's: "docker-default (enforce)", "jharness//&unconfined (enforce)" in a pod, "unconfined". One that only complains
+ * holds nobody, nor does "vscode (unconfined)", as Ubuntu has them for programs that may make namespaces.
+ */
 export function profileOf(label: string): string | null {
   const [, names, mode] = /^(.*?)(?: \((\w+)\))?$/s.exec(label)!;
-  return mode === "complain" ? null : names!.split("//&").filter(n => n !== "" && n !== "unconfined").join("//&") || null;
+  return mode === "complain" || mode === "unconfined" ? null : names!.split("//&").filter(n => n !== "" && n !== "unconfined").join("//&") || null;
 }
 let found: Confined | null | undefined;
 /** What holds this process, or null when nothing does; it can't change while the process runs. */
@@ -25,7 +37,9 @@ export function confined(): Confined | null {
     // The other file is SELinux's where that is on, whose labels aren't AppArmor's.
     label = read("/proc/self/attr/apparmor/current") || (read("/sys/module/apparmor/parameters/enabled") === "Y" ? read("/proc/self/attr/current") : "");
   const apparmor = profileOf(label);
-  return found = seccomp || apparmor !== null ? { seccomp, apparmor } : null;
+  return found = seccomp || apparmor !== null
+    // Flatpak's sandbox has process namespaces too, but nobody names profiles for it.
+    ? { seccomp, apparmor, container: !inFirstNamespace() && !existsSync("/.flatpak-info") } : null;
 }
 /** For tests: what holds it; undefined looks again. */
 export function confinedForTests(c: Confined | null | undefined): void { found = c; }
@@ -36,18 +50,28 @@ const OWN = "Name JHarness's own profiles in the pod or on the `docker run` line
 const SWITCHES = { "user.max_user_namespaces": "/proc/sys/user/max_user_namespaces", "kernel.unprivileged_userns_clone": "/proc/sys/kernel/unprivileged_userns_clone" };
 const off = (): string[] => Object.entries(SWITCHES).flatMap(([name, path]) => read(path) === "0" ? [name] : []);
 
+/** The same where it is no container's doing. */
+function onComputer(c: Confined, message: string): string | null {
+  const START = "Start JHarness from an ordinary terminal, or let that allow it";
+  // The first is Ubuntu's restriction, for which there is advice.
+  if (/uid map/.test(message)) return null;
+  if (c.apparmor !== null && /Permission denied/.test(message)) return `the AppArmor profile \`${c.apparmor}\` from whatever started JHarness doesn't let bubblewrap start. ${START}`;
+  return c.seccomp && /No permissions to creat|Operation not permitted/.test(message)
+    ? `a system call filter from whatever started JHarness, such as a systemd service with RestrictNamespaces=yes, a Flatpak app or a container with --pid=host, doesn't let bubblewrap start. ${START}` : null;
+}
 /**
- * Why bubblewrap can't start in this container, from its message, as the end of a sentence.
+ * Why bubblewrap can't start under what holds JHarness, from its message, as the end of a sentence; null when the advice for a computer fits.
  *
  * @param root whether JHarness runs as root
  * @param switchedOff the settings of the machine that turn user namespaces off
  */
-export function heldBack(c: Confined, message: string, root = process.getuid?.() === 0, switchedOff = off()): string {
+export function heldBack(c: Confined, message: string, root = process.getuid?.() === 0, switchedOff = off()): string | null {
   const limit = /ENOSPC|No space left on device/.test(message);
   if (limit || switchedOff.length > 0) {
     const names = switchedOff.length > 0 ? switchedOff.join(" and ") + (switchedOff.length > 1 ? " are 0" : " is 0") : "user.max_user_namespaces is reached";
-    return `this machine lets nobody make user namespaces (${names}), and bubblewrap needs them. Its administrator can allow them: ${GUIDE}`;
+    return `this machine lets nobody make user namespaces (${names}), and bubblewrap needs them. Its administrator can allow them${c.container ? ": " + GUIDE : ""}`;
   }
+  if (!c.container) return onComputer(c, message);
   // Root without its capabilities, as in a pod, can't give itself a place in a user namespace.
   if (root && /uid map/.test(message)) return "bubblewrap can't start as root in this container. Run it as a normal user, such as 1000: " + GUIDE;
   const ours = c.apparmor?.split("//&").includes("jharness") ?? false, named = c.apparmor === null ? "" : ` (\`${c.apparmor}\`)`;

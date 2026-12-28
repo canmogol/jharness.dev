@@ -10,9 +10,9 @@ afterEach(() => { cleanUp(); newProcForTests(null); confinedForTests(undefined);
 
 test.if(LINUX)("sandbox.os says that children share the container's /proc, and what holds JHarness", async () => {
   newProcForTests(false);
-  confinedForTests({ seccomp: true, apparmor: "jharness" });
+  confinedForTests({ seccomp: true, apparmor: "jharness", container: true });
   await using s = await open({ replies: [js("api.gitStatus().branch ?? 'none'"), "Ended."] });
-  expect(s.of("sandbox.os")).toMatchObject([{ mechanism: "bubblewrap", available: true, proc: "shared", confined: { seccomp: true, apparmor: "jharness" } }]);
+  expect(s.of("sandbox.os")).toMatchObject([{ mechanism: "bubblewrap", available: true, proc: "shared", confined: { seccomp: true, apparmor: "jharness", container: true } }]);
 });
 test("on a computer the event is what it was", async () => {
   confinedForTests(null);

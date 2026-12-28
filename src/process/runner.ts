@@ -10,7 +10,7 @@ import * as F from "../events/files.ts";
 import type { HostType } from "../events/eventtypes.ts";
 import type { Fields } from "../events/json.ts";
 import * as Kin from "../events/kin.ts";
-import { pipe } from "../events/libc.ts";
+import { peek, pipe } from "../events/libc.ts";
 import * as P from "../events/paths.ts";
 import { BWRAP } from "./bubblewrap.ts";
 import { Cancel, Interrupted } from "./cancel.ts";
@@ -22,7 +22,7 @@ import { userHome } from "./hostpaths.ts";
 import { OperationException } from "./operationexception.ts";
 import { NO_GRANTS, type Grants } from "./policy.ts";
 import { checkFree, PortForward } from "./portforward.ts";
-import { lostCover } from "./sharedproc.ts";
+import { CHURN, lostCover, STARTS } from "./sharedproc.ts";
 import { StreamRedactor } from "./streamredactor.ts";
 import { envNameAllowed } from "./tooldefinition.ts";
 
@@ -32,6 +32,10 @@ export const FULL_OUTPUT_CHARS = 1 << 20;
 const STREAMED_KEPT = 65_536;
 /** How long a kill waits for bubblewrap to start its sandbox child before it kills what there is. */
 const WRAPPER_START = 2000;
+/** How long bubblewrap may take to set a sandbox up that shares /proc, whose start is waited for. */
+const SETUP = 15_000;
+/** What is said of one that took longer. */
+export const TOO_SLOW = "bubblewrap didn't set its sandbox up in time; is the machine very busy?";
 /** How long the last output of a process that ended is waited for at most, and a killed one's end. */
 const GRACE = 5000;
 /** How long a git that was asked to end may take before it is killed. */
@@ -127,6 +131,24 @@ export class Child {
     this.#p.kill("SIGKILL");
     await within(this.ended, GRACE);
   }
+  /**
+   * Waits until bubblewrap has started its program, or has ended.
+   *
+   * @returns what it said instead when it never did because of one of these covers, or TOO_SLOW, and then it is killed; else null. The output stays where it is.
+   */
+  async notStarted(covers: readonly string[], goOn: () => boolean, ms = SETUP): Promise<string | null> {
+    // The root's child is the first process of the sandbox, which starts the program once all is set up.
+    for (const end = performance.now() + ms; this.alive; await Bun.sleep(1)) {
+      if (childrenOf(this.pid).some(p => childrenOf(p).length > 0) || !goOn()) return null;
+      if (performance.now() < end) continue;
+      await this.killTree(true);
+      return TOO_SLOW;
+    }
+    const said = this.exitCode === 1 ? peek(this.stderr ?? this.stdout).toString() : "";
+    return lostCover(covers, this.exitCode, said) ? said : null;
+  }
+  /** Closes its output, which nobody will read. */
+  drop(): void { for (const fd of [this.stdout, this.stderr]) if (fd !== null) closeSync(fd); }
   /** Asks this process alone to end (SIGTERM). */
   ask(): void { this.#p.kill("SIGTERM"); }
   /** Kills it alone. */
@@ -264,6 +286,11 @@ function stat(pid: number): Listed | null {
   catch (e) { if (["ENOENT", "ESRCH"].includes((e as NodeJS.ErrnoException).code!)) return null; throw e; }
   const f = s.slice(s.lastIndexOf(")") + 2).split(" ");
   return { pid, state: f[0]!, parent: Number(f[1]), group: Number(f[2]), start: f[19]! };
+}
+/** Linux: those that a process started itself and still has. */
+function childrenOf(pid: number): number[] {
+  try { return readFileSync(`/proc/${pid}/task/${pid}/children`, "latin1").split(" ").filter(Boolean).map(Number); }
+  catch { return []; }
 }
 /** The same of every process on macOS. */
 const ps = (): Listed[] =>
@@ -648,7 +675,7 @@ export class ProcessRunner {
   }
 
   /** Starts a prepared run, which `end` then finds; JHarness's copies of the descriptors are closed once the child has started. */
-  #start(run: Prepared, pipeStdin: boolean, merge: boolean, background?: string): Child {
+  #start(run: Prepared, pipeStdin: boolean, merge: boolean, background?: string): { c: Child; stops: Stop } {
     try {
       using launch = run.launch;
       this.beforeStart();
@@ -659,13 +686,14 @@ export class ProcessRunner {
       run.exe.verify();
       const c = new Child(launch.argv, { cwd: run.cwd, env: run.env, pipeStdin, merge, descriptors: launch.descriptors,
         ownGroup: run.askFirst && !this.#wraps });
-      this.#running.set(c, new Stop(async gaveUp => {
+      const stops = new Stop(async gaveUp => {
         if (run.askFirst) return askThenKill(c, this.sandbox.wrappers(run.grants), { gaveUp });
         await c.killTree(this.#wraps);
         return true;
-      }));
+      });
+      this.#running.set(c, stops);
       void c.ended.then(() => this.#running.delete(c));
-      return c;
+      return { c, stops };
     } catch (e) {
       // Spec 163: a child that could not start (its folder deleted under the agent, say) still ends its process.started, saying why.
       const stopped = e instanceof Interrupted, why = stopped ? e.message : `cannot start ${run.exe.name}: ${(e as Error).message}`;
@@ -687,8 +715,8 @@ export class ProcessRunner {
    * Waits for its end: whether it had to be stopped for taking too long, and its later end when it isn't gone. A cancelled call stops it and calls `stopped`; nothing cuts
    * that short.
    */
-  async #wait(c: Child, { exe, argv }: Prepared, timeoutMs: number, stopped: () => void | Promise<void>): Promise<{ timedOut: boolean; goesOn: Promise<void> | null }> {
-    const signal = Cancel.current(), stops = this.#running.get(c)!;
+  async #wait({ c, stops, run: { exe, argv } }: Begun, timeoutMs: number, stopped: () => void | Promise<void>): Promise<{ timedOut: boolean; goesOn: Promise<void> | null }> {
+    const signal = Cancel.current();
     let stop = (): void => {};
     const cancelled = new Promise<void>(done => { stop = done; });
     if (signal?.aborted) stop();
@@ -705,22 +733,37 @@ export class ProcessRunner {
   }
 
   /**
-   * Runs a program to its end, with stdout and stderr together.
-   *
-   * @param again whether it is started once more when it didn't get to start, as a process above JHarness ended at that moment (spec 247). Not with a
-   *   filter, which can't begin anew.
+   * Prepares and starts a program. Spec 247: where children share a container's /proc, bubblewrap doesn't get to the program when a process or thread that it
+   * should cover ends just then. That is no run, and its exit code is no answer, so it is waited for here, before anybody reads the output: the start is made
+   * again with a new list, and after STARTS of them it fails.
    */
-  async run(exe: Executable, args: readonly string[], cwd: string, timeoutMs: number, o: RunOptions = {}, again = !o.filter): Promise<ProcessResult> {
+  async #begin(prepare: () => Promise<Prepared>, pipeStdin: boolean, merge: boolean, background?: string): Promise<Begun> {
+    for (let i = 1; ; i++) {
+      const run = await prepare(), t0 = performance.now(), { c, stops } = this.#start(run, pipeStdin, merge, background), { covers } = run.launch;
+      const output = covers.length === 0 ? null : await c.notStarted(covers, () => !this.#ended && !Cancel.cancelled());
+      // It may have ended by now, and `#running` have forgotten it.
+      if (output === null) return { run, c, stops, t0 };
+      c.drop();
+      await c.stdin?.end();
+      this.#publish("process.completed", {
+        ...background === undefined ? {} : { process: background }, executable: run.exe.name, exitCode: -1, durationMs: Math.floor(performance.now() - t0), timedOut: false,
+        output, outputTruncated: false, error: "the program didn't start",
+      });
+      if (output === TOO_SLOW || i >= STARTS) throw new OperationException(`cannot run ${run.exe.name}: ${output === TOO_SLOW ? output : CHURN}`);
+    }
+  }
+
+  /** Runs a program to its end, with stdout and stderr together. */
+  async run(exe: Executable, args: readonly string[], cwd: string, timeoutMs: number, o: RunOptions = {}): Promise<ProcessResult> {
     const { grants, secrets, filter, shown, shownArgs } = o;
-    const run = await this.#prepare(exe, args, cwd, o, { ...grants?.userTemp && { userTemp: true }, ...shownArgs && { args: [...shownArgs] } });
-    const t0 = performance.now(), ms = (): number => Math.floor(performance.now() - t0);
-    const c = this.#start(run, false, true);
+    const begun = await this.#begin(() => this.#prepare(exe, args, cwd, o, { ...grants?.userTemp && { userTemp: true }, ...shownArgs && { args: [...shownArgs] } }),
+      false, true), { run, c, t0 } = begun, ms = (): number => Math.floor(performance.now() - t0);
     o.onStart?.();
     const capture = new Capture(this.outputChars);
     const reader = readingText(c.stdout, new StreamRedactor(this.#hidden(secrets)),
       filter ? async s => { capture.keep(await filter.feed(s)); } : s => capture.keep(s), filter && (() => capture.keep(filter.end())));
     // Spec 103, AC-10: a process stopped by Esc is logged as stopped, with what it printed, like every other end.
-    const { timedOut, goesOn } = await this.#wait(c, run, timeoutMs, async () => {
+    const { timedOut, goesOn } = await this.#wait(begun, timeoutMs, async () => {
       reader.stop();
       const r = capture.result(-1, false, ms()), output = await forEvent(r, shown);
       this.#publish("process.completed", {
@@ -733,7 +776,6 @@ export class ProcessRunner {
       executable: exe.name, exitCode: r.exitCode, durationMs: r.durationMs, timedOut, output, outputTruncated: r.fullTruncated,
     });
     if (goesOn) throw new StillRunning(exe.name, goesOn);
-    if (again && lostCover(run.launch.covers, r.exitCode, r.full)) return this.run(exe, args, cwd, timeoutMs, { ...o, onStart: () => {} }, false);
     return r.exitCode === 0 || timedOut ? r : { ...r, unlisted: this.#unlisted(run, r.full) };
   }
 
@@ -744,11 +786,9 @@ export class ProcessRunner {
    * @param each spec 229: for output of any length, gets all of standard output, redacted, in pieces as it comes; the result keeps
    *   only its start
    */
-  async runSeparate(exe: Executable, args: readonly string[], cwd: string, timeoutMs: number, o: RunOptions = {}, each?: (b: Buffer) => void,
-    again = true): Promise<Separate> {
-    const run = await this.#prepare(exe, args, cwd, o);
-    const t0 = performance.now(), ms = (): number => Math.floor(performance.now() - t0);
-    const c = this.#start(run, false, false), secrets = this.#hidden(o.secrets), keep = each ? STREAMED_KEPT : FULL_OUTPUT_CHARS;
+  async runSeparate(exe: Executable, args: readonly string[], cwd: string, timeoutMs: number, o: RunOptions = {}, each?: (b: Buffer) => void): Promise<Separate> {
+    const begun = await this.#begin(() => this.#prepare(exe, args, cwd, o), false, false), { c, t0 } = begun, ms = (): number => Math.floor(performance.now() - t0);
+    const secrets = this.#hidden(o.secrets), keep = each ? STREAMED_KEPT : FULL_OUTPUT_CHARS;
     const pieces: Buffer[] = [];
     let size = 0, cut = false;
     const take = (b: Buffer): void => {
@@ -766,7 +806,7 @@ export class ProcessRunner {
     const out = reading(c.stdout, b => take(redactor.none ? Buffer.from(b) : Buffer.from(redactor.feed(Buffer.from(b).toString("latin1")), "latin1")),
       () => { try { take(Buffer.from(redactor.finish(), "latin1")); } catch { failed = true; } });
     const said = new Capture(FULL_OUTPUT_CHARS), err = readingText(c.stderr!, new StreamRedactor(secrets), s => said.keep(s));
-    const { timedOut, goesOn } = await this.#wait(c, run, timeoutMs, () => {
+    const { timedOut, goesOn } = await this.#wait(begun, timeoutMs, () => {
       out.stop();
       err.stop();
       this.#publish("process.completed", { executable: exe.name, exitCode: -1, durationMs: ms(), timedOut: false, cancelled: true, output: "", outputTruncated: false });
@@ -778,8 +818,6 @@ export class ProcessRunner {
       executable: exe.name, exitCode, durationMs, timedOut, output: shown.slice(0, FULL_OUTPUT_CHARS), outputTruncated: cut || shown.length > FULL_OUTPUT_CHARS,
     });
     if (goesOn) throw new StillRunning(exe.name, goesOn);
-    // As in `run`; nothing has come on standard output then.
-    if (again && size === 0 && lostCover(run.launch.covers, exitCode, stderr)) return this.runSeparate(exe, args, cwd, timeoutMs, o, each, false);
     return { exitCode, stdout, stdoutCut: each ? !whole || failed : cut, stderr, timedOut, durationMs };
   }
 
@@ -798,8 +836,8 @@ export class ProcessRunner {
   /** Starts a program in the OS sandbox with pipes, for a process that keeps running, such as a stdio MCP server (spec 037). */
   async start(exe: Executable, args: readonly string[], cwd: string, o: Omit<RunOptions, "askFirst" | "onStart" | "filter" | "shown" | "shownArgs"> = {}): Promise<Live> {
     const { grants, secrets } = o;
-    const run = await this.#prepare(exe, args, cwd, o, grants?.userTemp ? { userTemp: true } : {}, undefined, true);
-    return new Live(this.#start(run, true, false), exe.name, this.#wraps, this.#hidden(secrets), {
+    const { run, c } = await this.#begin(() => this.#prepare(exe, args, cwd, o, grants?.userTemp ? { userTemp: true } : {}, undefined, true), true, false);
+    return new Live(c, exe.name, this.#wraps, this.#hidden(secrets), {
       hides: hides(run.launch.hidden), failed: err => { this.#unlisted(run, err); }, ended: body => this.#publish("process.completed", body),
     });
   }
@@ -811,9 +849,8 @@ export class ProcessRunner {
     if (!this.sandbox.available) throw new OperationException(`cannot run ${exe.name}: no OS sandbox (${this.sandbox.reason})`);
     const served = given.serves === 0 ? null : await this.#serve(given);
     try {
-      const run = await this.#prepare(exe, args, cwd, { env: o.env ?? {}, grants: served?.grants ?? given },
-        { process: id, background: true, ...given.userTemp ? { userTemp: true } : {}, ...given.serves === 0 ? {} : { serves: given.serves } }, by);
-      const c = this.#start(run, false, true, id);
+      const { c } = await this.#begin(() => this.#prepare(exe, args, cwd, { env: o.env ?? {}, grants: served?.grants ?? given },
+        { process: id, background: true, ...given.userTemp ? { userTemp: true } : {}, ...given.serves === 0 ? {} : { serves: given.serves } }, by), false, true, id);
       return new Background(c, given.serves, o.keepChars, this.#hidden(), this.#wraps, b => {
         served?.close();
         // Under the agent that started it, whichever turn is running now.
@@ -865,6 +902,8 @@ export class ProcessRunner {
     return r;
   }
 }
+/** A program that was started, how to end it, and when it started. */
+interface Begun { readonly run: Prepared; readonly c: Child; readonly stops: Stop; readonly t0: number }
 interface Prepared {
   readonly exe: Executable;
   readonly argv: readonly string[];

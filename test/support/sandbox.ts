@@ -47,7 +47,7 @@ export async function sandbox(p: Policy): Promise<ChildSandbox> {
 }
 
 /** The /proc its children get, for a test that builds bubblewrap's arguments itself. */
-export const procOf = (s: ChildSandbox): Proc => s.proc === "shared" ? { covers: above() } : "new";
+export const procOf = (s: ChildSandbox): Proc => s.proc === "shared" ? above() : "new";
 
 let scripts = 0;
 /** A test-only script; production code can only resolve git, rg and the tools of definitions. */
