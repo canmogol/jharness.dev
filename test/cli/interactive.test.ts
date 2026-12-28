@@ -481,6 +481,12 @@ describe("the built program on a terminal", () => {
     expect(readFileSync(f, "utf8")).toBe("{oops");
     expect(p.restored, "the shell has its terminal").toBe(true);
   }, 30_000);
+  /** Presses Ctrl-D until it ends: between two prompts, which a slow machine makes long, a key may find nobody who reads it. */
+  async function quits(p: Pty): Promise<number> {
+    const press = (): void => { if (p.process.exitCode === null) p.type("\x04"); }, again = setInterval(press, 500);
+    press();
+    try { return await p.code(); } finally { clearInterval(again); }
+  }
   test("sessions open at once keep each other's answers", async () => {
     const c = new Cli(), all = ["a", "b", "c"].map(n => dir(c.home, "projects", n));
     const open = all.map(ws => new Pty([PROGRAM, "--home", c.home, "--cwd", ws, "--replay", c.replay("Hi.")]));
@@ -490,8 +496,7 @@ describe("the built program on a terminal", () => {
       for (const p of open) p.type("y\r");
       for (const p of open) await p.shows("/help for commands");
       expect(all.map(ws => TrustStore.load(c.home).trusted(ws))).toEqual([true, true, true]);
-      for (const p of open) p.type("\x04");
-      for (const p of open) expect(await p.code()).toBe(0);
+      for (const p of open) expect(await quits(p)).toBe(0);
     } finally { for (const p of open) await p[Symbol.asyncDispose](); }
     const ws = all[0]!, two = ["one.txt", "two.txt"].map(f => new Pty([PROGRAM, "--home", c.home, "--cwd", ws, "--replay", c.replay(js(`api.writeFile('${f}', 'x')`), "Written.")]));
     try {
@@ -499,8 +504,7 @@ describe("the built program on a terminal", () => {
       await Bun.sleep(200);
       for (const p of two) p.type("a\r");
       for (const p of two) await p.shows("Written.");
-      for (const p of two) p.type("\x04");
-      for (const p of two) expect(await p.code()).toBe(0);
+      for (const p of two) expect(await quits(p)).toBe(0);
     } finally { for (const p of two) await p[Symbol.asyncDispose](); }
     const saved = JSON.parse(readFileSync(ProjectRules.fileFor(c.home, ws), "utf8")) as { allow: { path: string }[] };
     expect(saved.allow.map(r => r.path).sort()).toEqual(["one.txt", "two.txt"]);
