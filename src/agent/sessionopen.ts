@@ -207,6 +207,8 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const without = engineOptions.without ?? (engineOptions.program === undefined ? lacksEngine() : null)
     ?? (sandbox.mechanism !== "bubblewrap" ? null : await opening.during(sandbox.available ? sandbox.engineLacks() : noEngine()));
   if (without !== null) notice(cantWork(without)!);
+  // Such as in a service that covers parts of /proc: the first git or build would be the first to say so.
+  else if (!sandbox.available) notice("Git, builds and other programs can't run here, though the agent's code can: " + sandbox.reason);
   // Spec 201: it can't bind by descriptor.
   const binds = await sandbox.descriptorBindNotice();
   if (binds !== null) notice(binds);

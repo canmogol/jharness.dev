@@ -499,8 +499,9 @@ export class BuildOperations {
   }
   /** Everything for a start, made in one go, once it is sure that what starts is what was worked out, and what the user agreed to. */
   #ready(p: Plan, req: Fields, agreed: Agreed | null): Prepared {
-    const { def: d, dir, exe, values } = p, { sandbox } = this.#o.runner,
-      route = sandbox.route() ?? no(d.name + " needs the egress proxy, and this session has none");
+    const { def: d, dir, exe, values } = p, { sandbox } = this.#o.runner;
+    sandbox.mustRun(d.name);
+    const route = sandbox.route() ?? no(d.name + " needs the egress proxy, and this session has none");
     const settings = d.proxy === "maven-settings" ? writeMavenSettings(route) : null, fromModel: string[] = [],
       argv = this.#argv(d, op(d, req), values, settings, fromModel), caches = this.caches(d);
     for (const c of caches) makeFolder(c);
