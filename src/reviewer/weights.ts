@@ -1,7 +1,7 @@
 // The model in its file: ModernBERT with the decision blocks and the scorer of Laya. Everything that the computation relies on is checked here, once: which
 // model it is, each size, and that each tensor lies whole within the file. What is read later is only the matrices' rows.
 import { createHash } from "node:crypto";
-import { closeSync, fstatSync, openSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync } from "node:fs";
 import * as F from "../events/files.ts";
 import { BadWeights, BF16, F32, Q8_0, readFully, readHeader, type Gguf, type Tensor } from "./gguf.ts";
 
@@ -55,12 +55,14 @@ export class Weights {
     this.shape = this.#shape();
   }
   static open(path: string): Weights {
-    let file = false;
-    try { file = statSync(path).isFile(); } catch { /* there is none */ }
-    if (!file) throw new BadWeights("no weights at " + path);
     let fd: number;
-    try { fd = openSync(path, "r"); }
-    catch (e) { throw new BadWeights(`cannot open the weights at ${path}: ${F.reason(e)}`); }
+    // Without waiting, should a pipe lie there: what it is gets asked of the open file, which nobody can put another in place of.
+    try { fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK); }
+    catch (e) { throw new BadWeights((e as { code?: string }).code === "ENOENT" ? "no weights at " + path : `cannot open the weights at ${path}: ${F.reason(e)}`); }
+    if (!fstatSync(fd).isFile()) {
+      closeSync(fd);
+      throw new BadWeights("no weights at " + path);
+    }
     try { return new Weights(fd); }
     catch (e) { closeSync(fd); throw e; }
   }
