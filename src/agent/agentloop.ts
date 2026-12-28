@@ -358,7 +358,8 @@ export class AgentLoop {
   get #counted(): boolean { return this.#knownTokens > 0 && this.#knownSize <= this.#conversation.length; }
   /** What the next request would hold: the model's own count, and an estimate for the messages added since. */
   #tokensNow(): number {
-    return this.#counted ? this.#knownTokens + estimates(this.#conversation.slice(this.#knownSize)) : estimate(this.#systemText) + estimates(this.#conversation);
+    return this.#counted ? this.#knownTokens + estimates(this.#conversation.slice(this.#knownSize))
+      : estimate(this.#systemText) + estimates(this.#conversation);
   }
   context(): ContextUsage {
     const p = this.#provider;

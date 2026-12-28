@@ -40,7 +40,7 @@ describe("PromptBlocksTest", () => {
     expect(more).toEqual([]);
     expect(project).toBe("\n# Workspace\n\nThe workspace at the session's start:\n\n```json\n{}\n```\n");
     expect(host).toEndWith("messages do.\n");
-    expect(Prompt.build({ context: null, files: [{ name: "AGENTS.md", text: " \n" }], userMd: "\n" }), "blank files have no section").toEqual([host!, project!]);
+    expect(Prompt.build({ context: null, files: [{ name: "AGENTS.md", text: " \n" }], userMd: "\n" }), "blank files").toEqual([host!, project!]);
   });
 
   test("theFirstBlockIsTheSameForEveryAgentInUnlikeProjects", async () => {
