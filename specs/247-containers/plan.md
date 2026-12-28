@@ -106,9 +106,12 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 | Which `/proc` was found | Only bubblewrap's own message on `/proc` counts as a refusal: a machine without room for another process doesn't lead to the shared one |
 | Why it can't start | New `src/process/confined.ts`: reads `Seccomp:` of `/proc/self/status` and `/proc/self/attr/current` once, and turns bubblewrap's message into the text of section 6. Used by `noEngine` and `detect` in place of the fixed `NAMESPACES` |
 | The memory limit | New `src/events/memorylimit.ts`: own cgroup from `/proc/self/cgroup`, the files under `/sys/fs/cgroup`, upwards; the folder's own file where the path isn't there, as with a hidden cgroup path |
-| The heap limit | Where the profiles become `Limits` (`src/host/hostapi.ts`), for main, subagents and plugins |
-| The watch | New `src/agent/memorywatch.ts`: `anon`, `shmem` and unreclaimable kernel memory of `memory.stat` (version 1: `total_rss`, `total_shmem`), every 50 ms while something runs; the memory of each run's tree from `/proc`. Off without a limit, and where systemd gives each engine a cgroup of its own |
-| Ending a run | The engine's `halt` with a reason of its own; for processes what a stop does today (`askThenKill` would wait too long: killed at once) |
+| The heap limit | In `src/engine/engine.ts`, at each start of a process, so for main, subagents, plugins and hooks, and with the limit as it is then |
+| The watch | New `src/events/memorywatch.ts`, one for the whole program, since the engine and the process runner both start what it watches and neither may import the other (as `kin.ts`). `anon`, `shmem`, `sock` and unreclaimable kernel memory of `memory.stat` (version 1: `total_rss`, `total_shmem`), and swap where the container may use it. Off without a limit, and where systemd gives each engine a cgroup of its own |
+| How often it looks | As soon as the room could be used up at 4 MB in a millisecond, at least every 250 ms and at most every 2 ms. A look costs about 25 µs. Every 50 ms, as first planned, a build with two threads would have taken 140 MB in between |
+| Who holds the most | One pass over `/proc` at the moment of the choice, 15 µs for a process: the tree below each run's bubblewrap by parents, `RssAnon` and `VmSwap` of each, and the larger of the shared memory of one process and the files in the sandbox's `/tmp` and `/dev`, which lie in memory |
+| Ending a run | The engine's `halt` with a reason of its own. For processes the first process of the sandbox is killed at once, which ends all in it, then what a stop does today. git alone is asked first, for 100 ms, as it leaves its lock files behind otherwise |
+| Ended by the kernel after all | Where the kernel ends a single process (Docker), the count `oom_kill` of `memory.events` has grown when a run was killed by nobody we know: it gets the reason too |
 | `-p` | `src/cli/headless.ts`: a session that has opened and can run no agent code gives `startFailed`, with the session's id, before the prompt is sent |
 | Notices | `NO_SCOPE` in `engine.ts` gets its other wording from the limit |
 | The image | `containers/Dockerfile`, with the two programs from an archive; `scripts/image.sh` builds, `scripts/image-check.sh` tests |
@@ -183,12 +186,43 @@ The folder must be writable for user 1000; the guide says what to do where the u
 | A kernel refuses a mount on `/proc/N` | Then the child doesn't start and the sandbox counts as missing: closed, never open |
 | JHarness is started by a process that ends before it | Its parent is then process 1, which is covered |
 | A build grows faster than the watch looks | The pod is ended, as today. AC-12 measures it with a program that takes memory as fast as it can; if a tenth isn't enough, the margin grows |
-| Another program in the pod holds the memory | The watch ends JHarness's largest run once; if that doesn't help it says so and stops ending runs until there is room again |
+| Another program in the pod holds the memory | See [the watch](#the-watch-how-it-could-do-harm) |
 | A subagent, a language server or the local reviewer is the largest | It is ended like a run, with the same reason; each has its way to go on or to say so today |
 | The limit of a pod is changed while it runs | It is read again at each start of a run |
 | Machines without a container but with a limit on the user's session | The same rule holds; without a limit nothing changes |
 | The k3s job is slow or its download fails | Not a check of pull requests; nightly and for releases, where it may be started again |
 | Two versions of the profiles on the nodes and in the image | Each file names its version in a comment or field that `--check` compares. The names stay the same as long as an old image works with the new file |
+
+### The watch: how it could do harm
+
+Written before it was built; each row has a test or a measurement in `test/events/memorywatch.test.ts`, `test/process/memoryend.test.ts` or `scripts/memory-check.py`, or says what stays open.
+
+| It could | How | Answer |
+| --- | --- | --- |
+| **End the wrong thing** | The memory is held by another program in the container, and ours is only the largest of ours | A run is ended only where that brings the use below a mark: the margin from the limit, or half of it. Else it is left alone, and the user is told once that others hold the memory |
+| | Files in the sandbox's `/tmp` or `/dev/shm` lie in memory and belong to no process | Counted for the run whose sandbox they are in; they go with it |
+| | Processes that share memory count it several times | Shared memory counts once for a run. What forked processes still share of their parent's own memory counts for each: such a run may seem to be the largest when it isn't. Open: only `smaps_rollup` could tell, at 5 to 10 ms for a gigabyte |
+| | The largest is an idle server, and a build that grows is smaller | The largest it is (spec): it frees the most. A language server starts again once, an MCP server says why it is gone |
+| | A number of `/proc` is another process's by then | Only processes below a bubblewrap that is still ours, in the pass right before; the kill goes through the runner, as each stop does |
+| | JHarness itself is what grows | It is never ended. It counts as "others" |
+| **End too much** | An ended run needs time to give its memory back, 100 ms and more for a gigabyte, and the next look ends another | Nothing else is ended for that time, unless the use grows on meanwhile |
+| | Another program keeps the use just below the limit for good, so that each run would be ended as it starts | The rule of the first row: with the others alone above both marks nothing is ended |
+| | Files read from the disk fill the container's memory | They don't count: the kernel gives them up first. In version 1 the kernel's own part isn't counted, as it can't be told what of it could be given back |
+| | The container may use swap, so there is room | Swap that it may use and the machine has free counts as room |
+| | An engine that waits for a build is ended and takes the build along | Only when the engine holds the most, which its heap limit keeps below 256 MB |
+| | A limit on a computer: a terminal in a scope with `MemoryMax`, a systemd service | Off where systemd gives each engine a cgroup of its own. The heap rule holds there too |
+| **End too late** | A program takes memory faster than JHarness looks | The look comes earlier the less room there is; the margin has to last for the look, the choice and the kill. Measured, see below |
+| | JHarness's thread is busy: 20 ms are allowed, the collector may take more | Not covered but by the margin |
+| | JHarness was stopped with Ctrl-Z while a build goes on | Not covered: nobody looks |
+| | Several runs grow at once | The largest first, then the next as soon as the use grows on |
+| **Cost time** | Looks while nothing much happens, such as with a language server that runs all day | 4 looks a second with a gigabyte of room, none when nothing runs |
+| | Hundreds of processes in a build | Read only when something is to be ended |
+| **Lose something** | git is killed while it writes | It is asked first, and what it leaves is told as for any stopped git |
+| | A run that was killed looks like an answer: `rg` that found less, a check that passed | Exit code 137, and the reason as the last line of the output; a search fails with the reason |
+| | The reason is lost when the run is stopped by the user or its time at the same moment | The first end counts |
+| **Be turned off or misled** | A build can't write the cgroup's files: they are read-only in a container, and none are in its sandbox | — |
+| | A build hides what it holds: another name, a process group of its own, a parent that ended | The tree goes by the sandbox's first process, which gets every orphan in it |
+| | The files can't be read, or say something odd | No limit is found, as today |
 
 ## Order
 

@@ -5,7 +5,8 @@ import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import { BWRAP, bubblewrapArgs, emptyFile } from "../../src/process/bubblewrap.ts";
 import { ChildSandbox, newProcForTests, refusesProc } from "../../src/process/childsandbox.ts";
-import { inFirstNamespace, procIsOurs } from "../../src/process/confined.ts";
+import { inFirstNamespace } from "../../src/events/pidnamespace.ts";
+import { procIsOurs } from "../../src/process/confined.ts";
 import { Executable } from "../../src/process/executables.ts";
 import { userHomeForTests } from "../../src/process/hostpaths.ts";
 import { HostSockets } from "../../src/process/hostsockets.ts";
@@ -318,7 +319,7 @@ describe.if(LINUX)("which machine", () => {
     const first = readlinkSync("/proc/self/ns/pid") === "pid:[4026531836]";
     expect(inFirstNamespace()).toBe(first);
     // One below it is another.
-    const code = `import { inFirstNamespace, procIsOurs } from ${JSON.stringify(import.meta.dir + "/../../src/process/confined.ts")}; console.log(inFirstNamespace());`;
+    const code = `import { inFirstNamespace } from ${JSON.stringify(import.meta.dir + "/../../src/events/pidnamespace.ts")}; console.log(inFirstNamespace());`;
     const r = Bun.spawnSync([BWRAP, "--unshare-pid", "--dev-bind", "/", "/", process.execPath, "-e", code], { env: {}, stderr: "pipe" });
     expect(r.stdout.toString() + r.stderr.toString()).toBe("false\n");
   });

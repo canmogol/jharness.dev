@@ -2,6 +2,7 @@
 // control groups, of version 2 or 1. A container has a folder of its own there, or sees it as the top one. Without a limit, or with one that the machine's
 // memory doesn't reach, nothing is found and nothing changes.
 import { readFileSync, statSync } from "node:fs";
+import { inFirstNamespace } from "./pidnamespace.ts";
 
 export const MB = 1 << 20;
 /** What JHarness keeps for itself: agent code gets no more than the rest. */
@@ -16,7 +17,11 @@ export interface MemoryLimit {
   readonly version: 1 | 2;
   /** The folder of the group that sets it. */
   readonly folder: string;
+  /** Whether it is a container's, not one on a session or a service of the machine itself. */
+  readonly container: boolean;
 }
+/** For the user: 1,024 MB. */
+export const inMb = (bytes: number): string => Math.floor(bytes / MB).toLocaleString("en-US") + " MB";
 
 const read = (path: string): string | null => { try { return readFileSync(path, "latin1"); } catch { return null; } };
 /** A size in a file; "max", which is none, is Infinity. Null when it says nothing. */
@@ -36,6 +41,12 @@ function levels(top: string, path: string): string[] {
   if (parts.includes("..") || !(statSync(own, { throwIfNoEntry: false })?.isDirectory() ?? false)) return [top];
   return [...parts.map((_, i) => [top, ...parts.slice(0, parts.length - i)].join("/")), top];
 }
+
+let forced: MemoryLimit | null | undefined;
+/** For tests: this limit, or none; undefined asks the system again. */
+export function memoryLimitForTests(l: MemoryLimit | null | undefined): void { forced = l; }
+/** The one that holds now. */
+export const limitNow = (): MemoryLimit | null => forced === undefined ? memoryLimit() : forced;
 
 /**
  * The smallest limit that holds for this process, or null without one. Read anew each time, as a pod's can be changed while it runs.
@@ -63,7 +74,7 @@ export function memoryLimit(root = ""): MemoryLimit | null {
     // Version 1's limit for both together isn't there where the kernel counts no swap.
     const swap = old ? (size(folder + "/memory.memsw.limit_in_bytes") ?? bytes) - bytes : size(folder + "/memory.swap.max") ?? 0;
     const free = kb("SwapFree") + swapped(version, folder);
-    return { bytes, fits: bytes + Math.max(0, Math.min(swap, free)), version, folder };
+    return { bytes, fits: bytes + Math.max(0, Math.min(swap, free)), version, folder, container: !inFirstNamespace() };
   } catch { return null; } // such as for want of a free descriptor
 }
 const swapped = (version: 1 | 2, folder: string, stat = version === 1 ? read(folder + "/memory.stat") ?? "" : ""): number =>

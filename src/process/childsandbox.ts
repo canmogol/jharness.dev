@@ -6,12 +6,13 @@ import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "n
 import { hideArguments } from "../config/processblock.ts";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
+import { inFirstNamespace } from "../events/pidnamespace.ts";
 import * as RealPath from "../events/realpath.ts";
 import { atOnce, inSlices } from "../events/slices.ts";
 import { Caller } from "../security/permissions.ts";
 import { AUTH, CHECKED, SERVE } from "./bridge.ts";
 import { BWRAP, bubblewrapArgs, namedUnder, writableAsGiven } from "./bubblewrap.ts";
-import { confined, heldBack, inFirstNamespace, procIsOurs } from "./confined.ts";
+import { confined, heldBack, procIsOurs } from "./confined.ts";
 import { hidesWorkspace, hiding, type Hidden } from "./hiding.ts";
 import { isExecutable, realOrAbsolute, underAny, userHome } from "./hostpaths.ts";
 import { HostSockets, RUN, runtimeFolders } from "./hostsockets.ts";

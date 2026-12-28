@@ -9,6 +9,7 @@ import type { FileSink, Subprocess } from "bun";
 import * as Environment from "../events/environment.ts";
 import type { Fields } from "../events/json.ts";
 import * as Kin from "../events/kin.ts";
+import { inMb, limitNow, OWN as KEPT, type MemoryLimit } from "../events/memorylimit.ts";
 import { VERSION } from "../events/version.ts";
 import { usage } from "./mac.ts";
 import { outer } from "./seccomp.ts";
@@ -198,6 +199,12 @@ async function askForScope(env: Record<string, string>): Promise<void> {
   catch { scopes = false; }
 }
 export const NO_SCOPE = "there is no systemd user session, so agent code runs without a hard memory limit; JHarness still watches its memory and stops it";
+/** The same in a container with a memory limit, which is a hard one (spec 247). */
+export const noScope = (l: MemoryLimit | null): string => l === null ? NO_SCOPE : "Agent code has no memory limit of its own from the system here. JHarness watches it, and "
+  + (l.container ? `the container's limit of ${inMb(l.bytes)}` : `the limit of ${inMb(l.bytes)} on this session`) + " holds for all of it together.";
+/** Spec 247: a run's heap limit where a container's memory has to do for JHarness too: never more than the settings say. */
+export const heapWithin = (heap: number, l: MemoryLimit | null): number => l === null ? heap : Math.min(heap, Math.max(LEAST_HEAP, l.bytes - KEPT));
+const LEAST_HEAP = 64 * MB;
 /** More than Bun's own threads need; a script that got hold of the process could start any number. */
 const MAX_THREADS = 64;
 
@@ -427,9 +434,11 @@ export class Engine {
 
   /** A new process, or null when it can't be started; the run that needs it says why. */
   #worker(): Worker | null {
-    try { return new Worker(this.limits, this.#o); }
+    try { return new Worker(this.#fitting(), this.#o); }
     catch { return null; }
   }
+  /** The limits as they are for a run that starts now: a pod's memory may be changed while it runs. */
+  #fitting(): Limits { return { ...this.limits, heap: heapWithin(this.limits.heap, limitNow()) }; }
   #noticed = false;
   /** Whether the engine's other version was named. */
   #told = false;
@@ -438,15 +447,15 @@ export class Engine {
     // Where nothing runs there is no memory to limit, and the reason has been told.
     if (this.#noticed || MAC || scopes || this.#o.without || this.#o.bare || this.#o.cgroup === "none") return;
     this.#noticed = true;
-    this.#o.onNotice?.(NO_SCOPE);
+    this.#o.onNotice?.(noScope(limitNow()));
   }
 
   /** For measurements: the idle worker, once it is ready. */
   async idle(): Promise<{ pid: number; pids: number[]; idleMB: number }> {
-    let w = this.#next ??= new Worker(this.limits, this.#o);
+    let w = this.#next ??= new Worker(this.#fitting(), this.#o);
     // The first may have failed for want of systemd; the second then does without.
     try { await w.ready; }
-    catch { w = this.#next = new Worker(this.limits, this.#o); await w.ready; }
+    catch { w = this.#next = new Worker(this.#fitting(), this.#o); await w.ready; }
     return { pid: w.pid, pids: w.pids, idleMB: w.idleMB };
   }
 
@@ -476,7 +485,7 @@ export class Engine {
 
   async run(block: string | Block, host: Host, parseOnly = false): Promise<Result> {
     const b = typeof block === "string" ? { code: block } : block;
-    const l = this.limits, t0 = performance.now(), clock = new Clock(), abort = new AbortController();
+    const l = this.#fitting(), t0 = performance.now(), clock = new Clock(), abort = new AbortController();
     const r: Result = { status: "failed", value: null, error: "", line: 0, limit: "", output: "", ms: 0, cpuMs: 0, peakMB: 0 };
     const output: string[] = [], printed = { output: 0, errors: 0 };
     let stage = "", why: Stop | null = null, w: Worker | null = null;

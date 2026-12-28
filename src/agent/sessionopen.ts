@@ -8,7 +8,7 @@ import { linkNotice } from "../config/projectfolder.ts";
 import { load as loadSecrets, type Lookup } from "../config/secrets.ts";
 import { projectFile, type Settings } from "../config/settings.ts";
 import * as Themes from "../config/themes.ts";
-import { lacksEngine, type Options as EngineOptions } from "../engine/engine.ts";
+import { heapWithin, lacksEngine, type Options as EngineOptions } from "../engine/engine.ts";
 import { BodyLog } from "../events/bodylog.ts";
 import { EventBus, newSessionId, type Event, type Origin } from "../events/bus.ts";
 import { instant, SYSTEM, type HostClock } from "../events/clock.ts";
@@ -16,6 +16,7 @@ import * as Environment from "../events/environment.ts";
 import type { HostType } from "../events/eventtypes.ts";
 import * as F from "../events/files.ts";
 import type { Fields } from "../events/json.ts";
+import { limitNow } from "../events/memorylimit.ts";
 import { pathFor, SessionLog } from "../events/sessionlog.ts";
 import type { ApiServices } from "../host/apiservices.ts";
 import * as Checkpoints from "../host/checkpoints.ts";
@@ -53,6 +54,7 @@ import { FunctionLibrary } from "./functionlibrary.ts";
 import { FunctionStore } from "./functionstore.ts";
 import { pluginAgent, toolsGate } from "./gates.ts";
 import { HookRunner } from "./hookrunner.ts";
+import { memoryNotice } from "./memorynotice.ts";
 import { MountStore } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
 import { PlanState } from "./planstate.ts";
@@ -209,6 +211,10 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   if (without !== null) notice(cantWork(without)!);
   // Such as in a service that covers parts of /proc: the first git or build would be the first to say so.
   else if (!sandbox.available) notice("Git, builds and other programs can't run here, though the agent's code can: " + sandbox.reason);
+  // Spec 247: only where something limits the memory.
+  const memory = limitNow(), heap = settings.sandbox.main.bytes("sandbox.MaxHeapMemory"), short = memoryNotice(memory, heap);
+  if (memory !== null) publish("memory.limit", { limitBytes: memory.bytes, heapBytes: heapWithin(heap, memory), cgroup: memory.version });
+  if (short !== null) notice(short);
   // Spec 201: it can't bind by descriptor.
   const binds = await sandbox.descriptorBindNotice();
   if (binds !== null) notice(binds);

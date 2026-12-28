@@ -1,7 +1,7 @@
 // Spec 247: in a container another JHarness's builds see command lines, so the program empties its own first thing, before it asks what the sandbox can do.
 import { afterEach, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { inFirstNamespace } from "../../src/process/confined.ts";
+import { inFirstNamespace } from "../../src/events/pidnamespace.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { LINUX } from "../support/sandbox.ts";
 
