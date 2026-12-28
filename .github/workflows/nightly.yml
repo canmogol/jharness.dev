@@ -254,3 +254,16 @@ jobs:
           path: ${{ runner.temp }}/reviewer-cases.json
           retention-days: 30
           if-no-files-found: ignore
+
+  # Spec 247: the container's system call filter starts from Docker's default at a pinned commit. This says when Docker's has changed; nothing fails.
+  container-base:
+    name: container profile's base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Docker's default profile
+        run: python3 -I scripts/seccomp-profile.py upstream | tee -a "$GITHUB_STEP_SUMMARY"

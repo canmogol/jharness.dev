@@ -40,18 +40,24 @@ profile jharness flags=(attach_disconnected,mediate_deleted) {
   signal (receive) peer=runc,
   signal (receive) peer=crun,
   signal (send,receive) peer=jharness,
+  ptrace (trace,tracedby,read,readby) peer=jharness,
+
+  # Ours: where the node has a profile for /usr/bin/bwrap, as Ubuntu does, it is stacked on this one in a pod too, and on the program that
+  # bubblewrap starts yet another (bwrap//&jharness//&unpriv_bwrap). JHarness must be able to ask and to end what runs under them.
   signal (send,receive) peer=jharness//&*,
   signal (send,receive) peer=*//&jharness,
-  ptrace (trace,tracedby,read,readby) peer=jharness,
+  signal (send,receive) peer=*//&jharness//&*,
   ptrace (trace,tracedby,read,readby) peer=jharness//&*,
   ptrace (trace,tracedby,read,readby) peer=*//&jharness,
+  ptrace (trace,tracedby,read,readby) peer=*//&jharness//&*,
 
+  # Ours: what bubblewrap does, and no more. Only in a user namespace of its own does a process without capabilities get to mount anything.
+  # A new file system may be of these three kinds alone; the kernel lets such a namespace mount others too, which this keeps closed.
   userns,
   pivot_root,
   mount options=(rw,silent,rslave),
   mount options=(rw,silent,rprivate),
   mount options=(rw,silent,rbind),
-  mount options=(rw,silent,bind),
   remount,
   mount fstype=(tmpfs,proc,devpts),
 
@@ -72,9 +78,9 @@ profile jharness flags=(attach_disconnected,mediate_deleted) {
 }
 ```
 
-- The rules from `network` to the last `deny` are containerd's default, but for: `deny mount` and the line for the daemon's own profile are gone, and the group from `userns` to `mount fstype` is new. So are the peers `*//&jharness`: Ubuntu's own profile for `/usr/bin/bwrap` attaches in containers too, bubblewrap then has the label `bwrap//&jharness`, and JHarness must be able to end it.
+- The rules from `network` to the last `deny` are containerd's default, but for: `deny mount` and the line for the daemon's own profile are gone, and the group from `userns` to `mount fstype` is new. So are the peers with `//&`: Ubuntu's own profiles for `/usr/bin/bwrap` attach in pods too. bubblewrap then has the label `bwrap//&jharness`, the program it starts `bwrap//&jharness//&unpriv_bwrap`, and JHarness must be able to ask and to end both. In Docker nothing is stacked, so the container job makes such labels itself (`scripts/container-check.py --machine`).
 - For AppArmor 3 `install-node.sh` writes another form: `abi/3.0`, and no `userns` line, which that version doesn't know and doesn't need.
-- The trials ran with `mqueue` in the list of file systems as well; bubblewrap mounts it only when asked, and JHarness doesn't ask. T002 tries it without.
+- T002 left out each addition in turn. Not needed, so not in it: `mqueue`, and binds that aren't recursive (`options=(rw,silent,bind)`), as bubblewrap makes only recursive ones. Each of the others stops the engine or a child when it is missing; `proc` only where a new `/proc` is allowed.
 - The mount rules follow what bubblewrap 0.11 and 0.12 do. When a new bubblewrap needs more, the container job fails; the image has its version from Debian 13, and other images are at their owner's risk, which the guide says.
 
 ### Seccomp: `containers/jharness.seccomp.json`
@@ -84,24 +90,27 @@ profile jharness flags=(attach_disconnected,mediate_deleted) {
 3. One rule is added: `{"names": ["clone", "mount", "pivot_root", "umount2", "unshare"], "action": "SCMP_ACT_ALLOW"}`. `clone3` stays `ENOSYS`, so the C library uses `clone`.
 4. `architectures`: x86-64 with x86 and x32, AArch64 with ARM. Names that a processor lacks are skipped by the runtime. A file with both was tried on x86-64 with Docker and containerd.
 
-Written in the runtime's own format, without Docker's `archMap` and `includes`, so that the kubelet's runtime and Docker take the same file. A prototype of the script gave the same names as the profile that the first trial had found by leaving out one at a time, and six for ARM. The suites of the trial ran with that profile and both processors named, not yet with the script's own file.
+Written in the runtime's own format, without Docker's `archMap` and `includes`, so that the kubelet's runtime and Docker take the same file. The script gives the same names as the profile that the first trial had found by leaving out one at a time, and six for ARM. Docker's file is in `scripts/seccomp/` with its license.
 
 ## Design
 
 | Piece | Where |
 | --- | --- |
 | The choice of `/proc` | `ChildSandbox.detect` tries the probe with `--proc`; when that fails and the same without `/proc` starts, with the bound one. The answer is a part of the sandbox, given to `bubblewrapArgs` |
-| The covers | `bubblewrapArgs`: `--ro-bind /proc /proc`, then an empty, read-only `tmpfs` on `/proc/N` for JHarness and each process above it, up to 1. The list is made for each run. Should one of them end before its mount, the start fails and is made again once with a new list |
+| The covers | `src/process/sharedproc.ts`: `--ro-bind /proc /proc`, then an empty, read-only `tmpfs` on `/proc/N` for JHarness, each process above it with the threads it has, and process 1, which isn't above it after `kubectl exec`. The list is made for each run. Should one of them end before its mount, the start fails and is made again once with a new list. Not made again: what runs in the background, servers, and ripgrep's searches, whose output is filtered as it comes; those fail |
+| JHarness's own arguments | A cover isn't enough for them: a thread's number leads to the same arguments, also for a thread that starts later. So JHarness clears them in its memory before the first child that shares `/proc`, as it does on macOS (`hideArguments`). If it can't, no process runs |
+| Which `/proc` was found | Only bubblewrap's own message on `/proc` counts as a refusal: a machine without room for another process doesn't lead to the shared one |
 | Why it can't start | New `src/process/confined.ts`: reads `Seccomp:` of `/proc/self/status` and `/proc/self/attr/current` once, and turns bubblewrap's message into the text of section 6. Used by `noEngine` and `detect` in place of the fixed `NAMESPACES` |
 | The memory limit | New `src/events/memorylimit.ts`: own cgroup from `/proc/self/cgroup`, the files under `/sys/fs/cgroup`, upwards; the folder's own file where the path isn't there, as with a hidden cgroup path |
 | The heap limit | Where the profiles become `Limits` (`src/host/hostapi.ts`), for main, subagents and plugins |
 | The watch | New `src/agent/memorywatch.ts`: `anon`, `shmem` and unreclaimable kernel memory of `memory.stat` (version 1: `total_rss`, `total_shmem`), every 50 ms while something runs; the memory of each run's tree from `/proc`. Off without a limit, and where systemd gives each engine a cgroup of its own |
 | Ending a run | The engine's `halt` with a reason of its own; for processes what a stop does today (`askThenKill` would wait too long: killed at once) |
-| `-p` | `src/cli/program.ts`: `without` after the session has opened gives `startFailed`, before the prompt is sent |
+| `-p` | `src/cli/headless.ts`: a session that has opened and can run no agent code gives `startFailed`, with the session's id, before the prompt is sent |
 | Notices | `NO_SCOPE` in `engine.ts` gets its other wording from the limit |
 | The image | `containers/Dockerfile`, with the two programs from an archive; `scripts/image.sh` builds, `scripts/image-check.sh` tests |
 | On the nodes | `containers/install-node.sh`; `containers/kubernetes/{job,workspace,node-profiles}.yaml`; `containers/check.yaml` |
-| CI | `ci.yml`: job `container` for each Linux target, after `build.yml`'s archives. `nightly.yml` and `release.yml`: job `pod`. `release.yml`: `image`, then `publish-image` for a tag only, with `packages: write` there and nowhere else. `dependabot.yml`: `docker` for the base |
+| The tests' container | No image of our own, so no Dockerfile: `scripts/in-container.sh` starts a plain `ubuntu:24.04`, pinned by digest, with the runner's `/usr`, `/opt`, home and checkout mounted. It has the runner's own tools that way, so a test skipped for want of one would be skipped outside too. T011 tests the real image |
+| CI | `ci.yml`: job `container` for each Linux target, after `build.yml`, whose test reports say what ran outside. `nightly.yml` and `release.yml`: job `pod`. `release.yml`: `image`, then `publish-image` for a tag only, with `packages: write` there and nowhere else. `dependabot.yml`: `docker` for the base |
 | The Python suites | `escape.py` and `hostile.py` wrap themselves in `systemd-run`; in a container they go without, by an option |
 
 ### The image

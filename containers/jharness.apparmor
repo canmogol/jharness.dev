@@ -1,0 +1,58 @@
+# The AppArmor profile of a container in which JHarness's own sandbox, bubblewrap, works. It is needed on nodes that have AppArmor, beside
+# jharness.seccomp.json: a container's default profile lets nobody mount anything. Load it on each node with: apparmor_parser -r FILE
+#
+# It is containerd's default profile without "deny mount" and with what is marked as ours below.
+# AppArmor 3 (Ubuntu 22.04, Debian 12) takes abi/3.0 for abi/4.0, and has neither the word userns nor a need for it: leave that line out.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile jharness flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+
+  network,
+  deny network alg,
+  deny network vsock,
+  capability,
+  file,
+  umount,
+
+  signal (receive) peer=unconfined,
+  signal (receive) peer=runc,
+  signal (receive) peer=crun,
+  signal (send,receive) peer=jharness,
+  ptrace (trace,tracedby,read,readby) peer=jharness,
+
+  # Ours: where the node has a profile for /usr/bin/bwrap, as Ubuntu does, it is stacked on this one in a pod too, and on the program that
+  # bubblewrap starts yet another (bwrap//&jharness//&unpriv_bwrap). JHarness must be able to ask and to end what runs under them.
+  signal (send,receive) peer=jharness//&*,
+  signal (send,receive) peer=*//&jharness,
+  signal (send,receive) peer=*//&jharness//&*,
+  ptrace (trace,tracedby,read,readby) peer=jharness//&*,
+  ptrace (trace,tracedby,read,readby) peer=*//&jharness,
+  ptrace (trace,tracedby,read,readby) peer=*//&jharness//&*,
+
+  # Ours: what bubblewrap does, and no more. Only in a user namespace of its own does a process without capabilities get to mount anything.
+  # A new file system may be of these three kinds alone; the kernel lets such a namespace mount others too, which this keeps closed.
+  userns,
+  pivot_root,
+  mount options=(rw,silent,rslave),
+  mount options=(rw,silent,rprivate),
+  mount options=(rw,silent,rbind),
+  remount,
+  mount fstype=(tmpfs,proc,devpts),
+
+  deny @{PROC}/* w,
+  deny @{PROC}/{[^1-9/],[^1-9/][^0-9/],[^1-9s/][^0-9y/][^0-9s/],[^1-9/][^0-9/][^0-9/][^0-9/]*}/** w,
+  deny @{PROC}/sys/[^k]** w,
+  deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+  deny /sys/[^f]*/** wklx,
+  deny /sys/f[^s]*/** wklx,
+  deny /sys/fs/[^c]*/** wklx,
+  deny /sys/fs/c[^g]*/** wklx,
+  deny /sys/fs/cg[^r]*/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+}

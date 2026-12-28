@@ -2,8 +2,8 @@
 
 Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-28
 
-- [ ] T001 The seccomp file, its script and pinned base, the check in `lint` (AC-02)
-- [ ] T002 The AppArmor file in both forms; what each of the additions is needed for, and what stays refused (AC-03, AC-04)
+- [x] T001 The seccomp file, its script and pinned base, the check in `lint` (AC-02)
+- [x] T002 The AppArmor file in both forms; what each of the additions is needed for, and what stays refused (AC-03, AC-04)
 - [ ] T003 The CI job `container`: both profiles on the runner, the engine's suites in a container, on both processors (AC-01, AC-20)
 - [ ] T004 `/proc` for children: tests of what they see first, then the choice and the covers; `sandbox.os` (AC-06 to AC-08)
 - [ ] T005 The security suite, the leak test and `test/process` in the container job, with a check of what was skipped (AC-20)

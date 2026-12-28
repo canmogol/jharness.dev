@@ -88,6 +88,12 @@ jobs:
       - name: kernel check
         run: scripts/kernel-check.sh
 
+      # Spec 247: the container's system call filter is what its script makes of Docker's pinned default and five names, byte for byte.
+      - name: container profile check
+        run: |
+          python3 -I scripts/seccomp-profile-test.py
+          python3 -I scripts/seccomp-profile.py check .
+
       # Spec 156, D-192: every uses: outside this repository is pinned to a full commit SHA with its release as a
       # comment; the checker's own cases run first.
       - name: action pins
