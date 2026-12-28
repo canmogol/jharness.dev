@@ -8,6 +8,7 @@
 #   --kubelet FOLDER            the kubelet's folder, if it isn't /var/lib/kubelet
 #   --root FOLDER               the node's file system, if this runs in a container that has it there (kubernetes/node-profiles.yaml)
 set -eu
+PATH=$PATH:/usr/sbin:/sbin # where a normal user's sudo or cloud-init may not look
 here=$(cd "$(dirname "$0")" && pwd)
 do=install kubelet=/var/lib/kubelet root=''
 while [ $# -gt 0 ]; do

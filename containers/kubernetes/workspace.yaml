@@ -1,0 +1,103 @@
+# A pod that stays, to work with JHarness in it by hand (spec 247). docs/containers.md explains each field.
+#
+# 1. The nodes have the two profiles and the label jharness.dev/profiles=1: containers/install-node.sh, or node-profiles.yaml.
+# 2. Put the version that you use in the place of X.Y.Z, twice.
+# 3. kubectl create secret generic jharness --from-literal=anthropic="$ANTHROPIC_API_KEY"
+# 4. kubectl apply -f workspace.yaml, then:
+#      kubectl exec -it jharness -- git clone https://github.com/OWNER/PROJECT.git /work/project
+#      kubectl exec -it jharness -- env TERM="$TERM" jharness --cwd /work/project
+# 5. The browser view, with the same number on both sides: kubectl port-forward pod/jharness 7341:7341, then /view in JHarness gives the link.
+#
+# When the connection breaks, the session goes on in the pod. Start JHarness again with --resume after ending the old one:
+#      kubectl exec jharness -- sh -c 'kill $(cat /proc/[0-9]*/stat | sed -n "s/^\([0-9]*\) (jharness) .*/\1/p")'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jharness-workspace
+data:
+  settings.json: |
+    {
+      "model": "claude",
+      "models": {
+        "claude": {"provider": "anthropic", "model": "claude-opus-5-6", "apiKeyEnv": "ANTHROPIC_API_KEY"}
+      },
+      "web": {"port": 7341}
+    }
+---
+# The projects and the home, with the sessions and the answers to "do you trust this folder", outlive the pod.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jharness-work
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jharness-home
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: jharness
+  labels: {app: jharness}
+  annotations: {kubectl.kubernetes.io/default-container: jharness}
+spec:
+  nodeSelector: {jharness.dev/profiles: "1"}
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  hostUsers: false # recommended; leave it out where the nodes can't, or with an NFS volume
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile: {type: Localhost, localhostProfile: jharness.json}
+    appArmorProfile: {type: Localhost, localhostProfile: jharness} # leave it out on nodes without AppArmor
+  initContainers:
+  - name: prepare
+    image: ghcr.io/canmogol/jharness:X.Y.Z
+    # Your own changes of the settings in the pod stay.
+    command: [/bin/sh, -euc, 'mkdir -p "$HOME/.jharness"; [ -e "$HOME/.jharness/settings.json" ] || cp /settings/settings.json "$HOME/.jharness/"']
+    securityContext: &locked
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+    volumeMounts:
+    - {name: settings, mountPath: /settings, readOnly: true}
+    - {name: home, mountPath: /home/jharness}
+  containers:
+  - name: jharness
+    image: ghcr.io/canmogol/jharness:X.Y.Z
+    command: [/usr/bin/tini, --, sleep, infinity]
+    lifecycle:
+      preStop:
+        # The end of the pod reaches only its first process: a session that somebody started in it is told here, and has the time that it needs.
+        exec:
+          command:
+          - /bin/sh
+          - -c
+          - |
+            running() { cat /proc/[0-9]*/stat 2> /dev/null | sed -n 's/^\([0-9]*\) (jharness) [^Z].*/\1/p'; }
+            kill $(running) 2> /dev/null
+            for i in $(seq 15); do [ -n "$(running)" ] || break; sleep 1; done
+    env:
+    - name: ANTHROPIC_API_KEY
+      valueFrom: {secretKeyRef: {name: jharness, key: anthropic}}
+    securityContext: *locked
+    resources: {requests: {cpu: 500m, memory: 2Gi}, limits: {memory: 2Gi}}
+    volumeMounts:
+    - {name: work, mountPath: /work}
+    - {name: home, mountPath: /home/jharness}
+    - {name: tmp, mountPath: /tmp}
+  volumes:
+  - {name: settings, configMap: {name: jharness-workspace}}
+  - {name: work, persistentVolumeClaim: {claimName: jharness-work}}
+  - {name: home, persistentVolumeClaim: {claimName: jharness-home}}
+  # On the node's disk, never "medium: Memory", which would count as the pod's memory.
+  - {name: tmp, emptyDir: {}}

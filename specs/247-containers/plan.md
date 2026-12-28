@@ -154,7 +154,7 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 - **Whoever builds on the image** gets Debian's usual, current package sources.
 - **No program keeps its set-user-ID bit;** none would work without capabilities.
 - **License texts:** the slim base keeps each package's copyright file, and base-files has the texts they refer to. The check looks at every package.
-- The build context is the unpacked archive and nothing else.
+- The build context is the unpacked archive, and the two profiles with `install-node.sh`, which the image has in `/usr/local/share/jharness`: so a node gets them in the version of the image, and the DaemonSet needs no ConfigMap.
 
 Not `tini -g`: a signal then goes to git and builds at the same moment, while JHarness ends them in an order that leaves no lock files.
 
@@ -197,6 +197,17 @@ docker run --rm -it --cap-drop ALL --security-opt no-new-privileges --security-o
 ```
 
 The folder must be writable for user 1000; the guide says what to do where the user has another number.
+
+### In pods
+
+`scripts/pod-check.py`, on k3s 1.37 with containerd 2.3, x86-64, kernel 7.0, 28 December 2026:
+
+- **All three examples ran as they are,** but for the image, the project's address and the model's, in a namespace that enforces `restricted`. With `hostUsers: false` and without.
+- **The DaemonSet needs less than the spec said:** not `privileged`, only `MAC_ADMIN` and `SYS_CHROOT`, AppArmor off for that one container, and the node's file system read-only but for the two folders. It is as strong as root on the node all the same.
+- **AppArmor's profile is looked for first:** where both are missing, the pod names that one.
+- **SIGTERM** ends a run with 143 after 0.8 s, and `--resume` goes on. A session started with `kubectl exec` gets no SIGTERM when the pod ends, so the workspace has a `preStop` that sends it; the pod was gone after 2 s, with the end of the turn in the log.
+- **Git refuses a project right at the mount of a volume,** as that folder is root's. So the examples clone into a folder below.
+- **The watch** in pods with `memory.oom.group=1`, at 512 MB and 1 GB: every build that decides was ended by JHarness, at 430 to 445 and 905 to 917 MB in use, and the session went on; so were four processes without a pace, and four in large pieces.
 
 ## What can go wrong
 
@@ -276,6 +287,67 @@ Real program, Docker with `memory.oom.group=1`, x86-64, kernel 7.0, 28 December 
 - **Agent code:** five bombs each at 200, 260, 300, 384 and 512 MB: all ended by the heap limit, at most 124, 183, 224, 306 and 306 MB in use, no kill by the kernel.
 - **Version 1** (Debian 12, kernel 6.1) held with the first version, at 512 MB and 1 GB; not tried again.
 - **128 MB for JHarness itself are too few for a long session.** Its own memory, without files: 104 to 127 MB with 100 steps, 146 MB after 450 steps with a window of 200,000 tokens, 172 MB with 1.2 MB of conversation, 224 to 393 MB with 9 to 13 MB, which is more than a million tokens. The rule still holds, as the watch then ends agent code before the heap limit does: after 100 steps, three bombs at 300 and 384 MB ended with the container's limit, and the kernel killed nothing.
+
+## Design attack list, for the review (T017)
+
+What somebody could try against the image, the profiles, the script, the DaemonSet and the workflow. The third column says what is meant to stop it and what was tried; **Open** marks what nobody has tried or what isn't stopped. The covers of `/proc` and the watch have their own lists above and in `docs/testing/threat-model.md` (T-72, T-77).
+
+### Agent code
+
+| # | Attack | Meant to stop it |
+| --- | --- | --- |
+| A1 | Makes a user namespace and mounts, now that the container's filter allows both | JHarness's own two filters, set before the code arrives. `escape.py` runs in the container on every pull request |
+| A2 | Uses a kernel fault that only a namespace reaches | The same. If one filter has a hole, less stands behind it than on a computer with Ubuntu's restriction: the pod's profiles allow what bubblewrap needs |
+| A3 | Writes `/work/.jharness`, the settings or `trusted.json` of the next run, through `api` | The file policy, as elsewhere. In a workspace pod the home is a claim that lasts, so what gets into it lasts too |
+| A4 | Has the model key in the reply, so that `kubectl logs` and whatever collects logs have it | Agent code never gets it (AC-08). **Open:** whatever else the reply holds is in the cluster's logs; the guide says so |
+| A5 | Fills the claim or the node's disk | **Open:** no quota of ours. An `emptyDir` counts against the pod's ephemeral storage, which the examples don't limit; the guide says how |
+
+### A build, or anything else in the container
+
+| # | Attack | Meant to stop it |
+| --- | --- | --- |
+| B1 | Mounts a kind of file system that the profile doesn't name, with any mix of flags, or a type such as `fuse./x` | AppArmor's allow list and the `deny` rule. All 65,536 mixes for `overlay`, 32 to 64 for others, on five systems. **Without AppArmor on the node nothing of ours stops it** |
+| B2 | Gets the new mount API past AppArmor: `fsopen`, `open_tree`, `move_mount`, `mount_setattr` | The seccomp file doesn't allow them; `container-check.py` tries each |
+| B3 | Uses the words of the profile for more than they say: a remount with `shared`, `move` or `strictatime`, a bind that isn't recursive | Only binds can be remounted, with eight named flags. On Debian 12 a plain bind is allowed too |
+| B4 | Binds `/proc/sys`, `/sys` or `/proc/kcore` elsewhere to get round AppArmor's path rules | The runtime's covers go along with a recursive bind, and the kernel lets nobody take them off or make a read-only one writable. **To look at:** `hostUsers: false`, and a runtime with covers other than containerd's and Docker's |
+| B5 | Signals or traces another container of the pod, or a process on the node, under the same label `jharness` | Labels are the same for all pods that use the profile, so AppArmor doesn't part them. The process namespaces do. **With `shareProcessNamespace: true` or `hostPID: true` it could signal another JHarness pod's processes of the same user** |
+| B6 | Changes to another profile, or loads one | No `change_profile` rule; loading needs `MAC_ADMIN` in the first user namespace, and `/sys/kernel/security` is denied |
+| B7 | Leaves something in the image's folders for the next session: `/usr/local/bin/jharness`, git's settings | Root file system read-only, files owned by root. `/tmp`, `/work` and the home last as long as their volumes |
+| B8 | Gets more rights by a set-user-ID program | None is left in the image, `no_new_privs` is on. Whoever adds packages with `apt-get` brings new ones |
+| B9 | Plays the init: `tini` is process 1 of the same user, so it can be signalled and stopped from outside the sandbox | Builds are in a process namespace of their own. **An MCP server isn't different**; `kubectl exec` is |
+| B10 | Reads `/usr/local/share/jharness` and finds the profile's text | Public anyway |
+| B11 | Reaches the browser view or another session's proxy over the pod's loopback | Builds have a network namespace of their own. Whoever may `port-forward` still needs the link's token |
+| B12 | Reads the cloud's metadata address or the cluster's API from the pod | Through JHarness's proxy and its rules only. The pod itself may reach both: a network policy is the administrator's, and the guide says so |
+
+### On the node: the script and the DaemonSet
+
+| # | Attack | Meant to stop it |
+| --- | --- | --- |
+| N1 | Swaps the two files beside the script before root runs it | Whoever can write there is the script's owner. Fetching them over the network without a checksum would be the hole; the guide takes them from the image or a tag |
+| N2 | A link at `/var/lib/kubelet/seccomp/jharness.json` or `/etc/apparmor.d/jharness` that leads elsewhere | The folders are root's; the script renames a new file over the name and follows no link there |
+| N3 | A half-written file after a crash, loaded at the next start | Written beside it under a name with a dot, which neither the kubelet nor AppArmor's service reads, then renamed |
+| N4 | The profile is taken from under running containers, which go on unconfined | `--remove` looks at every process's label and refuses. **Open:** a container that starts between the look and the removal |
+| N5 | The file is right, but an older text is loaded | An install loads first and writes after; `--check` compares the files, and only the name of what is loaded. **Open:** somebody who loads another text under the same name |
+| N6 | The node's parser reads more into a rule than it says, as Debian 12's does | The `deny` rule; `node-vm.sh` on Debian 12, 13 and Ubuntu 22.04 each night. **A parser of another system, or an update, is found only there** |
+| N7 | Somebody who may make pods in `jharness-nodes`, or change the DaemonSet, owns every node | True, and said in the file: it reads the node's whole file system and may load profiles. A namespace of its own, no service account token |
+| N8 | The image that the DaemonSet runs is replaced under its tag | Tags `X.Y.Z` aren't moved by our workflow; a digest is stronger, and the guide shows how to name it |
+| N9 | A pod names the label `jharness.dev/profiles` on a node that has none of it | It doesn't start: `CreateContainerError`. Labels are the administrator's |
+| N10 | Another container on the node uses the profile name `jharness` to get mounts and namespaces that its own default refuses | **Not stopped:** whoever may make pods may name any `Localhost` profile on the node, under `restricted` too. The guide says it, with an admission policy as the remedy |
+
+### The workflow and the image's supply
+
+| # | Attack | Meant to stop it |
+| --- | --- | --- |
+| W1 | A pull request pushes an image or gets the right to | `packages: write` is in one job of `release.yml`, which runs for a pushed tag only; a test holds the list of jobs that may write |
+| W2 | What is pushed isn't what was tested | The tested image is saved, handed on as an artifact of the same run and pushed; its architecture, version and commit are compared. **To look at:** an artifact of the same name from a job that ran again |
+| W3 | A tag is moved to another commit and the image replaced | `image-push.sh` refuses a version that is there from another commit. The label it compares was written by the same workflow |
+| W4 | `latest` goes back to an older version when an old line gets a patch | It moves only for the highest tag |
+| W5 | Debian's mirror or snapshot gives other packages | Signatures are checked against the base's own keys; only their date isn't. **A snapshot that is old and signed is accepted:** the date is in the Dockerfile, for a reader to see |
+| W6 | The base image is replaced | By its digest |
+| W7 | Grype, k3s, QEMU's cloud images: a download runs on the runner | By checksum. Grype's database isn't, and decides whether a release goes on: a false one could hide a hole or hold a release up. Those jobs have no right to write anything |
+| W8 | A hole is known, but Debian has no fix, so the release goes out with it | Meant so; the run's summary lists it |
+| W9 | The first push makes a private package, and a user can't check what the release notes name | A step by hand, in `docs/releasing.md` |
+| W10 | The attestation vouches for the name for both processors, and a user pulls one by its own digest | Each has its bill of materials attested; the provenance is that of the name for both. **To look at:** whether that should be three |
 
 ## Order
 
