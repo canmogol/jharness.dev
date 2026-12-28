@@ -48,11 +48,11 @@ export interface LetGo {
   readonly tokens: number;
   readonly ofCounted: number;
 }
-/** For the session's state file. `at` is a result's place in the conversation, `chars` how long its printed part is, `old` the number of one that was let go. */
+/** For the session's state file. `at` is a result's place in the conversation, `chars` how long its printed part is now, `old` the number of one that was let go. */
 export interface SavedResults {
   /** The highest number given. */
   readonly last: number;
-  readonly results: readonly { readonly at: number; readonly chars?: number; readonly old?: number }[];
+  readonly results: readonly { readonly at: number; readonly chars: number; readonly old?: number }[];
   readonly copies: readonly { readonly n: number; readonly text: string }[];
 }
 
@@ -70,10 +70,11 @@ const inside = (s: string, at: number): boolean => isHigh(s.charCodeAt(at - 1)) 
 /** What stands for a printed text once it was let go. */
 function shortened(text: string, n: number): string {
   const from = inside(text, END_CHARS) ? END_CHARS - 1 : END_CHARS, end = text.length - END_CHARS, to = inside(text, end) ? end + 1 : end;
-  return `${text.slice(0, from)}\n[${grouped(to - from)} characters let go to save room. api.oldResult(${n}) gives the whole result as it was; ` +
-    `files may have changed since.]\n${text.slice(to)}`;
+  return `${text.slice(0, from)}\n[${grouped(to - from)} characters let go to save room.${hint(n)}]\n${text.slice(to)}`;
 }
+const hint = (n: number): string => ` api.oldResult(${n}) gives the whole result as it was; files may have changed since.`;
 const NOTE = /api\.oldResult\((\d{1,9})\)/g;
+const HINT = / api\.oldResult\((\d{1,9})\) gives the whole result as it was; files may have changed since\./g;
 
 export class OldResults {
   /** The results that are in the conversation, oldest first. */
@@ -121,15 +122,15 @@ export class OldResults {
     let inCounted = 0, others = 0;
     const next = may.map((r, i) => {
       const { content } = r.message, at = places.get(r.message)!, end = RESULT_PREFIX.length + r.chars, text = content.slice(RESULT_PREFIX.length, end), n = this.#last + 1 + i;
-      const message = user(RESULT_PREFIX + shortened(text, n) + content.slice(end)), saves = estimate(content) - estimate(message.content);
+      const message = user(RESULT_PREFIX + shortened(text, n) + content.slice(end)), chars = message.content.length - (content.length - r.chars), saves = estimate(content) - estimate(message.content);
       if (at < counted.size) inCounted += saves; else others += saves;
-      return { r, at, n, text, message };
+      return { r, at, n, text, message, chars };
     });
     const ofCounted = Math.round(inCounted * counted.scale), tokens = ofCounted + others, least = Math.min(MIN_TOKENS, letGoAt);
     if (tokens < (cache === "kept" ? Math.max(least, Math.min(letGoAt, Math.trunc(window / 4))) : least)) return null;
-    for (const { r, at, n, text, message } of next) {
+    for (const { r, at, n, text, message, chars } of next) {
       conversation[at] = message;
-      Object.assign(r, { message, old: n } satisfies Partial<Result>);
+      Object.assign(r, { message, chars, old: n } satisfies Partial<Result>);
       this.#last = n;
       this.#copy(n, text);
     }
@@ -143,10 +144,19 @@ export class OldResults {
     return this.#copies.get(n) ?? fail(`the copy of result ${n} is gone. Run the code again if you need what it gave, unless that would do something twice`);
   }
 
+  /** A message as it was before its result went, for a text that is written from the conversation once more. Without its copy only the note's call goes. */
+  whole(m: ChatMessage): ChatMessage {
+    const r = this.#results.find(x => x.message === m), text = r && r.old !== null ? this.#copies.get(r.old) : undefined;
+    if (text !== undefined) return user(RESULT_PREFIX + text + m.content.slice(RESULT_PREFIX.length + r!.chars));
+    if (m.role !== "user" || !m.content.startsWith(RESULT_PREFIX)) return m;
+    const content = m.content.replace(HINT, (hint, n: string) => this.#copies.has(Number(n)) ? hint : "");
+    return content === m.content ? m : user(content);
+  }
+
   saved(conversation: readonly ChatMessage[]): SavedResults {
     const places = new Map(conversation.map((m, i) => [m, i]));
     return { last: this.#last, copies: [...this.#copies].map(([n, text]) => ({ n, text })),
-      results: this.#results.map(({ message, chars, old }) => ({ at: places.get(message)!, ...old === null ? { chars } : { old } })) };
+      results: this.#results.map(({ message, chars, old }) => ({ at: places.get(message)!, chars, ...old !== null && { old } })) };
   }
   /**
    * Starts from a saved conversation. What was saved comes from a file, so what doesn't fit is left out: such a result stays as it is. Null for a session that an
@@ -163,9 +173,9 @@ export class OldResults {
     for (const s of items(field(saved, "results"))) {
       const at = whole(s, "at"), chars = whole(s, "chars"), old = whole(s, "old"), message = conversation[at];
       if (at <= before || message?.role !== "user" || !message.content.startsWith(RESULT_PREFIX)) continue;
-      if (old < 1 && (chars < 0 || RESULT_PREFIX.length + chars > message.content.length)) continue;
+      if (chars < 0 || RESULT_PREFIX.length + chars > message.content.length) continue;
       before = at;
-      this.#results.push({ message, chars: Math.max(0, chars), old: old < 1 ? null : old });
+      this.#results.push({ message, chars, old: old < 1 ? null : old });
     }
     const there = new Set(this.#results.map(r => r.old));
     for (const c of items(field(saved, "copies"))) {

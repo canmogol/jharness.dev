@@ -449,6 +449,8 @@ export class AgentLoop {
       tail = [user(cut(tail[0]!.content, 8000) + steps)];
     }
     if (summarized.length === 0 || this.#interrupted) return null;
+    // The last time that anyone reads these results: their copies go with the messages.
+    const whole = summarized.map(m => this.#old.whole(m));
     // Spec 066: a thinking model reasons before it writes, and its reasoning counts against the limit. So the request asks for the larger of maxTokens and
     // summaryTokens, and once more for twice as much when that runs out with nothing written.
     const wanted = this.#summaryTokens, words = Math.trunc(wanted * 3 / 4), limit = Math.min(Math.max(usage.reserve, wanted), half);
@@ -456,7 +458,7 @@ export class AgentLoop {
     try {
       for (const next = Math.min(limit * 2, Math.trunc(window * 3 / 4)); ; asked = next) {
         attempts++;
-        r = await this.#stream(chat(COMPACT_SYSTEM, [user(instructions(words) + transcript(summarized, promptBudget(usage, asked)))], asked, false), () => {});
+        r = await this.#stream(chat(COMPACT_SYSTEM, [user(instructions(words) + transcript(whole, promptBudget(usage, asked)))], asked, false), () => {});
         summary = strip(r.text);
         // Spec 214: no second request once the run's --max-cost is reached.
         if (summary !== "" || !ranOut(r) || attempts > 1 || next <= asked || this.requestGate()) break;

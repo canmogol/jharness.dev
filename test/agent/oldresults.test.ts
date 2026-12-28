@@ -186,6 +186,29 @@ describe("the copies", () => {
   });
 });
 
+describe("a message as it was", () => {
+  const HOOKS = "\n\nHook notes:\nx";
+  test("with its copy put back, also after a restore; any other stays the same object", () => {
+    const t = talk([BIG, 3000, BIG, ...Array(KEEP_LAST).fill(BIG)], () => HOOKS), before = structuredClone(t.messages);
+    t.old.letGo(t.messages, at({ cache: "gone" }));
+    const other = new OldResults(), copy = structuredClone(t.messages);
+    other.restore(copy, JSON.parse(JSON.stringify(t.old.saved(t.messages))));
+    expect(t.messages.map(m => t.old.whole(m))).toEqual(before);
+    expect(copy.map(m => other.whole(m))).toEqual(before);
+    for (const m of [t.messages[0]!, t.messages[1]!, t.messages.at(-1)!]) expect(t.old.whole(m)).toBe(m);
+  });
+  test("without its copy the note no longer names a call that would fail", () => {
+    const t = talk([BIG, ...Array(KEEP_LAST).fill(10)], () => HOOKS);
+    t.old.letGo(t.messages, at({ cache: "gone" }));
+    const lost = new OldResults(), x = t.texts[0]!, want = `${RESULT_PREFIX}${x.slice(0, 300)}\n[29,400 characters let go to save room.]\n${x.slice(-300)}${HOOKS}`;
+    lost.restore(t.messages, { ...t.old.saved(t.messages), copies: [] });
+    expect(lost.whole(t.messages[2]!).content).toBe(want);
+    const older = new OldResults();
+    older.restore(t.messages, null);
+    expect(older.whole(t.messages[2]!).content, "from 0.0.7, which drops what was saved").toBe(want);
+  });
+});
+
 describe("saved and restored", () => {
   const TALK = (): Talk => talk([BIG, 3000, BIG, ...Array(KEEP_LAST).fill(BIG)], i => i % 2 === 0 ? "\n\nHook notes:\nx" : "");
   /** As the state file keeps it: other message objects, and JSON between. */

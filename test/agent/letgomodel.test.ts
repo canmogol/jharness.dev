@@ -32,6 +32,9 @@ function shown({ full, printed, note }: Msg, n = note): string {
     `files may have changed since.]\n${text.slice(-300)}${full.slice(RESULT_PREFIX.length + printed!)}`;
 }
 
+/** A long message as a compaction's request has it. */
+const middle = (s: string): string => s.length <= 6000 ? s : `${s.slice(0, 3000)}\n[… ${s.length - 6000} characters left out …]\n${s.slice(-3000)}`;
+
 class World {
   readonly clock = new SimClock();
   readonly g: Gen;
@@ -133,8 +136,15 @@ class World {
   #answer = async (q: ChatRequest, onDelta: OnDelta, counts: boolean): Promise<ChatReply> => {
     const { g } = this;
     if (typeof q.system === "string") {
-      // A compaction's request, which changes neither the time nor anything else until it has succeeded.
+      // A compaction's request, which changes neither the time nor anything else until it has succeeded. It has each result as it was, for the last time.
       if (this.turning) { this.#expectLetGo(); this.asked = true; }
+      const asked = q.messages[0]!.content;
+      expect(asked).not.toContain("let go to save room. api.oldResult(");
+      for (const m of this.msgs) if ((m.printed ?? 0) >= 2000 && !m.full.startsWith(RESULT_PREFIX + "[") && asked.includes(m.full.slice(0, 60))) {
+        this.saw(m.note === null ? "summarized" : "summarized whole");
+        // One that was read again twice may be there once, when the oldest messages are left out.
+        if (!this.msgs.some(o => o.full.slice(0, 60) === m.full.slice(0, 60) && asked.includes(middle(o.full)))) throw new Error(`a compaction's request has a result only in part: ${JSON.stringify(m.full.slice(0, 80))}, note ${m.note}`);
+      }
       this.clock.advance(g.of([0, 6 * MINUTE]));
       if (g.below(4) === 0) throw new ModelException("no summary");
       this.saw("compaction");
@@ -297,6 +307,6 @@ test("random orders of everything that changes a conversation", async () => {
     for (const [k, n] of w.seen) seen.set(k, (seen.get(k) ?? 0) + n);
   }
   if (process.env["LETGO_SEEDS"]) console.log([...seen].map(([k, n]) => `${k} ${n}`).join(", "));
-  for (const what of ["request", "pause", "size", "copy", "no copy", "compaction", "kept turn", "kept notes", "undo", "rewind", "clear", "resumed", "resumed from 0.0.7", "model", "error", "declined",
+  for (const what of ["request", "pause", "size", "copy", "no copy", "compaction", "summarized whole", "kept turn", "kept notes", "undo", "rewind", "clear", "resumed", "resumed from 0.0.7", "model", "error", "declined",
     "cut off", "cut off while it thought", "1 marks", "2 marks", "stopped", "stopped half way", "stopped code", "taken back"]) expect(seen.get(what) ?? 0, what).toBeGreaterThan(0);
 }, 60_000);

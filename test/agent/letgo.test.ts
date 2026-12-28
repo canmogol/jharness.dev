@@ -250,6 +250,25 @@ describe("the rest of the message, and the calls", () => {
     const ran = await (await s.session.commands()).run("old", "");
     expect(JSON.stringify(ran)).toContain("not available here");
   });
+  test("a compaction is written from the results as they were, not from their notes", async () => {
+    const fact = (n: string): string => js(`'${n} '.padEnd(2500, '${n}, ') + 'FACT-${n} ' + 'x'.repeat(9000)`), facts = (t: string): number => new Set(t.match(/FACT-\w/g)).size;
+    let s!: Playing;
+    s = await play([...EIGHT.map(fact), "done", "again", () => "Summary.", js("api.oldResult(1)"), "last"]);
+    await using _ = s;
+    await s.turn("go");
+    s.clock.advance(6 * MINUTE);
+    await s.turn("more");
+    expect([notes(sent(s)).length, facts(sent(s).join(""))], "three went, whose replies still name them").toEqual([3, 8]);
+    expect(sent(s).filter(t => t.startsWith(RESULT_PREFIX) && t.includes("FACT-"))).toHaveLength(5);
+    await s.loop.compact();
+    const [asked] = sent(s) as [string];
+    expect(asked.split("\nResult: ").slice(1).filter(t => t.slice(0, 3000).includes("FACT-"))).toHaveLength(8);
+    expect(asked).not.toContain("api.oldResult");
+    expect(asked).toContain(" characters left out …]");
+    expect(s.loop.context().letGo, "the summary stands for these now").toBeNull();
+    await s.turn("and?");
+    expect(sent(s).at(-1)).toContain("the copy of result 1 is gone");
+  });
   test("a compaction that keeps the turn keeps its notes working, and drops the others", async () => {
     const names = Array.from({ length: 9 }, (_, i) => "n" + i);
     let s!: Playing;
