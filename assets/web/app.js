@@ -71,6 +71,12 @@ function jharnessCodeStep(ev) {
     + (ev.fence === "missing" ? " (the js line before " + (n === 1 ? "it" : "them") + " was missing)" : "");
 }
 
+// Old results that were replaced by notes (spec 248), in the terminal's words.
+function jharnessLetGoLine(ev) {
+  const n = (x) => Number(x).toLocaleString("en-US");
+  return "let go of " + ev.results + " old result" + (ev.results === 1 ? "" : "s") + ": about " + n(ev.tokensBefore) + " → " + n(ev.tokensAfter) + " tokens";
+}
+
 // The reminder for code that didn't run; a turn has up to two in a row.
 function jharnessNudgeLine(ev) {
   return "that code didn't run (" + ev.reason + "); asking " + (ev.attempt > 1 ? "again " : "") + "for it in a js block";
@@ -1298,6 +1304,9 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "review.skipped":
         step(ev, ev.api + ": " + ev.reason + ", reviewer's model skipped");
+        break;
+      case "context.let_go":
+        step(ev, jharnessLetGoLine(ev));
         break;
       case "context.compact_failed":
         step(ev, "compaction failed: " + ev.error, "bad");

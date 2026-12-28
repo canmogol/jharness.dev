@@ -27,7 +27,7 @@ const FIELDS: Readonly<Record<string, string>> = {
   "instructions.changed": "profile before listed files missing refused", "conversation.cleared": "messages clearedThrough",
   "checkpoints.pruned": "sessions bytes days", "question.wait_ended": "api outcome", "web.control": "action outcome", "ui.theme": "theme before",
   "subagent.completed": "stopReason steps durationMs error", "context.compacted": "by reason tokensBefore tokensAfter messagesAfter",
-  "context.compact_failed": "by error stopReason outputTokens thinkingChars attempts", "model.context_window": "profile window from server reported set",
+  "context.compact_failed": "by error stopReason outputTokens thinkingChars attempts", "context.let_go": "reason results tokensBefore tokensAfter", "model.context_window": "profile window from server reported set",
   "prompt.attached": "files skipped chars", "review.verdict": "api confidence outcome durationMs waitedMs inputChars",
   "review.failed": "api error outcome durationMs waitedMs inputChars", "review.check": "api check outcome", "review.skipped": "api reason",
   "git.credentials_needed": "op target key secret refused", "turn.started": "prompt", "turn.completed": "steps stopReason contextTokens error",

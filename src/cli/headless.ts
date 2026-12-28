@@ -4,6 +4,7 @@ import * as InstructionFiles from "../agent/instructionfiles.ts";
 import * as Mentions from "../agent/mentions.ts";
 import { retryLine } from "../agent/modeltrouble.ts";
 import type { Session } from "../agent/session.ts";
+import { letGoLine } from "../agent/oldresults.ts";
 import { forPrint, KEPT, NOT_ASKED, type TurnResult } from "../agent/turnstop.ts";
 import type { Event } from "../events/bus.ts";
 import { Interrupted } from "../events/cancel.ts";
@@ -95,6 +96,7 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, out
     if (e.type === "prompt.attached") notAttached(items(e.body["skipped"]), say);
     // Spec 171 (D-207): each retry in words.
     if (text && !debug && e.type === "model.retry" && e.agent === "main") say(Safe.escape(retryLine(e.body)));
+    if (text && !debug && e.type === "context.let_go" && e.agent === "main") say(letGoLine(e.body));
     if (format === "stream-json") lines.add(exact(e));
     if (debug && !e.type.endsWith("delta")) log.add(exact(e));
   });

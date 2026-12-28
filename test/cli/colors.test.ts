@@ -504,6 +504,11 @@ describe("PriceTierLinesTest", () => {
     expect(context()).toMatchObject({ priceTier: null });
     s.apply(event("main", "session.model_changed", { profile: "haiku", contextWindow: 1_000_000, compactAtTokens: 95_000, priceTier: 100_000 }));
     expect(context()).toMatchObject({ priceTier: 100_000, compactAt: 95_000 });
+    // Spec 248: what is left once old results went.
+    s.apply(event("sub-1", "context.let_go", { results: 3, tokensBefore: 90, tokensAfter: 50, reason: "size" }));
+    expect(context(), "a subagent's isn't main's").not.toMatchObject({ tokens: 50 });
+    s.apply(event("main", "context.let_go", { results: 3, tokensBefore: 90_000, tokensAfter: 50_000, reason: "size" }));
+    expect(context()).toMatchObject({ tokens: 50_000, estimated: true });
     s.apply(event("main", "session.model_changed", { profile: "opus", contextWindow: 1_000_000, compactAtTokens: 790_000, priceTier: null }));
     expect(context()).toMatchObject({ priceTier: null });
   });

@@ -4,9 +4,9 @@
 // Replacing a message loses the prompt cache from there on, so it happens only when the cache is gone anyway or enough goes to pay for that. Which part of a
 // message was printed is known from when it was made, never looked for in the text, which the agent's code could imitate.
 import type { CacheTtl } from "../config/modelprofiles.ts";
-import { utf8Length } from "../events/json.ts";
+import { utf8Length, type Fields } from "../events/json.ts";
 import { user, type ChatMessage } from "../llm/modelprovider.ts";
-import { at as field, items } from "../net/jsonfields.ts";
+import { asInt, at as field, items } from "../net/jsonfields.ts";
 import { grouped } from "./javatext.ts";
 
 export const RESULT_PREFIX = "Result of your code:\n";
@@ -54,6 +54,12 @@ export interface SavedResults {
   readonly last: number;
   readonly results: readonly { readonly at: number; readonly chars?: number; readonly old?: number }[];
   readonly copies: readonly { readonly n: number; readonly text: string }[];
+}
+
+/** What the user reads of it, in the terminal, with -p and in /context; the page's jharnessLetGoLine says the same. */
+export function letGoLine(e: Fields): string {
+  const [n, before, after] = ["results", "tokensBefore", "tokensAfter"].map(k => asInt(e[k])) as [number, number, number];
+  return `let go of ${n} old result${n === 1 ? "" : "s"}: about ${grouped(before)} → ${grouped(after)} tokens`;
 }
 
 interface Result { message: ChatMessage; chars: number; old: number | null }

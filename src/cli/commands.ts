@@ -9,6 +9,7 @@ import { MAX_RULES } from "../agent/hookfromrule.ts";
 import type { Loaded } from "../agent/instructionfiles.ts";
 import { grouped, oneLine } from "../agent/javatext.ts";
 import type { Scope } from "../agent/mountstore.ts";
+import { letGoLine } from "../agent/oldresults.ts";
 import type { PluginInfo, SubagentInfo } from "../agent/sessionparts.ts";
 import type { Session } from "../agent/session.ts";
 import { cacheTtl, type ModelProfile } from "../config/modelprofiles.ts";
@@ -259,6 +260,7 @@ export class Commands {
   #context(s: Session): void {
     const { tui } = this, { styler: st } = tui, c = s.loop.context();
     tui.print(Style.context(st, c));
+    if (c.letGo) tui.dim(`JHarness last ${letGoLine(c.letGo)}.`);
     if (c.compactedThrough > 0) tui.dim(`Turns up to ${c.compactedThrough} are kept as a summary.`);
     for (const l of [instructionsInfo(s.instructions), folderInstructionsInfo(s.folders, "main"),
       ...tui.talking !== null ? [folderInstructionsInfo(s.folders, tui.talking)] : []])

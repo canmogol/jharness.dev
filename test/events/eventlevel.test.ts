@@ -31,6 +31,7 @@ describe("EventLevelTest", () => {
     ["none", "subagent.wait_ended", { outcome: "timeout" }, "sub-1"], ["all", "subagent.wait_ended", { outcome: "answered" }, "sub-1"],
     ["none", "question.wait_ended", { outcome: "stopped" }], ["none", "review.verdict", { outcome: "deny" }], ["all", "review.verdict", { outcome: "allow" }],
     ["none", "context.compacted", { by: "auto" }], ["steps", "context.compacted", { by: "user" }],
+    ["none", "context.let_go", { results: 3 }],
     ["steps", "instructions.loaded", { folder: "web", files: ["web/AGENTS.md"] }], ["all", "instructions.loaded", { files: ["AGENTS.md"] }],
     ["steps", "lsp.diagnostics", { server: "jdtls", errors: 1 }], ["steps", "lsp.started", { server: "jdtls" }], ["steps", "hook.saved", { name: "no-force-push" }],
     ["none", "lsp.stopped", { reason: "crashed" }], ["none", "lsp.stopped", { reason: "start_failed" }], ["steps", "lsp.stopped", { reason: "idle" }], ["all", "lsp.stopped", { reason: "exit" }],

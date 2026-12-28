@@ -45,6 +45,16 @@ describe("MainTest", () => {
     expect(c.out).toContain("--model");
     expect(c.out, "test options are hidden").not.toContain("--replay");
   });
+  test("old results that went are said once, beside the reply", async () => {
+    const c = new Cli(), steps = Array.from({ length: 7 }, (_, i) => js(`'${i} '.repeat(3000)`));
+    c.settings('{"agent": {"letGoAt": 3000}}');
+    expect(await c.run("--replay", c.replay(...steps, "Done."), "-p", "go")).toBe(0);
+    expect(c.err).toMatch(/^jharness: let go of 2 old results: about [\d,]+ → [\d,]+ tokens$/m);
+    expect(c.out).not.toContain("let go of");
+    expect(await c.run("--replay", c.replay(...steps, "Done."), "--output", "stream-json", "-p", "go")).toBe(0);
+    expect(c.err).not.toContain("let go of");
+    expect(c.out.split("\n").filter(l => l.includes('"type":"context.let_go"'))).toHaveLength(1);
+  });
   test("resumeAndForkHeadless", async () => {
     const c = new Cli();
     expect(await c.run("--resume", "-p", "go on")).toBe(2);

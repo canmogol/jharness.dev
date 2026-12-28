@@ -23,7 +23,7 @@ const RULES = new Map<string, Rule>(Object.entries({
   none: ["model.delta", "model.thinking_delta", "model.completed", "model.error", "model.retry", "cost.limit_reached", "turn.started",
     "question.waiting", "permission.asked", "subagent.waiting", "file.changed", "folder.deleted", "todo.updated", "plan.proposed", "plan.mode",
     "permission.mode", "instructions.changed", "prompt.attached", "git.credentials_needed", "review.failed", "review.check",
-    "context.compact_failed", "session.log_notice", "session.state_failed", "session.crashed", "secrets.short", "process.unlisted", "result",
+    "context.compact_failed", "context.let_go", "session.log_notice", "session.state_failed", "session.crashed", "secrets.short", "process.unlisted", "result",
     "code.refused", "checks.still_failing"],
   steps: ["subagent.started", "subagent.continued", "subagent.completed", "subagent.closed", "loop.code", "loop.result", "loop.nudged",
     "review.skipped", "session.model_changed", "session.resumed", "ui.theme", "git.branch", "lsp.diagnostics", "lsp.started", "code.applied",

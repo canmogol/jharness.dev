@@ -277,6 +277,16 @@ describe("TuiTest", () => {
     all(sc, "Context: about ", "of 32,768 tokens", "compacts at about 26,214", "Nothing to compact yet.", "Compacted the conversation: about ",
       "Turns up to 1 are kept as a summary.");
   });
+  test("old results that went: the line, the row in /context and the event have the same numbers", async () => {
+    const steps = Array.from({ length: 7 }, (_, i) => js(`'${i} '.repeat(3000)`));
+    const [sc, u] = await lines("/context\ngo\n/context\n/exit\n", { settings: '{"agent": {"letGoAt": 3000}, "ui": {"events": "none"}}', replies: [...steps, "Done."] });
+    const [e, ...more] = logged(u.opened, "context.let_go") as Record<string, number>[], n = (x: number): string => x.toLocaleString("en-US");
+    expect(more).toEqual([]);
+    expect(e).toMatchObject({ results: 2, reason: "size", level: "none" });
+    const line = `let go of 2 old results: about ${n(e!["tokensBefore"]!)} → ${n(e!["tokensAfter"]!)} tokens`;
+    expect(sc.split(line), "once as it happened, once in the second /context").toHaveLength(3);
+    all(sc, `▸ ${line}\n`, `JHarness last ${line}.\n`);
+  });
   test("instructionFilesAndTheSwitchLine", async () => {
     const [sc] = await lines("/context\n/model opus\n/context\n/exit\n", {
       settings: '{"instructions":["AGENTS.md","GONE.md","../up.md"],"models":{"opus":{"provider":"anthropic","model":"c","instructions":["CLAUDE.md"]}}}',

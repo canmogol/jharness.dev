@@ -5,6 +5,7 @@ import { done, type ExtensionChange } from "../agent/extensionchange.ts";
 import { line as refusedLine } from "../agent/instructionfiles.ts";
 import { grouped, oneLine } from "../agent/javatext.ts";
 import { retryLine as retried } from "../agent/modeltrouble.ts";
+import { letGoLine } from "../agent/oldresults.ts";
 import { instructionsLine } from "../agent/session.ts";
 import type { Event } from "../events/bus.ts";
 import { shows } from "../events/eventlevel.ts";
@@ -306,6 +307,7 @@ export class EventPrinter {
       case "context.compacted":
         if (b["by"] === "auto") dim(`▸ ${who}context compacted: about ${grouped(asInt(b["tokensBefore"]))} → ${grouped(asInt(b["tokensAfter"]))} tokens`);
         break;
+      case "context.let_go": dim(`▸ ${who}${letGoLine(b)}`); break;
       case "context.compact_failed": error(`▸ ${who}compaction failed: ${text("error")}`); break;
       case "prompt.attached": {
         const files = items(b["files"]).map(f => asText(at(f, "path")) + (asBool(at(f, "folder")) ? "/" : "") + (asBool(at(f, "truncated")) ? " (cut)" : ""));
