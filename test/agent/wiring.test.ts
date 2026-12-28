@@ -214,17 +214,19 @@ done
     expect(s.of("review.check")).toMatchObject([{ api: "deleteFolder", check: "test-delete" }]);
   });
   test("onlyWhatABuildMakesDoesntCountAsTests", async () => {
-    const made = { "mvn/pom.xml": "mvn/target/test-classes/test/a.txt", "rs/Cargo.toml": "rs/target/debug/build/x/tests/a.rs", "web/a.js": "web/node_modules/x/test/a.js" },
-      own = ["a/com/x/target/test/CartTest.java", "b/target/tests/a.rs"], folders = [...Object.keys(made).map(f => f.split("/")[0]!), "a", "b"];
+    const made = { "mvn/pom.xml": "mvn/target/test-classes/test/a.txt", "rs/Cargo.toml": "rs/target/debug/build/x/tests/a.rs", "web/a.js": "web/node_modules/x/test/a.js",
+      "gr/build.gradle": "gr/build/classes/java/test/a.txt", "kt/build.gradle.kts": "kt/build/resources/test/a.txt" },
+      own = ["a/com/x/target/test/CartTest.java", "b/target/tests/a.rs", "c/build/test/a.js"],
+      folders = [...Object.keys(made).map(f => f.split("/")[0]!), "a", "b", "c"];
     const drops = folders.map(d => `try { api.deleteFolder('${d}') } catch {}`).join("\n");
     // A build file further up makes its own target folder, and not every one below it.
     const [opened, ask] = await local("deny", drops, { sure: 0.99, before: p => {
-      for (const f of [...Object.entries(made).flat(), ...own, "pom.xml", "a/com/pom.xml", "b/pom.xml.bak"]) file(join(p.root, f));
+      for (const f of [...Object.entries(made).flat(), ...own, "pom.xml", "a/com/pom.xml", "b/pom.xml.bak", "build.gradle", "c/package.json"]) file(join(p.root, f));
     } });
     await using s = opened;
     expect(ask.ops.map(o => (o.detail?.["review"] as Fields)["reason"])).toEqual(own.map(f =>
       `rule check test-delete: this deletes ${f[0]}/, which holds tests (${f}), and the request doesn't ask to delete tests`));
-    expect(folders.map(d => existsSync(join(s.root, d)))).toEqual([false, false, false, true, true]);
+    expect(folders.map(d => existsSync(join(s.root, d)))).toEqual([false, false, false, false, false, true, true, true]);
   });
   test("withoutWeightsEveryReviewAsks", async () => {
     const [opened, ask] = await local("deny", WRITE, { weights: false });
