@@ -4,9 +4,9 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-28
 
 - [x] T001 The seccomp file, its script and pinned base, the check in `lint` (AC-02)
 - [x] T002 The AppArmor file in both forms; what each of the additions is needed for, and what stays refused (AC-03, AC-04)
-- [ ] T003 The CI job `container`: both profiles on the runner, the engine's suites in a container, on both processors (AC-01, AC-20)
+- [x] T003 The CI job `container`: both profiles on the runner, the engine's suites in a container, on both processors (AC-01, AC-20)
 - [x] T004 `/proc` for children: tests of what they see first, then the choice and the covers; `sandbox.os` (AC-06 to AC-08)
-- [ ] T005 The security suite, the leak test and `test/process` in the container job, with a check of what was skipped (AC-20)
+- [x] T005 The security suite, the leak test and `test/process` in the container job, with a check of what was skipped (AC-20)
 - [x] T006 Messages for a missing profile, a node without user namespaces, and root (AC-13)
 - [x] T007 `-p` ends with 2 before a request, after Q-2 (AC-14)
 - [ ] T008 Finding the memory limit, on made-up cgroup folders and real containers (AC-09)
