@@ -10,7 +10,8 @@ import atexit, http.server, json, os, platform, re, shutil, socket, subprocess, 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.makedirs(ROOT + "/work/results", exist_ok=True)
 MAC, X64 = sys.platform == "darwin", platform.machine() == "x86_64"
-WRAP = [] if MAC else ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0"]
+# In a container there is no systemd to ask, and the container has a limit of its own.
+WRAP = [] if MAC or "--no-scope" in sys.argv else ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0"]
 SUFFIX = "" if X64 and not MAC else "-" + ("macos" if MAC else "linux") + "-" + platform.machine().replace("aarch64", "arm64")
 SUITE = ROOT + "/third_party/jharness/jharness-testkit/src/main/java/dev/jharness/testkit/security/"
 PRELUDE = textwrap.dedent(re.search(r'PRELUDE = """\n(.*?)"""', open(SUITE + "Js.java").read(), re.S)[1])
