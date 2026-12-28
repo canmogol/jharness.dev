@@ -194,11 +194,14 @@ export class Vt {
     }
     return end;
   }
+  /** The whole screen scrolls again, as after a resize that the program heard nothing of; nothing else changes. */
+  forget(): void { [this.#top, this.#bottom] = [0, this.rows - 1]; }
   /**
    * The window gets another size, as xterm and tmux do it: lines that were wrapped are wrapped anew, the cursor stays in its text, and rows that don't fit go
    * off the top. A taller window gets empty rows at its bottom, or with `back` the lines that had gone off the top. xterm itself wraps nothing anew: `cut`.
+   * With `bottom` rows under the cursor go first, whatever is in them, as in xterm.js and tmux.
    */
-  resize(cols: number, rows: number, { back = false, cut = false } = {}): void {
+  resize(cols: number, rows: number, { back = false, cut = false, bottom = false } = {}): void {
     if (cols === this.cols && rows === this.rows) return;
     if (cut) this.#wrapped.fill(false);
     if (cut && cols < this.cols) this.#grid = this.#grid.map(r => [...r.slice(0, cols), ...Array<string>(this.cols - cols).fill(" ")]);
@@ -226,7 +229,7 @@ export class Vt {
     }
     this.cols = cols;
     this.rows = rows;
-    while (grid.length > rows && grid.length - 1 > row && grid.at(-1)!.every(c => c === " ")) { grid.pop(); wrapped.pop(); }
+    while (grid.length > rows && grid.length - 1 > row && (bottom || grid.at(-1)!.every(c => c === " "))) { grid.pop(); wrapped.pop(); }
     while (grid.length > rows) { this.scrolledOff.push(grid.shift()!.join("").trimEnd()); wrapped.shift(); row--; }
     while (back && grid.length < rows && this.scrolledOff.length > 0) { const l = [...this.scrolledOff.pop()!.slice(0, cols)];
       grid.unshift([...l, ...Array<string>(cols - l.length).fill(" ")]); wrapped.unshift(false); row++; }

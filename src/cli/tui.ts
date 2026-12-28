@@ -135,7 +135,9 @@ export class Tui {
     this.engine = o.engine ?? {};
     this.extras = o;
     this.reader = new LineReader(terminal, new History(history));
-    this.#out = new AboveWriter(text => terminal.write(this.live ? text.replaceAll("\n", "\r\n") : text), this.reader, () => terminal.columns);
+    this.#out = new AboveWriter(text => {
+      if (this.live) this.reader.display.print(text.replaceAll("\n", "\r\n")); else terminal.write(text);
+    }, this.reader, () => terminal.columns);
     this.styler = new Styler(this.live && !env("NO_COLOR"), truecolor(env("COLORTERM")));
     this.styler.width = () => terminal.columns > 1 ? terminal.columns : 80;
     this.prompter = new TerminalPrompter(this.reader, this.styler, this.#out);

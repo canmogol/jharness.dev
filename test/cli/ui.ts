@@ -49,7 +49,9 @@ export class Fake implements Tty {
   async close(): Promise<void> {}
 }
 /** Text without what moves the cursor and colors it, and without the carriage returns. */
-export const plain = (s: string): string => s.replace(/\x1b(?:\[[0-9;?>=]*[a-zA-Z]|[78=>])|\r/g, "");
+export const plain = (s: string): string => s.replace(/\x1b(?:\[[0-9;?>=]*[a-zA-Z]|[78=>D])|\r/g, "");
+/** What sets the scroll region again and gets the cursor out of the status rows; on a terminal where all is well it changes nothing. */
+export const HOLD = /\x1b7\x1b\[r\x1b8(?:\x1bD)+\x1b\[\d+A\x1b7\x1b\[1;\d+r\x1b8/g;
 export const times = (s: string, part: string): number => s.split(part).length - 1;
 export const wait = (ms: number): (() => boolean) => { let end = 0; return () => performance.now() > (end ||= performance.now() + ms); };
 

@@ -14,7 +14,7 @@ import type { Fields } from "../../src/events/json.ts";
 import { words, type Line } from "../../src/events/pieces.ts";
 import { js, type Setup } from "../agent/opened.ts";
 import { cleanUp, dir, file } from "../support/help.ts";
-import { Ui, type Key, type UiOptions } from "./ui.ts";
+import { HOLD, Ui, type Key, type UiOptions } from "./ui.ts";
 
 afterEach(cleanUp);
 const RESET = "\x1b[0m", STYLER = Object.assign(new Styler(true, true), { theme: Themes.builtIn().get("dracula")! }), C = STYLER.codes!;
@@ -38,7 +38,7 @@ async function run(input: readonly string[], { columns = 600, viewer, plugged, m
   } });
 }
 /** The text without what differs from run to run: folders, times and ports. */
-const steady = (sc: string): string => sc.replace(/\x1b(?:\[[0-9;?>=]*[a-zA-Z]|[78=>])/g, "").replace(/\/[^ ]*\/(home|ws)\b/g, "/$1")
+const steady = (sc: string): string => sc.replace(/\x1b(?:\[[0-9;?>=]*[a-zA-Z]|[78=>D])/g, "").replace(/\/[^ ]*\/(home|ws)\b/g, "/$1")
   .replace(/\d+\.\d s|\d\d:\d\d(:\d\d)?|\b\d+s\b/g, "TIME").replace(/\bbjh-\w+/g, "TMP");
 /** The lines that belong to what the commands printed: without the prompt, which is drawn again and again, and the status rows under it. */
 const said = (sc: string, ...starts: string[]): string[] => steady(sc).split("\n").filter(l => starts.some(s => l.startsWith(s)));
@@ -116,7 +116,7 @@ describe("/network", () => {
     expect(shown(sc)).toContain(shown(`  default ${C.step}allow${RESET}`));
   });
   /** `/network`'s default lines, the general file's first: whether each is dim or has its action's color. */
-  const defaults = async (how: How): Promise<string[]> => [...(await run(["/network"], how)).matchAll(/^  (.*)default (.*)$/gm)]
+  const defaults = async (how: How): Promise<string[]> => [...(await run(["/network"], how)).replace(HOLD, "").matchAll(/^  (.*)default (.*)$/gm)]
     .map(([, before = "", after = ""]) => (before === C.dim ? "dim" : (["step", "warning", "error"] as const).find(r => after.startsWith(C[r]))) + " " +
       withoutColors(after));
   test("a default line that decides nothing is dim", async () => {
