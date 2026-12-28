@@ -1,7 +1,7 @@
 // Trust answers per folder (D-011, D-043), in ~/.jharness/trusted.json, keyed by RealPath.
 import { join } from "node:path";
 import type { Fields } from "./operation.ts";
-import { readJson, writeJson } from "../events/privatefile.ts";
+import { changeJson, readJson } from "../events/privatefile.ts";
 import * as RealPath from "../events/realpath.ts";
 
 const object = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -10,16 +10,13 @@ const today = (d = new Date()): string => [d.getFullYear(), d.getMonth() + 1, d.
 
 export class TrustStore {
   readonly #file: string;
-  readonly #projects: Map<string, unknown>;
-  private constructor(file: string, projects: Fields) {
+  #projects: Map<string, unknown>;
+  private constructor(file: string) {
     this.#file = file;
-    this.#projects = new Map(Object.entries(projects));
+    this.#projects = projectsIn(readJson(file));
   }
   static fileFor(home: string): string { return join(home, ".jharness", "trusted.json"); }
-  static load(home: string): TrustStore {
-    const f = TrustStore.fileFor(home), root = readJson(f), projects = object(root) ? root["projects"] : null;
-    return new TrustStore(f, object(projects) ? projects : {});
-  }
+  static load(home: string): TrustStore { return new TrustStore(TrustStore.fileFor(home)); }
   #entry(workspace: string): Fields | null {
     const e = this.#projects.get(RealPath.of(workspace));
     return object(e) ? e : null;
@@ -31,21 +28,30 @@ export class TrustStore {
     return e === null || !("trusted" in e) ? null : e["trusted"] === true;
   }
   /** Saves the answer with the project tool files the user saw when trusting it (spec 028, D-066). */
-  record(workspace: string, trusted: boolean, tools: ReadonlyMap<string, string> = new Map()): void {
-    this.#projects.set(RealPath.of(workspace), { trusted, date: today(), ...trusted ? { tools: Object.fromEntries(tools) } : {} });
-    this.#save();
+  record(workspace: string, trusted: boolean, tools: ReadonlyMap<string, string> = new Map()): Promise<void> {
+    return this.#change(now => now.set(RealPath.of(workspace), { trusted, date: today(), ...trusted ? { tools: Object.fromEntries(tools) } : {} }));
   }
   /** The project tool files the user confirmed, by tool name and SHA-256 (D-066). */
   confirmedTools(workspace: string): Map<string, string> {
     const tools = this.#entry(workspace)?.["tools"];
     return new Map(object(tools) ? Object.entries(tools).map(([k, v]) => [k, String(v)] as const).sort(([a], [b]) => a < b ? -1 : 1) : []);
   }
-  /** Records the project tool files the user confirmed now. */
-  confirmTools(workspace: string, tools: ReadonlyMap<string, string>): void {
-    const e = this.#entry(workspace);
-    if (e === null) return;
-    e["tools"] = Object.fromEntries(tools);
-    this.#save();
+  /** Records the project tool files the user confirmed now; not when the folder's answer was taken back since. */
+  confirmTools(workspace: string, tools: ReadonlyMap<string, string>): Promise<void> {
+    return this.#change(now => {
+      const real = RealPath.of(workspace), e = now.get(real);
+      return object(e) && e["trusted"] === true ? now.set(real, { ...e, tools: Object.fromEntries(tools) }) : null;
+    });
   }
-  #save(): void { writeJson(this.#file, { projects: Object.fromEntries(this.#projects) }); }
+  /** Changes the file as it is now, with what other sessions wrote since this one read it. */
+  #change(change: (now: Map<string, unknown>) => Map<string, unknown> | null): Promise<void> {
+    return changeJson(this.#file, root => {
+      const now = this.#projects = projectsIn(root), next = change(now);
+      return next === null ? undefined : { projects: Object.fromEntries(next) };
+    });
+  }
+}
+function projectsIn(root: unknown): Map<string, unknown> {
+  const projects = object(root) ? root["projects"] : null;
+  return new Map(object(projects) ? Object.entries(projects) : []);
 }

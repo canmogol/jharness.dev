@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Speaker } from "../../src/cli/abovewriter.ts";
+import { AboveWriter, Speaker } from "../../src/cli/abovewriter.ts";
 import { help, helpLine, profile } from "../../src/cli/commandstyle.ts";
 import { History } from "../../src/cli/history.ts";
 import { LineReader } from "../../src/cli/linereader.ts";
@@ -13,6 +13,7 @@ import { Outbox } from "../../src/cli/terminal.ts";
 import { askProjectTools, askTrust, type Brings } from "../../src/cli/trustquestions.ts";
 import { wrapHelp, wrapText } from "../../src/cli/wrap.ts";
 import type { Fields } from "../../src/events/json.ts";
+import { Cancel } from "../../src/events/cancel.ts";
 import { Caller, type Reply } from "../../src/security/permissions.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
@@ -223,6 +224,53 @@ describe("Esc", () => {
     await u.run({ provider: (bus, origin) => model = new GatedModel(bus, origin) });
     expect(stopped).toBeGreaterThan(0);
   });
+});
+
+describe("Esc at a question", () => {
+  const ASKED = "Allow writeFile: write q.txt (1 bytes)?", ANSWERS = "[y] once  [a] always for this project  [n] no:";
+  /** What stands from the question on, a line each, without the thin lines and the prompt. */
+  const after = (u: Ui): string[] => {
+    const { vt } = u, all = [...vt.scrolledOff, ...vt.lines];
+    return all.slice(all.lastIndexOf(ASKED)).filter(l => l !== "" && !/^(─+$|>|replay)/.test(l));
+  };
+  test("every notice comes under the question and its answers", async () => {
+    for (const more of ["", "console.log('x'); "]) {
+      const u: Ui = new Ui({ columns: 100, rows: 30, keys: ["write\r", () => u.plain.includes("[n] no:"), wait(100), "\x1b",
+        () => u.plain.includes("No files changed.") || u.plain.includes("Changed"), () => settled(), "/exit\r"] }), settled = u.settled();
+      await u.run({ settings: `{"permissions": {"mode": "ask"}}`, replies: [js(more + "api.writeFile('q.txt', 'x')")] },
+        // One of another agent's, which waited while the question stood.
+        { also: async () => { await until("the question", () => u.plain.includes("[n] no:")); Speaker.as("sub-1", () => u.tui.say("a line of sub-1's")); } });
+      const [asked, answers, ...rest] = after(u);
+      expect([asked, answers], u.vt.text).toEqual([ASKED, ANSWERS]);
+      expect(rest.join(" ")).toMatch(/▸ step 1: cancelled/);
+      expect(rest.join(" ")).toMatch(/Stopped while a question waited for you .*it was denied\./);
+      expect(rest.join(" ")).toContain("a line of sub-1's");
+    }
+  });
+  test("and nothing that was written meanwhile is lost or left without its end", async () => {
+    const written: string[] = [], reader = { reading: true, printAbove: (s: string) => { written.push(s); } }, out = new AboveWriter(s => { written.push(s); }, reader);
+    const by = (who: string, s: string): void => Speaker.as(who, () => out.write(s));
+    Speaker.as("asker", () => out.hold());
+    by("asker", "Allow?\n");
+    by("other", "waits\n");
+    out.silence();
+    by("asker", "stopped\nhalf a line");
+    Speaker.as("asker", () => out.endLines());
+    expect(written).toEqual(["Allow?\n"]);
+    Speaker.as("asker", () => out.release());
+    expect(written.join("")).toBe("Allow?\nwaits\nstopped\nhalf a line\n");
+    by("asker", "goes on\n");
+    expect(written.at(-1)).toBe("goes on\n");
+  });
+});
+
+test("a question that is stopped before it shows keeps what the stop had to say", async () => {
+  const u = new Ui(), { prompter } = u.tui, stop = new AbortController(), op: Operation = { api: "writeFile", kind: "write", summary: "write q.txt", detail: {} };
+  prompter.enter();
+  prompter.beforeAsk = () => { stop.abort(); u.tui.say("Stopped."); };
+  expect(await Speaker.as("main-turn", () => Cancel.by(stop.signal, () => prompter.ask(op)))).toEqual({ answer: "deny" });
+  expect(u.plain).toContain("Stopped.\n");
+  expect(u.plain).not.toContain("Allow writeFile");
 });
 
 describe("names and texts from elsewhere", () => {

@@ -13,6 +13,8 @@ export const Speaker = {
   as: <T>(who: string, body: () => T): T => speakers.run(who, body),
   now: (): string => speakers.getStore() ?? "",
 };
+/** Heard alone while a question that is over leaves the screen: nobody. */
+const NOBODY = "\0nobody";
 /** What prints whole lines, each with its end, above a line that is read. */
 export interface Above { readonly reading: boolean; printAbove(text: string): void }
 
@@ -68,20 +70,30 @@ export class AboveWriter {
   }
 
   /** From now on only this speaker's text shows, and the others' waits: a question is shown. */
-  hold(): void { this.#only = Speaker.now(); }
-  /** Prints what the others wrote meanwhile. */
+  hold(): void { if (this.#only !== NOBODY) this.#only = Speaker.now(); }
+  /** The question that is shown was stopped, and its row is still being read: what the stop has to say comes under it, so everybody's text waits. */
+  silence(): void { this.#only = NOBODY; }
+  /** Whether the lines were to end while nobody was heard. */
+  #ends = false;
+  /** Prints what the others wrote meanwhile, and after a silence what the asker did. */
   release(): void {
+    const all = this.#only === NOBODY, ends = this.#ends;
     this.#only = null;
-    for (const [who, text] of [...this.#waiting]) {
-      if (who === Speaker.now()) continue;
+    this.#ends = false;
+    for (const [who, waited] of [...this.#waiting]) {
+      if (!all && who === Speaker.now()) continue;
       this.#waiting.delete(who);
+      const text = ends && !waited.endsWith("\n") ? waited + "\n" : waited;
       if (this.lines) this.#emit(who, text); else this.direct(this.#takeRule() + text);
     }
   }
   /** Ends this speaker's line, if it has begun one, so that it shows now. */
-  endLine(): void { if (this.#only === null || this.#only === Speaker.now()) this.#end(Speaker.now()); }
+  endLine(): void { this.#ends ||= this.#only === NOBODY; if (this.#only === null || this.#only === Speaker.now()) this.#end(Speaker.now()); }
   /** Ends every speaker's line: a turn's last words show before text goes where the cursor is again. */
-  endLines(): void { if (this.#only === null || this.#only === Speaker.now()) for (const who of [...this.#waiting.keys()]) this.#end(who); }
+  endLines(): void {
+    this.#ends ||= this.#only === NOBODY;
+    if (this.#only === null || this.#only === Speaker.now()) for (const who of [...this.#waiting.keys()]) this.#end(who);
+  }
   #end(who: string): void {
     const text = this.#waiting.get(who);
     if (text === undefined) return;

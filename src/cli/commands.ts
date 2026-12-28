@@ -223,7 +223,11 @@ export class Commands {
     if (cmd.startsWith("/s-") && (await s.skills.read()).found.has(name)) prompt = await s.skills.invoke(name, arg);
     else if (cmd.startsWith("/c-")) {
       const c = await s.commands();
-      if (!c.commands.has(name)) return false;
+      if (!c.commands.has(name)) {
+        const broken = [...c.errors].filter(([path]) => ["md", "js"].some(kind => path.endsWith(`/${name}.${kind}`)));
+        for (const [path, why] of broken) this.#error(`${cmd} doesn't load: ${path}: ${why}`);
+        return broken.length > 0;
+      }
       try {
         const x = await tui.stoppable(() => c.run(name, arg));
         if (x.print !== null) { tui.say(x.print); return true; }
@@ -634,13 +638,15 @@ export class Commands {
     const { tui } = this;
     if (name === "") {
       if (all.length === 0) { tui.say("No subagents in this session."); return; }
-      const row = (...c: string[]): string => [8, 11, 6, -5, 12, 12, 12, -6].map((w, i) => w < 0 ? c[i]!.padStart(-w) : c[i]!.padEnd(w)).join("  ") +
+      const widths = [8, 11, 6, -5, 12, 12, 12, -6], before = widths.reduce((n, w) => n + Math.abs(w) + 2, 0), { columns } = tui.terminal,
+        room = columns > 0 ? Math.max(8, Math.min(60, columns - 1 - before)) : 60;
+      const row = (...c: string[]): string => widths.map((w, i) => w < 0 ? c[i]!.padStart(-w) : c[i]!.padEnd(w)).join("  ") +
         "  " + c[8]!;
       const short = (t: string, max: number): string => { const o = escape(oneLine(strip(t))); return o.length <= max ? o : o.slice(0, max - 1) + "…"; };
       tui.print(row("NAME", "STATUS", "OPEN", "STEPS", "MODE", "AGENT", "MODEL", "TIME", "TASK"));
       for (const a of all) tui.print(row(a.name, a.status + (a.background ? "" : "*"), openLabel(a), String(a.steps), a.mode, short(a.customAgent, 12),
         short(a.model, 12),
-        Math.trunc(a.durationMs / 1000) + "s", short(a.task, 60)));
+        Math.trunc(a.durationMs / 1000) + "s", short(a.task, room)));
       tui.say("* ran in the foreground. /agents NAME shows one's events, /follow NAME watches one live, /stop NAME stops one, /close NAME closes an idle one.");
       return;
     }

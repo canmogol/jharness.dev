@@ -1,6 +1,23 @@
 # Changelog
 
-<!-- last-commit: 5858591674123b89df463cb62000388bd383f0b2 -->
+<!-- last-commit: 07d0c26f689813d14125f6b0f4f682f5e4a8d5f3 -->
+
+## 2026-12-28 · 246 Fixes from the 0.0.7 release test
+
+- Fix: the row with `> ` no longer disappears when a terminal such as VS Code's changes its size there and straight back.
+- Fix: trust answers and "always" answers given in several sessions at once are all kept. When an "always" can't be saved, it counts for this session, and JHarness says so and why.
+- Fix: in the mode `auto` the reviewer also asks before a folder that holds tests somewhere below it is deleted, and names one of them. `node_modules`, and `target` beside its build file, don't count.
+- Fix: a step whose result is a promise that failed is an error and not `ok`, and errors in saved functions name the right line of the agent's code.
+- A damaged `jharness-engine` is named at the start, with how to install it again. `jharness -p` says on stderr when a file named with `@` wasn't attached.
+- Many small ones: a question's last row stays no longer after Esc, notices start on a line of their own and break at words, `/agents` fits the window, `/follow` shows a code block from its first line, a background agent that failed says why, and so does a command file that doesn't load.
+- Still open: after the window's width changes, a few empty rows can stand above the status line until the next output.
+
+## 2026-12-28 · 244 The local reviewer without Java
+
+- The local reviewer (`"model": "local"`) runs its model in a mode of `jharness` itself. The third program, `jharness-model-helper`, is no longer shipped: an install is 54 MB smaller, and nothing of JHarness is written in Java any more.
+- A review takes about a third of the time and a quarter of the memory. The scores are the same, so what it asks about stays the same. Reviewers behind a server, such as Jev, work as before.
+- The model's file is checked in full each time it is loaded, which takes about a second. A damaged or changed file is refused, with what to do.
+- An update removes the old `jharness-model-helper` when its checksum is that of one we released. Any other file of that name stays.
 
 ## 2026-12-27 · v0.0.7
 

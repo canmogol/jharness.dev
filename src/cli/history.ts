@@ -16,12 +16,16 @@ function parse(line: string): Entry | null {
   return m ? { time: Number(m[1]), line: unescape(m[2]!) } : null;
 }
 
+/** Another session may make the same thing at the same moment. */
+function unlessThere(make: () => void): void {
+  try { make(); } catch (e) { if ((e as { code?: string }).code !== "EEXIST") throw e; }
+}
 /** Makes each missing folder with mode 0700, and the file with 0600; folders that are there keep their mode. */
 function makePrivate(file: string): void {
   const missing: string[] = [];
   for (let d = P.parent(file); d !== null && !F.isDirectory(d); d = P.parent(d)) missing.unshift(d);
-  for (const d of missing) { mkdirSync(d, { mode: 0o700 }); chmodSync(d, 0o700); }
-  if (!F.exists(file)) closeSync(openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600));
+  for (const d of missing) unlessThere(() => { mkdirSync(d, { mode: 0o700 }); chmodSync(d, 0o700); });
+  if (!F.exists(file)) unlessThere(() => closeSync(openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600)));
   chmodSync(file, 0o600);
 }
 

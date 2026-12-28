@@ -93,7 +93,7 @@ describe("MainTest", () => {
   test("trustedProjectSettingsApply", async () => {
     const c = new Cli();
     file(join(c.ws, ".jharness/settings.json"), '{"permissions":{"mode":"auto"}}');
-    TrustStore.load(c.home).record(c.ws, true);
+    await TrustStore.load(c.home).record(c.ws, true);
     expect(await c.run("--replay", c.replay(CHANGE, "done"), "-p", "change it")).toBe(0);
     expect(text(c)).toBe("changed");
     expect(c.logged("session.started")).toMatchObject([{ trusted: true }]);
@@ -103,7 +103,7 @@ describe("MainTest", () => {
     file(join(c.ws, "shared.json"), '{"permissions":{"mode":"auto"}}');
     mkdirSync(join(c.ws, ".jharness"));
     symlinkSync("../shared.json", join(c.ws, ".jharness/settings.json"));
-    TrustStore.load(c.home).record(c.ws, true);
+    await TrustStore.load(c.home).record(c.ws, true);
     expect(await c.run("--replay", c.replay(CHANGE, "done"), "-p", "change it")).toBe(0);
     expect(text(c)).toBe("hello file");
     expect(c.logged("settings.ignored")).toMatchObject([{ keys: ["permissions.mode"], reason: ".jharness/settings.json is a link" }]);
@@ -113,7 +113,7 @@ describe("MainTest", () => {
   test("a trusted project's changed tools are left out and named", async () => {
     const c = new Cli();
     file(join(c.ws, ".jharness/tools/mine.json"), '{"description": "d", "executable": "sleep", "proxy": "none", "operations": {"x": {"args": ["1"]}}}');
-    TrustStore.load(c.home).record(c.ws, true);
+    await TrustStore.load(c.home).record(c.ws, true);
     expect(await c.run("--replay", c.replay("Hi."), "-p", "hi")).toBe(0);
     expect(c.err).toContain("the project's tools mine are new or changed since you confirmed them; they are left out");
     expect(c.logged("tools.project_ignored")).toMatchObject([{ tools: ["mine"] }]);

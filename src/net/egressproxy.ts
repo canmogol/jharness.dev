@@ -15,6 +15,7 @@ import { exists } from "../events/files.ts";
 import type { Fields } from "../events/json.ts";
 import { Mutex } from "../events/mutex.ts";
 import * as P from "../events/paths.ts";
+import { alone } from "../events/privatefile.ts";
 import { readText, reason as fileReason } from "../events/readtext.ts";
 import { noPrompter, type Answer, type Prompter, type Reply } from "../security/permissions.ts";
 import type { Operation } from "../security/operation.ts";
@@ -424,7 +425,7 @@ export class EgressProxy {
     return others ? question() : this.#asking.run(question);
   }
   /** @param offered what the question said an "always" counts for; the save keeps to it */
-  #answered(a: Answer, offered: Always, caller: string, host: string, port: number, ip: A.Address): string | null {
+  async #answered(a: Answer, offered: Always, caller: string, host: string, port: number, ip: A.Address): Promise<string | null> {
     const key = keyOf(host, port), file = this.#o.projectRules, no = (why: string): null => this.#blocked(caller, host, port, ip, why);
     const notice = (text: string): void => this.#publish(caller, "session.log_notice", { notice: text });
     switch (a) {
@@ -439,7 +440,7 @@ export class EgressProxy {
           if (this.#always() !== offered) throw new Error(file + " changed while the question waited");
           const line = lineFor(host, port);
           if (line === null) throw new Error("a line of a rules file can't name exactly this host");
-          appendRule(file, line);
+          await appendRule(file, line);
         } catch (e) {
           const why = fileReason(e, file);
           notice(`The rule for ${key} wasn't saved, so it counts for this session only: ${why}`);
@@ -549,12 +550,14 @@ export function lineFor(host: string, port: number): string | null {
   } catch { return null; }
 }
 /** Appends a line to the project's rules file (D-047); never through a link, which a project could bring. */
-function appendRule(file: string, line: string): void {
+async function appendRule(file: string, line: string): Promise<void> {
   mkdirSync(dirname(file), { recursive: true });
-  const text = exists(file) ? readText(file) : "";
-  const fd = openSync(file, c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_NOFOLLOW, 0o666);
-  try { writeSync(fd, `${text !== "" && !text.endsWith("\n") ? "\n" : ""}${line}\n`); }
-  finally { closeSync(fd); }
+  await alone(dirname(file), () => {
+    const text = exists(file) ? readText(file) : "";
+    const fd = openSync(file, c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_NOFOLLOW, 0o666);
+    try { writeSync(fd, `${text !== "" && !text.endsWith("\n") ? "\n" : ""}${line}\n`); }
+    finally { closeSync(fd); }
+  });
 }
 
 /**

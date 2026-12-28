@@ -62,7 +62,7 @@ describe("a session that is open", () => {
   });
   test("of a program that was killed is free at once, whatever it left running", async () => {
     const c = new Cli(), SPIN = js("api.tool('nap', {op: 'x', background: true}); while (true) {}"), at = (...args: string[]): string[] => ["--home", c.home, "--cwd", c.ws, ...args];
-    TrustStore.load(c.home).record(c.ws, true);
+    await TrustStore.load(c.home).record(c.ws, true);
     c.settings({ permissions: { mode: "auto" } });
     file(join(c.home, ".jharness/tools/nap.json"), '{"description": "naps", "executable": "sleep", "proxy": "none", "operations": {"x": {"args": ["20"]}}}');
     expect(await c.run("--replay", c.replay("Hello."), "-p", "hi")).toBe(0);

@@ -82,7 +82,7 @@ describe("LeakSuiteTest", () => {
   test("headlessOutputShowsNothingHidden", async () => {
     await using w = new World();
     const p = new Probes("PROJECT", w, false);
-    TrustStore.load(w.home).record(p.ws, true);
+    await TrustStore.load(w.home).record(p.ws, true);
     // It runs after every call and is tried in the sessions above.
     rmSync(join(w.home, ".jharness/hooks/leak.js"));
     const all = p.turns.flatMap(t => t.steps), { prompt } = p.turns.find(t => t.row === "mentions")!, few = ["listFiles", "grep", "deleteFolder", "git status", "git show"];

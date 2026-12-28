@@ -297,7 +297,7 @@ describe("whose list turns a definition off", () => {
     };
     put(f.home, "settings.json", JSON.stringify({ files: { deny: ["mine"] } }));
     put(f.ws, "settings.json", JSON.stringify({ files: { deny: ["theirs"] } }));
-    TrustStore.load(f.home).record(f.ws, true);
+    await TrustStore.load(f.home).record(f.ws, true);
     expect(await run("mine")).toContain(`agent "mine" ${USERS}`);
     expect(await run("theirs")).toContain(`agent "theirs" ${PROJECTS}`);
   });

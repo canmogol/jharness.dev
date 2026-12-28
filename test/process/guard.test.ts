@@ -75,7 +75,7 @@ describe("a jharness that is killed", () => {
   }, 30_000);
   test("with a session and tools takes all of it along, and its guard goes too", async () => {
     const c = new Cli(), n = seconds();
-    TrustStore.load(c.home).record(c.ws, true);
+    await TrustStore.load(c.home).record(c.ws, true);
     c.settings({ permissions: { mode: "auto" } });
     file(join(c.home, ".jharness/tools/nap.json"), JSON.stringify({ description: "naps", executable: "sleep", proxy: "none", operations: { x: { args: [n] } } }));
     const p = Bun.spawn([PROGRAM, "--home", c.home, "--cwd", c.ws, "--replay", c.replay(js("api.tool('nap', {op: 'x', background: true}); while (true) {}")), "-p", "x"],

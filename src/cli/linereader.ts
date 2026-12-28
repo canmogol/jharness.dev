@@ -159,6 +159,8 @@ export class LineReader {
     const giveBack = t.raw();
     this.#reading = true;
     this.display.leave();
+    // Whatever the terminal did to them since they changed last.
+    if (!t.dumb && this.display.statusRows > 0) this.display.redrawStatus();
     try {
       if (!t.dumb) t.write(APP_KEYS + PASTE_ON);
       this.#from = from;
@@ -240,7 +242,7 @@ export class LineReader {
       this.#dumbShown = "";
       d.leave();
       // Spec 123 (F-05): a line that Ctrl-C dropped is marked, as in a shell, so that it doesn't look like a message that was sent.
-      t.write((this.#dropped && line !== "" ? " ^C" : "") + this.#newLine);
+      d.print((this.#dropped && line !== "" ? " ^C" : "") + this.#newLine);
     }
     if (!t.dumb) t.write(NORMAL_KEYS + PASTE_OFF);
     this.history.toEnd();
@@ -255,12 +257,15 @@ export class LineReader {
     if (this.#reading && !t.dumb) this.display.clear();
     if (this.#reading && t.dumb) { const n = width(this.#dumbShown.slice(this.#dumbShown.lastIndexOf("\n") + 1), null); t.write("\r" + " ".repeat(n) + "\r");
       this.#dumbShown = ""; }
-    t.write((text.endsWith("\n") ? text : text + "\n").replaceAll("\n", this.#newLine));
+    this.display.print((text.endsWith("\n") ? text : text + "\n").replaceAll("\n", this.#newLine));
     if (this.#reading) this.#drawNow();
   }
-  /** The window changed: what is drawn is drawn again for its size. */
+  /**
+   * The window changed: what is drawn is drawn again for its size. Told so with the size that it had, it changed there and back: the terminal moved the text and
+   * dropped what it knew of the status rows all the same.
+   */
   resized(): void {
-    if (!this.display.resized) return;
+    if (!this.display.resized && this.display.statusRows === 0) return;
     this.display.resize(this.#reading);
     if (this.#reading && this.display.statusRows > 0) this.#drawNow();
   }
@@ -383,7 +388,7 @@ export class LineReader {
       // The rows stay as they are, and an empty line starts under them.
       b.set("");
       this.display.forget();
-      this.terminal.write("\r\n");
+      this.display.print("\r\n");
       return false;
     });
     add("clear-screen", () => { this.clearScreen(); });
@@ -463,7 +468,6 @@ export class LineReader {
   clearScreen(): void {
     this.terminal.write("\x1b[H\x1b[2J");
     this.display.cleared();
-    this.display.redrawStatus();
   }
   async #insertClose(): Promise<void> {
     const { buffer: b } = this;
@@ -632,7 +636,7 @@ export class LineReader {
       this.#drawNow();
       this.buffer.to(at);
       this.display.leave();
-      this.terminal.write("\r\n" + all.lines.join("\r\n") + "\r\n");
+      this.display.print("\r\n" + all.lines.join("\r\n") + "\r\n");
       return "";
     };
   }

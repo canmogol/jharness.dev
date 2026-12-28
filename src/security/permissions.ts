@@ -187,7 +187,15 @@ export class PermissionEngine implements PermissionGate {
         if (yesNoOnly(op)) return allow("approved by the user", by);
         const rule = ruleFor(op);
         if (rule) {
-          this.#rules.add(rule);
+          // The yes covers this call whatever becomes of the file.
+          try { await this.#rules.add(rule); }
+          catch (e) {
+            const { message, cause } = e as Error, why = cause instanceof Error ? `${message}: ${cause.message}` : message;
+            // As the main agent's, so that it shows wherever the user is.
+            this.#bus.publish(this.#origin(), "session.log_notice", { notice: `Your "always" for ${rule.kind} ${rule.key} wasn't saved, so it counts for this ` +
+              `session only: ${why}` });
+            return allow(`approved by the user for this session (could not save the rule: ${why})`, by);
+          }
           this.#publish("permission.rule_added", ruleJson(rule));
         }
         return allow("approved by the user for this project", by);

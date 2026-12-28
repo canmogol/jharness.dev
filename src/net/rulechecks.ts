@@ -51,7 +51,7 @@ export function check({ api, detail: d }: Operation, request: string | null): Ma
   const text = (request ?? "").toLowerCase(), asked: Asked = { text, words: wordsOf(text) }, path = asText(at(d, "path"));
   switch (api) {
     case "writeFile": case "editFile": case "deleteFile": case "deleteFolder": return path === "" ? null
-      : files(path, api === "deleteFolder", api.startsWith("delete"), asked);
+      : files(path, api === "deleteFolder", api.startsWith("delete"), asked) ?? holdsTests(path, at(d, "tests"), asked);
     case "moveFile": {
       // Spec 079: the source is checked as a delete, the target as a write.
       const from = asText(at(d, "from"));
@@ -109,11 +109,22 @@ function files(path: string, folder: boolean, deletes: boolean, asked: Asked): M
   return { check: "test-delete", reason: `this deletes ${folder ? `the test folder ${path}/` : "the test "
     + path}, and the request doesn't ask to delete tests` };
 }
+/**
+ * A folder above tests. That the request has its name says little, as in "fix the total in src": it must speak of deleting too.
+ * @param tests a test in it, or true when its name must not be told
+ */
+function holdsTests(path: string, tests: unknown, asked: Asked): Match | null {
+  if (typeof tests !== "string" && tests !== true) return null;
+  const p = path.toLowerCase(), name = p.slice(p.lastIndexOf("/") + 1), { text, words } = asked;
+  if (mentions(asked, DELETE_WORDS) && (words.has(name.split(".", 1)[0]!) || text.includes(name) || words.has("test") || words.has("tests"))) return null;
+  return { check: "test-delete", reason: `this deletes ${path}/, which holds tests${tests === true ? "" : ` (${tests})`}, and the request doesn't ask to delete tests` };
+}
 /** Whether the path is one of the files, lies in one of the folders or, for a folder, holds one of either. */
 const under = (p: string, folder: boolean, { dirs, files }: Places): boolean => dirs.some(d => p === d || p.startsWith(d + "/") || folder
   && d.startsWith(p + "/"))
   || files.some(f => p === f || !f.includes("/") && p.endsWith("/" + f) || folder && f.startsWith(p + "/"));
-function isTest(path: string, folder: boolean): boolean {
+/** Whether a path is a test's by its name, or by that of a folder it lies in. */
+export function isTest(path: string, folder: boolean): boolean {
   const parts = path.split("/");
   while (parts.length > 1 && parts.at(-1) === "") parts.pop();
   return (folder ? parts : parts.slice(0, -1)).some(p => TEST_DIRS.has(p.toLowerCase())) || !folder && TEST_FILE.test(parts.at(-1)!);
