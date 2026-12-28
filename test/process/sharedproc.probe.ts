@@ -56,7 +56,7 @@ P`), [], ws, 30_000);
   let fed = 0;
   const filter = { feed: async (t: string) => { fed += t.length; return t; }, end: () => "", exitCode: (n: number) => n };
   // A process that is never there.
-  alsoAboveForTests(["4194999"]);
+  alsoAboveForTests(() => ["4194999"]);
   const out = {
     run: await said(() => r.run(x, [], ws, 20_000)), filtered: await said(() => r.run(x, [], ws, 20_000, { filter })), separate: await said(() => r.runSeparate(x, [], ws, 20_000)),
     server: await said(() => r.start(x, [], ws)), background: await said(() => r.startBackground("p1", x, [], ws, { keepChars: 1000 })), search: await said(() => finds(r)),

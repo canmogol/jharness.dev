@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
-import { noEngine } from "../../src/process/childsandbox.ts";
+import { newProcForTests, noEngine } from "../../src/process/childsandbox.ts";
 import { confined, confinedForTests, GUIDE, heldBack, profileOf, type Confined } from "../../src/process/confined.ts";
 import { cleanUp, file, temp } from "../support/help.ts";
 import { LINUX } from "../support/sandbox.ts";
 
-afterEach(() => { cleanUp(); confinedForTests(undefined); });
+afterEach(() => { cleanUp(); confinedForTests(undefined); newProcForTests(null); });
 
 // What bubblewrap 0.11 said in containers in each case of the spec's table.
 const NO_NAMESPACE = "bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces. See <https://deb.li/bubblewrap>.",
@@ -84,6 +84,20 @@ test.if(LINUX)("the advice for a computer comes outside a container, and there w
   expect(await noEngine(uid)).toEndWith("kernel.apparmor_restrict_unprivileged_userns=0");
   confinedForTests(docker);
   expect(await noEngine(bwrap)).toStartWith("this container's seccomp and AppArmor profiles (`docker-default`) don't let bubblewrap start.");
+});
+
+// bubblewrap 0.11 with docker run -v /proc:/proc, and what it says there as often: which of the two depends on the numbers that happen to be in use.
+test.if(LINUX)("another namespace's /proc is named as the cause, whatever bubblewrap stumbles over there", async () => {
+  const says = (what: string): string => { const f = file(join(temp(), "bwrap"), `#!/bin/sh\necho "${what}" >&2; exit 1\n`); chmodSync(f, 0o755); return f; };
+  confinedForTests(both);
+  for (const what of ["bwrap: open /proc/11/ns/ns failed: No such file or directory", "bwrap: Can't mount proc on /newroot/proc: Operation not permitted"]) {
+    newProcForTests(false, true, false);
+    expect(await noEngine(says(what))).toContain("the /proc here is another process namespace's");
+    newProcForTests(null);
+    expect(await noEngine(says(what))).not.toContain("another process namespace's");
+  }
+  newProcForTests(false, true, false);
+  expect(await noEngine(says(NO_NAMESPACE)), "the first thing in the way").toStartWith("this container's seccomp profile");
 });
 
 test("what holds this process is looked at once", () => {

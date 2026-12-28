@@ -1,5 +1,5 @@
 // The host's calls into the C library that Bun has no function for.
-import { closeSync, readFileSync, readSync } from "node:fs";
+import { closeSync, readFileSync, readSync, writeSync } from "node:fs";
 import { dlopen, FFIType, ptr, read, toArrayBuffer, toBuffer, type Pointer } from "bun:ffi";
 
 let make: ((at: Int32Array) => number) | null = null;
@@ -21,6 +21,19 @@ export function pipe(): [read: number, write: number] {
   }
   const at = new Int32Array(2);
   if (make(at) !== 0) throw new Error("cannot make a pipe: too many open files");
+  return [at[0]!, at[1]!];
+}
+
+let sockets: { socketpair(domain: number, type: number, protocol: number, at: Int32Array): number; shutdown(fd: number, how: number): number } | null = null;
+/**
+ * Linux: two ends of a connection that leads nowhere else; the second has `text` to read, and then its end. Neither makes a reader wait.
+ */
+export function socketPair(text: string): [ours: number, theirs: number] {
+  sockets ??= dlopen("libc.so.6", { socketpair: { args: ["i32", "i32", "i32", "ptr"], returns: "i32" }, shutdown: { args: ["i32", "i32"], returns: "i32" } }).symbols;
+  const at = new Int32Array(2);
+  if (sockets.socketpair(1, 1 | 0o2004000, 0, at) !== 0) throw new Error("cannot make a pair of sockets: too many open files"); // AF_UNIX, SOCK_STREAM, CLOEXEC and NONBLOCK
+  writeSync(at[0]!, text);
+  sockets.shutdown(at[0]!, 1); // SHUT_WR
   return [at[0]!, at[1]!];
 }
 

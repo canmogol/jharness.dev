@@ -1,18 +1,19 @@
 // Spec 247: in a container that refuses a new /proc, a child gets the container's own. What it finds there, and that nothing changes where a new one is
 // allowed. The tests make detection believe that a new one is refused, so that they run on any Linux; in a container it is.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import { BWRAP, bubblewrapArgs, emptyFile } from "../../src/process/bubblewrap.ts";
 import { ChildSandbox, newProcForTests, refusesProc } from "../../src/process/childsandbox.ts";
-import { inFirstNamespace } from "../../src/process/confined.ts";
+import { inFirstNamespace, procIsOurs } from "../../src/process/confined.ts";
 import { Executable } from "../../src/process/executables.ts";
 import { userHomeForTests } from "../../src/process/hostpaths.ts";
 import { HostSockets } from "../../src/process/hostsockets.ts";
 import { grants, ProxyRoute } from "../../src/process/policy.ts";
 import { RootAllowlist } from "../../src/process/rootallowlist.ts";
-import { Child, TOO_SLOW } from "../../src/process/runner.ts";
-import { above, lostCover, procArgs } from "../../src/process/sharedproc.ts";
+import { Receipt } from "../../src/process/receipt.ts";
+import { Child, TOO_SLOW, type ProcessRunner } from "../../src/process/runner.ts";
+import { above, alsoAboveForTests, CHURN, lostCover, procArgs, STARTS } from "../../src/process/sharedproc.ts";
 import { cleanUp, file } from "../support/help.ts";
 import { box, LINUX, output, policyOf, PYTHON, runner, sandbox, script, type Box } from "../support/sandbox.ts";
 
@@ -20,7 +21,7 @@ afterEach(cleanUp);
 setDefaultTimeout(60_000);
 let b: Box;
 beforeEach(() => { b = box(); });
-afterEach(() => { newProcForTests(null); userHomeForTests(null); });
+afterEach(() => { newProcForTests(null); userHomeForTests(null); alsoAboveForTests(() => []); });
 
 /** Whether this machine, or the container this runs in, lets bubblewrap mount a new /proc. */
 const NEW = LINUX && Bun.spawnSync([BWRAP, "--unshare-all", "--ro-bind", "/", "/", "--proc", "/proc", "/usr/bin/true"], { stderr: "ignore" }).exitCode === 0;
@@ -186,33 +187,73 @@ test("a thread's cover may be skipped only where the system has what it is made 
   expect(procArgs(proc, true)).toEqual([...start, "--ro-bind-try", "/proc/8/map_files", "/proc/8"]);
   expect(procArgs(proc, false), "else it would always be").toEqual([...start, "--tmpfs", "/proc/8", "--remount-ro", "/proc/8"]);
 });
-test("bubblewrap's word on a cover, first and with its exit code, says that nothing started", () => {
-  const out = "bwrap: Can't mkdir /proc/12: No such file or directory\n";
-  expect(lostCover(["12"], 1, out)).toBeTrue();
-  expect(lostCover(["12"], 1, "bwrap: Can't bind mount /oldroot/proc/12/map_files on /newroot/proc/12: Unable to remount destination")).toBeTrue();
-  expect(lostCover(["12"], 0, out)).toBeFalse();
-  expect(lostCover(["12"], 1, "tests failed\n" + out), "the program ran").toBeFalse();
-  expect(lostCover(["1", "2"], 1, out), "not one of the covers").toBeFalse();
-  expect(lostCover([], 1, out)).toBeFalse();
+test("which cover a start was lost at is read from bubblewrap's message", () => {
+  expect(lostCover(["12"], "bwrap: Can't mkdir /proc/12: No such file or directory\n")).toBeTrue();
+  expect(lostCover(["12"], "bwrap: Can't create file /proc/12: No such file or directory\n"), "0.12's").toBeTrue();
+  expect(lostCover(["12"], "bwrap: Can't bind mount /oldroot/proc/12/map_files on /newroot/proc/12: Unable to remount destination")).toBeTrue();
+  expect(lostCover(["1", "2"], "bwrap: Can't mkdir /proc/12: No such file or directory\n"), "not one of the covers").toBeFalse();
+  expect(lostCover(["12"], "bwrap: No permissions to create a new namespace")).toBeFalse();
 });
 
-describe.if(LINUX)("a start that is waited for", () => {
-  const child = (code: string): Child => new Child(["/bin/bash", "-c", code], { cwd: "/", env: {}, merge: false }), yes = (): boolean => true;
-  test("ends when nothing starts in time, or nobody wants it any more", async () => {
-    const slow = child("exec sleep 60"), unwanted = child("exec sleep 60");
-    expect(await slow.notStarted(["1"], yes, 100)).toBe(TOO_SLOW);
-    expect(slow.alive).toBeFalse();
-    expect(await unwanted.notStarted(["1"], () => false)).toBeNull();
-    expect(unwanted.alive, "whoever called it off ends it").toBeTrue();
-    await unwanted.killTree(false);
-    for (const c of [slow, unwanted]) c.drop();
+describe.if(LINUX)("a receipt", () => {
+  /** bubblewrap with the receipt's step after `before`, as in a child's arguments. */
+  function started(r: Receipt, program: readonly string[], before: readonly string[] = []): Child {
+    const c = new Child([BWRAP, "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64",
+      "/lib64", "--dev", "/dev", "--ro-bind", "/proc", "/proc", ...before, ...r.args(3), "--tmpfs", "/tmp", "--", ...program], { cwd: "/", env: {}, merge: true, descriptors: [r.theirs] });
+    r.given();
+    return c;
+  }
+  const yes = (): boolean => true;
+  test("tells a program that ran from one that never did, whatever it says", async () => {
+    for (const [program, before, says] of [
+      [["/bin/true"], [], null], [["/bin/sleep", "60"], [], null], [["/bin/bash", "-c", "sleep 60 & exit 1"], [], null],
+      [["/bin/bash", "-c", "echo \"bwrap: Can't mkdir /proc/1\"; exit 1"], [], null], [["/bin/true"], ["--tmpfs", "/proc/4194999"], /^bwrap: Can't .*\/proc\/4194999: No such file/],
+    ] as const) {
+      using r = new Receipt();
+      const c = started(r, program, before), said = await c.notStarted(r, yes);
+      if (says === null) expect(said, program.join(" ")).toBeNull(); else expect(said).toMatch(says);
+      await c.killTree(true);
+      c.drop();
+    }
   });
-  // It has ended before the wait for its start is over.
-  test("loses no program that is quick", async () => {
+  test("a start that is killed didn't happen, and one that nobody wants is left to whoever called it off", async () => {
+    using r = new Receipt(), q = new Receipt();
+    const killed = started(r, ["/bin/sleep", "60"]), unwanted = started(q, ["/bin/sleep", "60"]);
+    killed.kill();
+    expect(await killed.notStarted(r, yes)).toBe("bubblewrap ended");
+    expect(await unwanted.notStarted(q, () => false)).toBeNull();
+    expect(unwanted.alive).toBeTrue();
+    await unwanted.killTree(true);
+    for (const c of [killed, unwanted]) c.drop();
+  });
+  test("is too late when nobody takes it", async () => {
+    using r = new Receipt();
+    const c = new Child(["/bin/sleep", "60"], { cwd: "/", env: {}, merge: true, descriptors: [r.theirs] });
+    r.given();
+    expect(await c.notStarted(r, yes, 100)).toBe(TOO_SLOW);
+    expect(c.alive).toBeFalse();
+    c.drop();
+  });
+  test("leaves no descriptor behind, in JHarness or in the program", async () => {
     newProcForTests(false);
-    const r = runner(await sandbox(policyOf(b))), exe = new Executable("echo", "/usr/bin/echo");
-    // The thread is held for as long as the program takes.
+    const s = await sandbox(policyOf(b)), sockets = (): number => readdirSync("/proc/self/fd").filter(n => { try { return readlinkSync("/proc/self/fd/" + n).startsWith("socket:"); } catch { return false; } }).length;
+    expect(await output(s, "ls -A /tmp | grep -v bjh; for f in 0 1 2 3 4 5 6 7 8 9; do [ -e /dev/fd/$f ] && echo open-$f; done")).toBe("open-0\nopen-1\nopen-2\n");
+    const before = sockets();
+    for (let i = 0; i < 5; i++) await output(s, "true");
+    expect(sockets()).toBe(before);
+  });
+});
+
+describe.if(LINUX)("a program that is quick", () => {
+  /** A runner whose thread is held for longer than the program takes, right after each start. */
+  async function held(): Promise<ProcessRunner> {
+    newProcForTests(false);
+    const r = runner(await sandbox(policyOf(b)));
     r.beforeStart = () => { setTimeout(() => Bun.sleepSync(150), 0); };
+    return r;
+  }
+  test("isn't lost", async () => {
+    const r = await held(), exe = new Executable("echo", "/usr/bin/echo");
     for (let i = 0; i < 3; i++) {
       expect(await r.run(exe, ["quick"], b.ws, 20_000)).toMatchObject({ exitCode: 0, output: "quick\n" });
       expect((await r.runSeparate(exe, ["quick"], b.ws, 20_000)).stdout.toString()).toBe("quick\n");
@@ -224,11 +265,11 @@ describe.if(LINUX)("a start that is waited for", () => {
       expect([back.exitCode, back.tail(100)]).toEqual([0, "quick\n"]);
     }
   });
-  test("leaves what a program wrote to its reader", async () => {
-    const c = child("echo \"bwrap: Can't find it\" >&2; exit 1");
-    expect(await c.notStarted(["1"], yes)).toBeNull();
-    expect(readFileSync(c.stderr!, "utf8")).toBe("bwrap: Can't find it\n");
-    c.drop();
+  // It would be run again, and the log would say each time that it never started.
+  test("runs once, though it ends as bubblewrap does at a lost cover", async () => {
+    const r = await held(), x = script(b.ws, "echo run >> runs; echo \"bwrap: Can't mkdir /proc/1: No such file or directory\"; exit 1");
+    expect(await r.run(x, [], b.ws, 20_000)).toMatchObject({ exitCode: 1, output: "bwrap: Can't mkdir /proc/1: No such file or directory\n" });
+    expect(readFileSync(b.ws + "/runs", "utf8")).toBe("run\n");
   });
 });
 
@@ -244,11 +285,34 @@ describe.if(LINUX)("which machine", () => {
     expect(s.reason).toContain("--pid=host");
     expect(s.reason).not.toMatch(/apparmor_restrict_unprivileged_userns|containers\.md/);
   });
+  // docker run -v /proc:/proc, or a process namespace without a mount of its own: the covers would lie on other processes' numbers.
+  test("nor one that is another process namespace's", async () => {
+    newProcForTests(false, true, false);
+    const s = await ChildSandbox.detect(policyOf(b));
+    expect(s.available).toBeFalse();
+    expect(s.reason).toContain("/proc here is another process namespace's");
+    expect(s.reason).toContain("-v /proc:/proc");
+  });
+  test("whose /proc it is shows in the numbers it has for JHarness", () => {
+    expect(procIsOurs()).toBeTrue();
+    const code = `import { procIsOurs } from ${JSON.stringify(import.meta.dir + "/../../src/process/confined.ts")}; console.log(procIsOurs());`;
+    const r = Bun.spawnSync([BWRAP, "--unshare-pid", "--dev-bind", "/", "/", process.execPath, "-e", code], { env: {}, stderr: "pipe" });
+    expect(r.stdout.toString() + r.stderr.toString()).toBe("false\n");
+  });
+  // The first start is for whether anything runs, the second for whether a write outside is refused: one that never tried refuses nothing.
+  test("a sandbox whose second look never happened isn't there", async () => {
+    newProcForTests(false);
+    let looks = 0;
+    alsoAboveForTests(() => looks++ === 0 ? [] : ["4194999"]);
+    const s = await ChildSandbox.detect(policyOf(b));
+    expect([s.available, s.reason]).toEqual([false, CHURN]);
+    expect(looks).toBe(1 + STARTS);
+  });
   test("the first process namespace is known by its number", () => {
     const first = readlinkSync("/proc/self/ns/pid") === "pid:[4026531836]";
     expect(inFirstNamespace()).toBe(first);
     // One below it is another.
-    const code = `import { inFirstNamespace } from ${JSON.stringify(import.meta.dir + "/../../src/process/confined.ts")}; console.log(inFirstNamespace());`;
+    const code = `import { inFirstNamespace, procIsOurs } from ${JSON.stringify(import.meta.dir + "/../../src/process/confined.ts")}; console.log(inFirstNamespace());`;
     const r = Bun.spawnSync([BWRAP, "--unshare-pid", "--dev-bind", "/", "/", process.execPath, "-e", code], { env: {}, stderr: "pipe" });
     expect(r.stdout.toString() + r.stderr.toString()).toBe("false\n");
   });

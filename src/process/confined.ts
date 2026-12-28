@@ -18,6 +18,16 @@ export function inFirstNamespace(): boolean {
   try { return readlinkSync("/proc/self/ns/pid") === FIRST; }
   catch { return true; }
 }
+/**
+ * Whether /proc is that of JHarness's own process namespace. In one of another, the machine's or that of a container around this one, the numbers are others.
+ * It has a number for JHarness in its own namespace and in each below it down to JHarness's, so only the right one has a single number.
+ */
+export function procIsOurs(): boolean {
+  try {
+    const numbers = /^NSpid:\s+(.*)$/m.exec(readFileSync("/proc/self/status", "utf8"))?.[1]!.split(/\s+/);
+    return readlinkSync("/proc/self") === String(process.pid) && (numbers === undefined || numbers.length === 1);
+  } catch { return false; }
+}
 const read = (path: string): string => { try { return readFileSync(path, "utf8").trim(); } catch { return ""; } };
 
 /**

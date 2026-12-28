@@ -6,8 +6,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { OperationException } from "./operationexception.ts";
 
-/** Entries of /proc that a child must not see, by their numbers. */
-export interface Covers { readonly processes: readonly string[]; readonly threads: readonly string[] }
+/** Entries of /proc that a child must not see, by their numbers, and bubblewrap's options for the step after them that tells that they are covered. */
+export interface Covers { readonly processes: readonly string[]; readonly threads: readonly string[]; readonly done?: readonly string[] }
 /** Which /proc a child gets: a new one, none (only to find out what is refused), or the container's, with these entries covered. */
 export type Proc = "new" | "none" | Covers;
 
@@ -17,9 +17,9 @@ const parent = (pid: number): number => {
 };
 /** How often it looks again when a process ended under its eyes. */
 const TRIES = 20;
-let also: readonly string[] = [];
-/** For tests: more processes to cover, such as one that isn't there. */
-export function alsoAboveForTests(processes: readonly string[]): void { also = processes; }
+let also = (): readonly string[] => [];
+/** For tests: more processes to cover, such as one that isn't there; asked for each list. */
+export function alsoAboveForTests(processes: () => readonly string[]): void { also = processes; }
 
 /**
  * JHarness's entry, those of the processes above it with their threads, and process 1's, which isn't above it when something was started in a running container.
@@ -33,7 +33,7 @@ export function above(): Covers {
       // 0 is a parent outside the container.
       for (let p = parent(process.pid); p > 0 && !pids.has(p); p = parent(p)) pids.add(p);
       pids.add(1).delete(process.pid);
-      return { processes: [String(process.pid), ...[...pids].map(String), ...also],
+      return { processes: [String(process.pid), ...[...pids].map(String), ...also()],
         threads: [...pids].flatMap(p => readdirSync(`/proc/${p}/task`).filter(t => t !== String(p))) };
     } catch (e) { why = e; }
   }
@@ -48,18 +48,15 @@ const empty = (n: string): string[] => ["--tmpfs", "/proc/" + n, "--remount-ro",
 const own = (n: string): string[] => ["--ro-bind-try", `/proc/${n}/map_files`, "/proc/" + n];
 /** bubblewrap's options for it. The covers go right after /proc, so that nothing is mounted between. */
 export const procArgs = (proc: Proc, tolerant = existsSync("/proc/self/map_files")): string[] => proc === "new" ? ["--proc", "/proc"] : proc === "none" ? []
-  : ["--ro-bind", "/proc", "/proc", ...proc.processes.flatMap(empty), ...proc.threads.flatMap(tolerant ? own : empty)];
+  : ["--ro-bind", "/proc", "/proc", ...proc.processes.flatMap(empty), ...proc.threads.flatMap(tolerant ? own : empty), ...proc.done ?? []];
 
 /** How often a start is tried when a covered process or thread ended just then; at 400 threads a second about one in thirty needs a second try. */
 export const STARTS = 6;
 /** Why there was none in all those tries. */
 export const CHURN = "a program above JHarness starts and ends processes or threads so fast that the sandbox can't hide them; start JHarness from a shell, or an init such"
   + " as tini, that isn't below that program";
-/**
- * Whether bubblewrap ended before it started the program, at a cover. Its message must be the first thing said: a program that printed it later has run. rg and
- * git say "nothing found" with the same exit code.
- */
-export function lostCover(covers: readonly string[], exitCode: number, output: string): boolean {
-  const n = exitCode === 1 ? /^bwrap: Can't [^\n]*?\/proc\/(\d+)\b/.exec(output)?.[1] : undefined;
+/** Whether bubblewrap ended at a cover, from what it said. Only for a start that is known not to have happened (receipt.ts): a program may say the same. */
+export function lostCover(covers: readonly string[], said: string): boolean {
+  const n = /^bwrap: Can't [^\n]*?\/proc\/(\d+)\b/.exec(said)?.[1];
   return n !== undefined && covers.includes(n);
 }

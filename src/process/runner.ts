@@ -22,6 +22,7 @@ import { userHome } from "./hostpaths.ts";
 import { OperationException } from "./operationexception.ts";
 import { NO_GRANTS, type Grants } from "./policy.ts";
 import { checkFree, PortForward } from "./portforward.ts";
+import type { Receipt } from "./receipt.ts";
 import { CHURN, lostCover, STARTS } from "./sharedproc.ts";
 import { StreamRedactor } from "./streamredactor.ts";
 import { envNameAllowed } from "./tooldefinition.ts";
@@ -132,20 +133,22 @@ export class Child {
     await within(this.ended, GRACE);
   }
   /**
-   * Waits until bubblewrap has started its program, or has ended.
+   * Waits until bubblewrap has got past the covers of a shared /proc, or has ended before.
    *
-   * @returns what it said instead when it never did because of one of these covers, or TOO_SLOW, and then it is killed; else null. The output stays where it is.
+   * @returns what it said when it ended, so that its program never ran, or TOO_SLOW, and then it is killed; else null, and the output is untouched
    */
-  async notStarted(covers: readonly string[], goOn: () => boolean, ms = SETUP): Promise<string | null> {
-    // The root's child is the first process of the sandbox, which starts the program once all is set up.
-    for (const end = performance.now() + ms; this.alive; await Bun.sleep(1)) {
-      if (childrenOf(this.pid).some(p => childrenOf(p).length > 0) || !goOn()) return null;
+  async notStarted(receipt: Receipt, goOn: () => boolean, ms = SETUP): Promise<string | null> {
+    let state;
+    for (const end = performance.now() + ms; (state = receipt.state) === "waiting"; await Bun.sleep(1)) {
+      if (!goOn()) return null;
       if (performance.now() < end) continue;
       await this.killTree(true);
       return TOO_SLOW;
     }
-    const said = this.exitCode === 1 ? peek(this.stderr ?? this.stdout).toString() : "";
-    return lostCover(covers, this.exitCode, said) ? said : null;
+    // One that was called off and killed meanwhile is told as such by whoever waits for its end.
+    if (state === "taken" || !goOn()) return null;
+    await within(this.ended, GRACE);
+    return peek(this.stderr ?? this.stdout).toString().trim() || "bubblewrap ended";
   }
   /** Closes its output, which nobody will read. */
   drop(): void { for (const fd of [this.stdout, this.stderr]) if (fd !== null) closeSync(fd); }
@@ -287,11 +290,6 @@ function stat(pid: number): Listed | null {
   const f = s.slice(s.lastIndexOf(")") + 2).split(" ");
   return { pid, state: f[0]!, parent: Number(f[1]), group: Number(f[2]), start: f[19]! };
 }
-/** Linux: those that a process started itself and still has. */
-function childrenOf(pid: number): number[] {
-  try { return readFileSync(`/proc/${pid}/task/${pid}/children`, "latin1").split(" ").filter(Boolean).map(Number); }
-  catch { return []; }
-}
 /** The same of every process on macOS. */
 const ps = (): Listed[] =>
   Bun.spawnSync(["/bin/ps", "-ax", "-o", "pid=,ppid=,pgid=,state=,lstart="], { env: {}, stderr: "ignore" }).stdout.toString().split("\n").flatMap(l => {
@@ -395,11 +393,14 @@ async function finished(r: Reading): Promise<boolean> {
 /**
  * Runs a short check (the sandbox's probe) without events: argv as given, a clean environment, the first `max` bytes of output.
  * Exit code -1 when it didn't start or took too long.
+ *
+ * @param started runs once the child has its copies of the descriptors, or can't be started
  */
-export async function probe(argv: readonly string[], cwd: string, timeoutMs: number, max = 4096): Promise<{ exitCode: number; output: string }> {
+export async function probe(argv: readonly string[], cwd: string, timeoutMs: number, max = 4096, descriptors: readonly number[] = [], started = (): void => {}): Promise<{ exitCode: number; output: string }> {
   let c: Child;
-  try { c = new Child(argv, { cwd, env: { PATH: BASE_PATH }, merge: true }); }
+  try { c = new Child(argv, { cwd, env: { PATH: BASE_PATH }, merge: true, descriptors }); }
   catch (e) { return { exitCode: -1, output: (e as Error).message }; }
+  finally { started(); }
   let out = Buffer.alloc(0);
   const r = reading(c.stdout, b => { if (out.length < max) out = Buffer.concat([out, b]).subarray(0, max); }, () => {});
   if (!await within(c.ended, timeoutMs)) {
@@ -647,7 +648,7 @@ export class ProcessRunner {
     const refused = (e: unknown): void => {
       if (e instanceof OperationException) this.#publish("process.refused", { executable: exe.name, path: exe.path, reason: e.message });
     };
-    if (!sandbox.available) throw new OperationException(`cannot run ${exe.name}: no OS sandbox (${sandbox.reason})`);
+    sandbox.mustRun(exe.name);
     checkArgs(args);
     checkEnv(env);
     try { exe.verify(); }
@@ -665,6 +666,7 @@ export class ProcessRunner {
     // The sandbox took a while: a call that was cancelled meanwhile starts nothing, and says nothing of a process.
     if (Cancel.cancelled()) {
       launch[Symbol.dispose]();
+      launch.receipt?.[Symbol.dispose]();
       throw interrupted(exe.name);
     }
     this.#publish("process.started", {
@@ -734,13 +736,15 @@ export class ProcessRunner {
 
   /**
    * Prepares and starts a program. Spec 247: where children share a container's /proc, bubblewrap doesn't get to the program when a process or thread that it
-   * should cover ends just then. That is no run, and its exit code is no answer, so it is waited for here, before anybody reads the output: the start is made
-   * again with a new list, and after STARTS of them it fails.
+   * should cover ends just then. That is no run, and its exit code, which rg and git have for "nothing found", is no answer. So it is waited for here, before
+   * anybody reads the output: the start is made again with a new list, and after STARTS of them it fails.
    */
   async #begin(prepare: () => Promise<Prepared>, pipeStdin: boolean, merge: boolean, background?: string): Promise<Begun> {
     for (let i = 1; ; i++) {
-      const run = await prepare(), t0 = performance.now(), { c, stops } = this.#start(run, pipeStdin, merge, background), { covers } = run.launch;
-      const output = covers.length === 0 ? null : await c.notStarted(covers, () => !this.#ended && !Cancel.cancelled());
+      const run = await prepare();
+      using receipt = run.launch.receipt;
+      const t0 = performance.now(), { c, stops } = this.#start(run, pipeStdin, merge, background), { covers } = run.launch;
+      const output = receipt === null ? null : await c.notStarted(receipt, () => !this.#ended && !Cancel.cancelled());
       // It may have ended by now, and `#running` have forgotten it.
       if (output === null) return { run, c, stops, t0 };
       c.drop();
@@ -749,7 +753,8 @@ export class ProcessRunner {
         ...background === undefined ? {} : { process: background }, executable: run.exe.name, exitCode: -1, durationMs: Math.floor(performance.now() - t0), timedOut: false,
         output, outputTruncated: false, error: "the program didn't start",
       });
-      if (output === TOO_SLOW || i >= STARTS) throw new OperationException(`cannot run ${run.exe.name}: ${output === TOO_SLOW ? output : CHURN}`);
+      const lost = lostCover(covers, output);
+      if (!lost || i >= STARTS) throw new OperationException(`cannot run ${run.exe.name}: ${lost ? CHURN : output}`);
     }
   }
 
@@ -846,7 +851,7 @@ export class ProcessRunner {
   async startBackground(id: string, exe: Executable, args: readonly string[], cwd: string, o: BackgroundOptions): Promise<Background> {
     const given = o.grants ?? NO_GRANTS, by = this.#origin();
     // Spec 093: a served port is checked, and on Linux listened on, before anything starts.
-    if (!this.sandbox.available) throw new OperationException(`cannot run ${exe.name}: no OS sandbox (${this.sandbox.reason})`);
+    this.sandbox.mustRun(exe.name);
     const served = given.serves === 0 ? null : await this.#serve(given);
     try {
       const { c } = await this.#begin(() => this.#prepare(exe, args, cwd, { env: o.env ?? {}, grants: served?.grants ?? given },
