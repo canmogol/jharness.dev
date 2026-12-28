@@ -73,7 +73,7 @@ PLANNED = 40.0
 CEILING = 50.0
 # No run is handed the last $5 below the ceiling, for what an estimate can't see.
 HANDOUT = 45.0
-# A verdict needs this share of the run's tasks (16 of 24) to have passed or failed, and an earlier run is a reference
+# A verdict needs this share of the run's tasks (17 of 25) to have passed or failed, and an earlier run is a reference
 # only if it ran as many of them.
 VERDICT_SHARE = 2 / 3
 KEY = "ANTHROPIC_API_KEY"
