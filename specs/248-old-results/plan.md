@@ -21,7 +21,7 @@ Spec: `spec.md` · Status: Accepted · Created: 2026-12-28
 | --- | --- |
 | `src/agent/oldresults.ts` (new) | Everything about it: which messages are results and how long their printed part is, what may go, when, the note, the copies and their limit, `get(n)`. No clock and no provider inside: it is told the time, the limit and the reason, so it can be tested alone |
 | `src/agent/agentloop.ts` | `#step` registers each result with the length of its printed part. Before `#compactIfFull`, each round asks `oldresults` whether something goes. Clear, rewind, compaction, snapshot and restore tell it what stayed |
-| `src/agent/sessionstate.ts` | Two more fields beside the conversation: the results' positions, numbers and lengths, and the copies. `version` stays 1, as older versions skip fields they don't know |
+| `src/agent/sessionstate.ts` | One more field beside the conversation, `oldResults`: the results' positions, numbers and lengths, and the copies. `version` stays 1, as older versions skip fields they don't know |
 | `src/agent/sessionopen.ts`, `subagentrunner.ts` | Set `letGoAt` on each loop and give each agent's services its own copies; a resumed session also gives the time it was saved |
 | `src/host/api/`, `hostapi.ts`, `apiservices.ts`, `assets/api.d.ts` | `api.oldResult(n)`; plugins and hooks don't have it |
 | `src/config/agentsettings.ts` | `letGoAt`: 0, or 1,000 to 1,000,000; 40,000 when it isn't set |
