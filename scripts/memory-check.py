@@ -189,10 +189,12 @@ def builds(group, rounds, only, most, options):
             for _ in range(rounds if only in what else 0):
                 code, events, peak, kills, err = session(limit, [*steps, "6 * 7"], group, *options)
                 stopped = events.get("memory.stopped", [])
+                # Agent code may be ended so too, by its first step: it is no process, and has its reason in its own result.
+                ended = [e for e in stopped if e["what"] != "agent code"]
                 ends = [e for e in events.get("process.completed", []) if f"this container may use {limit:,} MB of memory" in e.get("reason", "")]
                 name, want = f"build, {limit} MB, {what}", len(BUILDS) if what == "one after another" else 1
                 if what not in FREE:
-                    check(f"{name}: ended with the reason", len(stopped) >= want and len(ends) >= len(stopped), (code, stopped, events.get("process.completed"), err))
+                    check(f"{name}: ended with the reason", len(ended) >= want and len(ends) >= len(ended), (code, stopped, events.get("process.completed"), err))
                     check(f"{name}: the kernel killed nothing", kills == 0, (kills, code, err))
                     check(f"{name}: the session goes on", code == 0 and (events.get("loop.result") or [{}])[-1].get("status") == "ok", (code, events.get("loop.result"), err))
                 print(f"{'free ' if what in FREE else 'build'}  {limit:5} MB, {what}: ended {', '.join(str(e['heldBytes'] >> 20) + ' MB' for e in stopped) or 'nothing'} at "
