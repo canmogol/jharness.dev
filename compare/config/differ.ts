@@ -5,6 +5,8 @@ import { join } from "node:path";
 const same = (a: string): string => a
   // Only the port keeps a project's globs apart (D-309).
   .replace(/,"projectDeny":\[(?:"(?:[^"\\]|\\.)*",?)*\]/g, "")
+  // Only the port lets old results go (D-314).
+  .replace(/"letGoAt":[\d.]+,/g, "").replace(/(is not a known setting \(known: [^)]*compactAt, )letGoAt, /g, "$1")
   // Java's words for bytes that aren't UTF-8, and how many of them.
   .replace(/Input length = \d/g, "it isn't valid UTF-8")
   // A glob whose class doesn't end: the original shows what Java says of the regular expression it made of it.
