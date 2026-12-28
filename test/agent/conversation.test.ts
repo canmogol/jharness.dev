@@ -11,7 +11,7 @@ import { watchOpens } from "../../src/events/safefs.ts";
 import { pathFor, projectFolder } from "../../src/events/sessionlog.ts";
 import { read as readLog } from "../../src/events/sessionlog.ts";
 import * as Checkpoints from "../../src/host/checkpoints.ts";
-import { ModelProvider, reply, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
+import { ModelProvider, reply, systemText, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
 import { resolve as program } from "../../src/process/executables.ts";
 import { allowAll, noPrompter } from "../../src/security/permissions.ts";
 import { mkfifo } from "../support/files.ts";
@@ -541,7 +541,7 @@ describe("MemoryTest", () => {
   test("bothJharnessMdFilesReachTheSystemPrompt", async () => {
     await using s = await open({ gate: allowAll, replies: ["ok"], before: p => { file(join(p.root, "JHARNESS.md"), "Build with mvn -q verify."); put(p.home, "JHARNESS.md", "Keep answers short."); } });
     await s.turn("hi");
-    const { system } = s.replay.requests[0]!;
+    const system = systemText(s.replay.requests[0]!.system);
     expect(system).toContain("# Project instructions (JHARNESS.md)\n\nBuild with mvn -q verify.");
     expect(system).toContain("Keep answers short.");
   });

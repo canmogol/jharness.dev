@@ -276,17 +276,18 @@ export class Session implements SessionParts {
     await this.functions.read().catch(() => {});
     return block();
   }, who);
-  async prompt(profile: string | null, agent: AgentDefinition | null): Promise<string> {
-    const { context, userMd, tools } = this.promptParts;
-    return SystemPrompt.build(context, (await this.readInstructions(profile)).files, userMd, agent) + tools + await this.functions.prompt() +
-      await this.skills.prompt();
+  async prompt(profile: string | null, agent: AgentDefinition | null): Promise<readonly string[]> {
+    const { context, userMd, tools } = this.promptParts, { files } = await this.readInstructions(profile);
+    return SystemPrompt.build({ context, tools, files, userMd, saved: await this.#savedText(), agent, subagent: true });
   }
   readInstructions(profile: string | null): Promise<InstructionFiles.Loaded> {
     return InstructionFiles.read(this.#made.ws, this.home, this.settings.files.deny, this.models.instructions(profile), this.settings.files.projectDeny);
   }
-  /** The main agent's prompt from these parts. */
-  systemPrompt = async (p: PromptParts): Promise<string> =>
-    SystemPrompt.build(p.context, p.instructions.files, p.userMd, this.agent) + p.tools + await this.functions.prompt() + await this.skills.prompt();
+  /** The blocks of the main agent's prompt from these parts. */
+  systemPrompt = async ({ context, tools, instructions: { files }, userMd }: PromptParts): Promise<readonly string[]> =>
+    SystemPrompt.build({ context, tools, files, userMd, saved: await this.#savedText(), agent: this.agent });
+  /** The saved functions' and the skills' part of a prompt, as they are now. */
+  async #savedText(): Promise<string> { return await this.functions.prompt() + await this.skills.prompt(); }
   /** The build tools' and MCP servers' part of a prompt, as they are now. */
   async toolsText(): Promise<string> {
     return await SystemPrompt.tools(this.builds.list()) + (this.mcp.any ? await SystemPrompt.mcp(JSON.stringify(this.mcp.list())) : "");
@@ -359,7 +360,7 @@ export class Session implements SessionParts {
       return retried;
     });
   }
-  /** Spec 144: a profile with another instruction list gets a system prompt with its files; the next request then misses the prompt cache once. */
+  /** Spec 144: a profile with another instruction list gets a system prompt with its files; the next request then reads only the first two blocks from the cache. */
   #switchInstructions(profile: string): Promise<void> {
     return this.changingPrompt(async () => {
       const before = this.instructions.listed, next = this.models.instructions(profile);

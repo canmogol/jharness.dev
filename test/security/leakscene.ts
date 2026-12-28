@@ -10,7 +10,7 @@ import { parse, write, type Fields } from "../../src/events/json.ts";
 import { tempFolder } from "../../src/events/files.ts";
 import { read } from "../../src/events/sessionlog.ts";
 import { browserMessage, message as restoreMessage } from "../../src/host/checkpoints.ts";
-import type { ChatRequest } from "../../src/llm/modelprovider.ts";
+import { systemText, type ChatRequest } from "../../src/llm/modelprovider.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { EventFeed } from "../../src/web/eventfeed.ts";
 import { SessionViewer } from "../../src/web/viewer.ts";
@@ -214,8 +214,9 @@ export class Scene {
     for (const [i, q] of all.entries()) {
       const turn = startsTurn.indexOf(i), row = turn >= 0 ? turns[turn]!.row : replies[i - 1]!.row, m = q.messages;
       // JHarness's own words name the places it hides; a mark is a file's.
-      if (q.system !== null && !systems.has(q.system)) this.add(output("system prompt", "MODEL", q.system, "NONE"));
-      systems.add(q.system ?? "");
+      const system = systemText(q.system);
+      if (q.system !== null && !systems.has(system)) this.add(output("system prompt", "MODEL", system, "NONE"));
+      systems.add(system);
       // A subagent's conversation starts with another message than the session's.
       const conversation = m[0]!.content;
       for (const x of m.slice(Math.min(lengths.get(conversation) ?? 0, m.length - 1))) {

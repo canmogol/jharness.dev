@@ -493,6 +493,7 @@ function isOdd(root: string, path: string): boolean {
 const FILLED: Readonly<Record<string, readonly string[]>> = {
   node_modules: [],
   target: ["pom.xml", "Cargo.toml"],
+  build: ["build.gradle", "build.gradle.kts"],
 };
 /** Whether a file of the workspace lies in a folder that a build fills. A folder that is only called so may hold the user's own. */
 function madeByBuild(root: string, file: string): boolean {

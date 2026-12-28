@@ -66,7 +66,7 @@ describe("GuideTest", () => {
     for (const [, o] of h.matchAll(/^ {2,6}(?:-\w, +)?(--[a-z-]+)/gm)) expect(guide()).toContain("`" + o);
   });
   test("theAgentGetsIt", () => {
-    const prompt = build("{}");
+    const prompt = build({ context: "{}" }).join("");
     expect(prompt).toContain("# JHarness itself");
     // Spec 086: the guide is behind api.help("jharness"), not in every prompt.
     expect(prompt).not.toContain(guide());
