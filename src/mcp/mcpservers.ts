@@ -138,6 +138,7 @@ export class McpServers {
     }
     const exe = resolve(cfg.command, workspace), route = runner.sandbox.route();
     if (exe === null) throw new Error(cfg.command + " was not found on PATH outside the workspace");
+    runner.sandbox.mustRun(exe.name);
     if (route === null) throw new Error("stdio servers need the egress proxy, and this session has none");
     const proxy = `http://${route.user}:${route.password}@127.0.0.1:${route.port}`, direct = "localhost,127.0.0.1";
     const env = new Map([

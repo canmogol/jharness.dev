@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Step A2: every limit, each case in its own host process with an outer time limit and a 2 GB memory cut-off (cgroup).
 
-    scripts/hostile.py [--only TEXT] [--quick] [--no-cgroup]     writes results/hostile.json
+    scripts/hostile.py [--only TEXT] [--quick] [--no-cgroup] [--no-scope]     writes results/hostile.json
+
+--no-scope leaves the cut-off out: in a container there is no systemd to ask for it, and the container has a limit of its own.
 """
 import argparse, json, os, platform, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.makedirs(ROOT + "/work/results", exist_ok=True)
 MAC = sys.platform == "darwin"  # no cgroups there, so no cut-off either
-OVER = 256 if MAC else 64  # MB over the limit: on macOS only the host's look every few milliseconds stops what grows (D-302)
-WRAP = [] if MAC else ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0"]
+# MB over the limit. On macOS, and on Linux without a cgroup, only the host's look every few milliseconds stops what grows (D-302): at most 10, in which a heap
+# that is filled as fast as can be takes 60 MB more (measured on CI's runners, 50 to 66 over the limit).
+OVER = 256 if MAC else 128 if "--no-cgroup" in sys.argv else 64
+WRAP = [] if MAC or "--no-scope" in sys.argv else ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0"]
 # This machine's results have no suffix; those of others are named after them.
 SUFFIX = "" if (sys.platform, platform.machine()) == ("linux", "x86_64") else "-" + ("macos" if MAC else "linux") + "-" + platform.machine().replace("aarch64", "arm64")
 REVERSE = "Array.prototype.reverse.call({length: 2 ** 53 - 1})"
@@ -74,7 +78,7 @@ for name, js, flags in (("while(true){}", "while (true) {}", []), ("reverse", RE
     case("stop from outside at 1 s: " + name, js, ["stopped"], STOP + flags)
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--only"); ap.add_argument("--quick", action="store_true", help="leave out the 30 s cases"); ap.add_argument("--no-cgroup", action="store_true")
+ap.add_argument("--only"); ap.add_argument("--quick", action="store_true", help="leave out the 30 s cases"); ap.add_argument("--no-cgroup", action="store_true"); ap.add_argument("--no-scope", action="store_true")
 a = ap.parse_args()
 rows = []
 for name, js, want, flags, at in CASES:

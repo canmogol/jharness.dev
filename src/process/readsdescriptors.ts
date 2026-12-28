@@ -48,6 +48,7 @@ export function open(path: string): number {
 export class ReadsDescriptors implements Disposable {
   readonly #beforeOpen: () => void;
   readonly #fds: number[] = [];
+  #others = 0;
   #closed = false;
   readonly #limit = openFilesLimit();
 
@@ -67,13 +68,22 @@ export class ReadsDescriptors implements Disposable {
     this.#fds.push(open(path));
     return ["--ro-bind-fd", String(2 + this.#fds.length), path];
   }
+  /** Takes along a descriptor that is none of these, before any of them. Returns the child's number for it; whoever made it closes it. */
+  first(fd: number): number {
+    if (this.#fds.length > 0) throw new Error("not the first");
+    this.#others = 1;
+    this.#fds.push(fd);
+    return 3;
+  }
+  /** Whether a path is among them. */
+  get any(): boolean { return this.#fds.length > this.#others; }
   /** JHarness's descriptors, in the order the child gets them as 3, 4, ... */
   get descriptors(): readonly number[] { return this.#fds; }
 
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
-    this.#fds.forEach(fd => closeSync(fd));
+    this.#fds.slice(this.#others).forEach(fd => closeSync(fd));
   }
   [Symbol.dispose](): void { this.close(); }
 }

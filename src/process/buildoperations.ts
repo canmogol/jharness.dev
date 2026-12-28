@@ -499,8 +499,9 @@ export class BuildOperations {
   }
   /** Everything for a start, made in one go, once it is sure that what starts is what was worked out, and what the user agreed to. */
   #ready(p: Plan, req: Fields, agreed: Agreed | null): Prepared {
-    const { def: d, dir, exe, values } = p, { sandbox } = this.#o.runner,
-      route = sandbox.route() ?? no(d.name + " needs the egress proxy, and this session has none");
+    const { def: d, dir, exe, values } = p, { sandbox } = this.#o.runner;
+    sandbox.mustRun(d.name);
+    const route = sandbox.route() ?? no(d.name + " needs the egress proxy, and this session has none");
     const settings = d.proxy === "maven-settings" ? writeMavenSettings(route) : null, fromModel: string[] = [],
       argv = this.#argv(d, op(d, req), values, settings, fromModel), caches = this.caches(d);
     for (const c of caches) makeFolder(c);
@@ -592,11 +593,11 @@ export class BuildOperations {
   #serving(port: number | null): string | null {
     return port === null ? null : `serving ${url(port)}${this.#o.runner.sandbox.mechanism === "seatbelt" ? ", which your network may reach too" : ""}`;
   }
-  /** The background processes, oldest first. */
-  started(): Started[] { return [...this.#processes.values()]; }
+  /** The background processes, oldest first: by their numbers, as of two that were started at once the second may be there first. */
+  started(): Started[] { return [...this.#processes.values()].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))); }
   /** `api.processes()`: every background process of the session, oldest first. */
   processesJson(): string { return write(this.started().map(info)); }
-  #find(id: string): Started { return this.#processes.get(P.strip(id)) ?? no(`no background process ${id}${this.#processes.size === 0 ? "" : ` (known: ${[...this.#processes.keys()].join(", ")})`}`); }
+  #find(id: string): Started { return this.#processes.get(P.strip(id)) ?? no(`no background process ${id}${this.#processes.size === 0 ? "" : ` (known: ${this.started().map(p => p.id).join(", ")})`}`); }
   /**
    * `api.processOutput({id, from})`: without `from`, the last characters; with it, those from that offset, up to the most that a result has. `next` is where to
    * go on; `skipped` counts characters no longer kept.

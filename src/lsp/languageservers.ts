@@ -260,6 +260,7 @@ export class LanguageServers {
       mkdirSync(p, { recursive: true });
       return p;
     })];
+    runner.sandbox.mustRun(exe!.name);
     if (s.network) {
       const route = runner.sandbox.route();
       if (route === null) throw new Error("network: true needs the egress proxy, and this session has none");

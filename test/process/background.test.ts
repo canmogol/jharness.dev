@@ -210,6 +210,15 @@ describe("BackgroundProcessesTest", () => {
       expect(o.runningWrites()).toEqual([]);
     } finally { busy.close(); }
   });
+  test("two that start at once are listed by their numbers, whichever is there first", async () => {
+    const { ops: o, runner } = await tools({ ws, home, sandbox: net.sandbox, events, tools: definitions(holder(30)), onPath: new Map([["holder", SLEEP]]) }),
+      real = runner.startBackground.bind(runner);
+    open.push(o);
+    runner.startBackground = async (id, ...rest) => { const b = await real(id, ...rest); if (id === "p1") await Bun.sleep(300); return b; };
+    await Promise.all([1, 2].map(() => o.startBackground("holder", { op: "run" }, "main")));
+    expect(o.started().map(x => x.id)).toEqual(["p1", "p2"]);
+    expect(await refusal(() => o.stopProcess("p9"))).toEndWith("(known: p1, p2)");
+  });
   test("one that starts while the session ends is stopped", async () => {
     const { ops: o, runner } = await tools({ ws, home, sandbox: net.sandbox, events, tools: definitions(holder(30)), onPath: new Map([["holder", SLEEP]]) });
     open.push(o);

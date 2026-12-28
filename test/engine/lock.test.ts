@@ -16,6 +16,8 @@ const children = (pid: number): number[] => {
 };
 const below = (pid: number): number[] => children(pid).flatMap(p => [p, ...below(p)]);
 const of = (pid: number, file: string): string => { try { return readFileSync(`/proc/${pid}/${file}`, "utf8"); } catch { return ""; } };
+/** The engine's two filters come on top of those that this process runs under itself, such as a container's: with fewer it isn't locked yet. */
+const FILTERS = Number(/^Seccomp_filters:\s+(\d+)/m.exec(of(process.pid, "status"))?.[1] ?? 0) + 2;
 /** The locked process itself, not bubblewrap's two around it. */
 const locked = (from = process.pid): number | undefined => below(from).find(p => of(p, "cmdline").startsWith("/engine\0") && !children(p).length);
 
@@ -28,7 +30,7 @@ describe.if(LINUX)("a running engine", () => {
     void engine.run("for (;;);", files);
     // The spare engine, which starts meanwhile, has its second filter later: the one that was seen is the one to look at.
     let pid = 0;
-    await until("the locked process", () => of(pid = locked() ?? 0, "status").includes("Seccomp_filters:\t2"));
+    await until("the locked process", () => of(pid = locked() ?? 0, "status").includes(`Seccomp_filters:\t${FILTERS}\n`));
     return pid;
   }
   const field = (pid: number, name: string): string => new RegExp(`^${name}:\\s*(.*)$`, "m").exec(of(pid, "status"))?.[1] ?? "";
@@ -36,12 +38,14 @@ describe.if(LINUX)("a running engine", () => {
   test("has no capabilities, can't gain any, and has both filters", async () => {
     const pid = await running({ cgroup: "none" });
     for (const set of ["CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"]) expect([set, /^0+$/.test(field(pid, set))]).toEqual([set, true]);
-    expect([field(pid, "NoNewPrivs"), field(pid, "Seccomp"), field(pid, "Seccomp_filters")]).toEqual(["1", "2", "2"]);
+    expect([field(pid, "NoNewPrivs"), field(pid, "Seccomp"), field(pid, "Seccomp_filters")]).toEqual(["1", "2", String(FILTERS)]);
   });
   // With 0 the kernel would still hand a crashed engine's memory to the system's crash reporter, and the host would wait for that.
   test("leaves no dump of a crash", async () => {
     const pid = await running({ cgroup: "none" });
-    expect(/^Max core file size\s+(\S+)\s+(\S+)/m.exec(of(pid, "limits"))!.slice(1)).toEqual(["1", "1"]);
+    // Nobody can raise the limit it was started with; where that is 0 it stays.
+    const core = (p: number): string[] => /^Max core file size\s+(\S+)\s+(\S+)/m.exec(of(p, "limits"))!.slice(1), least = core(process.pid)[1] === "0" ? "0" : "1";
+    expect(core(pid)).toEqual([least, least]);
   });
   test("starts where core dumps are off, or CPU time is short, for all that a user starts", () => {
     const code = `import { Engine, PROFILES } from ${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")};
@@ -101,7 +105,7 @@ describe.if(LINUX)("a running engine", () => {
       void new Engine({ ...PROFILES.main, cpuMs: 60000, wallMs: 60000 }, { program: ${JSON.stringify(ENGINE)}, cgroup: "none" }).run("for (;;);", () => "{}");
       setInterval(() => {}, 1000);`], { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "ignore", stderr: "inherit" });
     try {
-      await until("the locked process", () => of(locked(host.pid) ?? 0, "status").includes("Seccomp_filters:\t2"));
+      await until("the locked process", () => of(locked(host.pid) ?? 0, "status").includes(`Seccomp_filters:\t${FILTERS}\n`));
       const all = below(host.pid);
       expect(all.length).toBeGreaterThanOrEqual(3);
       host.kill("SIGKILL");

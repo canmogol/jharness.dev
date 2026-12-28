@@ -10,6 +10,7 @@ import { ChildSandbox, noEngine, volumeType } from "../../src/process/childsandb
 import { bubblewrapArgs, emptyFile, namedUnder, SOCKET_FOLDERS, socketFolderCovers, type ArgsOptions } from "../../src/process/bubblewrap.ts";
 import { probe } from "../../src/process/runner.ts";
 import { deniedInWorkspace, hidden, hides, hidesWorkspace, jharnessFolder, pins, replaceableLinks } from "../../src/process/hiding.ts";
+import { confinedForTests } from "../../src/process/confined.ts";
 import { sorted, TMP, userHome, userHomeForTests } from "../../src/process/hostpaths.ts";
 import { HostSockets } from "../../src/process/hostsockets.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
@@ -20,7 +21,7 @@ import { RootAllowlist } from "../../src/process/rootallowlist.ts";
 import { machRule, quote, seatbeltProfile, userTemp } from "../../src/process/seatbelt.ts";
 import { bubblewrap, NEW } from "../support/bubblewraps.ts";
 import { cleanUp, dir, file, link, temp } from "../support/help.ts";
-import { box, failure, host, LINUX, MAC, output, policyOf, runner, runs, sandbox, script, type Box } from "../support/sandbox.ts";
+import { box, failure, host, LINUX, MAC, output, policyOf, procOf, runner, runs, sandbox, script, type Box } from "../support/sandbox.ts";
 
 afterEach(cleanUp);
 afterAll(() => rmSync(dirname(emptyFile()), { recursive: true })); // bun test ends without telling the program
@@ -33,7 +34,7 @@ beforeEach(() => {
   file(b.home + "/.ssh/id_ed25519", "SECRET-KEY\n");
   file(b.home + "/.netrc", "machine x password SECRET-NETRC\n");
 });
-afterEach(() => userHomeForTests(null));
+afterEach(() => { userHomeForTests(null); confinedForTests(undefined); });
 
 const GIT = grants({ reads: DENIED_FILES }), NONE: ArgsOptions = { sockets: HostSockets.NONE };
 const reading = (home: string[], workspace: string[], more: Partial<Grants> = {}): Grants =>
@@ -848,8 +849,9 @@ describe("ChildSandboxTest", () => {
     const root = RootAllowlist.of({ home: b.home, sessionTmp: b.tmp, runtime: [], readable: [b.outside + "/nix"], commands: [["/bin/ls"]], workspace: b.ws });
     file(sys + "/socket", "");
     dir(b.ws, ".jharness");
+    const proc = procOf(await sandbox(policyOf(b)));
     for (const [socketFolders, says] of [[[], "socket\n"], [[sys], ""]] as const) {
-      const argv = [...bubblewrapArgs(policyOf(b), b.ws, NO_GRANTS, null, { root, socketFolders }), "--", "/bin/ls", sys];
+      const argv = [...bubblewrapArgs(policyOf(b), b.ws, NO_GRANTS, null, { root, socketFolders, proc }), "--", "/bin/ls", sys];
       expect(await probe(argv, b.ws, 30_000)).toEqual({ exitCode: 0, output: says });
     }
   });
@@ -1186,6 +1188,7 @@ describe("the port's own", () => {
 });
 
 test.if(process.platform === "linux")("why no agent code can run is known when bubblewrap itself can't start, and only then", async () => {
+  confinedForTests(null); // in a container it says something else: confined.test.ts
   const t = temp(), fake = (name: string, does: string): string => { const f = file(join(t, name), `#!/bin/sh\n${does}\n`); chmodSync(f, 0o755); return f; };
   expect(await noEngine(join(t, "missing"))).toStartWith("bubblewrap is not installed; install it");
   expect(await noEngine(fake("refused", "echo 'bwrap: No permissions' >&2; exit 1"))).toMatch(/^bubblewrap did not start a process \(exit 1\): bwrap: No permissions.*AppArmor profile \(https:\/\/github\.com\/canmogol\/jharness\.dev\/blob\/master\/docs\/user-guide\.md#install has it\)/);

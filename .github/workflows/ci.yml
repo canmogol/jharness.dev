@@ -88,6 +88,12 @@ jobs:
       - name: kernel check
         run: scripts/kernel-check.sh
 
+      # Spec 247: the container's system call filter is what its script makes of Docker's pinned default and five names, byte for byte.
+      - name: container profile check
+        run: |
+          python3 -I scripts/seccomp-profile-test.py
+          python3 -I scripts/seccomp-profile.py check .
+
       # Spec 156, D-192: every uses: outside this repository is pinned to a full commit SHA with its release as a
       # comment; the checker's own cases run first.
       - name: action pins
@@ -201,3 +207,78 @@ jobs:
     with:
       target: ${{ matrix.target }}
       runner: ${{ matrix.runner }}
+
+  # Spec 247: JHarness in a container as a pod would have it, with the two profiles of containers/: no capability, no new privileges, a normal user. The
+  # suites that attack the sandbox run in it, and what ran outside must have run inside too: the container has the runner's own tools (scripts/in-container.sh).
+  container:
+    name: container (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/host-setup
+        with:
+          build-tools: "true"
+
+      - name: Programs
+        run: ./build.sh
+
+      # As on a node of Ubuntu's: its restriction of user namespaces, which the setup above may have lifted for the tests outside containers, is on.
+      - name: Profiles
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo apparmor_parser -r containers/jharness.apparmor
+          docker version --format '{{.Server.Version}}'
+          scripts/in-container.sh sh -c 'id; cat /proc/self/attr/current; grep -E "^(CapEff|CapBnd|NoNewPrivs|Seccomp):" /proc/self/status'
+
+      - name: What the profiles allow and refuse, and what is said without them
+        run: python3 -I scripts/container-check.py --machine
+
+      # Without a cgroup of the engine's own, which no container has; the 30 s cases too.
+      - name: Limits and escape attempts on the built engine
+        run: |
+          scripts/in-container.sh python3 test/engine/escape.py --no-scope | tail -40
+          scripts/in-container.sh python3 test/engine/hostile.py --no-cgroup --no-scope
+
+      - name: The lock, security suite, canary leak test and processes
+        run: |
+          . ./env.sh
+          mkdir -p work/reports
+          failed=0
+          for f in engine security process; do
+            scripts/in-container.sh bun test "./test/$f" --reporter=junit --reporter-outfile="work/reports/TEST-$f.xml" || failed=1
+          done
+          exit "$failed"
+
+      # With the run's id: after "Re-run failed jobs" the tests jobs that passed have their reports in an earlier attempt.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-reports-${{ matrix.target }}-*
+          path: ${{ runner.temp }}/outside
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+
+      - name: Nothing is skipped only in the container
+        run: |
+          python3 -I scripts/test-files.py skipped work/reports | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I scripts/test-files.py contained work/reports "$RUNNER_TEMP/outside" test/engine test/security test/process

@@ -59,7 +59,7 @@ export class HeadlessResult {
   }
 }
 /** With --output json or stream-json, a failure before the session opens gives a result object too. */
-export const startFailed = (error: string): Fields => ({ type: "result", session: null, stopReason: "error", error, exitCode: 2 });
+export const startFailed = (error: string, session: string | null = null): Fields => ({ type: "result", session, stopReason: "error", error, exitCode: 2 });
 /** 0 when the turn finished; 1 when it failed or stopped early, such as at agent.maxSteps (spec 047). */
 export const exitCode = (r: Pick<Outcome, "stopReason">): number => r.stopReason === "done" ? 0 : 1;
 export const jsonLine = (v: unknown): string => Safe.escapeJson(write(v)) + "\n";
@@ -85,6 +85,12 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, out
   if (s.contextNotice !== null && !s.contextNotice.startsWith("Context window:")) say(s.contextNotice);
   const lines = new Lines(out), log = new Lines(err);
   if (format === "stream-json") for (const e of before) lines.add(exact(e));
+  // Spec 247: its replies would be paid for and none could be acted on. The notice above has said why.
+  if (s.cantWork !== null) {
+    if (!text) lines.add(startFailed(s.cantWork, s.id));
+    await lines.done();
+    return ended() || 2;
+  }
   // The replies of one run come after each other, each on lines of its own.
   let open = false, over = false;
   const show = (t: string): void => { if (t !== "") { out.write(t); open = !t.endsWith("\n"); } };

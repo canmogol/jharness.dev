@@ -691,6 +691,7 @@ export class GitOperations {
   /** @param begins called right after git has gone to the remote */
   async #network(plan: Plan, t: number, begins: () => void, req: Fields = {}, hidden: HidesPath | null = null): Promise<ProcessResult> {
     const { op, url, remote, alias } = plan;
+    this.#runner.sandbox.mustRun("git");
     const route = this.#runner.sandbox.route() ?? no(`git ${op} needs the egress proxy, and this session has none`), g = this.#runs();
     const filters = op === "clone" ? [] : await g.filtersOff(t),
       config = [...this.networkConfig(route, url, { remote: remote && alias, ownVerify: plan.ownVerify }), ...plan.settings], auth = this.#authorization(url);

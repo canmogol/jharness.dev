@@ -68,6 +68,30 @@ class Cases(unittest.TestCase):
         self.assertIn("- test/a.test.ts: XTest > two", out)
         self.assertNotIn("> one", out)
 
+    def contained(self, inside, outside, *under):
+        write(self.root + "/in/TEST-1.xml", report(inside))
+        write(self.root + "/out/TEST-1.xml", report(outside))
+        return self.run_it("contained", self.root + "/in", self.root + "/out", *under)
+
+    def test_what_ran_outside_ran_in_the_container(self):
+        outside = {"test/process/a.test.ts": (1, {"one": False, "tool missing": True}), "test/cli/b.test.ts": (1, {"x": False})}
+        code, out = self.contained({"test/process/a.test.ts": (1, {"one": False, "tool missing": True, "only here": False})}, outside, "test/process")
+        self.assertEqual(0, code, out)
+        self.assertIn("all 1 tests under test/process", out)
+
+    def test_a_test_skipped_only_in_the_container_fails(self):
+        code, out = self.contained({"test/process/a.test.ts": (1, {"one": True})}, {"test/process/a.test.ts": (1, {"one": False})}, "test/process")
+        self.assertEqual(1, code, out)
+        self.assertIn("test/process/a.test.ts: XTest > one ran outside the container and not in it", out)
+
+    def test_a_test_missing_in_the_container_fails(self):
+        self.assertEqual(1, self.contained({"test/process/a.test.ts": (1, {"two": False})}, {"test/process/a.test.ts": (1, {"one": False})}, "test/process")[0])
+
+    def test_nothing_to_compare_with_fails(self):
+        code, out = self.contained({"test/process/a.test.ts": (1, {"one": False})}, {"test/cli/a.test.ts": (1, {"one": False})}, "test/process")
+        self.assertNotEqual(0, code)
+        self.assertIn("nothing to compare with", out)
+
     def test_times_are_what_bun_reads(self):
         code, out = self.run_it("times", self.reports)
         self.assertEqual(0, code, out)
