@@ -207,6 +207,14 @@ describe("the whole UI", () => {
         "/clear\r", settled, bad, "/help\r", settled, good, "/exit\r"];
     }, ["Line.\n".repeat(30) + "End.", "Second.", "Hi! I review code."]);
   }, 30_000);
+  test("in a window of few rows each line of a reply stands by itself", async () => {
+    for (const rows of [2, 3, 4]) {
+      const u: Ui = new Ui({ columns: 80, rows, keys: ["one\r", () => settled(), "two\r", () => settled(), "/exit\r"] }), settled = u.settled();
+      await u.run({ replies: ["First.\nSecond.\nThird.", "Fourth.\nFifth."] });
+      const { vt } = u, all = [...vt.scrolledOff, ...vt.lines];
+      expect(["First.", "Second.", "Third.", "Fourth.", "Fifth."].filter(l => !all.includes(l)), `${rows} rows: none is written over another\n${all.join("\n")}`).toEqual([]);
+    }
+  }, 30_000);
   test("a terminal that keeps the region shows what it showed before", async () => {
     const u: Ui = new Ui({ columns: 60, rows: 18, keys: ["one\r", "write\r", "/follow all\r", "x".repeat(200) + "\r", "/agents\r", "/help\r", "/mo\t", "\t\t",
       "\x03", "\x12on\x07", "long\r"].flatMap<Key>(k => [k, k.endsWith("\r") ? () => settled() : wait(60)]).concat("/exit\r") }), settled = u.settled();

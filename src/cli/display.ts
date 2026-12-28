@@ -49,7 +49,8 @@ export class Display {
    */
   #hold(): string {
     const n = this.#rows - 1 - this.#scrolls;
-    return n <= 0 || !this.#fits || this.resized ? "" : SAVE + "\x1b[r" + RESTORE + DOWN.repeat(n) + up(n) + SAVE + region(this.#scrolls) + RESTORE;
+    // One row alone is no region: terminals leave the whole screen then, and a line would go for nothing.
+    return n <= 0 || this.#scrolls < 1 || !this.#fits || this.resized ? "" : SAVE + "\x1b[r" + RESTORE + DOWN.repeat(n) + up(n) + SAVE + region(this.#scrolls) + RESTORE;
   }
   /** Whether what was printed last goes on in the next text. */
   #open = false;
@@ -192,8 +193,7 @@ export class Display {
       if (rows < oldRows) first = Math.min(first, Math.max(0, first - n));
       // A row that got too wide for the window takes several.
       if (columns < oldColumns) first = Math.max(0, first - (Math.ceil(oldColumns / columns) - 1) * n);
-      // A terminal that got lower may have taken the status rows, and left the cursor in their place.
-      out += DOWN.repeat(rows - 1 - this.#scrolls) + up(rows - 1 - this.#scrolls) + SAVE;
+      out += SAVE;
       if (n > 0) for (let r = first; r < rows; r++) out += to(r) + CLEAR_LINE;
       out += region(this.#scrolls) + RESTORE;
       this.#drawn = Array<string>(rows - 1 - this.#scrolls).fill("");

@@ -13,6 +13,7 @@ import { Outbox } from "../../src/cli/terminal.ts";
 import { askProjectTools, askTrust, type Brings } from "../../src/cli/trustquestions.ts";
 import { wrapHelp, wrapText } from "../../src/cli/wrap.ts";
 import type { Fields } from "../../src/events/json.ts";
+import { Cancel } from "../../src/events/cancel.ts";
 import { Caller, type Reply } from "../../src/security/permissions.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
@@ -261,6 +262,15 @@ describe("Esc at a question", () => {
     by("asker", "goes on\n");
     expect(written.at(-1)).toBe("goes on\n");
   });
+});
+
+test("a question that is stopped before it shows keeps what the stop had to say", async () => {
+  const u = new Ui(), { prompter } = u.tui, stop = new AbortController(), op: Operation = { api: "writeFile", kind: "write", summary: "write q.txt", detail: {} };
+  prompter.enter();
+  prompter.beforeAsk = () => { stop.abort(); u.tui.say("Stopped."); };
+  expect(await Speaker.as("main-turn", () => Cancel.by(stop.signal, () => prompter.ask(op)))).toEqual({ answer: "deny" });
+  expect(u.plain).toContain("Stopped.\n");
+  expect(u.plain).not.toContain("Allow writeFile");
 });
 
 describe("names and texts from elsewhere", () => {
