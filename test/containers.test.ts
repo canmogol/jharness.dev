@@ -100,7 +100,8 @@ test("the image is made of a base by its digest and of packages of one moment", 
   expect(d.match(/^USER .*$/gm)).toEqual(["USER 1000:1000"]);
   for (const [, from] of text("containers/build-tools.Dockerfile").matchAll(/^FROM (.*)$/gm)) expect(from).toMatch(/^node:24-trixie-slim@sha256:[0-9a-f]{64} AS node$|^\$JHARNESS$/);
 });
-describe("Debian's lists are those of the moment that the image names", () => {
+// The script runs in Debian only, and macOS's date reads no dates.
+describe.if(process.platform === "linux")("Debian's lists are those of the moment that the image names", () => {
   const LISTS = { trixie: ["Sat, 21 Nov 2026 09:15:44 UTC", null], "trixie-updates": ["Sun, 27 Dec 2026 20:25:17 UTC", "Sun, 03 Jan 2027 20:25:17 UTC"],
     "trixie-security": ["Sun, 27 Dec 2026 17:16:14 UTC", "Sun, 03 Jan 2027 17:16:14 UTC"] } as const;
   function checked(changes: Partial<Record<keyof typeof LISTS, readonly [string, string | null] | null>> = {}, release = "13.8", moment = "20261228T000000Z", base = "13.8"): string {
