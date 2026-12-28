@@ -7,7 +7,8 @@ result is in the runtime's own format, so that Docker and the runtime below a ku
 
   seccomp-profile.py write [--without NAME] [FILE]   writes the profile, for a test without one of the five names; "-" is standard output
   seccomp-profile.py check [ROOT]                    fails when Docker's file or the profile isn't what it should be, byte for byte (lint)
-  seccomp-profile.py upstream                        says whether Docker's default has changed since that commit; asks github.com
+  seccomp-profile.py upstream                        says whether Docker's default has changed since that commit; asks github.com,
+                                                     or JHARNESS_SECCOMP_LATEST for a test
 """
 import hashlib
 import json
@@ -18,7 +19,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE, PROFILE = "scripts/seccomp/moby-default.json", "containers/jharness.seccomp.json"
 COMMIT, SHA256 = "9ee3204f0d0c", "3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406"
-LATEST = "https://raw.githubusercontent.com/moby/profiles/main/seccomp/default.json"
+LATEST = os.environ.get("JHARNESS_SECCOMP_LATEST") or "https://raw.githubusercontent.com/moby/profiles/main/seccomp/default.json"
 
 # What bubblewrap needs besides. clone: with the flags for namespaces, which the default refuses. unshare: only the sandbox of builds and
 # git, not that of agent code. clone3 stays refused as if the kernel lacked it, so the C library uses clone.
@@ -69,8 +70,13 @@ def check(root):
 
 
 def upstream():
-    with urllib.request.urlopen(LATEST, timeout=30) as r:
-        now = r.read(1 << 20)
+    try:
+        with urllib.request.urlopen(LATEST, timeout=30) as r:
+            now = r.read(1 << 20)
+    except OSError as e:
+        # Not a reason to call the whole night red, but nobody may take it for "no change".
+        print(f"::warning::Whether Docker's default seccomp profile has changed isn't known: {LATEST} can't be read ({e})")
+        return 0
     if hashlib.sha256(now).hexdigest() == SHA256:
         print(f"Docker's default seccomp profile is still that of {COMMIT}.")
     else:

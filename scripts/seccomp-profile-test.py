@@ -73,6 +73,13 @@ class Cases(unittest.TestCase):
         # Every rule for sockets has the family as its condition.
         self.assertTrue(all("args" in r for n, r in rules(text) if n == "socket"))
 
+    def test_a_base_that_cant_be_asked_for_is_a_warning(self):
+        for latest, says in ((f"file://{self.root}/none", "isn't known"), (f"file://{self.root}/{PROFILE}", "has changed since"), (f"file://{self.root}/{BASE}", "is still that of")):
+            p = subprocess.run([sys.executable, "-I", SCRIPT, "upstream"], capture_output=True, text=True, check=False, env={"JHARNESS_SECCOMP_LATEST": latest})
+            self.assertEqual(0, p.returncode, p.stderr)
+            self.assertIn(says, p.stdout)
+            self.assertEqual(says != "is still that of", p.stdout.startswith("::warning::"))
+
     def test_one_name_can_be_left_out(self):
         whole = {n for n, r in rules(run("write", "-")[1]) if "args" not in r}
         for name in ("clone", "mount", "pivot_root", "umount2", "unshare"):

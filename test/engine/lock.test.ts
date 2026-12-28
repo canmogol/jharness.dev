@@ -41,7 +41,9 @@ describe.if(LINUX)("a running engine", () => {
   // With 0 the kernel would still hand a crashed engine's memory to the system's crash reporter, and the host would wait for that.
   test("leaves no dump of a crash", async () => {
     const pid = await running({ cgroup: "none" });
-    expect(/^Max core file size\s+(\S+)\s+(\S+)/m.exec(of(pid, "limits"))!.slice(1)).toEqual(["1", "1"]);
+    // A process can't raise the limit it was started with, and a pod's is 0: no dump there either.
+    const core = (p: number): string[] => /^Max core file size\s+(\S+)\s+(\S+)/m.exec(of(p, "limits"))!.slice(1), least = core(process.pid)[1] === "0" ? "0" : "1";
+    expect(core(pid)).toEqual([least, least]);
   });
   test("starts where core dumps are off, or CPU time is short, for all that a user starts", () => {
     const code = `import { Engine, PROFILES } from ${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")};

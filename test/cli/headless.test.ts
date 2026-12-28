@@ -422,6 +422,19 @@ describe("MainTest", () => {
       expect(c.logged("session.started")).toHaveLength(9);
     } finally { await server.stop(true); }
   });
+  test("a session that is resumed where no agent code can run ends with 2 too, and is there to go on with", async () => {
+    const c = new Cli(), session = { engine: { ...TEST_ENGINE, without: "a reason" } }, at = ["--home", c.home, "--cwd", c.ws];
+    expect(await c.run("--replay", c.replay("The number is 7."), "-p", "remember 7")).toBe(0);
+    const { session: id } = await find(c.home, c.ws, null);
+    for (const how of [["--resume"], ["--resume", id]]) {
+      expect(await c.bare([...at, "--replay", c.replay("never sent"), ...how, "--output", "json", "-p", "what number?"], { session })).toBe(2);
+      expect(c.result).toEqual({ type: "result", session: id, stopReason: "error", error: "The agent can't run any code here, so it can't do its work: a reason", exitCode: 2 } as never);
+    }
+    expect(await c.bare([...at, "--replay", c.replay("never sent"), "--fork", id, "--output", "json", "-p", "x"], { session })).toBe(2);
+    expect(c.result["session"], "a fork is a session of its own").not.toBe(id);
+    expect(await c.run("--replay", c.replay("You said 7."), "--resume", id, "-p", "what number?")).toBe(0);
+    expect((await find(c.home, c.ws, id)).conversation.map(m => m.content)).toEqual(["remember 7", "The number is 7.", "what number?", "You said 7."]);
+  });
   test.skipIf(!MAC)("aFolderByAReservedNameEndsWithAPlainMessage", async () => {
     const c = new Cli(), r = c.replay("hi");
     for (const [home, ws] of [["/.nofollow" + c.home, c.ws], [c.home, "/.nofollow" + c.ws], ["/.resolve/0" + c.home, c.ws]] as const) {

@@ -3,7 +3,7 @@
 
   scripts/container-check.py [--machine] [--only TEXT]
 
-- With both profiles the built program runs agent code, git and ripgrep, and says that children share the container's /proc.
+- With both profiles the built program runs agent code, git and ripgrep, and says that children share the container's /proc; the machine's is never shared.
 - Each of the five system calls that the seccomp profile adds is needed: without it agent code or children don't start (AC-03).
 - What must stay refused is refused, and by the profiles: a control with all mounts allowed shows what the kernel alone would let pass (AC-04).
 - Without a profile, as root, or where the machine turns user namespaces off, the program names the reason, and a run with -p ends with 2 (AC-13, AC-14).
@@ -138,6 +138,14 @@ def works():
     check("both profiles: sandbox.os says so", box.get("available") is True and box.get("proc") == "shared" and box.get("confined", {}).get("seccomp") is True, box)
     if APPARMOR:
         check("both profiles: sandbox.os names AppArmor's", box.get("confined", {}).get("apparmor") == "jharness", box)
+
+
+def machine_proc():
+    """With the machine's processes in sight nothing of it is shared: agent code runs, and what needs a child says why it doesn't."""
+    code, events, _, err = session("--pid", "host")
+    box = (events.get("sandbox.os") or [{}])[0]
+    check("--pid=host: agent code runs, and no build sees the machine's /proc", code == 0 and "SAID 42 | NO git" in err and "NO tool" in err, err)
+    check("--pid=host: sandbox.os says why", box.get("available") is False and "proc" not in box and "can't mount a /proc of its own" in box.get("reason", ""), box)
 
 
 def needed():
@@ -277,7 +285,7 @@ def main():
     a.add_argument("--only", default="")
     o = a.parse_args()
     os.makedirs(ROOT + "/work", exist_ok=True)
-    parts = {"works": works, "needed": needed, "refused": lambda: refused(o.machine), "messages": lambda: messages(o.machine), "peers": lambda: peers(o.machine)}
+    parts = {"works": works, "machine": machine_proc, "needed": needed, "refused": lambda: refused(o.machine), "messages": lambda: messages(o.machine), "peers": lambda: peers(o.machine)}
     for name, part in parts.items():
         if o.only in name:
             part()

@@ -9,7 +9,9 @@ import argparse, json, os, platform, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.makedirs(ROOT + "/work/results", exist_ok=True)
 MAC = sys.platform == "darwin"  # no cgroups there, so no cut-off either
-OVER = 256 if MAC else 64  # MB over the limit: on macOS only the host's look every few milliseconds stops what grows (D-302)
+# MB over the limit. On macOS, and on Linux without a cgroup, only the host's look every few milliseconds stops what grows (D-302): at most 10, in which a heap
+# that is filled as fast as can be takes 60 MB more (measured on CI's runners, 50 to 66 over the limit).
+OVER = 256 if MAC else 128 if "--no-cgroup" in sys.argv else 64
 WRAP = [] if MAC or "--no-scope" in sys.argv else ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0"]
 # This machine's results have no suffix; those of others are named after them.
 SUFFIX = "" if (sys.platform, platform.machine()) == ("linux", "x86_64") else "-" + ("macos" if MAC else "linux") + "-" + platform.machine().replace("aarch64", "arm64")

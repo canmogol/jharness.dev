@@ -2,7 +2,7 @@
 # Runs a command in a container as a pod would have it: no capability, no new privileges, a normal user, Docker's own limits on /proc and
 # /sys, and the two profiles of containers/ (spec 247). For the job `container` and for scripts/container-check.py.
 #
-#   scripts/in-container.sh [--seccomp FILE|default] [--apparmor NAME|default] [--as USER] [--memory SIZE] [--env NAME=VALUE]... COMMAND...
+#   scripts/in-container.sh [--seccomp FILE|default] [--apparmor NAME|default] [--as USER] [--memory SIZE] [--pid host] [--env NAME=VALUE]... COMMAND...
 #
 # The programs in it are this machine's: /usr, but for /usr/sbin, and /opt are mounted read-only, so that a test finds the same tools inside as outside, and is
 # skipped in neither or in both. The image only gives the rest of a system's folders. The home and this checkout are the same too; /tmp and
@@ -11,7 +11,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${JHARNESS_TEST_IMAGE:-ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09}
-seccomp=$ROOT/containers/jharness.seccomp.json apparmor=jharness user=$(id -u):$(id -g) memory=6g env=()
+seccomp=$ROOT/containers/jharness.seccomp.json apparmor=jharness user=$(id -u):$(id -g) memory=6g env=() more=()
 if [ -n "${JAVA_HOME:-}" ]; then env+=(-e "JAVA_HOME=$JAVA_HOME"); fi
 while [ $# -gt 1 ]; do
   case $1 in
@@ -19,6 +19,7 @@ while [ $# -gt 1 ]; do
     --apparmor) apparmor=$2 ;;
     --as) user=$2 ;;
     --memory) memory=$2 ;;
+    --pid) more+=(--pid "$2") ;;
     --env) env+=(-e "$2") ;;
     *) break ;;
   esac
@@ -38,5 +39,5 @@ for d in /usr/*/ /opt /etc/passwd /etc/group /etc/alternatives /etc/ssl /etc/jav
 done
 # The volumes for the temporary folders get the image's own mode, and go with the container. A user's runtime folder is there as on the machine: a test asks
 # what of it a child sees.
-exec docker run --rm --init --cap-drop ALL "${options[@]}" --user "$user" --memory "$memory" --memory-swap "$memory" \
+exec docker run --rm --init --cap-drop ALL "${more[@]}" "${options[@]}" --user "$user" --memory "$memory" --memory-swap "$memory" \
   --tmpfs "/run/user/${user%%:*}:mode=700,uid=${user%%:*},gid=${user##*:}" "${mounts[@]}" -v /tmp -v /var/tmp -w "$PWD" -e HOME="$HOME" -e PATH="$PATH" -e CI="${CI:-}" "${env[@]}" "$IMAGE" "$@"
