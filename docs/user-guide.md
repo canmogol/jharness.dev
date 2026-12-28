@@ -103,8 +103,9 @@ Model profiles go in `~/.jharness/settings.json`. `model` names the default; `--
   | Part of the system prompt, in this order | Shared by |
   | --- | --- |
   | JHarness's own rules, the `api` and the examples: the largest part | Every agent, project and session of the same JHarness version |
-  | Tools, MCP servers, instruction files, your `JHARNESS.md`, the workspace, saved functions, skills | The main agent and its subagents, until one of these changes |
-  | A custom agent's part and the note for subagents | Not marked by itself; each agent's later requests read it with the conversation |
+  | Tools and MCP servers | The main agent, its subagents and other sessions with the same tools |
+  | Instruction files, your `JHARNESS.md`, the workspace | The main agent and its subagents, until one of these changes |
+  | Saved functions, skills, a custom agent's part and the note for subagents | Not marked by itself; each agent's later requests read it with the conversation |
 
 - **Request and response bodies.** For debugging a cache miss, compaction, a server's odd reply or a cost that doesn't match the bill, `"logBodies": true` in a profile, or `jharness --log-model-bodies` for one run (every profile, and the System One reviewer), writes each model request and its raw response to `<session>.bodies.jsonl` beside the session log. It is off by default, and only your own `~/.jharness/settings.json` or the flag turns it on: a project's `logBodies` is ignored.
   - Each request is a line with its URL, headers and body as sent, written before it goes; its response is a line with the status, headers, time, the stream as received (SSE lines and all) and how it ended (`complete`, `error` with the reason, `cancelled`). The provider's own lookups (Anthropic's model list, a local server's context) are there too.
