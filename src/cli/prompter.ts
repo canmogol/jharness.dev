@@ -114,7 +114,9 @@ export class TerminalPrompter {
   #stop(t: Ticket): void {
     if (!this.#claim(t, { answer: "deny", by: "stop" })) return;
     t.go.resolve();
-    if (t.state === "asking") this.reader.interrupt();
+    if (t.state !== "asking") return;
+    this.out.silence();
+    this.reader.interrupt();
   }
 
   // ---- Held questions
