@@ -112,7 +112,7 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 | When it acts | At the margin, and earlier the faster the use grows: by what grows in 4 ms, at most a quarter of the limit |
 | Its turn | What is watched gets the lowest priority right after its start, and so does all that it starts. Only where the watch is on |
 | The limit | Read again about once a second, as a pod's can be changed while it runs |
-| Several sessions | Each sees the sandboxes of the others in `/proc`, by the mark in the arguments of their bubblewrap. It leaves the larger run to its session for 10 ms, and as long as memory comes back, then acts itself; the reason says which it was |
+| Several sessions | Each sees the sandboxes of the others under the same limit in `/proc`, by the mark in the arguments of their bubblewrap and by their control group, as the containers of a pod may see each other. It leaves the larger run to its session for 10 ms, and as long as memory comes back, then acts itself; the reason says which it was |
 | Who holds the most | One pass over `/proc` at the moment of the choice, 15 µs for a process: the tree below each run's bubblewrap by parents, `RssAnon` and `VmSwap` of each, and the larger of the shared memory of one process and the files in the sandbox's `/tmp` and `/dev`, which lie in memory |
 | Ending a run | The engine's `halt` with a reason of its own. For processes what a stop does today, which kills them at once. git alone is asked first, for 100 ms, as it leaves its lock files behind otherwise |
 | Ended by the kernel after all | Where the kernel ends a single process (Docker), the count `oom_kill` of `memory.events` has grown when a run was killed by nobody we know: it gets the reason too |

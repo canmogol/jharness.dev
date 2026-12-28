@@ -423,8 +423,8 @@ describe.if(LINUX)("what processes hold", () => {
   test("another JHarness's sandbox is known by its mark", async () => {
     const [bwrap, ...rest] = BWRAP, mark = ["--unsetenv", "JHARNESS_RUN_" + "0".repeat(32)];
     const HOLD = "x = b'x' * (45 << 20); open('/tmp/x', 'wb').write(b'x' * (15 << 20)); import os; os.fork() or os._exit(0)", ends: (() => void)[] = [];
-    const beside = async (...more: string[]): Promise<void> => {
-      const p = Bun.spawn(["/bin/sh", "-c", '"$@" & echo $!; wait', "sh", bwrap!, ...more, ...rest.filter(o => o !== "--die-with-parent"), "/usr/bin/python3", "-I", "-c", HOLD + "\nprint('up', flush=True)\nimport time\ntime.sleep(60)"], { env: {}, stdout: "pipe" }), said = p.stdout.getReader();
+    const beside = async (more: readonly string[], around: readonly string[] = []): Promise<void> => {
+      const p = Bun.spawn([...around, "/bin/sh", "-c", '"$@" & echo $!; wait', "sh", bwrap!, ...more, ...rest.filter(o => o !== "--die-with-parent"), "/usr/bin/python3", "-I", "-c", HOLD + "\nprint('up', flush=True)\nimport time\ntime.sleep(60)"], { env: { ...process.env }, stdout: "pipe" }), said = p.stdout.getReader();
       let text = "";
       // As a session that was started somewhere else: its parent is gone from above it.
       while (!text.includes("up")) text += Buffer.from((await said.read()).value ?? []).toString();
@@ -436,9 +436,15 @@ describe.if(LINUX)("what processes hold", () => {
     try {
       const own = await python(HOLD, bwrap!, ...mark, ...rest), theirs = (): number => count([own]).theirs / MB;
       expect(theirs(), "ours").toBe(0);
-      await beside();
+      await beside([]);
       expect(theirs(), "somebody's, without a mark").toBe(0);
-      await beside(...mark);
+      // Where this machine can give it a group of its own.
+      const scope = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--"], can = Bun.which(scope[0]!) !== null && Bun.spawnSync([...scope, "true"], { stderr: "ignore" }).exitCode === 0;
+      if (can) {
+        await beside(mark, scope);
+        expect(theirs(), "one with a limit of its own").toBe(0);
+      }
+      await beside(mark);
       expect(theirs()).toBeWithin(60, 80);
       await Bun.sleep(100);
       expect(count([own]).leaving, "its dead child only waits to be asked about").toBeFalse();
@@ -446,13 +452,13 @@ describe.if(LINUX)("what processes hold", () => {
     await until("their end", () => count([started[0]!.pid]).theirs === 0);
   });
   test("one that is just going counts only while another JHarness is there", () => {
-    const p = (pid: number, parent: number, more: Partial<Listed> = {}): Listed => ({ pid, parent, name: "x", own: 0, shared: 0, going: false, marked: false, ...more }),
-      me = p(9_000_010, 1, { name: "jharness" }), run = p(9_000_011, 9_000_010, { marked: true, own: 5 }), gone = p(9_000_020, 1, { going: true }), other = p(9_000_030, 1, { name: "jharness" });
+    const p = (pid: number, parent: number, more: Partial<Listed> = {}): Listed => ({ pid, parent, own: 0, shared: 0, going: false, jharness: false, marked: false, ...more }),
+      me = p(9_000_010, 1, { jharness: true }), run = p(9_000_011, 9_000_010, { marked: true, own: 5 }), gone = p(9_000_020, 1, { going: true }), other = p(9_000_030, 1, { jharness: true });
     const leaving = (...all: Listed[]): boolean => count([run.pid], [me, run, ...all], me.pid).leaving;
     expect([leaving(), leaving(gone), leaving(other), leaving(p(9_000_031, 1, { marked: true })), leaving(other, p(3, 2, { going: true }))]).toEqual([false, false, false, false, false]);
     expect([leaving(gone, other), leaving(gone, p(9_000_031, 1, { marked: true }))]).toEqual([true, true]);
     expect(leaving(other, p(9_000_012, run.pid, { going: true })), "our own").toBeFalse();
-    expect(leaving(gone, p(9_000_013, me.pid, { name: "jharness" })), "our guard").toBeFalse();
+    expect(leaving(gone, p(9_000_013, me.pid, { jharness: true })), "our guard").toBeFalse();
   });
   test("nothing for one that is gone, or none", async () => {
     const p = await python("pass");

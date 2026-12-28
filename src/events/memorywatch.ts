@@ -204,24 +204,24 @@ function inFiles(pid: number): number {
 export interface Listed {
   readonly pid: number;
   readonly parent: number;
-  readonly name: string;
   /** Its own memory, in swap too, and what it shares. */
   readonly own: number;
   readonly shared: number;
   /** One that has let go of its memory, which may take the kernel a while; not a dead one that only waits to be asked about. */
   readonly going: boolean;
-  /** Whether it is a bubblewrap that a JHarness started (kin.ts). */
+  /** Whether it is a JHarness, or a bubblewrap that one started (kin.ts), under the same limit as this one: in a pod several containers may see each other. */
+  readonly jharness: boolean;
   readonly marked: boolean;
 }
 function listed(): Listed[] {
-  const all: Listed[] = [];
+  const all: Listed[] = [], group = (pid: string): string => readFileSync(`/proc/${pid}/cgroup`, "latin1"), here = group("self"), own = readFileSync("/proc/self/comm", "latin1").trim();
   for (const pid of readdirSync("/proc")) {
     if (!/^\d+$/.test(pid)) continue;
     try {
       const s = readFileSync(`/proc/${pid}/status`, "latin1"), name = s.slice(6, s.indexOf("\n")), at = (field: string): number => { const i = s.indexOf(`\n${field}:`); return i < 0 ? -1 : i + field.length + 2; },
         kb = (field: string): number => { const i = at(field); return i < 0 ? 0 : parseInt(s.slice(i), 10); };
-      all.push({ pid: Number(pid), parent: kb("PPid"), name, own: (kb("RssAnon") + kb("VmSwap")) * 1024, shared: kb("RssShmem") * 1024, going: at("RssAnon") < 0 && !/^\s*[ZX]/.test(s.slice(at("State"), at("State") + 4)),
-        marked: name === "bwrap" && MARKED.test(readFileSync(`/proc/${pid}/cmdline`, "latin1")) });
+      all.push({ pid: Number(pid), parent: kb("PPid"), own: (kb("RssAnon") + kb("VmSwap")) * 1024, shared: kb("RssShmem") * 1024, going: at("RssAnon") < 0 && !/^\s*[ZX]/.test(s.slice(at("State"), at("State") + 4)),
+        jharness: name === own && group(pid) === here, marked: name === "bwrap" && MARKED.test(readFileSync(`/proc/${pid}/cmdline`, "latin1")) && group(pid) === here });
     } catch { /* it has just ended */ }
   }
   return all;
@@ -243,11 +243,11 @@ export function count(pids: readonly number[], all: readonly Listed[] = pids.len
     const inside = t[1]?.pid;
     return t.reduce((n, p) => n + p.own, 0) + Math.max(0, inside === undefined ? 0 : inFiles(inside), ...t.map(p => p.shared));
   };
-  const mine = tree(self), ours = new Set(mine.map(p => p.pid)), others = all.filter(p => !ours.has(p.pid)), marked = others.filter(p => p.marked);
+  const ours = new Set(tree(self).map(p => p.pid)), others = all.filter(p => !ours.has(p.pid)), marked = others.filter(p => p.marked);
   return {
     runs: pids.map(holds), theirs: Math.max(0, ...marked.map(p => holds(p.pid))),
     // The kernel's own threads, which a container with the machine's processes sees, have no memory at all.
-    leaving: (marked.length > 0 || others.some(p => p.name === mine[0]?.name)) && others.some(p => p.going && p.parent !== 2 && p.pid !== 2),
+    leaving: others.some(p => p.marked || p.jharness) && others.some(p => p.going && p.parent !== 2 && p.pid !== 2),
   };
 }
 
