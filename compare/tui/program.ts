@@ -226,7 +226,6 @@ export class Runs {
       const [ansi, cursor] = await Promise.all([tmux(this.socket, "capture-pane", "-p", "-e", "-t", s).then(t => t.replace(/[\x0e\x0f]/g, "")),
         tmux(this.socket, "display-message", "-p", "-t", s, "#{cursor_x},#{cursor_y} #{pane_dead}")]), now = ansi + cursor;
       if (now !== last) { last = now; since = performance.now(); }
-      // eslint-disable-next-line no-control-regex
       const plain = ansi.replace(/\x1b\[[0-9;:]*m/g, "").replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, ""),
         asks = /\[n\] no[^\n]*: ?$/.test(plain.trimEnd().split("\n").findLast(l => l.includes("[n] no")) ?? "");
       const busy = !asks && /working \d|waiting for the model|Esc stops$/m.test(plain) || first && plain.trim() === "" || /don't trust: (y|n)$/m.test(plain);
