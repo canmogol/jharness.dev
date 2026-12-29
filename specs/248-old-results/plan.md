@@ -1,6 +1,6 @@
 # Plan 248 — Letting go of old results
 
-Spec: `spec.md` · Status: Accepted · Created: 2026-12-28
+Spec: `spec.md` · Status: Done · Created: 2026-12-28
 
 ## Constitution check
 

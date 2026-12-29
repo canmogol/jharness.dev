@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 
 ---
 
@@ -289,6 +289,8 @@ Last updated: 2026-12-28
 | D-312 | The system prompt goes to Claude as up to four blocks, from what never changes to what changes most, with a cache mark after the first three | Accepted; changes D-078; amended 2026-12-28 |
 | D-313 | JHarness in containers and pods: two security profiles as a requirement for each node, builds that see the pod's `/proc`, limits that respect the container's memory, a published image, and `-p` that ends with 2 where no agent code can run | Accepted |
 | D-314 | Old, large results of the agent's code are replaced by a short note, rarely and many at once; `api.oldResult(n)` gives each back | Accepted |
+| D-315 | No formatter: the compact style stays, and `bun lint` is the only check of how code is written | Accepted |
+| D-316 | Claude's message threads aren't used for now | Accepted |
 
 ---
 
@@ -5205,6 +5207,10 @@ Questions raised during design, the answers given, and why each mattered.
 | Q288 | Are copies kept, which the agent reads with `api.oldResult(n)`? | Yes: a build or a commit must not run twice just to read its output | The user, 2026-12-28, spec 248 | D-314 |
 | Q289 | From which size, and which results stay? | From about 40,000 tokens; the last 5 results stay | The user, 2026-12-28, spec 248 | D-314 |
 | Q290 | A live eval with both models before the merge? | Yes, one, capped at $6 | The user, 2026-12-28, spec 248 | D-314 |
+| Q291 | Does JHarness let go in the middle of work in windows of 200,000 tokens too, where long sessions without pauses cost roughly 5 to 20 % more by estimate? | Yes, as built: no summary replaces the conversation there | The user, 2026-12-29, spec 248 | D-314 |
+| Q292 | May a release publish the container image with high or critical holes that Debian hasn't mended? | Yes: they are listed, and a release stops when one has a fix | The user, 2026-12-29, spec 247 | D-313 |
+| Q293 | A formatter for TypeScript? | No, only the linter | The user, 2026-12-29, spec 249 | D-315 |
+| Q294 | Message threads for Claude now? | Leave them for now | The user, 2026-12-29 | D-316 |
 
 ---
 
@@ -5347,7 +5353,7 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 **Constitution:** version 2.3. Article III says that in a container the container's own memory limit holds for JHarness and agent code together. No article is loosened.
 
 ## D-314 — Letting go of old results
-**Status: Accepted by the user, 2026-12-28.** Spec 248, which is being built.
+**Status: Accepted by the user, 2026-12-28.** Spec 248.
 
 **Decision:** Before a request, JHarness may replace old, large results of the agent's code by their first and last 300 characters and a note. `api.oldResult(n)` gives the whole result back, to the agent that made it.
 
@@ -5368,3 +5374,25 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 - *A note that says "run the code again", without copies:* a build or a commit would run twice, and a file may have changed.
 - *Asking a model what is still needed:* a request each time.
 - *Letting go after every step:* the cache would be lost each time, which costs more than it saves.
+
+## D-315 — No formatter
+**Status: Accepted by the user, 2026-12-29.** Spec 249.
+
+**Decision:** The code keeps its compact style: lines up to 160 characters, small functions on one line. `bun lint` checks what code does wrong; nothing checks or changes its layout.
+
+**Why:** `bun fmt` opens every one-line function, and no option prevents that. 594 files would change and 122,891 lines become 174,469, 42 % more.
+
+**Rejected:** `bun fmt` with a width of 160; a formatter of our own.
+
+## D-316 — No message threads for now
+**Status: Accepted by the user, 2026-12-29.**
+
+**Decision:** JHarness goes on sending Claude the whole conversation with each request. The roadmap item stays open.
+
+**Why:** Anthropic's message threads (a beta) let a request send only the new messages, but:
+
+- A thread keeps the reply with its thinking. JHarness leaves thinking out (D-046); kept, it is paid for again and fills the window.
+- They save no money: the price is the same, and prompt caching works as before.
+- No wait was seen that they would shorten: 177 requests of 36 to 91 KB waited 1.7 to 1.9 seconds for an answer, whatever their size.
+
+**Look again** when a thread can leave thinking out, or when large conversations over slow connections turn out to wait.

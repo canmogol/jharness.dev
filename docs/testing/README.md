@@ -172,7 +172,7 @@ as the tables above say. "Planned" names the row under "JHarness on Bun" in the 
 | Flaky test report, no retries | Here | `scripts/flaky-report.py`, on Bun's reports |
 | Sandbox skips | Here, in another way | A test that needs the OS sandbox fails without one. `scripts/test-files.py` names every skipped test, and the job named after the target fails when a test file didn't run |
 | Compiler warnings, Error Prone | Here | `bun check` with strict settings, and `bun lint` with the rules that need types (spec 249) |
-| Checkstyle, Java format | Partly | `bun lint` has no rules about layout. A formatter is the user's choice: "A formatter for TypeScript" |
+| Checkstyle, Java format | Partly | `bun lint` has no rules about layout. No formatter, on purpose (D-315) |
 | SpotBugs with FindSecBugs | Here | CodeQL looks for security faults, `bun lint` for the others |
 | Unused code | Here | `bun check` finds unused locals and imports, `bun lint` unused private fields, `scripts/unused.ts` unused exports. Unused methods of a class aren't looked for |
 | CodeQL | Here | On the TypeScript and JavaScript |
@@ -236,7 +236,6 @@ test writes its doc into `docs/testing/` and its rows into the tables above.
 
 | Roadmap row | Test work |
 | --- | --- |
-| A formatter for TypeScript | Whether to have one: `bun fmt` would make the code 42 % longer |
 | Test strength | Coverage floors, nightly fuzzing, mutation tests for the security code. It isn't known yet how well the tools work with Bun |
 | Speed | Baselines and limits for the benchmarks |
 | An alert when a new Bun version is out | A Bun with a known fault is noticed |

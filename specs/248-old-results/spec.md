@@ -1,6 +1,6 @@
 # Spec 248 — Letting go of old results
 
-Status: Accepted by the user, 2026-12-28 (Q-1 to Q-4) · Phase: Bun · Created: 2026-12-28
+Status: Done; accepted by the user, 2026-12-28 (Q-1 to Q-4), and kept as built, 2026-12-29 · Phase: Bun · Created: 2026-12-28
 
 ## Summary
 

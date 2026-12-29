@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: a182753802825af0b38ed743fa73204b680d1346 -->
+<!-- last-commit: a77ddc62cd79e020f8c88666dda7b0087ebec63d -->
+
+## 2026-12-29 · 248 Letting go of old results
+
+- In long sessions JHarness replaces old, large results of the agent's code by their first and last 300 characters and a note, rarely and many at once: `▸ let go of 14 old results: about 82,000 → 31,000 tokens`. The last 5 results stay, as do your messages, your files and the agent's replies. The agent reads each one again, as it was, with the new call `api.oldResult(n)`.
+- Estimated: with a window of 1,000,000 tokens long sessions cost 22 % to 66 % less, with 200,000 and pauses up to about a third less. With 200,000 and no pauses they cost roughly 5 % to 20 % more, but no summary replaces the conversation.
+- `agent.letGoAt` in the settings says from how many tokens on (40,000); `0` turns it off. `/context` shows what went last. Short sessions don't change.
+- Sessions of 0.0.7 open, and 0.0.7 opens these.
+- Decided: no formatter for JHarness's code (D-315), and no message threads for now (D-316).
 
 ## 2026-12-29 · 249 Code checks for TypeScript
 
