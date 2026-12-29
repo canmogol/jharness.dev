@@ -93,11 +93,13 @@ const WAYS: readonly (readonly [string, string, string])[] = [
   ["no-restricted-syntax", "", "globalThis.Bun.spawn(['id']);"], ["no-restricted-syntax", "", "globalThis['fetch']('u');"], ["no-restricted-syntax", "", "{ const { process: p } = globalThis; p; }"],
   ["no-restricted-syntax", "", "run('NODE_TLS_REJECT_UNAUTHORIZED=0');"], ["no-restricted-syntax", "", "run(`NODE_TLS_REJECT_UNAUTHORIZED=${0}`);"],
   ["no-restricted-properties", "Bun.file", "Bun.file('s3://bucket/key');"],
+  ["no-restricted-syntax", "", 'import { go } from "../../assets/helper.ts";'], ["no-restricted-syntax", "", 'export * from "../../examples/helper.ts";'],
+  ["no-restricted-syntax", "", 'await import("../../assets/helper.ts");'], ["no-restricted-syntax", "", 'import { go as g2 } from "../../assets/helper.ts" with { type: "ts" };'],
   ["bun/no-restricted-text", "", "run('sh');"], ["bun/no-restricted-text", "", '["/bin/bash", "-c"];'], ["bun/no-restricted-text", "", "run(`/usr/bin/zsh`);"],
 ];
 /** What may stand anywhere. */
 const FINE = `import { Socket } from "./x.ts"; import type { Server } from "node:net"; import type { Subprocess } from "bun"; import { userInfo } from "node:os";
-userInfo().homedir; process.platform; process.stdout.write("fetch"); await Bun.sleep(1); new URL("./x.ts", import.meta.url); await import("./x.ts");
+userInfo().homedir; process.platform; process.stdout.write("fetch"); await Bun.sleep(1); new URL("./x.ts", import.meta.url); await import("./x.ts"); import t from "../../assets/t.js" with { type: "text" };
 const x = (e: Error, o: { readonly process: number; Bun?: Bun.Encoding }) => [e.constructor === Error, e.constructor.name, { process: 1 }];
 class A { process = 1; static Bun = "x"; constructor(readonly fetch: () => void) { this.fetch(); } }
 `;
@@ -111,6 +113,14 @@ describe("LintTest: what a module may do", () => {
     expect(missed.map(w => w[2])).toEqual([]);
     expect(f.get("src/agent/planted.js")!.filter(m => OWNED.test(m.rule)).map(m => m.rule).sort(), "the same in JavaScript").toEqual(["no-restricted-globals", "no-restricted-globals", "no-restricted-properties", "no-restricted-syntax", "no-restricted-syntax"]);
     expect(f.get("src/agent/x.ts")!.filter(m => OWNED.test(m.rule))).toEqual([]);
+  });
+  test("a type that has the name of a global doesn't hide it", () => {
+    const names = (BASE["no-restricted-globals"] as string[]).slice(1).filter(n => n !== "eval"), ways = (n: string): string[] => [`import type { ${n} } from "./x.ts";`, `import { type x as ${n} } from "./x.ts";`, `import type ${n} from "./x.ts";`, `import type * as ${n} from "./x.ts";`];
+    const threads = ['import type { Worker } from "node:worker_threads";', 'import { type Worker } from "node:worker_threads";'];
+    const f = found(planted(Object.fromEntries([...names.flatMap(ways), ...threads].map((w, i) => [`src/agent/w${i}.ts`, w + "\n"]))), ["src"]);
+    expect(names.length).toBeGreaterThan(10);
+    expect([...f].filter(([, all]) => !all.some(m => m.rule === "no-restricted-syntax")).map(([file]) => file)).toEqual([]);
+    expect(f.size).toBe(names.length * 4 + 2);
   });
   test("aFileThatMayDoMoreMayDoOnlyThat", () => {
     const all = [...new Set(MORE.flatMap(o => o.files))], f = found(planted(Object.fromEntries(all.map(p => [p, plants(p)]))), ["src"]);

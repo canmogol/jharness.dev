@@ -48,6 +48,7 @@ shell names, `os.homedir()` and turned-off TLS checks. The files that may do mor
 
 - To let a file do more: an override in `bunfig.toml` with the rule's whole list and the one name more. `test/lint.test.ts` fails when the file doesn't need it, and when the rest of the list isn't the same.
 - To let every file use a new harmless part of Bun: its name in each list of `no-restricted-properties`.
+- Some refuse harmless code too, as they go by names: write `userInfo().homedir` in one piece, and call no field or property `require`.
 - No comment can turn these rules off: the test runs them without comments.
 - It stops mistakes, and code that takes a detour. Code that means to hide what it does still can (`Object.getPrototypeOf`, a name put together at run time): that is what the [adversarial review](adversarial-review.md) is for.
 
