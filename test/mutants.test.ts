@@ -1,0 +1,126 @@
+// scripts/mutants.ts: it plants nothing where a fault could end the user's processes, what it plants elsewhere stays behind its wall, and it finds a hole in the tests.
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { userInfo } from "node:os";
+import { join } from "node:path";
+import { mutants, places, testsOf, wall, where, type FileResult, type Machine } from "../scripts/mutants.ts";
+import { modules } from "../scripts/modules.ts";
+import { cleanUp, dir, file, link, temp } from "./support/help.ts";
+
+afterEach(cleanUp);
+const ROOT = join(import.meta.dir, ".."), LINUX = process.platform === "linux";
+const mine: Machine = { platform: "linux", env: {}, bwrap: "/usr/bin/bwrap" }, ci: Machine = { ...mine, env: { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" } };
+/** A repository with these files. */
+function repo(files: Record<string, string>): string {
+  const root = realpathSync(temp());
+  for (const [f, text] of Object.entries(files)) file(join(root, f), text);
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
+  return root;
+}
+
+describe("a file that may start or end processes", () => {
+  const REFUSED = "planted on CI only";
+  test("is refused outside CI, each that the linter lets do so", () => {
+    const rules = Bun.TOML.parse(readFileSync(join(ROOT, "bunfig.toml"), "utf8")) as { lint: { overrides: { files: string[]; rules: Record<string, unknown> }[] } };
+    const may = rules.lint.overrides.filter(o => { const r = JSON.stringify([o.rules["no-restricted-properties"], o.rules["no-restricted-imports"]]); return /"(kill|spawn|spawnSync)"|bun:ffi/.test(r); })
+      .flatMap(o => o.files);
+    expect(may).toContain("src/process/runner.ts");
+    expect(may).toContain("src/cli/main.ts");
+    expect(may.length).toBeGreaterThan(10);
+    for (const f of may) expect(() => places(ROOT, [f], mine), f).toThrow(REFUSED);
+    for (const f of ["src/process/any.ts", "src/engine/any.ts", "src/engine/worker/realm.js"]) expect(() => where(f, false, mine), f).toThrow(REFUSED);
+  });
+  test("is refused by what it says and by where it really lies", () => {
+    const root = repo({ "src/process/a.ts": "export const a = 1;\n", "src/net/b.ts": "export const b = 1;\n" });
+    link(join(root, "src/net/linked.ts"), "../process/a.ts");
+    dir(root, "src/net");
+    for (const f of ["src/net/linked.ts", "src/net/../process/a.ts", "./src/process/a.ts"]) expect(() => places(root, [f], mine), f).toThrow(REFUSED);
+    for (const code of ["process.kill(1);", 'process["kill"](1);', "const { kill } = process;", "const { kill: end } = process;", "Bun.spawn([]);", "Bun.spawnSync([]);",
+      'import { dlopen } from "bun:ffi";', 'import * as c from "node:child_process";', 'await import("child_process");', 'export * from "bun:ffi";']) {
+      file(join(root, "src/net/c.ts"), code);
+      expect(() => places(root, ["src/net/c.ts"], mine), code).toThrow(REFUSED);
+    }
+    expect(places(root, ["src/net/b.ts"], mine).get("src/net/b.ts")!.where).toBe("wall");
+    for (const f of ["test/a.ts", "src", "../x/src/a.ts", "/src/a.ts"]) expect(() => where(f, false, ci), f).toThrow("no file of src");
+  });
+  test("may be tried on GitHub's own machines, and nowhere else", () => {
+    expect(where("src/process/a.ts", true, ci)).toBe("ci");
+    for (const env of [{}, { CI: "true" }, { GITHUB_ACTIONS: "true" }, { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" }, { RUNNER_ENVIRONMENT: "github-hosted" }])
+      expect(() => where("src/process/a.ts", false, { ...mine, env }), JSON.stringify(env)).toThrow(REFUSED);
+  });
+  test("any other is refused where no wall can be built", () => {
+    for (const m of [{ ...mine, bwrap: null }, { ...mine, platform: "darwin" }]) expect(() => where("src/net/a.ts", false, m)).toThrow("only behind a wall");
+  });
+});
+
+test("the places of a file, each with a fault that is still a program", () => {
+  const code = 'type T = true;\nexport const f = (a: number, b?: { c: boolean }): unknown => {\n  if (!b || a < 1) return a - 1 >= 2;\n  return b.c && true ? a + 1 : b ?? a === 3;\n};\n';
+  const root = repo({ "src/a.ts": code }), all = places(root, ["src/a.ts"], mine).get("src/a.ts")!.places;
+  expect(all.map(p => `${p.line}:${p.column} ${p.code} → ${p.fault}`)).toEqual([
+    "3:7 !b → (!!(b))", "3:7 !b || a < 1 → ((!b || a < 1), true)", "3:7 !b || a < 1 → ((!b || a < 1), false)", "3:7 !b || a < 1 → ((!b) && (a < 1))", "3:13 a < 1 → ((a) <= (1))",
+    "3:27 a - 1 → ((a) + (1))", "3:27 a - 1 >= 2 → ((a - 1) > (2))",
+    "4:10 b.c && true → ((b.c) || (true))", "4:17 true → false", "4:24 a + 1 → ((a) - (1))", "4:32 b ?? a === 3 → ((b) && (a === 3))", "4:37 a === 3 → ((a) !== (3))"]);
+  for (const p of all) expect(() => new Bun.Transpiler({ loader: "ts" }).transformSync(code.slice(0, p.start) + p.fault + code.slice(p.end)), p.fault).not.toThrow();
+});
+
+test("the tests of a file are those that load it, through others too", () => {
+  const root = repo({ "src/a.ts": "export const a = 1;\n", "src/b.ts": 'export * from "./a.ts";\n', "test/help.ts": 'import { a } from "../src/b.ts"; export const h = a;\n',
+    "test/far.test.ts": 'import { h } from "./help.ts"; h;\n', "test/late.test.ts": 'await import("../src/a.ts");\n', "test/other.test.ts": "export {};\n" });
+  const of = testsOf(modules(root, ["src", "test"]));
+  expect([...of.get("src/a.ts")!].sort()).toEqual(["test/far.test.ts", "test/late.test.ts"]);
+  expect([...of.get("src/b.ts")!]).toEqual(["test/far.test.ts"]);
+});
+
+describe.if(LINUX)("planted faults", () => {
+  const SMALL = "export const small = (n: number): boolean => n < 10;\n", head = 'import { expect, test } from "bun:test";\n';
+  const plant = (root: string, files = ["src/a.ts"]): Promise<FileResult[]> => mutants(root, files, { jobs: 2, walled: true });
+  const left = ([r]: FileResult[]): string[] => r!.faults.filter(f => f.result === "survived").map(f => f.fault);
+  test("one that only one test notices survives without that test", async () => {
+    const inner = `${head}import { small } from "../src/a.ts";\ntest("far from the edge", () => { expect([small(1), small(99)]).toEqual([true, false]); });\n`,
+      edge = `${head}import { small } from "../src/a.ts";\ntest("at the edge", () => { expect(small(10)).toBe(false); });\n`;
+    expect(left(await plant(repo({ "src/a.ts": SMALL, "test/inner.test.ts": inner, "test/edge.test.ts": edge })))).toEqual([]);
+    const hole = { "src/a.ts": SMALL, "test/inner.test.ts": inner }, reason = (code: string, why: string): Record<string, string> =>
+      ({ "scripts/mutant-reasons.json": JSON.stringify([{ file: "src/a.ts", code, fault: "((n) <= (10))", reason: why }]) });
+    expect(left(await plant(repo(hole)))).toEqual(["((n) <= (10))"]);
+    const [r] = await plant(repo({ ...hole, ...reason("n < 10", "nobody asks for 10") }));
+    expect(r!.faults.map(f => f.reason)).toEqual(["nobody asks for 10"]);
+    for (const old of [reason("n < 11", "gone"), reason("n < 10", " ")]) await expect(plant(repo({ ...hole, ...old }))).rejects.toThrow("no such place any more: src/a.ts");
+    expect(left(await plant(repo({ "src/a.ts": SMALL, "test/other.test.ts": `${head}test("x", () => { expect(1).toBe(1); });\n` })))).toEqual(["((n) <= (10))"]);
+  }, 60_000);
+  test("one that never ends counts as noticed, and a test that fails without a fault is left out by name", async () => {
+    const root = repo({ "src/a.ts": "export const up = (n: number): number => { let i = 0; while (!(i >= n)) i++; return i; };\nexport const off = (): boolean => false;\n",
+      "test/a.test.ts": `${head}import { off, up } from "../src/a.ts";\ntest("up", () => { expect(up(0)).toBe(0); });\ntest("broken", () => { expect(off()).toBe(true); });\n` });
+    const [r] = await plant(root);
+    expect(r!.leftOut).toEqual(["test/a.test.ts: broken"]);
+    expect(r!.faults.map(f => [f.fault, f.result])).toEqual([["(!!(i >= n))", "timed out"], ["((i) > (n))", "noticed"], ["true", "survived"]]);
+  }, 60_000);
+  test("what one writes doesn't get out", async () => {
+    const marker = `.mutants-${crypto.randomUUID()}`, outside = join(userInfo().homedir, marker);
+    // The fault turns the write on, and the test notices only a write that really went through: in the home that is there, which is empty.
+    const root = repo({ "src/a.ts": `import { existsSync, readdirSync, writeFileSync } from "node:fs";\nimport { userInfo } from "node:os";
+export function write(): string { const home = userInfo().homedir, f = home + "/${marker}"; if (false) try { writeFileSync(f, "x"); return existsSync(f) + " " + readdirSync(home).includes(".ssh"); } catch { return ""; } return ""; }\n`,
+    "test/a.test.ts": `${head}import { write } from "../src/a.ts";\ntest("writes", () => { expect(write()).not.toBe("true false"); });\n` });
+    try {
+      const [r] = await plant(root);
+      expect(r!.faults.filter(f => f.fault === "((false), true)").map(f => f.result)).toEqual(["noticed"]);
+      expect(existsSync(outside)).toBeFalse();
+      expect(readFileSync(join(root, "src/a.ts"), "utf8")).toContain("if (false)");
+    } finally { rmSync(outside, { force: true }); }
+  }, 60_000);
+  test("the wall leaves no way to the machine", async () => {
+    using server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("reached") });
+    const root = repo({ "src/a.ts": SMALL }), copy = join(root, "work/copy"), run = process.env["XDG_RUNTIME_DIR"] ?? "/run/user/0";
+    mkdirSync(copy, { recursive: true });
+    // What is above the copy is an empty folder in there, which goes with the run.
+    const real = [copy, root, ROOT, "/", "/etc", "/usr", "/opt"], name = `mutants-${crypto.randomUUID()}`, kept = [copy, "/", "/etc", "/usr", "/opt"];
+    const code = (folders: string[]): string => `const fs = require("node:fs"), can = f => { try { f(); return true; } catch { return false; } };
+      console.log(JSON.stringify([${JSON.stringify(folders)}.filter(d => can(() => fs.writeFileSync(d + "/${name}", "x"))),
+        fs.existsSync(${JSON.stringify(run + "/bus")}), fs.readdirSync("/proc").filter(p => /^\\d+$/.test(p)).length < 5, can(() => process.kill(${process.pid}, 0)),
+        await fetch("http://127.0.0.1:${server.port}").then(() => true, () => false), Object.keys(process.env).sort().join()]));`;
+    const says = async (...command: string[]): Promise<unknown[]> => JSON.parse(await new Response(Bun.spawn(command).stdout).text()) as unknown[];
+    // The same questions without the wall, so that a "no" below is the wall's. Nothing is written there.
+    expect((await says(process.execPath, "-e", code([]))).slice(0, 5)).toEqual([[], existsSync(run + "/bus"), false, true, true]);
+    expect(await says(...wall(Bun.which("bwrap")!, root, copy), process.execPath, "-e", code(real))).toEqual([real.filter(d => !kept.includes(d)), false, true, false, false, "HOME,LANG,PATH,PWD,TMPDIR"]);
+    expect(real.filter(d => existsSync(join(d, name)))).toEqual([]);
+  });
+});

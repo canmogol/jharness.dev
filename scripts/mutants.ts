@@ -1,0 +1,298 @@
+#!/usr/bin/env bun
+// Would the tests notice a fault? This plants small ones in a file of src, one at a time in a copy of the repository, runs the tests that load the file, and
+// names each fault that none of them noticed (docs/testing/property-fuzz-mutation.md):
+//
+//   bun scripts/mutants.ts [--jobs N] [--within SECONDS] [--at LINE[:COLUMN]] [--json FILE] src/FILE_OR_FOLDER...
+//
+// The places come from the linter's syntax tree, so this file is a plugin of `bun lint` too, as modules.ts is.
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { availableParallelism, userInfo } from "node:os";
+import { dirname, join, normalize, relative } from "node:path";
+import { modules, node, nodes, told, type Context, type Module, type Tree } from "./modules.ts";
+
+// ---- Where a fault may be planted
+
+/** Where a run happens: in a wall of bubblewrap's, or as it is on a machine of CI's that is thrown away afterwards. */
+type Where = "wall" | "ci";
+export interface Machine { readonly platform: string; readonly env: Readonly<Record<string, string | undefined>>; readonly bwrap: string | null }
+const HERE: Machine = { platform: process.platform, env: process.env, bwrap: Bun.which("bwrap") };
+
+/** A runner of our own may be somebody's computer, so only GitHub's count. */
+const onCi = (m: Machine): boolean => m.env["GITHUB_ACTIONS"] === "true" && m.env["RUNNER_ENVIRONMENT"] === "github-hosted";
+/**
+ * Where faults in this file may be planted; it throws when they may not. One wrong sign in the code that ends processes can end every process of the user
+ * (`kill(-1)`), so faults in what may start or end one are planted on CI only, and no option changes that.
+ */
+export function where(file: string, ends: boolean, m: Machine = HERE): Where {
+  if (!/^src\/[^/].*\.(ts|js)$/.test(file) || normalize(file) !== file) throw new Error(`${file} is no file of src`);
+  if (onCi(m)) return "ci";
+  if (ends || /^src\/(process|engine)\//.test(file)) throw new Error(`${file} may start or end processes: a fault there could end all of yours, so it is planted on CI only`);
+  if (m.platform !== "linux" || m.bwrap === null) throw new Error("outside CI faults are planted only behind a wall of bubblewrap's, on Linux");
+  return "wall";
+}
+
+// ---- The places of a file
+
+export interface Place { readonly line: number; readonly column: number; readonly start: number; readonly end: number; readonly code: string; readonly fault: string }
+/** What the plugin says of a file: its places, and whether it names a way to start or end a process. */
+interface Told { readonly places: readonly Omit<Place, "code">[]; readonly ends: boolean }
+
+const TURNED: Readonly<Record<string, string>> = { "<": "<=", "<=": "<", ">": ">=", ">=": ">", "===": "!==", "!==": "===", "==": "!=", "!=": "==", "+": "-", "-": "+",
+  "&&": "||", "||": "&&", "??": "&&" };
+const ENDS = /^(kill|killpg|spawn|spawnSync|dlopen)$/, LIBRARIES = /^(node:)?(child_process|cluster)$|^bun:ffi$/;
+/** A name written as such or as a text. */
+const named = (n: Tree | null): string => n === null ? "" : `${(n["name"] ?? n["value"] ?? "") as string}`;
+
+function create(c: Context & { readonly sourceCode: { readonly text: string } }): Record<string, (n: Tree) => void> {
+  const { text } = c.sourceCode, places: Omit<Place, "code">[] = [];
+  let ends = false;
+  const of = (n: Tree): string => text.slice(n.start, n.end);
+  const add = (n: Tree, fault: string): void => { places.push({ line: n.loc.start.line, column: n.start - text.lastIndexOf("\n", n.start - 1), start: n.start, end: n.end, fault }); };
+  const operator = (n: Tree): void => {
+    const o = TURNED[n["operator"] as string];
+    // In parentheses, as `??` may not stand beside `&&` without.
+    if (o !== undefined) add(n, `((${of(node(n["left"])!)}) ${o} (${of(node(n["right"])!)}))`);
+  };
+  const from = (n: Tree): void => { if (LIBRARIES.test(named(node(n["source"])))) ends = true; };
+  return {
+    BinaryExpression: operator, LogicalExpression: operator,
+    UnaryExpression(n) { if (n["operator"] === "!") add(n, `(!!(${of(node(n["argument"])!)}))`); },
+    Literal(n) { if (typeof n["value"] === "boolean" && n.parent.type !== "TSLiteralType") add(n, String(!n["value"])); },
+    // The condition is still worked out, for what else it does, and its answer isn't looked at.
+    IfStatement(n) { const t = node(n["test"])!; for (const answer of ["true", "false"]) add(t, `((${of(t)}), ${answer})`); },
+    MemberExpression(n) { if (ENDS.test(named(node(n["property"])))) ends = true; },
+    ObjectPattern(n) { if (nodes(n["properties"]).some(p => ENDS.test(named(node(p["key"]))))) ends = true; },
+    ImportDeclaration: from, ImportExpression: from, ExportNamedDeclaration: from, ExportAllDeclaration: from,
+    "Program:exit"(n) { c.report({ node: n, message: JSON.stringify({ places, ends } satisfies Told) }); },
+  };
+}
+export default { meta: { name: "mutants" }, rules: { list: { create } } };
+
+/** The places of these files, by path from `root`; it throws when faults may not be planted in one of them. */
+export function places(root: string, files: readonly string[], m: Machine = HERE): Map<string, { readonly places: Place[]; readonly where: Where }> {
+  // Links and `..` are gone before a path is looked at. The first look is at the name alone, before anything reads the file.
+  const top = realpathSync(root), real = [...new Set(files.map(f => relative(top, realpathSync(join(top, f)))))];
+  for (const f of real) where(f, false, m);
+  const all = told({ name: "mutants", path: import.meta.path }, top, real) as Map<string, Told>;
+  return new Map(real.map(f => {
+    const t = all.get(f)!, text = readFileSync(join(top, f), "utf8");
+    return [f, { where: where(f, t.ends, m), places: t.places.map(p => ({ ...p, code: text.slice(p.start, p.end) })).sort((a, b) => a.start - b.start || a.end - b.end) }];
+  }));
+}
+
+// ---- The tests of a file
+
+/** The test files that load each file of src, themselves or through others. */
+export function testsOf(files: ReadonlyMap<string, Module>): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const test of files.keys()) if (test.endsWith(".test.ts")) {
+    const seen = new Set<string>(), next = [test];
+    for (let f = next.pop(); f !== undefined; f = next.pop()) {
+      const m = files.get(f);
+      if (seen.has(f) || m === undefined) continue;
+      seen.add(f);
+      for (const { from } of [...m.imports, ...m.passes]) if (from.startsWith(".")) next.push(normalize(join(dirname(f), from)));
+    }
+    for (const f of seen) if (f.startsWith("src/")) out.set(f, (out.get(f) ?? new Set()).add(test));
+  }
+  return out;
+}
+
+// ---- One run
+
+interface Run {
+  readonly timedOut: boolean;
+  readonly ok: boolean;
+  readonly passed: number;
+  readonly failed: ReadonlySet<string>;
+  readonly ms: number;
+  /** Of each file, by path, its lines with code and whether the run came by; null when that wasn't counted. */
+  readonly lines: ReadonlyMap<string, ReadonlyMap<number, boolean>> | null;
+}
+const MEMORY = "3G", CAPPED = join(import.meta.dir, "capped.sh");
+/** What a copy shares with the repository, as no fault changes it. */
+const SHARED = ["node_modules", "tools", "bin", "third_party"];
+
+/**
+ * Everything can be read, and nothing written but an empty home and /tmp that go with the run; no process, socket or network of the machine is there.
+ * `counts` is a folder that a run without a fault leaves its counts in.
+ */
+export function wall(bwrap: string, root: string, copy: string, counts: string | null = null): string[] {
+  const home = userInfo().homedir, bun = dirname(process.execPath), keep = [...SHARED.map(s => join(root, s)).filter(existsSync), bun, copy];
+  return [bwrap, "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
+    "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", ...["/run", "/tmp", "/var/tmp", "/home", home].filter(existsSync).flatMap(d => ["--tmpfs", d]),
+    ...keep.flatMap(k => ["--ro-bind", k, k]), ...counts === null ? [] : ["--bind", counts, counts], "--clearenv", ...Object.entries({ PATH: `${bun}:/usr/local/bin:/usr/bin:/bin`, HOME: home, LANG: "C.UTF-8", TMPDIR: "/tmp" }).flatMap(e => ["--setenv", ...e]),
+    "--chdir", copy, "--"];
+}
+class Copy {
+  readonly path: string;
+  constructor(private readonly root: string, readonly to: string) {
+    this.path = to;
+    mkdirSync(to, { recursive: true });
+    const p = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, env: { PATH: process.env["PATH"] } });
+    if (p.exitCode !== 0) throw new Error("git ls-files: " + p.stderr.toString());
+    for (const f of p.stdout.toString().split("\0")) if (f !== "" && !f.startsWith("work/") && existsSync(join(root, f))) cpSync(join(root, f), join(to, f), { recursive: true, verbatimSymlinks: true });
+    for (const s of SHARED) if (existsSync(join(root, s)) && !existsSync(join(to, s))) symlinkSync(join(root, s), join(to, s));
+  }
+  /** Runs a test file without a fault, and counts what it comes by. Counting makes it slower, which a test may not stand. */
+  async plain(at: Where, test: string, limitMs: number): Promise<Run> {
+    const counted = await this.run(at, test, limitMs, undefined, true);
+    if (counted.ok) return counted;
+    const run = await this.run(at, test, limitMs);
+    return same(counted, run) ? { ...run, lines: counted.lines } : run;
+  }
+  /** Runs a test file, with `text` in the place of one file's when it is given. */
+  async run(at: Where, test: string, limitMs: number, change?: { readonly file: string; readonly text: string }, count = false): Promise<Run> {
+    const target = change && join(this.path, change.file), before = target === undefined ? "" : readFileSync(target, "utf8");
+    if (target !== undefined) writeFileSync(target, change!.text);
+    try {
+      const counts = count && change === undefined ? this.path + "-counts" : null;
+      if (counts !== null) { rmSync(counts, { recursive: true, force: true }); mkdirSync(counts); }
+      const own = [process.execPath, "test", "./" + test, ...counts === null ? [] : ["--coverage", "--coverage-reporter=lcov", "--coverage-dir=" + counts]], start = performance.now();
+      const p = Bun.spawn([CAPPED, MEMORY, ...at === "wall" ? wall(HERE.bwrap!, this.root, this.path, counts) : [], ...own],
+        { cwd: this.path, env: process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: Math.ceil(limitMs), killSignal: "SIGKILL" });
+      const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]), said = out + err, ms = performance.now() - start;
+      return { lines: counts === null ? null : linesOf(join(counts, "lcov.info")), ms, timedOut: code !== 0 && ms >= limitMs, ok: code === 0, passed: Number(/^ (\d+) pass$/m.exec(said)?.[1] ?? 0),
+        failed: new Set([...said.matchAll(/^\(fail\) (.*?)(?: \[[\d.]+m?s\])?$/gm)].map(x => x[1]!)) };
+    } finally { if (target !== undefined) writeFileSync(target, before); }
+  }
+}
+
+/** An lcov file's lines. */
+function linesOf(path: string): Run["lines"] {
+  if (!existsSync(path)) return null;
+  return new Map(readFileSync(path, "utf8").split("end_of_record").flatMap(r => {
+    const file = /^SF:(.*)$/m.exec(r)?.[1];
+    return file === undefined ? [] : [[file, new Map([...r.matchAll(/^DA:(\d+),(\d+)/gm)].map(m => [Number(m[1]), m[2] !== "0"] as const))] as const];
+  }));
+}
+/** Whether a test may notice a fault here: not when it came by none of its lines. A line that isn't counted says nothing. */
+function reaches(run: Run, file: string, p: Place): boolean {
+  if (run.lines === null) return true;
+  const lines = run.lines.get(file), own = Array.from({ length: p.code.split("\n").length }, (_, i) => lines?.get(p.line + i)).filter(l => l !== undefined);
+  return lines === undefined ? false : own.length === 0 || own.includes(true);
+}
+
+// ---- A file's faults
+
+interface Ready { readonly test: string; readonly run: Run; found: number }
+/**
+ * `by` is the test file that noticed it, and `tried` how many had their turn: none when no test comes by the place. `reason` says of one that survived why it
+ * changes nothing for anyone.
+ */
+export interface Fault extends Place {
+  readonly result: "noticed" | "timed out" | "survived";
+  readonly by: string | null;
+  readonly tried: number;
+  readonly reason: string | null;
+}
+export interface FileResult {
+  readonly file: string;
+  readonly faults: Fault[];
+  /** Tests that fail here without a fault, as those that need our own sandbox do behind the wall, by "FILE" or "FILE: NAME". */
+  readonly leftOut: string[];
+  /** Test files whose turn never came, as `within` was over. */
+  readonly notRun: string[];
+}
+export interface Options {
+  readonly jobs?: number;
+  /** How long the tests may take that a fault is tried with, in milliseconds, by their time without one; the slowest are left. */
+  readonly withinMs?: number;
+  readonly only?: (p: Place) => boolean;
+  /** Behind the wall on CI too. */
+  readonly walled?: boolean;
+  readonly say?: (line: string) => void;
+}
+const WITHIN_MS = 60_000;
+
+/** Why faults that no test can notice change nothing (scripts/mutant-reasons.json). They are named by their code, as lines move. */
+interface Reason { readonly file: string; readonly code: string; readonly fault: string; readonly reason: string }
+const oneLine = (s: string): string => s.replace(/\s+/g, " ");
+function reasonsOf(root: string): Reason[] {
+  const f = join(root, "scripts/mutant-reasons.json");
+  return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) as Reason[] : [];
+}
+/** Entries that name no place of these files any more, or give no reason. */
+export function stale(reasons: readonly Reason[], found: ReadonlyMap<string, { readonly places: readonly Place[] }>): string[] {
+  return reasons.filter(r => found.has(r.file) && (r.reason.trim() === "" || !found.get(r.file)!.places.some(p => isOf(r, r.file, p)))).map(r => `${r.file}: ${r.code} → ${r.fault}`);
+}
+const isOf = (r: Reason, file: string, p: Place): boolean => r.file === file && r.code === oneLine(p.code) && r.fault === oneLine(p.fault);
+
+/** Work that `n` do side by side, each with what is its own. */
+async function shared<T, W>(workers: readonly W[], work: readonly T[], one: (w: W, t: T) => Promise<void>): Promise<void> {
+  const left = [...work];
+  await Promise.all(workers.map(async w => { for (let t = left.shift(); t !== undefined; t = left.shift()) await one(w, t); }));
+}
+export async function mutants(root: string, files: readonly string[], o: Options = {}): Promise<FileResult[]> {
+  const top = realpathSync(root), { say = (): void => {}, withinMs = WITHIN_MS } = o, found = places(top, files, o.walled === true ? { ...HERE, env: {} } : HERE);
+  const tests = testsOf(modules(top, ["src", "test"])), base = join(top, "work"), out: FileResult[] = [];
+  const reasons = reasonsOf(top), old = stale(reasons, found);
+  if (old.length > 0) throw new Error(`scripts/mutant-reasons.json: no reason, or no such place any more: ${old.join("; ")}`);
+  mkdirSync(base, { recursive: true });
+  const own = mkdtempSync(join(base, "mutants-")), copies = Array.from({ length: o.jobs ?? 4 }, (_, i) => new Copy(top, join(own, String(i))));
+  const known = timesOf(top);
+  /** What each test file does without a fault. */
+  const plain = new Map<string, Promise<Run>>();
+  try {
+    for (const [file, { places: all, where: at }] of found) {
+      const names = [...tests.get(file) ?? []].sort((a, b) => (known.get(a) ?? 0) - (known.get(b) ?? 0)), leftOut: string[] = [], ready: Ready[] = [];
+      let sum = 0;
+      const chosen = names.filter(t => (sum += known.get(t) ?? 0) <= withinMs), notRun = names.filter(t => !chosen.includes(t));
+      await shared(copies, chosen, async (copy, test) => {
+        const first = !plain.has(test), run = plain.get(test) ?? copy.plain(at, test, 10_000 + 5 * Math.max(5000, known.get(test) ?? 0));
+        plain.set(test, run);
+        const r = await run;
+        if (first && !r.ok && at === "ci") throw new Error(`${test} fails without a fault: ${[...r.failed].join(", ") || "it timed out"}`);
+        if (r.ok || r.passed > 0 && r.failed.size > 0) ready.push({ test, run: r, found: 0 });
+        leftOut.push(...r.ok ? [] : r.passed === 0 || r.failed.size === 0 ? [test] : [...r.failed].map(n => `${test}: ${n}`));
+      });
+      const text = readFileSync(join(top, file), "utf8"), faults: Fault[] = [];
+      await shared(copies, all.filter(o.only ?? (() => true)), async (copy, p) => {
+        const change = { file, text: text.slice(0, p.start) + p.fault + text.slice(p.end) };
+        let result: Fault["result"] = "survived", by: string | null = null, tried = 0;
+        // First the test that noticed the most so far, then the fastest.
+        for (const r of ready.filter(t => reaches(t.run, file, p)).sort((a, b) => b.found - a.found || a.run.ms - b.run.ms)) {
+          const run = await copy.run(at, r.test, 5000 + 4 * r.run.ms, change);
+          tried++;
+          if (same(run, r.run)) continue;
+          r.found++;
+          [result, by] = [run.timedOut ? "timed out" : "noticed", r.test];
+          break;
+        }
+        faults.push({ ...p, result, by, tried, reason: result === "survived" ? reasons.find(r => isOf(r, file, p))?.reason ?? null : null });
+      });
+      faults.sort((a, b) => a.start - b.start || a.end - b.end);
+      const r = { file, faults, leftOut: leftOut.sort(), notRun };
+      out.push(r);
+      say(told1(r));
+    }
+  } finally { rmSync(own, { recursive: true, force: true }); }
+  return out;
+}
+/** Whether a run did no worse than the one without a fault: tests that failed then too may fail. */
+const same = (run: Run, plain: Run): boolean => !run.timedOut && run.passed >= plain.passed && (run.ok || run.failed.size > 0 && [...run.failed].every(f => plain.failed.has(f)));
+/** What CI measured of each test file, in milliseconds. */
+function timesOf(root: string): Map<string, number> {
+  const f = join(root, "scripts/test-times-Linux.json");
+  return new Map(existsSync(f) ? Object.entries((JSON.parse(readFileSync(f, "utf8")) as { files: Record<string, number> }).files) : []);
+}
+const short = (s: string): string => { const one = oneLine(s); return one.length > 90 ? one.slice(0, 88) + "…" : one; };
+function told1({ file, faults, leftOut, notRun }: FileResult): string {
+  const n = (is: (f: Fault) => boolean): number => faults.filter(is).length, open = (f: Fault): boolean => f.result === "survived" && f.reason === null;
+  return [`${file}: ${faults.length} faults, ${n(open)} survived, ${n(f => f.reason !== null)} more change nothing, ${n(f => f.result === "timed out")} timed out${leftOut.length ? `; left out, as they fail without a fault too: ${leftOut.length}` : ""}${
+    notRun.length ? `; not run, for want of time: ${notRun.length} test files` : ""}`,
+  ...faults.filter(open).map(f => `  ${file}:${f.line}:${f.column} ${short(f.code)} → ${short(f.fault)}${f.tried === 0 ? " (no test comes by)" : ""}`)].join("\n");
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2), files: string[] = [], root = join(import.meta.dir, "..");
+  const value = (name: string): string | undefined => { const i = args.indexOf(name); return i < 0 ? undefined : args.splice(i, 2)[1]; };
+  const jobs = Number(value("--jobs") ?? Math.max(1, availableParallelism() - 2)), within = Number(value("--within") ?? WITHIN_MS / 1000), json = value("--json"), at = value("--at");
+  for (const a of args) files.push(...statSync(join(root, a)).isDirectory() ? [...new Bun.Glob("**/*.{ts,js}").scanSync(join(root, a))].sort().map(f => normalize(join(a, f))) : [normalize(a)]);
+  if (files.length === 0 || args.some(a => a.startsWith("-"))) {
+    console.error("usage: bun scripts/mutants.ts [--jobs N] [--within SECONDS] [--at LINE[:COLUMN]] [--json FILE] src/FILE_OR_FOLDER...");
+    process.exit(2);
+  }
+  const all = await mutants(root, files, { jobs, withinMs: within * 1000, say: l => console.log(l), ...at !== undefined && { only: p => at === `${p.line}:${p.column}` || at === String(p.line) } });
+  if (json !== undefined) writeFileSync(json, JSON.stringify(all, null, 1) + "\n");
+}

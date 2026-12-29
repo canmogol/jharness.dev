@@ -292,5 +292,14 @@
     "tests": [
       "test/process/buildtools.test.ts: BuildToolsTest > gradleWorkerProcessesRunInTheSandbox"
     ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "Faults are planted behind a wall of bubblewrap's, and macOS has none. That the script refuses there is asked on both",
+    "tests": [
+      "test/mutants.test.ts: planted faults"
+    ]
   }
 ]
