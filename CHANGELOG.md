@@ -1,6 +1,13 @@
 # Changelog
 
-<!-- last-commit: ad16e0c34f1f38ca5cf8b7977297e47e0d0499d9 -->
+<!-- last-commit: a862951c6a9bae6ef775959a869ffdaa81b38d77 -->
+
+## 2026-12-29 · 251 Nightly bounds, and a memory limit on macOS
+
+- Fix, on macOS: agent code could hold more memory than its limits allow, as macOS hardly counts what a program gives back and takes again. JHarness now ends a run there when all that its process has in memory passes `engine.MaxIsolateMemory`. On Linux nothing was wrong. 0.0.7 has the fault too.
+- For work on JHarness: the nightly soak and load tests have limits measured with the Bun programs. A session that keeps 32 KB more each turn is found in five minutes, on Linux and on macOS; the old limits let it pass. JHarness itself has no such leak.
+- The nightly run says when a newer Bun is out than the one our programs are built with, and fails once one has been out for 30 days.
+- For JHarness's own tests: a stand-in for the engine sends what the real one never would, and shows that the host trusts nothing of it. Of the small faults planted in the engine's main file the tests notice 86 %, 62 % before.
 
 ## 2026-12-29 · 250 Test strength
 
