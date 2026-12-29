@@ -135,7 +135,7 @@ jobs:
       - name: Benchmarks
         run: |
           . ./env.sh
-          python3 -I scripts/perf-bench.py check bin/here/jharness test/support/bench.ts --bun "$(command -v bun)" --report-only \
+          python3 -I scripts/perf-bench.py check bin/here/jharness test/support/bench.ts --bun "$(command -v bun)" \
             --baseline "scripts/perf-baselines/$TARGET.json" --out "perf-$TARGET.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

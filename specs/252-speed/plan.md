@@ -23,6 +23,18 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-29
 | Results over 1.5 times the middle one, by milliseconds | Best of eleven: 1 of 122 on arm64 (a machine six times slower), 0 of 121 on amd64, 1 to 3 of 72 on macOS |
 | The same, set against the machine's own speed (`--version` as the yardstick) | None on any system |
 
+## Measured after
+
+On GitHub's machines, each with the old and the new program, the new one twice (run 52629981030):
+
+| Middle of the medians, small turn | Machines | Before | After |
+| --- | --- | --- | --- |
+| amd64 | 6 | 204 ms | 144 and 146 ms |
+| arm64 | 6 | 177 ms | 147 and 148 ms |
+| macOS | 5 | 268 ms | 221 and 211 ms |
+
+By the baselines from these runs all 34 results of the new program pass, and all 17 of one that sleeps 100 ms at its start fail.
+
 ## Design
 
 | Piece | Where |
