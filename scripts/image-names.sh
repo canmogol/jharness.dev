@@ -13,11 +13,11 @@ if [ $# = 3 ]; then grep -Eq '^sha256:[0-9a-f]{64}$' <<< "$digest" || { echo "im
 listed=$(git ls-remote --tags --refs origin 'v*') || { echo "image-names.sh: the tags can't be read, so nobody knows whether $version is the newest" >&2; exit 1; }
 tags=$(sed -n 's|.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' <<< "$listed")
 grep -qxF "$version" <<< "$tags" || { echo "image-names.sh: v$version isn't among the tags of origin" >&2; exit 1; }
-minor=${version%.*} names=()
+minor=${version%.*} names=''
 of_minor=$(grep "^${minor//./\\.}\\." <<< "$tags")
-[ "$(sort -V <<< "$of_minor" | tail -n 1)" != "$version" ] || names+=("$minor")
-[ "$(sort -V <<< "$tags" | tail -n 1)" != "$version" ] || names+=(latest)
+[ "$(sort -V <<< "$of_minor" | tail -n 1)" != "$version" ] || names=$minor
+[ "$(sort -V <<< "$tags" | tail -n 1)" != "$version" ] || names="${names:+$names }latest"
 if [ $# = 3 ]; then
-  for n in "${names[@]}"; do docker buildx imagetools create -t "$name:$n" "$name@$digest" >&2; done
+  for n in $names; do docker buildx imagetools create -t "$name:$n" "$name@$digest" >&2; done
 fi
-echo "${names[*]}"
+echo "$names"
