@@ -4,7 +4,6 @@ import { createServer } from "node:net";
 import { createSocket } from "node:dgram";
 import { dirname, join, relative } from "node:path";
 import type { Event } from "../../src/events/bus.ts";
-import { allEnded } from "../../src/events/kin.ts";
 import * as HiddenHome from "../../src/security/hiddenhome.ts";
 import { Caller } from "../../src/security/permissions.ts";
 import { bubblewrapForTests, ChildSandbox, newProcForTests, noEngine, volumeType } from "../../src/process/childsandbox.ts";
@@ -21,6 +20,7 @@ import { DENIED_FILES, grants, MAX_HIDDEN_FILES, NO_GRANTS, policy, ProxyRoute, 
 import { RootAllowlist } from "../../src/process/rootallowlist.ts";
 import { machRule, quote, seatbeltProfile, userTemp } from "../../src/process/seatbelt.ts";
 import { bubblewrap, NEW } from "../support/bubblewraps.ts";
+import { started } from "../support/started.ts";
 import { cleanUp, dir, file, link, temp } from "../support/help.ts";
 import { box, failure, host, LINUX, MAC, output, policyOf, procOf, runner, runs, sandbox, script, type Box } from "../support/sandbox.ts";
 
@@ -1256,8 +1256,9 @@ describe("the checks at the start", () => {
       for (const [allowed, container, ours] of [[false, false, true], [false, true, false], [true, true, false]] as const) {
         bubblewrapForTests(asked);
         newProcForTests(allowed, container, ours);
-        const s = await ChildSandbox.detect(policyOf(b));
-        expect([s.available, checksLeft(), allEnded()]).toEqual([false, [], true]);
+        const all = started(), s = await ChildSandbox.detect(policyOf(b));
+        expect([s.available, checksLeft(), all.ended()]).toEqual([false, [], true]);
+        expect(all.pids.length).toBeGreaterThanOrEqual(3);
       }
     } finally { bubblewrapForTests(); newProcForTests(null); }
   });

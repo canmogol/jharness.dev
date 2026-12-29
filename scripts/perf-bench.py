@@ -145,15 +145,18 @@ def measure_all(binary, bench, bun):
 
 
 def load_results(paths):
-    """Each metric's measurements, one for each file that has it."""
-    merged = {}
+    """Each metric's measurements, one for each file that has it, and what the files' yardsticks are."""
+    merged, yardsticks = {}, set()
     for path in paths:
         with open(path, encoding="utf-8") as f:
-            for name, m in json.load(f)["metrics"].items():
-                if name not in METRICS:
-                    raise SystemExit(f"{path}: unknown metric {name}")
-                merged.setdefault(name, []).append(m)
-    return merged
+            data = json.load(f)
+        for name, m in data["metrics"].items():
+            if name not in METRICS:
+                raise SystemExit(f"{path}: unknown metric {name}")
+            merged.setdefault(name, []).append(m)
+        if "yardstick_ms" in data["metrics"]:
+            yardsticks.add(data.get("yardstick"))
+    return merged, yardsticks
 
 
 def write_json(path, data):
@@ -252,8 +255,14 @@ def yardstick_of(setup):
     return f"Bun {bun}, program {hashlib.sha256(YARDSTICK.encode()).hexdigest()[:12]}"
 
 
-def update(results, baseline_path, source):
+def update(results, yardsticks, baseline_path, source):
+    now = yardstick_of(SETUP)
+    if yardsticks - {now}:
+        raise SystemExit(f"the results were measured with {', '.join(sorted(map(str, yardsticks)))}, and this is {now}: measure again")
     baseline = load_baseline(baseline_path)
+    if yardsticks and baseline.get("yardstick") != now:
+        # What another Bun or program was measured with says nothing beside these.
+        baseline.pop("metrics", None)
     baseline.setdefault("target", os.path.splitext(os.path.basename(baseline_path))[0])
     metrics = baseline.setdefault("metrics", {})
     for name, runs in results.items():
@@ -261,7 +270,7 @@ def update(results, baseline_path, source):
     if source:
         baseline["source"] = source
     if "yardstick_ms" in results:
-        baseline["yardstick"] = yardstick_of(SETUP)
+        baseline["yardstick"] = now
     write_json(baseline_path, {"target": baseline["target"], **{k: v for k, v in baseline.items() if k not in ("target", "metrics")},
                                "metrics": {k: metrics[k] for k in METRICS if k in metrics}})
 
@@ -294,22 +303,22 @@ def main(argv):
     if a.cmd in measures:
         if a.runs < 1:
             raise SystemExit("--runs must be at least 1")
-        result = {"runs": a.runs, "platform": sys.platform, "metrics": measures[a.cmd][0](a.binary, a.runs)}
+        result = {"runs": a.runs, "platform": sys.platform, "yardstick": yardstick_of(SETUP), "metrics": measures[a.cmd][0](a.binary, a.runs)}
         write_json(a.out, result)
         for name, m in result["metrics"].items():
             print(f"{name}: best {m['best']}, median {m['median']}, first {m['first']}")
         return 0
     if a.cmd == "check":
         text, failed, runs = check(lambda: measure_all(a.binary, a.bench, a.bun), load_baseline(a.baseline), a.baseline)
-        write_json(a.out, {"platform": sys.platform, "metrics": runs[0], **({"again": runs[1]} if len(runs) > 1 else {})})
+        write_json(a.out, {"platform": sys.platform, "yardstick": yardstick_of(SETUP), "metrics": runs[0], **({"again": runs[1]} if len(runs) > 1 else {})})
         print(text)
         return 1 if failed and not a.report_only else 0
-    results = load_results(a.results)
+    results, yardsticks = load_results(a.results)
     if a.cmd == "compare":
         text, failed, _ = compare({k: runs[-1] for k, runs in results.items()}, load_baseline(a.baseline), a.baseline)
         print(text)
         return 1 if failed and not a.report_only else 0
-    update(results, a.baseline, a.source)
+    update(results, yardsticks, a.baseline, a.source)
     print(f"wrote {a.baseline}")
     return 0
 

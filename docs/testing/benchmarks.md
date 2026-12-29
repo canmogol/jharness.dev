@@ -39,6 +39,9 @@ in the place of the fixed program, which wasn't measured then. So many fail for 
 | 1.8 times slower | 78 to 98 % | 98 to 99 % | 88 to 89 % |
 | twice as slow | 97 to 100 % | 99 to 100 % | 96 to 99 % |
 
+Each is one measurement, and CI only fails when two in a row do, so a little less is caught: of a turn made 1.6 times slower about two
+thirds on those machines where it was measured twice, of one twice as slow all.
+
 A change that costs less than half as much again passes: look at the ratios in the table when you work on something that every start or
 step goes through.
 
@@ -76,7 +79,7 @@ python3 -I scripts/perf-bench.py update --baseline scripts/perf-baselines/TARGET
 ```
 
 A baseline names the Bun and the fixed program it holds for. With another Bun `scripts/perf-bench-test.py` fails in the `lint` job until
-there are new baselines: a Bun that starts everything slower would make every limit longer unseen. The `programs` jobs of that pull
+there are new baselines: a Bun that starts everything slower would make every limit longer unseen. `update` takes no results of another one. The `programs` jobs of that pull
 request measure them.
 
 ## Measuring locally

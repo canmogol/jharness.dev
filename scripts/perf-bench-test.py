@@ -261,6 +261,26 @@ os.chmod(sys.argv[4], 0o755)
 
 
 class UpdateTest(unittest.TestCase):
+    def test_results_of_another_bun_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b, now = os.path.join(tmp, "linux-amd64.json"), B.yardstick_of(B.SETUP)
+            def result(name, label):
+                return write(tmp, name, {**({"yardstick": label} if label else {}), "metrics": measured(yardstick_ms=20.0, turn_ms=100.0)})
+            for old in ("Bun 1.4.9, program 000000000000", None):
+                code, out = run("update", "--baseline", b, result("new.json", now), result("old.json", old))
+                self.assertEqual((1, False), (code, os.path.exists(b)), out)
+                self.assertIn("measure again", out)
+            self.assertEqual(0, run("update", "--baseline", b, result("new.json", now))[0])
+            self.assertEqual(now, read(b)["yardstick"])
+
+    def test_nothing_of_another_buns_baseline_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b = write(tmp, "linux-amd64.json", {"target": "linux-amd64", "yardstick": "Bun 1.4.9, program 000000000000",
+                                                "metrics": {"yardstick_ms": 9.0, "turn_ms": 1.0, "startup_ms": 2.0}})
+            new = write(tmp, "new.json", {"yardstick": B.yardstick_of(B.SETUP), "metrics": measured(yardstick_ms=20.0, turn_ms=100.0)})
+            self.assertEqual(0, run("update", "--baseline", b, new)[0])
+            self.assertEqual({"yardstick_ms": 20.0, "turn_ms": 100.0}, read(b)["metrics"])
+
     def test_the_middle_of_several_runs_is_the_baseline(self):
         with tempfile.TemporaryDirectory() as tmp:
             b = os.path.join(tmp, "linux-amd64.json")

@@ -33,6 +33,11 @@ On GitHub's machines, each with the old and the new program, the new one twice (
 | arm64 | 6 | 177 ms | 147 and 148 ms |
 | macOS | 5 | 268 ms | 221 and 211 ms |
 
+Machine by machine the new program takes 0.83 (amd64) and 0.86 (arm64) of the old one's time in the middle. On the usual 185 and 180 ms that is
+153 and 154, about twice what 0.0.6 took: thin. So a second step came with spec 253's pull request: the patterns of shipped tool files are built
+when a field is first asked, and a program is looked for before its folder is checked. On the server: 285 ms before spec 252, 218 with its first step,
+199 with the second, and 265 ms of processor time instead of 334.
+
 By the baselines from these runs all 34 results of the new program pass, and all 17 of one that sleeps 100 ms at its start fail.
 
 ## Design
