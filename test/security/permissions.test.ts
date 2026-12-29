@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { closeSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { EventBus, type Event } from "../../src/events/bus.ts";
+import { Cancel } from "../../src/events/cancel.ts";
 import { changesState, KINDS, yesNoOnly, type Fields, type Kind, type Operation } from "../../src/security/operation.ts";
 import {
   allow, allowAll, around, Caller, defaultGate, deny, modeOf, MODES, noPrompter, PermissionEngine, stricter, Unattended,
@@ -573,3 +574,52 @@ test("folders on the way to saved approvals are closed to others, whatever they 
   expect([dirname(f), dirname(dirname(f)), home + "/.jharness"].map(mode)).toEqual(["700", "700", "700"]);
 });
 test("a mode may be written with an underscore, as in 0.0.4", () => expect(modeOf("ACCEPT_EDITS")).toBe("accept-edits"));
+
+describe("rules that only these tests ask about", () => {
+  const saved = (): string | null => { const f = ProjectRules.fileFor(home, ws); return exists(f) ? readFileSync(f, "utf8") : null; };
+  test("an agent whose limit is taken away has the session's mode again", async () => {
+    const e = engine("auto", "deny");
+    e.limit("sub-1", "plan");
+    e.limit("sub-1", null);
+    expect(e.modeFor("sub-1")).toBe("auto");
+    await allowed(Caller.as("sub-1", () => e.decide(write("a"))), true);
+  });
+  // Esc ends the call while its question is still on the screen.
+  test("an answer to a call that was cancelled meanwhile allows nothing and saves no rule", async () => {
+    for (const answer of ["always", "once"] as const) {
+      const stop = new AbortController(), e = engine("ask", async () => { stop.abort(); return { answer }; });
+      const d = await Cancel.by(stop.signal, () => e.decide(write("src/App.java")));
+      expect(d, answer).toEqual({ allowed: false, reason: "interrupted: write src/App.java", by: null });
+    }
+    expect([saved(), ofType("permission.rule_added")]).toEqual([null, []]);
+  });
+  test("an always to a move allows it, and saves no rule", async () => {
+    const e = engine("ask", "always");
+    for (let i = 0; i < 2; i++) await allowed(e.decide(move("a.txt", "b.txt")), true);
+    expect(asked.length, "asked each time").toBe(2);
+    expect([saved(), ofType("permission.rule_added"), ofType("session.log_notice")]).toEqual([null, [], []]);
+  });
+  test("rules for writing files allow nothing but writes, whatever paths the call names", async () => {
+    const r = rules(), paths = ["a.ts", "b.ts"];
+    for (const key of paths) await r.add({ kind: "write", key });
+    for (const [kind, detail] of [["git-write", { op: "restore" }], ["mcp", { op: "x y" }], ["delete", { path: "c.ts" }], ["delete", {}],
+      ["write", { path: "c.ts" }]] as const)
+      expect(r.allows(op("x", kind, "x", { ...detail, paths })), `${kind} ${JSON.stringify(detail)}`).toBe(false);
+    await r.add({ kind: "git-write", key: "restore" });
+    expect(r.allows(op("git", "git-write", "git restore", { op: "restore", paths: ["c.ts"] })), "its own rule does").toBe(true);
+  });
+  test("a rule that was taken out of the file isn't written again by a second answer to the same question", async () => {
+    const r = rules(), rule = { kind: "write", key: "a.txt" } as const, f = ProjectRules.fileFor(home, ws);
+    await r.add(rule);
+    file(f, '{"allow":[]}');
+    await r.add(rule);
+    expect(saved()).toBe('{"allow":[]}');
+  });
+  test("the trust file says the day of the answer, by the clock on the wall", async () => {
+    const day = (): string => new Date().toLocaleDateString("sv-SE"), before = day(), a = dir(t, "a");
+    await TrustStore.load(home).record(a, true);
+    const { projects } = JSON.parse(readFileSync(TrustStore.fileFor(home), "utf8")) as { projects: Record<string, { date: string }> };
+    // The test may run over midnight.
+    expect([before, day()]).toContain(projects[a]!.date);
+  });
+});

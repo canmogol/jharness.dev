@@ -356,5 +356,159 @@
     "within": "while («parts.length > 1» && parts.at(-1) === \"\") parts.pop();",
     "fault": "((parts.length) >= (1))",
     "reason": "An empty path gives no part instead of an empty one, and neither is a test's"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "foldGlob",
+    "within": "return «part.startsWith(\"[\") && !valid(folded)» ? part : folded;",
+    "fault": "((part.startsWith(\"[\")) || (!valid(folded)))",
+    "reason": "Only a class with a letter that folds to several stays unfolded then ([ß]), and folded it adds nothing but names with one of these (s), which are no spelling of it"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "alternatives",
+    "within": "if («done.length > room.choices») return null;",
+    "fault": "((done.length) >= (room.choices))",
+    "reason": "A comma means at least one choice more, so as many as there is room for before it are too many at the group's end, where the same null is given"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.byItself",
+    "within": "}) || «steps.left < 0»;",
+    "fault": "((steps.left) <= (0))",
+    "reason": "It differs only when an answer took exactly the last step that is allowed; then the link counts as denied, as with one step more"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#once",
+    "within": "if («took < DEAR») return answer;",
+    "fault": "((took < DEAR), false)",
+    "reason": "Cheap answers are kept too: they are the same, with the steps they took, and what is kept has its limit by characters: 34 MB at most"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#once",
+    "within": "if («took < DEAR») return answer;",
+    "fault": "((took) <= (DEAR))",
+    "reason": "An answer of exactly that many steps is worked out again, and is the same"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#once",
+    "within": "if («(this.#keptChars += key.length) > MAX_KEPT_CHARS») { this.#kept.clear(); this.#keptChars = key.length; }",
+    "fault": "((this.#keptChars += key.length) >= (MAX_KEPT_CHARS))",
+    "reason": "The kept answers go one character earlier; they are worked out again, and are the same"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#unless",
+    "within": "if (steps === null || «steps.left >= 0») return answer;",
+    "fault": "((steps.left) > (0))",
+    "reason": "It differs only when the matching took exactly the last step that is allowed; then the path counts as one that took one more, which shows less"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.deniedInWorkspace",
+    "within": "if («relative === \"\" || relative === \".\"») return false;",
+    "fault": "((relative === \"\" || relative === \".\"), false)",
+    "reason": "A short cut: these two are denied by no list, and their one part is odd, so the same false follows"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.deniedInWorkspace",
+    "within": "if («relative === \"\" || relative === \".\"») return false;",
+    "fault": "((relative === \"\") && (relative === \".\"))",
+    "reason": "A short cut: these two are denied by no list, and their one part is odd, so the same false follows"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.deniedInWorkspace",
+    "within": "if (!plain && (this.#reading === \"denied\" || !this.#folderAboveDenied(parts, «parts.length - 1», steps))) return false;",
+    "fault": "((parts.length) + (1))",
+    "reason": "Asked only when the path itself isn't denied, so with its own name the answer is that of the folders above it"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.inBuildFolder",
+    "within": "if («relative === \"\" || relative === \".\"») return false;",
+    "fault": "((relative === \"\" || relative === \".\"), false)",
+    "reason": "A short cut: the one part of these two is odd, so the same false follows"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.inBuildFolder",
+    "within": "if («relative === \"\" || relative === \".\"») return false;",
+    "fault": "((relative === \"\") && (relative === \".\"))",
+    "reason": "A short cut: the one part of these two is odd, so the same false follows"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#folderAboveDenied",
+    "within": "if («last === \"\"») return false;",
+    "fault": "((last === \"\"), false)",
+    "reason": "It is empty only for a path of one name, which no build folder is above, so its own answer counts whatever is said here"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#folderAboveDenied",
+    "within": "if (last === \"\") return «false»;",
+    "fault": "true",
+    "reason": "It is empty only for a path of one name, which no build folder is above, so its own answer counts whatever is said here"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.#mountFor",
+    "within": "if («!P.isAbsolute(n)») return undefined;",
+    "fault": "((!P.isAbsolute(n)), false)",
+    "reason": "A mount's root is absolute, so no relative path lies in one"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.#askDisk",
+    "within": "if (this.#asked && «now <= this.#asked.until») return this.#asked;",
+    "fault": "((now) < (this.#asked.until))",
+    "reason": "The disk is asked again at the end of the second or a moment later"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.hidden",
+    "within": "if («P.isAbsolute(p) && RealPath.shorter(p) !== p») result = p = RealPath.shorter(p);",
+    "fault": "((P.isAbsolute(p)) || (RealPath.shorter(p) !== p))",
+    "reason": "An absolute path that has no shorter form only loses double slashes, which every step after this leaves out too"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.#deniedOnDisk",
+    "within": "if («existing === root») return false;",
+    "fault": "((existing === root), false)",
+    "reason": "Nothing of the path is there then, so its real form is the path that was asked about already. Only one spelled with . or .. (./x for the glob /x) is hidden too, before there is such a file"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.#givenRelative",
+    "within": "if («s === root») return \".\";",
+    "fault": "((s === root), false)",
+    "reason": "The root itself is on no deny list and in no build folder, by its name and without one"
+  },
+  {
+    "file": "src/security/permissions.ts",
+    "in": "stricter",
+    "within": "export const stricter = (a: Mode, b: Mode | undefined): Mode => b !== undefined && «MODES.indexOf(b) < MODES.indexOf(a)» ? b : a;",
+    "fault": "((MODES.indexOf(b)) <= (MODES.indexOf(a)))",
+    "reason": "It differs only for two modes that are the same"
+  },
+  {
+    "file": "src/security/projectrules.ts",
+    "in": "rulesIn",
+    "within": "const kind = object(n) ? n[\"kind\"] as Kind : null, field = «kind !== null && Object.hasOwn(FIELD, kind)» ? FIELD[kind] : undefined;",
+    "fault": "((kind !== null) || (Object.hasOwn(FIELD, kind)))",
+    "reason": "A kind that isn't one of the table gives no name of a field there but for what every object has, and no entry has a text under such a name"
+  },
+  {
+    "file": "src/security/truststore.ts",
+    "in": "TrustStore.confirmedTools",
+    "within": "return new Map(object(tools) ? Object.entries(tools).map(([k, v]) => [k, String(v)] as const).sort(([a], [b]) => «a < b» ? -1 : 1) : []);",
+    "fault": "((a) <= (b))",
+    "reason": "No two tools have the same name here, as they were an object's names"
   }
 ]
