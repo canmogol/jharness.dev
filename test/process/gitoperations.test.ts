@@ -397,7 +397,7 @@ describe("GitPullRequestHostsTest", () => {
     for (const part of ["\"git.acme.corp/g/p\": \"GIT_TOKEN\"", "api scope", "restart JHarness"]) expect(e).toContain(part);
     expect(e).not.toContain("tok-");
     expect(unmapped(e)).toEqual({ noun: "merge request", product: "GitLab", target: "git.acme.corp/g/p" });
-    expect([unmapped(e), unmapped("something else"), unmapped(null)]).toEqual([null, null, null]);
+    expect([unmapped("something else"), unmapped(null)]).toEqual([null, null]);
     remote("https://github.com/a/b");
     expect(g.token((await g.pullRequest(PR)).repo)).toBe("tok-gh");
     await refusedPull(await withTokens({ "api.github.com": "tok-api", "ghe.acme.corp": "tok-ghe" }));
