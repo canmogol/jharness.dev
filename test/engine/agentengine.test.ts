@@ -254,8 +254,9 @@ const threads = `const {dlopen, FFIType: T, ptr} = require('bun:ffi'); const c =
       api.stat(String(hold(90)));
       for (let i = 0; i < 16; i++) { for (let k = 0; k < 40; k++) new Uint8Array(262144); api.stat("pause"); }
       api.stat(String(hold(180)));`;
-    const { e } = make({ heap: 128 * MB, memory: 160 * MB }), r = await e.run(code, async (_m, [n]) => { held.push(n!); await Bun.sleep(100); return '{"value":"{}"}'; });
-    expect(held[0], "what is allowed is").toBe("90");
+    const { e } = make({ heap: 160 * MB, memory: 190 * MB }), r = await e.run(code, async (_m, [n]) => { held.push(n!); await Bun.sleep(100); return '{"value":"{}"}'; });
+    // Room for what the pauses leave to the collector: it is the second time that has to be too much.
+    expect(held.slice(0, 17), "what is allowed is").toEqual(["90", ...Array<string>(16).fill("pause")]);
     expect(r).toMatchObject({ status: "limit", limit: expect.stringMatching(/^(sandbox\.MaxHeapMemory|engine\.MaxIsolateMemory)$/) });
   }, 20_000);
   test("a script that makes a frame too large gets an error it can catch", async () => {

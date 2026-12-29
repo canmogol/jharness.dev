@@ -543,7 +543,8 @@ export class Engine {
           if (r.cpuMs >= l.cpuMs) return halt("cpu");
           if (wall >= l.wallMs) return halt("wall");
           if (mb.own - box.idleMB > l.heap / MB) return halt("heap");
-          // macOS has no limit of its own for a process, and hardly counts as the script's what it gave back and took again: all that is in memory holds that too.
+          // macOS has no limit of its own for a process, and hardly counts as the script's what it gave back and took again.
+          // All that is in memory holds that too.
           if (MAC && mb.all > l.memory / MB) return halt("all");
           if (mb.threads > MAX_THREADS) return halt("threads");
           // Several threads can use CPU time faster than the clock runs, so look again before the limit could be reached.
