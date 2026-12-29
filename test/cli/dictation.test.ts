@@ -762,7 +762,8 @@ describe("the microphone's process", () => {
     expect(await opened).toBeInstanceOf(DictationError);
     await until("its end", () => gone(pid()));
     clearInterval(tick);
-    expect(longest).toBeLessThan(60);
+    // Who waited for the process would stand still for the whole second that it may take to open. A busy machine alone was seen to take 230 ms.
+    expect(longest).toBeLessThan(500);
   });
   test("pieces are put together, and a stop gives what came, also from one that doesn't end", async () => {
     const m = new Microphone(stand(`const b = Buffer.from([1, 0, 0, 0, 0]); process.stdout.write(b.subarray(0, 3));
