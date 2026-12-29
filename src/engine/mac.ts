@@ -1,7 +1,8 @@
 // macOS's side of the engine: Seatbelt where Linux has namespaces and seccomp, and libproc where Linux has /proc.
 //
 // What macOS lacks: a hard memory limit for a process (there are no cgroups, and its kernel ignores RLIMIT_AS), so only the
-// host's look every few milliseconds stops one that grows; and a way to end the worker with the host: the program's guard does
+// host's look every few milliseconds stops one that grows, also past what Linux makes a hard limit;
+// and a way to end the worker with the host: the program's guard does
 // that (process/guard.ts), and without one a worker ends when it next reads, or at its CPU limit.
 import { dlopen, FFIType, ptr, read } from "bun:ffi";
 
@@ -35,7 +36,10 @@ function open() {
   symbols.mach_timebase_info(ptr(base));
   return { rusage: symbols.proc_pid_rusage, msPerTick: base[0]! / base[1]! / 1e6, info: new BigUint64Array(64) };
 }
-/** CPU time and memory of a process, or null when it is gone. */
+/**
+ * CPU time and memory of a process, or null when it is gone. `footprint` is what the system charges it with: nothing that it gave back, but little of what it
+ * took again after that, as Bun's allocator doesn't tell the system. `resident` is all that is in memory, given back or not, and files.
+ */
 export function usage(pid: number): { cpuMs: number; resident: number; footprint: number } | null {
   const p = proc ??= open(), at = ptr(p.info);
   if (p.rusage(pid, 2, at) !== 0) return null; // struct rusage_info_v2: a 16-byte id, then 64-bit numbers

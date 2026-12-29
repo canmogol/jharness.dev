@@ -38,7 +38,7 @@ Each can be changed in the `sandbox` section of `settings.json` (D-003). The nam
 
 | Setting | Main agent | Subagent | Plugin |
 | --- | --- | --- | --- |
-| `engine.MaxIsolateMemory` (hard on Linux with a systemd user session; at least 64 MB) | 512 MB | 256 MB | 128 MB |
+| `engine.MaxIsolateMemory` (hard on Linux with a systemd user session; on macOS JHarness watches it, by all that the process has in memory; at least 64 MB) | 512 MB | 256 MB | 128 MB |
 | `sandbox.MaxHeapMemory` (watched by the host) | 256 MB | 128 MB | 64 MB |
 | `sandbox.MaxCPUTime` for a run | 30 s | 30 s | 2 s |
 | `wallClock` for a run, without waits for the user and subagents | 15 min | 15 min | 60 s |

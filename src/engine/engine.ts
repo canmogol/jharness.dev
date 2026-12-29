@@ -418,7 +418,7 @@ function below(pid: number): number[] {
 
 class Refused extends Error {}
 
-type Stop = "cpu" | "wall" | "output" | "errors" | "heap" | "threads" | "memory" | "cancel";
+type Stop = "cpu" | "wall" | "output" | "errors" | "heap" | "all" | "threads" | "memory" | "cancel";
 
 /** One agent's engine. One run at a time; cancel() may be called whenever. */
 export class Engine {
@@ -543,6 +543,9 @@ export class Engine {
           if (r.cpuMs >= l.cpuMs) return halt("cpu");
           if (wall >= l.wallMs) return halt("wall");
           if (mb.own - box.idleMB > l.heap / MB) return halt("heap");
+          // macOS has no limit of its own for a process, and hardly counts as the script's what it gave back and took again.
+          // All that is in memory holds that too.
+          if (MAC && mb.all > l.memory / MB) return halt("all");
           if (mb.threads > MAX_THREADS) return halt("threads");
           // Several threads can use CPU time faster than the clock runs, so look again before the limit could be reached.
           timer = setTimeout(watch, Math.max(1, Math.min(10, l.wallMs - wall, (l.cpuMs - r.cpuMs) / 2)));
@@ -595,7 +598,7 @@ export class Engine {
       await Promise.race([w.proc.exited, Bun.sleep(500)]);
       // Nobody but the kernel's memory limit kills the worker with SIGKILL when the host didn't.
       if (w.ended === "SIGKILL" && bySystem !== null) limit(r, CONTAINER, "Stopped: " + bySystem);
-      else if (w.ended === "SIGKILL") limit(r, "engine.MaxIsolateMemory", `Maximum engine memory of ${l.memory} bytes exceeded.`);
+      else if (w.ended === "SIGKILL") name(r, "all", l);
       else r.error = `the engine's process ended (${w.ended || "no answer"})`;
     }
     // Nothing of a run reaches the next one: the process goes, unless it is kept for a measurement.
@@ -621,6 +624,7 @@ const CONTAINER = "container.memory";
 function name(r: Result, why: Stop, l: Limits): void {
   if (why === "cpu") limit(r, "sandbox.MaxCPUTime", `Maximum CPU time limit of ${l.cpuMs / 1000}s exceeded.`);
   else if (why === "heap") limit(r, "sandbox.MaxHeapMemory", `Maximum heap memory limit of ${l.heap} bytes exceeded.`);
+  else if (why === "all") limit(r, "engine.MaxIsolateMemory", `Maximum engine memory of ${l.memory} bytes exceeded.`);
   else if (why === "memory") limit(r, CONTAINER, "Stopped: " + r.memory!.reason);
   else if (why === "threads") r.error = `the engine's process started more than ${MAX_THREADS} threads and was stopped`;
   else if (why === "output") limit(r, "sandbox.MaxOutputStreamSize", `Maximum output stream size of ${l.output} exceeded.`);
