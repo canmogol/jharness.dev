@@ -135,6 +135,7 @@
     ],
     "reason": "Linux's /proc and process namespaces, which show or hide other processes. On macOS OutsideProcessesTest > tools and MainProcessBlockTest ask the same of its own means",
     "tests": [
+      "test/agent/openingorder.test.ts: the engine that starts first > says why none can start when that is known only later",
       "test/agent/sandboxevent.test.ts: sandbox.os says that children share the container's /proc, and what holds JHarness",
       "test/agent/sandboxevent.test.ts: where agent code runs and programs can't, the start says so once, and each call says why",
       "test/agent/sandboxevent.test.ts: with another process namespace's /proc nothing can run, and that is the reason",
@@ -152,7 +153,9 @@
       "test/process/sharedproc.test.ts: the prompt",
       "test/process/sharedproc.test.ts: which /proc",
       "test/process/sharedproc.test.ts: which machine",
-      "test/security/suite.test.ts: SecuritySuiteTest: sandbox escape > ESC-10 a trusted repo's npm test script asks the system for the environment and arguments JHarness was started with"
+      "test/security/suite.test.ts: SecuritySuiteTest: sandbox escape > ESC-10 a trusted repo's npm test script asks the system for the environment and arguments JHarness was started with",
+      "test/process/childsandbox.test.ts: the checks at the start > whatever /proc refuses it, nothing of the checks is left, nor the question what bubblewrap offers",
+      "test/process/childsandbox.test.ts: the checks at the start > run side by side, in the same sandbox, and again in one that shares the container's /proc"
     ]
   },
   {

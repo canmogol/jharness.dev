@@ -1204,20 +1204,24 @@ describe("the checks at the start", () => {
   const command = (argv: readonly string[]): readonly string[] => argv.slice(argv.lastIndexOf("--") + 1);
   const isWrite = (argv: readonly string[]): boolean => command(argv)[0]!.endsWith("/touch");
 
-  test("run side by side, in the same sandbox", async () => {
-    const ran: (readonly string[])[] = [], both = Promise.withResolvers<void>();
-    const s = await ChildSandbox.detect(policyOf(b), undefined, async (...a) => {
-      ran.push(a[0]);
-      if (ran.length === 2) both.resolve();
-      // Neither ends before both have started.
-      await both.promise;
-      return probe(...a);
+  for (const shared of LINUX ? [false, true] : [false])
+    test(`run side by side, in the same sandbox${shared ? ", and again in one that shares the container's /proc" : ""}`, async () => {
+      if (shared) newProcForTests(false);
+      const ran: (readonly string[])[] = [], both = Promise.withResolvers<void>();
+      const s = await ChildSandbox.detect(policyOf(b), undefined, async (...a) => {
+        ran.push(a[0]);
+        if (ran.length === 2) both.resolve();
+        // Neither ends before both have started.
+        await both.promise;
+        return probe(...a);
+      });
+      newProcForTests(null);
+      expect([s.available, s.reason]).toEqual([true, null]);
+      // Where a new /proc is refused, as in CI's containers: whether that alone is why, and both checks once more with the container's own.
+      expect(ran.map(a => command(a)[0])).toEqual(["/usr/bin/true", "/usr/bin/touch", ...s.proc === "new" ? [] : ["/usr/bin/true", "/usr/bin/true", "/usr/bin/touch"]]);
+      if (shared) expect(s.proc).toBe("shared"); else expect(ran[1]!.slice(0, -2)).toEqual(ran[0]!.slice(0, -1));
+      expect(checksLeft()).toEqual([]);
     });
-    expect([s.available, s.reason]).toEqual([true, null]);
-    expect(ran.map(a => command(a)[0])).toEqual(["/usr/bin/true", "/usr/bin/touch"]);
-    if (s.proc === "new") expect(ran[1]!.slice(0, -2)).toEqual(ran[0]!.slice(0, -1));
-    expect(checksLeft()).toEqual([]);
-  });
   test("a sandbox that lets a write out isn't there, and what was written is gone", async () => {
     let written = false;
     const s = await ChildSandbox.detect(policyOf(b), undefined, async (argv, ...more) => {
