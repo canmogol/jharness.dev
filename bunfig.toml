@@ -49,16 +49,19 @@ files = ["src/**"]
 no-restricted-globals = ["error", "fetch", "WebSocket", "EventSource", "XMLHttpRequest", "eval", "Function", "ShadowRealm", "globalThis", "global", "self", "Worker", "WebAssembly", "require", "module"]
 no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
 no-restricted-properties = ["error",
-  { object = "Bun", allowProperties = ["CryptoHasher", "file", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync"], message = "Only its owner may use this part of Bun." },
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync"], message = "Only its owner may use this part of Bun." },
   { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout"], message = "Only its owner may use this part of process." }]
 "bun/no-restricted-text" = ["error", { patterns = [{ pattern = '^(/bin/|/usr/bin/)?(sh|bash|dash|zsh|ksh|mksh|csh|tcsh|fish|ash|cmd|cmd\.exe|powershell|powershell\.exe|pwsh)$', in = ["strings", "templates"], message = "No shell." }] }]
 no-restricted-syntax = ["error",
-  { selector = ':not(MemberExpression, Property, PropertyDefinition, TSPropertySignature, TSQualifiedName) > Identifier[name=/^(Bun|process)$/], Property > Identifier.value[name=/^(Bun|process)$/], MemberExpression[computed=true] > Identifier[name=/^(Bun|process)$/]', message = "Bun and process only by the name of a part: Bun.file, process.pid." },
+  { selector = ':not(MemberExpression, Property, PropertyDefinition, TSPropertySignature, TSQualifiedName) > Identifier[name=/^(Bun|process)$/], :matches(Property, PropertyDefinition) > Identifier.value[name=/^(Bun|process)$/], :matches(MemberExpression, Property, PropertyDefinition)[computed=true] > Identifier[name=/^(Bun|process)$/]', message = "Bun and process only by the name of a part: Bun.sleep, process.pid." },
   { selector = ':not(MemberExpression) > MetaProperty[meta.name="import"], MemberExpression[object.type="MetaProperty"]:not([computed=false][property.name=/^(main|path|url)$/])', message = "Of import.meta only main, path and url." },
   { selector = 'ImportExpression:not([source.value=/^\.\.?\/[\w.\/-]+$/])', message = "import() only of a file of ours, by its name." },
   { selector = ':not(BinaryExpression, MemberExpression[property.name="name"]) > MemberExpression[property.name="constructor"], Property[key.name="constructor"], :not(CallExpression[callee.name="defineProperty"]) > Literal[value="constructor"]', message = "A constructor leads to code from text." },
-  { selector = 'CallExpression[callee.name="homedir"], MemberExpression[object.name=/^(os|OS)$/][property.name="homedir"], ImportSpecifier[imported.name="homedir"], Literal[value="homedir"]', message = "os.homedir() follows $HOME: userInfo().homedir asks the user database." },
-  { selector = 'Identifier[name=/^(rejectUnauthorized|checkServerIdentity|NODE_TLS_REJECT_UNAUTHORIZED)$/], Literal[value=/^(rejectUnauthorized|checkServerIdentity|NODE_TLS_REJECT_UNAUTHORIZED)$/]', message = "TLS checks stay on." },
+  { selector = ':not(MemberExpression[object.callee.name="userInfo"]) > Identifier[name="homedir"], Literal[value="homedir"]', message = "os.homedir() follows $HOME: userInfo().homedir asks the user database." },
+  { selector = 'Identifier[name=/^(rejectUnauthorized|checkServerIdentity|NODE_TLS_REJECT_UNAUTHORIZED)$/], Literal[value=/rejectUnauthorized|checkServerIdentity|NODE_TLS_REJECT_UNAUTHORIZED/], TemplateElement[value.raw=/rejectUnauthorized|checkServerIdentity|NODE_TLS_REJECT_UNAUTHORIZED/]', message = "TLS checks stay on." },
+  { selector = ':not(CallExpression[callee.name="f"]) > Identifier[name="require"], CallExpression > Identifier.callee[name="require"]', message = "Nothing is loaded by require; the engine's program only hands it to the code of its escape test." },
+  { selector = '[declare=true]', message = "A declared name hides the real one from the rules on globals." },
+  { selector = 'MemberExpression[object.name="globalThis"], VariableDeclarator[init.name="globalThis"] > ObjectPattern', message = "What is behind globalThis goes by its own name." },
   { selector = 'Property[key.name=/^(posix_spawnp?|v?fork|fexecve|popen|execv[ep]*|execl[ep]*|system|execveat)$/] > ObjectExpression > Property[key.name="args"]', message = "No process by a call of the C library." }]
 
 # They start processes, and end them.
@@ -66,15 +69,15 @@ no-restricted-syntax = ["error",
 files = ["src/engine/engine.ts", "src/process/guard.ts"]
 [lint.overrides.rules]
 no-restricted-properties = ["error",
-  { object = "Bun", allowProperties = ["CryptoHasher", "file", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "spawn"], message = "Only its owner may use this part of Bun." },
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "spawn"], message = "Only its owner may use this part of Bun." },
   { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout", "kill"], message = "Only its owner may use this part of process." }]
 
-# The same, and it asks `ps`.
+# The same; it asks `ps`, and reads and writes its children's descriptors.
 [[lint.overrides]]
 files = ["src/process/runner.ts"]
 [lint.overrides.rules]
 no-restricted-properties = ["error",
-  { object = "Bun", allowProperties = ["CryptoHasher", "file", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "spawn", "spawnSync"], message = "Only its owner may use this part of Bun." },
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "file", "spawn", "spawnSync"], message = "Only its owner may use this part of Bun." },
   { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout", "kill"], message = "Only its owner may use this part of process." }]
 
 # It starts the program inside the sandbox, which reaches the proxy through it.
@@ -82,7 +85,7 @@ no-restricted-properties = ["error",
 files = ["src/process/bridge.ts"]
 [lint.overrides.rules]
 no-restricted-properties = ["error",
-  { object = "Bun", allowProperties = ["CryptoHasher", "file", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "spawn"], message = "Only its owner may use this part of Bun." },
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "spawn"], message = "Only its owner may use this part of Bun." },
   { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout"], message = "Only its owner may use this part of process." }]
 no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$|node:net$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
 
@@ -91,7 +94,7 @@ no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(asyn
 files = ["src/cli/main.ts", "src/cli/microphone.ts", "src/cli/terminal.ts"]
 [lint.overrides.rules]
 no-restricted-properties = ["error",
-  { object = "Bun", allowProperties = ["CryptoHasher", "file", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync"], message = "Only its owner may use this part of Bun." },
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync"], message = "Only its owner may use this part of Bun." },
   { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout", "kill"], message = "Only its owner may use this part of process." }]
 
 # The one that reads the environment.
@@ -99,7 +102,7 @@ no-restricted-properties = ["error",
 files = ["src/events/environment.ts"]
 [lint.overrides.rules]
 no-restricted-properties = ["error",
-  { object = "Bun", allowProperties = ["CryptoHasher", "file", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync"], message = "Only its owner may use this part of Bun." },
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync"], message = "Only its owner may use this part of Bun." },
   { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout", "env"], message = "Only its owner may use this part of process." }]
 
 # The browser view.
@@ -107,7 +110,7 @@ no-restricted-properties = ["error",
 files = ["src/web/viewer.ts"]
 [lint.overrides.rules]
 no-restricted-properties = ["error",
-  { object = "Bun", allowProperties = ["CryptoHasher", "file", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "serve"], message = "Only its owner may use this part of Bun." },
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "serve"], message = "Only its owner may use this part of Bun." },
   { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout"], message = "Only its owner may use this part of process." }]
 
 # The way out of everything that runs here.

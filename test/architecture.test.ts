@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { modules, type Import } from "../scripts/modules.ts";
+import { permissions } from "./support/permissions.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const ORDER: Record<string, string[]> = { events: [], engine: ["events"], reviewer: ["events"], config: ["events"], security: ["config", "events"], web: ["events"] };
@@ -21,17 +22,14 @@ const loads = new Map([...modules(ROOT, ["src"])].map(([f, m]) => [f.slice("src/
 const files = [...loads.keys()].sort();
 /** Its code without comments and types. */
 const code = (f: string): string => new Bun.Transpiler({ loader: f.endsWith(".js") ? "js" : "ts" }).transformSync(readFileSync(join(ROOT, "src", f), "utf8"));
-/** The files that bunfig.toml lets do more, with the rules in question. */
-const more = (Bun.TOML.parse(readFileSync(join(ROOT, "bunfig.toml"), "utf8")) as { lint: { overrides: { files: string[]; rules: Record<string, unknown> }[] } }).lint.overrides
-  .flatMap(o => o.files.flatMap(f => Object.entries(o.rules).map(([rule, now]) => ({ file: f, rule, now: JSON.stringify(now) }))));
-/** The rules of which these files may break a part, with what is left of each. */
-const freed = (folder: string): { rule: string; now: string }[] => more.filter(m => m.file.startsWith(folder) && !m.file.includes("*"));
+/** What bunfig.toml lets the files of a folder do beyond the others. */
+const freed = (folder: string): string[] => permissions.filter(p => p.file.startsWith(folder)).flatMap(p => p.names.map(n => `${p.file.slice(folder.length)} ${n}`)).sort();
 
 describe("ArchitectureTest", () => {
   test("each folder imports only what lies below it", () => {
     const wrong = files.flatMap(f => {
       const from = f.split("/")[0]!;
-      return loads.get(f)!.map(i => i.from).filter(to => /^(\.|src\/|test\/|compare\/|scripts\/)/.test(to)).map(to => /^src\/([^/]+)\//.exec(to)?.[1] ?? to)
+      return loads.get(f)!.map(i => i.from).filter(to => !/^(node|bun):|^bun$|^(assets|examples)\/|^package\.json$/.test(to)).map(to => /^src\/([^/]+)\//.exec(to)?.[1] ?? to)
         .filter(to => to !== from && !ORDER[from]?.includes(to)).map(to => `${f} -> ${to}`);
     });
     expect(files.length).toBeGreaterThan(300);
@@ -43,15 +41,13 @@ describe("ArchitectureTest", () => {
     expect(worker.length).toBeGreaterThan(3);
     expect(all.filter(to => to.startsWith("src/") && !/^src\/(engine|events)\//.test(to))).toEqual([]);
     expect([...new Set(all.filter(to => !to.startsWith("src/")))].sort()).toEqual(["bun:ffi", "bun:jsc", "node:fs", "node:vm"]);
-    const may = freed("src/engine/worker/");
-    expect([...new Set(may.map(m => m.rule))].sort(), "neither a part of Bun's or of process, nor a shell").toEqual(["no-restricted-globals", "no-restricted-imports"]);
-    for (const name of ["fetch", "WebSocket", "EventSource", "Worker"]) expect(may.filter(m => m.rule === "no-restricted-globals" && !m.now.includes(`"${name}"`)), name).toEqual([]);
+    expect(freed("src/engine/worker/")).toEqual(["lock.ts bun:ffi", "realm.js globalThis", "worker.ts Function", "worker.ts bun:jsc", "worker.ts node:vm", "worker.ts require"]);
   });
   /** What runs the local reviewer's model reads its input and the weights: nothing else of the host's, and nobody loads it but its own mode. */
   test("theModelHelperHasNoNetworkAndStartsNoProcess", () => {
     const own = files.filter(f => f.startsWith("reviewer/"));
     expect(own.length).toBeGreaterThan(5);
-    expect([...new Set(freed("src/reviewer/").map(m => m.rule))].sort(), "threads and WebAssembly").toEqual(["no-restricted-globals", "no-restricted-imports"]);
+    expect(freed("src/reviewer/"), "threads and WebAssembly").toEqual(["crew.ts node:worker_threads", "kernel.ts WebAssembly", "laya.ts WebAssembly", "worker.ts node:worker_threads"]);
     for (const f of own) {
       const all = loads.get(f)!, js = code(f), opens = [...js.matchAll(/openSync\([^,()]+,\s*([^)]*)\)/g)];
       expect(all.map(i => i.from).filter(to => !/^src\/(reviewer\/|events\/(json|files)\.ts$)|^node:(crypto|fs|os|worker_threads)$/.test(to)), f).toEqual([]);

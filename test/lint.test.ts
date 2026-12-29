@@ -3,14 +3,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { BASE, BUNFIG, lint, MORE, OWNED, permissions } from "./support/permissions.ts";
 
-const ROOT = join(import.meta.dir, ".."), FOLDERS = ["src", "test", "compare", "scripts"], BUNFIG = readFileSync(join(ROOT, "bunfig.toml"), "utf8");
-type Rules = Record<string, unknown>;
-interface Override { files: string[]; rules: Rules }
-const { lint } = Bun.TOML.parse(BUNFIG) as { lint: { rules: Rules; overrides: Override[] } };
-/** The rules that say what a module may do, and the overrides that let some files do more. */
-const OWNED = /^(bun\/)?no-restricted-/, BASE = lint.overrides.find(o => o.files.includes("src/**"))!.rules,
-  MORE = lint.overrides.filter(o => !o.files.includes("src/**") && Object.keys(o.rules).some(r => OWNED.test(r)));
+const ROOT = join(import.meta.dir, ".."), FOLDERS = ["src", "test", "compare", "scripts"];
 
 interface Found { rule: string; line: number; message: string }
 /** What `bun lint` reports, by file. */
@@ -88,36 +83,33 @@ const WAYS: readonly (readonly [string, string, string])[] = [
   ["no-restricted-syntax", "", 'import { homedir } from "node:os";'], ["no-restricted-syntax", "", "homedir();"], ["no-restricted-syntax", "", "os.homedir();"], ["no-restricted-syntax", "", 'os["homedir"]();'],
   ["no-restricted-syntax", "", "({ rejectUnauthorized: false });"], ["no-restricted-syntax", "", "({ 'checkServerIdentity': () => undefined });"], ["no-restricted-syntax", "", "'NODE_TLS_REJECT_UNAUTHORIZED';"],
   ["no-restricted-syntax", "", "({ posix_spawn: { args: [] } });"], ["no-restricted-syntax", "", "({ execve: { returns: 'i32', args: [] } });"],
+  // Found in review: a value of a class, any name for node:os, what the engine's program requires, a global declared again or taken from globalThis, a name inside a text.
+  ["no-restricted-syntax", "", "class C1 { readonly b = Bun; }"], ["no-restricted-syntax", "", "class C2 { static #p = process; }"], ["no-restricted-syntax", "", "class C3 { [process] = 1; }"],
+  ["no-restricted-syntax", "", "system.homedir();"], ["no-restricted-syntax", "", "{ const { homedir: h } = nodeOs; h(); }"], ["no-restricted-syntax", "", 'export { homedir } from "node:os";'],
+  ["no-restricted-syntax", "", '(require("node:child_process") as { spawnSync: (c: string) => unknown }).spawnSync("id");'], ["no-restricted-syntax", "", 'require("../../process/runner.ts");'],
+  ["no-restricted-syntax", "", "{ const load = require; load('node:net'); }"], ["no-restricted-syntax", "", "require.resolve('node:net');"],
+  ["no-restricted-syntax", "", "{ declare function fetch(u: string): Promise<Response>; void fetch('u'); }"], ["no-restricted-syntax", "", "{ declare const WebSocket: any; new WebSocket('u'); }"],
+  ["no-restricted-syntax", "", "declare global { var other: any; }"],
+  ["no-restricted-syntax", "", "globalThis.Bun.spawn(['id']);"], ["no-restricted-syntax", "", "globalThis['fetch']('u');"], ["no-restricted-syntax", "", "{ const { process: p } = globalThis; p; }"],
+  ["no-restricted-syntax", "", "run('NODE_TLS_REJECT_UNAUTHORIZED=0');"], ["no-restricted-syntax", "", "run(`NODE_TLS_REJECT_UNAUTHORIZED=${0}`);"],
+  ["no-restricted-properties", "Bun.file", "Bun.file('s3://bucket/key');"],
   ["bun/no-restricted-text", "", "run('sh');"], ["bun/no-restricted-text", "", '["/bin/bash", "-c"];'], ["bun/no-restricted-text", "", "run(`/usr/bin/zsh`);"],
 ];
 /** What may stand anywhere. */
 const FINE = `import { Socket } from "./x.ts"; import type { Server } from "node:net"; import type { Subprocess } from "bun"; import { userInfo } from "node:os";
-userInfo().homedir; process.platform; process.stdout.write("fetch"); Bun.file("f"); await Bun.sleep(1); new URL("./x.ts", import.meta.url); await import("./x.ts");
+userInfo().homedir; process.platform; process.stdout.write("fetch"); await Bun.sleep(1); new URL("./x.ts", import.meta.url); await import("./x.ts");
 const x = (e: Error, o: { readonly process: number; Bun?: Bun.Encoding }) => [e.constructor === Error, e.constructor.name, { process: 1 }];
-class A { constructor(readonly fetch: () => void) { this.fetch(); } }
+class A { process = 1; static Bun = "x"; constructor(readonly fetch: () => void) { this.fetch(); } }
 `;
 /** The ways as a file's text. One that needs a type is left out of JavaScript, which couldn't be read with it. */
-const typed = (way: string): boolean => / as |!\./.test(way), plants = (file: string): string => WAYS.map(w => file.endsWith(".js") && typed(w[2]) ? "" : w[2]).join("\n") + "\n";
-
-/** The names that a file's rule lets through and the rule for all doesn't. */
-function added(rule: string, now: unknown): string[] {
-  const names = (r: unknown): string[] => {
-    const o = (r as unknown[]).slice(1) as { object: string; allowProperties: string[]; patterns: { regex: string }[] }[];
-    if (rule === "no-restricted-properties") return o.flatMap(x => x.allowProperties.map(p => `${x.object}.${p}`));
-    return o[0]!.patterns[0]!.regex.split("|").slice(1).map(m => m.replace(/\$\)?$/, "")).filter(m => /^(node|bun):[\w/]+$/.test(m));
-  };
-  if (rule === "bun/no-restricted-text") return now === "off" ? [""] : [];
-  if (rule === "no-restricted-globals") return (BASE[rule] as string[]).filter(g => !(now as string[]).includes(g));
-  return names(now).filter(n => !names(BASE[rule]).includes(n));
-}
-const permissions = MORE.flatMap(o => o.files.flatMap(file => Object.entries(o.rules).map(([rule, now]) => ({ file, rule, names: added(rule, now) }))));
+const typed = (way: string): boolean => / as |!\.|\bdeclare |readonly /.test(way), plants = (file: string): string => WAYS.map(w => file.endsWith(".js") && typed(w[2]) ? "" : w[2]).join("\n") + "\n";
 
 describe("LintTest: what a module may do", () => {
   test("everyWayToDoMoreIsRefusedWhereItMayNotBeDone", () => {
     const f = found(planted({ "src/agent/planted.ts": plants("planted.ts"), "src/agent/planted.js": "require('net'); const { spawn } = Bun; fetch('u');\n", "src/agent/x.ts": FINE }), ["src"]);
     const at = f.get("src/agent/planted.ts")!, missed = WAYS.filter(([rule, name], i) => !at.some(m => m.line === i + 1 && m.rule === rule && m.message.includes(name)));
     expect(missed.map(w => w[2])).toEqual([]);
-    expect(f.get("src/agent/planted.js")!.filter(m => OWNED.test(m.rule)).map(m => m.rule).sort(), "the same in JavaScript").toEqual(["no-restricted-globals", "no-restricted-globals", "no-restricted-properties", "no-restricted-syntax"]);
+    expect(f.get("src/agent/planted.js")!.filter(m => OWNED.test(m.rule)).map(m => m.rule).sort(), "the same in JavaScript").toEqual(["no-restricted-globals", "no-restricted-globals", "no-restricted-properties", "no-restricted-syntax", "no-restricted-syntax"]);
     expect(f.get("src/agent/x.ts")!.filter(m => OWNED.test(m.rule))).toEqual([]);
   });
   test("aFileThatMayDoMoreMayDoOnlyThat", () => {
@@ -156,6 +148,7 @@ describe("LintTest: what a module may do", () => {
 /** Each file with code in the folders that are linted. */
 const CODE = FOLDERS.flatMap(d => (readdirSync(join(ROOT, d), { recursive: true }) as string[]).map(f => join(d, f))).filter(f => /\.[cm]?[jt]s$/.test(f)).sort();
 describe("the other rules", () => {
+  test("a warning fails the check, and the rules that need types are on", () => { expect([lint.maxWarnings, lint.typeAware]).toEqual([0, true]); });
   test("no file is left out", () => {
     const p = Bun.spawnSync([process.execPath, "lint", "--list-files"], { cwd: ROOT, stdout: "pipe", stderr: "pipe", env: { PATH: process.env["PATH"] } });
     expect(p.stdout.toString().trim().split("\n").map(f => f.slice(ROOT.length + 1)).sort()).toEqual(CODE);

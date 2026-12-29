@@ -37,13 +37,14 @@ python3 -I scripts/action-pins-test.py && python3 -I scripts/action-pins.py
 
 `bun lint --explain RULE` tells what a rule is for. The tests plant faults and see them found, so that a rule that was loosened by mistake is noticed.
 
-What they don't see: a method of a class that nobody calls; an export used only in its own file, which needn't be one; and in the page, a function that takes a whole
+What they don't see: a method of a class that nobody calls; an export used only in its own file, which needn't be one; two that only use each other; a file that nobody loads
+and that exports nothing. Where a whole module is taken apart (`const { a } = All`, `import(…).then(…)`), all of its exports count as used. In the page, a function that takes a whole
 event is only checked for fields that no event has. Nothing checks the layout, as `bun lint` has no such rules.
 
 ### What each module may do
 
-`bunfig.toml` refuses `src/` every module, global and part of `Bun` and `process` that isn't on its lists of harmless ones, `import()` of anything but a file of ours, `.constructor`, shell names,
-`os.homedir()` and turned-off TLS checks. The files that may do more follow there one by one, each with its reason.
+`bunfig.toml` refuses `src/` every module, global and part of `Bun` and `process` that isn't on its lists of harmless ones, `import()` of anything but a file of ours, `require`, `declare`, `.constructor`,
+shell names, `os.homedir()` and turned-off TLS checks. The files that may do more follow there one by one, each with its reason.
 
 - To let a file do more: an override in `bunfig.toml` with the rule's whole list and the one name more. `test/lint.test.ts` fails when the file doesn't need it, and when the rest of the list isn't the same.
 - To let every file use a new harmless part of Bun: its name in each list of `no-restricted-properties`.
