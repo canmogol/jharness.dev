@@ -1,5 +1,6 @@
 # The slow checks, once a night and by hand: a long session watched for leaks, a session under load, and the same recorded
-# sessions on Linux and macOS (spec 103, D-136), all of the local reviewer's stored cases, and how strong the tests are (spec 250): faults planted in the code.
+# sessions on Linux and macOS (spec 103, D-136), all of the local reviewer's stored cases, and how strong the tests are (spec 250): faults planted in the code,
+# and the lines that the tests come by.
 name: nightly
 
 on:
@@ -413,6 +414,77 @@ jobs:
           mkdir -p "$RUNNER_TEMP/faults"
           night=${ASKED:-$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)}
           bun scripts/mutant-nights.ts result "$night" "$RUNNER_TEMP/faults" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Spec 250: all tests with their lines counted, in the parts that a pull request has. They run up to twice as long so.
+  coverage:
+    if: inputs.only != 'containers'
+    name: coverage (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/host-setup
+        with:
+          build-tools: "true"
+
+      - name: Programs
+        run: ./build.sh
+
+      - name: Tests, counted
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          . ./env.sh
+          bun test ./test --shard="$PART/4" --timings="scripts/test-times-$RUNNER_OS.json" \
+            --coverage --coverage-reporter=lcov --coverage-dir="$RUNNER_TEMP/coverage"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-${{ matrix.part }}
+          path: ${{ runner.temp }}/coverage/lcov.info
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Spec 250: the four parts added up, with a floor for each of four folders (scripts/coverage.ts).
+  coverage-result:
+    name: coverage
+    needs: coverage
+    if: ${{ !cancelled() && inputs.only != 'containers' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bun
+        run: scripts/setup.sh --no-original
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/coverage
+
+      - name: Floors
+        run: |
+          . ./env.sh
+          mkdir -p "$RUNNER_TEMP/coverage"
+          bun scripts/coverage.ts "$RUNNER_TEMP/coverage" 4 | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Spec 247: the container's system call filter starts from Docker's default at a pinned commit. This says when Docker's has changed; nothing fails.
   container-base:
