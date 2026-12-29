@@ -5,7 +5,7 @@
 
 --no-scope leaves the cut-off out: in a container there is no systemd to ask for it, and the container has a limit of its own.
 """
-import argparse, json, os, platform, subprocess, sys, tempfile, time
+import argparse, json, os, platform, resource, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.makedirs(ROOT + "/work/results", exist_ok=True)
 MAC = sys.platform == "darwin"  # no cgroups there, so no cut-off either
@@ -19,6 +19,10 @@ REVERSE = "Array.prototype.reverse.call({length: 2 ** 53 - 1})"
 BOMB = "const a = []; while (true) { a.push(new Array(100000).fill(1)); }"
 CPU, WALL, HEAP, HARD, OUT = "sandbox.MaxCPUTime", "wallClock", "sandbox.MaxHeapMemory", "engine.MaxIsolateMemory", "sandbox.MaxOutputStreamSize"
 MEM = [HEAP, HARD]
+def children_cpu():
+    """CPU time in ms of the processes that have ended, by the system's own count: on macOS the engine's too, on Linux it runs in a scope of its own."""
+    r = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return 1000 * (r.ru_utime + r.ru_stime)
 CASES = []
 def case(name, js, want, flags=(), at=None):  # want: limits any of which may stop it; "" = an ordinary error; "ok" = it finishes
     CASES.append((name, js, want, list(flags), at))
@@ -87,6 +91,7 @@ for name, js, want, flags, at in CASES:
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
         f.write(js)
     cmd = [*WRAP, ROOT + "/bin/here/jsbox", "--ws", ROOT + "/evals", *(["--no-cgroup"] if a.no_cgroup else []), *flags, f.name]
+    before = children_cpu()
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         o = json.loads(p.stdout) if p.returncode == 0 else {"status": "HOST CRASH " + str(p.returncode), "error": p.stderr[:300]}
@@ -96,9 +101,13 @@ for name, js, want, flags, at in CASES:
     st = o["status"]
     got = "stopped" if st == "cancelled" and o.get("stopMs") is not None else "ok" if st == "ok" else o.get("limit") if st in ("limit", "cancelled") else "" if st == "error" else st
     hard = int(flags[flags.index("--mem") + 1]) if "--mem" in flags else 512
-    late = None if at is None or got in ("ok", "") else o.get("ms", 1e9) - 1000 * at
+    # A CPU limit is judged by CPU time: on a busy machine 2 s of it take much longer. Ours comes from the counter that the limit itself reads, so the system's
+    # count is asked too, and the clock has a bound of its own, for a counter that sees too little.
+    used = max(o.get("cpuMs") or 1e9, children_cpu() - before) if got == CPU else o.get("ms", 1e9)
+    late = None if at is None or got in ("ok", "") else used - 1000 * at
     peak = o.get("hostPeakMB", 1e9) + o.get("peakMB", 1e9)
     checks = {"stopped as expected": got in want, "next run works": o.get("next") == "alive:42", "at most 500 ms late": late is None or late <= 500,
+              "at most three times the limit by the clock": late is None or got != CPU or o.get("ms", 1e9) <= 3000 * at + 500,
               "memory in bounds": peak <= o.get("idleRssMB", 0) + hard + OVER}
     if "--stop" in flags:
         checks["outside stop within 1 s"] = o.get("stopMs", 1e9) <= 1000
