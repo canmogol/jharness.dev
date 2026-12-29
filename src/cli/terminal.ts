@@ -195,8 +195,13 @@ export async function open(): Promise<Tty> {
     catch (e) { if ((e as { code?: string }).code === "EAGAIN") return 0; throw e; }
   });
   let readers = 0, raw = false, cooked = false, closed = false, mode = false;
+  /** What is written while the program stops: the terminal is the shell's then. Null at other times. */
+  let held: string | null = null;
   // Only text that the terminal's encoding has.
-  const write = (s: string): void => { if (!closed) outbox.write(unicode ? s : s.replace(/[^\0-\x7f]/gu, "?")); };
+  const write = (s: string): void => {
+    if (held !== null) held += s;
+    else if (!closed) outbox.write(unicode ? s : s.replace(/[^\0-\x7f]/gu, "?"));
+  };
   const take = (on: boolean): void => {
     if (on === raw) return;
     raw = on;
@@ -239,9 +244,10 @@ export async function open(): Promise<Tty> {
     get columns() { return size()[0]; },
     get rows() { return size()[1]; },
     raw() {
-      if (readers++ === 0) take(true);
+      // While the program stops, the shell's settings stay; what the readers need then is set once it goes on.
+      if (readers++ === 0 && held === null) take(true);
       let given = false;
-      return () => { if (!given && --readers === 0) take(false); given = true; };
+      return () => { if (!given && --readers === 0 && held === null) take(false); given = true; };
     },
     onResize(f: () => void) { if (live) process.on("SIGWINCH", f); },
     onStop(f: () => Promise<void>) { asked = f; if (live) process.on("SIGTSTP", onStop); },
@@ -255,11 +261,11 @@ export async function open(): Promise<Tty> {
       const onContinue = (): void => { continued = true; };
       process.on("SIGCONT", onContinue);
       write((mode ? "\x1b[?2027l" : "") + COOKED);
+      held = "";
       await outbox.flushed(500);
-      const was = raw;
       // After a signal from outside, a shell may have the terminal back already. Then the system stops the program right here, and once it goes on it was stopped.
       take(false);
-      await new Promise(r => { setTimeout(r, 20); });
+      if (!group) await new Promise(r => { setTimeout(r, 20); });
       process.off("SIGCONT", onContinue);
       if (!continued) {
         // The system's own stop, which does nothing where no shell could bring the program back.
@@ -268,8 +274,11 @@ export async function open(): Promise<Tty> {
         await new Promise(r => { setTimeout(r, 20); });
         process.on("SIGTSTP", onStop);
       }
-      take(was);
-      if (mode) write("\x1b[?2027h");
+      const late = held;
+      held = null;
+      if (closed) return;
+      take(readers > 0);
+      write((mode ? "\x1b[?2027h" : "") + late);
     },
     async close() {
       if (closed) return;

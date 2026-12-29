@@ -453,6 +453,29 @@ describe("the built program on a terminal", () => {
       expect(await p.code()).toBe(0);
     }, 40_000);
   }
+  test("a question that opens just as Ctrl-Z stops the program can be answered after fg", async () => {
+    const { c, argv } = made(js(runsUntilLetGo() + "\napi.writeFile('n.txt', 'x');"), "Done.");
+    await using p = new Pty(["/bin/bash", "--norc", "--noprofile", "-i"], SHELL);
+    await p.shows("shell$ ");
+    p.type(argv.join(" ") + "\r");
+    await p.shows("/help for commands");
+    await until("the prompt", () => p.raw && p.vt.text.includes("\n>"));
+    p.type("write\r");
+    await until("agent code", () => looks(c.logged().map(e => ({ type: e["type"], body: e }) as never)) > 0);
+    const from = p.text.length;
+    p.type("\x1a");
+    await Bun.sleep(5);
+    letGo(c.ws);
+    await until("the shell's prompt", () => plain(p.text.slice(from)).includes("shell$ "));
+    p.type("fg\r");
+    await p.shows("[y] once");
+    await until("raw mode", () => p.raw);
+    // Keys typed as it opens don't answer it.
+    await Bun.sleep(200);
+    p.type("y\r");
+    await p.shows("Done.");
+    expect(existsSync(join(c.ws, "n.txt"))).toBe(true);
+  }, 40_000);
   test("a stop from outside takes one fg too, below a script", async () => {
     const { argv } = made("Hello again.");
     await using p = new Pty(["/bin/bash", "--norc", "--noprofile", "-i"], SHELL);

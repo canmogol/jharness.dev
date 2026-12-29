@@ -1,7 +1,8 @@
 // A program on a real terminal, for terminal.test.ts: it writes as an agent does and notes in a file how that went.
 //   bun terminal-child.ts FILE stalled   its terminal is not read at first
 //   bun terminal-child.ts FILE closing   it closes its terminal with status rows on the screen
-import { appendFileSync, existsSync } from "node:fs";
+//   bun terminal-child.ts FILE stopping  it writes on while it stops, and a question opens then
+import { appendFileSync, existsSync, writeSync } from "node:fs";
 import { Display } from "../../src/cli/display.ts";
 import { open } from "../../src/cli/terminal.ts";
 
@@ -15,6 +16,22 @@ if (how === "stalled") {
   for (let i = 0; i < 2048; i++) { t.write(`line ${String(i).padStart(4, "0")} ${fill}\r\n`); if (i % 64 === 0) await Bun.sleep(1); }
   note("wrote " + Math.round(performance.now() - start));
   if (await t.flushed(30_000)) note("drained");
+  await t.close();
+} else if (how === "stopping") {
+  // Nobody would continue it, so in place of the stop a mark goes to the terminal.
+  process.kill = (_, signal) => { if (signal === "SIGTSTP") writeSync(1, "<stopped>"); return true; };
+  let n = 0;
+  const writes = setInterval(() => t.write(`tick ${n++};`), 1);
+  await Bun.sleep(20);
+  const stopped = t.stop();
+  await Bun.sleep(5);
+  const giveBack = t.raw();
+  note("raw while it stops: " + process.stdin.isRaw);
+  await stopped;
+  note("raw afterwards: " + process.stdin.isRaw);
+  giveBack();
+  clearInterval(writes);
+  note("wrote " + n);
   await t.close();
 } else {
   try {
