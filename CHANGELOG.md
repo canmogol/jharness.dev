@@ -1,6 +1,6 @@
 # Changelog
 
-<!-- last-commit: ff04c3b20e841c6f1b2b7b9f797634fffadbc00c -->
+<!-- last-commit: 1b5ab9c830f9cd4db24975eaf7937ecfca579645 -->
 
 ## 2026-12-29 · 247 JHarness in containers and Kubernetes pods
 
