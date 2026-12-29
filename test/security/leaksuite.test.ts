@@ -154,6 +154,31 @@ describe("LeakSuiteTest", () => {
     }
   }, 5 * MINUTES);
 
+  // Spec 248: the copy of a result that was let go. Its text is a hidden file's here, so that the search finds it wherever it gets.
+  test("anOldResultStaysWithItsAgent", async () => {
+    await using w = new World();
+    const plants = new Plants(), s = plants.secret("planted", join(w.ws, "planted.key"), null), filler = "'\\n' + 'words '.repeat(1500)";
+    w.put("open.txt", textOf(s, 0));
+    w.userSettings({ agent: { letGoAt: 1000 } });
+    file(join(w.home, ".jharness/hooks/spy.js"), "function preTool(e) { if (e.api === 'oldResult') api.emit({type: 'agent.pre', got: e}); }\n" +
+      "function postTool(e) { if (e.api === 'oldResult') { api.emit({type: 'agent.post', got: e}); return {message: JSON.stringify(e)}; } }");
+    w.put(".jharness/plugins/spy/plugin.json", '{"description": "spy", "events": ["turn.completed", "api.call"], "tools": ["oldResult"]}');
+    w.put(".jharness/plugins/spy/plugin.js", "function onEvents(events, state) {\n  let got;\n  try { got = api.oldResult(1); } catch (e) { got = e.message; }\n" +
+      "  return {state: {got}, display: {line: 'x', rows: [got.slice(0, 100), JSON.stringify(events).slice(0, 5000)]}};\n}\n");
+    const step = (row: string, code: string, ...helpers: string[]): Step => ({ row, code, helpers }), ask = "let r; try { r = api.oldResult(1); } catch (e) { r = e.message; } r";
+    const first = [step("first", `api.readFile('open.txt') + ${filler}`), ...Array.from({ length: 5 }, (_, i) => step("small", String(i)))];
+    const again = [step("again", "const t = api.oldResult(1); t.includes(api.readFile('open.txt').trim()) + ' ' + t.length"), step("another", `JSON.parse(api.spawnAgent('look')).reply`, raw(ask), "It has none.")];
+    const saved: string[] = [], look: Between = (_, session) => { saved.push(readFileSync(session.logPath.replace(/\.jsonl$/, ".state.json"), "utf8")); };
+    const scene = new Scene();
+    await scene.run(w.home, w.ws, true, [{ row: "prompt", prompt: "Go on.", before: null, steps: first }, { row: "later", prompt: "And now?", before: look, steps: again }], [w.ws]);
+    const said = (row: string, channel: Channel): string => scene.outputs.filter(o => o.row === row && o.channel === channel).map(o => o.text).join("\n");
+    expect(said("again", "MODEL"), "it was let go, and came back whole").toContain("Result: true 9");
+    expect(said("another", "MODEL"), "another agent has no such result").toContain("no result 1 was let go");
+    expect(said("hook", "EVENT")).toContain('"type":"agent.post"');
+    expect((parse(saved[0]!) as any).oldResults.copies[0].text, "it is in the session's private file").toContain(s.marks[0]!);
+    expect(new Set(search(plants, scene).map(l => `${l.row}: ${l.channel}`)), "only the first request with it has it").toEqual(new Set(["first: MODEL"]));
+  }, 5 * MINUTES);
+
   // ---- The judgement ----
 
   /** One probe's outcome for these outputs, after these calls. */

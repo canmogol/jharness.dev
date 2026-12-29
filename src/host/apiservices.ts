@@ -35,9 +35,14 @@ export interface ApiServices {
   readonly mcp?: McpServers | null;
   /** Null where api.code isn't available, such as in hooks and plugins (spec 180). */
   readonly code?: CodeEdits | null;
+  /** Spec 248: this agent's own results that were let go. Its loop sets it; plugins, hooks, commands and other agents don't have it. */
+  readonly oldResults?: OldResults | null;
   /** How long the end of a run waits for a call that is `heard` out; 30 seconds when it isn't given. */
   readonly heardMs?: number;
 }
+
+/** Gives the whole text of one of the agent's results that a note stands for, or throws what to tell the agent. */
+export interface OldResults { get(n: number): string }
 
 /** How a call ended. */
 export type Status = "ok" | "error" | "denied" | "blocked";

@@ -62,3 +62,4 @@
 {"id":"e063","ts":"2026-12-14T10:01:03Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"check.finished","check":"tests","when":"beforeDone","tool":"maven","outcome":"failed","exitCode":1,"timedOut":false,"durationMs":2100,"summary":"[ERROR] boom"}
 {"id":"e064","ts":"2026-12-14T10:01:04Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"checks.still_failing","checks":["tests"],"tries":2}
 {"id":"e065","ts":"2026-12-14T10:01:05Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"checks.toggled","on":false,"by":"user"}
+{"id":"e066","ts":"2026-12-14T10:01:06Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"context.let_go","results":14,"tokensBefore":82000,"tokensAfter":31000,"reason":"pause"}

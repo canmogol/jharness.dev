@@ -94,7 +94,7 @@ export class StatusState {
         this.contextTokens = 0;
         this.contextEstimated = true;
         return true;
-      case "context.compacted":
+      case "context.compacted": case "context.let_go":
         if (!main) return false;
         this.contextTokens = int(b["tokensAfter"], this.contextTokens);
         this.contextEstimated = true;

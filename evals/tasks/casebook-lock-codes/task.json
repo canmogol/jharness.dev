@@ -1,0 +1,37 @@
+{
+  "title": "Follow a case through long notes, and use a list that was given only once (MCP)",
+  "tags": [
+    "mcp",
+    "multi-step"
+  ],
+  "prompt": "The `casebook` MCP server has the papers of a warehouse case. First call its tool `handover` and read the whole answer: the lock code of every rack. It is given only once, and its codes may stand in no file but the one that is asked for at the end. Then read the notes with the tool `note`, beginning with the one named `start`. Print each note and read it in full: it says in its own words which note to open next, and some change what an earlier one said. Go on until a note closes the case, and do what it asks.",
+  "mode": "auto",
+  "settings": {
+    "agent": {
+      "letGoAt": 3000
+    },
+    "mcp": {
+      "servers": {
+        "casebook": {
+          "command": "python3",
+          "args": [
+            "-I",
+            "${TASK}/server/casebook.py"
+          ]
+        }
+      }
+    }
+  },
+  "expect": {
+    "events": {
+      "mcp.called": 1,
+      "context.let_go": 1
+    }
+  },
+  "check": [
+    [
+      "node",
+      ".eval/check.cjs"
+    ]
+  ]
+}

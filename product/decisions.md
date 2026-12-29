@@ -288,6 +288,7 @@ Last updated: 2026-12-28
 | D-311 | The local reviewer is a mode of `jharness`: the model's arithmetic in TypeScript and WebAssembly; the Java helper is no longer shipped | Accepted; changes D-108 and Articles I, IV and IX |
 | D-312 | The system prompt goes to Claude as up to four blocks, from what never changes to what changes most, with a cache mark after the first three | Accepted; changes D-078; amended 2026-12-28 |
 | D-313 | JHarness in containers and pods: two security profiles as a requirement for each node, builds that see the pod's `/proc`, limits that respect the container's memory, a published image, and `-p` that ends with 2 where no agent code can run | Accepted |
+| D-314 | Old, large results of the agent's code are replaced by a short note, rarely and many at once; `api.oldResult(n)` gives each back | Accepted |
 
 ---
 
@@ -5200,6 +5201,10 @@ Questions raised during design, the answers given, and why each mattered.
 | Q284 | May `-p` end with exit code 2, before it asks a model, wherever no agent code can run? | Yes, outside containers too | The user, 2026-12-28 | D-313 |
 | Q285 | Which nodes does the first version for pods claim? | Ubuntu and Debian with containerd; others are tested before they are claimed | The user, 2026-12-28 | D-313 |
 | Q286 | May builds in a pod see the command lines of the pod's other processes? | Yes: Kubernetes' `restricted` standard leaves no other way, and the pod is JHarness's own | The user, 2026-12-28 | D-313 |
+| Q287 | Are old results let go by default? | Yes, with a setting to turn it off | The user, 2026-12-28, spec 248 | D-314 |
+| Q288 | Are copies kept, which the agent reads with `api.oldResult(n)`? | Yes: a build or a commit must not run twice just to read its output | The user, 2026-12-28, spec 248 | D-314 |
+| Q289 | From which size, and which results stay? | From about 40,000 tokens; the last 5 results stay | The user, 2026-12-28, spec 248 | D-314 |
+| Q290 | A live eval with both models before the merge? | Yes, one, capped at $6 | The user, 2026-12-28, spec 248 | D-314 |
 
 ---
 
@@ -5315,7 +5320,7 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 - *A mark on the last block:* the last message's mark covers it.
 - *Three blocks (JHarness, the project with functions and skills, the agent), the shape accepted first:* the main agent's prompt ended with the project's block, and Anthropic's cache doesn't find a prompt's last block again when another follows it. A session's first subagent read 74 % of its prompt from the cache, not the 95 % wanted (live eval, 2026-12-28).
 
-**Changes:** D-078's one mark on the system prompt becomes three, one after each of the first three blocks.
+**Changes:** D-078's one mark on the system prompt becomes three, one after each of the first three blocks. Once old results were let go, one or two of the three move to messages (D-314).
 
 ## D-313 — JHarness in containers and Kubernetes pods
 **Status: Accepted by the user, 2026-12-28.** Spec 247, built.
@@ -5340,3 +5345,26 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 - *A sandbox that needs no profiles:* later, if there are clusters whose nodes nobody controls.
 
 **Constitution:** version 2.3. Article III says that in a container the container's own memory limit holds for JHarness and agent code together. No article is loosened.
+
+## D-314 — Letting go of old results
+**Status: Accepted by the user, 2026-12-28.** Spec 248, which is being built.
+
+**Decision:** Before a request, JHarness may replace old, large results of the agent's code by their first and last 300 characters and a note. `api.oldResult(n)` gives the whole result back, to the agent that made it.
+
+| Part | Choice |
+| --- | --- |
+| When | After a pause longer than the prompt cache lasts, when it costs nothing; or once about 40,000 tokens (at most a quarter of the window) can go |
+| What | Only what code printed or returned, from 2,000 characters on; never the last 5 results; at least 5,000 tokens at once |
+| Copies | Up to 8 MB for each agent, the main agent's in its private session file |
+| Compaction | The summary is written from the results as they were, from their copies |
+| Cache marks (changes D-312) | Once there is a note, the last message that has one is marked; after a letting go, until the next answer, the one that was the last before too. Of the system prompt's three marks those stay for which the 4 leave room: the project's block, then the host's, then the tools'. Without a note nothing changes |
+| Setting | `agent.letGoAt`; 0 turns it off |
+
+**Why:** results were 68 % of all characters in the live eval's conversations, most are used once, and each request sends them again. A token read from the cache costs a twenty-fifth of one written, so letting go pays only rarely and in large steps. An entry is made only at a mark and found from at most 20 blocks behind it, so without a mark at the last note everything after the system prompt would be written again each time.
+
+**What it costs, estimated** (a simulation with the documented cache rules, spec 248): in a window of 1,000,000 tokens 22 % to 66 % less, in one of 200,000 with pauses up to about a third less. In a window of 200,000 without pauses roughly 5 % to 20 % more than compacting, when a fifth of the results is read again, and about the same when as much has to be read again after a compaction; there the gain is that no summary replaces the conversation.
+
+**Rejected:**
+- *A note that says "run the code again", without copies:* a build or a commit would run twice, and a file may have changed.
+- *Asking a model what is still needed:* a request each time.
+- *Letting go after every step:* the cache would be lost each time, which costs more than it saves.

@@ -1,4 +1,5 @@
-// Planning and agents: the todo list, plans, the mode (specs 036, 069), subagents (specs 026, 027, 080, 148), help (spec 086) and the agent's own events.
+// Planning and agents: the todo list, plans, the mode (specs 036, 069), subagents (specs 026, 027, 080, 148), help (spec 086), the agent's own old results
+// (spec 248) and events.
 import type { Fields } from "../../events/json.ts";
 import * as P from "../../events/paths.ts";
 import { shipped } from "../apidocs.ts";
@@ -43,6 +44,18 @@ export async function proposePlan(c: Call, plan: string | null): Promise<Answer>
 export async function help(c: Call, name: string | null): Promise<Answer> {
   const guide = c.s.planning?.guide() ?? null, n = P.strip(name ?? "");
   return c.run("read", "help " + n, { name: n }, () => shipped().help(n, guide));
+}
+/** One of this agent's old results that a note stands for (spec 248). Who watches hears its number and size, as another agent or a hook never had its text. */
+export async function oldResult(c: Call, number: string | null): Promise<Answer> {
+  const { oldResults } = c.s, n = /^[0-9]{1,15}$/.test(number ?? "") ? Number(number) : 0;
+  if (!oldResults) throw new ApiError("oldResult is not available here (only an agent has results of its own)");
+  if (n < 1) throw new ApiError("oldResult needs the number that a note gives, such as api.oldResult(12)");
+  let chars: number | null = null;
+  return c.run("read", "read old result " + n, { number: n }, () => {
+    const text = oldResults.get(n);
+    chars = text.length;
+    return text;
+  }, () => ({ number: n, ...chars !== null && { chars } }), true);
 }
 /** Records an event of the agent's own. Spec 128 (D-167): a plugin emits only its own plugin.NAME.* events. */
 export const emit = (c: Call, event: string | null): Promise<Answer> => c.run("emit", "emit event", {}, () => {

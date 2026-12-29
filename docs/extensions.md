@@ -30,7 +30,7 @@ A custom agent is a folder with up to three files. In `~/.jharness/agents/`, an 
 
 | File | Holds |
 | --- | --- |
-| `agent.json` | `description` (required), and optionally `model` (a profile name), `tools` (the `api` methods it may call; `readContext` and `help` are always allowed), `maxSteps` and `mode` (`plan`, `ask`, `accept-edits` or `auto`; `"plan": true` means `"mode": "plan"`). The mode only makes things stricter: the agent runs in the stricter of it and your mode, and as the session's agent it can't be changed |
+| `agent.json` | `description` (required), and optionally `model` (a profile name), `tools` (the `api` methods it may call; `readContext`, `help` and `oldResult` are always allowed), `maxSteps` and `mode` (`plan`, `ask`, `accept-edits` or `auto`; `"plan": true` means `"mode": "plan"`). The mode only makes things stricter: the agent runs in the stricter of it and your mode, and as the session's agent it can't be changed |
 | `prompt.md` | Instructions added to the system prompt |
 | `helpers.js` | Functions defined before every block the agent runs |
 
@@ -185,7 +185,7 @@ A hook file defines any of three functions. Hooks run for every agent, main and 
 | Function | Runs | Gets | May return |
 | --- | --- | --- | --- |
 | `preTool(call)` | Before each `api` call | `agent`, `api`, `kind`, `summary`, `detail` (the call's arguments) | `{block: "reason"}` to refuse the call |
-| `postTool(call)` | After each `api` call | `agent`, `api`, `kind`, `summary`, `status`, and `result` (up to 10,000 characters) or `error` | `{message: "text"}` to tell the agent something: it reads it with the step's result, under `Hook notes:` as `[hook] text` (at most 2,000 characters a message, 8,000 a step); or nothing |
+| `postTool(call)` | After each `api` call | `agent`, `api`, `kind`, `summary`, `status`, and `result` (up to 10,000 characters; none for `api.oldResult`, whose text is the agent's alone) or `error` | `{message: "text"}` to tell the agent something: it reads it with the step's result, under `Hook notes:` as `[hook] text` (at most 2,000 characters a message, 8,000 a step); or nothing |
 | `stop(turn)` | When an agent would finish | `agent`, `turn`, `steps`, `continued`, `reply`, `calls` (`api`, `kind`, `summary`, `status`) | `{continue: "message"}` to make it go on, at most 3 times a turn |
 
 For an `api.code` edit, `detail.path` is the file when the edit changes one; otherwise `detail.paths` lists every file, and `detail.moves` each renamed file as `{from, to}`. A pre-tool hook that throws or hits a limit blocks the call. To run lint, a type check or the tests after edits and before the agent finishes, without a hook, use [checks](user-guide.md#checks): JHarness runs those calls itself and hands their failures to the agent. Hooks see the checks' calls too. `/extensions hooks` lists the hooks; `/hook-from-rule` drafts one from a rule in your instruction files ([below](#hooks-from-rules)). Copy the example to `~/.jharness/hooks/` or a project's `.jharness/hooks/`:

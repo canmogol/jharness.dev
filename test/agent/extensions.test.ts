@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { RESULT_PREFIX } from "../../src/agent/agentloop.ts";
+import { RESULT_PREFIX } from "../../src/agent/oldresults.ts";
 import { pending, type ExtensionChange } from "../../src/agent/extensionchange.ts";
 import { extension, extensionNames, extensions } from "../../src/agent/extensionlist.ts";
 import { extensionChanges, reloadExtensions } from "../../src/agent/extensionreload.ts";

@@ -414,7 +414,7 @@ describe("SlashCommandColorsTest", () => {
     expect(labeled(plain, "Instructions: a")).toBe("Instructions: a");
   });
   const usage = (o: Partial<ContextUsage>): ContextUsage => ({ tokens: 25_000, window: 32_768, reserve: 0, compactAt: 0.8, autoCompact: true, estimated: false,
-    compactedThrough: 0, priceTier: 0, belowTier: false, ...o });
+    compactedThrough: 0, priceTier: 0, belowTier: false, letGo: null, ...o });
   test("nearlyFullIsTheWindowThreshold", () => {
     const s = themed(DRACULA), below = usage({}), at = usage({ tokens: 26_214, autoCompact: false });
     expect([below, at, usage({ window: 1_000_000, priceTier: 20_000, belowTier: true })].map(nearlyFull)).toEqual([false, true, false]);
@@ -475,7 +475,7 @@ describe("PriceTierLinesTest", () => {
     costUsd: 0.06, priceTier,
     ...priceTier > 0 && { priceTierAbove: 100_000 }, text: "hi" });
   const usage = (o: Partial<ContextUsage>): ContextUsage => ({ tokens: 50_000, window: 1_000_000, reserve: 0, compactAt: 0.8, autoCompact: true,
-    estimated: false, compactedThrough: 0, priceTier: 0, belowTier: true, ...o });
+    estimated: false, compactedThrough: 0, priceTier: 0, belowTier: true, letGo: null, ...o });
   test("contextSaysWhereAndWhy", () => {
     expect(compactsAt(usage({ priceTier: 100_000 }))).toBe("compacts at about 95,000 (below the 100,000-token price tier)");
     expect(compactsAt(usage({ reserve: 12_500 }))).toBe("compacts at about 790,000 (80% of the window)");
@@ -504,6 +504,11 @@ describe("PriceTierLinesTest", () => {
     expect(context()).toMatchObject({ priceTier: null });
     s.apply(event("main", "session.model_changed", { profile: "haiku", contextWindow: 1_000_000, compactAtTokens: 95_000, priceTier: 100_000 }));
     expect(context()).toMatchObject({ priceTier: 100_000, compactAt: 95_000 });
+    // Spec 248: what is left once old results went.
+    s.apply(event("sub-1", "context.let_go", { results: 3, tokensBefore: 90, tokensAfter: 50, reason: "size" }));
+    expect(context(), "a subagent's isn't main's").not.toMatchObject({ tokens: 50 });
+    s.apply(event("main", "context.let_go", { results: 3, tokensBefore: 90_000, tokensAfter: 50_000, reason: "size" }));
+    expect(context()).toMatchObject({ tokens: 50_000, estimated: true });
     s.apply(event("main", "session.model_changed", { profile: "opus", contextWindow: 1_000_000, compactAtTokens: 790_000, priceTier: null }));
     expect(context()).toMatchObject({ priceTier: null });
   });

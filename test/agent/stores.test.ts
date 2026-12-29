@@ -75,7 +75,7 @@ describe("CustomAgentTest", () => {
     agent(ws, "ok", '{"description":" Reads. ","model":"m","tools":["readFile"],"maxSteps":5,"plan":true}', "Be brief.", "function f() { return 1; }");
     const d = await Agents.resolve(home, ws, true, "ok");
     expect([d.description, d.model, d.maxSteps, d.mode, d.prompt]).toEqual(["Reads.", "m", 5, "plan", "Be brief."]);
-    expect(d.tools, "readContext and help (spec 086) are always allowed").toEqual(new Set(["readContext", "help", "readFile"]));
+    expect(d.tools, "readContext, help (spec 086) and oldResult (spec 248) are always allowed").toEqual(new Set(["readContext", "help", "oldResult", "readFile"]));
   });
   test("apiNamesMatchTheHost", () => expect([...Agents.API].sort()).toEqual(ApiDocs.shipped().methods().sort()));
   test("aUserAgentOthersCanWriteIsRefused", async () => {
@@ -106,7 +106,7 @@ describe("CustomAgentTest", () => {
     for (const f of Agents.FILES) put(ws, "agents/reviewer/" + f, readFileSync(EXAMPLES + "agents/reviewer/" + f, "utf8"));
     const p = Prompt.build({ context: "{}", agent: await Agents.resolve(home, ws, true, "reviewer") }).join("");
     for (const says of ['# You are the agent "reviewer"', "Review the changes in the working tree",
-      "You may use only these api methods: git, grep, help, listFiles, readContext, readFile.", "plan mode",
+      "You may use only these api methods: git, grep, help, listFiles, oldResult, readContext, readFile.", "plan mode",
       "function changedFiles()"]) expect(p).toContain(says);
   });
 });
@@ -122,7 +122,7 @@ describe("AgentsTest", () => {
     expect(exists(at), "nothing before the yes").toBe(false);
     expect(JSON.parse(a.apply(save))).toEqual({ agent: "reviewer", change: "saved", path: ".jharness/agents/reviewer/" });
     expect(JSON.parse(await a.list()).agents).toEqual([{ name: "reviewer", scope: "project", description: "Reviews changes.", model: null,
-      tools: ["grep", "help", "readContext", "readFile"], maxSteps: 5,
+      tools: ["grep", "help", "oldResult", "readContext", "readFile"], maxSteps: 5,
       mode: null, path: ".jharness/agents/reviewer/", prompt: true, helpers: false }]);
     const replace = await a.check('{"name":"reviewer","description":"Reviews changes, gently."}', false, "main");
     expect(replace.text, "the request is the whole agent").not.toContain("prompt.md");
@@ -208,7 +208,7 @@ describe("SkillsTest", () => {
     expect(p, "the body stays out of the prompt").not.toContain("SECRET BODY");
     expect(p, "a skill approves nothing").toContain("not permission");
     expect(p.length).toBeLessThan(4000);
-    expect(Prompt.build({ context: "{}" }).join("").length + p.length).toBeLessThan(29_000);
+    expect(Prompt.build({ context: "{}" }).join("").length + p.length).toBeLessThan(29_150);
   });
   test("a skill is loaded with its files, and only its own", async () => {
     const s = setup(), l = library(s), at = join(s.home, ".jharness/skills/greet"), helpers = "function hello(n) { return 'hello ' + n; }\n";

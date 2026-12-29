@@ -48,7 +48,7 @@ describe("SystemPromptTest", () => {
       'api.git({op: "commit"', "One `js` block per reply",
       "reply without any code block", '"branch":"main"', "help(name: string | { name: string }): string;"]) expect(p).toContain(says);
     for (const no of ["{{", "Project instructions", "interface AgentRequest"]) expect(p).not.toContain(no);
-    expect(p.length, "the system prompt grew").toBeLessThan(25_500);
+    expect(p.length, "the system prompt grew").toBeLessThan(25_650);
   });
   test("memoryFilesGoInUnderTheirHeadingsAndAreCut", () => {
     const p = Prompt.build({ context: "{}", files: [{ name: "JHARNESS.md", text: "Run tests with mvn -q." }], userMd: "Answer briefly." }).join("");
@@ -408,7 +408,7 @@ describe("ResumeTest", () => {
     expect(mode(f)).toBe("600");
     expect(text(f)).toStartWith('{"version":1,"session":"s-2026-01-01T000000Z-aaaa","workspace":');
     // Half a surrogate pair can't be in a file.
-    expect(await State.find(s.home, s.workspace, "last")).toEqual({ ...x, conversation: [x.conversation[0]!, { role: "assistant", content: "Hello.?" }] });
+    expect(await State.find(s.home, s.workspace, "last")).toEqual({ ...x, conversation: [x.conversation[0]!, { role: "assistant", content: "Hello.?" }], oldResults: null });
   });
   test("saves end in the order they were asked for", async () => {
     const s = setup(), big = [{ role: "user" as const, content: "x".repeat(5_000_000) }];

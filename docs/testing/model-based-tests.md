@@ -8,6 +8,7 @@ the real terminal UI and session through random sequences of steps, and TLC chec
 | `SessionFlowModelTest` | Random step sequences from a seed against the live terminal UI, session, agent loop, subagents and questions, the real state compared with the model's after every step; fixed sequences for the bugs it found | `test/cli/sessionflow.test.ts` |
 | `InterruptRaceTest` | A late Esc neither cancels nor marks the next turn | `test/agent/loop.test.ts` |
 | `test/agent/orders.test.ts` | What the model leaves out: prompts, Esc, answers, other models and modes, reloads, compactions, undo and the session's end in random orders, against a model that is slow, fails or never answers. It has no model of the states, but checks what must hold in each | the same file |
+| `test/agent/letgomodel.test.ts` | What each request must hold when old results are let go (spec 248): turns, stops, errors, compactions, undo, rewind, clear, resume and other models in random orders, against a model that keeps every message as it was. It checks the cache marks and what a compaction's request holds too. The loop is real, its engine and provider are not, so thousands of orders take seconds | the same file |
 | `scripts/tlc-check.sh` | TLC on `tla/SessionFlow.tla`: every invariant and property holds; the flow before the spec's fixes breaks them | `ci.yml`'s `tla` job, every PR |
 
 ## The flow
@@ -50,6 +51,7 @@ bun test ./test/cli/sessionflow.test.ts        # about 20 seconds
 | `JHARNESS_FLOW_STEPS` | 24 | Steps per sequence |
 | `JHARNESS_FLOW_SEED` | none | Runs only this sequence: the seed a failure printed |
 | `ORDERS`, `ORDERS_FROM` | 12, 1 | How many random orders `test/agent/orders.test.ts` plays, and from which seed |
+| `LETGO_SEEDS`, `LETGO_FIRST` | 150, 1 | The same for `test/agent/letgomodel.test.ts` |
 
 A failure prints the seed, the steps, the model's state and the real one, and the screen's last lines. Rerun it with
 `JHARNESS_FLOW_SEED=S`, then add the steps as a fixed sequence beside the others once the bug is fixed.
