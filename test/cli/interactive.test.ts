@@ -338,6 +338,14 @@ describe("the built program on a terminal", () => {
       if (!ends) expect(plain(p.text)).toContain("hello");
     }
   }, 30_000);
+  test("Enter pressed at the last moment before the program takes the terminal is Enter", async () => {
+    const said = join(new Cli().tmp, "result.txt");
+    await using p = new Pty([process.execPath, join(import.meta.dir, "terminal-child.ts"), said, "entering"]);
+    await until("the moment", () => p.text.includes("<now>"));
+    p.type("hello\r");
+    expect(await p.code()).toBe(0);
+    expect(readFileSync(said, "utf8")).toContain('keys: "hello\\r"');
+  }, 30_000);
   test("a key pressed before the program reads keys does what it says: Enter sends, and answers nothing", async () => {
     const { argv } = made("Hello.");
     await using p = new Pty(argv);

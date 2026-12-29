@@ -205,9 +205,10 @@ export async function open(): Promise<Tty> {
   const take = (on: boolean): void => {
     if (on === raw) return;
     raw = on;
-    // Until now the terminal made a line end of Enter, which is another key at the prompt, and Linux's a NUL of Ctrl-D.
-    cooked = on && !dumb && readable(0);
     if (!dumb) try { stdin.setRawMode(on); } catch { /* the window is closed; reading says so */ }
+    // Until now the terminal made a line end of Enter, which is another key at the prompt, and Linux's a NUL of Ctrl-D. Asked only now, as a key may come
+    // up to the last moment.
+    cooked = on && !dumb && readable(0);
     if (on) stdin.resume(); else stdin.pause();
   };
   stdin.on("data", (b: Buffer) => {
