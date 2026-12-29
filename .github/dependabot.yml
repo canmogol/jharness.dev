@@ -22,3 +22,8 @@ updates:
       actions:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+  # Spec 247: the image's base, by digest. The packages on it come from the moment that SNAPSHOT names in containers/Dockerfile, which is moved by hand.
+  - package-ecosystem: docker
+    directory: /containers
+    schedule:
+      interval: weekly

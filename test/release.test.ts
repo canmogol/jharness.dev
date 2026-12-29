@@ -56,6 +56,20 @@ test("the bill of materials names the pinned Bun, and nothing else, as there is 
   }
   expect(bun).toBe(Bun.version);
 });
+test("the image's bill of materials has the archive's and each Debian package", () => {
+  const rows = Array.from({ length: 60 }, (_, i) => `lib${i}\t1:2.${i}+dfsg~b1-1\tamd64\tsource${i}\t2.${i}`), list = file(join(temp(), "p"), rows.join("\n") + "\n"),
+    made = (from: string, ...args: string[]): ReturnType<typeof ran> => ran(["sh", "-c", `python3 -I scripts/sbom.py image "$2" < "$1"`, "sh", from, ...args]),
+    { code, out } = made(list, "linux-amd64");
+  expect(code, out).toBe(0);
+  const s = JSON.parse(out) as { metadata: { component: { type: string } }; components: { name: string; purl?: string; components?: { name: string }[] }[]; dependencies: { ref: string; dependsOn: string[] }[] };
+  expect(s.metadata.component.type).toBe("container");
+  expect(s.components[0]).toMatchObject({ name: "jharness", components: [{ name: "bun" }] });
+  expect(s.components).toHaveLength(62);
+  expect(s.components[2]!.purl).toBe("pkg:deb/debian/lib0@1%3A2.0%2Bdfsg~b1-1?arch=amd64&distro=debian-13");
+  expect(s.dependencies[0]!.dependsOn).toHaveLength(61);
+  expect(made(file(join(temp(), "p"), rows.slice(0, 3).join("\n")), "linux-amd64").code, "a list that broke off").toBe(1);
+  expect(made(list, "macos-aarch64").code).toBe(2);
+});
 test("nothing builds, fetches or packs a third program", () => {
   const at = temp(), bin = join(at, "bin");
   for (const p of ["jharness", "jharness-engine", "jharness-model-helper"]) file(join(bin, p), "a program");
@@ -212,13 +226,15 @@ describe("WorkflowSafetyTest", () => {
       y = workflow(path), all = read(path), step = (job: string): string => y.jobs[job]!.steps!.map(t => t.run ?? "").join("\n");
     expect(y.on, "a pushed tag, or a trial by hand").toEqual({ push: { tags: ["v[0-9]+.[0-9]+.[0-9]+"] }, workflow_dispatch: expect.anything() });
     expect(y.permissions).toEqual({ contents: "read" });
-    // Who may write: one job attests, another publishes, neither builds.
+    // Who may write: one job attests, one pushes the image, another publishes; none builds.
     expect(Object.fromEntries(Object.entries(y.jobs).filter(([, j]) => Object.values(j.permissions ?? {}).includes("write")).map(([n, j]) => [n, j.permissions])))
-      .toEqual({ attest: { contents: "read", "id-token": "write", attestations: "write" }, release: { contents: "write" } });
+      .toEqual({ attest: { contents: "read", "id-token": "write", attestations: "write" }, release: { contents: "write" },
+        "publish-image": { contents: "read", packages: "write", "id-token": "write", attestations: "write" } });
     // A trial ends before them.
-    for (const n of ["attest", "release", "homebrew"]) expect(y.jobs[n]!.if, n).toBe("needs.check.outputs.publish == 'true'");
+    for (const n of ["attest", "publish-image", "release", "homebrew"]) expect(y.jobs[n]!.if, n).toBe("needs.check.outputs.publish == 'true'");
     expect(Object.fromEntries(Object.entries(y.jobs).map(([n, j]) => [n, j.needs]))).toEqual({ check: undefined, build: "check", files: ["check", "build"],
-      install: ["check", "files"], attest: ["check", "install"], release: ["check", "attest"], homebrew: ["check", "release"] });
+      install: ["check", "files"], image: ["check", "files"], attest: ["check", "install"], "publish-image": ["check", "install", "image"],
+      release: ["check", "attest", "publish-image"], homebrew: ["check", "release"] });
     expect(step("check").match(/publish=true/g)).toHaveLength(1);
     expect(step("check")).toContain(`if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then\n  version=$(scripts/release-version.sh "$GITHUB_REF_NAME")\n  publish=true\n`);
     expect(text("scripts/install.sh"), "what it is attested for is what the installer asks for").toContain("\nref=refs/tags/v$holds\n");
@@ -233,6 +249,56 @@ describe("WorkflowSafetyTest", () => {
     expect(publish).toHaveLength(1);
     expect(publish[0]).toMatch(/^gh release create .* --verify-tag /);
     for (const f of files.filter(f => f !== path)) expect(read(f).replace(/^\s*#.*$/gm, ""), f + " starts no release").not.toMatch(/release\.yml|gh release (create|edit|upload)|gh workflow run/);
+  });
+  test("the image is made of the tested archives, and one job for a tag pushes it", () => {
+    const y = workflow("workflows/release.yml"), image = workflow("workflows/image.yml"), steps = (j: Job): string => j.steps!.map(t => t.run ?? "").join("\n");
+    expect(y.jobs["image"]).toMatchObject({ uses: "./.github/workflows/image.yml", with: { archives: "release-files" } });
+    expect((y.jobs["image"] as unknown as { strategy: { matrix: { include: { target: string }[] } } }).strategy.matrix.include.map(i => i.target)).toEqual(["linux-amd64", "linux-aarch64"]);
+    expect(image.permissions).toEqual({ contents: "read" });
+    expect(Object.values(image.jobs).map(j => j.permissions)).toEqual([undefined, undefined]);
+    for (const w of ["scripts/image.sh", "scripts/image-check.sh", "scripts/sbom.py image", "scripts/image-scan.sh docker:jharness:check"]) expect(steps(image.jobs["image"]!)).toContain(w);
+    expect(steps(image.jobs["pod"]!)).toContain("scripts/pod-check.py");
+    // Nothing else may write to the registry, log in to it or push.
+    const all = files.map(f => [f, read(f).replace(/^\s*#.*$/gm, "")] as const);
+    expect(all.flatMap(([f, t]) => [...t.matchAll(/^.*(\bpackages:|docker login|docker push|image-push|image-names|imagetools create|push-to-registry).*$/gm)].map(m => `${f}: ${m[0]!.trim().split(" ")[0]}`))).toEqual(
+      ["packages:", "echo", "scripts/image-push.sh", "push-to-registry:", "push-to-registry:", "push-to-registry:", "run:"].map(w => "workflows/release.yml: " + w));
+    expect(steps(y.jobs["publish-image"]!), "what is pushed was built elsewhere").not.toMatch(/docker build|build\.sh|image\.sh /);
+    // The names that move come last: after the push, each attestation and the check of it.
+    expect(y.jobs["publish-image"]!.steps!.map(t => t.uses?.split("@")[0] ?? /(scripts\/[\w-]+\.sh|gh attestation verify "oci:\/\/\$IMAGE:\$VERSION")/.exec(t.run!)![1])).toEqual(["actions/checkout",
+      "actions/download-artifact", "scripts/image-push.sh", "actions/attest-build-provenance", "actions/attest", "actions/attest", 'gh attestation verify "oci://$IMAGE:$VERSION"', "scripts/image-names.sh"]);
+  });
+  describe("the names that move with a release", () => {
+    const DIGEST = "sha256:" + "a".repeat(64);
+    /** With a git that lists these tags, or ends with `code`, and a docker that notes what it is asked. */
+    function names(tags: string[], args: string[], code = 0): { code: number; out: string; moved: string[] } {
+      const at = temp(), bin = join(at, "bin");
+      for (const [n, body] of [["git", `printf '${tags.map(t => `0123abcd\\trefs/tags/${t}\\n`).join("")}'\nexit ${code}`], ["docker", `echo "$*" >> "${at}/asked"`]])
+        Bun.spawnSync(["chmod", "+x", file(join(bin, n!), `#!/bin/sh\n${body}\n`)]);
+      const r = Bun.spawnSync(["bash", "scripts/image-names.sh", ...args], { cwd: ROOT, env: { PATH: `${bin}:${env.PATH}` } });
+      return { code: r.exitCode ?? -1, out: r.stdout.toString() + r.stderr.toString(), moved: existsSync(join(at, "asked")) ? readFileSync(join(at, "asked"), "utf8").trim().split("\n") : [] };
+    }
+    test("go to the highest version, and never back", () => {
+      const all = ["v0.0.7", "v0.1.0", "v0.1.2", "v0.1.10", "v0.2.0", "v0.10.0", "v1.0.0-rc1", "vnext"];
+      for (const [version, got] of [["0.10.0", "0.10 latest"], ["0.2.0", "0.2"], ["0.1.10", "0.1"], ["0.1.2", ""], ["0.1.0", ""]]) {
+        expect(names(all, [version!]), version).toEqual({ code: 0, out: got + "\n", moved: [] });
+        expect(names(all, [version!, "r/i", DIGEST]).moved, version).toEqual(got!.split(" ").filter(Boolean).map(n => `buildx imagetools create -t r/i:${n} r/i@${DIGEST}`));
+      }
+    });
+    test("don't move when the tags can't be read, or lack this version's own", () => {
+      // What came before the connection broke may leave out the higher ones.
+      for (const [tags, code, why] of [[["v0.1.0"], 128, "the tags can't be read"], [[], 0, "isn't among the tags"], [["v0.1.1", "v0.1.01"], 0, "isn't among the tags"]] as const) {
+        const r = names([...tags], ["0.1.0", "r/i", DIGEST], code);
+        expect(r).toEqual({ code: 1, out: expect.stringContaining(why), moved: [] });
+      }
+      expect(names(["v0.1.0"], ["0.1", "r/i", DIGEST]).code).toBe(2);
+      expect(names(["v0.1.0"], ["0.1.0", "r/i", ""]).code).toBe(2);
+    });
+    test("nothing is pushed when they can't be told", () => {
+      const at = temp(), bin = join(at, "bin");
+      for (const [n, body] of [["git", "exit 128"], ["docker", `touch "${at}/asked"`]]) Bun.spawnSync(["chmod", "+x", file(join(bin, n!), `#!/bin/sh\n${body}\n`)]);
+      const r = Bun.spawnSync(["bash", "scripts/image-push.sh", "r/i", "0.1.0", "c1", at], { cwd: ROOT, env: { PATH: `${bin}:${env.PATH}` } });
+      expect([r.exitCode, existsSync(join(at, "asked"))]).toEqual([1, false]);
+    });
   });
   test("each part of the tests that CI shares out is run", () => {
     const { part } = (workflow("workflows/build.yml").jobs["tests"] as unknown as { strategy: { matrix: { part: number[] } } }).strategy.matrix,

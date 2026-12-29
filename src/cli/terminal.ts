@@ -4,6 +4,7 @@ import { closeSync, constants, openSync, writeSync } from "node:fs";
 import type { ReadStream } from "node:tty";
 import { SYSTEM, within } from "../events/clock.ts";
 import * as Environment from "../events/environment.ts";
+import { comesBack } from "../events/jobcontrol.ts";
 import { readable, terminalName } from "../events/libc.ts";
 import { INTERRUPTED, KeyInput } from "./keys.ts";
 import type { Terminal } from "./linereader.ts";
@@ -123,7 +124,7 @@ export interface Tty extends Terminal {
   onDropped(f: () => void): void;
   /** Called when the user stops the program (Ctrl-Z, or a signal); `stop` then does it. */
   onStop(f: () => Promise<void>): void;
-  /** What Ctrl-Z does where it is read as a key: it stops all that the shell started with this program. */
+  /** What Ctrl-Z does where it is read as a key: it stops all that the shell started with this program, or nothing where no shell could go on with it. */
   askStop(): void;
   /** Gives the terminal to the shell and stops the program, until it is brought back. */
   stop(): Promise<void>;
@@ -220,7 +221,7 @@ export async function open(): Promise<Tty> {
   };
   let stopping = false, asked: () => Promise<void> = async () => {};
   const onStop = (): void => {
-    if (stopping) return;
+    if (stopping || !comesBack()) return;
     stopping = true;
     void asked().finally(() => { stopping = false; });
   };
@@ -242,7 +243,7 @@ export async function open(): Promise<Tty> {
     },
     onResize(f: () => void) { if (live) process.on("SIGWINCH", f); },
     onStop(f: () => Promise<void>) { asked = f; if (live) process.on("SIGTSTP", onStop); },
-    askStop() { if (live) process.kill(0, "SIGTSTP"); },
+    askStop() { if (live && comesBack()) process.kill(0, "SIGTSTP"); },
     onDropped(f: () => void) { outbox.onDropped = f; },
     flushed: (ms: number) => outbox.flushed(ms),
     get drops() { return outbox.drops; },

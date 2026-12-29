@@ -1,0 +1,123 @@
+# Spec 247: one processor's container image, called by release.yml, which gives it the archives that it has tested, and by nightly.yml, for which it makes its own.
+# It is built, tested in a container and in pods, listed and scanned, and kept as an artifact of the run. Nothing is pushed anywhere here.
+name: image
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: linux-amd64 or linux-aarch64
+        required: true
+        type: string
+      runner:
+        description: the runner label
+        required: true
+        type: string
+      archives:
+        description: the artifact of this run that has jharness-TARGET.tar.gz; without it the programs are built here
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  image:
+    name: image
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ inputs.target }}
+      ARCHIVE: archives/jharness-${{ inputs.target }}.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.archives != ''
+        with:
+          name: ${{ inputs.archives }}
+          path: archives
+
+      - name: Programs
+        if: inputs.archives == ''
+        run: |
+          scripts/setup.sh --no-original
+          ./build.sh
+          scripts/package.sh bin/here "$TARGET" archives
+
+      # As on a node of Ubuntu's, whose restriction of user namespaces a runner may have lifted.
+      - name: Profiles
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo containers/install-node.sh
+
+      # Always anew, from the pins: nothing that a cache kept gets into a release. A step of its own, as its failure is a download's.
+      - name: Debian's packages, from elsewhere (a failure here is a download's)
+        run: scripts/image.sh --packages
+
+      - name: The image, and what is checked on it
+        run: |
+          scripts/image.sh "$ARCHIVE" jharness:check
+          scripts/image-check.sh jharness:check "$ARCHIVE"
+
+      - name: Bill of materials
+        run: |
+          mkdir image
+          docker run --rm --network none --entrypoint dpkg-query jharness:check \
+            -W -f '${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' > "$RUNNER_TEMP/packages.txt"
+          python3 -I scripts/sbom.py image "$TARGET" < "$RUNNER_TEMP/packages.txt" > "image/sbom-image-$TARGET.cdx.json"
+          docker save jharness:check | gzip -1 > "image/jharness-image-$TARGET.tar.gz"
+          ls -l image
+
+      # A known hole that Debian has mended by now: move SNAPSHOT in containers/Dockerfile (docs/releasing.md). One without a remedy yet is listed and holds nothing up.
+      - name: Known vulnerabilities
+        run: scripts/image-scan.sh docker:jharness:check | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ inputs.target }}
+          path: image/
+          retention-days: 7
+          if-no-files-found: error
+
+  # Not a check of pull requests: it takes long and downloads much. A run may be started again when a download has failed.
+  pod:
+    name: pod
+    needs: image
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-${{ inputs.target }}
+          path: image
+
+      - name: Kubernetes, with the image and one that has build tools
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          docker load -i "image/jharness-image-$TARGET.tar.gz"
+          docker tag jharness:check ghcr.io/canmogol/jharness:check
+          docker build -q -t ghcr.io/canmogol/jharness:check-tools --build-arg JHARNESS=ghcr.io/canmogol/jharness:check - < containers/build-tools.Dockerfile
+          scripts/k3s.sh start
+          docker save ghcr.io/canmogol/jharness:check ghcr.io/canmogol/jharness:check-tools | sudo k3s ctr images import -
+
+      - name: The examples in pods
+        run: python3 -I scripts/pod-check.py --image ghcr.io/canmogol/jharness:check --tools ghcr.io/canmogol/jharness:check-tools
+
+      - name: What Kubernetes said
+        if: failure()
+        run: |
+          sudo k3s kubectl get events -A --sort-by=.lastTimestamp | tail -60
+          sudo journalctl -u k3s --no-pager | tail -100

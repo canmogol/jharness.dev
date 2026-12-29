@@ -38,13 +38,13 @@ Both start from the default profile that the container would have anyway, and ad
 | --- | --- | --- |
 | File | `containers/jharness.seccomp.json`, one for x86-64 and ARM64, 378 allowed names, 13 KB | `containers/jharness.apparmor`, about 45 lines, profile name `jharness` |
 | Base | Docker's default at a pinned commit, as it applies without capabilities | containerd's default |
-| Added | `clone` with namespace flags, `unshare`, `mount`, `umount2`, `pivot_root` | User namespaces; `pivot_root`; bind mounts, remounts and changes of propagation; new mounts of `tmpfs`, `proc` and `devpts` only; signals and tracing between the profile and what is stacked on it |
+| Added | `clone` with namespace flags, `unshare`, `mount`, `umount2`, `pivot_root` | User namespaces; `pivot_root`; bind mounts, remounts of binds and changes of propagation; new mounts of `tmpfs`, `proc` and `devpts` only; signals and tracing between the profile and what is stacked on it |
 | Needed on | Every node | Nodes with AppArmor (Ubuntu, Debian, most images based on them) |
 
 - **Without AppArmor on the node** the field must be left out of the pod: Kubernetes refuses a pod that names a profile there.
-- **AppArmor 3** (Ubuntu 22.04, Debian 12) knows neither `abi/4.0` nor `userns`. The install script leaves out those two lines there. Both forms were parsed by 3.0.4 and 3.0.8, but on Debian 12 bubblewrap doesn't start with the second one, as its `remount,` doesn't match a remounted bind. T012 finds a form that works, or the first version claims only nodes with AppArmor 4.
+- **AppArmor 3** (Ubuntu 22.04, Debian 12) knows neither `abi/4.0` nor `userns`. The install script changes those two lines there, and nothing else. Debian 12's parser also makes mount rules wider than they are written (CVE-2016-1585), so the profile denies every kind of file system but the three once more ([plan](plan.md#apparmor-3)).
 - **No drift.** `scripts/seccomp-profile.py` makes the seccomp file from the pinned base and the five names; `lint` makes it again and compares the bytes. A test starts the engine and a child with each of the five left out, so that a name nobody needs any more is found. Another tries what must stay refused. The nightly run says when Docker's default has changed.
-- **On the nodes:** `containers/install-node.sh`, run by whatever sets the nodes up (cloud-init, Ansible, a node image). `--check` says what is missing, `--remove` takes both away. `containers/kubernetes/node-profiles.yaml` is an example of a DaemonSet that runs the same script, for clusters whose nodes nobody logs in to; that pod is privileged and has a namespace of its own.
+- **On the nodes:** `containers/install-node.sh`, run by whatever sets the nodes up (cloud-init, Ansible, a node image). `--check` says what is missing, `--remove` takes both away. `containers/kubernetes/node-profiles.yaml` is an example of a DaemonSet that runs the same script, for clusters whose nodes nobody logs in to; that pod is as strong as root on the node, though not `privileged`, and has a namespace of its own.
 - **Nodes without the profiles.** The script prints the command that labels a node, and the examples select that label. A pod on another node doesn't start (section 5).
 
 | Rejected | Why |
@@ -62,10 +62,11 @@ Both start from the default profile that the container would have anyway, and ad
 | | Needed | Tried so far |
 | --- | --- | --- |
 | Kubernetes | 1.31, for `appArmorProfile` | 1.37 (k3s) |
+| Nodes | Ubuntu or Debian | Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, with Docker; Kubernetes on Ubuntu 24.04 and 26.04 and Debian 12 |
 | Runtime | One with `Localhost` profiles | containerd 2.3, runc 1.6; Docker 29.1 |
 | Kernel | Unprivileged user namespaces not turned off (`user.max_user_namespaces` above 0) | 7.0, with Ubuntu's restriction on and off |
 | `hostUsers: false` (recommended, not needed) | Kubernetes with user namespaces (stable since 1.36), kernel 6.3, containerd 2.0 and runc 1.2; no NFS volumes | The same |
-| Not tried | CRI-O, SELinux nodes, gVisor, Kata, managed clusters, rootless Docker and Podman, ARM64 | |
+| Not tried | CRI-O, SELinux nodes, gVisor, Kata, managed clusters, rootless Docker and Podman, nodes without AppArmor | |
 
 **Docker and Podman.** The same two files, named with `--security-opt`, with `--cap-drop ALL` and `no-new-privileges`. AppArmor's is loaded on the machine once; no setting of the Docker daemon changes. Podman as root takes the same options; it goes into the guide as untested. A container that runs as root can't start bubblewrap once its capabilities are dropped, so the image has a user of its own.
 
@@ -114,7 +115,7 @@ A thread that ends before its cover is mounted is skipped, as nothing is left to
 | First process | `tini` | JHarness as process 1 would leave ended processes behind that nobody collects |
 | Processors | x86-64 and ARM64, each built and tested on its own runner | No emulation |
 | Where | `ghcr.io/canmogol/jharness` (Q-1) | The same account, no new secret: the workflow's own token |
-| Tags | `X.Y.Z`, never moved; `X.Y` and `latest` | The guide's examples name `X.Y.Z` |
+| Tags | `X.Y.Z`, never moved; `X.Y` and `latest`, which move to the highest version only; `X.Y.Z-amd64` and `X.Y.Z-arm64` for one processor | The guide's examples name `X.Y.Z` |
 
 - **Built** by the release workflow from the very archives it has tested. A trial makes and tests the image, and pushes nothing.
 - **Attested** as the archives are, and the attestation is kept with the image. Its bill of materials lists the Debian packages too.

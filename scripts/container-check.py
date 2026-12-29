@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -69,10 +70,16 @@ def mounts(who):
     for d in ('m', 'l'): os.makedirs('/tmp/' + d, exist_ok=True)
     if who == 'inside' and libc.mount(b'tmpfs', b'/tmp/l', b'tmpfs', 0, None) == 0:
         for d in 'ab': os.mkdir('/tmp/l/' + d)
-    for kind, options in (('overlay', b'lowerdir=/tmp/l/a:/tmp/l/b'), ('ramfs', None), ('sysfs', None), ('cgroup2', None), ('binfmt_misc', None), ('tmpfs', None)):
-        r = libc.mount(kind.encode(), b'/tmp/m', kind.encode(), 0, options)
-        say(f'{who} mount {kind}', r)
-        if r == 0: libc.umount2(b'/tmp/m', 2)
+    # With every mix of read-only, nosuid, nodev, noexec, silent and relatime: a parser of AppArmor's once let a kind pass with one of them.
+    mixes = [sum(f for i, f in enumerate((1, 2, 4, 8, 1 << 15, 1 << 21)) if n >> i & 1) for n in range(64)]
+    for kind, options in (('overlay', b'lowerdir=/tmp/l/a:/tmp/l/b'), ('ramfs', None), ('sysfs', None), ('cgroup2', None), ('binfmt_misc', None),
+                          ('mqueue', None), ('fuse', None), ('fuse./x', None), ('tmpfs', None)):
+        found = set()
+        for flags in mixes:
+            r = libc.mount(kind.encode(), b'/tmp/m', kind.encode(), flags, options)
+            found.add('WORKED' if r == 0 else errno.errorcode[ctypes.get_errno()])
+            if r == 0: libc.umount2(b'/tmp/m', 2)
+        print(f'{who} mount {kind}', '+'.join(sorted(found)), sep='\t')
 def rest(who):
     b = ctypes.create_string_buffer(256)
     call(who + ' bpf', 280 if arm else 321, 0, b, 128)
@@ -193,25 +200,27 @@ def refused(machine):
         elif what.startswith("inside mount") and not APPARMOR:
             left_out.append(what + ": this machine has no AppArmor")
         else:
-            check(f"{what} is refused", r in ("EPERM", "EACCES"), r)
+            # No such device: this kernel has no such kind.
+            check(f"{what} is refused", set(r.split("+")) <= {"EPERM", "EACCES", "ENODEV"}, r)
     if not machine or not APPARMOR:
         left_out.append("the control with all mounts allowed: --machine, and AppArmor")
         return
     with open(ROOT + "/containers/jharness.apparmor", encoding="utf-8") as f:
         text = f.read()
-    kinds = "  mount fstype=(tmpfs,proc,devpts),\n"
-    wide = text.replace("profile jharness ", "profile jharness-check-wide ").replace(kinds, "  mount,\n")
+    wide = re.sub(r"\n  mount fstype=.*\n  deny mount fstype=.*\n", "\n  mount,\n", text.replace("profile jharness ", "profile jharness-check-wide "))
     with loaded(wide, "jharness-check-wide"):
         control = tried("--apparmor", "jharness-check-wide")
     for what in ("inside mount overlay", "inside mount ramfs", "inside mount cgroup2"):
-        check(f"control: {what} works once AppArmor allows every mount", control[what] == "WORKED", control[what])
+        check(f"control: {what} works once AppArmor allows every mount", "WORKED" in control[what], control[what])
     for what in ("inside mount sysfs", "inside mount binfmt_misc"):  # a kernel may refuse these by itself, or lack the second
         print(f"     {what} there: {control[what]}")
 
 
 @contextlib.contextmanager
 def loaded(text, *names):
-    """AppArmor profiles of the check's own, for as long as it lasts."""
+    """AppArmor profiles of the check's own, for as long as it lasts; in the form that containers/install-node.sh gives the node's own where AppArmor is of version 3."""
+    if " version 3." in subprocess.run(["sudo", "-n", "apparmor_parser", "--version"], capture_output=True, text=True, check=True).stdout:
+        text = text.replace("<abi/4.0>", "<abi/3.0>").replace("  userns,\n", "").replace(" userns,", "")
     subprocess.run(["sudo", "-n", "apparmor_parser", "-r"], input=text, text=True, check=True)
     try:
         yield

@@ -114,7 +114,12 @@ Record the OS version, the architecture and the time. Then:
    - a settings file with a typo, a missing tool, no network;
    - Esc and Ctrl-C mid-turn, resizing the window, a very long reply;
    - a project that isn't a git repository.
-6. **Write the findings** as you go. A finding without steps that reproduce it is a note, not a finding.
+6. **The container image** (spec 247), on the Linux machines, as [containers.md](../containers.md) says and nothing else. The release isn't out yet, so the image comes from the trial's artifact: `gh run download RUN_ID -n image-linux-amd64`, `docker load -i jharness-image-linux-amd64.tar.gz`, `docker tag jharness:check ghcr.io/canmogol/jharness:X.Y.Z`. A machine that is itself a container can't do this; use a VM.
+   - Copy the script and the profiles out of the image, install them, `--check`, and `docker run` with your project: a change by the model, git, a build with an image of your own.
+   - Leave each of the two `--security-opt` lines with a profile out, once: the message says what is missing.
+   - With a cluster at hand: `check.yaml`, then a Job and the workspace pod with its terminal and browser view.
+   - `install-node.sh --remove` while a container runs, and after it.
+7. **Write the findings** as you go. A finding without steps that reproduce it is a note, not a finding.
 
 ## 4. After the test
 

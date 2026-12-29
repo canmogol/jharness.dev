@@ -1,0 +1,103 @@
+# One headless run of JHarness as a Kubernetes Job (spec 247): it clones a project, does one task in it and ends. docs/containers.md explains each field.
+#
+# 1. The nodes have the two profiles and the label jharness.dev/profiles=1: containers/install-node.sh, or node-profiles.yaml.
+# 2. Put the version that you use in the place of X.Y.Z, twice, and your project, task and spending limit where they are named below. The price of the model, in
+#    US dollars for a million tokens, is what the limit is counted with: take it from your provider's price list.
+# 3. kubectl create secret generic jharness --from-literal=anthropic="$ANTHROPIC_API_KEY"
+# 4. kubectl apply -f job.yaml, then wait until the project is cloned, and read:
+#      kubectl wait --for=condition=Initialized pod -l job-name=jharness --timeout=5m
+#      kubectl logs -f job/jharness
+#    If the pod stays at Init:Error, the clone failed: kubectl logs job/jharness -c prepare
+# 5. Before the next run: kubectl delete job jharness. A Job can't be changed or started again; or give each its own name.
+#
+# The Job's pod ends with JHarness's own code: 0 done, 1 failed or stopped early, 2 a wrong setup (no model was asked then), 143 ended from outside.
+# What it changed goes away with the pod. To keep it, name a claim for "work" instead of the emptyDir, or have the task end in something that leaves the pod.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jharness-job
+data:
+  settings.json: |
+    {
+      "model": "claude",
+      "models": {
+        "claude": {
+          "provider": "anthropic", "model": "claude-opus-5-6", "apiKeyEnv": "ANTHROPIC_API_KEY",
+          "price": {"input": 4, "output": 20}
+        }
+      }
+    }
+  # A run with -p asks nobody, so what a build may load is said here; the model's own address needs no rule.
+  network.rules: |
+    default deny
+    allow registry.npmjs.org
+  # A project that isn't trusted builds nothing. Leave this out for a project whose own code must not run.
+  trusted.json: |
+    {"projects": {"/work/project": {"trusted": true, "date": "2026-01-01", "tools": {}}}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: jharness
+spec:
+  # Another try would cost the model's price again.
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    metadata:
+      labels: {app: jharness}
+      annotations: {kubectl.kubernetes.io/default-container: jharness}
+    spec:
+      restartPolicy: Never
+      nodeSelector: {jharness.dev/profiles: "1"}
+      # Nodes that take nothing but JHarness: kubectl taint node NAME jharness.dev/only=1:NoSchedule. If your nodes have other taints, name them here too.
+      tolerations: [{key: jharness.dev/only, operator: Exists}]
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostUsers: false # recommended; leave it out where the nodes can't
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: Localhost, localhostProfile: jharness.json}
+        appArmorProfile: {type: Localhost, localhostProfile: jharness} # leave it out on nodes without AppArmor
+      initContainers:
+      - name: prepare
+        image: ghcr.io/canmogol/jharness:X.Y.Z
+        command: [/bin/sh, -euc]
+        args:
+        - |
+          mkdir -p "$HOME/.jharness"
+          cp /settings/* "$HOME/.jharness/"
+          git clone --depth 1 "$PROJECT" /work/project
+        env:
+        - {name: PROJECT, value: "https://github.com/OWNER/PROJECT.git"}
+        securityContext: &locked
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+        - {name: settings, mountPath: /settings, readOnly: true}
+        - {name: work, mountPath: /work}
+        - {name: home, mountPath: /home/jharness}
+        - {name: tmp, mountPath: /tmp}
+      containers:
+      - name: jharness
+        image: ghcr.io/canmogol/jharness:X.Y.Z
+        args: [--cwd, /work/project, --mode, auto, --output, json, --max-cost, "1", -p, "Run the tests, and fix what fails."]
+        env:
+        - name: ANTHROPIC_API_KEY
+          valueFrom: {secretKeyRef: {name: jharness, key: anthropic}}
+        securityContext: *locked
+        resources: {requests: {cpu: 500m, memory: 2Gi}, limits: {memory: 2Gi}}
+        volumeMounts:
+        - {name: work, mountPath: /work}
+        - {name: home, mountPath: /home/jharness}
+        - {name: tmp, mountPath: /tmp}
+      volumes:
+      - {name: settings, configMap: {name: jharness-job}}
+      # On the node's disk, never "medium: Memory", which would count as the pod's memory.
+      - {name: work, emptyDir: {}}
+      - {name: home, emptyDir: {}}
+      - {name: tmp, emptyDir: {}}
