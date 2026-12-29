@@ -243,10 +243,10 @@ describe("the host's side", () => {
     const shared = `const {dlopen, FFIType: T, toBuffer} = require('bun:ffi'); const c = dlopen('libc.so.6', {mmap: {args: [T.u64, T.u64, T.i32, T.i32, T.i32, T.i64], returns: T.u64}}).symbols;
       const n = 600 * 1048576, b = toBuffer(Number(c.mmap(0, n, 3, 0x21, -1, 0)), 0, n); b.fill(1); const t = performance.now(); while (performance.now() - t < 500); return 'kept';`;
     expect(await owned(shared)).toMatchObject({ status: "limit", limit: "sandbox.MaxHeapMemory" });
-const threads = `const {dlopen, FFIType: T, ptr} = require('bun:ffi'); const c = dlopen('libc.so.6', {sleep: {args: [T.u32], returns: T.u32},
+    const threads = `const {dlopen, FFIType: T, ptr} = require('bun:ffi'); const c = dlopen('libc.so.6', {sleep: {args: [T.u32], returns: T.u32},
       pthread_create: {args: [T.ptr, T.ptr, T.ptr, T.ptr], returns: T.i32}}).symbols; const id = new BigUint64Array(1), n = new Uint32Array([5]);
       for (let i = 0; i < 100; i++) c.pthread_create(ptr(id), null, c.sleep.ptr, 5); const t = performance.now(); while (performance.now() - t < 2000); return 'kept';`;
-    expect((await owned(threads, { heap: 1500 * MB, memory: 1900 * MB })).status).not.toBe("ok");
+    expect(await owned(threads, { heap: 1500 * MB, memory: 1900 * MB })).toMatchObject({ status: "failed", limit: "", error: "the engine's process started more than 64 threads and was stopped" });
   });
   test("a script that makes a frame too large gets an error it can catch", async () => {
     const r = await make().e.run("try { api.writeFile('a', '\\x01'.repeat(12 * 1048576)) } catch (e) { e.message }", files);

@@ -64,6 +64,7 @@
     "test/engine/beside.test.ts": 2290,
     "test/engine/containermemory.test.ts": 1682,
     "test/engine/lock.test.ts": 437,
+    "test/engine/standin.test.ts": 13500,
     "test/events/bodylog.test.ts": 3720,
     "test/events/bus.test.ts": 18,
     "test/events/clock.test.ts": 25,
