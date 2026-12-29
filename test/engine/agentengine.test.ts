@@ -222,9 +222,10 @@ describe("the host's side", () => {
       e.close();
       expect((await r).status).toBe("cancelled");
     }
-    // One that is closed while it starts ends once it has started, which takes its time on a busy machine.
+    // One that is closed while it starts ends once it has started, which takes its time on a busy machine. Not as long as the 15 seconds after which one that
+    // hangs in its start is ended anyway.
     let left: string[] = [];
-    await until(() => "the end of the engines " + left.join(", "), () => (left = running().filter(p => !before.has(p))).length === 0);
+    await until(() => "the end of the engines " + left.join(", "), () => (left = running().filter(p => !before.has(p))).length === 0, 10_000);
   }, 40_000);
   test("a process that never says it is ready is given up", async () => {
     const e = new Engine(PROFILES.main, { program: Bun.which("cat")!, bare: true, startMs: 300 }), t0 = performance.now();

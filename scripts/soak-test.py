@@ -184,6 +184,8 @@ class CollectionsTest(unittest.TestCase):
             say(text[-20:] + self.one(20, heap="0xb2") + "a warning about the GC\n")
             self.assertEqual(650, c.lowest(), "another process collects seldom, and doesn't count")
             self.assertEqual("a warning about the GC", c.others())
+            say(self.two(640).replace(">: M a=", ">: C a="))
+            self.assertEqual(640, c.lowest(), "told by the collector's own thread")
             say("".join(self.two(1000 + i) for i in range(60)))
             self.assertEqual(1000, c.lowest())
 
