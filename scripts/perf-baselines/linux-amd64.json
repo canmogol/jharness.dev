@@ -1,0 +1,14 @@
+{
+  "target": "linux-amd64",
+  "source": "6 machines, CI run 52629981030",
+  "yardstick": "Bun 1.5.0, program 6016656338b5",
+  "metrics": {
+    "yardstick_ms": 12.2,
+    "startup_ms": 19.3,
+    "turn_ms": 134.5,
+    "turn_rss_mb": 76.0,
+    "isolate_create_ms": 12.4,
+    "isolate_first_ms": 13.0,
+    "isolate_run_ms": 12.5
+  }
+}

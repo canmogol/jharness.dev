@@ -4,8 +4,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { Opening } from "../../src/agent/opening.ts";
+import { allEnded, guardWith } from "../../src/events/kin.ts";
 import type { ModelProvider } from "../../src/llm/modelprovider.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
+import { emptyFile } from "../../src/process/bubblewrap.ts";
 import { newProcForTests } from "../../src/process/childsandbox.ts";
 import { cleanUp, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
@@ -58,12 +60,21 @@ describe("the engine that starts first", () => {
     expect(early.pids()).toHaveLength(1);
   });
   test("ends when the tools can't be read, and the sandbox's checks end by themselves", async () => {
-    const { pids, o } = engine("ready(); deaf();"), tmp = temp(), home = join(tmp, "home"), own = join(home, ".jharness");
-    // By then the log is open; the folder of the tools can't be made any more, nor what the checks need.
-    const provider = asked(async () => { await until("the engine to start", () => pids().length === 1); chmodSync(own, 0o500); return null; });
+    const { pids, o } = engine("ready(); deaf();"), tmp = temp(), home = join(tmp, "home"), own = join(home, ".jharness"), seen: number[] = [];
+    // The program's guard hears of every process that starts.
+    guardWith(() => ({ started: pid => { seen.push(pid); }, ended: () => {} }));
+    const provider = asked(async () => {
+      await until("the engine to start", () => pids().length === 1);
+      // What the checks need is there; the folder of the tools can't be made any more.
+      emptyFile(own);
+      chmodSync(own, 0o500);
+      return null;
+    });
     try { expect(await refusal(open({ tmp, home, engine: o, provider }))).toBe(`cannot create ${join(own, "tools")}`); }
     finally { chmodSync(own, 0o700); }
-    await until("the engine to end", () => pids().every(gone));
+    // They go on by themselves, one after the other on macOS.
+    await until("the engine and two checks to have started", () => seen.length >= 3);
+    await until("the engine and the checks to end", () => allEnded() && seen.every(gone));
   });
   test.if(LINUX)("says why none can start when that is known only later", async () => {
     newProcForTests(false, true, false);

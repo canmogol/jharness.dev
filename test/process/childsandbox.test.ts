@@ -4,9 +4,10 @@ import { createServer } from "node:net";
 import { createSocket } from "node:dgram";
 import { dirname, join, relative } from "node:path";
 import type { Event } from "../../src/events/bus.ts";
+import { allEnded } from "../../src/events/kin.ts";
 import * as HiddenHome from "../../src/security/hiddenhome.ts";
 import { Caller } from "../../src/security/permissions.ts";
-import { ChildSandbox, noEngine, volumeType } from "../../src/process/childsandbox.ts";
+import { bubblewrapForTests, ChildSandbox, newProcForTests, noEngine, volumeType } from "../../src/process/childsandbox.ts";
 import { bubblewrapArgs, emptyFile, namedUnder, SOCKET_FOLDERS, socketFolderCovers, type ArgsOptions } from "../../src/process/bubblewrap.ts";
 import { probe } from "../../src/process/runner.ts";
 import { deniedInWorkspace, hidden, hides, hidesWorkspace, jharnessFolder, pins, replaceableLinks } from "../../src/process/hiding.ts";
@@ -1247,5 +1248,17 @@ describe("the checks at the start", () => {
     expect(s.available).toBeFalse();
     expect(s.reason).toContain(`${s.mechanism} did not start a process (exit 1): no such luck`);
     expect(checksLeft()).toEqual([]);
+  });
+  test.if(LINUX)("whatever /proc refuses it, nothing of the checks is left, nor the question what bubblewrap offers", async () => {
+    const asked = file(join(b.ws, "asked"), "#!/bin/sh\nsleep 0.3\n");
+    chmodSync(asked, 0o755);
+    try {
+      for (const [allowed, container, ours] of [[false, false, true], [false, true, false], [true, true, false]] as const) {
+        bubblewrapForTests(asked);
+        newProcForTests(allowed, container, ours);
+        const s = await ChildSandbox.detect(policyOf(b));
+        expect([s.available, checksLeft(), allEnded()]).toEqual([false, [], true]);
+      }
+    } finally { bubblewrapForTests(); newProcForTests(null); }
   });
 });

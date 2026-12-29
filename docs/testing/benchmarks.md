@@ -22,15 +22,25 @@ The `lint` job runs the script's own tests (`scripts/perf-bench-test.py`).
 | Rule | Why |
 | --- | --- |
 | The best run is over 1.5 times the baseline | A busy machine only ever makes a run slower, so the best one says most about the program |
-| On a slower machine the limits for times are longer by as much | GitHub's machines differ by up to twice. The fixed program tells how fast this one is; a faster one gets no shorter limits |
+| The limits for times follow the machine | GitHub's machines differ by up to twice. The fixed program tells how fast this one is: on one that takes 1.2 times as long for it they are 1.2 times as long, and shorter on a faster one |
 | The median is at a limit of the product, with any baseline | 2,000 ms for the start-up, 300 ms for an engine's start |
 | It fails twice | When something fails, all is measured once more, and only what fails again counts |
 | A baseline is missing | Or a renamed file would switch the check off |
 
 "First engine in the process" is measured once a run. It is shown and has no limit.
 
-Of the 315 results that GitHub kept from the week before spec 252 none fails by this rule against their own middle value, with the
-start-up in the place of the fixed program, which wasn't measured then.
+How well that works, by the 315 results that GitHub kept from the week before spec 252, against their own middle value, with the start-up
+in the place of the fixed program, which wasn't measured then. So many fail for the turn, an engine's start or a run in it:
+
+| The program | linux-amd64 | linux-aarch64 | macos-aarch64 |
+| --- | --- | --- | --- |
+| as it was | none | none | none |
+| 1.6 times slower | 51 to 76 % | 86 to 95 % | 61 to 64 % |
+| 1.8 times slower | 78 to 98 % | 98 to 99 % | 88 to 89 % |
+| twice as slow | 97 to 100 % | 99 to 100 % | 96 to 99 % |
+
+A change that costs less than half as much again passes: look at the ratios in the table when you work on something that every start or
+step goes through.
 
 ## Reading the table
 
@@ -44,7 +54,7 @@ The job puts a table in its summary (`### Benchmarks, <target>`), two when it me
 | First | The first run: cold file cache, first engine of the process |
 | Baseline | The best run in `scripts/perf-baselines/<target>.json` |
 | Ratio | Best ÷ baseline |
-| Fails above | 1.5 × baseline, longer on a slower machine |
+| Fails above | 1.5 × baseline × what this machine takes for the fixed program against the baseline's |
 | Limit | The product's hard limit, if the metric has one |
 | Result | `ok`, `shown only`, `no baseline`, or **fail** with the reason |
 
@@ -65,7 +75,9 @@ for r in RUN_ID...; do gh run download $r -p "perf-TARGET" -D work/perf/$r; done
 python3 -I scripts/perf-bench.py update --baseline scripts/perf-baselines/TARGET.json --source "5 CI runs of PR N" work/perf/*/*/*.json
 ```
 
-A new version of the pinned Bun changes the fixed program too: take new baselines with it.
+A baseline names the Bun and the fixed program it holds for. With another Bun `scripts/perf-bench-test.py` fails in the `lint` job until
+there are new baselines: a Bun that starts everything slower would make every limit longer unseen. The `programs` jobs of that pull
+request measure them.
 
 ## Measuring locally
 

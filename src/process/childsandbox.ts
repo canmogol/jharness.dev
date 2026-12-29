@@ -233,6 +233,7 @@ export class ChildSandbox {
     } finally {
       // Whatever was found first, nothing of the checks is left.
       await writing.catch(() => {});
+      if (m === "bubblewrap") await lacks();
       try { rmSync(outside, { force: true }); } catch { /* where it was written, that is reported above */ }
     }
     return s;

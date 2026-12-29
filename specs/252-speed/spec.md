@@ -30,8 +30,8 @@ On GitHub's Linux machines a small turn takes the Bun version 2.4 times as long 
 - **The sandbox's checks.** `/usr/bin/true` has to run in the sandbox, `/usr/bin/touch` outside the workspace has to fail there, and bubblewrap says what it offers. All three start at once. What each has to show, and what is said when it doesn't, stays as it is. Where the first finds that children must share the container's `/proc` (spec 247), the write is tried again under those conditions, and only that one counts.
 - **The engine.** The main agent's engine is made right after `session.started`. Its process shuts itself in as always and waits; no agent code reaches it before the session knows what its sandbox can do. When the opening fails or is broken off, it ends with the rest.
 - **The order of events.** Unchanged: `sandbox.os` comes before `tools.loaded`, and nothing new is said.
-- **Limits.** The best of a metric's eleven runs counts, as a busy machine only ever makes a run slower. GitHub's machines differ by up to twice among themselves, so the job also measures how long the pinned Bun takes to start an empty script; on a machine that is slower at that than the baseline's, the limits are longer by as much, never shorter on a faster one. A metric fails above 1.5 times its baseline. Before the job fails it measures once more, and only what fails both times counts.
-- **Baselines.** One file for each system in `scripts/perf-baselines/`, from this spec's runs on GitHub's machines.
+- **Limits.** The best of a metric's eleven runs counts, as a busy machine only ever makes a run slower. GitHub's machines differ by up to twice among themselves, so the job also measures a small fixed program, built with the pinned Bun, that sorts and writes 30,000 texts. The limits for times are as much longer or shorter as this machine takes for it than the baseline's did: with none shorter, a program that got slower would pass on a fast machine. A metric fails above 1.5 times its baseline. Before the job fails it measures once more, and only what fails both times counts.
+- **Baselines.** One file for each system in `scripts/perf-baselines/`, from this spec's runs on GitHub's machines. Each names the Bun and the fixed program it holds for; with another one a test fails until there are new baselines.
 - **The first engine of a process** is measured once a run, so it is shown and has no limit.
 
 ## Acceptance criteria
@@ -42,7 +42,7 @@ On GitHub's Linux machines a small turn takes the Bun version 2.4 times as long 
 | AC-02 | The sandbox is refused for each of the reasons as before, with the same words: one that starts nothing, one that allows the write outside, a `/proc` that isn't ours, a new `/proc` that is refused. The write's file is gone afterwards in each case, and no process of the checks is left |
 | AC-03 | An opening that fails or is broken off leaves no engine process, whichever step it was in |
 | AC-04 | The events of an opening are the same, in the same order, as before |
-| AC-05 | In CI the benchmarks fail when a metric is over its limit twice; a program made slower on purpose by more than half fails, on Linux and on macOS |
+| AC-05 | In CI the benchmarks fail when a metric is over its limit twice; a program whose start is made 100 ms longer on purpose fails on each of at least five machines, on Linux and on macOS |
 | AC-06 | With the limits' rule none of the 315 results that GitHub kept from the Bun version fails against their own middle value |
 | AC-07 | Nothing that the engine or a child process may do changes: the security suites pass unchanged |
 

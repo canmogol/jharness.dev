@@ -159,19 +159,18 @@ class CompareTest(unittest.TestCase):
         text, failed, _ = B.compare({"turn_ms": {"best": 140, "median": 300, "first": 900}}, {"metrics": {"turn_ms": 100}}, "x.json")
         self.assertEqual(set(), failed, text)
 
-    def test_a_slower_machine_gets_longer_limits_for_times_only(self):
+    def test_the_limits_for_times_follow_the_machine(self):
         base = {"yardstick_ms": 20.0, "turn_ms": 100.0, "turn_rss_mb": 70.0}
         code, out = self.compare(base, yardstick_ms=30.0, turn_ms=224.0, turn_rss_mb=70.0)
         self.assertEqual(0, code, out)
-        self.assertIn("1.50 times slower", out)
+        self.assertIn("1.50 times as long", out)
         self.assertIn("| 225.0 |", out)
         self.assertEqual(1, self.compare(base, yardstick_ms=30.0, turn_ms=226.0)[0])
         self.assertEqual(1, self.compare(base, yardstick_ms=30.0, turn_rss_mb=106.0)[0])
 
-    def test_a_faster_machine_gets_no_shorter_ones(self):
-        code, out = self.compare({"yardstick_ms": 20.0, "turn_ms": 100.0}, yardstick_ms=10.0, turn_ms=149.0)
-        self.assertEqual(0, code, out)
-        self.assertNotIn("slower", out)
+        # On a faster one a program that got slower would pass otherwise.
+        self.assertEqual(0, self.compare(base, yardstick_ms=10.0, turn_ms=74.0, turn_rss_mb=100.0)[0])
+        self.assertEqual(1, self.compare(base, yardstick_ms=10.0, turn_ms=76.0)[0])
 
     def test_the_hard_limits_fail_without_a_baseline(self):
         code, out = self.compare({}, startup_ms=2100.0)
@@ -291,6 +290,14 @@ class UpdateTest(unittest.TestCase):
 
 
 class BaselinesTest(unittest.TestCase):
+    def test_the_checked_in_baselines_hold_for_this_yardstick(self):
+        # A Bun that starts everything slower would make every limit longer unseen. New baselines come with it: docs/testing/benchmarks.md.
+        folder = os.path.join(os.path.dirname(SCRIPT), "perf-baselines")
+        self.assertRegex(B.yardstick_of(B.SETUP), r"^Bun \d+\.\d+\.\d+, program [0-9a-f]{12}$")
+        self.assertEqual({"linux-amd64.json", "linux-aarch64.json", "macos-aarch64.json"}, set(os.listdir(folder)))
+        for name in os.listdir(folder):
+            self.assertEqual(B.yardstick_of(B.SETUP), read(os.path.join(folder, name)).get("yardstick"), name)
+
     def test_the_checked_in_baselines_name_known_metrics(self):
         folder = os.path.join(os.path.dirname(SCRIPT), "perf-baselines")
         names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []

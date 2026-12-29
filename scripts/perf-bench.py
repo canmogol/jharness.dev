@@ -9,13 +9,15 @@
   perf-bench.py update --baseline FILE [--source TEXT] RESULTS...  write the middle one of the results' best runs as the baseline
 
 A metric fails when its best run is over FACTOR times the baseline, or when its median is at or over the product's hard limit (with or
-without a baseline). The best run, because a busy machine only ever makes one slower. The limits for times are longer on a machine that takes
-longer for the yardstick than the baseline's did, by as much; never shorter. `check` measures again when something fails, and only what fails
+without a baseline). The best run, because a busy machine only ever makes one slower. The limits for times follow the machine: they are as much
+longer or shorter as it takes for the yardstick than the baseline's did. `check` measures again when something fails, and only what fails
 twice counts. It also fails when a baseline is missing, so that a renamed file doesn't switch it off. With --report-only the exit is 0.
 """
 import argparse
+import hashlib
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -41,6 +43,7 @@ YARDSTICK = """const a = Array.from({ length: 30000 }, (_, i) => `${i * 7919 % 3
 if (JSON.parse(JSON.stringify(a)).length !== 30000) process.exit(1);
 """
 TIMEOUT_S = 120
+SETUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup.sh")
 REPLAY = ['{"reply":"```js\\napi.readFile(\\"a.txt\\")\\n```"}', '{"reply":"The file says hello."}']
 
 
@@ -171,9 +174,9 @@ def fmt(v):
 
 
 def slower(results, base):
-    """How much slower than the baseline's this machine is, at least 1."""
+    """How many times the baseline's time this machine takes: below 1 on a faster one, where a slower program would pass otherwise."""
     now, then = results.get("yardstick_ms"), base.get("yardstick_ms")
-    return 1.0 if now is None or not then else max(1.0, now["best"] / then)
+    return 1.0 if now is None or not then else now["best"] / then
 
 
 def compare(results, baseline, baseline_path):
@@ -209,7 +212,7 @@ def compare(results, baseline, baseline_path):
         f"### Benchmarks, {target}",
         "",
         f"Fails when the best run is over {FACTOR}× the baseline, or the median at the limit. "
-        + (f"This machine is {by:.2f} times slower than the baseline's, and so much longer are the limits for times. " if by > 1 else "")
+        + f"This machine takes {by:.2f} times as long as the baseline's, and the limits for times follow it. "
         + f"Baseline: `{baseline_path}`" + (f" ({baseline['source']})" if baseline.get("source") else "") + ".",
         "",
         "| Metric | Unit | Best | Median | First | Baseline | Ratio | Fails above | Limit | Result |",
@@ -242,6 +245,13 @@ def check(measure, baseline, baseline_path):
     return "\n".join(text), bool(failed), runs
 
 
+def yardstick_of(setup):
+    """What a baseline's times hold for: the pinned Bun and the fixed program. Another one of either makes them void."""
+    with open(setup, encoding="utf-8") as f:
+        bun = re.search(r"^B=(\d+\.\d+\.\d+);", f.read(), re.M).group(1)
+    return f"Bun {bun}, program {hashlib.sha256(YARDSTICK.encode()).hexdigest()[:12]}"
+
+
 def update(results, baseline_path, source):
     baseline = load_baseline(baseline_path)
     baseline.setdefault("target", os.path.splitext(os.path.basename(baseline_path))[0])
@@ -250,6 +260,8 @@ def update(results, baseline_path, source):
         metrics[name] = round(statistics.median(m["best"] for m in runs), 1)
     if source:
         baseline["source"] = source
+    if "yardstick_ms" in results:
+        baseline["yardstick"] = yardstick_of(SETUP)
     write_json(baseline_path, {"target": baseline["target"], **{k: v for k, v in baseline.items() if k not in ("target", "metrics")},
                                "metrics": {k: metrics[k] for k in METRICS if k in metrics}})
 
