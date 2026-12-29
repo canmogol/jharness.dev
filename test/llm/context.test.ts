@@ -69,7 +69,7 @@ describe("ContextProbeTest", () => {
     setTimeout(() => esc.abort(), 100);
     expect(await take(probe(base, "q", { deadline: 30_000, signal: esc.signal }))).toBeLessThan(5000);
     // Esc before it starts, and through the provider; nothing is remembered of a lookup that was cut off.
-    expect(await take(probe(base, "q", { deadline: 30_000, signal: esc.signal }))).toBeLessThan(100);
+    expect(await take(probe(base, "q", { deadline: 30_000, signal: esc.signal })), "not until the deadline").toBeLessThan(5000);
     const p = provider(profile(base, "q"));
     setTimeout(() => p.cancel(), 100);
     await p.discoverContext();

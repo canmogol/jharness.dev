@@ -2,7 +2,7 @@
 
 - [x] T001 The list of skips and its gate, with planted reports (AC-01, AC-02)
 - [ ] T002 The nightly job with real tools; take out the comparison with the old helper (AC-03)
-- [ ] T003 Limits by the clock (AC-09)
+- [x] T003 Limits by the clock (AC-09)
 - [ ] T004 `scripts/mutants.ts`: places, copies, the choice of tests, the report; its own test, and the refusal outside CI first (AC-04, AC-11)
 - [ ] T005 Survivors in `src/security` (AC-06)
 - [ ] T006 Survivors in the rules and proxy files of `src/net` (AC-06)

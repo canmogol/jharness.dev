@@ -10,7 +10,7 @@ import { Cancel } from "../../src/process/cancel.ts";
 import type { Live } from "../../src/process/runner.ts";
 import { Input } from "../../src/process/serverpipe.ts";
 import { cleanUp, file, temp } from "../support/help.ts";
-import { fair, longestWait } from "../support/holds.ts";
+import { fair, longestWait, spent } from "../support/holds.ts";
 import { failure } from "../support/sandbox.ts";
 import { until } from "../support/until.ts";
 import { settings } from "./help.ts";
@@ -270,8 +270,8 @@ test("only the start of a message of megabytes is looked at", () => {
   const long = 15 << 20, messages = [" ", "\u2003", "\n"].flatMap(blank => [[blank.repeat(long) + "x", ""], ["said" + blank.repeat(long), "said"]] as const);
   // One piece, as a message that was read is.
   for (const [m] of messages) m.charCodeAt(0);
-  const start = performance.now();
   for (const [m, first] of messages) expect(diagnostic(new Map([["message", m]])).message).toBe(first);
-  expect(performance.now() - start).toBeLessThan(60);
+  // Processor time: 5 here, and 150 when all of each is looked at.
+  expect(spent(() => { for (const [m] of messages) diagnostic(new Map([["message", m]])); })).toBeLessThan(60);
   expect(diagnostic(new Map([["message", "y".repeat(400) + "\nz"]])).message).toBe("y".repeat(300) + "…");
 });

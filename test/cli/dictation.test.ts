@@ -17,6 +17,7 @@ import { Refused } from "../../src/web/control.ts";
 import { WHISPER_BASE_EN } from "../../src/net/modelstore.ts";
 import { logged, open } from "../agent/opened.ts";
 import { cleanUp, dir, file, MAC, temp } from "../support/help.ts";
+import { spent } from "../support/holds.ts";
 import { SimClock } from "../support/simclock.ts";
 import { until } from "../support/until.ts";
 import { live, Ui, wait, type Key } from "./ui.ts";
@@ -153,13 +154,14 @@ describe("LiveTranscriberTest", () => {
     expect(await t.finish(30)).toMatchObject({ reason: "timeout", done: true });
     expect(signal!.aborted).toBe(true);
   });
-  test("five minutes of audio hold the thread for a moment only", async () => {
-    const t = make(), audio = speech(300);
+  test("a long recording holds the thread for a moment only", async () => {
+    // Twenty minutes, four times what one may have: a pass over all of it would take far longer than one over the 25 seconds that aren't final yet.
+    const t = make(), audio = Buffer.alloc(1200 * BYTES_PER_SECOND, speech(1));
     let longest = 0;
-    for (let at = 0; at < audio.length; at += BYTES_PER_SECOND) { const from = performance.now(); now += 1000;
-      t.append(audio.subarray(at, at + BYTES_PER_SECOND)); longest = Math.max(longest, performance.now() - from); await settle(); }
+    for (let at = 0; at < audio.length; at += BYTES_PER_SECOND) { now += 1000;
+      longest = Math.max(longest, spent(() => t.append(audio.subarray(at, at + BYTES_PER_SECOND)))); await settle(); }
     await t.finish(5000);
-    expect(longest).toBeLessThan(40);
+    expect(longest, "processor time: up to 7 here, and 80 for a pass over all of it").toBeLessThan(40);
   });
 });
 
@@ -818,10 +820,11 @@ describe("the microphone's process", () => {
     const tmp = temp(), fifo = join(tmp, "fifo");
     Bun.spawnSync(["mkfifo", fifo]);
     const config = file(join(tmp, "asound.conf"), `<${ALSA}>\npcm.!default { type file slave.pcm "null" file "/dev/null" infile "${fifo}" format "raw" }\n`);
+    // Opened on the prompt's own thread, it would hold that for the 1.5 seconds at least; a busy machine may hold it for 300 ms.
     const code = `const { Microphone } = await import(${JSON.stringify(join(import.meta.dir, "../../src/cli/microphone.ts"))});
       let last = performance.now(), longest = 0; setInterval(() => { const n = performance.now(); longest = Math.max(longest, n - last); last = n; }, 5);
       const m = new Microphone(undefined, 1500);
-      await m.start().catch(e => console.log(e.message)); console.log(longest < 100); void new Microphone().start(); setTimeout(() => process.kill(process.pid, "SIGKILL"), 1000);`;
+      await m.start().catch(e => console.log(e.message)); console.log(longest < 1000); void new Microphone().start(); setTimeout(() => process.kill(process.pid, "SIGKILL"), 1000);`;
     const p = Bun.spawn([process.execPath, "-e", code], { env: { PATH: process.env["PATH"]!, ALSA_CONFIG_PATH: config }, stderr: "ignore" });
     expect(await new Response(p.stdout).text()).toBe("the microphone didn't open within 1.5 seconds\ntrue\n");
     // The kernel ends the one that is stuck; its environment names this test's own file.

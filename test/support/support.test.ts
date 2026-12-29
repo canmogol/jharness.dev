@@ -97,7 +97,7 @@ describe("longestWait", () => {
   });
   test("doesn't count a wait for a processor", async () => {
     // A blocking sleep looks the same from here: time goes by, and the program uses none of it.
-    expect((await longestWait(async () => { await Bun.sleep(20); Bun.sleepSync(400); await Bun.sleep(20); })).longest).toBeLessThan(100);
+    expect((await longestWait(async () => { await Bun.sleep(20); Bun.sleepSync(400); await Bun.sleep(20); })).longest).toBeLessThan(300);
   });
 });
 

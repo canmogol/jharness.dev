@@ -1,5 +1,5 @@
 // The subcommands: log, usage, models, tools and view, run as from the command line.
-import { longestWait } from "../support/holds.ts";
+import { fair, longestWait } from "../support/holds.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -189,12 +189,12 @@ describe("LogCommandTest", () => {
     const out = { write(s: string): void { held += s.length; printed += s.length; most = Math.max(most, held); },
       async flushed(): Promise<void> { await Bun.sleep(1); held = 0; } };
     const { run } = await import("../../src/cli/program.ts");
-    const { longest } = await longestWait(async () => {
+    const { longest, took } = await longestWait(async () => {
       expect(await run(["log", "--home", c.home, "--cwd", c.ws, "last"], { out, err: out, color: false })).toBe(0);
     });
     expect(printed).toBeGreaterThan(5_000_000);
     expect(most).toBeLessThan(1_000_000);
-    expect(longest).toBeLessThan(80);
+    expect(longest).toBeLessThan(fair(took));
   }, 30_000);
 });
 
@@ -570,6 +570,7 @@ describe("ViewTest", () => {
     for (let i = 0; i < 5; i++) appendFileSync(at, line.repeat(1000));
     const { longest } = await longestWait(async () => (await LogTail.start(at, feed)).close());
     expect(feed.size).toBe(5000);
+    // Processor time: 10 in slices, and 130 in one go.
     expect(longest).toBeLessThan(60);
     const cut = new EventFeed();
     await LogTail.start(at, cut, tail => { setTimeout(() => tail.close(), 1); });

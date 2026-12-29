@@ -1015,7 +1015,7 @@ describe("Checkpoints", () => {
     await shrunk(16);
     const start = performance.now(), { longest, turns } = await longestWait(async () => expect((await cp.restore(0, false)).done).toBe(true)), took = performance.now() - start;
     expect(readFileSync(at("b5")).equals(BIG)).toBe(true);
-    // One file is written in one call, which a slow disk may make long; the others wait their turn.
+    // One file is written in one call, which a slow disk may make long; the others wait their turn. So half of the time, and at least what `fair` gives.
     expect(turns).toBeGreaterThan(5);
     expect(longest).toBeLessThan(Math.max(100, took / 2));
   });

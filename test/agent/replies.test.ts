@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { command, done, pending, singular, type ExtensionChange } from "../../src/agent/extensionchange.ts";
 import { find, unrun } from "../../src/agent/jsblocks.ts";
 import * as Trouble from "../../src/agent/modeltrouble.ts";
+import { spent } from "../support/holds.ts";
 import { TurnCounter } from "../../src/agent/turncounter.ts";
 import { shipped } from "../../src/host/apidocs.ts";
 import { Gen } from "../support/gen.ts";
@@ -255,9 +256,10 @@ describe("ModelTroubleTest", () => {
     ] as const) expect(Trouble.what(reason, message)).toBe(says);
   });
   test("of a page that a server sent only the start is gone through", () => {
-    const start = performance.now();
-    expect(Trouble.said("x returned HTTP 404: " + "no page ".repeat(1_000_000))).toBe("no page ".repeat(10) + "…");
-    expect(performance.now() - start).toBeLessThan(50);
+    const page = "x returned HTTP 404: " + "no page ".repeat(1_000_000);
+    expect(Trouble.said(page)).toBe("no page ".repeat(10) + "…");
+    // Processor time: 1 here, and over 100 when all 8 MB are gone through.
+    expect(spent(() => Trouble.said(page))).toBeLessThan(50);
   });
   test("whoNamesTheProfileAndTheServer", () => {
     expect(Trouble.who("qwen3.5-9b-mlx", "localhost:1234")).toBe("qwen3.5-9b-mlx at localhost:1234");
