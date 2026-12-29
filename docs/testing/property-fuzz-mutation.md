@@ -11,7 +11,7 @@ test type is [README.md](README.md).
 | [Planted faults](#planted-faults) | Would the tests notice a fault? `scripts/mutants.ts` | Nightly, by hand |
 | [Coverage](#coverage) | Is any code reached by no test? `scripts/coverage.ts` | Nightly |
 
-To run only the last three by hand: the workflow `nightly` with `strength`.
+To run only the last three by hand, with the tests that need real tools: the workflow `nightly` with `strength`.
 
 ## Property tests and damaged input
 

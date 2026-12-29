@@ -359,13 +359,6 @@
   },
   {
     "file": "src/security/denylist.ts",
-    "in": "foldGlob",
-    "within": "return «part.startsWith(\"[\") && !valid(folded)» ? part : folded;",
-    "fault": "((part.startsWith(\"[\")) || (!valid(folded)))",
-    "reason": "Only a class with a letter that folds to several stays unfolded then ([ß]), and folded it adds nothing but names with one of these (s), which are no spelling of it"
-  },
-  {
-    "file": "src/security/denylist.ts",
     "in": "alternatives",
     "within": "if («done.length > room.choices») return null;",
     "fault": "((done.length) >= (room.choices))",
@@ -377,13 +370,6 @@
     "within": "}) || «steps.left < 0»;",
     "fault": "((steps.left) <= (0))",
     "reason": "It differs only when an answer took exactly the last step that is allowed; then the link counts as denied, as with one step more"
-  },
-  {
-    "file": "src/security/denylist.ts",
-    "in": "DenyList.#once",
-    "within": "if («took < DEAR») return answer;",
-    "fault": "((took < DEAR), false)",
-    "reason": "Cheap answers are kept too: they are the same, with the steps they took, and what is kept has its limit by characters: 34 MB at most"
   },
   {
     "file": "src/security/denylist.ts",

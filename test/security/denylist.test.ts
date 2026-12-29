@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { heapStats } from "bun:jsc";
 import { BUILD_FOLDERS, BUILT_IN, DenyList, IGNORE_CASE, isBuildFolder } from "../../src/security/denylist.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
 import { canonical, glob, GlobError } from "../../src/events/glob.ts";
@@ -501,6 +502,11 @@ describe("DenyListEntryTest", () => {
   }, 60_000);
 });
 
+test("a class beside one that folding breaks still matches both cases of its letter", () => {
+  // The newest letters have another case that a pattern without regard to case doesn't know yet, so the class must hold both.
+  for (const c of ["ɷ", "é", "ß"]) for (const name of [c, c.toLowerCase(), c.toUpperCase()]) if ([...name].length === 1) denied(withCase([`[_-a][${c}]`], true), "_" + name);
+});
+
 // Spec 233: how deny globs are matched. That they match what the JDK's own matcher does is asked by compare/security.
 describe("GlobTest", () => {
   const quick = (glob: string, name: string, is: boolean): void => {
@@ -704,6 +710,15 @@ describe("rules that only these tests ask about", () => {
       for (let i = 0; i < 3; i++) expect(d.deniedInWorkspace(path, all), `${g.slice(0, 10)}, time ${i + 1}`).toBe(false);
     }
   });
+  test("cheap answers aren't kept, however many paths are asked about", () => {
+    const g = "a/{?,*}*z", d = new DenyList([g], { bounded: [g] }), used = (): number => { Bun.gc(true); return heapStats().heapSize; }, before = used();
+    for (let i = 0; i < 400_000; i++) d.denied("a/" + i.toString(36).padStart(5, "0"));
+    const kept = used() - before;
+    // Asked once more after the measuring, or the list and all it kept would be gone by then.
+    denied(d, "a/z");
+    // Next to nothing. All of them kept take some tens of megabytes.
+    expect(kept).toBeLessThan(10 << 20);
+  }, 60_000);
   test("the answers that are kept take a bounded part of the memory", () => {
     const g = "a/{?,*}*z", d = new DenyList([g], { bounded: [g] });
     const used = (): number => { Bun.gc(true); return process.memoryUsage().rss; }, before = used();

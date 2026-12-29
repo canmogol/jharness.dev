@@ -196,7 +196,7 @@ export function result(date: string, parts: readonly Part[], stored: Shares, unt
     ...part("To store", "New, better than before, or with more room. Into `scripts/mutant-shares.json`:",
       paste.length === 0 ? [] : ["```json", paste.join(",\n"), "```"]),
     ...part("Tests that load a file and were never tried",
-      `Those that don't fit into ${WITHIN_MS / 1000} seconds with the nearer ones, and aren't the file's own.`,
+      `Those that don't fit into ${WITHIN_MS / 1000} seconds with the nearer ones and aren't the file's own, and those that can't run beside themselves.`,
       untried.length === 0 ? [] : ["<details><summary>By file</summary>", "", ...untried, "", "</details>"]),
     ...part("No test loads these", "They run in a program of their own, where nothing can be planted this way.", untested.map(f => `- \`${f}\``))].join("\n") };
 }
