@@ -49,7 +49,7 @@ The move to Bun left the Java version's static checks behind. This spec brings b
 
 ## Out of scope
 
-- **A formatter.** `bun fmt` would open every one-line function: 594 files change and the code gets 42 % longer. Whether to have one is the user's choice, asked on 2026-12-29.
+- **A formatter.** `bun fmt` would open every one-line function: 594 files change and the code gets 42 % longer. There is none, by the user's choice of 2026-12-29 (D-315).
 - Coverage floors, fuzzing and mutation tests: "Test strength" in the roadmap.
 - The Java alerts that are still open in CodeQL: their files are gone from `master`.
 - Following an event through the page's functions that take it whole: as in the Java version, only fields that no event has are found there.
